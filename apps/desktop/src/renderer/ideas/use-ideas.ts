@@ -1,6 +1,7 @@
 import { resolveAgent, type IdeaSource, type IdeasResults, type WorkspaceSnapshot } from "@octave/contracts";
 import { useRef, useState, type Dispatch } from "react";
 import { forgetSubmission, submissionFor } from "../submissions.ts";
+import type { DiscussionPanes } from "../studio/panes.ts";
 import type { Action } from "../workspace-state.ts";
 import { ensureSaved } from "./written-notes.ts";
 
@@ -25,6 +26,7 @@ export interface Capture {
 interface IdeasOptions {
   workspace: WorkspaceSnapshot | undefined;
   dispatch: Dispatch<Action>;
+  panes: DiscussionPanes;
   onProblem: (problem: string) => void;
   onShow: (discussionId: string) => void;
   onReopen: (discussionId: string) => Promise<boolean>;
@@ -39,12 +41,11 @@ const refusals: Partial<Record<StartRejection, string>> = {
 const without = <Item>(items: ReadonlySet<Item>, gone: Item[]) => new Set([...items].filter((item) => !gone.includes(item)));
 
 /** Everything about notes that outlives a single screen. What is chosen stays chosen while someone reads the evidence. */
-export function useIdeas({ workspace, dispatch, onProblem, onShow, onReopen }: IdeasOptions) {
+export function useIdeas({ workspace, dispatch, panes, onProblem, onShow, onReopen }: IdeasOptions) {
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [jump, setJump] = useState<SourceJump>();
   const [receipt, setReceipt] = useState<Receipt>();
-  const [openPanes, setOpenPanes] = useState<ReadonlySet<string>>(new Set());
   const [captures, setCaptures] = useState<Readonly<Record<string, Capture>>>({});
   const [unsent, setUnsent] = useState<ReadonlySet<string>>(new Set());
   const [paneWidth, setPaneWidth] = useState<number>();
@@ -118,8 +119,8 @@ export function useIdeas({ workspace, dispatch, onProblem, onShow, onReopen }: I
       setReceipt({ discussionId: source.discussionId, ideaId });
       return true;
     },
-    isPaneOpen: (discussionId: string) => openPanes.has(discussionId),
-    togglePane: flip(setOpenPanes),
+    isPaneOpen: (discussionId: string) => panes.isOpen(discussionId, "ideas"),
+    togglePane: (discussionId: string) => panes.toggle(discussionId, "ideas"),
     /** The core does not report a width back, and the pane goes away when it is closed. */
     paneWidth,
     savePaneWidth: (width: number) => {

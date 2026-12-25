@@ -27,6 +27,10 @@ export function createWindow(launch: Launch, onLoadFailed: () => void) {
   window.webContents.on("will-navigate", (event) => {
     if (event.url !== rendererAddress(launch)) event.preventDefault();
   });
+  // The only frames inside the page are previews of mockups. A link in one must not take it anywhere.
+  window.webContents.on("will-frame-navigate", (event) => {
+    if (!event.isMainFrame) event.preventDefault();
+  });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
   void window.loadURL(rendererAddress(launch)).catch((error: { code?: string }) => {

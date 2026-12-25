@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { InvalidCommandError, maxMessageLength, parseCommand } from "../src/index.ts";
+import { InvalidCommandError, maxDesignLength, maxMessageLength, parseCommand } from "../src/index.ts";
 
 test("valid commands pass unchanged", () => {
   const commands = [
@@ -15,6 +15,11 @@ test("valid commands pass unchanged", () => {
     { type: "idea.start", discussionId: "d", projectId: "p", ideaIds: ["b", "a"] },
     { type: "suggestion.save", projectId: "p", items: [{ suggestionId: "s", ideaId: "i" }] },
     { type: "ideas.resize", width: 300 },
+    { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "reply", entryId: "e", block: 0 }, place: { type: "iterate", baseId: "b" } },
+    { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "separate" } },
+    { type: "design.export", fileName: "Prices-A2.html", html: "<p>" },
+    // The exported page of a design at the limit is longer than the design.
+    { type: "design.export", fileName: "a.html", html: "x".repeat(maxDesignLength + 500) },
   ];
   for (const command of commands) expect(parseCommand(command)).toEqual(command);
 });
@@ -52,6 +57,14 @@ test.each([
   { type: "idea.start", discussionId: "d", projectId: "p", ideaIds: [] },
   { type: "suggestion.save", projectId: "p", items: [{ suggestionId: "s", ideaId: "i" }, { suggestionId: "t", ideaId: "i" }] },
   { type: "ideas.resize", width: 1000 },
+  { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: " ", source: { kind: "paste" }, place: { type: "separate" } },
+  { type: "design.add", revisionId: "r", discussionId: "d", title: " ", html: "<p>", source: { kind: "paste" }, place: { type: "separate" } },
+  { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "x".repeat(maxDesignLength + 1), source: { kind: "paste" }, place: { type: "separate" } },
+  { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "branch" }, place: { type: "separate" } },
+  { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "iterate" } },
+  { type: "design.export", fileName: "../a.html", html: "<p>" },
+  { type: "design.export", fileName: "a.app", html: "<p>" },
+  { type: "studio.resize", width: 10 },
 ])("invalid command %# is refused", (command) => {
   expect(() => parseCommand(command)).toThrow(InvalidCommandError);
 });

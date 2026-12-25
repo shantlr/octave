@@ -1,0 +1,95 @@
+.pane-switcher { flex: none; display: flex; align-items: center; gap: 4px; }
+.pane-switcher .quiet { white-space: nowrap; }
+
+/* A page of markup would push the words around it out of sight. */
+.markdown pre:has(> code.language-html) { max-height: 340px; overflow-y: auto; }
+
+.reply-designs { margin-top: 14px; font-size: 13px; }
+.reply-designs .all { margin-bottom: 8px; }
+.reply-designs ul { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.reply-designs li { min-height: 48px; padding: 6px 7px 6px 14px; display: flex; align-items: center; gap: 9px; }
+.reply-designs li + li { border-top: 1px solid var(--line); }
+.reply-designs li > svg { color: var(--accent); }
+.reply-designs li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.reply-designs button { flex: none; }
+
+.approvals { margin: 0 0 28px; font-size: 13px; }
+.approvals li { min-height: 36px; padding: 4px 4px 4px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; border-left: 3px solid var(--accent); }
+.approvals li + li { margin-top: 8px; }
+.approvals svg { color: var(--accent); }
+.approvals span { min-width: 0; overflow-wrap: anywhere; }
+.approvals small { color: var(--sub); }
+.approvals .quiet { font-weight: 550; color: var(--accent); }
+
+.studio { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; background: var(--side); }
+.studio > header, .paste > header { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; }
+.studio h2 { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 620; }
+.studio header > button, .studio .viewports { flex: none; }
+.studio footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 12px; }
+.studio footer .primary { margin-left: auto; }
+.revision-button { height: 30px; padding: 0 8px 0 10px; font-variant-numeric: tabular-nums; }
+.studio .menu button { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.studio .menu [aria-current="true"] { background: var(--selected); color: var(--accent); }
+.studio .menu small { color: var(--sub); }
+.studio .menu .apart:not(:only-child) { height: 38px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.viewports { display: flex; padding: 2px; border-radius: 9px; background: var(--bubble); }
+.viewports button { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 550; border-radius: 7px; color: var(--sub); }
+.viewports [aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px #20213920; }
+
+.preview { flex: 1; min-height: 0; margin: 0 12px; display: grid; position: relative; overflow: hidden; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+/* Outside of the layout. Its width would otherwise stretch the area that it is measured by. */
+.preview iframe { position: absolute; top: 0; border: 0; transform-origin: 0 0; background: #fff; color-scheme: light; }
+.preview p { margin: auto; font-size: 13px; color: var(--sub); }
+/* Otherwise the frame would take the pointer away from the divider beside it. */
+.divider:active ~ .studio iframe { pointer-events: none; }
+.studio-facts { flex: none; min-height: 28px; margin: 6px 12px 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
+.studio-facts span { flex: 1; min-width: 0; }
+.studio-facts .quiet { flex: none; font-weight: 550; color: var(--accent); }
+.studio-notice { flex: none; padding: 0 14px 12px; font-size: 12px; color: var(--sub); }
+.studio-notice[role="alert"] { color: var(--warning); }
+
+.studio-start { margin: auto; max-width: 340px; padding: 0 20px 40px; display: grid; gap: 10px; text-align: center; }
+.studio-start p { margin-bottom: 8px; }
+.studio-start .outline { justify-content: center; }
+.studio-start small { margin-top: 6px; font-size: 12px; color: var(--sub); }
+
+.directions { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); align-content: start; gap: 12px; }
+.directions button { width: 100%; padding: 8px 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.directions button:hover { border-color: #b9bad3; }
+.directions [aria-current="true"] { border-color: var(--accent); }
+.thumbnail { min-width: 0; height: 130px; margin-bottom: 6px; display: flex; pointer-events: none; }
+.thumbnail .preview { width: 100%; margin: 0; border-radius: 6px; }
+.direction-name { display: flex; gap: 7px; font-size: 13px; }
+.direction-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.directions small { font-size: 12px; color: var(--sub); }
+.directions b { font-weight: 600; color: var(--accent); }
+
+.paste { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.paste textarea { flex: 1; min-height: 60px; margin: 0 12px; padding: 12px 14px; resize: none; border: 1px solid #d9daea; border-radius: 10px; background: var(--paper); font: 12.5px/1.55 ui-monospace, Menlo, monospace; }
+.paste fieldset { flex: none; margin: 10px 12px 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+.paste label { display: flex; align-items: center; gap: 6px; }
+.paste input { accent-color: var(--accent); }
+.paste footer [role="status"] { flex: 1; min-width: 120px; font-size: 12px; color: var(--sub); }
+.paste footer .primary { margin-left: 0; }
+
+/* The Studio gives way first. The same number is in studio.tsx. */
+.app:has(> .studio) > .conversation { min-width: 320px; }
+.app .show-discussions, .app .hide-discussions { display: none; }
+@media (max-width: 1000px) {
+  .app:has(> .studio) > .sidebar, .app:has(> .studio) > .sidebar + .divider { display: none; }
+  .app:has(> .studio) .show-discussions { display: inline-flex; order: -1; margin-left: -8px; }
+  .app[data-list]:has(> .studio) > .sidebar { position: fixed; z-index: 6; inset: 0 auto 0 0; display: flex; box-shadow: 0 0 40px #21194c30; }
+  .app[data-list]:has(> .studio) > .hide-discussions { position: fixed; z-index: 5; inset: 0; display: block; border-radius: 0; background: #21194c14; }
+}
+@media (max-height: 600px) {
+  .studio > header, .paste > header { height: 48px; }
+  .studio footer { padding-block: 6px 8px; }
+  .studio-facts { margin-top: 2px; }
+}
+/* `.conversation` is the container here, and the queries of the ideas use it as well. */
+@container (max-width: 430px) {
+  .pane-switcher span { display: none; }
+  .conversation > header { gap: 8px; padding-inline: 14px; }
+  .conversation > header > .home, .conversation > header > .home + span, .conversation > header > .also:empty { display: none; }
+  .conversation > header > strong { flex-grow: 1; }
+}

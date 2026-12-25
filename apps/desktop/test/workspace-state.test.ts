@@ -18,6 +18,7 @@ const workspace: WorkspaceSnapshot = {
   decisions: [],
   briefs: {},
   ideas: { notes: [], links: [], suggestions: [], paneWidth: 360 },
+  designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 },
   sidebarWidth: 246,
   catalog: { backends: [] },
   defaultAgent: null,

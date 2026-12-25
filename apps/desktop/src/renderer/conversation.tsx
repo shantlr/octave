@@ -19,7 +19,7 @@ import {
   type SubmitResult,
   type WorkspaceSnapshot,
 } from "@octave/contracts";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import icon from "../../../../docs/brand/octave-app-icon.svg";
 import { AgentFields, describeAgent, explainRejection, explainSteer, failures, problems } from "./agent-choice.tsx";
 import { CommentChips, useCommenting } from "./comments.tsx";
@@ -56,12 +56,16 @@ interface ConversationProps {
   headerActions: ReactNode;
   /** Stands above the composer. */
   tools: (message: RefObject<HTMLTextAreaElement | null>) => ReactNode;
+  /** Stands below each finished reply. */
+  afterReply: (entry: Entry) => ReactNode;
+  /** Stands behind a run, and with `null` before the first one. */
+  afterRun: (runId: string | null) => ReactNode;
   onSaveIdea: (passage: PassageComment, words: string) => Promise<boolean>;
   jump: SourceJump | undefined;
   onJumped: () => void;
 }
 
-export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, onHandoff, headerActions, tools, onSaveIdea, jump, onJumped }: ConversationProps) {
+export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, onHandoff, headerActions, tools, afterReply, afterRun, onSaveIdea, jump, onJumped }: ConversationProps) {
   const { id } = discussion;
   const runs = useMemo(() => workspace.runs.filter(({ discussionId }) => discussionId === id), [workspace.runs, id]);
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
@@ -109,17 +113,24 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
             </button>
           )}
           {runs.length === 0 && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
+          {older === null && afterRun(null)}
           {runs.map((run) => (
-            <article key={run.id} data-run={run.id}>
-              {entries.get(run.id)?.map((entry, _index, all) => (
-                <EntryView key={entry.id} entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
-              ))}
-              {requests.get(run.id)?.map((request) => (
-                <Permission key={request.id} request={request} disabled={coreStopped} />
-              ))}
-              {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
-              <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped} />
-            </article>
+            <Fragment key={run.id}>
+              <article data-run={run.id}>
+                {entries.get(run.id)?.map((entry, _index, all) => (
+                  <Fragment key={entry.id}>
+                    <EntryView entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
+                    {entry.role === "agent" && !isLive(run.status) && afterReply(entry)}
+                  </Fragment>
+                ))}
+                {requests.get(run.id)?.map((request) => (
+                  <Permission key={request.id} request={request} disabled={coreStopped} />
+                ))}
+                {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
+                <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped} />
+              </article>
+              {afterRun(run.id)}
+            </Fragment>
           ))}
           <UndeliveredMessages
             steers={steers.filter(({ status }) => status !== "pending")}

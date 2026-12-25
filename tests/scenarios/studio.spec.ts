@@ -1,0 +1,481 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import type { OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { expect, test, type Instance } from "../support/lab.ts";
+
+type Window = { octave: OctaveBridge };
+/** The parts of a page that these tests read. The types of a browser are not part of this project. */
+type Field = { selectionStart: number; selectionEnd: number; setSelectionRange(start: number, end: number): void };
+type Picture = { naturalWidth: number };
+
+const oneDesign = 4;
+const threeDesigns = 8;
+
+const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
+const studio = (octave: Instance) => octave.page.getByRole("complementary", { name: "Design Studio" });
+const inStudio = (octave: Instance, name: string | RegExp) => studio(octave).getByRole("button", { name, exact: true });
+const toggle = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" });
+const preview = (octave: Instance, label: string) => octave.page.frameLocator(`iframe[title="Preview of ${label}"]`);
+const cards = (octave: Instance) => studio(octave).getByRole("list", { name: "Directions" }).getByRole("listitem");
+const approvals = (octave: Instance) => octave.page.getByRole("list", { name: "Approved designs" }).getByRole("listitem");
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+const width = (octave: Instance, selector: string) => octave.page.locator(selector).evaluate((element) => element.getBoundingClientRect().width);
+const page = (title: string, body = "", head = "") => `<!doctype html><html><head><title>${title}</title>${head}</head><body><h1>${title}</h1>${body}</body></html>`;
+
+/** A frame draws a moment after its card, so a picture taken at once would show it empty. */
+async function pictureOfDirections(octave: Instance, name: string) {
+  for (const card of await cards(octave).all()) await expect(card.frameLocator("iframe").getByRole("heading", { includeHidden: true })).toBeVisible();
+  await octave.page.waitForTimeout(150);
+  await octave.screenshot(name);
+}
+
+async function openDiagnostics(octave: Instance) {
+  await octave.row("Octave", "Agent diagnostics").click();
+  await expect(octave.page.getByRole("heading", { name: "Agent diagnostics", level: 1 })).toBeVisible();
+}
+
+async function send(octave: Instance, steps: number) {
+  const count = await octave.page.locator(".bubble").count();
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(octave.page.locator(".bubble")).toHaveCount(count + 1);
+  await octave.finishLatest(steps);
+  await expect(octave.message).toHaveValue("");
+}
+
+async function paste(octave: Instance, html: string, place?: string | RegExp) {
+  await studio(octave).getByRole("textbox", { name: "HTML" }).fill(html);
+  if (place) await studio(octave).getByRole("radio", { name: place }).check();
+  await inStudio(octave, "Open preview").click();
+}
+
+async function chooseRevision(octave: Instance, current: string, label: string) {
+  await studio(octave).getByRole("button", { name: new RegExp(`^${current}, revisions`) }).click();
+  await studio(octave).locator(".menu").getByRole("button", { name: new RegExp(`^${label}\\b`) }).click();
+}
+
+async function exportTo(octave: Instance, path: string) {
+  await octave.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = ((...args: unknown[]) => {
+      (globalThis as unknown as { asked: unknown }).asked = args.at(-1);
+      return Promise.resolve({ canceled: false, filePath });
+    }) as typeof dialog.showSaveDialog;
+  }, path);
+  await inStudio(octave, "Export").click();
+  await expect(studio(octave).getByRole("status")).toContainText("Exported");
+  const asked = await octave.app.evaluate(() => (globalThis as unknown as { asked: { defaultPath: string } }).asked);
+  return { name: asked.defaultPath, html: readFileSync(path, "utf8") };
+}
+
+test("a discussion goes from a request to directions, a branch, an approval and an export, and all of it survives a restart", async ({ lab }) => {
+  const octave = await lab.open("studio");
+  const { page: window } = octave;
+  await openDiagnostics(octave);
+  const draft = "Keep the last few events before a disconnect,";
+
+  await test.step("a request joins the draft, and nothing is sent by itself", async () => {
+    await expect(octave.message).toHaveValue(`${draft} `);
+    await toggle(octave).click();
+    await expect(studio(octave)).toContainText("No repository is needed");
+    await octave.screenshot("60-start");
+    await inStudio(octave, "Ask for three directions").click();
+    await expect(octave.message).toHaveValue(new RegExp(`^${draft}\n\nShow three clearly different directions`));
+    await expect(octave.message).toBeFocused();
+    expect(await octave.message.evaluate((field) => (field as unknown as Field).selectionStart)).toBe(draft.length);
+    await expect(window.locator(".bubble")).toHaveCount(0);
+  });
+
+  await test.step("a reply is only text until someone opens a design from it", async () => {
+    await octave.message.press("ControlOrMeta+Enter");
+    await expect(window.locator(".bubble")).toHaveCount(1);
+    await octave.finishLatest(3);
+    await expect(octave.reply.last()).toContainText("Calm list");
+    // One block is complete, but the agent still writes.
+    await expect(window.getByRole("region", { name: "Designs in this reply" })).toHaveCount(0);
+    await octave.finishLatest(threeDesigns - 3);
+    await expect(window.getByRole("region", { name: "Designs in this reply" }).getByRole("listitem")).toHaveText([/Calm list/, /Bold cards/, /Dense table/]);
+    await expect(window.locator("iframe")).toHaveCount(0);
+    expect((await workspace(octave)).designs.revisions).toHaveLength(0);
+    await octave.screenshot("61-reply");
+  });
+
+  await test.step("several designs of one reply stand side by side", async () => {
+    await button(octave, "Open 3 as directions").click();
+    await expect(cards(octave)).toHaveText([/A1.*Calm list.*1 revision/, /B1.*Bold cards/, /C1.*Dense table/]);
+    await expect(studio(octave).frameLocator("iframe").nth(1).locator("h1")).toHaveText("Bold cards");
+    // Each picture shows the whole width of its page, and stays inside its card.
+    for (const card of await cards(octave).all()) {
+      const [outer, inner] = [(await card.boundingBox())!, (await card.locator("iframe").boundingBox())!];
+      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+    }
+    await expect(button(octave, "Show discussions")).toBeHidden();
+    await pictureOfDirections(octave, "62-directions");
+  });
+
+  await test.step("a change becomes the next revision of the same direction", async () => {
+    await inStudio(octave, "Open A1, Calm list").click();
+    await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
+    await inStudio(octave, "Ask for changes").click();
+    // The reply had three designs, so the agent is told which one is meant.
+    await expect(octave.message).toHaveValue(/^Change the mockup “Calm list” \(A1\): \n\n[^]*This is the mockup I mean:[^]*<title>Calm list<\/title>/);
+    await window.keyboard.type("warmer colors");
+    await send(octave, oneDesign);
+    await button(octave, "Open as A2").click();
+    await expect(preview(octave, "A2").getByRole("heading")).toHaveText("Calm list, warmer");
+    await octave.screenshot("63-revision");
+    await inStudio(octave, "All directions").click();
+    await expect(cards(octave)).toHaveCount(3);
+    await expect(cards(octave).first()).toHaveText(/A2.*Calm list, warmer.*2 revisions/);
+  });
+
+  await test.step("an older revision can be approved and branched, and stays as it was", async () => {
+    await inStudio(octave, /^Open A2/).click();
+    await chooseRevision(octave, "A2", "A1");
+    await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
+    await inStudio(octave, "Approve A1").click();
+    await expect(approvals(octave)).toHaveText([/You approved A1 · Calm list/]);
+    await expect(inStudio(octave, "A1 is approved")).toBeDisabled();
+    await inStudio(octave, "Branch").click();
+    await expect(studio(octave)).toContainText("Starts as a copy of A1.");
+    await expect(preview(octave, "D1").getByRole("heading")).toHaveText("Calm list");
+    await inStudio(octave, /^D1, revisions/).click();
+    await inStudio(octave, "Paste HTML…").click();
+    await paste(octave, page("Branch goes on"));
+    await expect(preview(octave, "D2").getByRole("heading")).toHaveText("Branch goes on");
+    await inStudio(octave, "All directions").click();
+    await expect(cards(octave)).toHaveText([/A2.*2 revisions · A1 approved/, /B1/, /C1/, /D2.*2 revisions · from A1/]);
+    await pictureOfDirections(octave, "64-branch");
+  });
+
+  await test.step("the line in the discussion leads back to the approved revision after further edits", async () => {
+    await button(octave, "Show A1, approved").click();
+    await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
+    await expect(inStudio(octave, "Go to A2, the newest")).toBeVisible();
+    await octave.screenshot("65-approved");
+    const { name, html } = await exportTo(octave, join(lab.root, "export.html"));
+    expect(name).toBe("Calm-list-A1.html");
+    expect(html).toMatch(/^<!doctype html>/);
+    expect(html).toContain("<title>Calm list</title>");
+    expect(html).not.toContain("about:srcdoc");
+  });
+
+  const before = await workspace(octave);
+  const approvedId = before.designs.approvals[0]!.revisionId;
+  await octave.message.fill("Not sent yet");
+  await octave.quit();
+
+  const again = await lab.open("studio");
+  await openDiagnostics(again);
+  await expect(again.message).toHaveValue("Not sent yet");
+  expect((await workspace(again)).designs).toEqual(before.designs);
+  await button(again, "Show A1, approved").click();
+  await expect(preview(again, "A1").getByRole("heading")).toHaveText("Calm list");
+  // What a handoff will read later.
+  const read = await again.page.evaluate((id) => (globalThis as unknown as Window).octave.designs.get(id), approvedId);
+  expect(read).toMatchObject({ status: "loaded", design: { id: approvedId, label: "A1", isApproved: true, html: expect.stringContaining("<title>Calm list</title>") as unknown } });
+  // A newer approval takes over, and the older line stays.
+  await chooseRevision(again, "A1", "A2");
+  await inStudio(again, "Approve A2").click();
+  await expect(approvals(again)).toHaveText([/You approved A1.*Replaced by a later approval/, /You approved A2 · Calm list, warmer/]);
+  await again.quit();
+});
+
+test("two discussions keep their own designs, panes and drafts, also beside a linked idea", async ({ lab }) => {
+  const octave = await lab.open("panes");
+  const { page: window } = octave;
+  await openDiagnostics(octave);
+  await octave.page.evaluate(
+    ([discussionId, projectId]) => (globalThis as unknown as Window).octave.ideas.save("idea-1", projectId!, "Show the last events", { discussionId: discussionId!, entryId: null, quote: "", start: null }),
+    [fixtureIds.diagnostics, fixtureIds.octave],
+  );
+  const linked = window.getByRole("complementary", { name: "Linked ideas" });
+  const ideaToggle = button(octave, "Linked idea");
+  await octave.message.fill("Half a\nthought");
+  // Typing goes on in the same field, so its selection has to survive as well.
+  await octave.message.evaluate((field) => (field as unknown as Field).setSelectionRange(2, 4));
+
+  await test.step("one pane at a time, and the draft does not notice", async () => {
+    await ideaToggle.click();
+    await expect(linked).toBeVisible();
+    await toggle(octave).click();
+    await expect(linked).toHaveCount(0);
+    await expect(ideaToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(toggle(octave)).toHaveAttribute("aria-pressed", "true");
+    await inStudio(octave, "Paste HTML").click();
+    await studio(octave).getByRole("textbox", { name: "HTML" }).fill("<h1>Unfinished");
+    await ideaToggle.click();
+    await expect(studio(octave)).toHaveCount(0);
+    await expect(octave.message).toHaveValue("Half a\nthought");
+    expect(await octave.message.evaluate((field) => [(field as unknown as Field).selectionStart, (field as unknown as Field).selectionEnd])).toEqual([2, 4]);
+  });
+
+  await test.step("pasted text waits as well, and becomes the first design without an agent", async () => {
+    await toggle(octave).click();
+    await expect(studio(octave).getByRole("textbox", { name: "HTML" })).toHaveValue("<h1>Unfinished");
+    await studio(octave).getByRole("textbox", { name: "HTML" }).fill("Just words");
+    await expect(studio(octave).getByRole("status")).toHaveText("There are no HTML tags in this text.");
+    await expect(inStudio(octave, "Open preview")).toBeDisabled();
+    await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
+    await paste(octave, page("Diagnostics one"));
+    await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Diagnostics one");
+    await expect(octave.message).toHaveValue("Half a\nthought");
+  });
+
+  await test.step("another discussion starts with nothing, and keeps its own", async () => {
+    await octave.row("OES", "Passenger types").click();
+    await expect(studio(octave)).toHaveCount(0);
+    await octave.message.fill("Something else");
+    await toggle(octave).click();
+    await inStudio(octave, "Paste HTML").click();
+    await paste(octave, page("Checkout one"));
+    await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Checkout one");
+    await inStudio(octave, "Approve A1").click();
+    // The approval stands behind the request that still waits, and does not answer it.
+    await expect(approvals(octave)).toHaveText([/You approved A1 · Checkout one/]);
+    await expect(octave.message).toHaveValue("Something else");
+  });
+
+  await test.step("the way back finds the pane, its revision and the draft", async () => {
+    await octave.row("Octave", "Agent diagnostics").click();
+    await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Diagnostics one");
+    await expect(approvals(octave)).toHaveCount(0);
+    await expect(octave.message).toHaveValue("Half a\nthought");
+    await inStudio(octave, /^A1, revisions/).click();
+    await inStudio(octave, "Paste HTML…").click();
+    await paste(octave, page("Another way"), "New direction from A1");
+    await inStudio(octave, "All directions").click();
+    await expect(cards(octave)).toHaveText([/A1.*Diagnostics one/, /B1.*Another way.*from A1/]);
+    await ideaToggle.click();
+    await expect(linked).toBeVisible();
+    await toggle(octave).click();
+    await expect(cards(octave)).toHaveCount(2);
+    await pictureOfDirections(octave, "69-beside-linked-idea");
+    await expect(octave.message).toHaveValue("Half a\nthought");
+  });
+  await octave.quit();
+
+  const again = await lab.open("panes");
+  await openDiagnostics(again);
+  await expect(again.message).toHaveValue("Half a\nthought");
+  await toggle(again).click();
+  await expect(cards(again)).toHaveCount(2);
+  await again.row("OES", "Passenger types").click();
+  await expect(again.message).toHaveValue("Something else");
+  await expect(approvals(again)).toHaveCount(1);
+  await again.quit();
+});
+
+test("nothing in a design runs, loads, leaves or reaches Octave", async ({ lab }) => {
+  const requests: string[] = [];
+  let connections = 0;
+  const server: Server = createServer((request, response) => {
+    requests.push(request.url ?? "");
+    response.end("x");
+  }).on("connection", () => (connections += 1));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const outside = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const secret = join(lab.root, "secret.svg");
+  writeFileSync(secret, '<svg xmlns="http://www.w3.org/2000/svg" width="77" height="55"/>');
+  const inline = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='31' height='17'/%3E";
+  const hostile = page(
+    "Hostile",
+    `<img id="local" src="file://${secret}" alt="local"><img id="remote" src="${outside}/image" srcset="${outside}/set 2x" onerror="top.reached = 'handler'" alt="remote"><img id="inline" src="${inline}" alt="inline">
+     <iframe src="${outside}/frame"></iframe><object data="${outside}/object"></object><video poster="${outside}/poster" src="${outside}/video"></video>
+     <a id="out" href="${outside}/link">Leave</a> <a id="self" href="${outside}/self" target="_top">Take over</a> <a id="code" href="javascript:top.reached='link'">Run</a> <a id="part" href="#end">Go down</a>
+     <form action="${outside}/form"><button id="send">Send</button></form>
+     <p id="styled" style="background: url(${outside}/style)">x</p><p id="end" style="margin-top: 3000px">End</p>`,
+    `<base href="${outside}/"><meta http-equiv="refresh" content="0;url=${outside}/refresh"><link rel="preconnect" href="${outside}"><link rel="stylesheet" href="${outside}/sheet"><style>@import url("${outside}/import;x"); @font-face { font-family: x; src: url(${outside}/font) } body { font-family: x } #styled { color: rgb(1, 2, 3) }</style>
+     <script>top.reached = "script"; fetch("${outside}/fetch")</script><script src="${outside}/script"></script>`,
+  );
+
+  const octave = await lab.open("isolation");
+  const { page: window } = octave;
+  await openDiagnostics(octave);
+  await toggle(octave).click();
+  await inStudio(octave, "Paste HTML").click();
+  await paste(octave, hostile);
+  const shown = preview(octave, "A1");
+  await expect(shown.getByRole("heading")).toHaveText("Hostile");
+
+  await test.step("the page is there without anything from outside, and says what is missing", async () => {
+    await expect(studio(octave)).toContainText(/Left out 3 scripts and \d+ outside files\./);
+    await expect(shown.locator("#styled")).toHaveCSS("color", "rgb(1, 2, 3)");
+    expect(await shown.locator("#inline").evaluate((image) => (image as unknown as Picture).naturalWidth)).toBe(31);
+    for (const id of ["#local", "#remote"]) expect(await shown.locator(id).evaluate((image) => (image as unknown as Picture).naturalWidth)).toBe(0);
+    await octave.screenshot("66-left-out");
+  });
+
+  await test.step("links and forms lead nowhere, and a link to a part of the page works", async () => {
+    for (const id of ["#out", "#self", "#code", "#send"]) {
+      await shown.locator(id).click();
+      await expect(shown.getByRole("heading")).toHaveText("Hostile");
+    }
+    await shown.locator("#part").click();
+    await expect(shown.locator("#end")).toBeInViewport();
+    await expect(shown.getByRole("heading")).not.toBeInViewport();
+  });
+
+  await test.step("the frame has an origin of its own and no bridge", async () => {
+    await expect(window.locator("iframe")).toHaveAttribute("sandbox", "");
+    const frame = window.frames().find((candidate) => candidate !== window.mainFrame())!;
+    // Read by the test driver. The page itself cannot run anything.
+    expect(await frame.evaluate(() => [String((globalThis as unknown as { origin: unknown }).origin), typeof (globalThis as unknown as Partial<Window>).octave])).toEqual(["null", "undefined"]);
+    expect(await window.evaluate("document.querySelector('iframe').contentDocument")).toBeNull();
+    expect(await window.evaluate(() => (globalThis as unknown as { reached?: string }).reached)).toBeUndefined();
+  });
+
+  await test.step("the sandbox and the policy hold without the clean-up in front of them", async () => {
+    await window.evaluate(`{
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "");
+      frame.id = "raw";
+      frame.srcdoc = ${JSON.stringify(hostile)};
+      document.querySelector(".preview").append(frame);
+    }`);
+    const raw = window.frameLocator("#raw");
+    await expect(raw.getByRole("heading")).toHaveText("Hostile");
+    for (const id of ["#local", "#remote"]) expect(await raw.locator(id).evaluate((image) => (image as unknown as Picture).naturalWidth)).toBe(0);
+    expect(await window.evaluate(() => (globalThis as unknown as { reached?: string }).reached)).toBeUndefined();
+    await window.evaluate(`document.querySelector("#raw").remove()`);
+  });
+
+  await test.step("an exported page needs nothing either", async () => {
+    const { html } = await exportTo(octave, join(lab.root, "hostile.html"));
+    expect(html).toContain("Content-Security-Policy");
+    expect(html).toContain(inline);
+    expect(html).not.toMatch(/<script|<link|<iframe|<object|<base|onerror|http-equiv="refresh"|@import|javascript:|127\.0\.0\.1:\d+\/(?:image|set|video|poster|style|font)\b/);
+  });
+
+  // Long enough for a connection that would only open late.
+  await window.waitForTimeout(500);
+  expect({ connections, requests }).toEqual({ connections: 0, requests: [] });
+  expect(octave.app.windows()).toHaveLength(1);
+  await expect(octave.message).toHaveValue("Keep the last few events before a disconnect, ");
+  await octave.quit();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+test("the smallest window has room for the chat and the preview", async ({ lab }) => {
+  const octave = await lab.open("small");
+  const { page: window } = octave;
+  await openDiagnostics(octave);
+  await toggle(octave).click();
+  await inStudio(octave, "Paste HTML").click();
+  await paste(octave, page("First", "<ul><li>Checkout redesign</li><li>Passenger types</li></ul>", "<style>body{margin:0;padding:48px;background:#f4f7ff;font:20px system-ui}li{margin:12px 0;padding:20px;border-radius:12px;background:#fff;list-style:none}ul{padding:0}</style>"));
+  await expect(preview(octave, "A1").getByRole("heading")).toHaveText("First");
+
+  await test.step("the divider moves with pointer and keyboard, and its place is kept", async () => {
+    await resize(octave, 1340, 840);
+    const divider = window.getByRole("separator", { name: "Resize Design Studio" });
+    const from = await width(octave, ".studio");
+    const box = (await divider.boundingBox())!;
+    await window.mouse.move(box.x, 400);
+    await window.mouse.down();
+    // To the right is over the preview, which must not take the pointer.
+    await window.mouse.move(box.x + 60, 400, { steps: 4 });
+    await window.mouse.up();
+    await expect.poll(() => width(octave, ".studio")).toBeCloseTo(from - 60, -1);
+    await divider.press("ArrowLeft");
+    const wider = await width(octave, ".studio");
+    await expect.poll(async () => (await workspace(octave)).designs.paneWidth).toBe(wider);
+    // The conversation keeps enough room, however far someone pulls.
+    await window.mouse.move((await divider.boundingBox())!.x, 400);
+    await window.mouse.down();
+    await window.mouse.move(100, 400, { steps: 4 });
+    await window.mouse.up();
+    expect(await width(octave, ".conversation")).toBeGreaterThanOrEqual(320);
+  });
+
+  await test.step("at 760 × 480, the list of discussions gives way and comes back on request", async () => {
+    await resize(octave, 760, 480);
+    await expect(window.getByRole("navigation", { name: "Workspace" })).toBeHidden();
+    expect(await width(octave, ".conversation")).toBeGreaterThanOrEqual(320);
+    expect(await width(octave, ".studio")).toBeGreaterThanOrEqual(400);
+    expect(await window.evaluate("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight")).toBe(true);
+    for (const control of [octave.message, button(octave, "Handoff"), inStudio(octave, "Approve A1"), inStudio(octave, "Close Design Studio"), toggle(octave)]) await expect(control).toBeInViewport({ ratio: 1 });
+    // The Studio would cover whatever does not fit.
+    const handoff = (await button(octave, "Handoff").boundingBox())!;
+    expect(handoff.x + handoff.width).toBeLessThanOrEqual((await studio(octave).boundingBox())!.x);
+    await expect(preview(octave, "A1").getByRole("heading")).toBeInViewport();
+    await octave.message.fill("Still room to write");
+    await inStudio(octave, "Desktop").click();
+    await octave.screenshot("67-small");
+    await inStudio(octave, "All directions").click();
+    await expect(cards(octave)).toHaveCount(1);
+    await pictureOfDirections(octave, "68-small-directions");
+    await button(octave, "Show discussions").click();
+    await octave.row("OES", "Passenger types").click();
+    await expect(window.getByRole("heading", { name: "Passenger types", level: 1 })).toBeVisible();
+    await expect(studio(octave)).toHaveCount(0);
+    await expect(window.getByRole("navigation", { name: "Workspace" })).toBeVisible();
+  });
+  await octave.quit();
+});
+
+test("a request says which page it means, and a passage in a long page can be found again", async ({ lab }) => {
+  const octave = await lab.open("requests");
+  const { page: window } = octave;
+  await openDiagnostics(octave);
+  await octave.message.fill("");
+  await toggle(octave).click();
+  await inStudio(octave, "Ask for a mockup").click();
+  await window.keyboard.type("a list");
+  await send(octave, oneDesign);
+  await button(octave, "Open in Studio").click();
+  await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
+
+  await test.step("the agent that wrote the page knows it, and another one gets it", async () => {
+    await inStudio(octave, "Ask for changes").click();
+    await expect(octave.message).toHaveValue(/^Change the mockup “Calm list” \(A1\): /);
+    await expect(octave.message).not.toHaveValue(/This is the mockup I mean/);
+    await window.evaluate((id) => (globalThis as unknown as Window).octave.chooseAgent(id, { backendId: "sample-plain", modelId: null, thinkingId: null }), fixtureIds.diagnostics);
+    await expect(button(octave, "Agent for this discussion")).toContainText("Sample without options");
+    await inStudio(octave, "Ask for changes").click();
+    await expect(octave.message).toHaveValue(/This is the mockup I mean:[^]*<title>Calm list<\/title>/);
+  });
+
+  await test.step("a source inside the page scrolls its block as well, and the list of a small window is gone after Ideas", async () => {
+    const entryId = (await workspace(octave)).entries.findLast(({ role, discussionId }) => role === "agent" && discussionId === fixtureIds.diagnostics)!.id;
+    await window.evaluate(
+      ([discussionId, projectId, entry]) => (globalThis as unknown as Window).octave.ideas.save("idea-far", projectId!, "Rules", { discussionId: discussionId!, entryId: entry!, quote: "Fare rules", start: null }),
+      [fixtureIds.diagnostics, fixtureIds.octave, entryId],
+    );
+    await resize(octave, 760, 480);
+    await button(octave, "Show discussions").click();
+    await button(octave, "Octave menu").click();
+    await window.locator(".sidebar").getByRole("button", { name: "Ideas", exact: true }).click();
+    await button(octave, "Back to chat").click();
+    await expect(studio(octave)).toBeVisible();
+    await expect(button(octave, "Hide discussions")).toBeHidden();
+    await window.locator("main > header").getByRole("button", { name: "Ideas", exact: true }).click();
+    await window.getByRole("region", { name: "Where it came from" }).getByRole("button", { name: "Agent diagnostics" }).click();
+    const isSeen = `(() => {
+      const [range] = CSS.highlights.get("source") ?? [];
+      if (!range) return false;
+      const [passage, block, thread] = [range, range.startContainer.parentElement.closest("pre"), document.querySelector(".thread")].map((part) => part.getBoundingClientRect());
+      return [block, thread].every((area) => passage.top >= area.top && passage.bottom <= area.bottom);
+    })()`;
+    await expect.poll(() => window.evaluate(isSeen)).toBe(true);
+  });
+
+  await test.step("a page that cannot be read is not left out in silence", async () => {
+    await octave.message.fill("");
+    await octave.quit();
+    const again = await lab.open("requests");
+    await openDiagnostics(again);
+    await again.app.evaluate(({ ipcMain }) => {
+      const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+      ipcMain.removeHandler("octave:command");
+      ipcMain.handle("octave:command", (event, input) => (input.type === "design.get" ? Promise.reject(new Error("Failed")) : original(event, input)));
+    });
+    await toggle(again).click();
+    await inStudio(again, "Ask for changes").click();
+    await expect(studio(again)).toContainText("nothing was added to your message");
+    await expect(again.message).toHaveValue("");
+    await again.quit();
+  });
+});

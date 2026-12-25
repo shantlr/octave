@@ -89,8 +89,8 @@ function run(launch: Launch, paths: ProfilePaths) {
   };
 
   /** The only write outside the profile. The person picks the file in a system dialog. */
-  const exportText = async (fileName: string, text: string) => {
-    const options = { defaultPath: fileName, filters: [{ name: "Markdown", extensions: ["md"] }] };
+  const exportText = async (fileName: string, text: string, filter = { name: "Markdown", extensions: ["md"] }) => {
+    const options = { defaultPath: fileName, filters: [filter] };
     const { canceled, filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
     if (canceled || !filePath) return { status: "cancelled" } as const;
     return writeFile(filePath, text).then(
@@ -163,6 +163,7 @@ function run(launch: Launch, paths: ProfilePaths) {
       );
     }
     if (command.type === "brief.export") return exportText(command.fileName, command.text);
+    if (command.type === "design.export") return exportText(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
     if (!core) throw new Error("The core has not started");
     return core.handle(command);
   };

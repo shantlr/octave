@@ -1,5 +1,6 @@
 import type { AgentSelection, Discussion, Project, ScenarioName } from "@octave/contracts";
 import type { AgentRun, Step } from "./agent.ts";
+import { designReply } from "./designs/sample-replies.ts";
 import { sampleSelection } from "./sample-catalog.ts";
 
 /** The same in every profile, so data that leaks from another profile shows up as a wrong value. */
@@ -74,12 +75,12 @@ function workspace(checkoutScript: Step[]): Scenario {
       text: "Some fares depend on the passenger type. What should checkout do with bookings that have none?",
     },
     defaultAgent: sampleSelection,
-    script: (run) => [...(run.submissionId === fixtureIds.checkoutSubmission ? checkoutScript : shortReply)],
+    script: (run) => [...(run.submissionId === fixtureIds.checkoutSubmission ? checkoutScript : (designReply(run.prompt) ?? shortReply))],
   };
 }
 
 export const scenarios: Record<ScenarioName, Scenario> = {
-  empty: { projects: [], discussions: [], script: () => [...shortReply] },
+  empty: { projects: [], discussions: [], script: (run) => [...(designReply(run.prompt) ?? shortReply)] },
   "busy-workspace": workspace([...checkoutReply, permission]),
   /** 250 finished entries, then a live request in the same discussion. */
   "long-history": { ...workspace([...checkoutReply, permission]), history: { discussionId: fixtureIds.checkout, turns: 125 } },

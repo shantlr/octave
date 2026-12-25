@@ -1,5 +1,6 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { DesignStore } from "./designs/store.ts";
 import { StartupError } from "./errors.ts";
 import { IdeaStore } from "./ideas/store.ts";
 import { migrate, transaction } from "./migrations.ts";
@@ -49,6 +50,7 @@ export const historyPageSize = 30;
 export class Store {
   readonly #database: DatabaseSync;
   readonly ideas: IdeaStore;
+  readonly designs: DesignStore;
 
   constructor(path: string, migrations?: readonly string[]) {
     this.#database = open(path);
@@ -59,6 +61,7 @@ export class Store {
       throw error;
     }
     this.ideas = new IdeaStore(this.#database);
+    this.designs = new DesignStore(this.#database);
   }
 
   close() {
@@ -493,6 +496,7 @@ export class Store {
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],
       briefs: Object.fromEntries(briefs.map(({ discussionId, content }) => [discussionId, JSON.parse(content) as Brief])),
       ideas: this.ideas.snapshot(),
+      designs: this.designs.snapshot(),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       defaultAgent: this.defaultAgent(),
     };

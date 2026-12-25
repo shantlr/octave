@@ -1,0 +1,177 @@
+import type { CommandReader } from "./ideas.ts";
+
+/** Where the markup of a revision came from. It never changes. */
+export type DesignSource =
+  /** `block` counts the HTML blocks of that message from 0. */
+  | { kind: "reply"; entryId: string; block: number }
+  | { kind: "paste" }
+  /** The same markup as its parent, as the start of another direction. */
+  | { kind: "branch" };
+
+/** One line of thought. Its revisions replace each other, and other directions stand beside it. */
+export interface DesignDirection {
+  id: string;
+  discussionId: string;
+  /** Counts within the discussion from 0, and gives the letter. */
+  position: number;
+}
+
+/** Never changes once it is saved. Its ID can be kept anywhere, also outside of the discussion. */
+export interface DesignRevision {
+  id: string;
+  directionId: string;
+  discussionId: string;
+  /** Counts within the direction from 1. */
+  number: number;
+  /** The exact revision it was made from, which can belong to another direction. `null` for a fresh start. */
+  parentId: string | null;
+  title: string;
+  source: DesignSource;
+  /** ISO time. */
+  createdAt: string;
+}
+
+/** The newest one of a discussion counts. The others stay as its history. */
+export interface DesignApproval {
+  id: string;
+  discussionId: string;
+  revisionId: string;
+  /** The run it stands behind in the discussion. `null` before the first message. */
+  afterRunId: string | null;
+  /** ISO time. */
+  createdAt: string;
+}
+
+/** Everything except the markup, which is read for one revision at a time. */
+export interface DesignsSnapshot {
+  directions: DesignDirection[];
+  /** In the order in which they were made. */
+  revisions: DesignRevision[];
+  approvals: DesignApproval[];
+  paneWidth: number;
+}
+
+/** What a later handoff needs. The letters and numbers in `label` are for people, and `id` is for programs. */
+export interface DesignDocument extends DesignRevision {
+  label: string;
+  /** As it was written, with everything that the preview leaves out. Never run it. */
+  html: string;
+  /** True for the revision that was approved last in its discussion. */
+  isApproved: boolean;
+}
+
+/** Where a new revision goes. */
+export type DesignPlace =
+  /** The next revision in the direction of `baseId`. */
+  | { type: "iterate"; baseId: string }
+  /** The first revision of a new direction that comes from `baseId`. */
+  | { type: "branch"; baseId: string }
+  /** The first revision of a new direction with nothing before it. */
+  | { type: "separate" };
+
+export const studioWidths = { min: 280, max: 1600, initial: 620 } as const;
+export const maxDesignLength = 1_000_000;
+/** Writing a page out again makes it longer, at worst when each character has to be escaped. */
+export const maxExportLength = 8 * maxDesignLength;
+export const maxDesignTitleLength = 120;
+
+export type DesignsChange = { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null } | { type: "design.approved"; approval: DesignApproval };
+
+export type DesignsCommand =
+  | { type: "design.add"; revisionId: string; discussionId: string; title: string; html: string; source: Exclude<DesignSource, { kind: "branch" }>; place: DesignPlace }
+  /** Starts another direction with the markup of `fromId`. */
+  | { type: "design.branch"; revisionId: string; fromId: string }
+  | { type: "design.approve"; approvalId: string; revisionId: string }
+  | { type: "design.get"; revisionId: string }
+  | { type: "studio.resize"; width: number };
+
+/** `revisionId` is an older one when the same block of a reply was opened before. */
+type Added<Reason extends string> = { status: "accepted"; revisionId: string } | { status: "rejected"; reason: Reason };
+
+export interface DesignsResults {
+  "design.add": Added<"unknown-discussion" | "unknown-source" | "unknown-base" | "id-conflict">;
+  "design.branch": Added<"unknown-base" | "id-conflict">;
+  "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
+  "design.get": { status: "loaded"; design: DesignDocument } | { status: "rejected"; reason: "unknown-revision" };
+  "studio.resize": null;
+}
+
+export interface DesignsBridge {
+  add(design: Omit<Extract<DesignsCommand, { type: "design.add" }>, "type">): Promise<DesignsResults["design.add"]>;
+  branch(revisionId: string, fromId: string): Promise<DesignsResults["design.branch"]>;
+  approve(approvalId: string, revisionId: string): Promise<DesignsResults["design.approve"]>;
+  /** The only way to the markup. */
+  get(revisionId: string): Promise<DesignsResults["design.get"]>;
+  /** The person picks the file in a system dialog. */
+  exportHtml(fileName: string, html: string): Promise<{ status: "saved" | "cancelled" | "failed" }>;
+  savePaneWidth(width: number): Promise<null>;
+}
+
+/** A, B … Z, AA, AB … */
+export function directionLetter(position: number): string {
+  const letter = String.fromCharCode(65 + (position % 26));
+  return position < 26 ? letter : directionLetter(Math.floor(position / 26) - 1) + letter;
+}
+
+/** The newest approval of a discussion. */
+export const currentApproval = (approvals: readonly DesignApproval[], discussionId: string) => approvals.findLast((approval) => approval.discussionId === discussionId);
+
+function parseSource(value: unknown, read: CommandReader): Exclude<DesignSource, { kind: "branch" }> {
+  const input = read.object(value, "kind", "entryId", "block");
+  if (input["kind"] === "reply") return { kind: "reply", entryId: read.id(input["entryId"], "entryId"), block: read.count(input["block"], "block", 0) };
+  if (input["kind"] !== "paste" || Object.keys(input).length > 1) return read.refuse("Invalid source");
+  return { kind: "paste" };
+}
+
+function parsePlace(value: unknown, read: CommandReader): DesignPlace {
+  const input = read.object(value, "type", "baseId");
+  const { type } = input;
+  if (type === "iterate" || type === "branch") return { type, baseId: read.id(input["baseId"], "baseId") };
+  if (type !== "separate" || Object.keys(input).length > 1) return read.refuse("Invalid place");
+  return { type };
+}
+
+/** Undefined when it is not markup of a size that is kept. */
+export function parseMarkup(value: unknown, limit = maxDesignLength) {
+  if (typeof value !== "string" || value.length > limit) return undefined;
+  // SQLite returns text only up to the first NUL character.
+  const html = value.replaceAll("\0", "");
+  return html.trim() === "" ? undefined : html;
+}
+
+/** Undefined when the command belongs to another part of Octave. */
+export function parseDesignsCommand(input: Record<string, unknown>, read: CommandReader): DesignsCommand | undefined {
+  switch (input["type"]) {
+    case "design.add": {
+      read.fields("revisionId", "discussionId", "title", "html", "source", "place");
+      const title = read.text(input["title"], "title").replace(/\s+/g, " ").trim();
+      if (title === "" || title.length > maxDesignTitleLength) read.refuse("Invalid title");
+      return {
+        type: "design.add",
+        revisionId: read.id(input["revisionId"], "revisionId"),
+        discussionId: read.id(input["discussionId"], "discussionId"),
+        title,
+        html: parseMarkup(input["html"]) ?? read.refuse("Invalid html"),
+        source: parseSource(input["source"], read),
+        place: parsePlace(input["place"], read),
+      };
+    }
+    case "design.branch":
+      read.fields("revisionId", "fromId");
+      return { type: "design.branch", revisionId: read.id(input["revisionId"], "revisionId"), fromId: read.id(input["fromId"], "fromId") };
+    case "design.approve":
+      read.fields("approvalId", "revisionId");
+      return { type: "design.approve", approvalId: read.id(input["approvalId"], "approvalId"), revisionId: read.id(input["revisionId"], "revisionId") };
+    case "design.get":
+      read.fields("revisionId");
+      return { type: "design.get", revisionId: read.id(input["revisionId"], "revisionId") };
+    case "studio.resize": {
+      read.fields("width");
+      const width = read.count(input["width"], "width", studioWidths.min);
+      if (width > studioWidths.max) read.refuse("Invalid width");
+      return { type: "studio.resize", width };
+    }
+    default:
+      return undefined;
+  }
+}

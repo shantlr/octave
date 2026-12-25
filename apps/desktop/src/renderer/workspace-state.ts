@@ -1,4 +1,5 @@
 import { applyIdeasChange, type IdeasPlace } from "./ideas/ideas-state.ts";
+import { applyDesignsChange } from "./studio/studio-state.ts";
 import { returnToDraft, type Brief, type HistoryPage, type WorkspaceEvent, type WorkspaceSnapshot } from "@octave/contracts";
 
 export interface WorkspaceState {
@@ -141,6 +142,9 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
     case "ideas.linked":
     case "suggestion.changed":
       return { ...next, ideas: applyIdeasChange(workspace.ideas, event) };
+    case "design.added":
+    case "design.approved":
+      return { ...next, designs: applyDesignsChange(workspace.designs, event) };
   }
 }
 

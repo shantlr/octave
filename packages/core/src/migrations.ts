@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { designsMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
 
@@ -216,6 +217,7 @@ export const migrations: readonly string[] = [
   `,
   ideasMigration,
   settledSuggestionsMigration,
+  designsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

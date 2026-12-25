@@ -246,11 +246,15 @@ const chipSpace = 44;
 
 export function bringIntoView({ ref, scrollTo }: ThreadAccess, range: Range) {
   const thread = ref.current!;
+  // Long lines of code, wide tables and long blocks of HTML scroll by themselves.
+  const box = range.startContainer.parentElement!.closest("pre, .table");
+  if (box && box.scrollHeight > box.clientHeight) {
+    const [area, place] = [box.getBoundingClientRect(), range.getBoundingClientRect()];
+    if (place.top < area.top + gap || place.bottom > area.bottom - gap) box.scrollTop += place.top - area.top - box.clientHeight * 0.3;
+  }
   const view = thread.getBoundingClientRect();
   const passage = range.getBoundingClientRect();
   if (passage.top < view.top + gap || passage.bottom > view.bottom - chipSpace) scrollTo(thread.scrollTop + passage.top - view.top - thread.clientHeight * 0.3);
-  // Long lines of code and wide tables scroll by themselves.
-  const box = range.startContainer.parentElement!.closest("pre, .table");
   if (!box) return;
   const { left, right } = box.getBoundingClientRect();
   const start = range.getClientRects()[0]?.left ?? left;

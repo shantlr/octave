@@ -1,6 +1,7 @@
 export * from "./agents.ts";
 export * from "./brief.ts";
 export * from "./comments.ts";
+export * from "./designs.ts";
 export * from "./ideas.ts";
 export * from "./quota.ts";
 export * from "./steering.ts";
@@ -8,6 +9,7 @@ export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import type { Brief } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
+import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
 import { parseIdeasCommand, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import type { AgentQuota } from "./quota.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
@@ -102,6 +104,7 @@ export interface WorkspaceSnapshot {
   decisions: DecisionRecord[];
   briefs: Record<string, Brief>;
   ideas: IdeasSnapshot;
+  designs: DesignsSnapshot;
   sidebarWidth: number;
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
@@ -122,7 +125,8 @@ export type WorkspaceChange =
   | { type: "default-agent.changed"; defaultAgent: AgentDefault }
   | { type: "quota.changed"; quota: AgentQuota }
   | SteerChange
-  | IdeasChange;
+  | IdeasChange
+  | DesignsChange;
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
 
@@ -188,11 +192,12 @@ export type CoreCommand =
   | { type: "comment.save"; comment: PassageComment }
   | { type: "comment.remove"; discussionId: string; commentId: string }
   | { type: "brief.save"; discussionId: string; brief: Brief }
-  | IdeasCommand;
+  | IdeasCommand
+  | DesignsCommand;
 
-export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string };
+export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string };
 
-export interface CommandResults extends IdeasResults {
+export interface CommandResults extends IdeasResults, DesignsResults {
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -223,6 +228,7 @@ export interface CommandResults extends IdeasResults {
   "text.copy": null;
   "link.open": { status: "opened" | "failed" };
   "brief.export": { status: "saved" | "cancelled" | "failed" };
+  "design.export": { status: "saved" | "cancelled" | "failed" };
 }
 
 /** The only object the renderer receives from the preload script. */
@@ -255,6 +261,7 @@ export interface OctaveBridge {
   removeComment(discussionId: string, commentId: string): Promise<CommandResults["comment.remove"]>;
   saveBrief(discussionId: string, brief: Brief): Promise<CommandResults["brief.save"]>;
   ideas: IdeasBridge;
+  designs: DesignsBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
   openLink(address: string): Promise<CommandResults["link.open"]>;
@@ -504,11 +511,20 @@ export function parseCommand(value: unknown): Command {
       if (typeof fileName !== "string" || !/^[\p{L}\p{N}-]{1,80}\.md$/u.test(fileName)) throw new InvalidCommandError("Invalid file name");
       return { type: "brief.export", fileName, text: text() };
     }
+    case "design.export": {
+      fields("fileName", "html");
+      const fileName = input["fileName"];
+      const html = parseMarkup(input["html"], maxExportLength);
+      if (typeof fileName !== "string" || !/^[\p{L}\p{N}-]{1,80}\.html$/u.test(fileName)) throw new InvalidCommandError("Invalid file name");
+      if (html === undefined) throw new InvalidCommandError("Invalid html");
+      return { type: "design.export", fileName, html };
+    }
     default: {
       const refuse = (reason: string): never => {
         throw new InvalidCommandError(reason);
       };
-      return parseIdeasCommand(input, { fields, id: parseId, text: parseText, object, count: parseCount, refuse }) ?? refuse("Unknown command");
+      const reader = { fields, id: parseId, text: parseText, object, count: parseCount, refuse };
+      return parseIdeasCommand(input, reader) ?? parseDesignsCommand(input, reader) ?? refuse("Unknown command");
     }
   }
 }

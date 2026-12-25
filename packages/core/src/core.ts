@@ -11,6 +11,7 @@ import {
   type CommandResults,
   type CoreCommand,
   type Decision,
+  type DesignDocument,
   type Discussion,
   type PassageComment,
   type PermissionRequest,
@@ -29,6 +30,7 @@ import {
 } from "@octave/contracts";
 import type { AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
+import { Designs } from "./designs/designs.ts";
 import { buildDiscussionHandoff, renderDiscussionHandoff } from "./discussion-handoff.ts";
 import { Ideas } from "./ideas/ideas.ts";
 import { runIdFor } from "./ids.ts";
@@ -83,6 +85,7 @@ export class Core {
   readonly #options: CoreOptions;
   readonly #store: Store;
   readonly #ideas: Ideas;
+  readonly #designs: Designs;
   /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
   readonly #links = new Map<string, Link>();
   readonly #steers: Steers;
@@ -98,6 +101,7 @@ export class Core {
     this.#options = options;
     this.#store = new Store(options.databasePath);
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
+    this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     const stored = this.#store.cachedRates();
     this.#rates = stored && Date.parse(stored.observedAt) > Date.parse(bundledRates.observedAt) ? stored : bundledRates;
@@ -213,9 +217,20 @@ export class Core {
         if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         this.#store.saveBrief(command.discussionId, command.brief);
         return { status: "accepted" };
+      case "design.add":
+      case "design.branch":
+      case "design.approve":
+      case "design.get":
+      case "studio.resize":
+        return this.#designs.handle(command);
       default:
         return this.#ideas.handle(command);
     }
+  }
+
+  /** A mockup by the ID that never changes, for a handoff that runs in the core. Windows use `design.get`. */
+  designOf(revisionId: string): DesignDocument | undefined {
+    return this.#designs.find(revisionId);
   }
 
   /** The details of one reply. */

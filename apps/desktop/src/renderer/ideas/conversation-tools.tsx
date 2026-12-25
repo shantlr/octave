@@ -1,5 +1,5 @@
 import type { Discussion, WorkspaceSnapshot } from "@octave/contracts";
-import { useId, useRef, useState, type RefObject } from "react";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "../controls.tsx";
 import { sendKey } from "../shortcuts.ts";
 import { notesAround } from "./ideas-state.ts";
@@ -14,23 +14,29 @@ interface ConversationToolsProps {
   coreStopped: boolean;
   message: RefObject<HTMLTextAreaElement | null>;
   onOpenIdea: (ideaId: string) => void;
+  /** Switches for the other panes beside the discussion. */
+  children?: ReactNode;
 }
 
 /** One quiet line above the composer. It never touches the draft. */
-export function ConversationTools({ discussion, workspace, control, coreStopped, message, onOpenIdea }: ConversationToolsProps) {
+export function ConversationTools({ discussion, workspace, control, coreStopped, message, onOpenIdea, children }: ConversationToolsProps) {
   const { linked, saved } = notesAround(workspace.ideas, discussion);
   const count = linked.length + saved.length;
+  const linkedLabel = count === 1 ? "Linked idea" : `${count} linked ideas`;
   const receipt = control.receipt?.discussionId === discussion.id && saved.some(({ id }) => id === control.receipt!.ideaId) ? control.receipt : undefined;
   const capture = control.captures[discussion.id];
   const isUnsaved = useWrittenNote(capture?.ideaId)?.state === "failed";
   return (
     <div className="idea-tools">
       <Capture discussion={discussion} workspace={workspace} control={control} disabled={coreStopped} message={message} />
-      {count > 0 && (
-        <button type="button" className="quiet" aria-pressed={control.isPaneOpen(discussion.id)} onClick={() => control.togglePane(discussion.id)}>
-          <Icon name="idea" /> {count === 1 ? "Linked idea" : `${count} linked ideas`}
-        </button>
-      )}
+      <div role="group" aria-label="Beside the discussion" className="pane-switcher">
+        {count > 0 && (
+          <button type="button" className="quiet" aria-label={linkedLabel} title={linkedLabel} aria-pressed={control.isPaneOpen(discussion.id)} onClick={() => control.togglePane(discussion.id)}>
+            <Icon name="idea" /> <span>{linkedLabel}</span>
+          </button>
+        )}
+        {children}
+      </div>
       {capture && isUnsaved && (
         <span role="alert">
           Your idea is not saved.
@@ -54,7 +60,7 @@ export function ConversationTools({ discussion, workspace, control, coreStopped,
   );
 }
 
-type CaptureProps = Omit<ConversationToolsProps, "coreStopped" | "onOpenIdea"> & { disabled: boolean };
+type CaptureProps = Omit<ConversationToolsProps, "coreStopped" | "onOpenIdea" | "children"> & { disabled: boolean };
 
 /** Writes a thought down without leaving the conversation. */
 function Capture({ discussion, workspace, control, disabled, message }: CaptureProps) {

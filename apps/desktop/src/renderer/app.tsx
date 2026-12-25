@@ -1,7 +1,7 @@
 import { emptyBrief, resolveAgent, sidebarWidths, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Conversation } from "./conversation.tsx";
-import { DialogPresence } from "./controls.tsx";
+import { DialogPresence, Icon } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
 import { Handoff } from "./handoff.tsx";
 import { ConversationTools } from "./ideas/conversation-tools.tsx";
@@ -12,6 +12,13 @@ import { LinkedNotes } from "./ideas/linked-notes.tsx";
 import { SuggestionsButton } from "./ideas/links.tsx";
 import { Suggestions } from "./ideas/suggestions.tsx";
 import { useIdeas } from "./ideas/use-ideas.ts";
+import { Approvals } from "./studio/approvals.tsx";
+import { useDiscussionPanes } from "./studio/panes.ts";
+import { ReplyDesigns } from "./studio/reply-designs.tsx";
+import { StudioButton } from "./studio/studio-button.tsx";
+import "./studio/studio.css";
+import { Studio } from "./studio/studio.tsx";
+import { useStudio } from "./studio/use-studio.ts";
 import { LinksDialog, ProjectEditor } from "./project-editor.tsx";
 import { Settings, type SettingsPage } from "./settings.tsx";
 import { Sidebar } from "./sidebar.tsx";
@@ -51,6 +58,8 @@ export function App() {
   const panel = opened.find(({ isLeaving }) => !isLeaving)?.panel;
   const [createdId, setCreatedId] = useState<string>();
   const [problem, setProblem] = useState("");
+  /** Only matters in a small window with the Studio open. */
+  const [isListShown, setIsListShown] = useState(false);
   const { workspace, selectedId, ideasAt, unread, coreStopped } = state;
   const isReady = instance !== undefined && (workspace !== undefined || coreStopped);
 
@@ -81,6 +90,7 @@ export function App() {
   const close = () => setPanel(undefined);
   const select = (discussionId: string) => {
     setProblem("");
+    setIsListShown(false);
     dispatch({ type: "selected", discussionId });
   };
   const showNew = (discussionId: string) => {
@@ -98,6 +108,7 @@ export function App() {
 
   const openIdeas = (projectId: string, ideaId?: string) => {
     setProblem("");
+    setIsListShown(false);
     ideas.clearJump();
     dispatch({ type: "ideas-opened", place: { projectId, ...(ideaId !== undefined && { ideaId }) } });
     close();
@@ -120,7 +131,9 @@ export function App() {
     close();
     return true;
   };
-  const ideas = useIdeas({ workspace, dispatch, onProblem: setProblem, onShow: showNew, onReopen: reopen });
+  const panes = useDiscussionPanes();
+  const studio = useStudio({ workspace, dispatch, panes });
+  const ideas = useIdeas({ workspace, dispatch, panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
 
   const saveProject = async (project: Project) => {
     if (panel?.type === "project" && panel.project) {
@@ -142,7 +155,7 @@ export function App() {
   const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
 
   return (
-    <div className="app">
+    <div className="app" data-list={isListShown || undefined}>
       <Sidebar
         initialWidth={workspace?.sidebarWidth ?? sidebarWidths.initial}
         instance={instance}
@@ -193,13 +206,23 @@ export function App() {
           onHandoff={() => setPanel({ type: "handoff" })}
           headerActions={
             <>
+              {/* Only seen while a small window gives the place of the list to the Studio. */}
+              <button className="quiet show-discussions" aria-label="Show discussions" title="Show discussions" aria-expanded={isListShown} onClick={() => setIsListShown(true)}>
+                <Icon name="list" />
+              </button>
               {pending.length > 0 && <SuggestionsButton count={pending.length} onOpen={() => setPanel({ type: "suggestions", projectId: project.id })} />}
               <button className="outline" onClick={() => openIdeas(project.id)}>
                 Ideas
               </button>
             </>
           }
-          tools={(message) => <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)} />}
+          tools={(message) => (
+            <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)}>
+              <StudioButton discussion={discussion} control={studio} message={message} />
+            </ConversationTools>
+          )}
+          afterReply={(entry) => <ReplyDesigns entry={entry} discussion={discussion} workspace={workspace} control={studio} disabled={coreStopped} />}
+          afterRun={(runId) => <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />}
           onSaveIdea={({ id, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${id}`, words || quote, { discussionId: discussion.id, entryId, quote, start })}
           jump={ideas.jump?.source.discussionId === discussion.id ? ideas.jump : undefined}
           onJumped={ideas.clearJump}
@@ -209,6 +232,12 @@ export function App() {
       )}
       {workspace && discussion && project && !ideasProject && ideas.isPaneOpen(discussion.id) && (
         <LinkedNotes key={`notes-${discussion.id}`} discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)} />
+      )}
+      {workspace && discussion && project && !ideasProject && studio.isOpen(discussion.id) && (
+        <>
+          <Studio key={`studio-${discussion.id}`} discussion={discussion} workspace={workspace} control={studio} coreStopped={coreStopped} />
+          <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
+        </>
       )}
 
       {opened.map(({ id, panel, isLeaving }) => (
@@ -294,9 +323,9 @@ export function App() {
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-function findUnused({ discussions, runs, drafts, ideas }: WorkspaceSnapshot, projectId: string) {
+function findUnused({ discussions, runs, drafts, ideas, designs }: WorkspaceSnapshot, projectId: string) {
   return discussions.find(
-    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !drafts[id] && !ideas.links.some(({ discussionId }) => discussionId === id) && !runs.some(({ discussionId }) => discussionId === id),
+    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !drafts[id] && !ideas.links.some(({ discussionId }) => discussionId === id) && !designs.revisions.some(({ discussionId }) => discussionId === id) && !runs.some(({ discussionId }) => discussionId === id),
   );
 }
 
