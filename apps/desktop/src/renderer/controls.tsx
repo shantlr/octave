@@ -10,6 +10,7 @@ const paths = {
   check: "m3.5 8.5 3 3 6-7",
   send: "M8 13V3M3.5 7.5 8 3l4.5 4.5",
   comment: "M2.5 3h11v8h-6L4.5 13.5V11h-2z",
+  details: "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12M8 7.3v3.4M8 5.1h.01",
   settings: "M2 5h6M12 5h2M2 11h2M8 11h6M10 3.2v3.6M6 9.2v3.6",
   agents: "M8 2 13.5 5v6L8 14l-5.5-3V5zM2.5 5 8 8l5.5-3M8 8v6",
   projects: "M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z",

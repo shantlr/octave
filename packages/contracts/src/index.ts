@@ -5,6 +5,7 @@ export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import type { Brief } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
+import type { ReplyUsage } from "./usage.ts";
 
 export const scenarioNames = ["empty", "busy-workspace", "interrupted-agent", "long-history"] as const;
 export type ScenarioName = (typeof scenarioNames)[number];
@@ -138,6 +139,8 @@ export type ChangeResult<Reason extends string = never> = { status: "accepted" }
 
 export type HistoryResult = { status: "loaded"; page: HistoryPage } | { status: "rejected"; reason: "unknown-discussion" };
 
+export type UsageResult = { status: "loaded"; usage: ReplyUsage } | { status: "rejected"; reason: "unknown-run" };
+
 export type SaveDraftResult = { status: "saved" } | { status: "rejected"; reason: "unknown-discussion" };
 
 export type CoreCommand =
@@ -149,6 +152,7 @@ export type CoreCommand =
   | { type: "request.answer"; runId: string; requestId: string; decision: Decision }
   | { type: "sidebar.resize"; width: number }
   | { type: "history.get"; discussionId: string; before: number | null }
+  | { type: "usage.get"; runId: string }
   /** New IDs come from the window, so a repeated command cannot create a second record. */
   | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
@@ -175,6 +179,7 @@ export interface CommandResults {
   "request.answer": AnswerResult;
   "sidebar.resize": null;
   "history.get": HistoryResult;
+  "usage.get": UsageResult;
   "project.create": ChangeResult<"id-conflict">;
   "project.update": ChangeResult<"unknown-project">;
   "discussion.create": ChangeResult<"unknown-project" | "id-conflict">;
@@ -206,6 +211,7 @@ export interface OctaveBridge {
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
   saveSidebarWidth(width: number): Promise<null>;
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
+  getUsage(runId: string): Promise<UsageResult>;
   createProject(project: Project, discussionId: string): Promise<CommandResults["project.create"]>;
   updateProject(project: Project): Promise<CommandResults["project.update"]>;
   createDiscussion(discussionId: string, projectId: string): Promise<CommandResults["discussion.create"]>;
@@ -379,8 +385,9 @@ export function parseCommand(value: unknown): Command {
       return { type: "message.submit", discussionId: id("discussionId"), submissionId: id("submissionId"), text: message, selection: parseSelection(input["selection"]), ...(input["draft"] !== undefined && { draft: parseSubmittedDraft(input["draft"]) }) };
     }
     case "run.cancel":
+    case "usage.get":
       fields("runId");
-      return { type: "run.cancel", runId: id("runId") };
+      return { type: input["type"], runId: id("runId") };
     case "request.answer": {
       fields("runId", "requestId", "decision");
       const decision = input["decision"];

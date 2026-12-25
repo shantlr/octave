@@ -46,7 +46,8 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 /* The plus and the menus stay quiet until the pointer or the keyboard gets there. Touch has neither. */
 @media (hover: hover) {
   .projects-heading:not(:hover) > .quiet:not(:focus-visible),
-  .project-heading:not(:hover) > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
+  .project-heading:not(:hover) > .quiet:not(:focus-visible, :has(+ :popover-open)),
+  .reply:not(:hover) > .byline > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
 }
 .projects { flex: 1; min-height: 0; overflow-y: auto; }
 .project-heading { display: flex; align-items: center; padding: 8px 0 2px; }
@@ -94,7 +95,9 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .request { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 24px; }
 .reply small { font-size: 12px; font-weight: 400; color: var(--sub); }
 .bubble { min-width: 0; padding: 12px 15px; border-radius: 15px 15px 4px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
-.reply > strong { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 14px; }
+.byline { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 14px; }
+/* As high as the icon beside it, so the line stays the same when the reply is finished. */
+.byline .quiet { min-width: 24px; height: 24px; padding: 0 4px; }
 .markdown { overflow-wrap: anywhere; }
 .markdown > * + * { margin-top: 12px; }
 .markdown .plain { white-space: pre-wrap; }
@@ -194,6 +197,22 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .address .outline { color: var(--ink); }
 .agent-popover { width: 340px; padding: 16px; position-area: top span-right; }
 .agent-popover small { display: block; margin-top: 12px; color: var(--sub); }
+
+/* Belongs to its reply, so it leaves together with it. */
+.details { width: min(400px, 100vw - 24px); max-height: min(520px, 100vh - 24px); padding: 16px 18px; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; position-visibility: anchors-visible; overscroll-behavior: contain; font-size: 13px; line-height: 1.45; cursor: auto; }
+/* Drawn once its content is there, so it never opens empty and grows. */
+.details.loading { visibility: hidden; }
+.details h3 { font-size: 14px; font-weight: 620; }
+.details h4 { margin: 0; font-size: 13px; font-weight: 570; overflow-wrap: anywhere; }
+.details section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.details small, .details p { font-size: 12px; color: var(--sub); }
+.details p { margin-top: 5px; }
+.details .line { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.details .line > :is(.amount, small) { flex: none; }
+.details .amount, .details dd { font-variant-numeric: tabular-nums; }
+.details dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 0; }
+.details dt { font-size: 11px; color: var(--sub); }
+.details dd { margin: 0; }
 
 .agent-fields { display: grid; gap: 10px; }
 .field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; font-weight: 550; }

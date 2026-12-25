@@ -129,6 +129,10 @@ export class Core {
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return { status: "loaded", page: this.#store.history(discussionId, before) };
       }
+      case "usage.get": {
+        const usage = this.usageOf(command.runId);
+        return usage ? { status: "loaded", usage } : { status: "rejected", reason: "unknown-run" };
+      }
       case "project.create":
         return this.#createProject(command);
       case "project.update": {
@@ -190,7 +194,7 @@ export class Core {
     }
   }
 
-  /** The details of one reply. Not a command yet, so no window can ask for it. */
+  /** The details of one reply. */
   usageOf(runId: string): ReplyUsage | undefined {
     const [record] = this.#store.usageRecords({ runId });
     return record && describeReply(record, this.#rates);
@@ -258,6 +262,7 @@ export class Core {
       const id = `${discussionId}-turn-${turn}`;
       const run: Run = { id, discussionId, submissionId: id, status: "completed", failure: null, agent: sampleSelection, effectiveAgent: null, usage: null };
       this.#store.addRun(run, { connectionId: id, sessionId: null, origin: "scenario" });
+      this.#store.setRunSource(id, "sample");
       this.#store.addEntry({ id: `${id}-request`, discussionId, runId: id, role: "user", text: `Sample question ${turn}` });
       this.#store.addEntry({ id: `${id}-reply`, discussionId, runId: id, role: "agent", text: `Sample answer ${turn}. ${"It has a few lines, like most answers do. ".repeat((turn % 4) + 1)}` });
     }

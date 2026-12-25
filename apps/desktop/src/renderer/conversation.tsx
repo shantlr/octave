@@ -16,12 +16,13 @@ import {
   type Run,
   type WorkspaceSnapshot,
 } from "@octave/contracts";
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import icon from "../../../../docs/brand/octave-app-icon.svg";
 import { AgentFields, describeAgent, failures, problems } from "./agent-choice.tsx";
 import { CommentChips, useCommenting } from "./comments.tsx";
 import { Icon, Menu } from "./controls.tsx";
 import { Markdown } from "./markdown.tsx";
+import { ReplyDetails } from "./reply-details.tsx";
 import { isMac, isSendShortcut, sendKey } from "./shortcuts.ts";
 
 interface ConversationProps {
@@ -84,7 +85,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
           {runs.map((run) => (
             <article key={run.id} data-run={run.id}>
               {entries.get(run.id)?.map((entry) => (
-                <EntryView key={entry.id} entry={entry} isFinished={!isLive(run.status)} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} />
+                <EntryView key={entry.id} entry={entry} run={run} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={describeAgent(workspace.catalog, { backendId: run.agent.backendId, modelId: null, thinkingId: null })} />
               ))}
               {requests.get(run.id)?.map((request) => (
                 <Permission key={request.id} request={request} disabled={coreStopped} />
@@ -161,13 +162,15 @@ function Header({ discussion, workspace, isWorking, coreStopped, problem, onRena
 
 interface EntryViewProps {
   entry: Entry;
-  isFinished: boolean;
+  run: Run;
+  onHold: (isHeld: boolean, holder: string) => void;
   comments: PassageComment[] | undefined;
   agentName: string;
+  backendName: string;
 }
 
 /** Only the growing reply is drawn again while text arrives, however long the discussion is. */
-const EntryView = memo(function EntryView({ entry, isFinished, comments, agentName }: EntryViewProps) {
+const EntryView = memo(function EntryView({ entry, run, onHold, comments, agentName, backendName }: EntryViewProps) {
   if (entry.role === "user") {
     return (
       <div className="request">
@@ -175,11 +178,13 @@ const EntryView = memo(function EntryView({ entry, isFinished, comments, agentNa
       </div>
     );
   }
+  const isFinished = !isLive(run.status);
   return (
     <div className="reply" data-testid="reply">
-      <strong>
-        <img src={icon} alt="" width="24" height="24" /> Octave <small>{agentName}</small>
-      </strong>
+      <div className="byline">
+        <img src={icon} alt="" width="24" height="24" /> <strong>Octave</strong> <small>{agentName}</small>
+        {isFinished && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}
+      </div>
       <Markdown text={entry.text} entryId={entry.id} isFinished={isFinished} comments={comments} />
     </div>
   );
@@ -437,8 +442,8 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
   /** The height the reader has seen. Text that arrived since then is not part of it. */
   const seenHeight = useRef(0);
   const losesFocus = useRef(false);
-  /** While someone writes a comment, the end is not followed. */
-  const isHeld = useRef(false);
+  /** While someone writes a comment or reads the details of a reply, the end is not followed. One can open before the other has closed. */
+  const holders = useRef(new Set<string>());
 
   const measure = () => {
     const { scrollHeight, scrollTop, clientHeight } = ref.current!;
@@ -451,14 +456,18 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
     else readingPlaces.set(discussionId, place.current);
   };
 
-  const hold = (value: boolean) => {
-    if (value === isHeld.current) return;
-    isHeld.current = value;
+  // Stays the same function, so finished replies are not drawn again while text arrives.
+  const hold = useCallback((value: boolean, holder = "note") => {
+    const wasHeld = holders.current.size > 0;
+    if (value) holders.current.add(holder);
+    else holders.current.delete(holder);
+    // Without a thread, the discussion is being left.
+    if (value ? wasHeld : !wasHeld || holders.current.size > 0 || !ref.current) return;
     const { scrollHeight, scrollTop, clientHeight } = ref.current!;
     // Text may have arrived below in the meantime. Going there now would take the reader away.
     if (!value) isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24;
     measure();
-  };
+  }, [discussionId]);
 
   /** False when there is nothing more to get. */
   const loadOlder = async () => {
@@ -490,7 +499,7 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
     isAtEnd.current = place.current === undefined;
     // Runs before the next frame is drawn, for new text and for a pane that changes its size.
     const settle = () => {
-      if (isAtEnd.current && !isHeld.current) thread.scrollTop = thread.scrollHeight;
+      if (isAtEnd.current && holders.current.size === 0) thread.scrollTop = thread.scrollHeight;
       else if (place.current) returnTo(thread, place.current);
       lastTop.current = thread.scrollTop;
       seenHeight.current = thread.scrollHeight;

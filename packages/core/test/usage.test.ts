@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ModelUsage, RunUsage, UsageSource } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { AgentConnector, AgentMessage } from "../src/agent.ts";
+import { ScriptedAgent, type AgentConnector, type AgentMessage } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
 import { migrations } from "../src/migrations.ts";
 import { bundledRates } from "../src/pricing/litellm.ts";
@@ -278,4 +278,20 @@ test("a turn that lost its earlier answers stays partial after a restart, and it
   expect(again.usageOf(silent)).toMatchObject({ report: "partial", apiEquivalent: { status: "unknown" } });
   expect(again.core.usageTotals("everything").apiEquivalent).toMatchObject({ completeRuns: 0, partialRuns: 1, unknownRuns: 1 });
   again.core.close();
+});
+
+test("a window gets the same details through a command, and an unknown run is refused", () => {
+  const { core, run, usageOf } = open();
+  const runId = run("s", usage([haiku(1000)], 0.3));
+  expect(core.handle({ type: "usage.get", runId })).toEqual({ status: "loaded", usage: usageOf(runId) });
+  expect(core.handle({ type: "usage.get", runId: "nobody" })).toEqual({ status: "rejected", reason: "unknown-run" });
+  core.close();
+});
+
+test("the made-up history of a scenario counts as samples", () => {
+  const core = new Core({ databasePath: path, scenario: scenarios["long-history"], agent: new ScriptedAgent({ script: () => [] }), record: () => {}, onEvent: () => {} });
+  const { runs } = core.handle({ type: "workspace.get" });
+  expect(runs.length).toBeGreaterThan(1);
+  expect(new Set(runs.map(({ id }) => core.usageOf(id)!.source))).toEqual(new Set(["sample"]));
+  core.close();
 });

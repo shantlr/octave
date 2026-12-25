@@ -7,6 +7,7 @@ test("valid commands pass unchanged", () => {
     { type: "draft.save", discussionId: "d", text: "" },
     { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello", selection: { backendId: "b", modelId: null, thinkingId: "high" } },
     { type: "run.cancel", runId: "r" },
+    { type: "usage.get", runId: "r" },
     { type: "request.answer", runId: "r", requestId: "q", decision: "deny" },
     { type: "link.open", address: "https://example.com/a?b=c#d" },
     { type: "link.open", address: "mailto:a@example.com" },
@@ -38,6 +39,8 @@ test.each([
   { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello", selection: { backendId: "b", modelId: null } },
   { type: "request.answer", runId: "r", requestId: "q", decision: "always" },
   { type: "draft.save", discussionId: "d\0", text: "" },
+  { type: "usage.get" },
+  { type: "usage.get", runId: "r", scope: "everything" },
   { type: "sidebar.resize", width: 199 },
   { type: "sidebar.resize", width: 250.5 },
 ])("invalid command %# is refused", (command) => {
