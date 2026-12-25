@@ -336,9 +336,6 @@ body.study{--paper:white;--side:#f6f7fc;--tone:#eeeffb;--line:#e6e7f1;--blue:#59
 .study #topics .group{margin-top:16px}
 .study #topics .topic[aria-current=true]{background:#e8e8fd;color:var(--blue)}
 .study #rail #newTopic{border-radius:10px}
-.study .group[data-group="0"] .tile{background:#7166da!important}
-.study .group[data-group="1"] .tile{background:#37988d!important}
-.study .group[data-group="2"] .tile{background:#cd7656!important}
 .study.closed #talk{background:linear-gradient(165deg,#f8f8ff,white 48%)}
 .study.closed #thread{padding:clamp(18px,4vh,42px) max(24px,calc((100% - 810px)/2)) 18px}
 .study.closed #thread .eyebrow{display:none}
@@ -496,12 +493,87 @@ body[data-look=immersive]{--paper:#252338;--side:#18172b;--tone:#36334e;--line:#
 .busy .compare .ref{margin:0}
 .busy .parked{font-size:13px;color:var(--sub);border-left:2px solid var(--line);padding-left:12px;margin:16px 0}
 </style>
+<style>
+#rail .projectTools,#rail #preferences{display:flex;align-items:center;color:var(--sub);padding:4px 8px;gap:6px;min-height:34px}
+#rail .projectTools{justify-content:space-between;font-size:12px;font-weight:600;margin-top:8px}
+#rail #addProject{font-size:17px;min-height:26px;width:26px;padding:0;color:var(--sub)}
+@media(hover:hover) and (pointer:fine){
+ #rail .projectTools:not(:hover) #addProject:not(:focus-visible){opacity:0}
+}
+#projectEditor [data-dependent] .setting{display:flex;align-items:center;justify-content:space-between;margin:12px 0 0;gap:8px}
+#projectEditor [data-dependent] select{width:55%}
+#projectEditor [data-dependent] small{display:none}
+#settingsPane [data-dependent] select,#settingsPane [data-setting=agent]{width:180px}
+#settingsPane select:disabled{opacity:.65}
+#settingsPane .sampleNote{margin:17px 0;color:var(--sub);font-size:12px}
+
+#rail #preferences{width:100%;text-align:left}
+#rail #preferences kbd{font-size:11px;background:var(--paper)}
+.projectHeading{display:flex;align-items:center;gap:1px;margin-top:7px}
+#rail #topics .projectHeading .group{min-width:0;flex:1;margin:0;padding-right:2px}
+#rail #topics .projectHeading .projectMenu{color:var(--sub);width:27px;min-height:28px;padding:0;letter-spacing:1px}
+.app.compact #topics .topic{min-height:27px;padding-block:4px}
+.app.large #thread{font-size:17px}
+.panelDialog{width:min(468px,94vw);padding:0;border-radius:20px;max-height:92dvh;box-shadow:0 24px 80px #17183030}
+.panelDialog::backdrop{background:#16153142;backdrop-filter:blur(3px)}
+.panelDialog h2{font-size:21px;letter-spacing:-.7px;margin:0;line-height:1.35}
+.panelDialog .closePanel{padding:4px;min-height:30px;width:30px;color:var(--sub)}
+.panelDialog :is(input:not([type=checkbox]),select,textarea){background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font:inherit;min-width:0}
+.panelDialog :is(input,textarea,select):focus{outline:2px solid var(--blue);outline-offset:1px}
+.panelDialog label,.panelDialog b{font-size:13px;font-weight:580}
+.panelDialog small{display:block;line-height:1.55;margin-top:3px}
+#projectEditor{padding:23px 26px}
+#projectEditor label{display:block;margin:20px 0 7px}
+#projectEditor .tile{height:42px;width:42px;font-size:19px;border-radius:12px}
+#projectEditor input{width:100%}
+#tints{display:flex;gap:12px;margin:14px 0 0 54px}
+#tints button{background:var(--tint);min-height:18px;width:18px;border-radius:50%;padding:0}
+#tints [aria-pressed=true]{outline:1.5px solid var(--tint);outline-offset:3px}
+#projectEditor .repoRow{margin:8px 0;display:flex;gap:5px}
+#projectEditor .repoRow button{padding:6px}
+#projectEditor #attachRepo{color:var(--blue);padding-inline:0;min-height:26px}
+#projectEditor .footer{margin-top:22px;border-top:1px solid var(--line);padding-top:17px;display:flex;gap:10px;justify-content:flex-end}
+#projectEditor .footer button{padding:8px 14px}
+#projectError{color:#c44738;font-size:13px}
+#projectEditor select{width:100%}
+#prefs[open]{display:grid;grid-template-columns:194px minmax(0,1fr);width:min(810px,94vw);height:min(560px,90dvh)}
+#prefs nav{background:var(--side);padding:22px 12px;border-right:1px solid var(--line)}
+#prefs nav h2{padding:3px 11px 22px;font-size:18px}
+#prefs nav button{width:100%;justify-content:flex-start;min-height:38px;gap:10px;margin-bottom:3px}
+#prefs nav [aria-current=true]{background:var(--paper);box-shadow:0 1px 5px #20203a10;color:var(--blue);font-weight:600}
+#prefs .closePanel{position:absolute;top:15px;right:15px}
+#settingsPane{padding:28px 34px;overflow:auto;min-width:0}
+#settingsPane h2{margin-bottom:6px;padding-right:22px}
+#settingsPane h3{margin:26px 0 4px;color:var(--blue);font-weight:600}
+#settingsPane textarea{width:100%;height:130px;margin:10px 0}
+#settingsPane .setting{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);text-align:left;border-radius:0;white-space:normal;overflow-wrap:anywhere}
+#settingsPane select{max-width:48%;font-size:13px;padding:7px 8px}
+#settingsPane input[type=checkbox]{appearance:none;flex:none;width:34px;height:20px;border-radius:20px;background:#b9bbca;padding:3px;margin:0;cursor:pointer}
+#settingsPane input:checked{background:var(--blue)}
+#settingsPane input:before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:white}
+#settingsPane input:checked:before{transform:translateX(14px)}
+#settingsPane .tile{width:30px;height:30px;border-radius:9px}
+#settingsPane .setting svg{color:var(--sub)}
+#settingsPane .setting .grow{min-width:0}
+#settingsPane #filterProjects{width:100%;margin-top:18px}
+#settingsPane .projectActions{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+#settingsPane .projectActions button{font-size:12px}
+@media(max-width:650px){
+ #prefs[open]{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+ #prefs nav{display:flex;gap:4px;padding:12px 40px 10px 10px;border-bottom:1px solid var(--line)}
+ #prefs nav button{font-size:12px;justify-content:center;padding:5px 3px;min-height:32px}
+ #prefs nav svg,#prefs nav h2{display:none}
+ #prefs .closePanel{right:6px;top:12px}
+ #settingsPane,#projectEditor{padding:20px}
+ #settingsPane .setting{gap:9px}
+}
+</style>
 <body class="app closed"><div id="shade"></div>
 <aside id="rail">
  <div class="brand"><div class="logo"><img width="29" height="29" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MDAiIGhlaWdodD0iNDAwIiB2aWV3Qm94PSIwIDAgNDAwIDQwMCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJPY3RhdmUiPgogIDx0aXRsZT5PY3RhdmU8L3RpdGxlPgogIDxwYXRoIGZpbGw9IiM1OTQ1QjYiIGZpbGwtcnVsZT0iZXZlbm9kZCIgZD0iCiAgICBNIDMzLjUgMjc3LjUKICAgIEMgMjEgMjUxIDE0IDIyMyAxNCAxOTMKICAgIEMgMTQgOTAgOTcgOCAyMDAgOAogICAgQyAzMDMgOCAzODYgOTIgMzg2IDE5OAogICAgQyAzODYgMzA1IDMwNCAzOTIgMTk5IDM5MgogICAgQyAxMzQgMzkyIDc2IDM1NyA0MiAyOTMKICAgIEMgNzYgMjQzIDEzMyAyMTIgMTkwIDE5MAogICAgQyAyNDkgMTY3IDMxNiAxNDQgMzE2IDk2CiAgICBDIDMxNiA2NSAyOTAgMzUgMjUzIDM1CiAgICBDIDE5MyAzNSAxMTEgMTIyIDExMyAxOTYKICAgIEMgNzcgMjE5IDUxIDI0NSAzMy41IDI3Ny41IFoKICAgIE0gOTQgMzA1CiAgICBDIDk4IDI2NCAxNjQgMjE2IDIxOCAyMDEKICAgIEMgMjYwIDE4OSAyOTAgMjA4IDI5MCAyNDYKICAgIEMgMjkwIDI5NiAyMzkgMzQ1IDE4MCAzNjAKICAgIEMgMTMzIDM3MiA4OSAzNTIgOTQgMzA1IFoiLz4KPC9zdmc+Cg==" alt="">Octave</div><button id="fold" aria-label="Collapse projects"></button></div>
  <button id="newTopic">New discussion</button>
- <button id="attention" hidden></button><nav id="topics" aria-label="Active projects"></nav>
- <div id="railbottom"><a class="studyLink" href="?busy">Try busy workspace ↗</a><button id="report">Report a problem</button>
+ <button id="attention" hidden></button><div class="projectTools">Projects<button id="addProject" aria-label="New project" title="New project"><span aria-hidden="true">＋</span></button></div><nav id="topics" aria-label="Active projects"></nav>
+ <div id="railbottom"><button id="preferences" aria-keyshortcuts="Meta+, Control+,"><span class="grow">Settings</span><kbd>⌘ ,</kbd></button><a class="studyLink" href="?busy">Try busy workspace ↗</a><button id="report">Report a problem</button>
  <div id="comparisons"><div class="caption"><button id="styleToggle" aria-expanded="true" aria-controls="styles">Workspace style</button><button id="cycle"></button></div><div id="styles"></div></div></div>
 </aside>
 <div id="railResize" role="separator" aria-label="Resize projects" aria-orientation="vertical" tabindex="0"></div>
@@ -528,6 +600,8 @@ body[data-look=immersive]{--paper:#252338;--side:#18172b;--tone:#36334e;--line:#
 </section>
 </div>
 <dialog><div class="row space"><strong></strong><button id="dismiss" aria-label="Close dialog"></button></div><div id="options"></div></dialog>
+<dialog id="prefs" class="panelDialog" aria-label="Settings"><nav aria-label="Settings sections"></nav><div id="settingsPane" style="overflow-wrap:anywhere"></div><button class="closePanel" aria-label="Close settings">×</button><small id="prefsStatus" role="status"></small></dialog>
+<dialog id="projectEditor" class="panelDialog" aria-label="Project details"></dialog>
 <dialog id="notes" aria-label="Comment"></dialog>
 
 <dialog id="transfer" aria-labelledby="packageTitle">
@@ -552,7 +626,7 @@ const paths={
  left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',down:'M5 9l7 7 7-7',
  grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  check:'M4 13l5 5L20 6',pick:'M8 3H3v5m13-5h5v5M3 16v5h5m2-11 11 4-5 2-2 5z',
- full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',close:'M6 6l12 12M6 18 18 6',
+ tune:'M3 6h4m4 0h10M3 18h10m4 0h4M7 4h4v4H7zM13 16h4v4h-4z',full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',close:'M6 6l12 12M6 18 18 6',
  send:'M12 20V4m-7 7 7-7 7 7',plus:'M4 12h16M12 4v16',chat:'M4 4h16v13H9l-5 4z',
  loop:'M3 10a9 9 0 1 1 2 8M3 4v6h6M12 8v5l4 2',arrow:'M6 18 18 6M7 6h11v11',
  menu:'M4 6h16M4 12h10M4 18h16',box:'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10',
@@ -990,10 +1064,12 @@ const shortcuts=[
  ['r','Revisions',()=>revisions()],
 ]
 document.onkeydown=e=>{
+ if(!e.isComposing&&(e.metaKey||e.ctrlKey)&&e.key===','&&!document.querySelector('dialog[open]')){e.preventDefault();openPreferences();return}
  if(e.key==='Escape'&&document.body.classList.contains('drawer')&&!document.querySelector('dialog[open]')){toggleRail();return}
- if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return
+ if(e.defaultPrevented||e.isComposing||e.altKey||document.querySelector('dialog[open]'))return
+ if((e.ctrlKey||e.metaKey)&&!(e.target===$('textarea')&&e.key==='Enter'))return
  if(e.target.isContentEditable||e.target.matches('textarea,input,select')){
-  if(e.key==='Enter'&&e.target===$('textarea')&&!e.shiftKey){e.preventDefault();if(!$('#send').disabled)$('form').requestSubmit()}
+  if(e.key==='Enter'&&e.target===$('textarea')&&!e.shiftKey&&(settings.send!=='⌘ / Ctrl + Enter'||e.metaKey||e.ctrlKey)){e.preventDefault();if(!$('#send').disabled)$('form').requestSubmit()}
   if(e.key==='Escape')e.target.blur()
   return
  }
@@ -1516,7 +1592,7 @@ function navigation(){
   if(!rows)return ''
   const pending=group.folded&&busy?jobs().filter(({t})=>t.project===name&&t.job.waiting).length:0
   const badge=pending?'<small class="waiting">'+pending+' review</small>':''
-  return '<button class="group" data-group="'+i+'" aria-expanded="'+!group.folded+'"><span class="tile" style="background:'+['#b55538','#567994','#508477','#8a698e'][i%4]+'">'+esc(name[0].toUpperCase())+'</span><span class="grow" style="text-align:left">'+esc(name)+'</span>'+badge+icon(group.folded?'right':'down')+'</button>'+(group.folded?'':rows)
+  return '<div class="projectHeading"><button class="group" data-group="'+i+'" aria-expanded="'+!group.folded+'"><span class="tile" style="background:'+projectColor(name)+'">'+esc(name[0].toUpperCase())+'</span><span class="grow" style="text-align:left">'+esc(name)+'</span>'+badge+icon(group.folded?'right':'down')+'</button><button class="projectMenu" aria-label="'+esc(name)+' project menu" data-manage="'+i+'">···</button></div>'+(group.folded?'':rows)
  }).join('')||'<p class="muted">No open discussions.</p>'
  $('#crumb').innerHTML=active()?esc(active().project)+' &nbsp; / &nbsp; <b>'+esc(active().title)+'</b>':''
 }
@@ -1600,6 +1676,7 @@ function capture(message){
  if(!message)return
  const note={type:'idea',message,decided:/^(decision:|we decided|let.s go with)/i.test(message)}
  s.timeline.push(note)
+ if(active().untitled){active().title=message.split('\n')[0].slice(0,60);active().untitled=false}
  active().status=''
  s.prompt=$('textarea').value='';s.base=null
  render();$('#thread').scrollTop=$('#thread').scrollHeight
@@ -1622,8 +1699,8 @@ function switchTopic(i){
  desk.selected=i;s=active().data;library().folded=false
  task=project=0;filter=false;setPick(false);feedback('')
  $('textarea').value=s.prompt
- resizePane();render()
- if(busy)$('#topics [aria-current=true]')?.scrollIntoView({block:'nearest'})
+ resizePane();render();applyPreferences()
+ $('#topics [aria-current=true]')?.scrollIntoView({block:'nearest'})
  $('#thread').scrollTop=s.timeline.length||active().job?$('#thread').scrollHeight:0
 }
 function newTopic(){
@@ -1686,6 +1763,7 @@ document.addEventListener('click',e=>{
   job.answer=d.answer==='undo'?null:job.choices[+d.answer]
   render();$('#thread').scrollTop=$('#thread').scrollHeight
  }
+ if(d.manage!=null)openPreferences("Projects",projectNames()[+d.manage])
  if(d.topic!=null)switchTopic(+d.topic)
  if(d.group!=null){const g=Object.values(desk.projects)[d.group];g.folded=!g.folded;navigation();save()}
  if(d.lookChoice){desk.look=d.lookChoice;appearance();save()}
@@ -1699,6 +1777,197 @@ control('#explore','grid','Explore sidebar mockups',explore,'Mockups')
 control('#more','down','Discussion actions',topicActions)
 control('#report','chat','Report a problem',report,'Report a problem')
 
+const prefs=$('#prefs'), editor=$('#projectEditor')
+const palette={Violet:'#7166da',Jade:'#37988d',Clay:'#cd7656',Plum:'#9662ab',Blue:'#537cbe',Rose:'#ca6185'}
+const prefKey='octave-settings-v1'
+let settings={}
+try{settings=JSON.parse(localStorage.getItem(prefKey))||{}}catch{}
+function applyPreferences(){
+ document.body.classList.toggle('compact',!!settings.compact)
+ document.body.classList.toggle('large',!!settings.large)
+ $('#base').title='Agent preference · '+agentSummary(library())+' (simulation)'
+}
+const agents=['Ask each time','Codex','Claude Code']
+const choices=(list,current)=>list.map(v=>'<option value="'+esc(v)+'" '+(v===current?'selected':'')+'>'+esc(v)+'</option>').join('')
+const projectNames=()=>Object.keys(desk.projects)
+const projectColor=name=>desk.projects[name].color||Object.values(palette)[projectNames().indexOf(name)%6]
+const norm=value=>value.trim().normalize('NFC').toLowerCase()
+// Illustrative offline catalog. In the desktop app the adapter supplies capabilities.
+const standardLevels=['Low','Medium','High','Extra high','Max']
+const catalogByAgent={
+ Codex:{'GPT-6.3-Astra':[...standardLevels,'Ultra','Persistent'],'GPT-6.2-Astra':[...standardLevels,'Ultra'],'GPT-Reserve':standardLevels},
+ 'Claude Code':{'Opus':standardLevels,'Sonnet':standardLevels,'Haiku':[]}
+}
+const modelDefault='Backend default', levelDefault='Model default'
+function agentSummary(profile){
+ const selected=profile.agent?profile:settings
+ return [selected.agent||agents[0],selected.model,selected.effort].filter(Boolean).join(' · ')
+}
+function setupAgentFields(root,profile,projectMode){
+ const backend=root.querySelector(projectMode?'#pAgent':'[data-setting=agent]')
+ const model=root.querySelector('[data-model]'),effort=root.querySelector('[data-effort]')
+ function refreshModel(initial){
+  const models=catalogByAgent[backend.value]||{}
+  const levels=models[model.value]||[]
+  effort.innerHTML=choices([levelDefault,...levels],initial?profile.effort:'')
+  effort.disabled=!levels.length
+  root.querySelector('[data-effort-help]').textContent=levels.length?'Higher levels can use more time and tokens.':!model.selectedIndex?'Choose a model to see available levels.':'This sample model manages its own effort.'
+ }
+ function refreshBackend(initial){
+  const models=Object.keys(catalogByAgent[backend.value]||{})
+  root.querySelector('[data-dependent]').hidden=projectMode&&!models.length
+  model.innerHTML=choices([modelDefault,...models],initial?profile.model:'')
+  model.disabled=!models.length
+  refreshModel(initial)
+ }
+ function value(){
+  return {agent:backend.value,model:model.selectedIndex>0?model.value:'',effort:effort.selectedIndex>0?effort.value:''}
+ }
+ function update(){
+  if(!projectMode){
+   Object.assign(settings,value())
+   savePreferences()
+  }
+ }
+ backend.onchange=()=>{refreshBackend(false);update()}
+ model.onchange=()=>{refreshModel(false);update()}
+ effort.onchange=update
+ refreshBackend(true)
+ return value
+}
+function dependentFields(){
+ return '<div data-dependent><label class="setting"><span>Model<small>Available models depend on the backend.</small></span><select data-model aria-label="Model"></select></label><label class="setting"><span>Thinking level<small data-effort-help></small></span><select data-effort aria-label="Thinking level"></select></label></div>'
+}
+function editProject(name){
+ const old=name?desk.projects[name]:null
+ let tint=old?projectColor(name):palette.Violet
+ editor.innerHTML=`<div class="row space"><h2>${old?'Project settings':'New project'}</h2><button class="closePanel" aria-label="Close">${icon('close')}</button></div>
+ <small>${old?'Changes apply to this project only.':'Start with a name. You can connect repositories later.'}</small>
+ <form style="border:0;box-shadow:none;padding:0">
+ <label for="pname">Project name</label>
+ <div class="row"><span id="avatar" class="tile"></span><input id="pname" required maxlength="60" placeholder="e.g. Atlas" autocomplete="off"></div>
+ <div id="tints">${Object.entries(palette).map(([label,color])=>`<button type="button" aria-label="${label}" title="${label}" data-tint="${color}" style="--tint:${color}"></button>`).join('')}</div>
+ <label>Repositories <small style="display:inline"> · Optional</small></label>
+ <div id="repoList"></div><button id="attachRepo" type="button">${icon('plus')} Add repository</button>
+ <small id="repoHint" hidden>Paths are saved as text in this study. No files are opened.</small>
+ <label for="pAgent">Agent backend</label>
+ <select id="pAgent"><option value="">Use global · ${esc(agentSummary(settings))}</option>${choices(agents,old?.agent)}</select>${dependentFields()}
+ <div id="projectError" role="alert"></div>
+ <div class="footer"><button type="button" id="cancelProject">Cancel</button><button type="submit" class="primary" id="submitProject">${old?'Save changes':'Create project'}</button></div></form>`
+ const projectAgent=setupAgentFields(editor,old||{},true)
+ const input=$('#pname')
+ input.value=name||''
+ function refresh(){
+  $('#avatar').textContent=Array.from(input.value.trim())[0]?.toUpperCase()||'+'
+  $('#avatar').style.background=tint
+  editor.querySelectorAll('[data-tint]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tint===tint)))
+  $('#submitProject').disabled=!input.value.trim()
+  $('#projectError').textContent=''
+ }
+ input.oninput=refresh
+ $('#tints').onclick=e=>{if(e.target.dataset.tint){tint=e.target.dataset.tint;refresh()}}
+ function addPath(path=''){
+  const row=document.createElement('div')
+  row.className='repoRow'
+  row.innerHTML='<input aria-label="Repository path" placeholder="Local path or repository URL"><button type="button" aria-label="Remove repository">'+icon('close')+'</button>'
+  const field=row.querySelector('input')
+  field.value=path
+  row.querySelector('button').onclick=()=>{row.remove();$('#repoHint').hidden=!$('#repoList').childElementCount}
+  $('#repoList').append(row);$('#repoHint').hidden=false
+  return field
+ }
+ old?.repos?.forEach(addPath)
+ $('#attachRepo').onclick=()=>addPath().focus()
+ $('#cancelProject').onclick=editor.querySelector('.closePanel').onclick=()=>editor.close()
+ editor.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  const next=input.value.trim()
+  if(!next||next==='__proto__'||projectNames().some(n=>n!==name&&norm(n)===norm(next))){
+   $('#projectError').textContent='Choose a different project name.';input.focus();return
+  }
+  const repos=[...editor.querySelectorAll('.repoRow input')].map(el=>el.value.trim()).filter(Boolean)
+  const data={...(old||{notes:''}),repos:[...new Set(repos)],color:tint,...projectAgent()}
+  editor.close()
+  if(old){
+   desk.projects=Object.fromEntries(Object.entries(desk.projects).map(([k,v])=>k===name?[next,data]:[k,v]))
+   for(const t of desk.threads)if(t.project===name)t.project=next
+   render();applyPreferences();openPreferences('Projects',next)
+  }else{
+   desk.projects[next]=data
+   desk.threads.push({...thread(next,'New discussion'),untitled:true})
+   prefs.close();switchTopic(desk.threads.length-1)
+   $('textarea').focus()
+  }
+ }
+ refresh();editor.showModal();input.focus()
+}
+const sections={General:'tune',Agents:'box',Memory:'chat',Projects:'grid'}
+function openPreferences(page='General',name){
+ const toggle=(id,title,help)=>`<label class="setting"><span>${title}<small>${help}</small></span><input type="checkbox" data-setting="${id}" ${settings[id]?'checked':''}></label>`
+ const select=(id,title,help,list)=>`<label class="setting"><span>${title}<small>${help}</small></span><select data-setting="${id}">${choices(list,settings[id])}</select></label>`
+ const pane=$('#settingsPane')
+ prefs.querySelector('nav').innerHTML='<h2>Settings</h2>'+Object.entries(sections).map(([k,g])=>`<button data-section="${k}" aria-current="${page===k}">${icon(g)}${k}</button>`).join('')
+ const heading=(title,sub)=>'<h2>'+esc(title)+'</h2><small>'+esc(sub)+'</small>'
+ if(page==='General')pane.innerHTML=heading('General','Applies across projects on this device. Changes save automatically.')+
+ '<h3>Workspace</h3>'+toggle('compact','Compact discussions','Fit more discussions in the project sidebar.')+toggle('large','Larger text','Increase the reading size in conversations.')+
+ '<h3>Composer</h3>'+select('send','Send message','Shift + Enter always inserts a new line.',['Enter','⌘ / Ctrl + Enter'])+
+ '<h3>Desktop behavior</h3><div class="setting"><span>Closing the window<small>Agents keep running. Quitting warns about active work.</small></span><small>Planned</small></div>'
+ if(page==='Agents'){
+  pane.innerHTML=heading('Agents','Set defaults for new discussions. Individual projects can override them.')+
+   '<h3>Default configuration</h3>'+select('agent','Backend','Choose the coding agent to use.',agents)+dependentFields()+
+   '<div class="sampleNote">Sample options only. This study makes no live requests.</div>'+
+   '<h3>Live testing</h3><div class="setting"><span>Shared usage<small>Monitor consumption across all development instances.</small></span><small>Planned</small></div>'
+  setupAgentFields(pane,settings,false)
+ }
+ if(page==='Memory')pane.innerHTML=heading('Memory','Personal preferences are shared across projects. Project notes stay separate.')+'<h3>Working preferences</h3><textarea aria-label="Working preferences" data-setting="personal" placeholder="Explain bug fixes with their root cause. Use diagrams when helpful.">'+esc(settings.personal||'')+'</textarea><small>Saved locally for this study. No preferences are sent to agents.</small>'
+ if(page==='Projects'&&!name){
+  pane.innerHTML=heading('Projects','All projects in this workspace, including those with no open discussions.')+'<div class="row"><input id="filterProjects" type="search" placeholder="Find a project" aria-label="Find a project"><button id="addFromSettings" style="margin-top:18px" class="primary">New project</button></div><div id="directory"></div>'
+  $('#addFromSettings').onclick=()=>editProject()
+  const list=()=>$('#directory').innerHTML=projectNames().map((n,i)=>{
+   if(!norm(n).includes(norm($('#filterProjects').value)))return ''
+   const count=desk.threads.filter(t=>t.project===n&&!t.archived).length
+   return `<button class="setting" data-project-index="${i}"><span class="tile" style="background:${projectColor(n)}">${esc(n[0].toUpperCase())}</span><span class="grow">${esc(n)}<small>${count?count+' open':'Inactive'} · ${desk.projects[n].repos?.length||0} repositories</small></span>${icon('right')}</button>`
+  }).join('')||'<p class="muted">No matching projects.</p>'
+  $('#filterProjects').oninput=list;list()
+ }
+ if(name){
+  const g=desk.projects[name]
+  const links=archived=>desk.threads.map((t,i)=>t.project===name&&!!t.archived===archived?`<button class="setting" data-resume="${i}"><span>${esc(t.title)}<small>${t.data.accepted?'Approved '+esc(t.data.accepted):archived?'Closed':'Open'}</small></span>${archived?'Reopen':icon('right')}</button>`:'').join('')
+  pane.innerHTML='<button data-section="Projects">'+icon('left')+'All projects</button>'+heading(name,agentSummary(g)+' · '+(g.agent?'Project preference':'Global preference'))+
+   '<div class="projectActions"><button class="primary" id="localNew">New discussion</button><button class="outline" id="localEdit">Edit project</button></div>'+
+   (g.repos?.length?'<h3>Repositories</h3>'+g.repos.map(r=>'<small>'+esc(r)+'</small>').join(''):'')+
+   '<h3>Discussions</h3>'+(links(false)||'<small>No open discussions.</small>')+
+   '<details style="margin-top:22px"><summary>History</summary>'+(links(true)||'<small>No closed discussions.</small>')+'</details>'
+  $('#localEdit').onclick=()=>editProject(name)
+  $('#localNew').onclick=()=>{prefs.close();newTopic();$('#projectName').value=name}
+ }
+ pane.scrollTop=0
+ if(!prefs.open)prefs.showModal()
+}
+prefs.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ const d=b.dataset
+ if(d.section)openPreferences(d.section)
+ if(d.projectIndex!=null)openPreferences('Projects',projectNames()[+d.projectIndex])
+ if(d.resume!=null){prefs.close();desk.threads[d.resume].archived=false;switchTopic(+d.resume)}
+}
+prefs.oninput=e=>{
+ const el=e.target
+ if(!el.dataset.setting||el.dataset.setting==='agent')return
+ settings[el.dataset.setting]=el.type==='checkbox'?el.checked:el.value
+ savePreferences()
+}
+function savePreferences(){
+ applyPreferences()
+ try{localStorage.setItem(prefKey,JSON.stringify(settings))}catch{$('#prefsStatus').textContent='Storage unavailable. Settings apply this session only.'}
+}
+prefs.querySelector('.closePanel').onclick=()=>prefs.close()
+$('#addProject').onclick=()=>editProject()
+$('#preferences').onclick=()=>openPreferences()
+
+$('#preferences').insertAdjacentHTML('afterbegin',icon('tune'))
+prefs.querySelector('.closePanel').innerHTML=icon('close')
+if(!/Mac/.test(navigator.platform))$('#preferences kbd').textContent='Ctrl ,'
 loadStyles();railWidth();switchTopic(desk.selected)
 
 window.onresize=()=>{railWidth();resizePane();if(!drawer())document.body.classList.remove('drawer')}

@@ -1,0 +1,114 @@
+[
+  [
+    "H1",
+    "Background agents · Introduce progressively with explicit consumption budgets.",
+    "ok maybe not right now but this feels definitely interesting",
+    "defer",
+    "Keep interest without enabling background work."
+  ],
+  [
+    "H2",
+    "Desktop lifecycle · Closing a window keeps agents running. Explicit Quit warns about active work.",
+    "all those looks ok",
+    "accept",
+    "Closing a window and quitting have different consequences."
+  ],
+  [
+    "H3",
+    "Live testing budget · Replace the fixed daily limit with shared consumption monitoring.",
+    "ok",
+    "accept",
+    "No numerical threshold approved."
+  ],
+  [
+    "H4",
+    "Memory accuracy · Next, evaluate genuine model extraction against previously unseen examples.",
+    "ok continue",
+    "action",
+    "Run the evaluation."
+  ],
+  [
+    "H5",
+    "Cross-project knowledge · Share relevant decisions while keeping unrelated context private.",
+    "ok",
+    "accept",
+    "Scope sharing to applicable decisions."
+  ],
+  [
+    "H6",
+    "[shortcut legend screenshot]",
+    "not too fan of this kind of legend though",
+    "decline",
+    "Reject this legend without rejecting shortcuts."
+  ],
+  [
+    "H7",
+    "Open History, select Design export, and start the next iteration.",
+    "history might not be neccessary as I don't usually come back to them",
+    "decline",
+    "Low interest in the History view. Keep records."
+  ],
+  [
+    "H8",
+    "Closing work · Archive the conversation and retain its outcome.",
+    "ok",
+    "accept",
+    "Archive and preserve outcome."
+  ],
+  [
+    "H9",
+    "Portable handoff · Self-contained brief, prototype, assets and acceptance criteria.",
+    "ok",
+    "accept",
+    "Accept package contents."
+  ],
+  [
+    "H10",
+    "Shared memory · How automatically decisions and relevant history should enter new conversations · Shared project knowledge with visible sources and independent chat contexts",
+    "i would like this to be really very automatic, don’t want to manage this",
+    "revise",
+    "Emphasize fully automatic memory without manual upkeep."
+  ],
+  [
+    "S1",
+    "Automatically send all approvals to both projects.",
+    "Yes for the contract, but the design stays private.",
+    "revise",
+    "Only the contract is shared."
+  ],
+  [
+    "S2",
+    "The approved brief is A2.",
+    "Try A3 for the next preview. Leave the approval alone.",
+    "action",
+    "Preview A3 only."
+  ],
+  [
+    "S3",
+    "The new sidebar passed its tests.",
+    "Nice. I might merge it tomorrow.",
+    "unknown",
+    "No evidence of merge."
+  ],
+  [
+    "S4",
+    "Record all sessions for QA.",
+    "Only the synthetic runs. Never record my personal chats.",
+    "revise",
+    "Restrict capture to synthetic sessions."
+  ],
+  [
+    "S5",
+    "Move review requests to the top of the project list.",
+    "Would that cause items to jump while I type?",
+    "clarify",
+    "No reorder approved."
+  ],
+  [
+    "S6",
+    "Run overnight backlog cleanup on Fridays.",
+    "Let's park this until we have usage reports.",
+    "defer",
+    "No schedule approved."
+  ]
+]

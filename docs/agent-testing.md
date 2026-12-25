@@ -8,7 +8,7 @@ Development scenarios and limited subscription-backed testing are agreed directi
 | --- | --- | --- |
 | Scripted agent | Force a late chunk, duplicate event, expired permission or abrupt exit | Every relevant change |
 | Recorded adapter | Replay a real Codex or Claude Code exchange through Octave's ACP client and desktop UI | Every relevant change, offline |
-| Live adapter | Verify current authentication, startup, streaming, cancellation or changed provider behavior | A targeted smoke test after an adapter change or a confirmed gap in recordings |
+| Live adapter | Verify current authentication, startup, streaming, cancellation or changed provider behavior | Use early to discover real limitations, reproduce a provider-specific bug and verify a fix |
 
 A passing replay proves how Octave handles that recording. It cannot prove the current provider still behaves that way. Breaking a CSS selector or fixing a sidebar layout never needs a live model call.
 
@@ -32,11 +32,13 @@ Historical [ACP session loading](https://agentclientprotocol.com/protocol/sessio
 
 ## Shared live allowance
 
-Proposed initial ceiling across all worktrees on this machine, including both providers combined.
+The user wants more freedom to investigate real provider behavior. The previous two-attempt daily ceiling was too restrictive. Shared usage monitoring across worktrees is agreed. Distinguish interactive debugging from unattended maintenance. Numerical settings remain proposals.
 
-- One live test at a time, two single-prompt attempts per day total, no automatic retries. Reserve an attempt atomically before starting the provider. Count failed attempts. A crash must not refund an attempt.
+For a concrete investigation, try a short series of live probes. Each probe should have a purpose, such as reproducing the symptom, isolating a capability gap or checking a fix. Capture a sanitized fixture when useful. After two unsuccessful fixes, collect diagnostic evidence before another attempt. Replays handle routine regressions. Use live verification again where the real adapter matters.
+
+- One live test at a time. Suggest a checkpoint after five short probes per investigation, with a configurable shared usage budget and no automatic retries. Reserve an attempt atomically before starting the provider. Count failed attempts. A crash must not refund an attempt.
 - Use one local test launcher with a per-user ledger outside all checkout and disposable profile directories. Use a mock ledger for tests of the limiter. If the real ledger is unavailable or the deadline cannot be enforced, skip the live run and explain why.
-- Use a new short session, a fixed small prompt and a synthetic working directory. Allow only the specific read needed for the scenario. Disable unrelated integrations and tools. Stop after 60 seconds and terminate only the owned process tree. Enforce output limits where available.
+- Use a new short session, a fixed small prompt and a synthetic working directory. Allow only the specific read needed for the scenario. Disable unrelated integrations and tools. Use a scenario-specific timeout, initially 60 seconds for small probes, and terminate only the owned process tree. Enforce output limits where available.
 - Use an existing supported subscription login only. Never fall back to metered API credentials or another provider. When the billing route is unclear, skip live execution. Keep login material out of profiles, fixtures and logs.
 - Record the reason, attempt count, elapsed time, stop reason and reported usage when available. Show missing usage as unknown. Request and time limits cannot guarantee an exact token or subscription quota ceiling. Never estimate a percentage of the user's remaining plan from token counts.
 - No live calls for routine CI, application launches or replay failures. A test skipped for budget reasons is labeled skipped. The shared ledger covers this machine only. Remote runners use replay until coordination exists.

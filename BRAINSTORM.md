@@ -4,10 +4,13 @@ Started 2026-12-25 · First brainstorm and review
 
 Octave is a fresh start for [Jean-Claude](https://github.com/shantlr/jean-claude). Keep the useful experiences. Every implementation choice is open. This notebook records product intent, examples and unresolved questions. It is not a build plan.
 
+- [M1 scope](docs/M1.md) and [two-session handoff](docs/M1-sessions.md)
 - [M0 implementation handoff](docs/M0.md)
+- [Automatic project memory](docs/memory.md)
 - [Discussion and project model](docs/domain.md)
 - [Local architecture proposal](docs/architecture.md)
 - [Proposed first development milestone](docs/core.md)
+- [Adding projects and settings](#adding-projects-and-settings)
 - [Integrated workspace study](#integrated-workspace-study)
 - [What we agreed on](#what-we-agreed-on)
 - [Current direction](#current-direction)
@@ -25,6 +28,14 @@ Octave is a fresh start for [Jean-Claude](https://github.com/shantlr/jean-claude
 - [Backup and ownership](#backup-and-ownership)
 - [Parked decisions](#parked-decisions)
 - [Conversation history](#conversation-history)
+
+## Adding projects and settings
+
+[Open the study](docs/studio.html). Use **Settings → Projects → New project**. In the [populated sidebar](docs/previews/projects.png), a small plus appears on hover or keyboard focus beside Projects. Touch screens keep the plus visible. [Name-only creation](docs/previews/new-project.png) opens an empty discussion. Its first message supplies a provisional title. An agent default and color are optional. [Multiple repository paths](docs/previews/project-repos.png) can be entered later from the project's three-dot menu. Paths are text only in this study. For desktop, try a native folder picker that suggests a project name from the selected directory and keeps the blank-project path just as easy.
+
+[Settings](docs/previews/settings.png) opens from the sidebar or ⌘, on Mac. General changes conversation density, reading size and the send shortcut. [Agents](docs/previews/agents.png) stores a backend, model and thinking level. [Project settings](docs/previews/project-agent.png) can inherit or override the whole selection. Switching backend clears dependent choices. The catalog is illustrative and the desktop adapter should supply supported options. Memory saves personal preferences locally. These preferences are simulated and no agents run. Projects lists inactive projects too. General, agent and memory defaults persist across the two sample workspaces in local browser storage.
+
+**History remains accessible.** Use the three-dot project menu → History, or Settings → Projects → a project → [History](docs/previews/project-history.png) after the last open discussion closes. Reopen is explicit. Keeping History off the top surface was the intent of the earlier feedback.
 
 ## Integrated workspace study
 
@@ -83,6 +94,8 @@ The end-to-end Chromium check covered 1340, 900 and 390 px widths. It saved a de
 
 ## What we agreed on
 
+**Desktop lifecycle.** Closing a window keeps agents running. Explicit Quit warns about active work. Cross-project knowledge shares relevant decisions while keeping unrelated context private. Shared monitoring replaces the fixed daily live-test limit.
+
 **Desktop first.** Electron, TypeScript, React, Vite, pnpm, SQLite, Vitest and Playwright are agreed. No browser product is currently planned. The HTML studies remain useful for design. Build a modular monolith and support independent concurrent development and testing from the first milestone. See the [desktop proposal](docs/architecture.md).
 
 - Octave should help from the first vague thought through delivery. A whole evening of brainstorming or mockups should require zero worktrees. A quick fix should still launch in seconds.
@@ -110,7 +123,7 @@ Fifth review. This section supersedes earlier navigation and context menus. [Try
 
 **Keep the sidebar small.** Show only projects with open discussions, drafts being worked on, running or queued tasks, pending decisions or reviews. A parked idea, archived discussion or old branch alone should not keep a project visible. Keep order stable. A project can return through New discussion or work needing attention. Leave out global search, previous-chat shortcuts, special focus mode, exact view restoration and a History destination for now. Preserve unsent drafts. Never silently close work based on age. Long-idle open conversations remain a design question.
 
-**Automatic memory.** Keep project knowledge up to date in the background. Archive closed discussions with their outcome. Let users correct a mistaken inference without asking them to maintain a knowledge base. Organize reversibly and leave splitting under user control. Start a new conversation with applicable decisions and verified current behavior. Retrieve proposals only for a relevant exploration. A request to try again should leave previous proposals out. Archive and inspect sources behind the scenes.
+**Automatic memory.** [Worked examples and proposed acceptance scenarios](docs/memory.md). Keep project knowledge up to date in the background. Archive closed discussions with their outcome. Let users correct a mistaken inference without asking them to maintain a knowledge base. Organize reversibly and leave splitting under user control. Start a new conversation with applicable decisions and verified current behavior. Retrieve proposals only for a relevant exploration. A request to try again should leave previous proposals out. Archive and inspect sources behind the scenes.
 
 | Evidence | What a later chat can infer |
 | --- | --- |
@@ -301,6 +314,8 @@ Suggested behavior when enqueueing is to pin the approved references and editabl
 
 ## Backlog and attention
 
+[From conversations to project ideas](docs/ideas.md) explores an Ideas view inside the project. Background agents remain an interesting future direction. Keep them parked for now. Capture and link observations in active discussions without scheduling model work.
+
 A backlog agent could name and categorize notes, connect related ideas, identify duplicates, find already-shipped work, suggest priorities and develop promising ideas. Keep a readable activity history with undo. Start with automatic reversible organization. Ask before combining originals, deleting, changing commitments or starting unqueued implementation. Let people delegate more over time.
 
 Possible instructions include a weekly review with a spending cap, finding a two-hour task for tonight, and developing one neglected idea. A “while you were away” view could show discoveries and offer actions such as explore together, keep separate or review evidence.
@@ -403,6 +418,9 @@ Unanswered items remain open. Carry them forward until explicitly settled or dro
 
 | Topic | What remains to decide | Suggested starting point |
 | --- | --- | --- |
+| Memory | How to capture qualifications without prompting for every uncertainty | Keep the quoted target and evaluate individual claims on unseen examples |
+| Live testing | How to allow useful investigation without wasting tokens | Remove the two-per-day cap. Try a shared budget with short investigation checkpoints |
+| Background agents | Whether to spend subscription usage on unattended maintenance | Start with local indexing and on-demand reviews only |
 | Active work | What to do with long-idle open chats | Offer parking without automatic closure |
 | Integration evidence | How to recognize external merges, reverts and partial rollout | Use target-branch and environment evidence when available, otherwise leave status unverified |
 | Problem reports | How to turn a local capture into an agent investigation | Start locally with optional reviewed export and replay fixtures |
@@ -415,7 +433,6 @@ Unanswered items remain open. Carry them forward until explicitly settled or dro
 | Workflows and queue | Evolving steps, concurrency, updated briefs and merge permissions | Editable presets, explicit snapshot updates and project policies |
 | Remote and mobile | Hosting order, worker access and approvals away from the laptop | Local first, then test an always-on coordinator and scoped phone approvals |
 | Backup destinations | Which external exports should support full restore | Test a local round trip first, consider Notion for readable copies |
-| Desktop lifecycle | What happens when the last window closes during a run | Keep active work running, show pending decisions in the tray and stop deliberately on Quit |
 
 ## Conversation history
 
@@ -469,5 +486,19 @@ Unanswered items remain open. Carry them forward until explicitly settled or dro
 - **Stack chosen.** Proceed with Electron, TypeScript and React. Skip the Tauri comparison build. Use the [discussion model](docs/domain.md) to plan independent desktop, core and adapter work.
 
 - **Implementation handoff.** The stack and three project and discussion relationships are agreed. [M0](docs/M0.md) gives a separate implementation session a stable target while this session continues product exploration.
+
+- **Project memory exploration.** Separate preferences, approvals and delivery evidence. Try one-sentence corrections, clean restarts and scoped cross-project decisions against synthetic examples. These proposals leave M0 unchanged.
+
+- **Memory acquisition.** [How knowledge reaches the next agent](docs/memory.md#how-knowledge-reaches-the-next-agent) proposes local capture of explicit actions, source-linked suggestions during active turns, revision checks for concurrent edits and an inspectable brief for each run. Try the same fixture across providers before adding background calls.
+
+- **Memory accuracy review.** Personal working preferences can carry across projects. Keep approved briefs pinned and flag drift. The two-live-tests-per-day proposal was too restrictive. [The offline extraction experiment](docs/memory.md#first-extraction-experiment) found that qualified agreement is easy to misread. Background agents and close versus quit behavior still need discussion.
+
+- **Model evaluation and ideas.** [The held-out experiment](docs/memory.md#held-out-model-experiment) recovered all five agreed choices but overstated a tentative preference. Track suggestions separately from commitments. Background agents are parked, and the window lifecycle, shared monitoring and scoped knowledge are confirmed.
+
+- **Project creation and settings.** Prototype a name-only start, optional repositories and project overrides. Keep history reachable inside project details. Treat the Haiku result as a baseline for later frontier-model evaluation.
+
+- **After M0.** Local main reached f90d749. [M1](docs/M1.md) proposes taking the desktop from scripted fixtures to a real brainstorming workflow. Project creation is quieter in the populated sidebar. Agent preference controls now cover backend, model and thinking level.
+
+- **M1 review.** Retain the subdued project creation shortcut in populated workspaces. M1 scope looks good. Plan two parallel sessions with reliability checks shared between them. The real connector must never run the startup demo prompt.
 
 For future rounds, record the reason behind each decision, preserve superseded proposals in the history and update the parked list. A useful test for Octave itself is whether it could turn this discussion into a navigable project automatically.

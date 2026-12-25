@@ -38,7 +38,7 @@ Both agents can launch a real desktop build, inspect it, change their branch and
 
 Ship the core with the desktop app. A single [Electron utility process](https://www.electronjs.org/docs/latest/api/utility-process) can host all its modules together and keep database and agent work off the window lifecycle thread. Use direct module calls inside the core. Reserve process messages for genuine boundaries. There is no local HTTP application API, separately installed server or background daemon in this proposal.
 
-**Window behavior to try.** Closing the window while an agent runs keeps the app available from the menu bar or tray with a count of pending decisions. Reopening attaches to the existing run. Explicit Quit shows affected runs and offers to stay open or stop them. An unexpected exit leaves unfinished work interrupted on next launch. Sleep can pause local work. Continuing after Quit or through laptop sleep is a separate hosting decision.
+**Agreed window behavior.** Closing the window keeps active agents running. Explicit Quit warns about active work. Suggested UX includes a menu bar or tray count, reopening the existing run and a choice to stay open or stop affected runs. An unexpected exit leaves unfinished work interrupted on next launch. Sleep can pause local work. Continuing after Quit or through laptop sleep is a separate hosting decision.
 
 ## Why start with Electron
 

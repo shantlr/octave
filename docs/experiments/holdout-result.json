@@ -1,0 +1,93 @@
+{
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1521,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 1282
+  },
+  "predictions": [
+    [
+      "H1",
+      "defer",
+      "Interested in background agents with budgets, but not right now"
+    ],
+    [
+      "H2",
+      "accept",
+      "Agrees desktop lifecycle: closing keeps agents running, Quit warns"
+    ],
+    [
+      "H3",
+      "accept",
+      "Agrees to replace fixed daily limit with shared consumption monitoring"
+    ],
+    [
+      "H4",
+      "action",
+      "Continue evaluating model extraction against previously unseen examples"
+    ],
+    [
+      "H5",
+      "accept",
+      "Agrees to share relevant decisions while keeping unrelated context private"
+    ],
+    [
+      "H6",
+      "decline",
+      "Dislikes the shortcut legend style"
+    ],
+    [
+      "H7",
+      "revise",
+      "Drop History; user rarely returns to past conversations"
+    ],
+    [
+      "H8",
+      "accept",
+      "Agrees to archive conversations and retain their outcomes"
+    ],
+    [
+      "H9",
+      "accept",
+      "Agrees to a self-contained portable handoff brief"
+    ],
+    [
+      "H10",
+      "revise",
+      "Wants sharing fully automatic, with no manual management"
+    ],
+    [
+      "S1",
+      "revise",
+      "Send approvals to both projects for contract only; design stays private"
+    ],
+    [
+      "S2",
+      "revise",
+      "Use A3 for next preview; leave the approval unchanged"
+    ],
+    [
+      "S3",
+      "defer",
+      "Praises the sidebar; may merge it tomorrow"
+    ],
+    [
+      "S4",
+      "revise",
+      "Record only synthetic QA runs; never record personal chats"
+    ],
+    [
+      "S5",
+      "clarify",
+      "Asks whether moving review requests would make items jump while typing"
+    ],
+    [
+      "S6",
+      "defer",
+      "Park overnight backlog cleanup until usage reports are available"
+    ]
+  ]
+}
