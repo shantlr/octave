@@ -216,6 +216,8 @@ function run(launch: Launch, paths: ProfilePaths) {
         logPath: join(paths.logs, "core.jsonl"),
         ...(launch.stepDelay !== undefined && { stepDelay: launch.stepDelay }),
         allowAgentControl: profile.kind === "test",
+        agentFolder: join(paths.data, "agent-folders"),
+        ...(launch.agents && { agents: launch.agents }),
       },
       {
         temporaryFolder: paths.tmp,

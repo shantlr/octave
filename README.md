@@ -2,7 +2,7 @@
 
 A desktop workspace for brainstorming, design and parallel agent sessions.
 
-[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Replies still come from a scripted agent. No real agent, credential or subscription is involved.
+[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), but only when Octave starts with `--agents live`. By default, replies come from a scripted agent, and no credential or subscription is involved.
 
 ## Develop
 
@@ -18,6 +18,7 @@ Each worktree has its own profile, so its data survives a restart. The window sh
 | Option of `pnpm dev` | Effect |
 | --- | --- |
 | `--scenario <name>` | `busy-workspace` (default), `interrupted-agent`, `long-history` or `empty` |
+| `--agents <mode>` | `samples` (default), `replay` for recorded sessions of real agents, or `live` for your subscriptions. `pnpm start` takes it too |
 | `--profile <name>` | Uses an additional profile of this worktree. At most 28 lowercase letters, digits and hyphens |
 | `--reset` | Deletes this profile's data first. Refuses while Octave is open for it |
 | `--hidden` | Runs without a visible window |
@@ -33,14 +34,22 @@ Development profiles are in `~/Library/Application Support/Octave Development/pr
     pnpm test:e2e                                 # real Electron windows, hidden
     pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
+    pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances
 
 `pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Runs can overlap, because each one has its own build and temporary folder. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace` scenario.
+
+`pnpm live` and `pnpm live:desktop` use your subscription. They keep to a daily limit and delete their sessions afterwards:
+
+    pnpm live <claude-code|codex> <scenario> --purpose "why"   # one agent without a window, --save records it
+    pnpm live:desktop                                          # four short messages in a hidden Octave
+    pnpm live usage                                            # today's count
 
 ## Where things are
 
     apps/desktop         Electron main process, preload script, core process entry and React window
     packages/core        projects, discussions, runs, storage and the scripted agent, without Electron
+    packages/agent-acp   Claude Code and Codex over ACP, recordings, replay and live tests
     packages/contracts   data, commands and events that all parts share
     tools                build, development launcher, test runner and baseline
     tests                scenarios against real windows

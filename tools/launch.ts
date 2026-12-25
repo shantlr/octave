@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } 
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { launchVariable, type Launch } from "../apps/desktop/src/main/launch.ts";
+import { launchVariable, type AgentAccess, type Launch } from "../apps/desktop/src/main/launch.ts";
 import { isScenarioName, scenarioNames, type ScenarioName } from "../packages/contracts/src/index.ts";
 
 export const repositoryRoot = realpathSync(resolve(import.meta.dirname, ".."));
@@ -92,6 +92,13 @@ export function currentBranch() {
 export function parseScenario(value: string | undefined): ScenarioName {
   if (isScenarioName(value)) return value;
   fail(`Unknown scenario: ${value}. Choose one of ${scenarioNames.join(", ")}.`);
+}
+
+export function parseAgents(value: string | undefined): { agents?: AgentAccess } {
+  if (value === "samples") return {};
+  if (value === "live") return { agents: { mode: value } };
+  if (value === "replay") return { agents: { mode: value, recordings: join(repositoryRoot, "packages/agent-acp/recordings") } };
+  fail(`Unknown agents: ${value}. Choose one of samples, replay, live.`);
 }
 
 export function fail(message: string): never {

@@ -1,11 +1,12 @@
 import { Core, ScriptedAgent, StartupError, scenarios } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
+import { createAgents } from "./agents.ts";
 import type { AgentControl, AgentStats, CoreSettings, FromCore, ToCore } from "./protocol.ts";
 
 const port = process.parentPort;
 const send = (message: FromCore) => port.postMessage(message);
 
-let running: { core: Core; record: ReturnType<typeof createDiagnostics>; agent: ScriptedAgent; allowAgentControl: boolean } | undefined;
+let running: { core: Core; record: ReturnType<typeof createDiagnostics>; agent: ScriptedAgent; agents: ReturnType<typeof createAgents>; allowAgentControl: boolean } | undefined;
 
 port.on("message", ({ data }) => {
   const message = data as ToCore;
@@ -20,8 +21,9 @@ function start(settings: CoreSettings) {
   try {
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
-    const core = new Core({ databasePath: settings.databasePath, scenario, agent, record, onEvent: (event) => send({ type: "event", event }) });
-    running = { core, record, agent, allowAgentControl: settings.allowAgentControl };
+    const agents = createAgents(agent, settings, record);
+    const core = new Core({ databasePath: settings.databasePath, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }) });
+    running = { core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");
     send({ type: "ready" });
   } catch (error) {
@@ -38,13 +40,13 @@ function stop() {
 }
 
 function control(action: AgentControl): AgentStats {
-  const { agent, allowAgentControl } = getRunning();
+  const { agent, agents, allowAgentControl } = getRunning();
   if (!allowAgentControl) throw new Error("Only a test can control the agent");
   if (action.type === "deliver") agent.deliver(action.runId);
   else if (action.type === "disconnect") agent.disconnect(action.runId);
   else if (action.type === "replay-last") agent.replayLast(action.runId);
   else if (action.type === "set-available") agent.setAvailable(action.backendId, action.isAvailable);
-  return { ...agent.stats };
+  return { ...agent.stats, ...agents.stats() };
 }
 
 function getRunning() {

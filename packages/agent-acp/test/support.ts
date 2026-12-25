@@ -1,0 +1,118 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { agent, methods, ndJsonStream, PROTOCOL_VERSION, type AgentContext, type SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import type { AgentMessage, AgentRun } from "@octave/core";
+import type { Adapter } from "../src/adapter.ts";
+import { readRecording } from "../src/recording.ts";
+
+export const recording = (name: string) => readRecording(readFileSync(join(import.meta.dirname, "..", "recordings", `${name}.jsonl`), "utf8"));
+
+export const run = (change: Partial<AgentRun> = {}): AgentRun => ({
+  runId: "run-1",
+  discussionId: "discussion-1",
+  submissionId: "submission-1",
+  prompt: "Hello",
+  origin: "user",
+  selection: { backendId: "claude-code", modelId: "small", thinkingId: null },
+  session: { id: "session-row", providerSessionId: null },
+  handoff: null,
+  ...change,
+});
+
+export const textOf = (messages: AgentMessage[]) => messages.map((message) => (message.type === "text" ? message.text : "")).join("");
+export const typesOf = (messages: AgentMessage[]) => messages.map(({ type }) => type).filter((type, index, all) => type !== "text" || all[index - 1] !== "text");
+
+const models = [
+  { value: "small", name: "Small", _meta: { jetbrains: { air: { reasoningEfforts: { values: ["low"] } } } } },
+  { value: "large", name: "Large", _meta: { jetbrains: { air: { reasoningEfforts: { values: ["low", "high"] } } } } },
+  { value: "plain", name: "Plain" },
+];
+
+export interface FakeBehavior {
+  /** What the backend says about the account. Undefined stays silent. */
+  identity?: string | undefined;
+  /** Runs for each message. The turn ends when it returns, unless it returns "open". */
+  onPrompt?: (turn: FakeTurn) => Promise<unknown> | unknown;
+  onCancel?: (turn: FakeTurn) => void;
+  onResume?: () => void;
+  /** Uses this model, whatever Octave asks for. */
+  forcedModel?: string;
+  pools?: { poolId: string; state: string }[];
+  /** Never answers the first message. */
+  isStuck?: boolean;
+}
+
+export interface FakeTurn {
+  text: string;
+  update(update: SessionUpdate, sessionId?: string): Promise<void>;
+  say(text: string, messageId?: string): Promise<void>;
+  end(stopReason?: string, more?: object): Promise<void>;
+  client: AgentContext;
+}
+
+/** An adapter inside the test, with the real protocol over real bytes, and no process. */
+export function fakeAdapter({ identity, onPrompt, onCancel, onResume, forcedModel, pools = [], isStuck }: FakeBehavior = {}) {
+  const calls: { method: string; params: unknown }[] = [];
+  const up = new TransformStream<Uint8Array, Uint8Array>();
+  const down = new TransformStream<Uint8Array, Uint8Array>();
+  const exited = Promise.withResolvers<"exited">();
+  let turn: FakeTurn | undefined;
+  const makeTurn = (client: AgentContext, text: string): FakeTurn => {
+    const update: FakeTurn["update"] = (change, sessionId = "session-1") => client.notify(methods.client.session.update, { sessionId, update: change });
+    return {
+      text,
+      client,
+      update,
+      say: (content, messageId = "message-1") => update({ sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text: content } }),
+      end: (stopReason = "end_turn", more = {}) => update({ sessionUpdate: "state_update", state: "idle", stopReason, ...more } as SessionUpdate),
+    };
+  };
+  const options = (given: { configId: string; value?: unknown }[] = []) => {
+    const value = (id: string, fallback: string) => (given.find(({ configId }) => configId === id)?.value as string | undefined) ?? fallback;
+    return [
+      { configId: "model", name: "Model", type: "select" as const, currentValue: forcedModel ?? value("model", "small"), options: models },
+      { configId: "effort", name: "Effort", type: "select" as const, currentValue: value("effort", "low"), options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
+      { configId: "mode", name: "Mode", type: "select" as const, currentValue: value("mode", "auto"), options: [{ value: "default", name: "Manual" }, { value: "auto", name: "Auto" }] },
+    ];
+  };
+  const log = (method: string, params: unknown) => calls.push({ method, params });
+
+  const connection = agent({ name: "fake" })
+    .onRequest(methods.agent.initialize, async ({ params }) => {
+      log("initialize", params);
+      if (isStuck) await new Promise(() => {});
+      return { protocolVersion: PROTOCOL_VERSION, info: { name: "fake", version: "1.2.3" } };
+    })
+    .onRequest(methods.agent.auth.status, async ({ client }) => {
+      if (identity !== undefined) await client.notify("_auth/status_update", { authStatus: { kind: identity } });
+      return { state: "authenticated" };
+    })
+    .onRequest(methods.agent.session.options, ({ params }) => (log("options", params), { configOptions: options() }))
+    .onRequest(methods.agent.session.new, ({ params }) => (log("new", params), { sessionId: "session-1", configOptions: options(params.configOptions as never) }))
+    .onRequest(methods.agent.session.resume, ({ params }) => (log("resume", params), onResume?.(), { configOptions: options(params.configOptions as never) }))
+    .onRequest(methods.agent.session.setTitle, ({ params }) => (log("title", params), { title: params.title }))
+    .onRequest(methods.agent.quota.status, () => ({ pools: pools.map((pool) => ({ ...pool, meters: [] })) }))
+    .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
+      log("prompt", params);
+      const [block] = params.prompt;
+      const current = (turn = makeTurn(client, block && "text" in block ? String(block.text) : ""));
+      void (async () => {
+        await current.update({ sessionUpdate: "state_update", state: "running" });
+        if ((await onPrompt?.(current)) !== "open") await current.end();
+      })().catch(() => {});
+      return { messageId: "user-message" };
+    })
+    .onNotification(methods.agent.session.cancel, () => {
+      log("cancel", {});
+      if (onCancel) onCancel(turn!);
+      else void turn?.end("cancelled");
+    })
+    .connect(ndJsonStream(down.writable, up.readable));
+
+  const stop = async () => {
+    connection.close();
+    exited.resolve("exited");
+  };
+  const adapter: Adapter = { stream: ndJsonStream(up.writable, down.readable), pid: undefined, exited: exited.promise, stop };
+  return { adapter, calls, crash: () => void stop(), prompts: () => calls.filter(({ method }) => method === "prompt").length };
+}

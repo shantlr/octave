@@ -9,8 +9,10 @@ export type AgentMessage =
    */
   | { type: "session"; sequence: number; providerSessionId: string; effective: { modelId: string | null; thinkingId: string | null } | null }
   | { type: "text"; sequence: number; text: string }
-  | { type: "activity"; sequence: number; activityId: string; title: string; status: "running" | "completed" | "failed" }
+  | { type: "activity"; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed" }
   | { type: "usage"; sequence: number; usage: RunUsage }
+  /** Something only this backend has, such as a plan or a subagent, in the backend's own form. Bounded, but not checked for private text. */
+  | { type: "native"; sequence: number; name: string; payload: unknown }
   | { type: "permission"; sequence: number; requestId: string; title: string; detail: string }
   /** The agent no longer waits for this answer. */
   | { type: "request-expired"; sequence: number; requestId: string }

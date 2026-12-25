@@ -321,7 +321,10 @@ export class Core {
     }
 
     const status = decision === "allow" ? "allowed" : "denied";
-    this.#change(() => [this.#setRequestStatus(request, status), this.#setRunStatus(runId, "streaming")]);
+    this.#change(() => {
+      const change = this.#setRequestStatus(request, status);
+      return this.#store.pendingRequests(runId).length > 0 ? [change] : [change, this.#setRunStatus(runId, "streaming")];
+    });
     this.#options.record("request.answered", { discussionId: request.discussionId, agentRunId: runId });
     connection.answer(requestId, decision);
     return { status: "accepted" };
@@ -372,6 +375,7 @@ export class Core {
           this.#store.setEffectiveAgent(runId, { backendId: run.agent.backendId, ...message.effective });
           return [this.#runChanged(runId)];
         case "activity":
+        case "native":
           return [];
         case "usage":
           this.#store.setRunUsage(runId, message.usage);

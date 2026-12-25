@@ -1,0 +1,32 @@
+import type { AgentSelection, RunFailure, RunUsage } from "@octave/contracts";
+
+export const backendIds = ["claude-code", "codex"] as const;
+export type BackendId = (typeof backendIds)[number];
+
+export type Selection = Omit<AgentSelection, "backendId">;
+
+export type SessionEvent =
+  | { type: "text"; text: string }
+  | { type: "permission"; key: string; title: string; detail: string }
+  /** Nobody can answer this request any more. */
+  | { type: "permission-expired"; key: string }
+  /** What a later run can continue, and what it really uses. Sent again when the backend changes it. */
+  | { type: "session"; providerSessionId: string; selection: Selection }
+  /** Sent again with the same ID when it changes. `tool` is the backend's own name for it. */
+  | { type: "activity"; activityId: string; tool: string; title: string; status: "running" | "completed" | "failed" }
+  /** Something only this backend has, such as a plan or a subagent, as it sent it. */
+  | { type: "native"; name: string; payload: unknown }
+  | { type: "usage"; usage: RunUsage };
+
+export type SessionEnd = { type: "completed" } | { type: "cancelled" } | { type: "failed"; reason: RunFailure } | { type: "disconnected" };
+
+/** Carries a code only. The backend's own text can quote private content. */
+export class SessionError extends Error {
+  override name = "SessionError";
+  readonly reason: RunFailure;
+
+  constructor(reason: RunFailure, cause?: unknown) {
+    super(reason, { cause });
+    this.reason = reason;
+  }
+}

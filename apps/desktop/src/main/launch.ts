@@ -1,5 +1,8 @@
 import { isScenarioName, profileKinds, type ProfileKind, type ScenarioName } from "@octave/contracts";
 
+/** `replay` plays recordings of real agents. Only `live` can use a subscription. */
+export type AgentAccess = { mode: "live" } | { mode: "replay"; recordings: string };
+
 /** What a launcher hands to one Octave process, as JSON in OCTAVE_LAUNCH. */
 export interface Launch {
   profile: { root: string; id: string; kind: ProfileKind };
@@ -16,6 +19,8 @@ export interface Launch {
   stepDelay?: number;
   /** Address of the Vite server. Only for development profiles. */
   rendererUrl?: string;
+  /** Without it, there are only sample agents. */
+  agents?: AgentAccess;
 }
 
 export const launchVariable = "OCTAVE_LAUNCH";
@@ -38,7 +43,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -55,6 +60,7 @@ export function parseLaunch(json: string | undefined): Launch {
   }
 
   return {
+    ...(agents !== undefined && { agents: parseAgents(agents, kind as ProfileKind) }),
     profile: { id, root, kind: kind as ProfileKind },
     launchId,
     branch,
@@ -65,6 +71,14 @@ export function parseLaunch(json: string | undefined): Launch {
     ...(stepDelay !== undefined && { stepDelay }),
     ...(rendererUrl !== undefined && { rendererUrl }),
   };
+}
+
+function parseAgents(value: unknown, kind: ProfileKind): AgentAccess {
+  const { mode, recordings } = object(value);
+  if (mode === "replay" && typeof recordings === "string") return { mode, recordings };
+  // Tests run often and without anyone watching.
+  if (mode === "live" && kind === "development") return { mode };
+  throw new LaunchError("The agent setting is not valid");
 }
 
 function object(value: unknown) {

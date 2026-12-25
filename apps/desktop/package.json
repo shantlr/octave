@@ -5,6 +5,7 @@
   "type": "module",
   "main": "out/build/main.js",
   "dependencies": {
+    "@octave/agent-acp": "workspace:*",
     "@octave/contracts": "workspace:*",
     "@octave/core": "workspace:*",
     "react": "19.3.1",

@@ -2,14 +2,14 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { currentBranch, desktopRoot, developmentProfile, electronPath, fail, launchEnvironment, newId, parseScenario } from "./launch.ts";
+import { currentBranch, desktopRoot, developmentProfile, electronPath, fail, launchEnvironment, newId, parseAgents, parseScenario } from "./launch.ts";
 
-const { values } = parseArgs({ options: { scenario: { type: "string", default: "busy-workspace" }, profile: { type: "string" }, hidden: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { scenario: { type: "string", default: "busy-workspace" }, profile: { type: "string" }, agents: { type: "string", default: "samples" }, hidden: { type: "boolean", default: false } } });
 const main = join(desktopRoot, "out", "build", "main.js");
 if (!existsSync(main)) fail("There is no build yet. Run pnpm build first.");
 
 const electron = spawn(electronPath({ hidden: values.hidden }), [main], {
-  env: launchEnvironment({ profile: developmentProfile(values.profile), launchId: newId(), branch: currentBranch(), scenario: parseScenario(values.scenario), hidden: values.hidden, stepDelay: 700 }),
+  env: launchEnvironment({ profile: developmentProfile(values.profile), launchId: newId(), branch: currentBranch(), scenario: parseScenario(values.scenario), hidden: values.hidden, ...parseAgents(values.agents), stepDelay: 700 }),
   stdio: "inherit",
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => electron.kill("SIGTERM"));

@@ -14,7 +14,10 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/desktop/src/renderer/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "node tools/e2e.ts",
-    "baseline": "node tools/baseline.ts"
+    "baseline": "node tools/baseline.ts",
+    "measure:agents": "node --disable-warning=ExperimentalWarning tools/measure-agents.ts",
+    "live": "node packages/agent-acp/live/run.ts",
+    "live:desktop": "node packages/agent-acp/live/desktop.ts"
   },
   "devDependencies": {
     "@octave/contracts": "workspace:*",

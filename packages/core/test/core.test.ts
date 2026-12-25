@@ -280,7 +280,7 @@ test("a failure keeps its code, the choice and the reported usage", () => {
   const { send } = connected[1]!;
   const usage = { inputTokens: 10, cachedTokens: null, outputTokens: null, totalTokens: 12, costUsd: null };
   send({ type: "usage", sequence: 1, usage });
-  send({ type: "activity", sequence: 2, activityId: "a", title: "Read a file", status: "running" });
+  send({ type: "activity", sequence: 2, activityId: "a", tool: "read", title: "Read a file", status: "running" });
   send({ type: "text", sequence: 3, text: "né" });
   send({ type: "text", sequence: 3, text: "né" });
   send({ type: "failed", sequence: 4, code: "usage-limit" });
@@ -343,4 +343,16 @@ test("a start restores the last known catalog and asks no backend", () => {
   second.core.handle({ type: "catalog.refresh" });
   expect(calls).toEqual(["restore", "refresh"]);
   second.core.close();
+});
+
+test("a run keeps waiting until its last open request is answered", () => {
+  const { core, connected, submit, runOf } = startManual();
+  submit("s");
+  for (const sequence of [1, 2]) connected[1]!.send({ type: "permission", sequence, requestId: `q${sequence}`, title: "Read", detail: "Read" });
+  const answer = (requestId: string) => core.handle({ type: "request.answer", runId: runIdFor("s"), requestId, decision: "allow" });
+  answer("q1");
+  expect(runOf("s")?.status).toBe("waiting");
+  answer("q2");
+  expect(runOf("s")?.status).toBe("streaming");
+  core.close();
 });
