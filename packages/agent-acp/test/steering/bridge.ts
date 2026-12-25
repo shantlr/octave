@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+// Takes the place of the Claude Code or Codex program below a real adapter. It decides nothing:
+// every line goes to the test, which plays the agent. There is no model, tool, network or credential here.
+import { connect } from "node:net";
+
+const socket = connect(process.env["OCTAVE_STEERING_SOCKET"]!);
+socket.write(`${JSON.stringify({ argv: process.argv.slice(2) })}\n`);
+process.stdin.pipe(socket);
+socket.pipe(process.stdout);
+socket.on("error", () => process.exit(1));
+socket.on("close", () => process.exit(0));

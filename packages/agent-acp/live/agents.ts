@@ -1,13 +1,11 @@
 import { methods } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import { installedAdapter, startAdapter } from "../src/adapter.ts";
 import type { BackendId } from "../src/events.ts";
+import { startAgent } from "../src/launch.ts";
 import { providers } from "../src/providers.ts";
 import { connectClient } from "../src/session.ts";
 
 export function startLive(backendId: BackendId, cwd: string) {
-  const provider = providers[backendId];
-  const command = installedAdapter(provider.packageName, import.meta.url);
-  return startAdapter({ ...command, env: { ...command.env, ...provider.env } }, cwd);
+  return startAgent(providers[backendId], import.meta.url, cwd);
 }
 
 /** Removes a test from the history that the person sees in the agent itself. */

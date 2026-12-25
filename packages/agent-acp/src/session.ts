@@ -219,6 +219,7 @@ export class Session {
       const isListed = option && listValues(option).some((entry) => entry.value === value);
       if (!isListed || currentValue(option) !== value) throw new SessionError("option-unavailable");
     }
+    // Without a title, Codex asks a model for one in a second session, which does not have the restrictions of Octave.
     if (providerSessionId === undefined) await agent.request(methods.agent.session.setTitle, { sessionId, title: sessionTitle });
     this.#reportSelection(options ?? []);
     return sessionId;

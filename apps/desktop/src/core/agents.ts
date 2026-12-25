@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { AcpConnector, installedAdapter, replayConnector, RoutedConnector, startAdapter, type AcpConnectorOptions } from "@octave/agent-acp";
+import { AcpConnector, replayConnector, RoutedConnector, startAgent, type AcpConnectorOptions } from "@octave/agent-acp";
 import type { AgentConnector, ScriptedAgent } from "@octave/core";
 import type { Record as RecordDiagnostic } from "@octave/core/diagnostics";
 import type { CoreSettings } from "./protocol.ts";
@@ -29,10 +29,7 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
       : new AcpConnector({
           ...options,
           source: "live",
-          start: ({ packageName, env }, cwd) => {
-            const command = installedAdapter(packageName, createRequire(import.meta.url).resolve("@octave/agent-acp/package.json"));
-            return startAdapter({ ...command, env: { ...command.env, ...env } }, cwd);
-          },
+          start: (provider, cwd) => startAgent(provider, createRequire(import.meta.url).resolve("@octave/agent-acp/package.json"), cwd),
         });
   return { connector: new RoutedConnector(sample, live), stats: () => live.stats };
 }

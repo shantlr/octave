@@ -1,0 +1,202 @@
+import { randomUUID } from "node:crypto";
+import type { Frame, Program } from "./stand-in.ts";
+
+interface Received {
+  uuid: string;
+  text: string;
+  /** `next` is read after the current tool, `later` after the running answer. Missing for a message that starts a turn. */
+  priority: string | undefined;
+}
+
+const model = "claude-haiku-5-5";
+
+/**
+ * Plays Claude Code below its adapter 0.119.2, one frame at a time. The order of frames is that of a real run
+ * on 25 December 2026. A test decides when anything happens.
+ */
+export class FakeClaude {
+  /** Every message that reached the agent, in order. */
+  readonly received: Received[] = [];
+  readonly interrupts: Frame[] = [];
+  readonly withdrawals: string[] = [];
+  /** Whether a message can still be taken back. */
+  canWithdraw = true;
+  /** Messages that wait in the queue of the agent. */
+  readonly #unread = new Set<string>();
+  #program!: Program;
+  #sessionId = "";
+  #total = 0;
+  #answers = new Map<string, (response: Frame) => void>();
+  #waiters: (() => void)[] = [];
+
+  start(program: Program) {
+    const { argv } = program;
+    if (argv.includes("auth")) {
+      program.end(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max" }));
+      return;
+    }
+    this.#program = program;
+    this.#sessionId = argv.find((argument) => argument.startsWith("--session-id="))?.split("=")[1] ?? randomUUID();
+  }
+
+  receive(frame: Frame, program: Program) {
+    if (frame["type"] === "user") {
+      const content = (frame["message"] as { content: { text?: string }[] | string }).content;
+      const text = typeof content === "string" ? content : content.map((block) => block.text ?? "").join("");
+      const message = { uuid: frame["uuid"] as string, text, priority: frame["priority"] as string | undefined };
+      this.received.push(message);
+      this.#unread.add(message.uuid);
+      this.lifecycle(message.uuid, "queued");
+    } else if (frame["type"] === "control_response") {
+      const response = frame["response"] as { request_id: string; response: Frame };
+      this.#answers.get(response.request_id)?.(response.response);
+    } else if (frame["type"] === "control_request") {
+      const request = frame["request"] as Frame;
+      const response = this.#answer(request);
+      program.send({ type: "control_response", response: { subtype: "success", request_id: frame["request_id"], response } });
+    }
+    const waiters = this.#waiters;
+    this.#waiters = [];
+    for (const wake of waiters) wake();
+  }
+
+  #answer(request: Frame): Frame {
+    switch (request["subtype"]) {
+      case "initialize":
+        return {
+          commands: [],
+          models: [{ value: "default", resolvedModel: model, displayName: "Default", description: "" }, { value: "haiku", resolvedModel: model, displayName: "Haiku", description: "" }],
+          account: { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" },
+          output_style: "default",
+          available_output_styles: ["default"],
+        };
+      case "get_settings":
+        return { effective: {}, sources: [], applied: { model, effort: null } };
+      case "set_permission_mode":
+        return { mode: request["mode"] };
+      case "interrupt": {
+        this.interrupts.push(request);
+        const cancelled = [...this.#unread];
+        this.#unread.clear();
+        for (const uuid of cancelled) this.lifecycle(uuid, "cancelled");
+        return { still_queued: [], cancelled };
+      }
+      case "cancel_async_message":
+        this.withdrawals.push(request["message_uuid"] as string);
+        return { cancelled: this.canWithdraw };
+      default:
+        return {};
+    }
+  }
+
+  /** Waits until this many messages reached the agent. */
+  async message(count: number) {
+    await this.#until(() => this.received.length >= count, `${count} messages`);
+    return this.received[count - 1]!;
+  }
+
+  async interrupted() {
+    await this.#until(() => this.interrupts.length > 0, "an interrupt");
+  }
+
+  async #until(isDone: () => boolean, what: string) {
+    const deadline = performance.now() + 4000;
+    while (!isDone()) {
+      if (performance.now() > deadline) throw new Error(`Claude Code never got ${what}`);
+      await Promise.race([new Promise<void>((resolve) => this.#waiters.push(resolve)), new Promise((resolve) => setTimeout(resolve, 100))]);
+    }
+  }
+
+  send(frame: Frame) {
+    this.#program.send({ session_id: this.#sessionId, uuid: randomUUID(), ...frame });
+  }
+
+  #echoes({ uuid, text }: Received) {
+    this.send({ type: "user", uuid, isReplay: true, parent_tool_use_id: null, message: { role: "user", content: [{ type: "text", text }] } });
+  }
+
+  /** The agent begins an answer to a message. */
+  takes(message: Received) {
+    this.#unread.delete(message.uuid);
+    this.lifecycle(message.uuid, "started");
+    this.#echoes(message);
+  }
+
+  /** The agent reads a message between two steps of the answer that it already works on. */
+  folds(message: Received) {
+    this.#unread.delete(message.uuid);
+    this.#echoes(message);
+    this.lifecycle(message.uuid, "started");
+  }
+
+  lifecycle(uuid: string, state: "queued" | "started" | "completed" | "cancelled" | "discarded") {
+    this.send({ type: "command_lifecycle", command_uuid: uuid, state });
+  }
+
+  init() {
+    this.send({ type: "system", subtype: "init", model, permissionMode: "default", capabilities: ["msg_lifecycle_v1", "interrupt_receipt_v1", "interrupt_cancel_queued_v1"], tools: [], mcp_servers: [], slash_commands: [], skills: [], plugins: [], cwd: "/", apiKeySource: "none", output_style: "default" });
+  }
+
+  /** In pieces first, then once more as a whole message. */
+  says(text: string) {
+    const message = { id: randomUUID(), type: "message", role: "assistant", model, stop_reason: null, usage: {} };
+    const events = [
+      { type: "message_start", message: { ...message, content: [] } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_stop" },
+    ];
+    for (const event of events) this.send({ type: "stream_event", parent_tool_use_id: null, event });
+    this.send({ type: "assistant", parent_tool_use_id: null, message: { ...message, content: [{ type: "text", text }] } });
+  }
+
+  usesTool(id: string) {
+    this.send({ type: "assistant", parent_tool_use_id: null, message: { id: randomUUID(), type: "message", role: "assistant", model, content: [{ type: "tool_use", id, name: "WebFetch", input: { url: "https://example.com", prompt: "heading" } }], stop_reason: null, usage: {} } });
+  }
+
+  toolEnds(id: string) {
+    this.send({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "done" }] } });
+  }
+
+  /** Resolves with the decision, or never when the request is taken back. */
+  asks(id: string) {
+    const requestId = `ask-${id}`;
+    this.send({ type: "control_request", request_id: requestId, request: { subtype: "can_use_tool", tool_name: "WebFetch", tool_use_id: id, input: { url: "https://example.com", prompt: "heading" }, permission_suggestions: [] } });
+    return new Promise<Frame>((resolve) => this.#answers.set(requestId, resolve));
+  }
+
+  takesBackRequest(id: string) {
+    this.send({ type: "control_cancel_request", request_id: `ask-${id}` });
+  }
+
+  /** The end of one answer. Claude Code names every message that it answered, and counts models from the start of the program. */
+  result(messages: Received[], tokens: number, change: Frame = {}, state: "completed" | "cancelled" = "completed") {
+    this.#total += tokens;
+    const uuids = messages.map(({ uuid }) => uuid);
+    const [first, ...folded] = uuids;
+    for (const uuid of folded) this.lifecycle(uuid, "completed");
+    this.send({
+      type: "result", subtype: "success", is_error: false, num_turns: 1, result: "", stop_reason: "end_turn", duration_ms: 1, duration_api_ms: 1, permission_denials: [],
+      user_message_uuid: uuids.at(-1), user_message_uuids: uuids,
+      total_cost_usd: this.#total / 1_000_000,
+      usage: { input_tokens: tokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      modelUsage: { [model]: { inputTokens: this.#total, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: this.#total / 1_000_000, contextWindow: 200_000, maxOutputTokens: 32_000 } },
+      ...change,
+    });
+    this.lifecycle(first!, state);
+  }
+
+  aborted(messages: Received[], tokens: number) {
+    this.result(messages, tokens, { subtype: "error_during_execution", is_error: true, stop_reason: null, terminal_reason: "aborted_tools", errors: [] }, "cancelled");
+  }
+
+  /** Only when no message is left. */
+  idle() {
+    this.send({ type: "system", subtype: "session_state_changed", state: "idle" });
+  }
+
+  crash() {
+    this.#program.end();
+  }
+}

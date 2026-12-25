@@ -1,0 +1,170 @@
+import type { Frame, Program } from "./stand-in.ts";
+
+interface Request {
+  id: number;
+  method: string;
+  params: Frame;
+}
+
+export interface Input {
+  text: string;
+  clientId: string;
+  turnId: string;
+}
+
+const model = "gpt-6-luna";
+const threadId = "01a2ae0b-0000-7000-8000-000000000001";
+
+/**
+ * Plays the app-server of Codex 0.179.0 below its adapter, one message at a time. The order of messages is that
+ * of a real run on 25 December 2026. A test decides when anything happens.
+ */
+export class FakeCodex {
+  /** Messages that started a turn, and messages that joined one. */
+  readonly starts: Input[] = [];
+  readonly steers: Input[] = [];
+  readonly interrupts: string[] = [];
+  /** Set to answer the next `turn/steer` later, or with an error. */
+  onSteer: ((accept: () => void, refuse: (message: string) => void) => void) | undefined;
+  #program!: Program;
+  #turns = 0;
+  #running: string | undefined;
+  #total = 0;
+  #asked = 0;
+  #answers = new Map<unknown, (result: Frame) => void>();
+  #waiters: (() => void)[] = [];
+
+  start(program: Program) {
+    this.#program = program;
+  }
+
+  receive(frame: Frame) {
+    if (frame["method"] === undefined) this.#answers.get(frame["id"])?.(frame["result"] as Frame);
+    else if (frame["id"] !== undefined) this.#answer(frame as unknown as Request);
+    const waiters = this.#waiters;
+    this.#waiters = [];
+    for (const wake of waiters) wake();
+  }
+
+  #answer({ id, method, params }: Request) {
+    const reply = (result: Frame) => this.#program.send({ id, result });
+    const textOf = () => (params["input"] as { text?: string }[]).map(({ text }) => text ?? "").join("");
+    const clientId = params?.["clientUserMessageId"] as string;
+    switch (method) {
+      case "initialize":
+        return reply({ userAgent: "octave/0.179.0", codexHome: "/nowhere", platformFamily: "unix", platformOs: "macos" });
+      case "account/read":
+        return reply({ account: { type: "chatgpt", email: "someone@example.com", planType: "plus" }, requiresOpenaiAuth: true });
+      case "config/read":
+        return reply({ config: { model, model_reasoning_effort: "low" }, origins: {}, layers: [] });
+      case "configRequirements/read":
+        return reply({ requirements: null });
+      case "permissionProfile/list":
+        return reply({ data: [":read-only", ":workspace", ":danger-full-access"].map((name) => ({ id: name, description: null, allowed: true })), nextCursor: null });
+      case "model/list":
+        return reply({ data: [{ id: model, model, displayName: "GPT-6 Luna", description: "", hidden: false, isDefault: true, inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }], defaultReasoningEffort: "low", additionalSpeedTiers: [], serviceTiers: [] }], nextCursor: null });
+      case "thread/start":
+        return reply({
+          thread: { id: threadId, preview: "", ephemeral: false, modelProvider: "openai", model, createdAt: 1, updatedAt: 1, status: { type: "idle" }, path: null, cwd: params["cwd"], cliVersion: "0.179.0", source: "appServer", name: null, turns: [] },
+          model, modelProvider: "openai", serviceTier: null, cwd: params["cwd"], approvalPolicy: "on-request", approvalsReviewer: "user", sandbox: { type: "readOnly", networkAccess: false }, reasoningEffort: "low",
+        });
+      case "account/rateLimits/read":
+        return reply({ rateLimits: { limitId: "codex", limitName: null, primary: { usedPercent: 1, windowDurationMins: 10_080, resetsAt: null }, secondary: null, credits: null, planType: "plus" }, rateLimitsByLimitId: {} });
+      case "turn/start": {
+        const turnId = `turn-${++this.#turns}`;
+        this.#running = turnId;
+        this.starts.push({ text: textOf(), clientId, turnId });
+        reply({ turn: { id: turnId, items: [], status: "inProgress", error: null } });
+        return this.#notify("turn/started", { threadId, turn: { id: turnId, items: [], status: "inProgress", error: null } });
+      }
+      case "turn/steer": {
+        const turnId = params["expectedTurnId"] as string;
+        this.steers.push({ text: textOf(), clientId, turnId });
+        const refuse = (message: string) => this.#program.send({ id, error: { code: -32600, message } });
+        const accept = () => (this.#running === turnId ? reply({ turnId }) : refuse("no active turn to steer"));
+        const decide = this.onSteer;
+        this.onSteer = undefined;
+        return decide ? decide(accept, refuse) : accept();
+      }
+      case "turn/interrupt":
+        this.interrupts.push(params["turnId"] as string);
+        return reply({});
+      default:
+        return reply({ data: [], nextCursor: null });
+    }
+  }
+
+  async started(count: number) {
+    await this.#until(() => this.starts.length >= count, `${count} turns`);
+    return this.starts[count - 1]!;
+  }
+
+  async steered(count: number) {
+    await this.#until(() => this.steers.length >= count, `${count} steers`);
+    return this.steers[count - 1]!;
+  }
+
+  async interrupted() {
+    await this.#until(() => this.interrupts.length > 0, "an interrupt");
+  }
+
+  async #until(isDone: () => boolean, what: string) {
+    const deadline = performance.now() + 4000;
+    while (!isDone()) {
+      if (performance.now() > deadline) throw new Error(`Codex never got ${what}`);
+      await Promise.race([new Promise<void>((resolve) => this.#waiters.push(resolve)), new Promise((resolve) => setTimeout(resolve, 100))]);
+    }
+  }
+
+  #notify(method: string, params: Frame) {
+    this.#program.send({ method, params });
+  }
+
+  /** The agent writes a message into its conversation. This is what a model call reads. */
+  records({ text, clientId, turnId }: Input) {
+    const item = { type: "userMessage", id: `item-${clientId}`, clientId, content: [{ type: "text", text, text_elements: [] }] };
+    this.#notify("item/started", { threadId, turnId, item, startedAtMs: 1 });
+    this.#notify("item/completed", { threadId, turnId, item, completedAtMs: 1 });
+  }
+
+  says(turnId: string, text: string) {
+    const item = { type: "agentMessage", id: `reply-${text}`, text };
+    this.#notify("item/started", { threadId, turnId, item: { ...item, text: "" }, startedAtMs: 1 });
+    this.#notify("item/agentMessage/delta", { threadId, turnId, itemId: item.id, delta: text });
+    this.#notify("item/completed", { threadId, turnId, item, completedAtMs: 1 });
+  }
+
+  #command(id: string, status: string) {
+    return { type: "commandExecution", id, command: "sleep 5", cwd: "/", processId: null, source: "agent", status, commandActions: [], aggregatedOutput: null, exitCode: status === "completed" ? 0 : null, durationMs: null };
+  }
+
+  runsCommand(turnId: string, id: string) {
+    this.#notify("item/started", { threadId, turnId, item: this.#command(id, "inProgress"), startedAtMs: 1 });
+  }
+
+  commandEnds(turnId: string, id: string) {
+    this.#notify("item/completed", { threadId, turnId, item: this.#command(id, "completed"), completedAtMs: 1 });
+  }
+
+  asks(turnId: string, itemId: string) {
+    const id = `ask-${++this.#asked}`;
+    this.#program.send({ id, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId, startedAtMs: 1, reason: "network", command: "curl https://example.com", cwd: "/", commandActions: [], availableDecisions: ["accept", "cancel"] } });
+    return new Promise<Frame>((resolve) => this.#answers.set(id, resolve));
+  }
+
+  /** Codex counts from the start of the thread. */
+  uses(turnId: string, tokens: number) {
+    this.#total += tokens;
+    const count = (value: number) => ({ totalTokens: value, inputTokens: value, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 });
+    this.#notify("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { total: count(this.#total), last: count(tokens), modelContextWindow: 272_000 } });
+  }
+
+  completes(turnId: string, status: "completed" | "interrupted" = "completed") {
+    if (this.#running === turnId) this.#running = undefined;
+    this.#notify("turn/completed", { threadId, turn: { id: turnId, items: [], status, error: null } });
+  }
+
+  crash() {
+    this.#program.end();
+  }
+}

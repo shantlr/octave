@@ -1,0 +1,41 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+interface ModelRequest {
+  tools?: { name?: string }[];
+  input: { type: string; output?: unknown }[];
+}
+
+/** Stands in for the model of Codex on this computer. It calls the tool `ping` of the server `notes` once, then answers. */
+export async function startLocalModel() {
+  const requests: ModelRequest[] = [];
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      if (request.method !== "POST") return void response.writeHead(404).end();
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as ModelRequest;
+      requests.push(body);
+      const hasCalled = body.input.some(({ type }) => type === "function_call_output");
+      const item = hasCalled
+        ? { type: "message", id: "message", role: "assistant", content: [{ type: "output_text", text: "Done" }] }
+        : { type: "function_call", id: "call", call_id: "call", namespace: "mcp__notes", name: "ping", arguments: "{}" };
+      const events = [
+        { type: "response.created", response: { id: "response" } },
+        { type: "response.output_item.done", output_index: 0, item },
+        { type: "response.completed", response: { id: "response", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+      ];
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+    /** Names of all tools the model was offered. Codex also asks for a title, without tools. */
+    offered: () => new Set(requests.flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))),
+    /** What came back for the calls. */
+    results: () => JSON.stringify(requests.flatMap(({ input }) => input.filter(({ type }) => type === "function_call_output").map(({ output }) => output))),
+    stop: () => new Promise((resolve) => (server.close(resolve), server.closeAllConnections())),
+  };
+}

@@ -111,7 +111,8 @@ For both:
 - ACP version 2 is a preview. The versions are pinned, and an update needs new recordings.
 - They can read, search and use the web. They cannot change files. Each discussion has an empty folder of its own, not a repository.
 - Questions with choices from an agent are not supported, and Octave does not claim that they are.
-- Personal settings, hooks and MCP servers are not loaded. An earlier trial with them began at about 42,000 tokens.
+- Personal hooks and plugins are turned off, and personal MCP servers do not run. For Codex this was wrong until M1.5-B1, see [below](#personal-mcp-servers-in-codex). An earlier trial with personal settings began at about 42,000 tokens.
+- **Codex still reads the rest of the personal settings**, for example its model provider. The personal `~/.codex/AGENTS.md` reaches the model as well, although `project_doc_max_bytes` is 0.
 - Discussions stay in the agents' own history as well. Only the live tests delete theirs.
 - Only macOS was tested.
 
@@ -123,6 +124,36 @@ For both:
 - **An answer could reach another run.** The connector cut a request ID by its length without comparing it. It now looks up the exact ID.
 - **The check for a used-up plan did nothing for Codex.** It looked for a name beginning with `plan`, and Codex calls it `codex`.
 - **Codex tool titles had full personal paths.** They are shortened before they are stored.
+
+## Personal MCP servers in Codex
+
+Corrected on 25 December 2026 with `codex-acp` 2.17.0 and Codex 0.179.0. This document said that they are not loaded. They were.
+
+| Step | When, before the fix | Now |
+| --- | --- | --- |
+| The server starts | As soon as a session opens, before any message | Never |
+| Its tools are read | Right after that | Never |
+| Its tools are offered to the model | With the first message | Never |
+| A tool runs | When the model calls it. **A tool that calls itself read-only ran without a question**, also in read-only mode. One that says it writes asked first | Refused as `unsupported call` |
+
+**Cause.** Codex puts the settings of a session on top of the personal ones and merges them. Octave did not mention MCP servers, so the personal ones stayed. An empty list changes nothing in a merge. The mode `read-only` did not prevent it either. Codex starts the servers anyway, and believes a tool that calls itself read-only. Claude Code has a setting for this, `strictMcpConfig`. Codex has `--ignore-user-config`, but only for `codex exec` and not for the server that the adapter uses.
+
+**Fix.** Before each start, `packages/agent-acp/src/launch.ts` asks Codex for the names and turns each server off. This takes about 40 ms. When the names cannot be read, Codex does not start.
+
+- The adapter trusts the folder of a session by itself, so the servers of a project are listed too.
+- `codex mcp list` contacts every server on the web to ask about signing in. It runs without a network, so they are not contacted.
+- Each entry has a placeholder command or address. Without one, Codex refuses to start when the real entry is missing, as with a plugin or a server that was just removed.
+- Codex invents a title in a second session, which has only a part of the restrictions. Octave sets a title before the first message, and that prevents it.
+
+A Codex folder of its own (`CODEX_HOME`) would keep all personal settings out, but the sign-in is in that folder. A copy could become invalid when either side renews it. So the personal folder stays, and the subscription was still recognized after the fix, checked without a session or a message.
+
+`packages/agent-acp/test/launch.test.ts` covers this with the real Codex, a temporary home, a harmless server and a model on this computer. Two of its tests run without the fix, to show that the test would notice a server.
+
+**What remains**
+
+- A server that is added between reading the names and opening the session, usually within seconds, still starts. One that is added after that does not.
+- Servers that an administrator sets for the whole computer were not tested.
+- An update of the adapter or Codex can change any of this. The tests have to pass before the pinned versions change.
 
 ## For M1-A
 
