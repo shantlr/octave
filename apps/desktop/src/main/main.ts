@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { app, clipboard, dialog, ipcMain, Menu, session, type BrowserWindow } from "electron";
+import { app, clipboard, dialog, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
 import { channels, InvalidCommandError, isLive, parseCommand, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { AgentControl } from "../core/protocol.ts";
@@ -155,6 +155,12 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (command.type === "text.copy") {
       clipboard.writeText(command.text);
       return null;
+    }
+    if (command.type === "link.open") {
+      return shell.openExternal(command.address).then(
+        () => ({ status: "opened" as const }),
+        () => ({ status: "failed" as const }),
+      );
     }
     if (command.type === "brief.export") return exportText(command.fileName, command.text);
     if (!core) throw new Error("The core has not started");

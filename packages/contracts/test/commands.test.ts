@@ -8,8 +8,14 @@ test("valid commands pass unchanged", () => {
     { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello", selection: { backendId: "b", modelId: null, thinkingId: "high" } },
     { type: "run.cancel", runId: "r" },
     { type: "request.answer", runId: "r", requestId: "q", decision: "deny" },
+    { type: "link.open", address: "https://example.com/a?b=c#d" },
+    { type: "link.open", address: "mailto:a@example.com" },
   ];
   for (const command of commands) expect(parseCommand(command)).toEqual(command);
+});
+
+test.each(["file:///Applications/Calculator.app", "javascript:alert(1)", "data:text/html,x", "vscode://file/x", "smb://host/share", "/etc/hosts", "example.com", "", 1, null, `https://example.com/${"a".repeat(8000)}`])("only web and mail addresses can be opened, not %s", (address) => {
+  expect(() => parseCommand({ type: "link.open", address })).toThrow(InvalidCommandError);
 });
 
 test("text loses characters that the database cannot return", () => {

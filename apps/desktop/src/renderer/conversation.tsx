@@ -18,6 +18,7 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, typ
 import icon from "../../../../docs/brand/octave-app-icon.svg";
 import { AgentFields, describeAgent, failures, problems } from "./agent-choice.tsx";
 import { Icon, Menu } from "./controls.tsx";
+import { Markdown } from "./markdown.tsx";
 
 interface ConversationProps {
   discussion: Discussion;
@@ -45,12 +46,12 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
   const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.requests, id]);
   const live = runs.find(({ status }) => isLive(status));
   const older = workspace.older[id] ?? null;
-  const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, revision: workspace.sequence, onHistory });
+  const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, onHistory });
 
   return (
     <main className="conversation">
       <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} onHandoff={onHandoff} />
-      <div className="thread" data-testid="thread" ref={thread.ref} onScroll={thread.onScroll}>
+      <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll}>
         <div className="column">
           {older === null ? (
             <h1>{discussion.title}</h1>
@@ -61,7 +62,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
           )}
           {runs.length === 0 && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
           {runs.map((run) => (
-            <article key={run.id}>
+            <article key={run.id} data-run={run.id}>
               {entries.get(run.id)?.map((entry) => (
                 <EntryView key={entry.id} entry={entry} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} />
               ))}
@@ -155,7 +156,7 @@ const EntryView = memo(function EntryView({ entry, agentName }: EntryViewProps) 
       <strong>
         <img src={icon} alt="" width="24" height="24" /> Octave <small>{agentName}</small>
       </strong>
-      <p>{entry.text}</p>
+      <Markdown text={entry.text} />
     </div>
   );
 });
@@ -228,6 +229,14 @@ function Permission({ request, disabled }: { request: PermissionRequest; disable
   );
 }
 
+// Decided once, so the key that works is always the key that is shown.
+const isMac = navigator.platform.startsWith("Mac");
+const sendKey = isMac ? "⌘Enter" : "Ctrl+Enter";
+
+function isSendShortcut({ key, metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent) {
+  return key === "Enter" && !altKey && !shiftKey && metaKey === isMac && ctrlKey === !isMac;
+}
+
 interface ComposerProps {
   discussion: Discussion;
   agent: AgentDefault;
@@ -278,7 +287,7 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreS
     if (problem) return problem;
     if (live) return "Write now, send when the reply is finished";
     if (!agent) return "Choose an agent to send";
-    return selectionProblem ? problems[selectionProblem] : "Enter to send";
+    return selectionProblem ? problems[selectionProblem] : `${sendKey} to send`;
   };
 
   return (
@@ -298,7 +307,8 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreS
         readOnly={coreStopped}
         onChange={(event) => change(event.target.value)}
         onKeyDown={(event: KeyboardEvent) => {
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+          // While text is being composed, every key belongs to the input method.
+          if (event.nativeEvent.isComposing || !isSendShortcut(event)) return;
           event.preventDefault();
           void send();
         }}
@@ -312,7 +322,7 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreS
         <span role="status" title={hint()}>
           {hint()}
         </span>
-        <button className="send" aria-label="Send" disabled={!canSend}>
+        <button className="send" aria-label="Send" title={`Send (${sendKey})`} aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"} disabled={!canSend}>
           <Icon name="send" />
         </button>
       </div>
@@ -354,21 +364,65 @@ interface ThreadScrollOptions {
   discussionId: string;
   older: number | null;
   firstRunId: string | undefined;
-  revision: number;
   onHistory: (page: HistoryPage) => void;
 }
 
+/** The first complete block in view and its distance from the top. It stays right when text around it is added or wraps differently. */
+interface ReadingPlace {
+  runId: string;
+  index: number;
+  top: number;
+}
+
+/** Where someone stopped reading, for the way back from another discussion. Discussions that were at their end are missing. */
+const readingPlaces = new Map<string, ReadingPlace>();
+
+const blocksOf = (article: Element) => [...article.querySelectorAll(".bubble, .markdown > *, .permission")];
+
+function findPlace(thread: Element): ReadingPlace | undefined {
+  const edge = thread.getBoundingClientRect().top;
+  let place: ReadingPlace | undefined;
+  for (const article of thread.querySelectorAll<HTMLElement>("article")) {
+    if (article.getBoundingClientRect().bottom < edge) continue;
+    for (const [index, block] of blocksOf(article).entries()) {
+      const top = block.getBoundingClientRect().top - edge;
+      // A block that fills the whole view started above it.
+      if (place && top >= thread.clientHeight) return place;
+      place = { runId: article.dataset["run"]!, index, top };
+      if (top >= 0) return place;
+    }
+  }
+  return place;
+}
+
+function returnTo(thread: Element, { runId, index, top }: ReadingPlace) {
+  const article = [...thread.querySelectorAll<HTMLElement>("article")].find(({ dataset }) => dataset["run"] === runId);
+  const block = article && blocksOf(article)[index];
+  if (!block) return;
+  const moved = block.getBoundingClientRect().top - thread.getBoundingClientRect().top - top;
+  if (Math.abs(moved) >= 0.5) thread.scrollTop += moved;
+}
+
 /** Follows new text at the end, stays put for someone reading further up, and adds older messages above without moving the text. */
-function useThreadScroll({ discussionId, older, firstRunId, revision, onHistory }: ThreadScrollOptions) {
+function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadScrollOptions) {
   const ref = useRef<HTMLDivElement>(null);
   const isAtEnd = useRef(true);
   const isLoading = useRef(false);
-  const fromEnd = useRef(0);
+  const place = useRef<ReadingPlace>(undefined);
+  const lastTop = useRef(0);
+  /** The height the reader has seen. Text that arrived since then is not part of it. */
+  const seenHeight = useRef(0);
+  const losesFocus = useRef(false);
 
   const measure = () => {
     const { scrollHeight, scrollTop, clientHeight } = ref.current!;
-    isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24;
-    fromEnd.current = scrollHeight - scrollTop;
+    const distance = Math.min(scrollHeight, seenHeight.current) - scrollTop - clientHeight;
+    // Text can arrive between a scroll and its event. Only moving up means that someone wants to leave the end.
+    isAtEnd.current = scrollTop < lastTop.current ? distance < 2 : isAtEnd.current || distance < 24;
+    lastTop.current = scrollTop;
+    place.current = findPlace(ref.current!);
+    if (isAtEnd.current || !place.current) readingPlaces.delete(discussionId);
+    else readingPlaces.set(discussionId, place.current);
   };
 
   const loadOlder = async () => {
@@ -378,19 +432,37 @@ function useThreadScroll({ discussionId, older, firstRunId, revision, onHistory 
     isLoading.current = false;
     if (!ref.current || result?.status !== "loaded") return;
     measure();
+    // The button disappears with the last page. Without a new place, the next Tab would start at the top of the window.
+    losesFocus.current = result.page.older === null && document.activeElement?.matches(".earlier") === true;
     onHistory(result.page);
   };
 
-  // The distance to the end is what older messages above leave unchanged.
   const shownFirst = useRef(firstRunId);
   useLayoutEffect(() => {
-    if (shownFirst.current !== undefined && shownFirst.current !== firstRunId) ref.current!.scrollTop = ref.current!.scrollHeight - fromEnd.current;
+    if (shownFirst.current !== undefined && shownFirst.current !== firstRunId && place.current) returnTo(ref.current!, place.current);
     shownFirst.current = firstRunId;
+    seenHeight.current = ref.current!.scrollHeight;
+    if (losesFocus.current) ref.current!.focus({ preventScroll: true });
+    losesFocus.current = false;
   }, [firstRunId]);
 
   useLayoutEffect(() => {
-    if (isAtEnd.current) ref.current!.scrollTop = ref.current!.scrollHeight;
-  }, [revision]);
+    const thread = ref.current!;
+    place.current = readingPlaces.get(discussionId);
+    isAtEnd.current = place.current === undefined;
+    // Runs before the next frame is drawn, for new text and for a pane that changes its size.
+    const settle = () => {
+      if (isAtEnd.current) thread.scrollTop = thread.scrollHeight;
+      else if (place.current) returnTo(thread, place.current);
+      lastTop.current = thread.scrollTop;
+      seenHeight.current = thread.scrollHeight;
+    };
+    settle();
+    const observer = new ResizeObserver(settle);
+    observer.observe(thread);
+    observer.observe(thread.firstElementChild!);
+    return () => observer.disconnect();
+  }, [discussionId]);
 
   const loadIfNear = () => {
     if (ref.current!.scrollTop < loadDistance) void loadOlder();

@@ -98,7 +98,7 @@ test("the walkthrough: from an empty profile to both agents, by hand", async ({ 
   const { page } = octave;
   const send = async (text: string) => {
     await octave.message.fill(text);
-    await octave.message.press("Enter");
+    await octave.message.press("ControlOrMeta+Enter");
   };
   const choose = async (agent: string, model: string) => {
     await page.getByRole("button", { name: "Agent for this discussion" }).click();

@@ -48,7 +48,7 @@ export class Instance {
   get scenario() { return this.launch.scenario; }
 
   get message() { return this.page.getByRole("textbox", { name: "Message" }); }
-  get reply() { return this.page.getByTestId("reply").locator("p"); }
+  get reply() { return this.page.getByTestId("reply-text"); }
   get needsYou() { return this.page.getByTestId("needs-you-count"); }
   get permission() { return this.page.getByRole("region", { name: "Permission request" }); }
 

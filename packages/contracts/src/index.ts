@@ -155,7 +155,7 @@ export type CoreCommand =
   | { type: "decision.save"; decision: DecisionRecord }
   | { type: "brief.save"; discussionId: string; brief: Brief };
 
-export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "brief.export"; fileName: string; text: string };
+export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string };
 
 export interface CommandResults {
   "workspace.get": WorkspaceSnapshot;
@@ -180,6 +180,7 @@ export interface CommandResults {
   "instance.summary": InstanceSummary;
   "window.ready": null;
   "text.copy": null;
+  "link.open": { status: "opened" | "failed" };
   "brief.export": { status: "saved" | "cancelled" | "failed" };
 }
 
@@ -206,6 +207,8 @@ export interface OctaveBridge {
   saveDecision(decision: DecisionRecord): Promise<CommandResults["decision.save"]>;
   saveBrief(discussionId: string, brief: Brief): Promise<CommandResults["brief.save"]>;
   copyText(text: string): Promise<null>;
+  /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
+  openLink(address: string): Promise<CommandResults["link.open"]>;
   exportBrief(fileName: string, text: string): Promise<CommandResults["brief.export"]>;
   reportReady(): Promise<null>;
   onWorkspaceEvent(listener: (event: WorkspaceEvent) => void): () => void;
@@ -222,9 +225,16 @@ export const maxMessageLength = 100_000;
 export const maxTitleLength = 120;
 const maxListLength = 1000;
 const maxIdLength = 200;
+const maxAddressLength = 8000;
 
 export class InvalidCommandError extends Error {
   override name = "InvalidCommandError";
+}
+
+/** The full address of a page or a mailbox. The system could start a program for anything else, so files, scripts and unknown kinds have none. */
+export function webAddress(address: string) {
+  const url = URL.parse(address);
+  return url && ["https:", "http:", "mailto:"].includes(url.protocol) ? url.href : undefined;
 }
 
 /** SQLite returns text only up to the first NUL character, so nothing after it would survive. */
@@ -389,6 +399,12 @@ export function parseCommand(value: unknown): Command {
     case "text.copy":
       fields("text");
       return { type: "text.copy", text: text() };
+    case "link.open": {
+      fields("address");
+      const address = typeof input["address"] === "string" && input["address"].length <= maxAddressLength ? webAddress(input["address"]) : undefined;
+      if (address === undefined) throw new InvalidCommandError("Invalid address");
+      return { type: "link.open", address };
+    }
     case "brief.export": {
       fields("fileName", "text");
       const fileName = input["fileName"];

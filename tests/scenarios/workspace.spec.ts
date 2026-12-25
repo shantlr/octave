@@ -44,7 +44,7 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
   });
 
   await test.step("the first message names the discussion", async () => {
-    await octave.message.press("Enter");
+    await octave.message.press("ControlOrMeta+Enter");
     await expect(rows(octave, "Octave")).toHaveText("How should the sidebar show projects without open work?");
     await octave.finishLatest(shortReply);
     await expect(octave.reply).toContainText("nothing left this computer");
@@ -135,7 +135,7 @@ test("a change of settings leaves the running reply alone, and a missing agent i
   await expect(agent).toHaveText("Sample without options");
   await octave.screenshot("12-agent-gone");
   await octave.controlAgent({ type: "set-available", backendId: "sample-plain", isAvailable: true });
-  await octave.message.press("Enter");
+  await octave.message.press("ControlOrMeta+Enter");
   await octave.finishLatest(shortReply);
   await expect(page.getByTestId("reply").locator("small")).toHaveText(["Sample agent", "Sample without options"]);
   await octave.quit();

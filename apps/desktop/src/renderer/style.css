@@ -84,6 +84,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .also { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 12px; }
 /* The page keeps its own place when older messages are added, so the browser must not correct it as well. */
 .thread { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; }
+.thread:focus-visible { outline-offset: -2px; }
 .column, .composer { width: min(810px, 100% - 48px); margin-inline: auto; }
 .column { padding: 34px 0 28px; }
 .column h1, .blank h1 { font-size: 28px; line-height: 1.25; letter-spacing: -1px; margin-bottom: 24px; overflow-wrap: anywhere; }
@@ -93,8 +94,33 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .request { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 24px; }
 .reply small { font-size: 12px; font-weight: 400; color: var(--sub); }
 .bubble { min-width: 0; padding: 12px 15px; border-radius: 15px 15px 4px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
-.reply strong { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 14px; }
-.reply p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply > strong { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 14px; }
+.markdown { overflow-wrap: anywhere; }
+.markdown > * + * { margin-top: 12px; }
+.markdown .plain { white-space: pre-wrap; }
+.markdown :is(h2, h3, h4, h5, h6) { margin: 0; font-size: 15px; line-height: 1.35; font-weight: 650; }
+.markdown h2 { font-size: 20px; letter-spacing: -0.4px; }
+.markdown h3 { font-size: 17px; letter-spacing: -0.2px; }
+.markdown > * + :is(h2, h3, h4, h5, h6) { margin-top: 24px; }
+.markdown :is(ul, ol) { margin-bottom: 0; padding-left: 24px; }
+.markdown :is(ul, ol) :is(ul, ol) { margin-top: 4px; }
+.markdown ul { list-style: disc; }
+.markdown li + li { margin-top: 4px; }
+.markdown li > p + *, .markdown blockquote > * + * { margin-top: 8px; }
+.markdown li > p + :is(ul, ol) { margin-top: 4px; }
+.markdown .task-list-item { list-style: none; }
+.markdown .task-list-item input { width: 15px; height: 15px; margin: 0 7px 0 -22px; vertical-align: -2px; accent-color: var(--accent); }
+.markdown code, .address code { font: 0.87em/1.55 ui-monospace, Menlo, Consolas, monospace; }
+.markdown :not(pre) > code { padding: 2px 5px; border-radius: 5px; background: var(--bubble); }
+/* Long lines scroll inside their block, so the conversation never gets wider than its pane. */
+.markdown pre { margin-bottom: 0; padding: 13px 15px; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--side); overflow-wrap: normal; tab-size: 2; }
+.markdown .table { overflow-x: auto; }
+.markdown table { border-collapse: collapse; font-size: 14px; overflow-wrap: normal; }
+.markdown :is(th, td) { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.markdown th { font-weight: 620; }
+.markdown blockquote { margin: 12px 0 0; padding-left: 14px; border-left: 3px solid var(--line); color: var(--sub); }
+.markdown hr { margin: 24px 0; border: 0; border-top: 1px solid var(--line); }
+.markdown a { color: var(--accent); text-underline-offset: 2px; }
 .permission { display: grid; gap: 10px; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 14px #20213908; }
 .permission code { padding: 8px 10px; border-radius: 6px; background: var(--side); font-size: 13px; overflow-wrap: anywhere; }
 .answers { min-height: 34px; display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 14px; }
@@ -112,6 +138,13 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .actions { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--sub); }
 .actions [role="status"] { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions .stop { height: 32px; }
+/* A narrow pane has no room beside the buttons, and half a hint helps nobody. */
+.composer { container-type: inline-size; }
+@container (max-width: 400px) {
+  .actions { flex-wrap: wrap; }
+  .actions [role="status"] { flex: 1 0 100%; order: -1; text-align: left; }
+  .actions .stop { margin-left: auto; }
+}
 .agent { max-width: 45%; margin-left: -6px; font-size: 12px; }
 .agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent.missing { color: var(--accent); font-weight: 600; }
@@ -126,6 +159,11 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .menu { min-width: 190px; padding: 5px; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline; }
 .menu button { width: 100%; height: 34px; padding: 0 10px; display: block; text-align: left; font-size: 13px; }
 .menu button:hover:enabled, .menu button:focus-visible { background: var(--bubble); }
+.address { width: min(400px, 100vw - 24px); padding: 14px; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; font-size: 13px; }
+.address code { display: block; max-height: 160px; overflow-y: auto; overflow-wrap: anywhere; }
+.address div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; color: var(--sub); }
+.address button { flex: none; }
+.address .outline { color: var(--ink); }
 .agent-popover { width: 340px; padding: 16px; position-area: top span-right; }
 .agent-popover small { display: block; margin-top: 12px; color: var(--sub); }
 

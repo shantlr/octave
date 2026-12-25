@@ -159,7 +159,7 @@ test("a sent message gets one run, and its draft is gone after a restart", async
   const octave = await lab.open("send");
   await openDiagnostics(octave);
   await octave.message.fill("Keep fifty events");
-  await octave.message.press("Enter");
+  await octave.message.press("ControlOrMeta+Enter");
   await expect(octave.message).toHaveValue("");
   await expect(octave.page.getByText("Keep fifty events")).toHaveCount(1);
   expect(await octave.controlAgent({ type: "stats" })).toMatchObject({ connections: 2 });

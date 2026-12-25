@@ -17,7 +17,7 @@ test("quitting with active work asks first, and Stay open changes nothing", asyn
   const octave = await lab.open("stay", { askBeforeQuit: true });
   await octave.row("Octave", "Agent diagnostics").click();
   await octave.message.fill("Also running");
-  await octave.message.press("Enter");
+  await octave.message.press("ControlOrMeta+Enter");
   await octave.deliver(6);
   await expect(octave.needsYou).toHaveText("1");
 

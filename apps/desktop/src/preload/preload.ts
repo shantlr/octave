@@ -34,6 +34,7 @@ const bridge: OctaveBridge = {
   saveDecision: (decision) => send({ type: "decision.save", decision }),
   saveBrief: (discussionId, brief) => send({ type: "brief.save", discussionId, brief }),
   copyText: (text) => send({ type: "text.copy", text }),
+  openLink: (address) => send({ type: "link.open", address }),
   exportBrief: (fileName, text) => send({ type: "brief.export", fileName, text }),
   reportReady: () => send({ type: "window.ready" }),
   onWorkspaceEvent: (listener) => listen<WorkspaceEvent>(channels.workspaceEvent, listener),

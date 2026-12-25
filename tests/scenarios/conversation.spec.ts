@@ -1,0 +1,354 @@
+import { join } from "node:path";
+import type { AgentSelection, OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { longReplySections, writeMarkdownRecordings } from "../support/markdown.ts";
+
+const claude: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
+type Window = { octave: OctaveBridge };
+
+/** Replies are recordings with made-up text. No process, network or subscription is involved. */
+async function openReplay(lab: Lab, profile: string, reply?: string) {
+  const octave = await lab.open(profile, { agents: { mode: "replay", recordings: writeMarkdownRecordings(join(lab.root, "recordings"), reply) } });
+  await octave.row("Octave", "Agent diagnostics").click();
+  await octave.page.evaluate(async ([id, agent]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.refreshCatalog();
+    await bridge.chooseAgent(id, agent);
+  }, [fixtureIds.diagnostics, claude] as const);
+  return octave;
+}
+const ask = async (octave: Instance, text: string) => {
+  await octave.message.fill(text);
+  // The check of the agent can still be running.
+  await expect(send(octave)).toBeEnabled();
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(octave.message).toHaveValue("");
+};
+const opened = (octave: Instance) => octave.app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
+const thread = (octave: Instance) => octave.page.getByTestId("thread");
+const send = (octave: Instance) => octave.page.getByRole("button", { name: "Send", exact: true });
+const stop = (octave: Instance) => octave.page.getByRole("button", { name: "Stop", exact: true });
+const fromEnd = (octave: Instance) => thread(octave).evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+const section = (octave: Instance, number: number) => octave.page.getByRole("heading", { name: `Section ${number}`, exact: true });
+const top = async (octave: Instance, number: number) => (await section(octave, number).boundingBox())!.y;
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+
+test("a reply is readable Markdown, and nothing in it runs or loads", async ({ lab }) => {
+  const octave = await openReplay(lab, "markdown");
+  const { page, reply } = octave;
+  // Remembers every address the page asks for, before the content policy could hide the attempt.
+  await octave.app.evaluate(({ BrowserWindow, shell }) => {
+    const state = Object.assign(globalThis, { requests: [] as string[], opened: [] as string[] });
+    BrowserWindow.getAllWindows()[0]!.webContents.session.webRequest.onBeforeRequest(({ url }, answer) => {
+      state.requests.push(url);
+      answer({});
+    });
+    shell.openExternal = (url) => Promise.resolve(void state.opened.push(url));
+  });
+  await page.evaluate(() => {
+    const state = Object.assign(globalThis, { violations: [] as string[] });
+    (globalThis as unknown as EventTarget).addEventListener("securitypolicyviolation", (event) => state.violations.push((event as unknown as { blockedURI: string }).blockedURI));
+  });
+  const address = page.url();
+  const title = await page.title();
+
+  await ask(octave, "What should checkout do **without** a type?");
+  await expect(reply).toContainText("averylongaddress", { timeout: 15_000 });
+  await expect(stop(octave)).toBeHidden();
+  await octave.message.fill("Next question");
+
+  await test.step("structure", async () => {
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(reply.getByRole("heading", { level: 2 })).toHaveText("Passenger types in checkout");
+    await expect(reply.getByRole("heading", { level: 3 })).toHaveText("What changes");
+    await expect(reply.locator("ol > li")).toHaveCount(2);
+    await expect(reply.getByRole("checkbox")).toHaveCount(2);
+    await expect(reply.getByRole("table")).toContainText("Child under twelve");
+    await expect(reply.locator("pre")).toContainText('booking.passengerType ?? "adult"');
+    await expect(reply.locator("strong").first()).toHaveText("adults");
+    // What the user wrote stays as it was typed.
+    await expect(page.locator(".bubble")).toHaveText("What should checkout do **without** a type?");
+    await thread(octave).evaluate((element) => (element.scrollTop = 0));
+    await octave.screenshot("20-reply");
+    await thread(octave).evaluate((element) => (element.scrollTop = element.scrollHeight));
+    await octave.screenshot("21-reply-end");
+  });
+
+  await test.step("tags are text, and images are links", async () => {
+    await expect(reply).toContainText('<script>document.title = "owned"</script>');
+    await expect(reply.locator("script, img, iframe, object, embed, style, form")).toHaveCount(0);
+    await expect(reply.getByRole("link", { name: "Image: Fare diagram" })).toHaveAttribute("href", "https://tracker.example/pixel.png");
+    await expect(reply.getByRole("link", { name: "Image: Build status" })).toHaveAttribute("href", "https://example.com/build");
+  });
+
+  await test.step("only web addresses are links, and a click shows the address", async () => {
+    await expect(reply.getByText("this trap")).toBeVisible();
+    await expect(reply.getByRole("link", { name: "this trap" })).toHaveCount(0);
+    await expect(reply.getByRole("link", { name: "the source" })).toHaveCount(0);
+    await octave.app.evaluate(({ clipboard }) => {
+      clipboard.writeText = ((text: string) => Object.assign(globalThis, { copied: text })) as unknown as typeof clipboard.writeText;
+    });
+    const link = reply.getByRole("link", { name: "the fare rules" });
+    const card = page.getByRole("dialog", { name: "Link address" });
+    await link.click();
+    await expect(card).toContainText("https://example.com/fares?type=adult");
+    await octave.screenshot("22-link");
+    await card.getByRole("button", { name: "Copy address" }).click();
+    await expect(card).toContainText("Copied");
+    expect(await octave.app.evaluate(() => (globalThis as unknown as { copied: string }).copied)).toBe("https://example.com/fares?type=adult");
+    await page.keyboard.press("Escape");
+    await expect(card).toBeHidden();
+    await expect(link).toBeFocused();
+    // Showing the address opens nothing. Only the button does.
+    expect(await opened(octave)).toEqual([]);
+    await link.click();
+    await card.getByRole("button", { name: "Open in browser" }).click();
+    await expect(card).toBeHidden();
+    await expect(link).toBeFocused();
+    expect(await opened(octave)).toEqual(["https://example.com/fares?type=adult"]);
+    await octave.app.evaluate(({ shell }) => void (shell.openExternal = () => Promise.reject(new Error("No browser"))));
+    await link.click();
+    await card.getByRole("button", { name: "Open in browser" }).click();
+    await expect(card).toContainText("Could not open it.");
+    await page.keyboard.press("Escape");
+    // The main process checks again, whatever the page sends.
+    for (const address of ["file:///etc/hosts", "javascript:1"]) expect(await page.evaluate((value) => (globalThis as unknown as Window).octave.openLink(value).then(() => "allowed", () => "refused"), address)).toBe("refused");
+    // The other ways to follow a link.
+    await page.keyboard.press("Enter");
+    await expect(card).toBeVisible();
+    await page.keyboard.press("Escape");
+    await link.click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press("Escape");
+    await link.click({ button: "middle" });
+    await link.click({ modifiers: ["Shift"] });
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("text can be selected across blocks", async () => {
+    await reply.getByRole("heading", { name: "What changes" }).scrollIntoViewIfNeeded();
+    const start = (await reply.getByRole("heading", { name: "What changes" }).boundingBox())!;
+    const end = (await reply.locator("ol > li").nth(1).boundingBox())!;
+    await page.mouse.move(start.x + 1, start.y + 5);
+    await page.mouse.down();
+    // To the right of the line, where people usually stop.
+    await page.mouse.move(end.x + 160, end.y + 12, { steps: 5 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() => String((globalThis as unknown as { getSelection(): unknown }).getSelection()));
+    expect(selected).toContain("What changes");
+    expect(selected).toContain("Read the type from the booking.");
+    expect(selected).toContain("Fall back to an adult.");
+  });
+
+  await expect(octave.message).toHaveValue("Next question");
+  expect(page.url()).toBe(address);
+  expect(await page.title()).toBe(title);
+  expect(octave.app.windows()).toHaveLength(1);
+  expect(await page.evaluate(() => (globalThis as unknown as { violations: string[] }).violations)).toEqual([]);
+  expect(await octave.app.evaluate(() => (globalThis as unknown as { requests: string[]; opened: string[] }).requests.filter((url) => !url.startsWith("file:") && !url.startsWith("devtools:")))).toEqual([]);
+  expect(await opened(octave)).toHaveLength(1);
+  await octave.quit();
+});
+
+test("a long reply follows the end, and leaves a reader, a selection and a draft alone", async ({ lab }) => {
+  const octave = await openReplay(lab, "reading");
+  const { page } = octave;
+  await ask(octave, "Write something long");
+  await expect(section(octave, 8)).toBeAttached({ timeout: 15_000 });
+  expect(await fromEnd(octave)).toBeLessThan(2);
+
+  await octave.message.focus();
+  await page.keyboard.type("A draft");
+  await thread(octave).evaluate((element) => (element.scrollTop = 500));
+  await section(octave, 3).click({ clickCount: 3 });
+  const place = await top(octave, 3);
+  await expect(section(octave, 14)).toBeAttached();
+  expect(await top(octave, 3)).toBe(place);
+  expect(await page.evaluate(() => String((globalThis as unknown as { getSelection(): unknown }).getSelection()).trim())).toBe("Section 3");
+  await octave.message.click();
+  await page.keyboard.type(" that grows");
+  await expect(octave.message).toHaveValue("A draft that grows");
+
+  await test.step("the way back from another project leads to the same line", async () => {
+    await octave.row("OES", "Passenger types").click();
+    await octave.deliver(2);
+    await octave.message.fill("Kept in OES");
+    const before = await page.evaluate((id) => (globalThis as unknown as Window).octave.getWorkspace().then(({ entries }) => entries.findLast((entry) => entry.discussionId === id)!.text.length), fixtureIds.diagnostics);
+    await expect.poll(() => page.evaluate((id) => (globalThis as unknown as Window).octave.getWorkspace().then(({ entries }) => entries.findLast((entry) => entry.discussionId === id)!.text.length), fixtureIds.diagnostics)).toBeGreaterThan(before + 300);
+    await expect(octave.message).toBeFocused();
+    await expect(octave.message).toHaveValue("Kept in OES");
+    await octave.row("Octave", "Agent diagnostics").click();
+    expect(await top(octave, 3)).toBe(place);
+    await expect(octave.message).toHaveValue("A draft that grows");
+  });
+
+  await test.step("the line also stays when the pane changes its width, here or meanwhile", async () => {
+    await resize(octave, 820, 840);
+    await expect.poll(async () => Math.abs((await top(octave, 3)) - place)).toBeLessThanOrEqual(1);
+    await octave.row("OES", "Passenger types").click();
+    await resize(octave, 1340, 840);
+    await expect.poll(async () => (await page.getByRole("main").boundingBox())!.width).toBeGreaterThan(900);
+    await octave.row("Octave", "Agent diagnostics").click();
+    expect(Math.abs((await top(octave, 3)) - place)).toBeLessThanOrEqual(1);
+  });
+
+  await test.step("back at the end, the text is followed again", async () => {
+    await thread(octave).evaluate((element) => (element.scrollTop = element.scrollHeight));
+    await expect(section(octave, longReplySections)).toBeAttached({ timeout: 30_000 });
+    await expect(stop(octave)).toBeHidden();
+    expect(await fromEnd(octave)).toBeLessThan(2);
+    await octave.row("OES", "Passenger types").click();
+    await octave.row("Octave", "Agent diagnostics").click();
+    expect(await fromEnd(octave)).toBeLessThan(2);
+  });
+
+  await test.step("text that arrives while the reader reaches the end does not hold them back", async () => {
+    await thread(octave).evaluate((element) => (element.scrollTop = 500));
+    await expect(section(octave, 3)).toBeInViewport();
+    await thread(octave).evaluate((element) => new Promise((resolve) => element.ownerDocument.defaultView!.requestAnimationFrame(() => setTimeout(resolve))));
+    // Both happen before the scroll event.
+    await thread(octave).evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+      const text = element.ownerDocument.createElement("div");
+      text.style.height = "300px";
+      element.firstElementChild!.append(text);
+    });
+    await expect.poll(() => fromEnd(octave)).toBeLessThan(2);
+  });
+  await octave.quit();
+});
+
+test("lines stay apart, and a reply that cannot be drawn is shown as plain text", async ({ lab }) => {
+  const reply = `Name: a\nAge: b\n\n${">".repeat(5000)} too deep\n\nStill **here**`;
+  const octave = await openReplay(lab, "deep", reply);
+  await ask(octave, "Go");
+  await expect(octave.reply).toContainText("Still here", { timeout: 15_000 });
+  await expect(octave.reply).toContainText("too deep");
+  expect((await octave.reply.innerText()).startsWith("Name: a\nAge: b\n")).toBe(true);
+  await expect(octave.message).toBeVisible();
+
+  // Without a link inside, the conversation itself is what the keyboard reaches and scrolls.
+  await octave.page.getByRole("button", { name: "Handoff" }).focus();
+  await octave.page.keyboard.press("Tab");
+  await expect(thread(octave)).toBeFocused();
+  await octave.quit();
+});
+
+test("older pages keep the line, the draft and the focus while a reply grows", async ({ lab }) => {
+  const octave = await lab.open("paging", { scenario: "long-history" });
+  const { page } = octave;
+  const articles = page.locator("article");
+  await octave.message.fill("Still writing");
+  for (const expected of [60, 90, 120]) {
+    await thread(octave).evaluate((element) => (element.scrollTop = 300));
+    const article = articles.nth(2);
+    const handle = (await article.elementHandle())!;
+    const place = (await handle.boundingBox())!.y;
+    await octave.deliver();
+    await expect(articles).toHaveCount(expected);
+    expect(Math.abs((await handle.boundingBox())!.y - place)).toBeLessThanOrEqual(1);
+    await expect(octave.message).toBeFocused();
+    await page.keyboard.type("!");
+  }
+  await expect(octave.message).toHaveValue("Still writing!!!");
+
+  // The button goes away with the last page, and the keyboard stays in the conversation.
+  await page.getByRole("button", { name: "Show earlier messages" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(articles).toHaveCount(126);
+  await expect(thread(octave)).toBeFocused();
+  await octave.quit();
+});
+
+test("the send shortcut sends, and Enter only adds lines", async ({ lab }) => {
+  const octave = await lab.open("keys");
+  const { page, message } = octave;
+  const isMac = process.platform === "darwin";
+  const shown = isMac ? "⌘Enter" : "Ctrl+Enter";
+  const runs = () => page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace().then(({ runs: all }) => all.length));
+  await octave.row("Octave", "Agent diagnostics").click();
+
+  await message.fill("One");
+  await expect(send(octave)).toHaveAttribute("title", `Send (${shown})`);
+  await expect(page.getByRole("status").filter({ hasText: `${shown} to send` })).toBeVisible();
+  await message.press("Enter");
+  await page.keyboard.type("Two");
+  await message.press("Shift+Enter");
+  await page.keyboard.type("Three");
+  await expect(message).toHaveValue("One\nTwo\nThree");
+  await message.press(isMac ? "Control+Enter" : "Meta+Enter");
+  await message.press("ControlOrMeta+Shift+Enter");
+  expect(await runs()).toBe(1);
+  await message.fill("One\nTwo\nThree");
+
+  await test.step("an input method keeps its keys", async () => {
+    const devtools = await page.context().newCDPSession(page);
+    await message.press("End");
+    await devtools.send("Input.imeSetComposition", { text: "にほん", selectionStart: 3, selectionEnd: 3 });
+    // The real composition is open, so this is what the browser reports for its keys.
+    const wasIgnored = await message.evaluate((element, mac) => {
+      const view = element.ownerDocument.defaultView as unknown as { KeyboardEvent: new (type: string, init: object) => Event };
+      return element.dispatchEvent(new view.KeyboardEvent("keydown", { key: "Enter", isComposing: true, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+    }, isMac);
+    expect(wasIgnored).toBe(true);
+    await devtools.send("Input.insertText", { text: "日本" });
+    await expect(message).toHaveValue("One\nTwo\nThree日本");
+    expect(await runs()).toBe(1);
+  });
+
+  await octave.screenshot("23-shortcut");
+  await message.press("ControlOrMeta+Enter");
+  await expect(message).toHaveValue("");
+  expect(await runs()).toBe(2);
+  await expect(page.locator(".bubble")).toHaveText("One\nTwo\nThree日本", { useInnerText: true });
+
+  await test.step("while the agent works, the draft waits", async () => {
+    await message.fill("Too early");
+    await expect(send(octave)).toBeDisabled();
+    await message.press("ControlOrMeta+Enter");
+    await expect(message).toHaveValue("Too early");
+    expect(await runs()).toBe(2);
+    await octave.finishLatest(4);
+    await expect(send(octave)).toBeEnabled();
+    await message.press("ControlOrMeta+Enter");
+    await expect(message).toHaveValue("");
+    expect(await runs()).toBe(3);
+  });
+  await octave.quit();
+});
+
+test("a narrow pane scrolls code and tables inside the reply", async ({ lab }) => {
+  const octave = await openReplay(lab, "narrow");
+  const { page, reply } = octave;
+  await ask(octave, "What should checkout do without a type?");
+  await expect(reply).toContainText("averylongaddress", { timeout: 15_000 });
+  await expect(stop(octave)).toBeHidden();
+
+  await resize(octave, 760, 600);
+  const divider = page.getByRole("separator", { name: "Resize sidebar" });
+  await divider.focus();
+  for (let step = 0; step < 11; step += 1) await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await page.getByRole("navigation", { name: "Workspace" }).boundingBox())!.width).toBe(420);
+  await expect.poll(() => fromEnd(octave)).toBeLessThan(2);
+  const hint = page.locator(".composer [role=status]");
+  await expect(hint).toHaveText(/Enter to send$/);
+  expect(await hint.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  expect(await thread(octave).evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  for (const wide of [reply.locator("pre"), reply.locator(".table")]) expect(await wide.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+  const pane = (await page.getByRole("main").boundingBox())!;
+  for (const part of [send(octave), octave.message, reply]) {
+    const box = (await part.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(pane.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width);
+  }
+  await thread(octave).evaluate((element) => (element.scrollTop = 0));
+  await octave.screenshot("24-narrow");
+  await reply.locator("pre").scrollIntoViewIfNeeded();
+  await octave.screenshot("25-narrow-code");
+  await reply.getByRole("link", { name: "the fare rules" }).click();
+  const card = (await page.getByRole("dialog", { name: "Link address" }).boundingBox())!;
+  expect(card.x).toBeGreaterThanOrEqual(0);
+  expect(card.x + card.width).toBeLessThanOrEqual(760);
+  await octave.screenshot("26-narrow-link");
+  await octave.quit();
+});
