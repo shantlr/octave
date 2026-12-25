@@ -27,6 +27,8 @@ Scenarios send their sample request once per profile. Add `--reset` to watch one
 
 Development profiles are in `~/Library/Application Support/Octave Development/profiles` on macOS. `OCTAVE_DEV_PROFILES` selects another folder.
 
+Hidden windows on macOS use a changed copy of Electron, `background-electron-<version>` in `~/Library/Application Support/Octave Development`. All worktrees share it, because macOS shows a "Verifying" window at the first start of every new copy. You can delete it. The next hidden start makes a new one, and macOS checks that one again.
+
 ## Check
 
     pnpm typecheck

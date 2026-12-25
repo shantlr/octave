@@ -20,16 +20,19 @@ export function electronPath({ hidden = false } = {}) {
 /**
  * A copy of Electron that macOS treats as a background app from the first moment.
  * Octave could only ask for that after its start, when its Dock icon has already appeared.
+ *
+ * All worktrees share one copy. macOS checks every new copy at its first start, behind a "Verifying" window that takes
+ * the keyboard for some seconds. A copy per worktree showed it for each new worktree, including those the tests create.
  */
 function backgroundElectron(original: string) {
   const executable = "Contents/MacOS/Electron";
   const bundle = original.slice(0, -executable.length - 1);
   const version = execFileSync("plutil", ["-extract", "CFBundleVersion", "raw", join(bundle, "Contents/Info.plist")], { encoding: "utf8" }).trim();
-  const folder = join(repositoryRoot, "node_modules", ".octave", `background-electron-${version}`);
+  const folder = join(developmentFolder(), `background-electron-${version}`);
   const path = join(folder, "Electron.app", executable);
   if (existsSync(path)) return path;
 
-  mkdirSync(dirname(folder), { recursive: true });
+  mkdirSync(dirname(folder), { recursive: true, mode: 0o700 });
   const draft = mkdtempSync(`${folder}-`);
   const copy = join(draft, "Electron.app");
   try {
@@ -72,10 +75,14 @@ function slugify(text: string) {
 }
 
 /** Separate from any folder a daily Octave uses. */
+function developmentFolder() {
+  const base = process.platform === "darwin" ? join(homedir(), "Library", "Application Support") : (process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"));
+  return join(base, "Octave Development");
+}
+
 export function developmentProfile(name?: string): Launch["profile"] {
   if (name !== undefined && !isProfileName(name)) fail("A profile name has at most 28 lowercase letters, digits and hyphens, and does not start with a hyphen.");
-  const base = process.platform === "darwin" ? join(homedir(), "Library", "Application Support") : (process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"));
-  const folder = process.env["OCTAVE_DEV_PROFILES"] ?? join(base, "Octave Development", "profiles");
+  const folder = process.env["OCTAVE_DEV_PROFILES"] ?? join(developmentFolder(), "profiles");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const id = developmentProfileId(repositoryRoot, name);
   return { id, root: join(realpathSync(folder), id), kind: "development" };
