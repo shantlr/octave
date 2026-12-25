@@ -545,3 +545,21 @@ test("the last word about a subscription is kept across a restart, one for each 
   expect(again.core.quotas).toHaveLength(2);
   again.core.close();
 });
+
+test("only a message that the agent read can become a suggestion, also when it answers what was just said", () => {
+  const { core, submit, steer, resolve, workspace } = start();
+  const suggested = () => workspace().ideas.suggestions.map(({ text }) => text);
+  const agent = submit("one");
+  agent.say("Should I also add a printable ticket?");
+  steer("a", "Maybe later");
+  steer("b", "We could support voice commands later.");
+  expect(suggested()).toEqual([]);
+  agent.settle("a", "steer-read");
+  expect(suggested()).toEqual(["Should I also add a printable ticket?"]);
+  agent.settle("b", "steer-returned");
+  resolve("b", "discard");
+  agent.say("We could cache the fares later.");
+  agent.tell({ type: "completed" });
+  expect(suggested()).toEqual(["Should I also add a printable ticket?", "Cache the fares"]);
+  core.close();
+});

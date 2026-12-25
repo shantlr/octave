@@ -1,0 +1,671 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
+import { migrations } from "../../packages/core/src/migrations.ts";
+import { expect, test, type Instance } from "../support/lab.ts";
+import { choose } from "../support/select.ts";
+
+const shortReply = 4;
+const wholeReply = "Noted. This reply comes from a script, so nothing left this computer.";
+type Window = { octave: OctaveBridge };
+
+const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
+const notes = (octave: Instance) => octave.page.getByRole("region", { name: "Notes", exact: true });
+const rows = (octave: Instance) => notes(octave).getByRole("listitem");
+const note = (octave: Instance) => octave.page.getByRole("textbox", { name: "Note", exact: true });
+const noteState = (octave: Instance) => octave.page.getByRole("region", { name: "Note", exact: true }).getByRole("status");
+const dialog = (octave: Instance) => octave.page.getByRole("dialog", { name: "Suggestions" });
+const suggestion = (octave: Instance, name: string) => dialog(octave).getByRole("listitem", { name, exact: true });
+const bubbles = (octave: Instance) => octave.page.locator(".bubble");
+/** The words that are marked after a jump to a source. */
+const marked = (octave: Instance) => octave.page.evaluate(() => [...((globalThis as unknown as { CSS: { highlights: Map<string, Set<unknown>> } }).CSS.highlights.get("source") ?? [])].map(String));
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+
+async function openIdeas(octave: Instance) {
+  await octave.page.locator("main > header").getByRole("button", { name: "Ideas", exact: true }).click();
+  await expect(notes(octave)).toBeVisible();
+}
+
+async function write(octave: Instance, text: string) {
+  await button(octave, "New idea").click();
+  await expect(note(octave)).toBeFocused();
+  await octave.page.keyboard.insertText(text);
+  await expect(noteState(octave)).toHaveText("Saved");
+}
+
+async function send(octave: Instance, text: string) {
+  await octave.message.fill(text);
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(bubbles(octave).last()).toHaveText(text);
+  await octave.finishLatest(shortReply);
+  await expect(octave.reply.last()).toHaveText(wholeReply);
+}
+
+/** Lets saves of notes fail, or work again. Everything else reaches the core. */
+const failNotes = (octave: Instance, isFailing: boolean, type = "idea.save") =>
+  octave.app.evaluate(({ ipcMain }, [failing, failingType]) => {
+    const shared = globalThis as unknown as { failingType?: string; isWrapped?: boolean };
+    shared.failingType = failing ? (failingType as string) : "";
+    if (shared.isWrapped) return;
+    shared.isWrapped = true;
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", (event, input) => (input.type === shared.failingType ? Promise.reject(new Error("Failed")) : original(event, input)));
+  }, [isFailing, type] as const);
+
+async function openDiagnostics(octave: Instance) {
+  await octave.row("Octave", "Agent diagnostics").click();
+  await expect(octave.message).toHaveValue("Keep the last few events before a disconnect, ");
+}
+
+async function closeDiscussion(octave: Instance) {
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Close discussion").click();
+}
+
+test("a note saves itself, can be found, and survives a restart and a mistaken delete", async ({ lab }) => {
+  const octave = await lab.open("capture", { scenario: "empty" });
+  const { page } = octave;
+  // A name is enough for a project. There is no repository.
+  await button(octave, "Create your first project").click();
+  await page.getByRole("textbox", { name: "Project name" }).fill("Garden");
+  await page.keyboard.press("Enter");
+  await openIdeas(octave);
+
+  await test.step("the first note needs no button, and Enter adds lines", async () => {
+    await expect(note(octave)).toBeFocused();
+    await page.keyboard.type("Water the café plants");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("Every second day");
+    await expect(noteState(octave)).toHaveText("Saved");
+    await expect(note(octave)).toHaveValue("Water the café plants\n\nEvery second day");
+    await expect(rows(octave)).toHaveCount(1);
+    expect((await workspace(octave)).discussions).toHaveLength(1);
+  });
+
+  await test.step("an empty new note is not kept, and search ignores accents and order", async () => {
+    await write(octave, "Seed catalogue");
+    await button(octave, "New idea").click();
+    await expect(rows(octave)).toHaveCount(2);
+    await page.getByRole("searchbox", { name: "Search ideas" }).fill("DAY cafe");
+    await expect(rows(octave)).toHaveText([/Water the café plants/]);
+    await page.getByRole("searchbox", { name: "Search ideas" }).fill("nowhere");
+    await expect(page.getByText("No note has these words.")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search ideas" }).fill("");
+  });
+
+  await test.step("a delete can be taken back", async () => {
+    await rows(octave).filter({ hasText: "Seed" }).getByRole("button").click();
+    await button(octave, "Delete").click();
+    await expect(rows(octave)).toHaveCount(1);
+    await button(octave, "Undo").click();
+    await expect(note(octave)).toHaveValue("Seed catalogue");
+  });
+  await octave.quit();
+
+  const again = await lab.open("capture", { scenario: "empty" });
+  await openIdeas(again);
+  await expect(rows(again)).toHaveText([/Seed catalogue/, /Water the café plants/]);
+  await rows(again).last().getByRole("button").click();
+  await expect(note(again)).toHaveValue("Water the café plants\n\nEvery second day");
+  await again.quit();
+});
+
+test("a passage and a tangent become notes, the draft stays, and both lead back", async ({ lab }) => {
+  const octave = await lab.open("sources");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await send(octave, "What do we keep?");
+  await octave.message.fill("Half a\nthought");
+
+  await test.step("a selected passage is saved with its own words", async () => {
+    await octave.reply.last().click({ clickCount: 3 });
+    await expect(page.getByRole("dialog", { name: "Passage comment" })).toBeVisible();
+    await octave.screenshot("50-passage");
+    await page.getByRole("dialog", { name: "Passage comment" }).getByRole("button", { name: "Save idea" }).click();
+    await expect(page.getByText("Saved to Ideas.")).toBeVisible();
+    await expect(octave.message).toBeFocused();
+    await expect(octave.message).toHaveValue("Half a\nthought");
+    expect(await workspace(octave)).toMatchObject({ comments: [], ideas: { notes: [{ text: wholeReply, sources: [{ quote: wholeReply, start: 0 }] }] } });
+  });
+
+  await test.step("a tangent is saved beside the draft", async () => {
+    await button(octave, "Save idea").click();
+    await expect(page.getByRole("textbox", { name: "New idea" })).toBeFocused();
+    await page.keyboard.type("Compare two runs");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Side by side");
+    await octave.screenshot("51-tangent");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(page.getByRole("textbox", { name: "New idea" })).toHaveCount(0);
+    await expect(octave.message).toHaveValue("Half a\nthought");
+    await expect(bubbles(octave)).toHaveCount(1);
+  });
+
+  await test.step("the source survives an edit, and a closed discussion says that it reopens", async () => {
+    await closeDiscussion(octave);
+    await octave.row("OES", "Passenger types").click();
+    await octave.page.getByRole("region", { name: "OES" }).getByRole("button", { name: "OES menu" }).click();
+    await page.getByRole("button", { name: "Ideas", exact: true }).last().click();
+    // OES has none of the notes of Octave.
+    await expect(rows(octave)).toHaveCount(0);
+    await button(octave, "Back to chat").click();
+    await button(octave, /^Settings/).click();
+    await page.getByRole("button", { name: "Projects", exact: true }).click();
+    await page.getByRole("button", { name: /^Octave \d/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Ideas", exact: true }).click();
+    await rows(octave).filter({ hasText: "Noted." }).getByRole("button").click();
+    await note(octave).fill("Say where a reply comes from");
+    await expect(noteState(octave)).toHaveText("Saved");
+    const origin = page.getByRole("region", { name: "Where it came from" });
+    await expect(origin.locator("blockquote")).toHaveText(wholeReply);
+    await octave.screenshot("52-source");
+    await origin.getByRole("button", { name: "Agent diagnostics Reopen" }).click();
+    await expect.poll(() => marked(octave)).toEqual([wholeReply]);
+    await expect(octave.message).toHaveValue("Half a\nthought");
+    await octave.screenshot("53-jump");
+    await page.getByRole("heading", { name: "Agent diagnostics", level: 1 }).click();
+    await expect.poll(() => marked(octave)).toEqual([]);
+  });
+  await octave.quit();
+
+  const again = await lab.open("sources");
+  await openDiagnosticsAgain(again);
+  await openIdeas(again);
+  await expect(rows(again)).toHaveText([/Compare two runs/, /Say where a reply comes from/]);
+  await again.quit();
+});
+
+async function openDiagnosticsAgain(octave: Instance) {
+  await octave.row("Octave", "Agent diagnostics").click();
+  await expect(octave.message).toHaveValue("Half a\nthought");
+}
+
+test("a source far up in a long discussion is loaded and found", async ({ lab }) => {
+  const octave = await lab.open("far", { scenario: "long-history" });
+  await octave.page.evaluate(
+    ([discussionId, projectId]) => (globalThis as unknown as Window).octave.ideas.save("idea-far", projectId!, "From long ago", { discussionId: discussionId!, entryId: `${discussionId}-turn-3-reply`, quote: "Sample answer 3.", start: 0 }),
+    [fixtureIds.checkout, fixtureIds.oes],
+  );
+  await octave.row("OES", "Passenger types").click();
+  await openIdeas(octave);
+  await octave.page.getByRole("region", { name: "Where it came from" }).getByRole("button", { name: "Passenger types" }).click();
+  await expect.poll(() => marked(octave)).toEqual(["Sample answer 3."]);
+  await expect(octave.page.getByText("Sample answer 3.")).toBeInViewport();
+  await octave.quit();
+});
+
+test("notes start a discussion once, stay after it closes, and start a new one again", async ({ lab }) => {
+  const octave = await lab.open("start");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await openIdeas(octave);
+  await write(octave, "Phone approvals\n\nI miss requests away from my desk.");
+  await write(octave, "Unrelated thought");
+  await write(octave, "Voice commands");
+  const { connections } = await octave.controlAgent({ type: "stats" });
+  const single = "Phone approvals\n\nI miss requests away from my desk.\n\nHelp me explore this idea.";
+
+  await test.step("one note, with the send shortcut held down", async () => {
+    await rows(octave).filter({ hasText: "Phone" }).getByRole("button").click();
+    await octave.screenshot("54-ideas");
+    await note(octave).focus();
+    await page.keyboard.down("ControlOrMeta");
+    for (let press = 0; press < 4; press += 1) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.up("ControlOrMeta");
+    await expect(bubbles(octave)).toHaveText([single]);
+    await expect(octave.message).toHaveValue("");
+    await expect(octave.row("Octave", "Phone approvals")).toHaveAttribute("aria-current", "true");
+    expect((await octave.controlAgent({ type: "stats" })).connections).toBe(connections + 1);
+    await octave.finishLatest(shortReply);
+  });
+
+  await test.step("the note beside the discussion can change, and the sent words cannot", async () => {
+    const pane = page.getByRole("complementary", { name: "Linked ideas" });
+    await expect(pane).toHaveCount(0);
+    await button(octave, "Linked idea").click();
+    await pane.getByRole("textbox", { name: "Linked idea" }).fill("Phone approvals\n\nOnly when an agent is blocked.");
+    await expect(pane.getByRole("status")).toHaveText("Saved");
+    await expect(bubbles(octave)).toHaveText([single]);
+    const before = (await pane.boundingBox())!;
+    const divider = page.getByRole("separator", { name: "Resize linked idea" });
+    const place = (await divider.boundingBox())!;
+    await page.mouse.move(place.x, 300);
+    await page.mouse.down();
+    await page.mouse.move(place.x - 80, 300, { steps: 4 });
+    await page.mouse.up();
+    await divider.press("ArrowLeft");
+    await expect.poll(async () => Math.round((await pane.boundingBox())!.width - before.width)).toBe(96);
+    // The actions of the header stay at its right edge.
+    const header = (await page.locator(".conversation > header").boundingBox())!;
+    const handoff = (await button(octave, "Handoff").boundingBox())!;
+    expect(header.x + header.width - handoff.x - handoff.width).toBe(20);
+    await octave.screenshot("55-linked-note");
+    // The width is still there after the pane was closed.
+    const { width } = (await pane.boundingBox())!;
+    await button(octave, "Close linked ideas").click();
+    await button(octave, "Linked idea").click();
+    expect((await pane.boundingBox())!.width).toBe(width);
+  });
+
+  await test.step("closing keeps the note, and it leads to the closed discussion", async () => {
+    await closeDiscussion(octave);
+    await openIdeas(octave);
+    await rows(octave).filter({ hasText: "Phone" }).getByRole("button").click();
+    await expect(note(octave)).toHaveValue("Phone approvals\n\nOnly when an agent is blocked.");
+    await expect(page.getByRole("region", { name: "Discussions" }).getByRole("button")).toHaveText(["Phone approvalsReopen"]);
+  });
+
+  await test.step("several notes go into one new discussion, also with two clicks", async () => {
+    await page.getByRole("checkbox", { name: "Select Voice commands" }).check();
+    await page.getByRole("checkbox", { name: "Select Phone approvals" }).check();
+    await octave.screenshot("56-selected");
+    await button(octave, "Discuss selected").dblclick();
+    await expect(bubbles(octave)).toHaveText(["Voice commands\n\n---\n\nPhone approvals\n\nOnly when an agent is blocked.\n\n---\n\nHelp me explore these ideas together."]);
+    expect((await octave.controlAgent({ type: "stats" })).connections).toBe(connections + 2);
+    const { discussions, ideas, runs } = await workspace(octave);
+    expect(discussions.filter(({ homeProjectId }) => homeProjectId === fixtureIds.octave)).toHaveLength(3);
+    expect(runs.filter(({ discussionId }) => ideas.links.some((link) => link.discussionId === discussionId))).toHaveLength(1);
+    await expect(button(octave, "2 linked ideas")).toBeVisible();
+    await octave.finishLatest(shortReply);
+  });
+  await octave.quit();
+
+  const again = await lab.open("start");
+  await again.row("Octave", "Voice commands").click();
+  await button(again, "2 linked ideas").click();
+  expect(Math.round((await again.page.getByRole("complementary", { name: "Linked ideas" }).boundingBox())!.width)).toBe(456);
+  await openIdeas(again);
+  await rows(again).filter({ hasText: "Phone" }).getByRole("button").click();
+  await expect(again.page.getByRole("region", { name: "Discussions" }).getByRole("button")).toHaveText(["Phone approvalsReopen", "Voice commands"]);
+  // The earlier discussion still has the words it was sent with.
+  await again.page.getByRole("region", { name: "Discussions" }).getByRole("button").first().click();
+  await expect(bubbles(again)).toHaveText([single]);
+  expect((await again.controlAgent({ type: "stats" })).connections).toBe(0);
+  await again.quit();
+});
+
+test("without an agent the notes wait as a draft, also after a restart", async ({ lab }) => {
+  const octave = await lab.open("failed");
+  const text = "Voice commands\n\nHelp me explore this idea.";
+  await openDiagnostics(octave);
+  await openIdeas(octave);
+  await write(octave, "Voice commands");
+  const { connections } = await octave.controlAgent({ type: "stats" });
+
+  await test.step("the agent is gone", async () => {
+    await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
+    await button(octave, "Start discussion").click();
+    await expect(octave.message).toHaveValue(text);
+    await expect(bubbles(octave)).toHaveCount(0);
+    await expect(octave.page.getByRole("status").filter({ hasText: "Not available right now" })).toBeVisible();
+    await expect(octave.page.getByRole("alert")).toHaveText("Not sent yet. Your notes are in the draft.");
+    await octave.screenshot("57-failed-start");
+  });
+  await test.step("a new discussion does not take the place of the waiting one", async () => {
+    await octave.message.fill("");
+    await button(octave, "New discussion").first().click();
+    expect((await workspace(octave)).discussions.filter(({ title }) => title === "New discussion")).toHaveLength(2);
+    await octave.row("Octave", "New discussion").first().click();
+    await octave.message.fill(text);
+  });
+  await test.step("nobody has chosen an agent", async () => {
+    await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: true });
+    await octave.page.evaluate(() => (globalThis as unknown as Window).octave.saveDefaultAgent(null));
+    await openIdeas(octave);
+    await button(octave, "Start discussion").click();
+    await expect(octave.message).toHaveValue(text);
+    await expect(octave.page.getByText("Choose an agent to send")).toBeVisible();
+    expect((await octave.controlAgent({ type: "stats" })).connections).toBe(connections);
+  });
+  await octave.quit();
+
+  const again = await lab.open("failed");
+  await again.row("Octave", "New discussion").last().click();
+  await expect(again.message).toHaveValue(text);
+  await button(again, "Agent for this discussion").click();
+  await choose(again.page, "Agent", "Sample agent");
+  await again.page.keyboard.press("Escape");
+  await expect(button(again, "Agent for this discussion")).toHaveText("Sample agent");
+  await again.message.press("ControlOrMeta+Enter");
+  await expect(bubbles(again)).toHaveText([text]);
+  await expect(again.message).toHaveValue("");
+
+  // The hint about the draft goes away with the draft.
+  await again.finishLatest(shortReply);
+  await again.controlAgent({ type: "set-available", backendId: "sample", isAvailable: true });
+  await openIdeas(again);
+  await button(again, "Start discussion").click();
+  await expect(again.page.getByRole("alert")).toHaveText("Not sent yet. Your notes are in the draft.");
+  await button(again, "Agent for this discussion").click();
+  await choose(again.page, "Agent", "Sample agent");
+  await again.page.keyboard.press("Escape");
+  await expect(button(again, "Agent for this discussion")).toHaveText("Sample agent");
+  await again.message.press("ControlOrMeta+Enter");
+  await expect(bubbles(again)).toHaveText([text]);
+  await expect(again.page.getByRole("alert")).toHaveCount(0);
+  await again.row("Octave", "Voice commands").first().click();
+  await expect(button(again, "Linked idea")).toBeVisible();
+  await again.quit();
+});
+
+test("messages that put something off become suggestions to review", async ({ lab }) => {
+  const octave = await lab.open("suggest");
+  await openDiagnostics(octave);
+  await expect(button(octave, /suggestion/)).toHaveCount(0);
+  await send(octave, "Decision: keep the project name visible. At some point we could also support voice commands.");
+  await send(octave, "We could show the cost per project later.\nMaybe a table here.");
+  await send(octave, "Maybe support voice commands later. Group notes by theme, maybe later.");
+  await octave.message.fill("Do not lose this");
+
+  await test.step("the count is in the conversation, and nothing is chosen", async () => {
+    await button(octave, "3 suggestions").click();
+    await expect(dialog(octave).getByRole("list", { name: "To review" }).getByRole("checkbox")).toHaveCount(3);
+    for (const box of await dialog(octave).getByRole("checkbox").all()) await expect(box).not.toBeChecked();
+    await expect(button(octave, "Save idea").last()).toBeDisabled();
+  });
+
+  await test.step("the evidence leads to the words, and the choice stays", async () => {
+    const voice = suggestion(octave, "Support voice commands.");
+    await voice.getByRole("checkbox").check();
+    await voice.getByText("Where this was said · 2 passages").click();
+    await expect(voice.locator("blockquote")).toHaveText(["At some point we could also support voice commands.", "Maybe support voice commands later."]);
+    await octave.screenshot("58-suggestions");
+    await voice.getByRole("button", { name: "Agent diagnostics" }).first().click();
+    await expect(dialog(octave)).toHaveCount(0);
+    await expect.poll(() => marked(octave)).toEqual(["At some point we could also support voice commands."]);
+    await expect(octave.message).toHaveValue("Do not lose this");
+    await button(octave, "3 suggestions").click();
+    await expect(suggestion(octave, "Support voice commands.").getByRole("checkbox")).toBeChecked();
+  });
+
+  await test.step("one is dismissed, taken back and dismissed again", async () => {
+    await button(octave, "Dismiss Group notes by theme").click();
+    await button(octave, "Undo dismissing Group notes by theme").click();
+    await expect(suggestion(octave, "Group notes by theme")).toBeVisible();
+    await button(octave, "Dismiss Group notes by theme").click();
+    await octave.screenshot("59-dismissed");
+  });
+
+  await test.step("each chosen one becomes its own note, and the rest waits", async () => {
+    await dialog(octave).getByRole("button", { name: "Save idea", exact: true }).click();
+    await expect(dialog(octave).getByText("1 idea saved.")).toBeVisible();
+    await expect(suggestion(octave, "Show the cost per project")).toBeVisible();
+    await dialog(octave).getByRole("button", { name: "Close" }).click();
+    await expect(button(octave, "1 suggestion")).toBeVisible();
+  });
+
+  await test.step("another project sees none of it, and the same thought does not come back", async () => {
+    await octave.row("OES", "Passenger types").click();
+    await expect(button(octave, /suggestion/)).toHaveCount(0);
+    await octave.row("Octave", "Agent diagnostics").click();
+    await send(octave, "Later we could support voice commands. At some point we could group notes by theme.");
+    await expect(button(octave, "1 suggestion")).toBeVisible();
+    await send(octave, "Park this: a printable summary");
+    await expect(button(octave, "2 suggestions")).toBeVisible();
+  });
+  await octave.quit();
+
+  const again = await lab.open("suggest");
+  await again.row("Octave", "Agent diagnostics").click();
+  await openIdeas(again);
+  await expect(rows(again)).toHaveText([/Support voice commands/]);
+  await button(again, "2 suggestions").click();
+  await dialog(again).getByText("Dismissed earlier · 1").click();
+  await button(again, "Undo dismissing Group notes by theme").click();
+  await expect(dialog(again).getByRole("checkbox")).toHaveCount(3);
+  for (const name of ["Show the cost per project", "A printable summary", "Group notes by theme"]) await suggestion(again, name).getByRole("checkbox").check();
+  await again.screenshot("60-save-three");
+  await dialog(again).getByRole("button", { name: "Save 3 ideas" }).click();
+  await expect(dialog(again).getByText("3 ideas saved.")).toBeVisible();
+  await dialog(again).getByRole("button", { name: "Open Ideas" }).click();
+  await expect(rows(again)).toHaveCount(4);
+  await expect(button(again, "0 suggestions")).toBeVisible();
+  await rows(again).filter({ hasText: "printable" }).getByRole("button").click();
+  await note(again).fill("A printable summary for the weekly review");
+  await expect(rows(again).filter({ hasText: "weekly review" })).toHaveCount(1);
+  await expect(rows(again).filter({ hasText: "cost" })).toHaveCount(1);
+  await again.quit();
+});
+
+test("a handoff takes a linked note on request, and the file has nothing else", async ({ lab }) => {
+  const octave = await lab.open("export");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await openIdeas(octave);
+  await write(octave, "Unrelated secret plan");
+  await write(octave, "Voice commands\n\nHands are busy.");
+  await write(octave, "Phone approvals");
+  for (const name of ["Voice commands", "Phone approvals"]) await page.getByRole("checkbox", { name: `Select ${name}` }).check();
+  await button(octave, "Discuss selected").click();
+  await expect(bubbles(octave)).toHaveCount(1);
+  await octave.finishLatest(shortReply);
+  // Saved from this discussion, but it did not start it.
+  await button(octave, "Save idea").click();
+  await page.keyboard.type("Tangent for another day");
+  await page.keyboard.press("ControlOrMeta+Enter");
+
+  await button(octave, "Handoff").click();
+  const preview = page.getByLabel("Brief preview");
+  const goal = page.getByRole("textbox", { name: "Goal" });
+  await expect(preview).not.toContainText("Hands are busy");
+  await expect(page.getByRole("group", { name: /Linked ideas/ }).getByRole("button")).toHaveCount(2);
+  await goal.fill("My own goal, typed before.");
+  await button(octave, "Add to goal: Voice commands").click();
+  await expect(goal).toHaveValue("My own goal, typed before.\n\nVoice commands\n\nHands are busy.");
+  await expect(button(octave, "In the goal: Voice commands")).toBeDisabled();
+  await goal.press("End");
+  await octave.screenshot("61-handoff");
+
+  const target = join(lab.root, "brief.md");
+  await octave.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
+  }, target);
+  await button(octave, "Save as…").click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved" }).last()).toBeVisible();
+  const saved = readFileSync(target, "utf8");
+  expect(saved).toContain("## Goal\n\nMy own goal, typed before.\n\nVoice commands\n\nHands are busy.\n");
+  // The title comes from the first note. The second note itself was left out.
+  for (const absent of ["Unrelated secret plan", "Tangent for another day", "Help me explore", "/Users"]) expect(saved).not.toContain(absent);
+  expect(saved.replace(/^# .*\n/, "")).not.toContain("Phone approvals");
+  await octave.quit();
+
+  const again = await lab.open("export");
+  await again.row("Octave", "Phone approvals").click();
+  await button(again, "Handoff").click();
+  await expect(again.page.getByRole("textbox", { name: "Goal" })).toHaveValue("My own goal, typed before.\n\nVoice commands\n\nHands are busy.");
+  await again.quit();
+});
+
+test("a profile from before Ideas opens with everything, and its old messages are reviewed", async ({ lab }) => {
+  const old = new DatabaseSync(join(prepareProfile(lab.settings("upgrade").profile).data, "octave.db"));
+  for (const sql of migrations.slice(0, 7)) old.exec(sql);
+  old.exec(`PRAGMA user_version = 7;
+    INSERT INTO projects (id, name, color, position) VALUES ('p', 'Reginald', '#c96f4a', 0);
+    INSERT INTO discussions (id, title, home_project_id, position) VALUES ('d', 'Fares', 'p', 0);
+    INSERT INTO drafts VALUES ('d', 'half a thought');
+    INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, origin, agent) VALUES ('r', 'd', 's', 'c', 'completed', 'user', '{"backendId":"sample","modelId":null,"thinkingId":null}');
+    INSERT INTO entries VALUES (1, 'e', 'd', 'r', 'user', 'Is it done?'), (2, 'f', 'd', 'r', 'agent', 'Yes. We could **cache** the fares per day later.')`);
+  old.close();
+
+  const octave = await lab.open("upgrade", { scenario: "empty" });
+  await expect(octave.message).toHaveValue("half a thought");
+  await expect(octave.reply).toHaveText("Yes. We could cache the fares per day later.");
+  await button(octave, "1 suggestion").click();
+  await suggestion(octave, "Cache the fares per day").getByText("Where this was said").click();
+  await dialog(octave).getByRole("button", { name: /^Fares/ }).click();
+  await expect.poll(() => marked(octave)).toEqual(["We could cache the fares per day later."]);
+  await octave.quit();
+});
+
+test("the smallest window has room for everything", async ({ lab }) => {
+  const octave = await lab.open("narrow");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await send(octave, "We could support voice commands later.");
+  await resize(octave, 760, 480);
+  const isInside = (selector: string) =>
+    page.locator(selector).evaluate((element: any) => element.scrollWidth <= element.clientWidth && [...element.querySelectorAll("button")].every((child: any) => child.getBoundingClientRect().right <= (globalThis as any).innerWidth));
+  await expect.poll(() => isInside(".conversation header")).toBe(true);
+  await octave.screenshot("62-narrow-chat");
+  await button(octave, "1 suggestion").click();
+  await octave.screenshot("63-narrow-suggestions");
+  await suggestion(octave, "Support voice commands").getByRole("checkbox").check();
+  await dialog(octave).getByRole("button", { name: "Save idea", exact: true }).click();
+  await dialog(octave).getByRole("button", { name: "Open Ideas" }).click();
+  await expect.poll(() => isInside(".ideas")).toBe(true);
+  await octave.screenshot("64-narrow-ideas");
+  await button(octave, "Back to chat").click();
+  await button(octave, "Linked idea").click();
+  await expect(page.getByRole("complementary", { name: "Linked ideas" })).toBeInViewport();
+  await octave.screenshot("65-narrow-note");
+  await octave.quit();
+});
+
+test("a lost core says that words are not saved, and keeps them on screen", async ({ lab }) => {
+  const octave = await lab.open("lost");
+  await openDiagnostics(octave);
+  await openIdeas(octave);
+  await write(octave, "Kept");
+  await octave.app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", () => Promise.reject(new Error("Lost")));
+  });
+  await note(octave).press("End");
+  await octave.page.keyboard.type(" and more");
+  await expect(octave.page.getByRole("alert").filter({ hasText: "Not saved." })).toBeVisible();
+  await rows(octave).first().getByRole("button").click();
+  await expect(note(octave)).toHaveValue("Kept and more");
+  await button(octave, "Start discussion").click();
+  await expect(note(octave)).toBeVisible();
+  await octave.quit();
+});
+
+test("words that could not be saved are not lost, and never sent in an old version", async ({ lab }) => {
+  const octave = await lab.open("unsaved");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  const capture = page.getByRole("textbox", { name: "New idea" });
+  const notSaved = page.getByRole("alert").filter({ hasText: "Your idea is not saved." });
+
+  await test.step("a tangent comes back after its popover closed", async () => {
+    await failNotes(octave, true);
+    await button(octave, "Save idea").click();
+    await expect(capture).toBeFocused();
+    await page.keyboard.type("Compare two runs");
+    await page.keyboard.press("Escape");
+    await expect(notSaved).toBeVisible();
+    await button(octave, "Save idea").click();
+    await expect(capture).toHaveValue("Compare two runs");
+    await page.keyboard.press("Escape");
+    await failNotes(octave, false);
+    await notSaved.getByRole("button", { name: "Try again" }).click();
+    await expect(notSaved).toHaveCount(0);
+    await expect(page.getByText("Saved to Ideas.")).toBeVisible();
+    await button(octave, "Save idea").click();
+    await expect(capture).toHaveValue("");
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("selected notes are sent only with their last words", async () => {
+    await openIdeas(octave);
+    await failNotes(octave, true);
+    await note(octave).fill("Compare three runs");
+    await page.getByRole("checkbox", { name: "Select Compare two runs" }).check();
+    await button(octave, "Discuss selected").click();
+    await expect(page.getByRole("alert").filter({ hasText: "nothing was sent" })).toBeVisible();
+    await failNotes(octave, false);
+    await button(octave, "Discuss selected").click();
+    await expect(bubbles(octave)).toHaveText(["Compare three runs\n\nHelp me explore this idea."]);
+  });
+  await octave.quit();
+});
+
+test("the pane follows a note that is being written beside it", async ({ lab }) => {
+  const octave = await lab.open("beside");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  const pane = page.getByRole("complementary", { name: "Linked ideas" });
+  const capture = async (text: string) => {
+    await button(octave, "Save idea").click();
+    await expect(page.getByRole("textbox", { name: "New idea" })).toBeFocused();
+    await page.keyboard.type(text);
+  };
+  await capture("First");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await button(octave, "Linked idea").click();
+  await button(octave, "Undo").click();
+  await expect(pane).toHaveCount(0);
+  await capture("Hello world");
+  await expect(pane.getByRole("textbox")).toHaveValue("Hello world");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  // Typing in the middle keeps the cursor there.
+  await pane.getByRole("textbox").press("ControlOrMeta+ArrowLeft");
+  await page.keyboard.type("Oh, ");
+  await expect(pane.getByRole("textbox")).toHaveValue("Oh, Hello world");
+  await expect.poll(async () => (await workspace(octave)).ideas.notes.map(({ text }) => text)).toEqual(["Oh, Hello world"]);
+  await octave.quit();
+});
+
+test("a jump that did not happen does not move the discussion later", async ({ lab }) => {
+  const octave = await lab.open("late", { scenario: "long-history" });
+  const { page } = octave;
+  await page.evaluate(
+    ([discussionId, projectId]) => (globalThis as unknown as Window).octave.ideas.save("idea-far", projectId!, "From long ago", { discussionId: discussionId!, entryId: `${discussionId}-turn-3-reply`, quote: "Sample answer 3.", start: 0 }),
+    [fixtureIds.checkout, fixtureIds.oes],
+  );
+  await octave.row("OES", "Passenger types").click();
+  await octave.permission.or(page.getByTestId("reply-text").last()).first().waitFor();
+  await octave.deliver(6);
+  await button(octave, "Deny").click();
+  await octave.deliver(2);
+  await expect(page.getByTestId("reply-text").last()).toContainText("Understood.");
+  await closeDiscussion(octave);
+  // Without an open discussion, OES is only in Settings.
+  await openProject(octave);
+  await page.getByRole("dialog").getByRole("button", { name: "Ideas", exact: true }).click();
+  await failNotes(octave, true, "discussion.reopen");
+  await page.getByRole("region", { name: "Where it came from" }).getByRole("button").click();
+  await expect(page.getByRole("alert").filter({ hasText: "That change was not saved." })).toBeVisible();
+  await failNotes(octave, false);
+  await openProject(octave);
+  await button(octave, "Reopen Passenger types").click();
+  await expect(page.getByTestId("reply-text").last()).toBeInViewport();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("reply-text").last()).toBeInViewport();
+  expect(await marked(octave)).toEqual([]);
+  await octave.quit();
+});
+
+async function openProject(octave: Instance) {
+  // The one before can still be fading out.
+  await expect(octave.page.locator("dialog")).toHaveCount(0);
+  await button(octave, /^Settings/).click();
+  await octave.page.getByRole("button", { name: "Projects", exact: true }).click();
+  await octave.page.getByRole("dialog").getByRole("button", { name: /^OES/ }).click();
+}
+
+test("a note that does not fit into the goal cannot break the handoff", async ({ lab }) => {
+  const octave = await lab.open("long-goal");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await openIdeas(octave);
+  await write(octave, `Long note\n${"x".repeat(50_000)}`);
+  await button(octave, "Start discussion").click();
+  await expect(bubbles(octave)).toHaveCount(1);
+  await button(octave, "Handoff").click();
+  const goal = page.getByRole("textbox", { name: "Goal" });
+  await expect(button(octave, "Add to goal: Long note")).toBeEnabled();
+  await goal.fill("y".repeat(60_000));
+  await expect(button(octave, "Too long to add: Long note")).toBeDisabled();
+  await goal.fill("Short");
+  await button(octave, "Add to goal: Long note").click();
+  await expect(goal).toHaveValue(/^Short\n\nLong note\nx+$/);
+  await octave.quit();
+});

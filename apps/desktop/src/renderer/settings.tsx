@@ -16,6 +16,7 @@ interface SettingsProps {
   onNewDiscussion: (projectId: string) => void;
   onOpen: (discussionId: string) => void;
   onReopen: (discussionId: string) => void;
+  onIdeas: (projectId: string) => void;
 }
 
 export function Settings(props: SettingsProps) {
@@ -82,7 +83,7 @@ function ProjectList({ workspace, onPage, onNewProject }: SettingsProps) {
   );
 }
 
-function ProjectPage({ project, workspace, onPage, onEditProject, onNewDiscussion, onOpen, onReopen }: SettingsProps & { project: Project }) {
+function ProjectPage({ project, workspace, onPage, onEditProject, onNewDiscussion, onOpen, onReopen, onIdeas }: SettingsProps & { project: Project }) {
   const discussions = workspace.discussions.filter(isIn(project));
   const open = discussions.filter(({ closedAt }) => closedAt === null);
   const closed = discussions.filter(({ closedAt }) => closedAt !== null).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!));
@@ -105,6 +106,9 @@ function ProjectPage({ project, workspace, onPage, onEditProject, onNewDiscussio
         </button>
         <button className="outline" onClick={() => onEditProject(project)}>
           Edit project
+        </button>
+        <button className="outline" onClick={() => onIdeas(project.id)}>
+          Ideas
         </button>
       </div>
       <h3>Open</h3>

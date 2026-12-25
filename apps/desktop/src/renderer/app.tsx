@@ -4,6 +4,14 @@ import { Conversation } from "./conversation.tsx";
 import { DialogPresence } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
 import { Handoff } from "./handoff.tsx";
+import { ConversationTools } from "./ideas/conversation-tools.tsx";
+import "./ideas/ideas.css";
+import { pendingOf } from "./ideas/ideas-state.ts";
+import { IdeasView } from "./ideas/ideas-view.tsx";
+import { LinkedNotes } from "./ideas/linked-notes.tsx";
+import { SuggestionsButton } from "./ideas/links.tsx";
+import { Suggestions } from "./ideas/suggestions.tsx";
+import { useIdeas } from "./ideas/use-ideas.ts";
 import { LinksDialog, ProjectEditor } from "./project-editor.tsx";
 import { Settings, type SettingsPage } from "./settings.tsx";
 import { Sidebar } from "./sidebar.tsx";
@@ -16,6 +24,7 @@ type Panel =
   | { type: "project"; project?: Project; returnTo?: SettingsPage }
   | { type: "links" }
   | { type: "handoff" }
+  | { type: "suggestions"; projectId: string }
   /** Opened from the handoff, and returns to it. */
   | { type: "decision"; decision: DecisionDraft };
 
@@ -42,7 +51,7 @@ export function App() {
   const panel = opened.find(({ isLeaving }) => !isLeaving)?.panel;
   const [createdId, setCreatedId] = useState<string>();
   const [problem, setProblem] = useState("");
-  const { workspace, selectedId, unread, coreStopped } = state;
+  const { workspace, selectedId, ideasAt, unread, coreStopped } = state;
   const isReady = instance !== undefined && (workspace !== undefined || coreStopped);
 
   useEffect(() => {
@@ -64,8 +73,6 @@ export function App() {
     window.addEventListener("keydown", open);
     return () => window.removeEventListener("keydown", open);
   }, []);
-
-  if (!isReady) return null;
 
   const setPanel = (next: Panel | undefined) => {
     const id = crypto.randomUUID();
@@ -89,21 +96,32 @@ export function App() {
     return isDone;
   };
 
+  const openIdeas = (projectId: string, ideaId?: string) => {
+    setProblem("");
+    ideas.clearJump();
+    dispatch({ type: "ideas-opened", place: { projectId, ...(ideaId !== undefined && { ideaId }) } });
+    close();
+  };
+
   const newDiscussion = async (projectId: string) => {
+    ideas.clearJump();
     const unused = workspace && findUnused(workspace, projectId);
     if (unused) return showNew(unused.id);
     const discussionId = `discussion-${crypto.randomUUID()}`;
     if (await attempt(() => window.octave.createDiscussion(discussionId, projectId))) showNew(discussionId);
   };
   const reopen = async (discussionId: string) => {
-    if (!(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return;
+    if (!(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return false;
     if (workspace?.older[discussionId] === undefined) {
       const result = await window.octave.getHistory(discussionId, null).catch(() => undefined);
       if (result?.status === "loaded") dispatch({ type: "history", discussionId, page: result.page });
     }
     select(discussionId);
     close();
+    return true;
   };
+  const ideas = useIdeas({ workspace, dispatch, onProblem: setProblem, onShow: showNew, onReopen: reopen });
+
   const saveProject = async (project: Project) => {
     if (panel?.type === "project" && panel.project) {
       if (!(await attempt(() => window.octave.updateProject(project)))) return false;
@@ -116,8 +134,12 @@ export function App() {
     return true;
   };
 
+  if (!isReady) return null;
+
   const discussion = workspace?.discussions.find(({ id }) => id === selectedId);
   const project = workspace?.projects.find(({ id }) => id === discussion?.homeProjectId);
+  const pending = workspace && project ? pendingOf(workspace.ideas, project.id) : [];
+  const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
 
   return (
     <div className="app">
@@ -125,16 +147,34 @@ export function App() {
         initialWidth={workspace?.sidebarWidth ?? sidebarWidths.initial}
         instance={instance}
         workspace={workspace}
-        selectedId={selectedId}
+        selectedId={ideasProject ? undefined : selectedId}
+        projectId={ideasProject?.id ?? project?.id}
         unread={unread}
         coreStopped={coreStopped}
-        onSelect={select}
+        onSelect={(discussionId) => {
+          ideas.clearJump();
+          select(discussionId);
+        }}
         onNewProject={() => setPanel({ type: "project" })}
         onNewDiscussion={(projectId) => void newDiscussion(projectId)}
         onSettings={(page) => setPanel({ type: "settings", page })}
         onEditProject={(edited) => setPanel({ type: "project", project: edited })}
+        onIdeas={openIdeas}
       />
-      {workspace && discussion && project ? (
+      {workspace && ideasProject ? (
+        <IdeasView
+          key={ideasProject.id}
+          project={ideasProject}
+          ideaId={ideasAt?.ideaId}
+          workspace={workspace}
+          control={ideas}
+          coreStopped={coreStopped}
+          problem={coreStopped ? "Octave stopped working. Quit and start it again." : problem}
+          onOpen={(ideaId) => openIdeas(ideasProject.id, ideaId)}
+          onSuggestions={() => setPanel({ type: "suggestions", projectId: ideasProject.id })}
+          onBack={discussion && (() => dispatch({ type: "ideas-closed" }))}
+        />
+      ) : workspace && discussion && project ? (
         <Conversation
           key={discussion.id}
           discussion={discussion}
@@ -143,7 +183,7 @@ export function App() {
           workspace={workspace}
           coreStopped={coreStopped}
           isNew={discussion.id === createdId}
-          problem={problem}
+          problem={problem || ideas.unsentProblem(discussion.id)}
           onDraft={(text) => dispatch({ type: "draft", discussionId: discussion.id, text })}
           onDraftSent={(text) => dispatch({ type: "draft-sent", discussionId: discussion.id, text })}
           onHistory={(page) => dispatch({ type: "history", discussionId: discussion.id, page })}
@@ -151,9 +191,24 @@ export function App() {
           onClose={() => void attempt(() => window.octave.closeDiscussion(discussion.id))}
           onLinks={() => setPanel({ type: "links" })}
           onHandoff={() => setPanel({ type: "handoff" })}
+          headerActions={
+            <>
+              {pending.length > 0 && <SuggestionsButton count={pending.length} onOpen={() => setPanel({ type: "suggestions", projectId: project.id })} />}
+              <button className="outline" onClick={() => openIdeas(project.id)}>
+                Ideas
+              </button>
+            </>
+          }
+          tools={(message) => <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)} />}
+          onSaveIdea={({ id, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${id}`, words || quote, { discussionId: discussion.id, entryId, quote, start })}
+          jump={ideas.jump?.source.discussionId === discussion.id ? ideas.jump : undefined}
+          onJumped={ideas.clearJump}
         />
       ) : (
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={() => setPanel({ type: "project" })} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
+      )}
+      {workspace && discussion && project && !ideasProject && ideas.isPaneOpen(discussion.id) && (
+        <LinkedNotes key={`notes-${discussion.id}`} discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)} />
       )}
 
       {opened.map(({ id, panel, isLeaving }) => (
@@ -170,10 +225,22 @@ export function App() {
               onEditProject={(edited) => setPanel({ type: "project", project: edited, returnTo: panel.page })}
               onNewDiscussion={(projectId) => void newDiscussion(projectId)}
               onOpen={(discussionId) => {
+                ideas.clearJump();
                 select(discussionId);
                 close();
               }}
-              onReopen={(discussionId) => void reopen(discussionId)}
+              onReopen={(discussionId) => void ideas.show(discussionId)}
+              onIdeas={openIdeas}
+            />
+          )}
+          {workspace && panel.type === "suggestions" && (
+            <Suggestions
+              project={workspace.projects.find(({ id }) => id === panel.projectId)!}
+              workspace={workspace}
+              control={ideas}
+              coreStopped={coreStopped}
+              onIdeas={() => openIdeas(panel.projectId)}
+              onClose={close}
             />
           )}
           {workspace && panel.type === "project" && (
@@ -227,9 +294,9 @@ export function App() {
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-function findUnused({ discussions, runs, drafts }: WorkspaceSnapshot, projectId: string) {
+function findUnused({ discussions, runs, drafts, ideas }: WorkspaceSnapshot, projectId: string) {
   return discussions.find(
-    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !drafts[id] && !runs.some(({ discussionId }) => discussionId === id),
+    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !drafts[id] && !ideas.links.some(({ discussionId }) => discussionId === id) && !runs.some(({ discussionId }) => discussionId === id),
   );
 }
 

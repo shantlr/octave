@@ -43,7 +43,7 @@ type Note =
   | { type: "choose"; comments: PassageComment[] };
 
 /** The conversation around the notes. */
-interface ThreadAccess {
+export interface ThreadAccess {
   ref: RefObject<HTMLDivElement | null>;
   /** Where older messages continue. `null` when all of them are here. */
   older: number | null;
@@ -59,6 +59,8 @@ interface CommentingOptions {
   thread: ThreadAccess;
   message: RefObject<HTMLTextAreaElement | null>;
   coreStopped: boolean;
+  /** Keeps a passage outside of the draft, with the words of the note if there are any. */
+  onSaveIdea: (passage: PassageComment, words: string) => Promise<boolean>;
 }
 
 /** People select a word with two clicks and a paragraph with three. A note after the second one would be in the way of the third. */
@@ -72,7 +74,7 @@ function rangeOf(thread: Element, comment: PassageComment) {
 }
 
 /** One note at a time. Its words are never dropped silently: only Escape and Cancel throw them away. */
-export function useCommenting({ discussionId, comments, thread, message, coreStopped }: CommentingOptions) {
+export function useCommenting({ discussionId, comments, thread, message, coreStopped, onSaveIdea }: CommentingOptions) {
   const [note, setNote] = useState<Note>();
   const [problem, setProblem] = useState("");
   const [wanted, setWanted] = useState<PassageComment>();
@@ -113,6 +115,16 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
     };
     saving.current = save();
     return saving.current;
+  };
+
+  const saveIdea = async () => {
+    const open = current.current;
+    if (open?.type !== "write") return;
+    const isSaved = await onSaveIdea(open.comment, text.current.trim());
+    if (current.current !== open) return;
+    if (!isSaved) return setProblem("Not saved. Try again.");
+    show(undefined);
+    message.current?.focus();
   };
 
   const open = async (next: Note) => {
@@ -206,6 +218,7 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
         onText={(value) => (text.current = value)}
         onChoose={(comment) => void open({ type: "write", comment, isNew: false })}
         onSave={() => void keep().then((isDone) => isDone && message.current?.focus())}
+        onSaveIdea={() => void saveIdea()}
         onCancel={() => {
           const range = note.type === "write" && note.isNew ? rangeOf(thread.ref.current!, note.comment) : undefined;
           show(undefined);
@@ -231,7 +244,7 @@ const gap = 8;
 /** The chips lie over the end of the thread. */
 const chipSpace = 44;
 
-function bringIntoView({ ref, scrollTo }: ThreadAccess, range: Range) {
+export function bringIntoView({ ref, scrollTo }: ThreadAccess, range: Range) {
   const thread = ref.current!;
   const view = thread.getBoundingClientRect();
   const passage = range.getBoundingClientRect();
@@ -270,10 +283,11 @@ interface NoteCardProps {
   onText: (text: string) => void;
   onChoose: (comment: PassageComment) => void;
   onSave: () => void;
+  onSaveIdea: () => void;
   onCancel: () => void;
 }
 
-function NoteCard({ note, thread, problem, onText, onChoose, onSave, onCancel }: NoteCardProps) {
+function NoteCard({ note, thread, problem, onText, onChoose, onSave, onSaveIdea, onCancel }: NoteCardProps) {
   const comment = note.type === "write" ? note.comment : note.comments[0]!;
   const card = useRef<HTMLFormElement>(null);
   const [text, setText] = useState(comment.text);
@@ -356,6 +370,11 @@ function NoteCard({ note, thread, problem, onText, onChoose, onSave, onCancel }:
             <button type="button" className="quiet" onClick={onCancel}>
               Cancel <kbd>Esc</kbd>
             </button>
+            {note.isNew && (
+              <button type="button" className="quiet" title="Keep this passage in Ideas, outside of your message" onClick={onSaveIdea}>
+                Save idea
+              </button>
+            )}
             <button className="primary" disabled={text.trim() === ""}>
               {note.isNew ? "Add comment" : "Update comment"} <kbd>{sendKey}</kbd>
             </button>

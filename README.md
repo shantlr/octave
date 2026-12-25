@@ -2,7 +2,7 @@
 
 A desktop workspace for brainstorming, design and parallel agent sessions.
 
-[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), but only when Octave starts with `--agents live`. Usage is kept for each model and compared with API prices ([results](docs/M1.5-A-results.md)), and each finished reply can show it ([results](docs/M1.6-B-results.md)). Passages of a reply can have comments that go out with the next message ([results](docs/M1.5-B3-results.md)). A message can also reach an agent while it works, and the agent choice shows what is left of each subscription ([results](docs/M1.7-results.md)). By default, replies come from a scripted agent, and no credential or subscription is involved.
+[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), but only when Octave starts with `--agents live`. Usage is kept for each model and compared with API prices ([results](docs/M1.5-A-results.md)), and each finished reply can show it ([results](docs/M1.6-B-results.md)). Passages of a reply can have comments that go out with the next message ([results](docs/M1.5-B3-results.md)). A message can also reach an agent while it works, and the agent choice shows what is left of each subscription ([results](docs/M1.7-results.md)). Each project keeps notes and suggestions in Ideas ([results](docs/M2-A-results.md)). By default, replies come from a scripted agent, and no credential or subscription is involved.
 
 ## Develop
 
@@ -34,7 +34,7 @@ Hidden windows on macOS use a changed copy of Electron, `background-electron-<ve
     pnpm typecheck
     pnpm test                                     # core and profile rules, without Electron
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, comments, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, comments, ideas, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances

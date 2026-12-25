@@ -19,11 +19,13 @@ import {
   type SubmitResult,
   type WorkspaceSnapshot,
 } from "@octave/contracts";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import icon from "../../../../docs/brand/octave-app-icon.svg";
 import { AgentFields, describeAgent, explainRejection, explainSteer, failures, problems } from "./agent-choice.tsx";
 import { CommentChips, useCommenting } from "./comments.tsx";
 import { Icon, Menu } from "./controls.tsx";
+import { useSourceJump } from "./ideas/source-jump.ts";
+import type { SourceJump } from "./ideas/use-ideas.ts";
 import { Markdown } from "./markdown.tsx";
 import { ReplyDetails } from "./reply-details.tsx";
 import { isMac, isSendShortcut, sendKey } from "./shortcuts.ts";
@@ -50,9 +52,16 @@ interface ConversationProps {
   onClose: () => void;
   onLinks: () => void;
   onHandoff: () => void;
+  /** Stands before the handoff. */
+  headerActions: ReactNode;
+  /** Stands above the composer. */
+  tools: (message: RefObject<HTMLTextAreaElement | null>) => ReactNode;
+  onSaveIdea: (passage: PassageComment, words: string) => Promise<boolean>;
+  jump: SourceJump | undefined;
+  onJumped: () => void;
 }
 
-export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, onHandoff }: ConversationProps) {
+export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, onHandoff, headerActions, tools, onSaveIdea, jump, onJumped }: ConversationProps) {
   const { id } = discussion;
   const runs = useMemo(() => workspace.runs.filter(({ discussionId }) => discussionId === id), [workspace.runs, id]);
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
@@ -77,7 +86,8 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
   }, [workspace.comments, workspace.entries.length, id]);
   const commentsByEntry = useMemo(() => Map.groupBy(comments, ({ entryId }) => entryId), [comments]);
   const message = useRef<HTMLTextAreaElement>(null);
-  const commenting = useCommenting({ discussionId: id, comments, thread, message, coreStopped });
+  const commenting = useCommenting({ discussionId: id, comments, thread, message, coreStopped, onSaveIdea });
+  useSourceJump(thread, jump, onJumped);
   const removeComment = (comment: PassageComment) => {
     // The chip stays when this fails, so it always shows what will be sent.
     void window.octave.removeComment(id, comment.id).catch(() => {});
@@ -88,7 +98,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
 
   return (
     <main className="conversation">
-      <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined || isSettling} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} onHandoff={onHandoff} />
+      <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined || isSettling} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} onHandoff={onHandoff} headerActions={headerActions} />
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <div className="column">
           {older === null ? (
@@ -124,16 +134,17 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
         </div>
       </div>
       <CommentChips comments={comments} disabled={coreStopped} onOpen={commenting.reveal} onRemove={removeComment} />
+      {tools(message)}
       <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />
     </main>
   );
 }
 
-interface HeaderProps extends Pick<ConversationProps, "discussion" | "workspace" | "coreStopped" | "problem" | "onRename" | "onClose" | "onLinks" | "onHandoff"> {
+interface HeaderProps extends Pick<ConversationProps, "discussion" | "workspace" | "coreStopped" | "problem" | "onRename" | "onClose" | "onLinks" | "onHandoff" | "headerActions"> {
   isWorking: boolean;
 }
 
-function Header({ discussion, workspace, isWorking, coreStopped, problem, onRename, onClose, onLinks, onHandoff }: HeaderProps) {
+function Header({ discussion, workspace, isWorking, coreStopped, problem, onRename, onClose, onLinks, onHandoff, headerActions }: HeaderProps) {
   const [title, setTitle] = useState<string>();
   const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
   const finish = () => {
@@ -180,6 +191,7 @@ function Header({ discussion, workspace, isWorking, coreStopped, problem, onRena
       <span className="also" role={problem ? "alert" : undefined}>
         {problem || (discussion.linkedProjectIds.length > 0 && `Also in ${discussion.linkedProjectIds.map(projectName).join(", ")}`)}
       </span>
+      {headerActions}
       <button className="primary" disabled={coreStopped} onClick={onHandoff}>
         Handoff
       </button>
@@ -202,14 +214,14 @@ interface EntryViewProps {
 const EntryView = memo(function EntryView({ entry, run, isLast, onHold, comments, agentName, backendName }: EntryViewProps) {
   if (entry.role === "user") {
     return (
-      <div className="request">
+      <div className="request" data-message={entry.id}>
         <p className="bubble">{entry.text}</p>
       </div>
     );
   }
   const isFinished = !isLive(run.status);
   return (
-    <div className="reply" data-testid="reply">
+    <div className="reply" data-testid="reply" data-message={entry.id}>
       <div className="byline">
         <img src={icon} alt="" width="24" height="24" /> <strong>Octave</strong> <small>{agentName}</small>
         {isFinished && isLast && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}

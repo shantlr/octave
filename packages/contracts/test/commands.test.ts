@@ -11,6 +11,10 @@ test("valid commands pass unchanged", () => {
     { type: "request.answer", runId: "r", requestId: "q", decision: "deny" },
     { type: "link.open", address: "https://example.com/a?b=c#d" },
     { type: "link.open", address: "mailto:a@example.com" },
+    { type: "idea.save", ideaId: "i", projectId: "p", text: "", source: { discussionId: "d", entryId: null, quote: "", start: null } },
+    { type: "idea.start", discussionId: "d", projectId: "p", ideaIds: ["b", "a"] },
+    { type: "suggestion.save", projectId: "p", items: [{ suggestionId: "s", ideaId: "i" }] },
+    { type: "ideas.resize", width: 300 },
   ];
   for (const command of commands) expect(parseCommand(command)).toEqual(command);
 });
@@ -43,6 +47,11 @@ test.each([
   { type: "usage.get", runId: "r", scope: "everything" },
   { type: "sidebar.resize", width: 199 },
   { type: "sidebar.resize", width: 250.5 },
+  { type: "idea.save", ideaId: "i", projectId: "p", text: "x" },
+  { type: "idea.save", ideaId: "i", projectId: "p", text: "x", source: { discussionId: "d", entryId: null, quote: "", start: -1 } },
+  { type: "idea.start", discussionId: "d", projectId: "p", ideaIds: [] },
+  { type: "suggestion.save", projectId: "p", items: [{ suggestionId: "s", ideaId: "i" }, { suggestionId: "t", ideaId: "i" }] },
+  { type: "ideas.resize", width: 1000 },
 ])("invalid command %# is refused", (command) => {
   expect(() => parseCommand(command)).toThrow(InvalidCommandError);
 });

@@ -1,12 +1,14 @@
 export * from "./agents.ts";
 export * from "./brief.ts";
 export * from "./comments.ts";
+export * from "./ideas.ts";
 export * from "./quota.ts";
 export * from "./steering.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import type { Brief } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
+import { parseIdeasCommand, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import type { AgentQuota } from "./quota.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
 import type { ReplyUsage } from "./usage.ts";
@@ -99,6 +101,7 @@ export interface WorkspaceSnapshot {
   quotas: AgentQuota[];
   decisions: DecisionRecord[];
   briefs: Record<string, Brief>;
+  ideas: IdeasSnapshot;
   sidebarWidth: number;
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
@@ -118,7 +121,8 @@ export type WorkspaceChange =
   | { type: "comments.removed"; commentIds: string[] }
   | { type: "default-agent.changed"; defaultAgent: AgentDefault }
   | { type: "quota.changed"; quota: AgentQuota }
-  | SteerChange;
+  | SteerChange
+  | IdeasChange;
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
 
@@ -183,11 +187,12 @@ export type CoreCommand =
   | { type: "decision.save"; decision: DecisionRecord }
   | { type: "comment.save"; comment: PassageComment }
   | { type: "comment.remove"; discussionId: string; commentId: string }
-  | { type: "brief.save"; discussionId: string; brief: Brief };
+  | { type: "brief.save"; discussionId: string; brief: Brief }
+  | IdeasCommand;
 
 export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string };
 
-export interface CommandResults {
+export interface CommandResults extends IdeasResults {
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -249,6 +254,7 @@ export interface OctaveBridge {
   saveComment(comment: PassageComment): Promise<CommandResults["comment.save"]>;
   removeComment(discussionId: string, commentId: string): Promise<CommandResults["comment.remove"]>;
   saveBrief(discussionId: string, brief: Brief): Promise<CommandResults["brief.save"]>;
+  ideas: IdeasBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
   openLink(address: string): Promise<CommandResults["link.open"]>;
@@ -498,7 +504,11 @@ export function parseCommand(value: unknown): Command {
       if (typeof fileName !== "string" || !/^[\p{L}\p{N}-]{1,80}\.md$/u.test(fileName)) throw new InvalidCommandError("Invalid file name");
       return { type: "brief.export", fileName, text: text() };
     }
-    default:
-      throw new InvalidCommandError("Unknown command");
+    default: {
+      const refuse = (reason: string): never => {
+        throw new InvalidCommandError(reason);
+      };
+      return parseIdeasCommand(input, { fields, id: parseId, text: parseText, object, count: parseCount, refuse }) ?? refuse("Unknown command");
+    }
   }
 }

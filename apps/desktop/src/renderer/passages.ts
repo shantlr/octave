@@ -70,7 +70,7 @@ export function selectedPassage(thread: Element): (Passage & { entryId: string }
 }
 
 /** Later ones are drawn over earlier ones. The styles are in style.css. */
-const layers = ["comment", "comment-overlap", "comment-open"] as const;
+const layers = ["comment", "comment-overlap", "comment-open", "source"] as const;
 
 /** Colours text without touching the elements that React owns, so nothing moves. Returns how to take it away again. */
 export function paint(layer: (typeof layers)[number], ranges: Range[]) {

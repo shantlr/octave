@@ -1,7 +1,7 @@
 import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
+import { useResizableWidth } from "./resize.ts";
 import type { SettingsPage } from "./settings.tsx";
 
 interface SidebarProps {
@@ -9,6 +9,8 @@ interface SidebarProps {
   instance: InstanceSummary;
   workspace: WorkspaceSnapshot | undefined;
   selectedId: string | undefined;
+  /** The project on screen, when it is not the one of the selected discussion. */
+  projectId: string | undefined;
   unread: ReadonlySet<string>;
   coreStopped: boolean;
   onSelect: (discussionId: string) => void;
@@ -16,16 +18,17 @@ interface SidebarProps {
   onNewDiscussion: (projectId: string) => void;
   onSettings: (page: SettingsPage) => void;
   onEditProject: (project: Project) => void;
+  onIdeas: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, workspace, selectedId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject }: SidebarProps) {
-  const { width, dividerProps } = useResizableWidth(initialWidth);
+export function Sidebar({ initialWidth, instance, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas }: SidebarProps) {
+  const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
   const { projects = [], requests = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
   const current = discussions.find(({ id }) => id === selectedId);
   // Projects without open work are in the settings. The order never changes by itself.
   const active = projects.filter(({ id }) => discussions.some(({ homeProjectId, linkedProjectIds }) => homeProjectId === id || linkedProjectIds.includes(id)));
-  const target = projects.find(({ id }) => id === current?.homeProjectId) ?? projects[0];
+  const target = projects.find(({ id }) => id === (projectId ?? current?.homeProjectId)) ?? projects[0];
   const pending = requests.filter(({ status }) => status === "pending");
 
   const row = (discussion: Discussion, home?: string) => (
@@ -74,6 +77,7 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, unread,
                   <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
                     New discussion
                   </button>
+                  <button onClick={() => onIdeas(project.id)}>Ideas</button>
                   <button onClick={() => onSettings({ section: "projects", projectId: project.id })}>History</button>
                   <button disabled={coreStopped} onClick={() => onEditProject(project)}>
                     Project settings
@@ -113,38 +117,4 @@ function statusOf(discussionId: string, { runs, requests }: WorkspaceSnapshot, u
   if (unread.has(discussionId)) return "New";
   if (latest?.status === "failed") return "Failed";
   return latest?.status === "interrupted" ? "Interrupted" : "";
-}
-
-const clamp = (width: number) => Math.min(sidebarWidths.max, Math.max(sidebarWidths.min, Math.round(width)));
-
-function useResizableWidth(initialWidth: number) {
-  const [width, setWidth] = useState(initialWidth);
-  // Not localStorage: it belongs to the page's address, which changes with each development server.
-  const save = (next: number) => void window.octave.saveSidebarWidth(next).catch(() => {});
-
-  const dividerProps = {
-    role: "separator",
-    "aria-orientation": "vertical" as const,
-    "aria-label": "Resize sidebar",
-    "aria-valuenow": width,
-    "aria-valuemin": sidebarWidths.min,
-    "aria-valuemax": sidebarWidths.max,
-    tabIndex: 0,
-    onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      event.preventDefault();
-      event.currentTarget.setPointerCapture(event.pointerId);
-    },
-    onPointerMove: (event: PointerEvent<HTMLElement>) => {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) setWidth(clamp(event.clientX));
-    },
-    onLostPointerCapture: () => save(width),
-    onKeyDown: (event: KeyboardEvent) => {
-      const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key];
-      if (step === undefined) return;
-      event.preventDefault();
-      setWidth(clamp(width + step));
-      save(clamp(width + step));
-    },
-  };
-  return { width, dividerProps };
 }

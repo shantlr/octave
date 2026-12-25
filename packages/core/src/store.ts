@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { StartupError } from "./errors.ts";
+import { IdeaStore } from "./ideas/store.ts";
 import { migrate, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
 import type { UsageRecord } from "./pricing/usage.ts";
@@ -47,6 +48,7 @@ export const historyPageSize = 30;
 /** The only owner of a profile's database. */
 export class Store {
   readonly #database: DatabaseSync;
+  readonly ideas: IdeaStore;
 
   constructor(path: string, migrations?: readonly string[]) {
     this.#database = open(path);
@@ -56,6 +58,7 @@ export class Store {
       this.#database.close();
       throw error;
     }
+    this.ideas = new IdeaStore(this.#database);
   }
 
   close() {
@@ -489,6 +492,7 @@ export class Store {
       quotas: this.quotas(),
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],
       briefs: Object.fromEntries(briefs.map(({ discussionId, content }) => [discussionId, JSON.parse(content) as Brief])),
+      ideas: this.ideas.snapshot(),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       defaultAgent: this.defaultAgent(),
     };

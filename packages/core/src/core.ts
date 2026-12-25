@@ -30,6 +30,7 @@ import {
 import type { AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import { buildDiscussionHandoff, renderDiscussionHandoff } from "./discussion-handoff.ts";
+import { Ideas } from "./ideas/ideas.ts";
 import { runIdFor } from "./ids.ts";
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
@@ -81,6 +82,7 @@ const provesDelivery: ReadonlySet<AgentMessage["type"]> = new Set(["text", "acti
 export class Core {
   readonly #options: CoreOptions;
   readonly #store: Store;
+  readonly #ideas: Ideas;
   /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
   readonly #links = new Map<string, Link>();
   readonly #steers: Steers;
@@ -95,6 +97,7 @@ export class Core {
   constructor(options: CoreOptions) {
     this.#options = options;
     this.#store = new Store(options.databasePath);
+    this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     const stored = this.#store.cachedRates();
     this.#rates = stored && Date.parse(stored.observedAt) > Date.parse(bundledRates.observedAt) ? stored : bundledRates;
@@ -115,6 +118,7 @@ export class Core {
       }),
     );
     this.#seed();
+    this.#store.transaction(() => this.#ideas.catchUp());
   }
 
   handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): CommandResults[Type];
@@ -209,6 +213,8 @@ export class Core {
         if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         this.#store.saveBrief(command.discussionId, command.brief);
         return { status: "accepted" };
+      default:
+        return this.#ideas.handle(command);
     }
   }
 
@@ -686,6 +692,10 @@ export class Core {
   }
 
   #change(work: () => WorkspaceChange[]) {
-    for (const change of this.#store.transaction(work)) this.#options.onEvent({ ...change, sequence: ++this.#sequence });
+    const save = () => {
+      const changes = work();
+      return [...changes, ...this.#ideas.observe(changes)];
+    };
+    for (const change of this.#store.transaction(save)) this.#options.onEvent({ ...change, sequence: ++this.#sequence });
   }
 }

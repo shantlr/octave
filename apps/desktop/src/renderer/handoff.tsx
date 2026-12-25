@@ -2,6 +2,7 @@ import { briefFileName, maxMessageLength, renderBrief, type Brief, type Decision
 import { useState } from "react";
 import { Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
+import { HandoffNotes } from "./ideas/handoff-notes.tsx";
 
 const fields = [
   { key: "goal", label: "Goal", hint: "What should change, and for whom?" },
@@ -55,6 +56,7 @@ export function Handoff({ discussion, workspace, brief, onBrief, onDecide, onClo
             <textarea id={`brief-${key}`} rows={3} placeholder={hint} maxLength={maxMessageLength} value={brief[key]} onChange={({ target }) => change({ [key]: target.value })} />
           </div>
         ))}
+        <HandoffNotes discussion={discussion} workspace={workspace} goal={brief.goal} onGoal={(goal) => change({ goal })} />
         <fieldset>
           <legend className="field-label">Decisions</legend>
           {decisions.length === 0 && <p className="none">None yet.</p>}
