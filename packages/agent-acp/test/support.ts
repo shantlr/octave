@@ -72,7 +72,7 @@ export function fakeAdapter({ identity, onPrompt, onCancel, onResume, forcedMode
     return [
       { configId: "model", name: "Model", type: "select" as const, currentValue: forcedModel ?? value("model", "small"), options: models },
       { configId: "effort", name: "Effort", type: "select" as const, currentValue: value("effort", "low"), options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
-      { configId: "mode", name: "Mode", type: "select" as const, currentValue: value("mode", "auto"), options: [{ value: "default", name: "Manual" }, { value: "auto", name: "Auto" }] },
+      { configId: "mode", name: "Mode", type: "select" as const, currentValue: value("mode", "auto"), options: [{ value: "default", name: "Manual" }, { value: "auto", name: "Auto" }, { value: "read-only", name: "Read only" }] },
     ];
   };
   const log = (method: string, params: unknown) => calls.push({ method, params });

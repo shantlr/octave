@@ -1,4 +1,4 @@
-import type { AgentCatalog, AgentSelection, Decision, RunFailure, RunUsage } from "@octave/contracts";
+import type { AgentCatalog, AgentSelection, Decision, RunFailure, RunUsage, UsageSource } from "@octave/contracts";
 import { sampleCatalog } from "./sample-catalog.ts";
 
 /** Messages of one connection are numbered from 1 without gaps. `completed`, `cancelled` and `failed` are final. */
@@ -22,6 +22,8 @@ export type AgentMessage =
   | { type: "disconnected" };
 
 export interface AgentConnection {
+  /** Without it, the run counts as a sample. Only `live` runs are ever priced. */
+  source?: UsageSource;
   answer(requestId: string, decision: Decision): void;
   /** Asks the agent to stop. The connection confirms with `cancelled`, or with another final message that came first. */
   cancel(): void;

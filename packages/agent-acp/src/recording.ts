@@ -40,7 +40,7 @@ const keptFields = new Set([
   "idempotencyKey", "update", "sessionUpdate", "state", "stopReason", "background", "messageId", "content", "toolCallId", "kind", "status",
   "optionId", "outcome", "subject", "toolCall", "command", "used", "size", "cost", "amount", "currency", "pools", "poolId", "meters", "meterId",
   "authStatus", "_meta", "quota", "model_usage", "model", "token_count", "inputTokens", "cachedInputTokens", "outputTokens",
-  "totalTokens", "severity", "plan", "planId", "entries", "priority", "mode", "jetbrains", "air", "reasoningEfforts", "values", "recommended",
+  "cachedWriteTokens", "cacheWriteInputTokens", "reasoningOutputTokens", "totalTokens", "severity", "plan", "planId", "entries", "priority", "mode", "jetbrains", "air", "reasoningEfforts", "values", "recommended",
 ]);
 /** Of these, nothing inside is worth keeping. */
 const privateUpdates = new Set(["agent_thought_chunk", "agent_thought", "available_commands_update", "session_info_update", "cursor_update", "terminal_update", "terminal_output_chunk", "tool_call_content_chunk"]);

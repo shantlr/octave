@@ -16,6 +16,8 @@ export interface AcpConnectorOptions {
   /** Each discussion gets a folder of its own in here. It starts empty, so there is no repository in reach by accident. */
   folder: string;
   start: (provider: Provider, cwd: string, run: AgentRun | undefined) => Adapter;
+  /** Only `live` consumes anything. Has to be said, so a recording is never charged by accident. */
+  source?: "live" | "replay";
   /** Milliseconds to collect text before it is sent on. */
   batchTime?: number;
   limits?: Partial<Limits>;
@@ -111,6 +113,7 @@ export class AcpConnector implements AgentConnector {
     });
 
     return {
+      source: this.#options.source ?? "replay",
       answer: (id, decision) => {
         const key = openKeys.get(id);
         if (key !== undefined) session.answer(key, decision);

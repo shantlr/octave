@@ -1,4 +1,4 @@
-import { Core, ScriptedAgent, StartupError, scenarios } from "@octave/core";
+import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { createAgents } from "./agents.ts";
 import type { AgentControl, AgentStats, CoreSettings, FromCore, ToCore } from "./protocol.ts";
@@ -22,7 +22,7 @@ function start(settings: CoreSettings) {
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
     const agents = createAgents(agent, settings, record);
-    const core = new Core({ databasePath: settings.databasePath, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }) });
+    const core = new Core({ databasePath: settings.databasePath, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
     running = { core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");
     send({ type: "ready" });

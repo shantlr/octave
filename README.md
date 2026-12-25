@@ -2,7 +2,7 @@
 
 A desktop workspace for brainstorming, design and parallel agent sessions.
 
-[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), but only when Octave starts with `--agents live`. By default, replies come from a scripted agent, and no credential or subscription is involved.
+[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), but only when Octave starts with `--agents live`. Usage is kept for each model and compared with API prices ([results](docs/M1.5-A-results.md)). By default, replies come from a scripted agent, and no credential or subscription is involved.
 
 ## Develop
 
@@ -48,7 +48,7 @@ Development profiles are in `~/Library/Application Support/Octave Development/pr
 ## Where things are
 
     apps/desktop         Electron main process, preload script, core process entry and React window
-    packages/core        projects, discussions, runs, storage and the scripted agent, without Electron
+    packages/core        projects, discussions, runs, storage, prices and the scripted agent, without Electron
     packages/agent-acp   Claude Code and Codex over ACP, recordings, replay and live tests
     packages/contracts   data, commands and events that all parts share
     tools                build, development launcher, test runner and baseline

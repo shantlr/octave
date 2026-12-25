@@ -5,10 +5,11 @@ import { readRecording } from "./recording.ts";
 import { replay } from "./replay.ts";
 
 /** Real agents as they were recorded. Words in the message choose the recording, and everything else gets a short answer. */
-export function replayConnector(recordings: string, options: Omit<AcpConnectorOptions, "start">, pace = 1) {
+export function replayConnector(recordings: string, options: Omit<AcpConnectorOptions, "start" | "source">, pace = 1) {
   const choose = (prompt: string) => (/\b(allow|permission)\b/i.test(prompt) ? "allow" : /\bdeny\b/i.test(prompt) ? "deny" : /\blose\b/i.test(prompt) ? "lose" : /\blong\b/i.test(prompt) ? "cancel" : "read");
   return new AcpConnector({
     ...options,
+    source: "replay",
     start: ({ backendId }, cwd, run) => {
       const name = run === undefined ? "options" : run.session.providerSessionId === null ? choose(run.prompt) : "resume-2";
       return replay(readRecording(readFileSync(join(recordings, `${backendId}-${name}.jsonl`), "utf8")), cwd, { pace, acceptAnyChoice: true });

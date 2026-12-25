@@ -51,6 +51,8 @@ export type DiagnosticName =
   | "agent.cancelled"
   | "agent.failed"
   | "agent.event-ignored"
+  | "rates.refreshed"
+  | "rates.refresh-failed"
   | "adapter.finished"
   | "adapter.checked";
 

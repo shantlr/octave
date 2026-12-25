@@ -9,7 +9,7 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
   const { agents, agentFolder: folder } = settings;
   if (!agents) return { connector: sample, stats: () => ({ prompts: 0, refreshes: 0 }) };
 
-  const options: Omit<AcpConnectorOptions, "start"> = {
+  const options: Omit<AcpConnectorOptions, "start" | "source"> = {
     folder,
     onStats: ({ discussionId, runId, selection }, { startMs, firstTextMs, received, duplicates }) =>
       record("adapter.finished", {
@@ -28,6 +28,7 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
       ? replayConnector(agents.recordings, options)
       : new AcpConnector({
           ...options,
+          source: "live",
           start: ({ packageName, env }, cwd) => {
             const command = installedAdapter(packageName, createRequire(import.meta.url).resolve("@octave/agent-acp/package.json"));
             return startAdapter({ ...command, env: { ...command.env, ...env } }, cwd);

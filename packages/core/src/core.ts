@@ -12,16 +12,22 @@ import {
   type Decision,
   type Discussion,
   type PermissionRequest,
+  type ReplyUsage,
   type Run,
   type RunFailure,
   type SaveDraftResult,
   type SubmitResult,
+  type UsageScope,
+  type UsageTotals,
   type WorkspaceChange,
   type WorkspaceEvent,
 } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentHandoff, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import { runIdFor } from "./ids.ts";
+import { bundledRates, updateRates } from "./pricing/litellm.ts";
+import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
+import { describeReply, sumReplies } from "./pricing/usage.ts";
 import type { Scenario } from "./scenarios.ts";
 import { sampleSelection } from "./sample-catalog.ts";
 import { Store } from "./store.ts";
@@ -34,6 +40,8 @@ export interface CoreOptions {
   onEvent: (event: WorkspaceEvent) => void;
   /** Milliseconds an agent has to confirm a stop before its connection is closed. */
   cancelTimeout?: number;
+  /** Reads the public price file, at most once a day and only when a live run starts. Without it, nothing is downloaded. */
+  downloadPrices?: () => Promise<string>;
 }
 
 type FinalStatus = Exclude<Run["status"], "streaming" | "waiting" | "stopping">;
@@ -56,6 +64,9 @@ function titleFrom(text: string) {
   return `${cut.slice(0, cut.lastIndexOf(" ") > limit / 2 ? cut.lastIndexOf(" ") : limit).trimEnd()}…`;
 }
 
+const hour = 3_600_000;
+const day = 24 * hour;
+
 const handoffLimits = { messages: 20, characters: 12_000 };
 
 /** Owns one profile. Every change is saved before anyone hears about it. */
@@ -66,10 +77,18 @@ export class Core {
   readonly #tallies = new Map<string, Tally>();
   readonly #cancelTimers = new Map<string, NodeJS.Timeout>();
   #sequence = 0;
+  #rates: RateSnapshot;
+  #nextDownload: number;
+  #isClosed = false;
 
   constructor(options: CoreOptions) {
     this.#options = options;
     this.#store = new Store(options.databasePath);
+    const stored = this.#store.cachedRates();
+    this.#rates = stored && Date.parse(stored.observedAt) > Date.parse(bundledRates.observedAt) ? stored : bundledRates;
+    const age = Date.now() - Date.parse(this.#rates.observedAt);
+    // A date in the future comes from a wrong clock, and would otherwise stop every update.
+    this.#nextDownload = age < 0 ? 0 : Date.now() - age + day;
     // Runs without a connection come from an app that quit or crashed. Sending them again could repeat work.
     for (const run of this.#store.liveRuns()) this.#finish(run, "interrupted", { reason: "app-stopped" });
     const cached = this.#store.cachedCatalog();
@@ -162,7 +181,18 @@ export class Core {
     }
   }
 
+  /** The details of one reply. Not a command yet, so no window can ask for it. */
+  usageOf(runId: string): ReplyUsage | undefined {
+    const [record] = this.#store.usageRecords({ runId });
+    return record && describeReply(record, this.#rates);
+  }
+
+  usageTotals(scope: UsageScope): UsageTotals {
+    return sumReplies(this.#store.usageRecords(scope).map((record) => describeReply(record, this.#rates)));
+  }
+
   close() {
+    this.#isClosed = true;
     for (const connection of this.#connections.values()) connection.close();
     this.#connections.clear();
     for (const timer of this.#cancelTimers.values()) clearTimeout(timer);
@@ -274,10 +304,30 @@ export class Core {
     try {
       const connection = this.#options.agent.connect({ runId, discussionId, submissionId, prompt: text, origin, selection, session, handoff }, (message) => this.#receive(runId, connectionId, message));
       this.#connections.set(runId, connection);
+      this.#store.setRunSource(runId, connection.source ?? "sample");
+      if (connection.source === "live") void this.#refreshRates();
     } catch {
       this.#finish(run, "failed", { failure: "start-failed" });
     }
     return { status: "accepted", runId, duplicate: false };
+  }
+
+  /** Never holds up a run. Without a network, the last known prices stay in use. */
+  async #refreshRates() {
+    const { downloadPrices, record } = this.#options;
+    if (!downloadPrices || Date.now() < this.#nextDownload) return;
+    this.#nextDownload = Date.now() + hour;
+    try {
+      const text = await downloadPrices();
+      if (this.#isClosed) return;
+      const rates = updateRates(text, this.#rates);
+      this.#store.saveRates(rates);
+      this.#rates = rates;
+      this.#nextDownload = Date.now() + day;
+      record("rates.refreshed");
+    } catch {
+      record("rates.refresh-failed");
+    }
   }
 
   /** The latest messages that fit. A message that would exceed the limit is left out whole, except for the newest one. */
@@ -378,7 +428,7 @@ export class Core {
         case "native":
           return [];
         case "usage":
-          this.#store.setRunUsage(runId, message.usage);
+          this.#store.setRunUsage(runId, message.usage, run.source === "live" && message.usage.models ? pickRates(this.#rates, run.agent.backendId, message.usage.models.map(({ modelId }) => modelId)) : null);
           return [this.#runChanged(runId)];
         case "text": {
           const text = storableText(message.text);

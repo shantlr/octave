@@ -1,5 +1,6 @@
 export * from "./agents.ts";
 export * from "./brief.ts";
+export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import type { Brief } from "./brief.ts";
 

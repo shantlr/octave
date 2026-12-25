@@ -154,6 +154,18 @@ export const migrations: readonly string[] = [
   DROP TABLE decisions;
   ALTER TABLE decisions_next RENAME TO decisions;
   `,
+  `
+  -- Empty for older runs of a person, because nobody wrote down whether they were real or a replay.
+  ALTER TABLE runs ADD COLUMN source TEXT CHECK (source IN ('live', 'replay', 'sample'));
+  UPDATE runs SET source = 'sample' WHERE origin = 'scenario' OR json_extract(agent, '$.backendId') IN ('sample', 'sample-plain', 'sample-missing');
+  -- The prices at the time of the run, as JSON.
+  ALTER TABLE runs ADD COLUMN rates TEXT;
+
+  CREATE TABLE rate_cache (
+    only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+    content TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

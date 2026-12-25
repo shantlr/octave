@@ -92,13 +92,33 @@ export function isLive(status: RunStatus) {
   return status === "streaming" || status === "waiting" || status === "stopping";
 }
 
-/** As reported by the backend. `null` is unknown, never zero. */
+/** One model's part of a run, as reported. `null` is unknown, never zero. The categories do not overlap, except for reasoning. */
+export interface ModelUsage {
+  modelId: string | null;
+  /** Without anything that was read from or written to the cache. */
+  inputTokens: number | null;
+  /** Read from the cache. */
+  cachedTokens: number | null;
+  cacheWriteTokens: number | null;
+  outputTokens: number | null;
+  /** Already a part of `outputTokens`. */
+  reasoningTokens: number | null;
+  /** Can be more than the categories above, when the backend did not name them all. */
+  totalTokens: number | null;
+}
+
+/** As reported by the backend. `null` is unknown, never zero. A sum leaves out the models that did not report it. */
 export interface RunUsage {
   inputTokens: number | null;
   cachedTokens: number | null;
   outputTokens: number | null;
   totalTokens: number | null;
+  /** The backend's own price for the whole session so far, not for this run alone. */
   costUsd: number | null;
+  /** `null` when there was no breakdown, as for every run before it was kept. */
+  models: ModelUsage[] | null;
+  /** Set when the turn had several answers and the backend only reported the last one. The others cannot be recovered. */
+  leftOut: "earlier-answers" | null;
 }
 
 export interface Run {

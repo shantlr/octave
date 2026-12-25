@@ -278,7 +278,7 @@ test("a failure keeps its code, the choice and the reported usage", () => {
   const selection = { backendId: "sample", modelId: "sample-detailed", thinkingId: "high" };
   submit("s", selection);
   const { send } = connected[1]!;
-  const usage = { inputTokens: 10, cachedTokens: null, outputTokens: null, totalTokens: 12, costUsd: null };
+  const usage = { inputTokens: 10, cachedTokens: null, outputTokens: null, totalTokens: 12, costUsd: null, models: null, leftOut: null };
   send({ type: "usage", sequence: 1, usage });
   send({ type: "activity", sequence: 2, activityId: "a", tool: "read", title: "Read a file", status: "running" });
   send({ type: "text", sequence: 3, text: "né" });

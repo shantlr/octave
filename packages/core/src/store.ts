@@ -1,12 +1,15 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { sidebarWidths, type AgentCatalog, type AgentDefault, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { StartupError } from "./errors.ts";
 import { migrate, transaction } from "./migrations.ts";
+import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
+import type { UsageRecord } from "./pricing/usage.ts";
 
 export interface StoredRun extends Run {
   connectionId: string;
   lastSequence: number;
   sessionId: string | null;
+  source: UsageSource | null;
 }
 
 export interface StoredSession {
@@ -162,7 +165,7 @@ export class Store {
   }
 
   findRun(id: string) {
-    const row = this.#get(`SELECT ${runColumns}, connection_id AS connectionId, last_sequence AS lastSequence, session_id AS sessionId FROM runs WHERE id = ?`, id);
+    const row = this.#get(`SELECT ${runColumns}, connection_id AS connectionId, last_sequence AS lastSequence, session_id AS sessionId, source FROM runs WHERE id = ?`, id);
     return row === undefined ? undefined : (readRun(row) as StoredRun);
   }
 
@@ -187,8 +190,49 @@ export class Store {
     this.#run(`UPDATE runs SET effective_agent = ? WHERE id = ?`, JSON.stringify(agent), id);
   }
 
-  setRunUsage(id: string, usage: RunUsage) {
-    this.#run(`UPDATE runs SET usage = ? WHERE id = ?`, JSON.stringify(usage), id);
+  setRunSource(id: string, source: UsageSource) {
+    this.#run(`UPDATE runs SET source = ? WHERE id = ?`, source, id);
+  }
+
+  /** A later report replaces the earlier one, because each has the whole run. */
+  setRunUsage(id: string, usage: RunUsage, rates: RunRates | null) {
+    this.#run(`UPDATE runs SET usage = ?, rates = ? WHERE id = ?`, JSON.stringify(usage), toJson(rates), id);
+  }
+
+  /** Each finished run once, however many projects its discussion is linked to. */
+  usageRecords(scope: UsageScope | { runId: string }): UsageRecord[] {
+    const [where, value] =
+      scope === "everything" ? ["1 = 1"]
+      : "discussionId" in scope ? ["discussion_id = ?", scope.discussionId]
+      : "projectId" in scope ? ["discussion_id IN (SELECT id FROM discussions WHERE home_project_id = ?1 UNION SELECT discussion_id FROM discussion_links WHERE project_id = ?1)", scope.projectId]
+      : ["discussion_id = (SELECT discussion_id FROM runs WHERE id = ?)", scope.runId];
+    const rows = this.#all(
+      `SELECT id AS runId, json_extract(agent, '$.backendId') AS backendId, status, source, usage, rates,
+         CASE WHEN session_id IS NOT NULL THEN row_number() OVER session END AS turnInSession,
+         CASE WHEN session_id IS NOT NULL AND lag(json_extract(usage, '$.costUsd')) OVER session = max(json_extract(usage, '$.costUsd')) OVER earlier
+           THEN lag(json_extract(usage, '$.costUsd')) OVER session END AS previousQuoteUsd
+       FROM runs WHERE ${where}
+       WINDOW session AS (PARTITION BY session_id ORDER BY rowid), earlier AS (PARTITION BY session_id ORDER BY rowid ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+       ORDER BY rowid`,
+      ...(value === undefined ? [] : [value]),
+    ) as (Omit<UsageRecord, "usage" | "rates"> & { status: RunStatus; usage: string | null; rates: string | null })[];
+    return rows
+      .filter(({ runId, status }) => (typeof scope === "object" && "runId" in scope ? runId === scope.runId : !isLive(status)))
+      .map(({ status: _, usage, rates, ...row }) => ({ ...row, usage: readUsage(usage), rates: parseJson<RunRates>(rates) }));
+  }
+
+  cachedRates(): RateSnapshot | undefined {
+    const row = this.#get(`SELECT content FROM rate_cache`) as { content: string } | undefined;
+    try {
+      return row && readSnapshot(JSON.parse(row.content));
+    } catch {
+      // Prices can be read again, so a damaged copy is no reason to stop.
+      return undefined;
+    }
+  }
+
+  saveRates(snapshot: RateSnapshot) {
+    this.#run(`INSERT INTO rate_cache (only_row, content) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET content = excluded.content`, JSON.stringify(snapshot));
   }
 
   setLastSequence(id: string, sequence: number) {
@@ -364,7 +408,13 @@ export class Store {
 
 function readRun(row: unknown): Run {
   const { agent, effectiveAgent, usage, ...run } = row as Omit<Run, "agent" | "effectiveAgent" | "usage"> & { agent: string; effectiveAgent: string | null; usage: string | null };
-  return { ...run, agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: parseJson<RunUsage>(usage) };
+  return { ...run, agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
+}
+
+/** Runs from before the breakdown was kept only have their totals. */
+function readUsage(text: string | null): RunUsage | null {
+  const usage = parseJson<Omit<RunUsage, "models"> & Partial<RunUsage>>(text);
+  return usage && { ...usage, models: usage.models ?? null, leftOut: usage.leftOut ?? null };
 }
 
 function parseJson<Value>(text: string | null) {
