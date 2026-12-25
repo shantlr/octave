@@ -1,7 +1,8 @@
-import { webAddress } from "@octave/contracts";
+import { webAddress, type PassageComment } from "@octave/contracts";
 import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { usePassageHighlights } from "./comments.tsx";
 
 const IsInLink = createContext(false);
 
@@ -120,10 +121,20 @@ function splitParts(text: string) {
   return [...parts, text.slice(start)];
 }
 
-export function Markdown({ text }: { text: string }) {
+interface MarkdownProps {
+  text: string;
+  entryId: string;
+  /** Only the text of a finished reply stays the way it is, so only there can a comment refer to a passage. */
+  isFinished: boolean;
+  comments: PassageComment[] | undefined;
+}
+
+export function Markdown({ text, entryId, isFinished, comments }: MarkdownProps) {
   // Typing goes first. A long reply that still grows may skip a few steps.
   const shown = useDeferredValue(text);
   const card = useRef<HTMLDivElement>(null);
+  const reply = useRef<HTMLDivElement>(null);
+  usePassageHighlights(reply, comments, shown);
   const [address, setAddress] = useState("");
   const [status, setStatus] = useState("");
 
@@ -148,7 +159,7 @@ export function Markdown({ text }: { text: string }) {
 
   return (
     <>
-      <div className="markdown" data-testid="reply-text" onClick={showAddress}>
+      <div ref={reply} className="markdown" data-testid="reply-text" data-entry={isFinished && shown === text ? entryId : undefined} onClick={showAddress}>
         {splitParts(shown).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && "\n"}

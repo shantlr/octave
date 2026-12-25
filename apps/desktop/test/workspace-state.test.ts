@@ -12,6 +12,7 @@ const workspace: WorkspaceSnapshot = {
   runs: [],
   requests: [],
   drafts: {},
+  comments: [],
   decisions: [],
   briefs: {},
   sidebarWidth: 246,
@@ -57,4 +58,12 @@ test("an older page goes in front once, also when it arrives twice", () => {
   const state = play(history, history);
   expect(state.workspace?.entries.map(({ text }) => text)).toEqual(["Older", "Newer"]);
   expect(state.workspace?.older["a"]).toBeNull();
+});
+
+test("a comment is replaced by its newer version, and leaves when it was removed or sent", () => {
+  const comment = { id: "c", discussionId: "a", entryId: "e2", start: 0, end: 5, quote: "Newer", place: 1, places: 1, text: "One" };
+  const saved: WorkspaceChange = { type: "comment.changed", comment };
+  const edited: WorkspaceChange = { type: "comment.changed", comment: { ...comment, text: "Two" } };
+  expect(play(saved, edited).workspace?.comments).toMatchObject([{ text: "Two" }]);
+  expect(play(saved, { type: "comments.removed", commentIds: ["c", "other"] }).workspace?.comments).toEqual([]);
 });

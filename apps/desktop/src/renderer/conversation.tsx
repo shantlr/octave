@@ -3,6 +3,7 @@ import {
   isLive,
   maxMessageLength,
   maxTitleLength,
+  renderMessage,
   type AgentCatalog,
   type AgentDefault,
   type AgentSelection,
@@ -10,15 +11,18 @@ import {
   type Discussion,
   type Entry,
   type HistoryPage,
+  type PassageComment,
   type PermissionRequest,
   type Run,
   type WorkspaceSnapshot,
 } from "@octave/contracts";
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import icon from "../../../../docs/brand/octave-app-icon.svg";
 import { AgentFields, describeAgent, failures, problems } from "./agent-choice.tsx";
+import { CommentChips, useCommenting } from "./comments.tsx";
 import { Icon, Menu } from "./controls.tsx";
 import { Markdown } from "./markdown.tsx";
+import { isMac, isSendShortcut, sendKey } from "./shortcuts.ts";
 
 interface ConversationProps {
   discussion: Discussion;
@@ -47,11 +51,27 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
   const live = runs.find(({ status }) => isLive(status));
   const older = workspace.older[id] ?? null;
   const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, onHistory });
+  /** In the order of the text. Those on messages that are not loaded are older than the rest. */
+  const comments = useMemo(() => {
+    const own = workspace.comments.filter(({ discussionId }) => discussionId === id);
+    if (own.length < 2) return own;
+    const positions = new Map(workspace.entries.map((entry, index) => [entry.id, index]));
+    return own.sort((one, other) => (positions.get(one.entryId) ?? -1) - (positions.get(other.entryId) ?? -1) || one.start - other.start);
+    // Text that arrives changes no order, but another number of entries can.
+  }, [workspace.comments, workspace.entries.length, id]);
+  const commentsByEntry = useMemo(() => Map.groupBy(comments, ({ entryId }) => entryId), [comments]);
+  const message = useRef<HTMLTextAreaElement>(null);
+  const commenting = useCommenting({ discussionId: id, comments, thread, message, coreStopped });
+  const removeComment = (comment: PassageComment) => {
+    // The chip stays when this fails, so it always shows what will be sent.
+    void window.octave.removeComment(id, comment.id).catch(() => {});
+    message.current?.focus();
+  };
 
   return (
     <main className="conversation">
       <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} onHandoff={onHandoff} />
-      <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll}>
+      <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <div className="column">
           {older === null ? (
             <h1>{discussion.title}</h1>
@@ -64,7 +84,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
           {runs.map((run) => (
             <article key={run.id} data-run={run.id}>
               {entries.get(run.id)?.map((entry) => (
-                <EntryView key={entry.id} entry={entry} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} />
+                <EntryView key={entry.id} entry={entry} isFinished={!isLive(run.status)} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} />
               ))}
               {requests.get(run.id)?.map((request) => (
                 <Permission key={request.id} request={request} disabled={coreStopped} />
@@ -72,9 +92,11 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
               <RunState run={run} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped} />
             </article>
           ))}
+          {commenting.note}
         </div>
       </div>
-      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} draft={workspace.drafts[id] ?? ""} live={live} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} />
+      <CommentChips comments={comments} disabled={coreStopped} onOpen={commenting.reveal} onRemove={removeComment} />
+      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} draft={workspace.drafts[id] ?? ""} comments={comments} message={message} live={live} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} />
     </main>
   );
 }
@@ -139,11 +161,13 @@ function Header({ discussion, workspace, isWorking, coreStopped, problem, onRena
 
 interface EntryViewProps {
   entry: Entry;
+  isFinished: boolean;
+  comments: PassageComment[] | undefined;
   agentName: string;
 }
 
 /** Only the growing reply is drawn again while text arrives, however long the discussion is. */
-const EntryView = memo(function EntryView({ entry, agentName }: EntryViewProps) {
+const EntryView = memo(function EntryView({ entry, isFinished, comments, agentName }: EntryViewProps) {
   if (entry.role === "user") {
     return (
       <div className="request">
@@ -156,7 +180,7 @@ const EntryView = memo(function EntryView({ entry, agentName }: EntryViewProps) 
       <strong>
         <img src={icon} alt="" width="24" height="24" /> Octave <small>{agentName}</small>
       </strong>
-      <Markdown text={entry.text} />
+      <Markdown text={entry.text} entryId={entry.id} isFinished={isFinished} comments={comments} />
     </div>
   );
 });
@@ -229,27 +253,21 @@ function Permission({ request, disabled }: { request: PermissionRequest; disable
   );
 }
 
-// Decided once, so the key that works is always the key that is shown.
-const isMac = navigator.platform.startsWith("Mac");
-const sendKey = isMac ? "⌘Enter" : "Ctrl+Enter";
-
-function isSendShortcut({ key, metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent) {
-  return key === "Enter" && !altKey && !shiftKey && metaKey === isMac && ctrlKey === !isMac;
-}
-
 interface ComposerProps {
   discussion: Discussion;
   agent: AgentDefault;
   projectAgent: AgentDefault;
   catalog: AgentCatalog;
   draft: string;
+  comments: PassageComment[];
+  message: RefObject<HTMLTextAreaElement | null>;
   live: Run | undefined;
   coreStopped: boolean;
   isNew: boolean;
   onDraft: (text: string) => void;
 }
 
-function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreStopped, isNew, onDraft }: ComposerProps) {
+function Composer({ discussion, agent, projectAgent, catalog, draft, comments, message, live, coreStopped, isNew, onDraft }: ComposerProps) {
   const discussionId = discussion.id;
   const [problem, setProblem] = useState("");
   const latestDraft = useRef(draft);
@@ -266,17 +284,19 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreS
     );
   };
 
-  const canSend = draft.trim() !== "" && !live && !coreStopped && agent !== null && !selectionProblem;
+  const whole = renderMessage(draft, comments);
+  const isTooLong = whole.length > maxMessageLength;
+  const canSend = whole.trim() !== "" && !isTooLong && !live && !coreStopped && agent !== null && !selectionProblem;
   const send = async () => {
     if (!canSend || !agent) return;
-    if (submission.current?.text !== draft) submission.current = { id: `submission-${crypto.randomUUID()}`, text: draft };
+    if (submission.current?.text !== whole) submission.current = { id: `submission-${crypto.randomUUID()}`, text: whole };
     const { id, text } = submission.current;
     try {
-      const result = await window.octave.submitMessage(discussionId, id, text, agent);
+      const result = await window.octave.submitMessage(discussionId, id, text, agent, { text: draft, commentIds: comments.map((comment) => comment.id) });
       if (result.status === "rejected") return setProblem(result.reason in problems ? problems[result.reason as keyof typeof problems] : "Your message was not sent.");
       submission.current = undefined;
       setProblem("");
-      if (latestDraft.current === text) onDraft("");
+      if (latestDraft.current === draft) onDraft("");
     } catch {
       setProblem("Your message was not sent.");
     }
@@ -287,7 +307,10 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreS
     if (problem) return problem;
     if (live) return "Write now, send when the reply is finished";
     if (!agent) return "Choose an agent to send";
-    return selectionProblem ? problems[selectionProblem] : `${sendKey} to send`;
+    if (selectionProblem) return problems[selectionProblem];
+    if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
+    if (comments.length === 0) return `${sendKey} to send`;
+    return `${sendKey} to send ${draft.trim() ? "with " : ""}${comments.length} ${comments.length === 1 ? "comment" : "comments"}`;
   };
 
   return (
@@ -299,6 +322,7 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreS
       }}
     >
       <textarea
+        ref={message}
         aria-label="Message"
         placeholder="Capture a thought or decision…"
         autoFocus={isNew}
@@ -307,10 +331,10 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreS
         readOnly={coreStopped}
         onChange={(event) => change(event.target.value)}
         onKeyDown={(event: KeyboardEvent) => {
-          // While text is being composed, every key belongs to the input method.
-          if (event.nativeEvent.isComposing || !isSendShortcut(event)) return;
+          if (!isSendShortcut(event)) return;
           event.preventDefault();
-          void send();
+          // A key that is still down from saving a comment must not send it as well.
+          if (!event.repeat) void send();
         }}
       />
       <div className="actions">
@@ -413,6 +437,8 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
   /** The height the reader has seen. Text that arrived since then is not part of it. */
   const seenHeight = useRef(0);
   const losesFocus = useRef(false);
+  /** While someone writes a comment, the end is not followed. */
+  const isHeld = useRef(false);
 
   const measure = () => {
     const { scrollHeight, scrollTop, clientHeight } = ref.current!;
@@ -425,16 +451,28 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
     else readingPlaces.set(discussionId, place.current);
   };
 
+  const hold = (value: boolean) => {
+    if (value === isHeld.current) return;
+    isHeld.current = value;
+    const { scrollHeight, scrollTop, clientHeight } = ref.current!;
+    // Text may have arrived below in the meantime. Going there now would take the reader away.
+    if (!value) isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24;
+    measure();
+  };
+
+  /** False when there is nothing more to get. */
   const loadOlder = async () => {
-    if (older === null || isLoading.current) return;
+    if (older === null) return false;
+    if (isLoading.current) return true;
     isLoading.current = true;
     const result = await window.octave.getHistory(discussionId, older).catch(() => undefined);
     isLoading.current = false;
-    if (!ref.current || result?.status !== "loaded") return;
+    if (!ref.current || result?.status !== "loaded") return false;
     measure();
     // The button disappears with the last page. Without a new place, the next Tab would start at the top of the window.
     losesFocus.current = result.page.older === null && document.activeElement?.matches(".earlier") === true;
     onHistory(result.page);
+    return true;
   };
 
   const shownFirst = useRef(firstRunId);
@@ -452,7 +490,7 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
     isAtEnd.current = place.current === undefined;
     // Runs before the next frame is drawn, for new text and for a pane that changes its size.
     const settle = () => {
-      if (isAtEnd.current) thread.scrollTop = thread.scrollHeight;
+      if (isAtEnd.current && !isHeld.current) thread.scrollTop = thread.scrollHeight;
       else if (place.current) returnTo(thread, place.current);
       lastTop.current = thread.scrollTop;
       seenHeight.current = thread.scrollHeight;
@@ -472,7 +510,13 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
 
   return {
     ref,
+    older,
     loadOlder,
+    hold,
+    scrollTo: (top: number) => {
+      ref.current!.scrollTop = top;
+      measure();
+    },
     onScroll: () => {
       measure();
       loadIfNear();

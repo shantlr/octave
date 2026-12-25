@@ -1,5 +1,5 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { StartupError } from "./errors.ts";
 import { migrate, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
@@ -26,6 +26,8 @@ const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
 
 const discussionColumns = `id, title, home_project_id AS homeProjectId, closed_at AS closedAt, agent`;
 const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS sourceEntryId, text, rationale, status`;
+
+const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text`;
 
 /** A window receives this many runs per open discussion, and as many again for each step back. */
 export const historyPageSize = 30;
@@ -131,6 +133,41 @@ export class Store {
 
   findDecision(id: string) {
     return this.#get(`SELECT ${decisionColumns} FROM decisions WHERE id = ?`, id) as DecisionRecord | undefined;
+  }
+
+  /** Only the note changes later, never the passage. */
+  saveComment({ id, discussionId, entryId, start, end, quote, place, places, text }: PassageComment) {
+    this.#run(
+      `INSERT INTO passage_comments (id, discussion_id, entry_id, start_offset, end_offset, quote, place, places, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET text = excluded.text`,
+      id,
+      discussionId,
+      entryId,
+      start,
+      end,
+      quote,
+      place,
+      places,
+      text,
+    );
+  }
+
+  findComment(id: string) {
+    const row = this.#get(`SELECT ${commentColumns}, run_id AS runId FROM passage_comments WHERE id = ?`, id) as (PassageComment & { runId: string | null }) | undefined;
+    if (!row) return undefined;
+    const { runId, ...comment } = row;
+    return { comment, isSent: runId !== null };
+  }
+
+  /** Returns how many there were. A sent comment stays. */
+  removeComment(discussionId: string, id: string) {
+    return this.#run(`DELETE FROM passage_comments WHERE id = ? AND discussion_id = ? AND run_id IS NULL`, id, discussionId);
+  }
+
+  /** Keeps their passages with the run, and takes them out of the draft. Returns the IDs of those that were in it. */
+  markCommentsSent(discussionId: string, ids: string[], runId: string) {
+    const rows = this.#all(`UPDATE passage_comments SET run_id = ? WHERE discussion_id = ? AND run_id IS NULL AND id IN (SELECT value FROM json_each(?)) RETURNING id`, runId, discussionId, JSON.stringify(ids)) as { id: string }[];
+    return rows.map(({ id }) => id);
   }
 
   saveBrief(discussionId: string, brief: Brief) {
@@ -374,6 +411,7 @@ export class Store {
       runs: pages.flatMap(({ runs }) => runs),
       requests: pages.flatMap(({ requests }) => requests),
       drafts: Object.fromEntries(drafts.map(({ discussionId, text }) => [discussionId, text])),
+      comments: this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE run_id IS NULL ORDER BY rowid`) as PassageComment[],
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],
       briefs: Object.fromEntries(briefs.map(({ discussionId, content }) => [discussionId, JSON.parse(content) as Brief])),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,

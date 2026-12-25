@@ -94,6 +94,10 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
     }
     case "decision.changed":
       return { ...next, decisions: upsert(workspace.decisions, event.decision) };
+    case "comment.changed":
+      return { ...next, comments: upsert(workspace.comments, event.comment) };
+    case "comments.removed":
+      return { ...next, comments: workspace.comments.filter(({ id }) => !event.commentIds.includes(id)) };
     case "default-agent.changed":
       return { ...next, defaultAgent: event.defaultAgent };
   }

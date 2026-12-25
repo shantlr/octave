@@ -11,12 +11,14 @@ import {
   type CoreCommand,
   type Decision,
   type Discussion,
+  type PassageComment,
   type PermissionRequest,
   type ReplyUsage,
   type Run,
   type RunFailure,
   type SaveDraftResult,
   type SubmitResult,
+  type SubmittedDraft,
   type UsageScope,
   type UsageTotals,
   type WorkspaceChange,
@@ -174,6 +176,13 @@ export class Core {
           return [{ type: "decision.changed", decision }];
         });
       }
+      case "comment.save":
+        return this.#saveComment(command.comment);
+      case "comment.remove": {
+        const { discussionId, commentId } = command;
+        if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        return this.#accept(() => (this.#store.removeComment(discussionId, commentId) ? [{ type: "comments.removed", commentIds: [commentId] }] : []));
+      }
       case "brief.save":
         if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         this.#store.saveBrief(command.discussionId, command.brief);
@@ -260,7 +269,23 @@ export class Core {
     return { status: "saved" };
   }
 
-  #submit({ discussionId, submissionId, text, selection, origin }: { discussionId: string; submissionId: string; text: string; selection: AgentSelection; origin: AgentRun["origin"] }): SubmitResult {
+  #saveComment(comment: PassageComment): CommandResults["comment.save"] {
+    const { id, discussionId, entryId, start, end, quote } = comment;
+    if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+    const entry = this.#store.findEntry(entryId);
+    const isFinishedReply = entry?.role === "agent" && entry.discussionId === discussionId && !isLive(this.#store.findRun(entry.runId)!.status);
+    const existing = this.#store.findComment(id);
+    // A sent message has the note as it was, so a later change would only pretend to change it.
+    if (existing?.isSent) return { status: "rejected", reason: "already-sent" };
+    const isMoved = existing && (existing.comment.entryId !== entryId || existing.comment.start !== start || existing.comment.end !== end || existing.comment.quote !== quote);
+    if (!isFinishedReply || isMoved) return { status: "rejected", reason: "unknown-source" };
+    return this.#accept(() => {
+      this.#store.saveComment(comment);
+      return [{ type: "comment.changed", comment: this.#store.findComment(id)!.comment }];
+    });
+  }
+
+  #submit({ discussionId, submissionId, text, selection, origin, draft = { text, commentIds: [] } }: { discussionId: string; submissionId: string; text: string; selection: AgentSelection; origin: AgentRun["origin"]; draft?: SubmittedDraft }): SubmitResult {
     const discussion = this.#store.findDiscussion(discussionId);
     if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
 
@@ -289,13 +314,15 @@ export class Core {
       this.#store.addRun(run, { connectionId, sessionId: session.id, origin });
       const request = { id: `${runId}-request`, discussionId, runId, role: "user" as const, text };
       this.#store.addEntry(request);
-      this.#store.clearSubmittedDraft(discussionId, text);
+      this.#store.clearSubmittedDraft(discussionId, draft.text);
+      const commentIds = this.#store.markCommentsSent(discussionId, draft.commentIds, runId);
       const isFirst = this.#store.hasProvisionalTitle(discussionId);
       if (isFirst) this.#store.renameDiscussion(discussionId, titleFrom(text));
       return [
         ...(isFirst ? [{ type: "discussion.changed" as const, discussion: this.#store.findDiscussion(discussionId)! }] : []),
         { type: "run.changed", run },
         { type: "entry.added", entry: request },
+        ...(commentIds.length > 0 ? [{ type: "comments.removed" as const, commentIds }] : []),
       ];
     });
     this.#tallies.set(runId, { startedAt: Date.now(), eventCount: 0, duplicateCount: 0, bytesWritten: 0 });

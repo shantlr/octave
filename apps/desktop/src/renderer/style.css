@@ -86,7 +86,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .thread { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; }
 .thread:focus-visible { outline-offset: -2px; }
 .column, .composer { width: min(810px, 100% - 48px); margin-inline: auto; }
-.column { padding: 34px 0 28px; }
+.column { position: relative; padding: 34px 0 28px; }
 .column h1, .blank h1 { font-size: 28px; line-height: 1.25; letter-spacing: -1px; margin-bottom: 24px; overflow-wrap: anywhere; }
 .earlier { display: flex; margin: 0 auto 24px; padding: 0 12px; font-size: 13px; }
 .first-thought { margin-top: -14px; color: var(--sub); font-size: 15px; }
@@ -130,6 +130,34 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .status { min-height: 28px; margin-top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sub); }
 .status.interrupted { color: var(--warning); }
 .status button { font-weight: 550; color: var(--ink); }
+
+/* Colours only. Anything that changes the size of the text would move it. */
+::highlight(comment) { background-color: #dcd8ff; color: #282546; text-decoration: underline 1px var(--accent); }
+::highlight(comment-overlap) { background-color: #c3bbff; color: #282546; }
+::highlight(comment-open) { background-color: #b3a9fb; color: #1d1a3d; }
+.note { position: absolute; z-index: 3; width: min(356px, 100%); padding: 10px 12px; border: 1px solid var(--accent); border-radius: 14px; background: var(--paper); box-shadow: 0 10px 32px #21194c24; font-size: 13px; line-height: 1.45; }
+.note textarea { display: block; width: 100%; height: 62px; padding: 2px 4px; resize: none; border: 0; outline: 0; background: none; font-size: 14px; }
+.note textarea::placeholder { color: var(--sub); }
+.note footer { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+.note footer button { height: 28px; padding: 0 9px; font-size: 12px; }
+.note footer .quiet { margin-left: -5px; }
+.note kbd { margin-left: 3px; opacity: 0.8; }
+.note small { display: block; padding: 0 4px 6px; font-size: 12px; color: var(--sub); }
+.note blockquote { max-height: 60px; margin: 2px 4px 6px; padding-left: 10px; overflow-y: auto; border-left: 3px solid var(--line); color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; }
+.note [role="alert"] { padding: 0 4px; font-size: 12px; color: var(--warning); }
+.note .choice { width: 100%; min-height: 32px; padding: 5px 8px; display: block; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note .choice:hover, .note .choice:focus-visible { background: var(--bubble); }
+
+/* No height of its own. The chips cover the space that the thread leaves empty at its end. */
+.comments { flex: none; position: relative; z-index: 2; width: min(810px, 100% - 48px); height: 0; margin-inline: auto; }
+.comments ul { position: absolute; bottom: 8px; max-width: 100%; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; border-radius: 8px; }
+.comments li { flex: none; max-width: 260px; height: 30px; display: flex; align-items: center; border-radius: 8px; background: var(--bubble); font-size: 12px; font-weight: 570; }
+.comments button { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px; }
+.comments button:first-child { min-width: 0; padding-right: 4px; }
+.comments button:hover:enabled { background: var(--selected); }
+.comments button:focus-visible { outline-offset: -2px; }
+.comments span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comments svg { width: 14px; height: 14px; color: var(--accent); }
 
 .composer { flex: none; margin-bottom: 22px; padding: 14px; border: 1px solid #d9daea; border-radius: 16px; background: var(--paper); box-shadow: 0 4px 18px #2021390a; }
 .composer:focus-within { border-color: var(--accent); }

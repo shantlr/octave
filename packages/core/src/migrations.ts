@@ -166,6 +166,23 @@ export const migrations: readonly string[] = [
     content TEXT NOT NULL
   ) STRICT;
   `,
+  `
+  -- Notes on passages of a reply. The offsets count in the text as it is shown.
+  CREATE TABLE passage_comments (
+    id TEXT PRIMARY KEY,
+    discussion_id TEXT NOT NULL REFERENCES discussions (id),
+    entry_id TEXT NOT NULL REFERENCES entries (id),
+    start_offset INTEGER NOT NULL,
+    end_offset INTEGER NOT NULL,
+    quote TEXT NOT NULL,
+    place INTEGER NOT NULL,
+    places INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    -- The run that sent it. Empty while it belongs to the draft.
+    run_id TEXT REFERENCES runs (id)
+  ) STRICT;
+  CREATE INDEX unsent_comments ON passage_comments (discussion_id) WHERE run_id IS NULL;
+  `,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

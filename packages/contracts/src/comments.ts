@@ -1,0 +1,55 @@
+/** A part of a reply as it is shown. It refers to the rendered text, not to the Markdown behind it. */
+export interface Passage {
+  /** Offsets in the rendered text of the whole reply. */
+  start: number;
+  end: number;
+  /** The rendered text between them. */
+  quote: string;
+  /** The same text can be in a reply more than once. This is the place of this one, from 1, and how many there are. */
+  place: number;
+  places: number;
+}
+
+/** A note on a passage. It waits next to the draft of its discussion and becomes part of the next message. */
+export interface PassageComment extends Passage {
+  id: string;
+  discussionId: string;
+  /** Always a finished reply of the agent, so the text under the passage cannot change any more. */
+  entryId: string;
+  text: string;
+}
+
+/** What a message was made of, so exactly that leaves the draft when the message is accepted. */
+export interface SubmittedDraft {
+  text: string;
+  commentIds: string[];
+}
+
+export function describePlace({ text, quote, start }: { text: string; quote: string; start: number }) {
+  let place = 0;
+  let places = 0;
+  for (let at = text.indexOf(quote); quote !== "" && at !== -1; at = text.indexOf(quote, at + 1)) {
+    places += 1;
+    if (at === start) place = places;
+  }
+  return { place, places };
+}
+
+/** Whether the passage is still exactly where it was. A comment never moves to a place that only looks similar. */
+export function isInPlace(text: string, { start, end, quote, place, places }: Passage) {
+  if (text.slice(start, end) !== quote) return false;
+  const now = describePlace({ text, quote, start });
+  return now.place === place && now.places === places;
+}
+
+/** The message as the agent gets it and as the discussion keeps it. Without comments, it is the text as it was typed. */
+export function renderMessage(text: string, comments: readonly PassageComment[]) {
+  if (comments.length === 0) return text;
+  const notes = comments.map(({ quote, place, places, text: note }) => {
+    const passage = `> ${quote.replaceAll("\n", "\n> ")}`;
+    // Only the place tells two passages with the same words apart.
+    const which = places > 1 ? `\n\n(Place ${place} of ${places} with these words in the reply)` : "";
+    return `${passage}${which}\n\n${note}`;
+  });
+  return [...notes, ...(text.trim() === "" ? [] : [`---\n\n${text}`])].join("\n\n");
+}

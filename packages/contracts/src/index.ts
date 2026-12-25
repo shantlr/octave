@@ -1,8 +1,10 @@
 export * from "./agents.ts";
 export * from "./brief.ts";
+export * from "./comments.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import type { Brief } from "./brief.ts";
+import type { PassageComment, SubmittedDraft } from "./comments.ts";
 
 export const scenarioNames = ["empty", "busy-workspace", "interrupted-agent", "long-history"] as const;
 export type ScenarioName = (typeof scenarioNames)[number];
@@ -84,6 +86,8 @@ export interface WorkspaceSnapshot {
   runs: Run[];
   requests: PermissionRequest[];
   drafts: Record<string, string>;
+  /** Those that are not sent yet, also of closed discussions. */
+  comments: PassageComment[];
   decisions: DecisionRecord[];
   briefs: Record<string, Brief>;
   sidebarWidth: number;
@@ -100,6 +104,9 @@ export type WorkspaceChange =
   | { type: "project.changed"; project: Project }
   | { type: "discussion.changed"; discussion: Discussion }
   | { type: "decision.changed"; decision: DecisionRecord }
+  | { type: "comment.changed"; comment: PassageComment }
+  /** Removed by the user, or sent. */
+  | { type: "comments.removed"; commentIds: string[] }
   | { type: "default-agent.changed"; defaultAgent: AgentDefault };
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
@@ -136,7 +143,7 @@ export type SaveDraftResult = { status: "saved" } | { status: "rejected"; reason
 export type CoreCommand =
   | { type: "workspace.get" }
   | { type: "draft.save"; discussionId: string; text: string }
-  | { type: "message.submit"; discussionId: string; submissionId: string; text: string; selection: AgentSelection }
+  | { type: "message.submit"; discussionId: string; submissionId: string; text: string; selection: AgentSelection; /** Without it, the text itself was the draft. */ draft?: SubmittedDraft }
   | { type: "run.cancel"; runId: string }
   | { type: "catalog.refresh" }
   | { type: "request.answer"; runId: string; requestId: string; decision: Decision }
@@ -153,6 +160,8 @@ export type CoreCommand =
   | { type: "discussion.choose-agent"; discussionId: string; agent: AgentSelection | null }
   | { type: "default-agent.save"; agent: AgentDefault }
   | { type: "decision.save"; decision: DecisionRecord }
+  | { type: "comment.save"; comment: PassageComment }
+  | { type: "comment.remove"; discussionId: string; commentId: string }
   | { type: "brief.save"; discussionId: string; brief: Brief };
 
 export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string };
@@ -176,6 +185,8 @@ export interface CommandResults {
   "discussion.choose-agent": ChangeResult<"unknown-discussion">;
   "default-agent.save": ChangeResult;
   "decision.save": ChangeResult<"unknown-discussion" | "unknown-source">;
+  "comment.save": ChangeResult<"unknown-discussion" | "unknown-source" | "already-sent">;
+  "comment.remove": ChangeResult<"unknown-discussion">;
   "brief.save": ChangeResult<"unknown-discussion">;
   "instance.summary": InstanceSummary;
   "window.ready": null;
@@ -189,7 +200,7 @@ export interface OctaveBridge {
   getInstance(): Promise<InstanceSummary>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
-  submitMessage(discussionId: string, submissionId: string, text: string, selection: AgentSelection): Promise<SubmitResult>;
+  submitMessage(discussionId: string, submissionId: string, text: string, selection: AgentSelection, draft?: SubmittedDraft): Promise<SubmitResult>;
   cancelRun(runId: string): Promise<CancelResult>;
   refreshCatalog(): Promise<null>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
@@ -205,6 +216,8 @@ export interface OctaveBridge {
   chooseAgent(discussionId: string, agent: AgentSelection | null): Promise<CommandResults["discussion.choose-agent"]>;
   saveDefaultAgent(agent: AgentDefault): Promise<CommandResults["default-agent.save"]>;
   saveDecision(decision: DecisionRecord): Promise<CommandResults["decision.save"]>;
+  saveComment(comment: PassageComment): Promise<CommandResults["comment.save"]>;
+  removeComment(discussionId: string, commentId: string): Promise<CommandResults["comment.remove"]>;
   saveBrief(discussionId: string, brief: Brief): Promise<CommandResults["brief.save"]>;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
@@ -301,6 +314,27 @@ function parseDecision(value: unknown): DecisionRecord {
   };
 }
 
+function parseCount(value: unknown, name: string, least: number) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < least) throw new InvalidCommandError(`Invalid ${name}`);
+  return value;
+}
+
+function parseComment(value: unknown): PassageComment {
+  const input = object(value, "id", "discussionId", "entryId", "start", "end", "quote", "place", "places", "text");
+  const start = parseCount(input["start"], "start", 0);
+  const end = parseCount(input["end"], "end", start + 1);
+  const quote = parseText(input["quote"], "quote");
+  const place = parseCount(input["place"], "place", 1);
+  const text = parseText(input["text"], "text").trim();
+  if (quote.trim() === "" || quote.length !== end - start || text === "") throw new InvalidCommandError("Invalid comment");
+  return { id: parseId(input["id"], "id"), discussionId: parseId(input["discussionId"], "discussionId"), entryId: parseId(input["entryId"], "entryId"), start, end, quote, place, places: parseCount(input["places"], "places", place), text };
+}
+
+function parseSubmittedDraft(value: unknown): SubmittedDraft {
+  const input = object(value, "text", "commentIds");
+  return { text: parseText(input["text"], "text"), commentIds: parseIds(input["commentIds"], "commentIds") };
+}
+
 function parseBrief(value: unknown): Brief {
   const input = object(value, "goal", "openQuestions", "acceptanceChecks", "excludedDecisionIds");
   return {
@@ -339,10 +373,10 @@ export function parseCommand(value: unknown): Command {
       fields("discussionId", "text");
       return { type: "draft.save", discussionId: id("discussionId"), text: text() };
     case "message.submit": {
-      fields("discussionId", "submissionId", "text", "selection");
+      fields("discussionId", "submissionId", "text", "selection", "draft");
       const message = text();
       if (message.trim() === "") throw new InvalidCommandError("Empty message");
-      return { type: "message.submit", discussionId: id("discussionId"), submissionId: id("submissionId"), text: message, selection: parseSelection(input["selection"]) };
+      return { type: "message.submit", discussionId: id("discussionId"), submissionId: id("submissionId"), text: message, selection: parseSelection(input["selection"]), ...(input["draft"] !== undefined && { draft: parseSubmittedDraft(input["draft"]) }) };
     }
     case "run.cancel":
       fields("runId");
@@ -393,6 +427,12 @@ export function parseCommand(value: unknown): Command {
     case "decision.save":
       fields("decision");
       return { type: "decision.save", decision: parseDecision(input["decision"]) };
+    case "comment.save":
+      fields("comment");
+      return { type: "comment.save", comment: parseComment(input["comment"]) };
+    case "comment.remove":
+      fields("discussionId", "commentId");
+      return { type: "comment.remove", discussionId: id("discussionId"), commentId: id("commentId") };
     case "brief.save":
       fields("discussionId", "brief");
       return { type: "brief.save", discussionId: id("discussionId"), brief: parseBrief(input["brief"]) };

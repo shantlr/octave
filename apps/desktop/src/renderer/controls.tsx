@@ -9,6 +9,7 @@ const paths = {
   down: "m4 6 4 4 4-4",
   check: "m3.5 8.5 3 3 6-7",
   send: "M8 13V3M3.5 7.5 8 3l4.5 4.5",
+  comment: "M2.5 3h11v8h-6L4.5 13.5V11h-2z",
   settings: "M2 5h6M12 5h2M2 11h2M8 11h6M10 3.2v3.6M6 9.2v3.6",
   agents: "M8 2 13.5 5v6L8 14l-5.5-3V5zM2.5 5 8 8l5.5-3M8 8v6",
   projects: "M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z",
