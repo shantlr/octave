@@ -6,11 +6,19 @@ export interface DiagnosticDetails {
   agentRunId?: string;
   sequence?: number;
   reason?: string;
+  durationMs?: number;
+  /** From the submission to the first text. */
+  firstTextMs?: number;
+  eventCount?: number;
+  duplicateCount?: number;
+  /** Reply text as UTF-8, before SQLite adds its own overhead. */
+  bytesWritten?: number;
 }
 
 export type DiagnosticName =
   | "app.started"
   | "app.stopping"
+  | "app.quit-answered"
   | "app.second-launch"
   | "core.ready"
   | "core.failed"
@@ -23,12 +31,21 @@ export type DiagnosticName =
   | "window.load-failed"
   | "command.rejected"
   | "run.started"
+  | "run.completed"
+  | "run.cancelled"
+  | "run.failed"
   | "run.interrupted"
   | "request.answered"
   | "request.answer-rejected"
+  | "agent.session"
   | "agent.text"
+  | "agent.activity"
+  | "agent.usage"
   | "agent.permission"
+  | "agent.request-expired"
   | "agent.completed"
+  | "agent.cancelled"
+  | "agent.failed"
   | "agent.event-ignored";
 
 export type Record = (name: DiagnosticName, details?: DiagnosticDetails) => void;
@@ -48,8 +65,8 @@ export function createDiagnostics(file: string, { profileId, launchId }: { profi
 
   return (name, details = {}) => {
     // Fields are picked one by one, because a caller's object can carry more than its type says, such as a path.
-    const { discussionId, agentRunId, sequence, reason } = details;
-    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, sequence, reason };
+    const { discussionId, agentRunId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, bytesWritten } = details;
+    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, bytesWritten };
     const line = `${JSON.stringify(event)}\n`;
     try {
       if (size + line.length > maxSize) {

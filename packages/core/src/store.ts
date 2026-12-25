@@ -1,19 +1,31 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { sidebarWidths, type Discussion, type Entry, type PermissionRequest, type Project, type RequestStatus, type Run, type RunStatus, type WorkspaceSnapshot } from "@octave/contracts";
+import { sidebarWidths, type AgentCatalog, type AgentDefault, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type WorkspaceSnapshot } from "@octave/contracts";
 import { StartupError } from "./errors.ts";
 import { migrate, transaction } from "./migrations.ts";
 
 export interface StoredRun extends Run {
   connectionId: string;
   lastSequence: number;
+  sessionId: string | null;
 }
 
-const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status`;
-const requestColumns = `id, run_id AS runId, discussion_id AS discussionId, title, detail, status`;
-const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role, text`;
+export interface StoredSession {
+  id: string;
+  backendId: string;
+  providerSessionId: string | null;
+}
 
-/** Entries a window receives per discussion. Older ones stay on disk until history has pages. */
-const recentEntryLimit = 200;
+const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage`;
+const liveStatuses = `('streaming', 'waiting', 'stopping')`;
+const requestColumns = `id, run_id AS runId, discussion_id AS discussionId, title, detail, status`;
+const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
+  text || coalesce((SELECT group_concat(chunk.text, '' ORDER BY chunk.position) FROM entry_chunks AS chunk WHERE chunk.entry_id = entries.id), '') AS text`;
+
+const discussionColumns = `id, title, home_project_id AS homeProjectId, closed_at AS closedAt, agent`;
+const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS sourceEntryId, text, rationale, status`;
+
+/** A window receives this many runs per open discussion, and as many again for each step back. */
+export const historyPageSize = 30;
 
 /** The only owner of a profile's database. */
 export class Store {
@@ -37,28 +49,89 @@ export class Store {
     return transaction(this.#database, work);
   }
 
-  addProject(project: Project, position: number) {
-    this.#run(`INSERT INTO projects (id, name, color, position) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`, project.id, project.name, project.color, position);
+  /** Without a position, a new record goes to the end. */
+  addProject({ id, name, color, agentOverride }: Project, position?: number) {
+    this.#run(
+      `INSERT INTO projects (id, name, color, agent_override, position) VALUES (?, ?, ?, ?, coalesce(?, (SELECT coalesce(max(position), -1) + 1 FROM projects))) ON CONFLICT (id) DO NOTHING`,
+      id,
+      name,
+      color,
+      toJson(agentOverride),
+      position ?? null,
+    );
+  }
+
+  findProject(id: string) {
+    return this.#projects(`WHERE id = ?`, id)[0];
+  }
+
+  updateProject({ id, name, color, agentOverride }: Project) {
+    this.#run(`UPDATE projects SET name = ?, color = ?, agent_override = ? WHERE id = ?`, name, color, toJson(agentOverride), id);
   }
 
   /** Returns false when the discussion already exists. */
-  addDiscussion(discussion: Discussion, position: number) {
+  addDiscussion(discussion: Discussion, { position, isTitleProvisional = false }: { position?: number; isTitleProvisional?: boolean } = {}) {
     const added = this.#run(
-      `INSERT INTO discussions (id, title, home_project_id, position) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO discussions (id, title, home_project_id, title_is_provisional, position) VALUES (?, ?, ?, ?, coalesce(?, (SELECT coalesce(max(position), -1) + 1 FROM discussions))) ON CONFLICT (id) DO NOTHING`,
       discussion.id,
       discussion.title,
       discussion.homeProjectId,
-      position,
+      Number(isTitleProvisional),
+      position ?? null,
     );
     if (added === 0) return false;
-    for (const projectId of discussion.linkedProjectIds) {
-      this.#run(`INSERT INTO discussion_links (discussion_id, project_id) VALUES (?, ?)`, discussion.id, projectId);
-    }
+    this.setLinks(discussion.id, discussion.linkedProjectIds);
     return true;
+  }
+
+  findDiscussion(id: string) {
+    return this.#discussions(`WHERE id = ?`, id)[0];
   }
 
   hasDiscussion(id: string) {
     return this.#get(`SELECT 1 FROM discussions WHERE id = ?`, id) !== undefined;
+  }
+
+  setLinks(discussionId: string, projectIds: string[]) {
+    this.#run(`DELETE FROM discussion_links WHERE discussion_id = ?`, discussionId);
+    for (const projectId of projectIds) this.#run(`INSERT INTO discussion_links (discussion_id, project_id) VALUES (?, ?)`, discussionId, projectId);
+  }
+
+  renameDiscussion(id: string, title: string) {
+    this.#run(`UPDATE discussions SET title = ?, title_is_provisional = 0 WHERE id = ?`, title, id);
+  }
+
+  hasProvisionalTitle(id: string) {
+    return this.#get(`SELECT 1 FROM discussions WHERE id = ? AND title_is_provisional = 1`, id) !== undefined;
+  }
+
+  setClosedAt(id: string, closedAt: string | null) {
+    this.#run(`UPDATE discussions SET closed_at = ? WHERE id = ?`, closedAt, id);
+  }
+
+  setDiscussionAgent(id: string, agent: AgentSelection | null) {
+    this.#run(`UPDATE discussions SET agent = ? WHERE id = ?`, toJson(agent), id);
+  }
+
+  saveDecision({ id, discussionId, sourceEntryId, text, rationale, status }: DecisionRecord) {
+    this.#run(
+      `INSERT INTO decisions (id, discussion_id, source_entry_id, text, rationale, status) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET text = excluded.text, rationale = excluded.rationale, status = excluded.status`,
+      id,
+      discussionId,
+      sourceEntryId,
+      text,
+      rationale,
+      status,
+    );
+  }
+
+  findDecision(id: string) {
+    return this.#get(`SELECT ${decisionColumns} FROM decisions WHERE id = ?`, id) as DecisionRecord | undefined;
+  }
+
+  saveBrief(discussionId: string, brief: Brief) {
+    this.#run(`INSERT INTO briefs (discussion_id, content) VALUES (?, ?) ON CONFLICT (discussion_id) DO UPDATE SET content = excluded.content`, discussionId, JSON.stringify(brief));
   }
 
   saveDraft(discussionId: string, text: string) {
@@ -74,39 +147,74 @@ export class Store {
     this.#run(`DELETE FROM drafts WHERE discussion_id = ? AND text = ?`, discussionId, submittedText);
   }
 
-  addRun(run: Run, connectionId: string) {
+  addRun(run: Run, details: { connectionId: string; sessionId: string | null; origin: "user" | "scenario" }) {
     this.#run(
-      `INSERT INTO runs (id, discussion_id, submission_id, connection_id, status) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, origin, session_id, agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       run.id,
       run.discussionId,
       run.submissionId,
-      connectionId,
+      details.connectionId,
       run.status,
+      details.origin,
+      details.sessionId,
+      JSON.stringify(run.agent),
     );
   }
 
   findRun(id: string) {
-    return this.#get(`SELECT ${runColumns}, connection_id AS connectionId, last_sequence AS lastSequence FROM runs WHERE id = ?`, id) as StoredRun | undefined;
+    const row = this.#get(`SELECT ${runColumns}, connection_id AS connectionId, last_sequence AS lastSequence, session_id AS sessionId FROM runs WHERE id = ?`, id);
+    return row === undefined ? undefined : (readRun(row) as StoredRun);
   }
 
   findRunBySubmission(submissionId: string) {
-    return this.#get(`SELECT ${runColumns} FROM runs WHERE submission_id = ?`, submissionId) as Run | undefined;
+    const row = this.#get(`SELECT ${runColumns} FROM runs WHERE submission_id = ?`, submissionId);
+    return row === undefined ? undefined : readRun(row);
   }
 
-  findLiveRun(discussionId: string) {
-    return this.#get(`SELECT ${runColumns} FROM runs WHERE discussion_id = ? AND status IN ('streaming', 'waiting')`, discussionId) as Run | undefined;
+  hasLiveRun(discussionId: string) {
+    return this.#get(`SELECT 1 FROM runs WHERE discussion_id = ? AND status IN ${liveStatuses}`, discussionId) !== undefined;
   }
 
   liveRuns() {
-    return this.#all(`SELECT ${runColumns} FROM runs WHERE status IN ('streaming', 'waiting')`) as Run[];
+    return this.#all(`SELECT ${runColumns} FROM runs WHERE status IN ${liveStatuses}`).map(readRun);
   }
 
-  setRunStatus(id: string, status: RunStatus) {
-    this.#run(`UPDATE runs SET status = ? WHERE id = ?`, status, id);
+  setRunStatus(id: string, status: RunStatus, failure: RunFailure | null = null) {
+    this.#run(`UPDATE runs SET status = ?, failure = ? WHERE id = ?`, status, failure, id);
+  }
+
+  setEffectiveAgent(id: string, agent: AgentSelection) {
+    this.#run(`UPDATE runs SET effective_agent = ? WHERE id = ?`, JSON.stringify(agent), id);
+  }
+
+  setRunUsage(id: string, usage: RunUsage) {
+    this.#run(`UPDATE runs SET usage = ? WHERE id = ?`, JSON.stringify(usage), id);
   }
 
   setLastSequence(id: string, sequence: number) {
     this.#run(`UPDATE runs SET last_sequence = ? WHERE id = ?`, sequence, id);
+  }
+
+  /** The session of the latest run, whichever backend it used. */
+  latestSession(discussionId: string) {
+    return this.#get(
+      `SELECT agent_sessions.id, backend_id AS backendId, provider_session_id AS providerSessionId
+       FROM runs JOIN agent_sessions ON agent_sessions.id = runs.session_id
+       WHERE runs.rowid = (SELECT max(rowid) FROM runs WHERE discussion_id = ?)`,
+      discussionId,
+    ) as StoredSession | undefined;
+  }
+
+  addSession(id: string, discussionId: string, backendId: string) {
+    this.#run(`INSERT INTO agent_sessions (id, discussion_id, backend_id) VALUES (?, ?, ?)`, id, discussionId, backendId);
+  }
+
+  setProviderSession(id: string, providerSessionId: string | null) {
+    this.#run(`UPDATE agent_sessions SET provider_session_id = ? WHERE id = ?`, providerSessionId, id);
+  }
+
+  latestEntries(discussionId: string, limit: number) {
+    return this.#all(`SELECT ${entryColumns} FROM entries WHERE discussion_id = ? ORDER BY position DESC LIMIT ?`, discussionId, limit).toReversed() as Entry[];
   }
 
   addEntry(entry: Entry) {
@@ -124,9 +232,17 @@ export class Store {
     return this.#get(`SELECT ${entryColumns} FROM entries WHERE id = ?`, id) as Entry | undefined;
   }
 
-  // shortcut: rewrites the whole reply for each update. Store chunks once replies come from real agents.
+  /** Written as its own row, so a long reply is not rewritten for each update. */
   appendToEntry(id: string, text: string) {
-    this.#run(`UPDATE entries SET text = text || ? WHERE id = ?`, text, id);
+    this.#run(`INSERT INTO entry_chunks (entry_id, text) VALUES (?, ?)`, id, text);
+  }
+
+  /** Joins the chunks once the reply has stopped growing. */
+  finishEntry(id: string) {
+    const entry = this.findEntry(id);
+    if (!entry) return;
+    this.#run(`UPDATE entries SET text = ? WHERE id = ?`, entry.text, id);
+    this.#run(`DELETE FROM entry_chunks WHERE entry_id = ?`, id);
   }
 
   addRequest(request: PermissionRequest) {
@@ -157,32 +273,79 @@ export class Store {
     this.#run(`INSERT INTO window_settings (only_row, sidebar_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET sidebar_width = excluded.sidebar_width`, width);
   }
 
-  snapshot(): Omit<WorkspaceSnapshot, "sequence"> {
-    const links = this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId FROM discussion_links`) as { discussionId: string; projectId: string }[];
-    const discussions = this.#all(`SELECT id, title, home_project_id AS homeProjectId FROM discussions ORDER BY position`) as Omit<Discussion, "linkedProjectIds">[];
-    const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts`) as { discussionId: string; text: string }[];
+  defaultAgent(): AgentDefault {
+    const row = this.#get(`SELECT default_agent AS agent FROM workspace_settings`) as { agent: string | null } | undefined;
+    return parseJson<AgentSelection>(row?.agent ?? null);
+  }
 
+  cachedCatalog() {
+    const row = this.#get(`SELECT content FROM agent_catalog`) as { content: string } | undefined;
+    return parseJson<AgentCatalog>(row?.content ?? null);
+  }
+
+  saveCatalog(catalog: AgentCatalog) {
+    this.#run(`INSERT INTO agent_catalog (only_row, content) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET content = excluded.content`, JSON.stringify(catalog));
+  }
+
+  hasDefaultAgent() {
+    return this.#get(`SELECT 1 FROM workspace_settings`) !== undefined;
+  }
+
+  saveDefaultAgent(agent: AgentDefault) {
+    this.#run(`INSERT INTO workspace_settings (only_row, default_agent) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET default_agent = excluded.default_agent`, toJson(agent));
+  }
+
+  /** Rows are only ever added at the end, so a position keeps pointing at the same place. */
+  history(discussionId: string, before: number | null): HistoryPage {
+    const rows = this.#all(
+      `SELECT rowid AS position, ${runColumns} FROM runs WHERE discussion_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT ?`,
+      discussionId,
+      before ?? Number.MAX_SAFE_INTEGER,
+      historyPageSize + 1,
+    ) as { position: number }[];
+    const page = rows.slice(0, historyPageSize).toReversed();
+    const runs = page.map(({ position: _position, ...run }) => readRun(run));
+    const ofRuns = `run_id IN (SELECT value FROM json_each(?))`;
+    const ids = JSON.stringify(runs.map(({ id }) => id));
+    return {
+      runs,
+      entries: this.#all(`SELECT ${entryColumns} FROM entries WHERE ${ofRuns} ORDER BY position`, ids) as Entry[],
+      requests: this.#all(`SELECT ${requestColumns} FROM permission_requests WHERE ${ofRuns} ORDER BY rowid`, ids) as PermissionRequest[],
+      older: rows.length > historyPageSize ? page[0]!.position : null,
+    };
+  }
+
+  snapshot(): Omit<WorkspaceSnapshot, "sequence" | "catalog"> {
+    const discussions = this.#discussions();
+    const pages = discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => ({ id, ...this.history(id, null) }));
+    const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts`) as { discussionId: string; text: string }[];
+    const briefs = this.#all(`SELECT discussion_id AS discussionId, content FROM briefs`) as { discussionId: string; content: string }[];
     const settings = this.#get(`SELECT sidebar_width AS sidebarWidth FROM window_settings`) as { sidebarWidth: number } | undefined;
 
     return {
-      projects: this.#all(`SELECT id, name, color FROM projects ORDER BY position`) as Project[],
-      discussions: discussions.map((discussion) => ({
-        ...discussion,
-        linkedProjectIds: links.filter((link) => link.discussionId === discussion.id).map((link) => link.projectId),
-      })),
-      entries: discussions.flatMap(
-        ({ id }) =>
-          this.#all(
-            `SELECT ${entryColumns} FROM (SELECT * FROM entries WHERE discussion_id = ? ORDER BY position DESC LIMIT ?) ORDER BY position`,
-            id,
-            recentEntryLimit,
-          ) as Entry[],
-      ),
-      runs: this.#all(`SELECT ${runColumns} FROM runs ORDER BY rowid`) as Run[],
-      requests: this.#all(`SELECT ${requestColumns} FROM permission_requests ORDER BY rowid`) as PermissionRequest[],
+      projects: this.#projects(),
+      discussions,
+      older: Object.fromEntries(pages.map(({ id, older }) => [id, older])),
+      entries: pages.flatMap(({ entries }) => entries),
+      runs: pages.flatMap(({ runs }) => runs),
+      requests: pages.flatMap(({ requests }) => requests),
       drafts: Object.fromEntries(drafts.map(({ discussionId, text }) => [discussionId, text])),
+      decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],
+      briefs: Object.fromEntries(briefs.map(({ discussionId, content }) => [discussionId, JSON.parse(content) as Brief])),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
+      defaultAgent: this.defaultAgent(),
     };
+  }
+
+  #projects(where = "", ...values: SQLInputValue[]) {
+    const rows = this.#all(`SELECT id, name, color, agent_override AS agentOverride FROM projects ${where} ORDER BY position, rowid`, ...values) as (Omit<Project, "agentOverride"> & { agentOverride: string | null })[];
+    return rows.map((row): Project => ({ ...row, agentOverride: parseJson<NonNullable<ProjectAgentOverride>>(row.agentOverride) }));
+  }
+
+  #discussions(where = "", ...values: SQLInputValue[]) {
+    const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as (Omit<Discussion, "agent" | "linkedProjectIds"> & { agent: string | null })[];
+    const links = Map.groupBy(this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId FROM discussion_links ORDER BY rowid`) as { discussionId: string; projectId: string }[], ({ discussionId }) => discussionId);
+    return rows.map((row): Discussion => ({ ...row, agent: parseJson<AgentSelection>(row.agent), linkedProjectIds: (links.get(row.id) ?? []).map(({ projectId }) => projectId) }));
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {
@@ -197,6 +360,19 @@ export class Store {
     // node:sqlite rows have no prototype. Plain objects survive process messages and comparisons.
     return this.#database.prepare(sql).all(...values).map((row) => ({ ...row }));
   }
+}
+
+function readRun(row: unknown): Run {
+  const { agent, effectiveAgent, usage, ...run } = row as Omit<Run, "agent" | "effectiveAgent" | "usage"> & { agent: string; effectiveAgent: string | null; usage: string | null };
+  return { ...run, agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: parseJson<RunUsage>(usage) };
+}
+
+function parseJson<Value>(text: string | null) {
+  return text === null ? null : (JSON.parse(text) as Value);
+}
+
+function toJson(value: unknown) {
+  return value === null ? null : JSON.stringify(value);
 }
 
 function open(path: string) {

@@ -1,0 +1,127 @@
+import type { Brief, HistoryPage, WorkspaceEvent, WorkspaceSnapshot } from "@octave/contracts";
+
+export interface WorkspaceState {
+  workspace: WorkspaceSnapshot | undefined;
+  selectedId: string | undefined;
+  /** Selected before its event arrived. The answer to a command can overtake the events it caused. */
+  awaitedId: string | undefined;
+  /** Discussions with replies that arrived while another one was open. */
+  unread: ReadonlySet<string>;
+  /** Set when an event is missing. The next snapshot repairs it. */
+  isStale: boolean;
+  coreStopped: boolean;
+}
+
+export type Action =
+  | { type: "loaded"; workspace: WorkspaceSnapshot }
+  | { type: "event"; event: WorkspaceEvent }
+  | { type: "selected"; discussionId: string }
+  | { type: "draft"; discussionId: string; text: string }
+  | { type: "brief"; discussionId: string; brief: Brief }
+  | { type: "history"; discussionId: string; page: HistoryPage }
+  | { type: "core-stopped" };
+
+export const initialState: WorkspaceState = { workspace: undefined, selectedId: undefined, awaitedId: undefined, unread: new Set(), isStale: false, coreStopped: false };
+
+export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
+  switch (action.type) {
+    case "loaded": {
+      // Text on screen is newer than a snapshot that repairs a gap.
+      const workspace = { ...action.workspace, drafts: { ...action.workspace.drafts, ...state.workspace?.drafts }, briefs: { ...action.workspace.briefs, ...state.workspace?.briefs } };
+      return { ...state, workspace, isStale: false, selectedId: openDiscussion(workspace, state.selectedId) };
+    }
+    case "selected": {
+      const unread = new Set(state.unread);
+      unread.delete(action.discussionId);
+      if (!isOpen(state.workspace, action.discussionId)) return { ...state, awaitedId: action.discussionId };
+      return { ...state, selectedId: action.discussionId, awaitedId: undefined, unread };
+    }
+    case "draft": {
+      if (!state.workspace) return state;
+      const drafts = { ...state.workspace.drafts, [action.discussionId]: action.text };
+      return { ...state, workspace: { ...state.workspace, drafts } };
+    }
+    case "brief": {
+      if (!state.workspace) return state;
+      return { ...state, workspace: { ...state.workspace, briefs: { ...state.workspace.briefs, [action.discussionId]: action.brief } } };
+    }
+    case "history": {
+      const { workspace } = state;
+      if (!workspace) return state;
+      const { discussionId, page } = action;
+      return {
+        ...state,
+        workspace: {
+          ...workspace,
+          runs: prepend(page.runs, workspace.runs),
+          entries: prepend(page.entries, workspace.entries),
+          requests: prepend(page.requests, workspace.requests),
+          older: { ...workspace.older, [discussionId]: page.older },
+        },
+      };
+    }
+    case "core-stopped":
+      return { ...state, coreStopped: true };
+    case "event": {
+      const { workspace } = state;
+      if (!workspace || action.event.sequence <= workspace.sequence) return state;
+      if (action.event.sequence !== workspace.sequence + 1) return { ...state, isStale: true };
+      const next = applyEvent(workspace, action.event);
+      const hasArrived = isOpen(next, state.awaitedId);
+      return { ...state, workspace: next, selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, unread: markUnread(state, action.event) };
+    }
+  }
+}
+
+function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): WorkspaceSnapshot {
+  const next = { ...workspace, sequence: event.sequence };
+  switch (event.type) {
+    case "entry.added":
+      return { ...next, entries: [...workspace.entries, event.entry] };
+    case "entry.appended":
+      return { ...next, entries: workspace.entries.map((entry) => (entry.id === event.entryId ? { ...entry, text: entry.text + event.text } : entry)) };
+    case "run.changed":
+      return { ...next, runs: upsert(workspace.runs, event.run) };
+    case "request.changed":
+      return { ...next, requests: upsert(workspace.requests, event.request) };
+    case "catalog.changed":
+      return { ...next, catalog: event.catalog };
+    case "project.changed":
+      return { ...next, projects: upsert(workspace.projects, event.project) };
+    case "discussion.changed": {
+      const isNew = !workspace.discussions.some(({ id }) => id === event.discussion.id);
+      return { ...next, discussions: upsert(workspace.discussions, event.discussion), ...(isNew && { older: { ...workspace.older, [event.discussion.id]: null } }) };
+    }
+    case "decision.changed":
+      return { ...next, decisions: upsert(workspace.decisions, event.decision) };
+    case "default-agent.changed":
+      return { ...next, defaultAgent: event.defaultAgent };
+  }
+}
+
+function isOpen(workspace: WorkspaceSnapshot | undefined, discussionId: string | undefined) {
+  return workspace?.discussions.some(({ id, closedAt }) => id === discussionId && closedAt === null) === true;
+}
+
+/** Keeps the selection while it is open. After a close, a neighbour in the same project comes next. */
+function openDiscussion({ discussions }: WorkspaceSnapshot, selectedId: string | undefined) {
+  const selected = discussions.find(({ id }) => id === selectedId);
+  if (selected?.closedAt === null) return selectedId;
+  const open = discussions.filter(({ closedAt }) => closedAt === null);
+  return (open.find(({ homeProjectId }) => homeProjectId === selected?.homeProjectId) ?? open[0])?.id;
+}
+
+/** What the window already has is newer than the page. */
+function prepend<Item extends { id: string }>(page: Item[], items: Item[]) {
+  const known = new Set(items.map(({ id }) => id));
+  return [...page.filter(({ id }) => !known.has(id)), ...items];
+}
+
+function upsert<Item extends { id: string }>(items: Item[], item: Item) {
+  return items.some(({ id }) => id === item.id) ? items.map((other) => (other.id === item.id ? item : other)) : [...items, item];
+}
+
+function markUnread({ unread, selectedId }: WorkspaceState, event: WorkspaceEvent) {
+  const discussionId = event.type === "entry.appended" ? event.discussionId : event.type === "entry.added" ? event.entry.discussionId : undefined;
+  return discussionId === undefined || discussionId === selectedId || unread.has(discussionId) ? unread : new Set(unread).add(discussionId);
+}

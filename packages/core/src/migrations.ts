@@ -66,6 +66,94 @@ export const migrations: readonly string[] = [
     sidebar_width INTEGER NOT NULL
   ) STRICT;
   `,
+  // M1. Agent choices are JSON: always read and written whole, and never searched.
+  `
+  CREATE TABLE agent_sessions (
+    id TEXT PRIMARY KEY,
+    discussion_id TEXT NOT NULL REFERENCES discussions (id),
+    backend_id TEXT NOT NULL,
+    provider_session_id TEXT
+  ) STRICT;
+
+  -- A CHECK cannot be changed in place, so the table is replaced. Every M0 run came from the sample agent.
+  CREATE TABLE new_runs (
+    id TEXT PRIMARY KEY,
+    discussion_id TEXT NOT NULL REFERENCES discussions (id),
+    submission_id TEXT NOT NULL UNIQUE,
+    connection_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('streaming', 'waiting', 'stopping', 'completed', 'cancelled', 'failed', 'interrupted')),
+    last_sequence INTEGER NOT NULL DEFAULT 0,
+    failure TEXT,
+    origin TEXT NOT NULL CHECK (origin IN ('user', 'scenario')),
+    session_id TEXT REFERENCES agent_sessions (id),
+    agent TEXT NOT NULL,
+    effective_agent TEXT,
+    usage TEXT
+  ) STRICT;
+  INSERT INTO new_runs (rowid, id, discussion_id, submission_id, connection_id, status, last_sequence, origin, agent)
+    SELECT rowid, id, discussion_id, submission_id, connection_id, status, last_sequence,
+      CASE submission_id WHEN 'submission-oes-checkout' THEN 'scenario' ELSE 'user' END,
+      '{"backendId":"sample","modelId":null,"thinkingId":null}'
+    FROM runs ORDER BY rowid;
+  DROP TABLE runs;
+  ALTER TABLE new_runs RENAME TO runs;
+  CREATE UNIQUE INDEX one_live_run_per_discussion ON runs (discussion_id) WHERE status IN ('streaming', 'waiting', 'stopping');
+  CREATE INDEX runs_by_discussion ON runs (discussion_id);
+  CREATE INDEX entries_by_run ON entries (run_id);
+  CREATE INDEX requests_by_run ON permission_requests (run_id);
+
+  -- Text of a reply that is still growing. It moves into its entry when the run ends.
+  CREATE TABLE entry_chunks (
+    position INTEGER PRIMARY KEY,
+    entry_id TEXT NOT NULL REFERENCES entries (id),
+    text TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX chunks_by_entry ON entry_chunks (entry_id, position);
+
+  ALTER TABLE projects ADD COLUMN agent_override TEXT;
+  ALTER TABLE discussions ADD COLUMN agent TEXT;
+  ALTER TABLE discussions ADD COLUMN closed_at TEXT;
+  ALTER TABLE discussions ADD COLUMN title_is_provisional INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE workspace_settings (
+    only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+    default_agent TEXT
+  ) STRICT;
+
+  -- What the backends offered when they were last asked, so a start needs no agent process.
+  CREATE TABLE agent_catalog (
+    only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+    content TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE decisions (
+    id TEXT PRIMARY KEY,
+    discussion_id TEXT NOT NULL REFERENCES discussions (id),
+    source_entry_id TEXT NOT NULL REFERENCES entries (id),
+    text TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'withdrawn'))
+  ) STRICT;
+
+  CREATE TABLE briefs (
+    discussion_id TEXT PRIMARY KEY REFERENCES discussions (id),
+    content TEXT NOT NULL
+  ) STRICT;
+  `,
+  `
+  -- A decision that the user writes down directly has no message it came from.
+  CREATE TABLE decisions_next (
+    id TEXT PRIMARY KEY,
+    discussion_id TEXT NOT NULL REFERENCES discussions (id),
+    source_entry_id TEXT REFERENCES entries (id),
+    text TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'withdrawn'))
+  ) STRICT;
+  INSERT INTO decisions_next SELECT id, discussion_id, source_entry_id, text, rationale, status FROM decisions ORDER BY rowid;
+  DROP TABLE decisions;
+  ALTER TABLE decisions_next RENAME TO decisions;
+  `,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {
@@ -84,14 +172,18 @@ export function migrate(database: DatabaseSync, list: readonly string[] = migrat
   const { user_version: current } = database.prepare("PRAGMA user_version").get() as { user_version: number };
   if (current > list.length) throw new StartupError("database-newer-than-app");
 
+  // Replacing a table that others refer to needs this off, and SQLite ignores the switch inside a transaction.
+  database.exec("PRAGMA foreign_keys = OFF");
   list.slice(current).forEach((sql, index) => {
     try {
       transaction(database, () => {
         database.exec(sql);
+        if (database.prepare("PRAGMA foreign_key_check").get()) throw new Error("The migration left a broken reference");
         database.exec(`PRAGMA user_version = ${current + index + 1}`);
       });
     } catch (error) {
       throw new StartupError("migration-failed", error);
     }
   });
+  database.exec("PRAGMA foreign_keys = ON");
 }

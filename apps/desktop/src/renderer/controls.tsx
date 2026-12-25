@@ -1,0 +1,73 @@
+import type { Project } from "@octave/contracts";
+import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+
+const paths = {
+  plus: "M8 3v10M3 8h10",
+  more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
+  close: "m4 4 8 8M12 4l-8 8",
+  back: "M10 3 5 8l5 5",
+  down: "m4 6 4 4 4-4",
+  check: "m3.5 8.5 3 3 6-7",
+  send: "M8 13V3M3.5 7.5 8 3l4.5 4.5",
+  settings: "M2 5h6M12 5h2M2 11h2M8 11h6M10 3.2v3.6M6 9.2v3.6",
+  agents: "M8 2 13.5 5v6L8 14l-5.5-3V5zM2.5 5 8 8l5.5-3M8 8v6",
+  projects: "M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z",
+};
+
+export function Icon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+      <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth={name === "more" ? 2 : 1.5} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function Tile({ name, color }: Pick<Project, "name" | "color">) {
+  return (
+    <span className="tile" style={{ "--tile": color } as CSSProperties} aria-hidden>
+      {[...name.trim()][0]?.toUpperCase()}
+    </span>
+  );
+}
+
+/** Opens under its button. The browser closes it on Escape, on a click elsewhere and when another one opens. */
+export function Menu({ label, className, icon, children }: { label: string; className?: string; icon: ReactNode; children: ReactNode }) {
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <button type="button" className={className} aria-label={label} title={label} popoverTarget={id}>
+        {icon}
+      </button>
+      <div id={id} ref={menu} popover="auto" className="popover menu" onClick={() => menu.current?.hidePopover()}>
+        {children}
+      </div>
+    </>
+  );
+}
+
+/** Stays open on a click outside, because most dialogs hold text that would be lost. */
+export function Dialog({ label, className, onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className={`dialog ${className ?? ""}`}
+      aria-label={label}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      {children}
+      <button type="button" className="quiet close" aria-label="Close" onClick={onClose}>
+        <Icon name="close" />
+      </button>
+    </dialog>
+  );
+}

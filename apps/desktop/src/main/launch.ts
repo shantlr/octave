@@ -8,6 +8,8 @@ export interface Launch {
   scenario: ScenarioName;
   /** Hidden windows never appear, take focus or show in the Dock. */
   hidden: boolean;
+  /** Hidden instances have nobody to answer, so they quit without the question unless a test asks for it. */
+  askBeforeQuit?: boolean;
   /** Shows the first window without taking the keyboard, for a restart nobody asked for. */
   keepFocus?: boolean;
   /** Milliseconds between scripted agent steps. Tests leave it out and deliver each step themselves. */
@@ -36,7 +38,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, keepFocus, stepDelay, rendererUrl } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -45,6 +47,7 @@ export function parseLaunch(json: string | undefined): Launch {
   if (typeof branch !== "string" || branch.length > 200) throw new LaunchError("The branch is not valid");
   if (!isScenarioName(scenario)) throw new LaunchError("The scenario does not exist");
   if (typeof hidden !== "boolean") throw new LaunchError("The window setting is missing");
+  if (askBeforeQuit !== undefined && typeof askBeforeQuit !== "boolean") throw new LaunchError("The quit setting is not valid");
   if (keepFocus !== undefined && typeof keepFocus !== "boolean") throw new LaunchError("The focus setting is not valid");
   if (stepDelay !== undefined && (typeof stepDelay !== "number" || !(stepDelay > 0))) throw new LaunchError("The step delay is not valid");
   if (rendererUrl !== undefined && (kind !== "development" || typeof rendererUrl !== "string" || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(rendererUrl))) {
@@ -57,6 +60,7 @@ export function parseLaunch(json: string | undefined): Launch {
     branch,
     scenario,
     hidden,
+    ...(askBeforeQuit !== undefined && { askBeforeQuit }),
     ...(keepFocus !== undefined && { keepFocus }),
     ...(stepDelay !== undefined && { stepDelay }),
     ...(rendererUrl !== undefined && { rendererUrl }),

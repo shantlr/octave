@@ -1,21 +1,50 @@
-import type { Decision } from "@octave/contracts";
+import type { AgentCatalog, AgentSelection, Decision, RunFailure, RunUsage } from "@octave/contracts";
+import { sampleCatalog } from "./sample-catalog.ts";
 
-/** Messages of one connection are numbered from 1 without gaps. */
+/** Messages of one connection are numbered from 1 without gaps. `completed`, `cancelled` and `failed` are final. */
 export type AgentMessage =
+  /**
+   * The backend's own ID for this session. It stays in the core and never reaches a window.
+   * Can repeat within a run. `effective` is what the backend really uses, as far as it says.
+   */
+  | { type: "session"; sequence: number; providerSessionId: string; effective: { modelId: string | null; thinkingId: string | null } | null }
   | { type: "text"; sequence: number; text: string }
+  | { type: "activity"; sequence: number; activityId: string; title: string; status: "running" | "completed" | "failed" }
+  | { type: "usage"; sequence: number; usage: RunUsage }
   | { type: "permission"; sequence: number; requestId: string; title: string; detail: string }
+  /** The agent no longer waits for this answer. */
+  | { type: "request-expired"; sequence: number; requestId: string }
   | { type: "completed"; sequence: number }
+  | { type: "cancelled"; sequence: number }
+  | { type: "failed"; sequence: number; code: RunFailure }
   | { type: "disconnected" };
 
 export interface AgentConnection {
   answer(requestId: string, decision: Decision): void;
+  /** Asks the agent to stop. The connection confirms with `cancelled`, or with another final message that came first. */
+  cancel(): void;
   close(): void;
+}
+
+/** Bounded context for a session that starts in the middle of a discussion. */
+export interface AgentHandoff {
+  messages: { role: "user" | "agent"; text: string }[];
+  /** Older messages were left out. */
+  isTruncated: boolean;
 }
 
 export interface AgentRun {
   runId: string;
+  discussionId: string;
   submissionId: string;
   prompt: string;
+  /** `scenario` is sample data. It must never reach a live backend, whatever the selection says. */
+  origin: "user" | "scenario";
+  selection: AgentSelection;
+  /** Without a provider session there is nothing to resume, and the connector starts a new one. */
+  session: { id: string; providerSessionId: string | null };
+  /** Set when a new provider session continues an existing discussion. */
+  handoff: AgentHandoff | null;
 }
 
 /**
@@ -23,6 +52,12 @@ export interface AgentRun {
  * `onMessage` is never called before `connect` returns.
  */
 export interface AgentConnector {
+  readonly catalog: AgentCatalog;
+  onCatalogChange(listener: (catalog: AgentCatalog) => void): void;
+  /** Called once at startup with the last known catalog. Must not start a process. */
+  restoreCatalog(cached: AgentCatalog): void;
+  /** Called when the user opens an agent choice, never at startup. Sends no prompt. */
+  refreshCatalog(): void;
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
 }
 
@@ -30,6 +65,7 @@ export type Step =
   | { type: "text"; text: string }
   | { type: "permission"; title: string; detail: string; allowed: Step[]; denied: Step[] }
   | { type: "completed" }
+  | { type: "failed"; code: RunFailure }
   | { type: "disconnected" };
 
 export interface ScriptedAgentOptions {
@@ -61,10 +97,31 @@ function canContinue(script: LiveScript) {
 export class ScriptedAgent implements AgentConnector {
   readonly #options: ScriptedAgentOptions;
   readonly #scripts = new Map<string, LiveScript>();
-  readonly stats = { connections: 0, answers: 0 };
+  readonly stats = { connections: 0, answers: 0, cancellations: 0 };
+  #catalog = sampleCatalog;
+  #onCatalogChange: (catalog: AgentCatalog) => void = () => {};
 
   constructor(options: ScriptedAgentOptions) {
     this.#options = options;
+  }
+
+  get catalog() {
+    return this.#catalog;
+  }
+
+  onCatalogChange(listener: (catalog: AgentCatalog) => void) {
+    this.#onCatalogChange = listener;
+  }
+
+  /** The sample catalog is part of the build. */
+  restoreCatalog() {}
+  refreshCatalog() {}
+
+  /** Makes a sample backend come or go, as an update or a sign-out would. */
+  setAvailable(backendId: string, isAvailable: boolean) {
+    const availability = isAvailable ? ({ status: "available" } as const) : ({ status: "unavailable", reason: "signed-out" } as const);
+    this.#catalog = { backends: this.#catalog.backends.map((backend) => (backend.id === backendId ? { ...backend, availability } : backend)) };
+    this.#onCatalogChange(this.#catalog);
   }
 
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
@@ -90,6 +147,13 @@ export class ScriptedAgent implements AgentConnector {
         script.waitingFor = undefined;
         clearTimeout(script.timer);
         this.#schedule(script);
+      },
+      cancel: () => {
+        if (!script.open) return;
+        this.stats.cancellations += 1;
+        this.#stop(script);
+        script.last = { type: "cancelled", sequence: ++script.sequence };
+        script.onMessage(script.last);
       },
       close: () => this.#stop(script),
     };
@@ -152,6 +216,8 @@ export class ScriptedAgent implements AgentConnector {
       message = { type: "permission", sequence, requestId, title: step.title, detail: step.detail };
     } else if (step.type === "text") {
       message = { type: "text", sequence, text: step.text };
+    } else if (step.type === "failed") {
+      message = { type: "failed", sequence, code: step.code };
     } else {
       message = { type: "completed", sequence };
     }

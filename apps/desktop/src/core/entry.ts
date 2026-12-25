@@ -43,6 +43,7 @@ function control(action: AgentControl): AgentStats {
   if (action.type === "deliver") agent.deliver(action.runId);
   else if (action.type === "disconnect") agent.disconnect(action.runId);
   else if (action.type === "replay-last") agent.replayLast(action.runId);
+  else if (action.type === "set-available") agent.setAvailable(action.backendId, action.isAvailable);
   return { ...agent.stats };
 }
 

@@ -1,4 +1,9 @@
-export const scenarioNames = ["empty", "busy-workspace", "interrupted-agent"] as const;
+export * from "./agents.ts";
+export * from "./brief.ts";
+import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
+import type { Brief } from "./brief.ts";
+
+export const scenarioNames = ["empty", "busy-workspace", "interrupted-agent", "long-history"] as const;
 export type ScenarioName = (typeof scenarioNames)[number];
 
 export function isScenarioName(value: unknown): value is ScenarioName {
@@ -9,13 +14,31 @@ export interface Project {
   id: string;
   name: string;
   color: string;
+  agentOverride: ProjectAgentOverride;
 }
+
+export const projectColors = ["#6d5bd0", "#2f9482", "#c96f4a", "#9460ab", "#4f79bd", "#cb5f85"] as const;
 
 export interface Discussion {
   id: string;
   title: string;
   homeProjectId: string;
   linkedProjectIds: string[];
+  /** ISO time. A closed discussion keeps everything and only leaves the sidebar. */
+  closedAt: string | null;
+  /** Chosen for this discussion. `null` follows the project, then the global default. */
+  agent: AgentSelection | null;
+}
+
+/** Something the user settled. Withdrawing keeps the record. */
+export interface DecisionRecord {
+  id: string;
+  discussionId: string;
+  /** The message it came from. `null` when the user wrote it down directly. */
+  sourceEntryId: string | null;
+  text: string;
+  rationale: string;
+  status: "active" | "withdrawn";
 }
 
 export interface Entry {
@@ -24,15 +47,6 @@ export interface Entry {
   runId: string;
   role: "user" | "agent";
   text: string;
-}
-
-export type RunStatus = "streaming" | "waiting" | "completed" | "interrupted";
-
-export interface Run {
-  id: string;
-  discussionId: string;
-  submissionId: string;
-  status: RunStatus;
 }
 
 export type Decision = "allow" | "deny";
@@ -49,23 +63,43 @@ export interface PermissionRequest {
 
 export const sidebarWidths = { min: 200, max: 420, initial: 246 } as const;
 
+/** Whole runs, oldest first, so a question is never separated from its reply. */
+export interface HistoryPage {
+  runs: Run[];
+  entries: Entry[];
+  requests: PermissionRequest[];
+  /** Pass it on to get the page before this one. `null` at the beginning of the discussion. */
+  older: number | null;
+}
+
 /** Everything a window needs. Events with a higher sequence continue from here. */
 export interface WorkspaceSnapshot {
   sequence: number;
   projects: Project[];
   discussions: Discussion[];
+  /** Where older history continues. Closed discussions are missing until their history is loaded. */
+  older: Record<string, number | null>;
   entries: Entry[];
   runs: Run[];
   requests: PermissionRequest[];
   drafts: Record<string, string>;
+  decisions: DecisionRecord[];
+  briefs: Record<string, Brief>;
   sidebarWidth: number;
+  catalog: AgentCatalog;
+  defaultAgent: AgentDefault;
 }
 
 export type WorkspaceChange =
   | { type: "entry.added"; entry: Entry }
   | { type: "entry.appended"; entryId: string; discussionId: string; text: string }
   | { type: "run.changed"; run: Run }
-  | { type: "request.changed"; request: PermissionRequest };
+  | { type: "request.changed"; request: PermissionRequest }
+  | { type: "catalog.changed"; catalog: AgentCatalog }
+  | { type: "project.changed"; project: Project }
+  | { type: "discussion.changed"; discussion: Discussion }
+  | { type: "decision.changed"; decision: DecisionRecord }
+  | { type: "default-agent.changed"; defaultAgent: AgentDefault };
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
 
@@ -84,31 +118,68 @@ export type ProfileKind = (typeof profileKinds)[number];
 
 export type SubmitResult =
   | { status: "accepted"; runId: string; duplicate: boolean }
-  | { status: "rejected"; reason: "unknown-discussion" | "run-active" | "submission-conflict" };
+  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | SelectionProblem };
+
+export type CancelResult = { status: "accepted" } | { status: "rejected"; reason: "unknown-run" | "already-finished" };
 
 export type AnswerResult =
   | { status: "accepted" }
   | { status: "rejected"; reason: "unknown-request" | "already-answered" | "expired" };
+
+export type ChangeResult<Reason extends string = never> = { status: "accepted" } | { status: "rejected"; reason: Reason };
+
+export type HistoryResult = { status: "loaded"; page: HistoryPage } | { status: "rejected"; reason: "unknown-discussion" };
 
 export type SaveDraftResult = { status: "saved" } | { status: "rejected"; reason: "unknown-discussion" };
 
 export type CoreCommand =
   | { type: "workspace.get" }
   | { type: "draft.save"; discussionId: string; text: string }
-  | { type: "message.submit"; discussionId: string; submissionId: string; text: string }
+  | { type: "message.submit"; discussionId: string; submissionId: string; text: string; selection: AgentSelection }
+  | { type: "run.cancel"; runId: string }
+  | { type: "catalog.refresh" }
   | { type: "request.answer"; runId: string; requestId: string; decision: Decision }
-  | { type: "sidebar.resize"; width: number };
+  | { type: "sidebar.resize"; width: number }
+  | { type: "history.get"; discussionId: string; before: number | null }
+  /** New IDs come from the window, so a repeated command cannot create a second record. */
+  | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
+  | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
+  | { type: "discussion.create"; discussionId: string; projectId: string }
+  | { type: "discussion.rename"; discussionId: string; title: string }
+  | { type: "discussion.close"; discussionId: string }
+  | { type: "discussion.reopen"; discussionId: string }
+  | { type: "discussion.link"; discussionId: string; projectIds: string[] }
+  | { type: "discussion.choose-agent"; discussionId: string; agent: AgentSelection | null }
+  | { type: "default-agent.save"; agent: AgentDefault }
+  | { type: "decision.save"; decision: DecisionRecord }
+  | { type: "brief.save"; discussionId: string; brief: Brief };
 
-export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" };
+export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "brief.export"; fileName: string; text: string };
 
 export interface CommandResults {
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
+  "run.cancel": CancelResult;
+  "catalog.refresh": null;
   "request.answer": AnswerResult;
   "sidebar.resize": null;
+  "history.get": HistoryResult;
+  "project.create": ChangeResult<"id-conflict">;
+  "project.update": ChangeResult<"unknown-project">;
+  "discussion.create": ChangeResult<"unknown-project" | "id-conflict">;
+  "discussion.rename": ChangeResult<"unknown-discussion">;
+  "discussion.close": ChangeResult<"unknown-discussion" | "run-active">;
+  "discussion.reopen": ChangeResult<"unknown-discussion">;
+  "discussion.link": ChangeResult<"unknown-discussion" | "unknown-project">;
+  "discussion.choose-agent": ChangeResult<"unknown-discussion">;
+  "default-agent.save": ChangeResult;
+  "decision.save": ChangeResult<"unknown-discussion" | "unknown-source">;
+  "brief.save": ChangeResult<"unknown-discussion">;
   "instance.summary": InstanceSummary;
   "window.ready": null;
+  "text.copy": null;
+  "brief.export": { status: "saved" | "cancelled" | "failed" };
 }
 
 /** The only object the renderer receives from the preload script. */
@@ -116,9 +187,25 @@ export interface OctaveBridge {
   getInstance(): Promise<InstanceSummary>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
-  submitMessage(discussionId: string, submissionId: string, text: string): Promise<SubmitResult>;
+  submitMessage(discussionId: string, submissionId: string, text: string, selection: AgentSelection): Promise<SubmitResult>;
+  cancelRun(runId: string): Promise<CancelResult>;
+  refreshCatalog(): Promise<null>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
   saveSidebarWidth(width: number): Promise<null>;
+  getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
+  createProject(project: Project, discussionId: string): Promise<CommandResults["project.create"]>;
+  updateProject(project: Project): Promise<CommandResults["project.update"]>;
+  createDiscussion(discussionId: string, projectId: string): Promise<CommandResults["discussion.create"]>;
+  renameDiscussion(discussionId: string, title: string): Promise<CommandResults["discussion.rename"]>;
+  closeDiscussion(discussionId: string): Promise<CommandResults["discussion.close"]>;
+  reopenDiscussion(discussionId: string): Promise<CommandResults["discussion.reopen"]>;
+  linkDiscussion(discussionId: string, projectIds: string[]): Promise<CommandResults["discussion.link"]>;
+  chooseAgent(discussionId: string, agent: AgentSelection | null): Promise<CommandResults["discussion.choose-agent"]>;
+  saveDefaultAgent(agent: AgentDefault): Promise<CommandResults["default-agent.save"]>;
+  saveDecision(decision: DecisionRecord): Promise<CommandResults["decision.save"]>;
+  saveBrief(discussionId: string, brief: Brief): Promise<CommandResults["brief.save"]>;
+  copyText(text: string): Promise<null>;
+  exportBrief(fileName: string, text: string): Promise<CommandResults["brief.export"]>;
   reportReady(): Promise<null>;
   onWorkspaceEvent(listener: (event: WorkspaceEvent) => void): () => void;
   onCoreStopped(listener: () => void): () => void;
@@ -131,6 +218,8 @@ export const channels = {
 } as const;
 
 export const maxMessageLength = 100_000;
+export const maxTitleLength = 120;
+const maxListLength = 1000;
 const maxIdLength = 200;
 
 export class InvalidCommandError extends Error {
@@ -142,6 +231,75 @@ export function storableText(text: string) {
   return text.replaceAll("\0", "");
 }
 
+function parseId(value: unknown, name: string) {
+  if (typeof value !== "string" || value.length === 0 || value.length > maxIdLength || value.includes("\0")) throw new InvalidCommandError(`Invalid ${name}`);
+  return value;
+}
+
+function parseSelection(value: unknown): AgentSelection {
+  if (typeof value !== "object" || value === null || Object.keys(value).length !== 3) throw new InvalidCommandError("Invalid selection");
+  const { backendId, modelId, thinkingId } = value as Record<string, unknown>;
+  return {
+    backendId: parseId(backendId, "backendId"),
+    modelId: modelId === null ? null : parseId(modelId, "modelId"),
+    thinkingId: thinkingId === null ? null : parseId(thinkingId, "thinkingId"),
+  };
+}
+
+const parseAgent = (value: unknown) => (value === null ? null : parseSelection(value));
+
+function parseOverride(value: unknown): ProjectAgentOverride {
+  return value === null ? null : { selection: parseAgent(object(value, "selection")["selection"]) };
+}
+
+function parseIds(value: unknown, name: string) {
+  if (!Array.isArray(value) || value.length > maxListLength) throw new InvalidCommandError(`Invalid ${name}`);
+  return [...new Set(value.map((item) => parseId(item, name)))];
+}
+
+function parseText(value: unknown, name: string) {
+  if (typeof value !== "string" || value.length > maxMessageLength) throw new InvalidCommandError(`Invalid ${name}`);
+  return storableText(value);
+}
+
+/** Names and titles are one line. */
+function parseTitle(value: unknown, name: string) {
+  const title = parseText(value, name).replace(/\s+/g, " ").trim();
+  if (title === "" || title.length > maxTitleLength) throw new InvalidCommandError(`Invalid ${name}`);
+  return title;
+}
+
+function object(value: unknown, ...names: string[]) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new InvalidCommandError("Expected an object");
+  if (Object.keys(value).some((key) => !names.includes(key))) throw new InvalidCommandError("Unexpected field");
+  return value as Record<string, unknown>;
+}
+
+function parseDecision(value: unknown): DecisionRecord {
+  const input = object(value, "id", "discussionId", "sourceEntryId", "text", "rationale", "status");
+  const { status } = input;
+  const text = parseText(input["text"], "text").trim();
+  if (text === "" || (status !== "active" && status !== "withdrawn")) throw new InvalidCommandError("Invalid decision");
+  return {
+    id: parseId(input["id"], "id"),
+    discussionId: parseId(input["discussionId"], "discussionId"),
+    sourceEntryId: input["sourceEntryId"] === null ? null : parseId(input["sourceEntryId"], "sourceEntryId"),
+    text,
+    rationale: parseText(input["rationale"], "rationale").trim(),
+    status,
+  };
+}
+
+function parseBrief(value: unknown): Brief {
+  const input = object(value, "goal", "openQuestions", "acceptanceChecks", "excludedDecisionIds");
+  return {
+    goal: parseText(input["goal"], "goal"),
+    openQuestions: parseText(input["openQuestions"], "openQuestions"),
+    acceptanceChecks: parseText(input["acceptanceChecks"], "acceptanceChecks"),
+    excludedDecisionIds: parseIds(input["excludedDecisionIds"], "excludedDecisionIds"),
+  };
+}
+
 /** Rejects unknown commands, unknown fields and values of the wrong shape. */
 export function parseCommand(value: unknown): Command {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new InvalidCommandError("Expected an object");
@@ -151,19 +309,17 @@ export function parseCommand(value: unknown): Command {
     const unknown = Object.keys(input).find((key) => key !== "type" && !names.includes(key));
     if (unknown !== undefined) throw new InvalidCommandError("Unexpected field");
   };
-  const id = (name: string) => {
-    const field = input[name];
-    if (typeof field !== "string" || field.length === 0 || field.length > maxIdLength || field.includes("\0")) throw new InvalidCommandError(`Invalid ${name}`);
-    return field;
-  };
-  const text = () => {
-    const field = input["text"];
-    if (typeof field !== "string" || field.length > maxMessageLength) throw new InvalidCommandError("Invalid text");
-    return storableText(field);
+  const id = (name: string) => parseId(input[name], name);
+  const text = () => parseText(input["text"], "text");
+  const project = () => {
+    const color = input["color"];
+    if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) throw new InvalidCommandError("Invalid color");
+    return { projectId: id("projectId"), name: parseTitle(input["name"], "name"), color, agentOverride: parseOverride(input["agentOverride"]) };
   };
 
   switch (input["type"]) {
     case "workspace.get":
+    case "catalog.refresh":
     case "instance.summary":
     case "window.ready":
       fields();
@@ -172,11 +328,14 @@ export function parseCommand(value: unknown): Command {
       fields("discussionId", "text");
       return { type: "draft.save", discussionId: id("discussionId"), text: text() };
     case "message.submit": {
-      fields("discussionId", "submissionId", "text");
+      fields("discussionId", "submissionId", "text", "selection");
       const message = text();
       if (message.trim() === "") throw new InvalidCommandError("Empty message");
-      return { type: "message.submit", discussionId: id("discussionId"), submissionId: id("submissionId"), text: message };
+      return { type: "message.submit", discussionId: id("discussionId"), submissionId: id("submissionId"), text: message, selection: parseSelection(input["selection"]) };
     }
+    case "run.cancel":
+      fields("runId");
+      return { type: "run.cancel", runId: id("runId") };
     case "request.answer": {
       fields("runId", "requestId", "decision");
       const decision = input["decision"];
@@ -188,6 +347,53 @@ export function parseCommand(value: unknown): Command {
       const width = input["width"];
       if (typeof width !== "number" || !Number.isInteger(width) || width < sidebarWidths.min || width > sidebarWidths.max) throw new InvalidCommandError("Invalid width");
       return { type: "sidebar.resize", width };
+    }
+    case "history.get": {
+      fields("discussionId", "before");
+      const before = input["before"];
+      if (before !== null && !Number.isSafeInteger(before)) throw new InvalidCommandError("Invalid position");
+      return { type: "history.get", discussionId: id("discussionId"), before: before as number | null };
+    }
+    case "project.create":
+      fields("projectId", "discussionId", "name", "color", "agentOverride");
+      return { type: "project.create", discussionId: id("discussionId"), ...project() };
+    case "project.update":
+      fields("projectId", "name", "color", "agentOverride");
+      return { type: "project.update", ...project() };
+    case "discussion.create":
+      fields("discussionId", "projectId");
+      return { type: "discussion.create", discussionId: id("discussionId"), projectId: id("projectId") };
+    case "discussion.rename":
+      fields("discussionId", "title");
+      return { type: "discussion.rename", discussionId: id("discussionId"), title: parseTitle(input["title"], "title") };
+    case "discussion.close":
+    case "discussion.reopen":
+      fields("discussionId");
+      return { type: input["type"], discussionId: id("discussionId") };
+    case "discussion.link":
+      fields("discussionId", "projectIds");
+      return { type: "discussion.link", discussionId: id("discussionId"), projectIds: parseIds(input["projectIds"], "projectIds") };
+    case "discussion.choose-agent":
+      fields("discussionId", "agent");
+      return { type: "discussion.choose-agent", discussionId: id("discussionId"), agent: parseAgent(input["agent"]) };
+    case "default-agent.save":
+      fields("agent");
+      return { type: "default-agent.save", agent: parseAgent(input["agent"]) };
+    case "decision.save":
+      fields("decision");
+      return { type: "decision.save", decision: parseDecision(input["decision"]) };
+    case "brief.save":
+      fields("discussionId", "brief");
+      return { type: "brief.save", discussionId: id("discussionId"), brief: parseBrief(input["brief"]) };
+    case "text.copy":
+      fields("text");
+      return { type: "text.copy", text: text() };
+    case "brief.export": {
+      fields("fileName", "text");
+      const fileName = input["fileName"];
+      // Only a suggestion for the save dialog, but it must not carry a folder.
+      if (typeof fileName !== "string" || !/^[\p{L}\p{N}-]{1,80}\.md$/u.test(fileName)) throw new InvalidCommandError("Invalid file name");
+      return { type: "brief.export", fileName, text: text() };
     }
     default:
       throw new InvalidCommandError("Unknown command");

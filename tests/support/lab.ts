@@ -22,6 +22,7 @@ interface LaunchOptions {
   build?: string;
   kind?: ProfileKind;
   rendererUrl?: string;
+  askBeforeQuit?: boolean;
 }
 
 /** One running Octave with a real window. */
@@ -65,6 +66,18 @@ export class Instance {
 
   controlAgent(control: AgentControl): Promise<AgentStats> {
     return this.app.evaluate((_electron, action) => (globalThis as unknown as { octaveTest: { controlAgent(control: AgentControl): Promise<AgentStats> } }).octaveTest.controlAgent(action), control);
+  }
+
+  /** Saved only when OCTAVE_SCREENSHOTS names a folder. */
+  async screenshot(name: string) {
+    const folder = process.env["OCTAVE_SCREENSHOTS"];
+    if (folder) await this.page.screenshot({ path: join(folder, `${name}.png`), animations: "disabled" });
+  }
+
+  /** Plays the rest of the newest run, up to the next request. */
+  async finishLatest(steps: number) {
+    const runId = await this.page.evaluate(() => (globalThis as unknown as { octave: { getWorkspace(): Promise<{ runs: { id: string; status: string }[] }> } }).octave.getWorkspace().then(({ runs }) => runs.findLast(({ status }) => status === "streaming")!.id));
+    for (let step = 0; step < steps; step += 1) await this.controlAgent({ type: "deliver", runId });
   }
 
   async deliver(steps = 1) {
@@ -115,13 +128,14 @@ export class Lab {
     mkdirSync(join(this.root, "profiles"));
   }
 
-  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl }: LaunchOptions = {}): Launch {
+  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit }: LaunchOptions = {}): Launch {
     return {
       profile: { id: profileId, root: join(this.root, "profiles", profileId), kind },
       launchId: `${this.run.id}-${newId()}`,
       branch: "test",
       scenario,
       hidden: !this.run.headed,
+      ...(askBeforeQuit !== undefined && { askBeforeQuit }),
       ...(rendererUrl !== undefined && { rendererUrl }),
     };
   }

@@ -98,7 +98,7 @@ test("a crash of B during a reply leaves A streaming, and B recovers without sen
   await expect(recovered.permission).toContainText("Expired");
   await expect(recovered.permission.getByRole("button")).toHaveCount(0);
   expect(await answerDirectly(recovered)).toEqual({ status: "rejected", reason: "expired" });
-  expect(await recovered.controlAgent({ type: "stats" })).toEqual({ connections: 0, answers: 0 });
+  expect(await recovered.controlAgent({ type: "stats" })).toMatchObject({ connections: 0, answers: 0 });
   await openDiagnostics(recovered);
   await expect(recovered.message).toHaveValue("Typed just before the crash");
 
@@ -151,7 +151,7 @@ test("a shared discussion is one discussion, and its request expires once", asyn
   await expect(octave.needsYou).toHaveText("0");
   await expect(octave.reply).toHaveText(reply);
   expect(await answerDirectly(octave)).toEqual({ status: "rejected", reason: "expired" });
-  expect(await octave.controlAgent({ type: "stats" })).toEqual({ connections: 1, answers: 0 });
+  expect(await octave.controlAgent({ type: "stats" })).toMatchObject({ connections: 1, answers: 0 });
   await octave.quit();
 });
 
@@ -185,7 +185,7 @@ test("a run continues while its window is closed", async ({ lab }) => {
   octave.page = await reopened;
   await octave.deliver();
   await expect(octave.reply).toHaveText("Checkout needs to know the passenger type before it shows a price. Existing fixtures have no type, so I'd treat a missing type as an adult.");
-  expect(await octave.controlAgent({ type: "stats" })).toEqual({ connections: 1, answers: 0 });
+  expect(await octave.controlAgent({ type: "stats" })).toMatchObject({ connections: 1, answers: 0 });
   await octave.quit();
 });
 

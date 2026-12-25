@@ -16,13 +16,13 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(folder, { recursive: true }));
 
-const project = { id: "p", name: "Project", color: "#000" };
-const discussion = { id: "d", title: "Discussion", homeProjectId: "p", linkedProjectIds: [] };
+const project = { id: "p", name: "Project", color: "#000", agentOverride: null };
+const discussion = { id: "d", title: "Discussion", homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null };
 
 function createStore() {
   const store = new Store(path);
   store.addProject(project, 0);
-  store.addDiscussion(discussion, 0);
+  store.addDiscussion(discussion);
   store.saveDraft("d", "kept");
   return store;
 }
@@ -82,4 +82,50 @@ test("a second writer is refused until the first one closes", () => {
   expect(codeOf(() => new Store(path))).toBe("database-in-use");
   first.close();
   new Store(path).close();
+});
+
+test("a populated M0 profile keeps its conversation, and its links between records hold", () => {
+  const database = new DatabaseSync(path);
+  database.exec(`${migrations[0]}; ${migrations[1]}; PRAGMA user_version = 2;
+    INSERT INTO projects VALUES ('p', 'Project', '#000', 0), ('q', 'Other', '#111', 1);
+    INSERT INTO discussions VALUES ('d', 'Discussion', 'p', 0);
+    INSERT INTO discussion_links VALUES ('d', 'q');
+    INSERT INTO drafts VALUES ('d', 'half a thought');
+    INSERT INTO runs VALUES ('r1', 'd', 'submission-oes-checkout', 'c1', 'completed', 3), ('r2', 'd', 's2', 'c2', 'waiting', 2);
+    INSERT INTO entries VALUES (1, 'e1', 'd', 'r1', 'user', 'Question'), (2, 'e2', 'd', 'r1', 'agent', 'Answer'), (3, 'e3', 'd', 'r2', 'user', 'Next');
+    INSERT INTO permission_requests VALUES ('q1', 'r2', 'd', 'Run', 'pnpm test', 'pending');
+    INSERT INTO window_settings VALUES (1, 300)`);
+  database.close();
+
+  const store = new Store(path);
+  expect(store.snapshot()).toMatchObject({
+    projects: [{ id: "p" }, { id: "q" }],
+    discussions: [{ id: "d", linkedProjectIds: ["q"] }],
+    entries: [{ text: "Question" }, { text: "Answer" }, { text: "Next" }],
+    runs: [{ id: "r1", status: "completed", agent: { backendId: "sample" } }, { id: "r2", status: "waiting" }],
+    requests: [{ id: "q1", status: "pending" }],
+    drafts: { d: "half a thought" },
+    sidebarWidth: 300,
+  });
+  store.setRunStatus("r2", "stopping");
+  expect(store.liveRuns()).toHaveLength(1);
+  expect(() => store.addEntry({ id: "e4", discussionId: "d", runId: "missing", role: "user", text: "" })).toThrow();
+  store.close();
+});
+
+test("decisions marked on a message keep that message and their order after the upgrade", () => {
+  new Store(path, migrations.slice(0, 3)).close();
+  const database = new DatabaseSync(path);
+  database.exec(`INSERT INTO projects (id, name, color, position) VALUES ('p', 'Project', '#000', 0);
+    INSERT INTO discussions (id, title, home_project_id, position) VALUES ('d', 'Discussion', 'p', 0);
+    INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, last_sequence, origin, agent) VALUES ('r', 'd', 's', 'c', 'completed', 1, 'user', '{"backendId":"sample","modelId":null,"thinkingId":null}');
+    INSERT INTO entries VALUES (1, 'e', 'd', 'r', 'user', 'Question');
+    INSERT INTO decisions VALUES ('z', 'd', 'e', 'First', 'Because', 'active'), ('a', 'd', 'e', 'Second', '', 'withdrawn')`);
+  database.close();
+  const store = new Store(path);
+  expect(store.snapshot().decisions).toEqual([
+    { id: "z", discussionId: "d", sourceEntryId: "e", text: "First", rationale: "Because", status: "active" },
+    { id: "a", discussionId: "d", sourceEntryId: "e", text: "Second", rationale: "", status: "withdrawn" },
+  ]);
+  store.close();
 });

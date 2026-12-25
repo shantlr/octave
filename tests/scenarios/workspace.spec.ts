@@ -1,0 +1,274 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { checkoutRun, expect, test, type Instance } from "../support/lab.ts";
+
+const shortReply = 4;
+const menu = (octave: Instance, name: string, item: string) => async () => {
+  const button = octave.page.getByRole("button", { name, exact: true });
+  await button.hover();
+  await button.click();
+  await octave.page.getByRole("button", { name: item, exact: true }).click();
+};
+const rows = (octave: Instance, project: string) => octave.page.getByRole("region", { name: project, exact: true }).locator(".discussion .title");
+
+test("from an empty profile to a closed and reopened discussion", async ({ lab }) => {
+  const octave = await lab.open("empty", { scenario: "empty" });
+  const { page } = octave;
+  await octave.screenshot("01-empty");
+  await page.getByRole("button", { name: "Create your first project" }).click();
+  await page.getByRole("textbox", { name: "Project name" }).fill("Octave");
+  await octave.screenshot("02-new-project");
+  await page.keyboard.press("Enter");
+
+  await test.step("the empty discussion is ready to write in, and asks for an agent", async () => {
+    await expect(octave.message).toBeFocused();
+    await octave.message.fill("How should the sidebar show projects without open work?");
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await expect(page.getByText("Choose an agent to send")).toBeVisible();
+    await octave.screenshot("03-choose-agent");
+  });
+
+  await test.step("a global default applies here", async () => {
+    await page.keyboard.press("ControlOrMeta+,");
+    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample agent" });
+    await page.getByLabel("Model").selectOption({ label: "Detailed" });
+    await page.getByLabel("Thinking level").selectOption({ label: "High" });
+    await octave.screenshot("04-settings-agents");
+    // A backend without these controls clears them, and the first one does not get them back.
+    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample without options" });
+    await expect(page.getByLabel("Model")).toBeDisabled();
+    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample agent" });
+    await expect(page.getByLabel("Thinking level")).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample agent");
+  });
+
+  await test.step("the first message names the discussion", async () => {
+    await octave.message.press("Enter");
+    await expect(rows(octave, "Octave")).toHaveText("How should the sidebar show projects without open work?");
+    await octave.finishLatest(shortReply);
+    await expect(octave.reply).toContainText("nothing left this computer");
+    await octave.screenshot("05-first-reply");
+  });
+
+  await test.step("the project overrides the default and goes back to it", async () => {
+    await menu(octave, "Octave menu", "Project settings")();
+    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample without options" });
+    await octave.screenshot("06-project-settings");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample without options");
+    await menu(octave, "Octave menu", "Project settings")();
+    await page.getByLabel("Agent", { exact: true }).selectOption({ index: 0 });
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample agent");
+  });
+
+  await test.step("rename, close, find it in the history and reopen it", async () => {
+    await menu(octave, "Discussion menu", "Rename")();
+    await page.getByRole("textbox", { name: "Discussion name" }).fill("Quiet sidebar");
+    await page.keyboard.press("Enter");
+    await expect(rows(octave, "Octave")).toHaveText("Quiet sidebar");
+    await octave.message.fill("Kept while closed");
+    await menu(octave, "Discussion menu", "Close discussion")();
+    await expect(page.getByRole("heading", { name: "No open discussions" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Octave", exact: true })).toHaveCount(0);
+    await octave.screenshot("07-nothing-open");
+  });
+  await octave.quit();
+
+  const again = await lab.open("empty", { scenario: "empty" });
+  await again.page.getByRole("button", { name: "Show projects" }).click();
+  await again.page.getByRole("button", { name: "Octave Nothing open" }).click();
+  await again.screenshot("08-history");
+  await again.page.getByRole("button", { name: "Reopen Quiet sidebar" }).click();
+  await expect(again.reply).toContainText("nothing left this computer");
+  await expect(again.message).toHaveValue("Kept while closed");
+  expect(await again.controlAgent({ type: "stats" })).toMatchObject({ connections: 0 });
+  await again.quit();
+});
+
+test("a discussion linked to another project stays one discussion", async ({ lab }) => {
+  const octave = await lab.open("links");
+  const { page } = octave;
+  await page.getByRole("button", { name: "New project" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Project name" }).fill("Reginald");
+  await page.keyboard.press("Enter");
+  await octave.row("OES", "Passenger types").click();
+  await menu(octave, "Discussion menu", "Show in other projects…")();
+  await page.getByRole("checkbox", { name: "Reginald" }).check();
+  await octave.screenshot("09-links");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await octave.deliver(6);
+  await expect(rows(octave, "Reginald")).toHaveText(["New discussion", "Passenger types"]);
+  await expect(rows(octave, "Octave")).toHaveText(["Agent diagnostics", "Passenger types"]);
+  await expect(octave.needsYou).toHaveText("1");
+  await expect(page.getByRole("region", { name: "Permission request" })).toHaveCount(1);
+  await octave.screenshot("10-shared-request");
+  // Work in progress has to be stopped before its discussion can be closed.
+  await page.getByRole("button", { name: "Discussion menu" }).click();
+  await expect(page.getByRole("button", { name: "Close discussion" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByText("Stopped. What arrived until then is kept.")).toBeVisible();
+  await expect(octave.needsYou).toHaveText("0");
+  await octave.quit();
+});
+
+test("a change of settings leaves the running reply alone, and a missing agent is never replaced", async ({ lab }) => {
+  const octave = await lab.open("choice");
+  const { page } = octave;
+  const agent = page.getByRole("button", { name: "Agent for this discussion" });
+  await octave.deliver();
+  await octave.message.fill("Next question");
+  await agent.click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample without options" });
+  await octave.screenshot("11-agent-choice");
+  await page.keyboard.press("Escape");
+  await expect(agent).toHaveText("Sample without options");
+  await expect(page.getByTestId("reply").locator("small")).toHaveText("Sample agent");
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+
+  await octave.controlAgent({ type: "set-available", backendId: "sample-plain", isAvailable: false });
+  await expect(page.getByRole("status").filter({ hasText: "Not available right now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await expect(agent).toHaveText("Sample without options");
+  await octave.screenshot("12-agent-gone");
+  await octave.controlAgent({ type: "set-available", backendId: "sample-plain", isAvailable: true });
+  await octave.message.press("Enter");
+  await octave.finishLatest(shortReply);
+  await expect(page.getByTestId("reply").locator("small")).toHaveText(["Sample agent", "Sample without options"]);
+  await octave.quit();
+});
+
+test("older messages arrive above without moving the text being read", async ({ lab }) => {
+  const octave = await lab.open("long", { scenario: "long-history" });
+  const { page } = octave;
+  const thread = page.getByTestId("thread");
+  const articles = page.locator("article");
+  await expect(articles).toHaveCount(30);
+  await octave.screenshot("13-long-history");
+
+  // Place a known message in view, note where it is, and let the next page load above it.
+  const place = () => articles.evaluateAll((all) => {
+    const first = all.find((article) => article.getBoundingClientRect().top >= 60)!;
+    return { text: first.textContent, top: first.getBoundingClientRect().top };
+  });
+  const topOf = (text: string | null) => articles.evaluateAll((all, wanted) => all.find((article) => article.textContent === wanted)!.getBoundingClientRect().top, text);
+  for (const expected of [60, 90, 120, 126]) {
+    await thread.evaluate((element) => (element.scrollTop = 300));
+    const before = await place();
+    await expect(articles).toHaveCount(expected);
+    expect(Math.abs((await topOf(before.text)) - before.top)).toBeLessThanOrEqual(1);
+  }
+  await expect(page.getByRole("heading", { name: "Passenger types", level: 1 })).toBeAttached();
+  await expect(page.getByRole("button", { name: "Show earlier messages" })).toHaveCount(0);
+
+  // A reply that grows below does not pull a reader down.
+  const reading = await thread.evaluate((element) => element.scrollTop);
+  await octave.deliver(3);
+  await expect(octave.reply.last()).toContainText("as an adult");
+  expect(await thread.evaluate((element) => element.scrollTop)).toBe(reading);
+  await octave.quit();
+});
+
+test("a decision becomes a brief without the rest of the discussion", async ({ lab }) => {
+  const octave = await lab.open("brief");
+  const { page } = octave;
+  await octave.message.fill("Private draft");
+  await octave.deliver(6);
+  await page.getByRole("button", { name: "Allow once" }).click();
+  await octave.deliver(3);
+  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Add a decision" }).click();
+  await page.getByRole("textbox", { name: "Decision", exact: true }).fill("Wrong");
+  await page.getByRole("button", { name: "Add decision" }).click();
+  await page.getByRole("button", { name: "Edit decision: Wrong" }).click();
+  await page.getByRole("textbox", { name: "Decision", exact: true }).fill("A missing passenger type means adult.");
+  await page.getByRole("textbox", { name: "Why" }).fill("Saved bookings stay valid.");
+  await octave.screenshot("14-decision");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByRole("button", { name: "Add a decision" }).click();
+  await page.getByRole("textbox", { name: "Decision", exact: true }).fill("Not meant");
+  await page.getByRole("button", { name: "Add decision" }).click();
+  await page.getByRole("button", { name: "Edit decision: Not meant" }).click();
+  await page.getByRole("button", { name: "Withdraw" }).click();
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  await page.getByRole("textbox", { name: "Goal" }).fill("Ask for the passenger type before showing a price.");
+  await page.getByRole("textbox", { name: "Open questions" }).fill("Do groups need one type each?");
+  await page.getByRole("textbox", { name: "Acceptance checks" }).fill("A booking without a type opens as before\nThe price waits for the type");
+  await octave.screenshot("15-handoff");
+
+  const target = join(lab.root, "brief.md");
+  await octave.app.evaluate(({ clipboard, dialog }, filePath) => {
+    clipboard.writeText = ((text: string) => Object.assign(globalThis, { copied: text })) as unknown as typeof clipboard.writeText;
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
+  }, target);
+  await page.getByRole("button", { name: "Copy Markdown" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+  await page.getByRole("button", { name: "Save as…" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  const saved = readFileSync(target, "utf8");
+  expect(await octave.app.evaluate(() => (globalThis as unknown as { copied: string }).copied)).toBe(saved);
+  expect(saved).toContain("- A missing passenger type means adult.\n  - Why: Saved bookings stay valid.");
+  expect(saved).toContain("- [ ] The price waits for the type");
+  for (const absent of ["Private draft", "Checkout needs to know", "Some fares depend", "Agent diagnostics", checkoutRun, "/Users"]) expect(saved).not.toContain(absent);
+
+  await page.getByRole("checkbox").uncheck();
+  await expect(page.getByLabel("Brief preview")).not.toContainText("means adult");
+  await octave.quit();
+
+  const again = await lab.open("brief");
+  await again.page.getByRole("button", { name: "Handoff" }).click();
+  await expect(again.page.getByRole("textbox", { name: "Goal" })).toHaveValue("Ask for the passenger type before showing a price.");
+  await expect(again.page.getByRole("checkbox")).not.toBeChecked();
+  await again.quit();
+});
+
+test("nothing moves when a reply ends or the pointer passes over it", async ({ lab }) => {
+  const octave = await lab.open("still");
+  const { page } = octave;
+  await octave.deliver(6);
+  const places = () =>
+    Promise.all(
+      [octave.reply, page.locator(".bubble"), octave.message, page.getByRole("button", { name: "Agent for this discussion" }), page.getByRole("button", { name: "Send", exact: true }), octave.permission, octave.row("Octave", "Agent diagnostics")].map((part) => part.boundingBox()),
+    );
+  const before = await places();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByText("Stopped. What arrived until then is kept.")).toBeVisible();
+  expect(await places()).toEqual(before);
+  await octave.reply.hover();
+  await octave.row("Octave", "Agent diagnostics").hover();
+  expect(await places()).toEqual(before);
+  await octave.quit();
+});
+
+test("long names stay inside a narrow window", async ({ lab }) => {
+  const octave = await lab.open("names");
+  const { page } = octave;
+  const long = "Donaudampfschifffahrtsgesellschaftskapitän".repeat(3).slice(0, 120);
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 600));
+  await page.getByRole("button", { name: "New project" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Project name" }).fill(long);
+  await page.keyboard.press("Enter");
+  await menu(octave, "Discussion menu", "Rename")();
+  await page.getByRole("textbox", { name: "Discussion name" }).fill(long);
+  await page.keyboard.press("Enter");
+  await expect(rows(octave, long)).toHaveText(long);
+  const isInside = () => page.locator("body").evaluate((body) => {
+    const view = body.ownerDocument.defaultView!;
+    return ["header .primary", ".column h1", ".composer .send", ".dialog .primary", ".dialog .close"].every((selector) => [...body.querySelectorAll(selector)].every((part) => part.getBoundingClientRect().right <= view.innerWidth && part.scrollWidth <= part.clientWidth && part.getBoundingClientRect().bottom <= view.innerHeight));
+  });
+  expect(await isInside()).toBe(true);
+  await octave.screenshot("16-long-names");
+  await page.getByRole("button", { name: "Handoff" }).click();
+  expect(await isInside()).toBe(true);
+  await octave.screenshot("17-narrow-handoff");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+,");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  expect(await isInside()).toBe(true);
+  await octave.screenshot("18-narrow-projects");
+  await octave.quit();
+});

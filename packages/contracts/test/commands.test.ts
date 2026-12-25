@@ -5,7 +5,8 @@ test("valid commands pass unchanged", () => {
   const commands = [
     { type: "workspace.get" },
     { type: "draft.save", discussionId: "d", text: "" },
-    { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello" },
+    { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello", selection: { backendId: "b", modelId: null, thinkingId: "high" } },
+    { type: "run.cancel", runId: "r" },
     { type: "request.answer", runId: "r", requestId: "q", decision: "deny" },
   ];
   for (const command of commands) expect(parseCommand(command)).toEqual(command);
@@ -26,7 +27,9 @@ test.each([
   { type: "draft.save", discussionId: "", text: "x" },
   { type: "draft.save", discussionId: "x".repeat(201), text: "x" },
   { type: "draft.save", discussionId: "d", text: "x".repeat(maxMessageLength + 1) },
-  { type: "message.submit", discussionId: "d", submissionId: "s", text: "  " },
+  { type: "message.submit", discussionId: "d", submissionId: "s", text: "  ", selection: { backendId: "b", modelId: null, thinkingId: null } },
+  { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello" },
+  { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello", selection: { backendId: "b", modelId: null } },
   { type: "request.answer", runId: "r", requestId: "q", decision: "always" },
   { type: "draft.save", discussionId: "d\0", text: "" },
   { type: "sidebar.resize", width: 199 },

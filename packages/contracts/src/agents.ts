@@ -1,0 +1,117 @@
+/** One agent choice. `null` leaves the decision to the backend, which is also right for a backend without that control. */
+export interface AgentSelection {
+  backendId: string;
+  modelId: string | null;
+  thinkingId: string | null;
+}
+
+export interface AgentOption {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface AgentModel extends AgentOption {
+  /** Empty when this model has no thinking control. */
+  thinkingLevels: AgentOption[];
+}
+
+export type UnavailableReason = "not-installed" | "signed-out" | "billing-unclear" | "start-failed" | "start-timeout";
+
+export type BackendAvailability =
+  | { status: "available" }
+  /** Nobody has asked this backend yet. Opening an agent choice does. */
+  | { status: "unchecked" }
+  | { status: "checking" }
+  | { status: "unavailable"; reason: UnavailableReason };
+
+export interface AgentBackend extends AgentOption {
+  /** Sample backends replay scripts. Windows label them, so a sample is never mistaken for a real agent. */
+  kind: "live" | "sample";
+  availability: BackendAvailability;
+  /** Empty when the backend offers no choice of model. */
+  models: AgentModel[];
+  /** Levels that apply while no model is chosen. */
+  thinkingLevels: AgentOption[];
+  /** What the backend uses while nothing is chosen, for display only. `null` when it does not say. */
+  defaults: { modelId: string | null; thinkingId: string | null };
+}
+
+/** What the adapters report. Never contains credentials, paths or adapter objects, because windows receive it. */
+export interface AgentCatalog {
+  backends: AgentBackend[];
+}
+
+export type SelectionProblem = "unknown-backend" | "backend-unavailable" | "unsupported-model" | "unsupported-thinking";
+
+export function thinkingLevelsFor(backend: AgentBackend, modelId: string | null): AgentOption[] {
+  return modelId === null ? backend.thinkingLevels : (backend.models.find(({ id }) => id === modelId)?.thinkingLevels ?? []);
+}
+
+/** Never repairs a choice. A choice that no longer works is reported, and the user picks another one. */
+export function findSelectionProblem(catalog: AgentCatalog, { backendId, modelId, thinkingId }: AgentSelection): SelectionProblem | undefined {
+  const backend = catalog.backends.find(({ id }) => id === backendId);
+  if (!backend) return "unknown-backend";
+  if (backend.availability.status !== "available") return "backend-unavailable";
+  if (modelId !== null && !backend.models.some(({ id }) => id === modelId)) return "unsupported-model";
+  if (thinkingId !== null && !thinkingLevelsFor(backend, modelId).some(({ id }) => id === thinkingId)) return "unsupported-thinking";
+  return undefined;
+}
+
+/** `null` means "Ask each time": a new discussion needs an explicit choice before its first message. */
+export type AgentDefault = AgentSelection | null;
+
+/** `null` inherits the global default. An override replaces the whole selection, never single fields. */
+export type ProjectAgentOverride = { selection: AgentDefault } | null;
+
+export function resolveAgent(globalDefault: AgentDefault, project: { agentOverride: ProjectAgentOverride }, discussion: { agent: AgentSelection | null }): AgentDefault {
+  return discussion.agent ?? (project.agentOverride ? project.agentOverride.selection : globalDefault);
+}
+
+export const runFailures = [
+  "not-installed",
+  "start-failed",
+  "start-timeout",
+  "signed-out",
+  "billing-unclear",
+  "option-unavailable",
+  "session-lost",
+  "usage-limit",
+  "token-limit",
+  "no-progress",
+  "stopped-early",
+  "backend-error",
+] as const;
+/** Fixed codes, so provider messages stay out of the database and the diagnostics. */
+export type RunFailure = (typeof runFailures)[number];
+
+/** `streaming`, `waiting` and `stopping` are live. The others are final. */
+export type RunStatus = "streaming" | "waiting" | "stopping" | "completed" | "cancelled" | "failed" | "interrupted";
+
+export function isLive(status: RunStatus) {
+  return status === "streaming" || status === "waiting" || status === "stopping";
+}
+
+/** As reported by the backend. `null` is unknown, never zero. */
+export interface RunUsage {
+  inputTokens: number | null;
+  cachedTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  costUsd: number | null;
+}
+
+export interface Run {
+  id: string;
+  discussionId: string;
+  submissionId: string;
+  status: RunStatus;
+  /** Only set for `failed`. */
+  failure: RunFailure | null;
+  /** The choice this run started with. Later changes to settings never touch it. */
+  agent: AgentSelection;
+  /** What the backend reported to use instead of its defaults or this choice. */
+  effectiveAgent: AgentSelection | null;
+  /** The latest total the backend reported for this run. */
+  usage: RunUsage | null;
+}

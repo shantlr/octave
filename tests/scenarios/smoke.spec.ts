@@ -6,7 +6,7 @@ import { expectGone } from "../support/processes.ts";
 test("the window shows its profile and closes cleanly", async ({ lab }) => {
   const octave = await lab.open("smoke", { scenario: "empty" });
   await expect(octave.page.getByTestId("profile")).toHaveText("smoke");
-  await expect(octave.page.getByRole("heading", { name: "No discussions yet" })).toBeVisible();
+  await expect(octave.page.getByRole("heading", { name: "Start with a project" })).toBeVisible();
   expect(octave.page.url()).toMatch(/^file:/);
   await octave.quit();
 });

@@ -1,4 +1,5 @@
 export { Core } from "./core.ts";
-export { ScriptedAgent } from "./agent.ts";
+export * from "./agent.ts";
+export { sampleCatalog, sampleSelection } from "./sample-catalog.ts";
 export { StartupError, type StartupErrorCode } from "./errors.ts";
 export { scenarios } from "./scenarios.ts";

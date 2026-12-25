@@ -13,10 +13,11 @@ export interface CoreSettings {
   allowAgentControl: boolean;
 }
 
-export type AgentControl = { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "stats" };
+export type AgentControl = { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "set-available"; backendId: string; isAvailable: boolean } | { type: "stats" };
 export interface AgentStats {
   connections: number;
   answers: number;
+  cancellations: number;
 }
 
 export type ToCore =

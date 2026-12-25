@@ -1,73 +1,201 @@
-import { maxMessageLength, type Decision, type Discussion, type PermissionRequest, type Run, type WorkspaceSnapshot } from "@octave/contracts";
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  findSelectionProblem,
+  isLive,
+  maxMessageLength,
+  maxTitleLength,
+  type AgentCatalog,
+  type AgentDefault,
+  type AgentSelection,
+  type Decision,
+  type Discussion,
+  type Entry,
+  type HistoryPage,
+  type PermissionRequest,
+  type Run,
+  type WorkspaceSnapshot,
+} from "@octave/contracts";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import icon from "../../../../docs/brand/octave-app-icon.svg";
+import { AgentFields, describeAgent, failures, problems } from "./agent-choice.tsx";
+import { Icon, Menu } from "./controls.tsx";
 
 interface ConversationProps {
   discussion: Discussion;
+  /** The agent the next message goes to. */
+  agent: AgentDefault;
+  /** What applies when the discussion has no choice of its own. */
+  projectAgent: AgentDefault;
   workspace: WorkspaceSnapshot;
   coreStopped: boolean;
+  /** Just created here, so the cursor goes to the message. */
+  isNew: boolean;
+  problem: string;
   onDraft: (text: string) => void;
+  onHistory: (page: HistoryPage) => void;
+  onRename: (title: string) => void;
+  onClose: () => void;
+  onLinks: () => void;
+  onHandoff: () => void;
 }
 
-export function Conversation({ discussion, workspace, coreStopped, onDraft }: ConversationProps) {
-  const entries = workspace.entries.filter(({ discussionId }) => discussionId === discussion.id);
-  const runs = workspace.runs.filter(({ discussionId }) => discussionId === discussion.id);
-  const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
-  const isWorking = runs.some(({ status }) => status === "streaming" || status === "waiting");
-  const thread = useFollowedScroll(workspace.sequence);
+export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onHistory, onRename, onClose, onLinks, onHandoff }: ConversationProps) {
+  const { id } = discussion;
+  const runs = useMemo(() => workspace.runs.filter(({ discussionId }) => discussionId === id), [workspace.runs, id]);
+  const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
+  const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.requests, id]);
+  const live = runs.find(({ status }) => isLive(status));
+  const older = workspace.older[id] ?? null;
+  const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, revision: workspace.sequence, onHistory });
 
   return (
     <main className="conversation">
-      <header>
-        <span>{projectName(discussion.homeProjectId)}</span>
-        <span aria-hidden>/</span>
-        <strong>{discussion.title}</strong>
-        {discussion.linkedProjectIds.length > 0 && <span className="also">Also in {discussion.linkedProjectIds.map(projectName).join(", ")}</span>}
-      </header>
-      <div className="thread" {...thread}>
+      <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} onHandoff={onHandoff} />
+      <div className="thread" data-testid="thread" ref={thread.ref} onScroll={thread.onScroll}>
         <div className="column">
-          <h1>{discussion.title}</h1>
+          {older === null ? (
+            <h1>{discussion.title}</h1>
+          ) : (
+            <button className="quiet earlier" onClick={() => void thread.loadOlder()}>
+              Show earlier messages
+            </button>
+          )}
+          {runs.length === 0 && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
           {runs.map((run) => (
             <article key={run.id}>
-              {entries
-                .filter(({ runId }) => runId === run.id)
-                .map((entry) =>
-                  entry.role === "user" ? (
-                    <p key={entry.id} className="bubble">
-                      {entry.text}
-                    </p>
-                  ) : (
-                    <div key={entry.id} className="reply" data-testid="reply">
-                      <strong>
-                        <img src={icon} alt="" width="24" height="24" /> Octave
-                      </strong>
-                      <p>{entry.text}</p>
-                    </div>
-                  ),
-                )}
-              {workspace.requests
-                .filter(({ runId }) => runId === run.id)
-                .map((request) => (
-                  <Permission key={request.id} request={request} disabled={coreStopped} />
-                ))}
-              <RunStatus run={run} />
+              {entries.get(run.id)?.map((entry) => (
+                <EntryView key={entry.id} entry={entry} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} />
+              ))}
+              {requests.get(run.id)?.map((request) => (
+                <Permission key={request.id} request={request} disabled={coreStopped} />
+              ))}
+              <RunState run={run} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped} />
             </article>
           ))}
         </div>
       </div>
-      <Composer discussionId={discussion.id} draft={workspace.drafts[discussion.id] ?? ""} isWorking={isWorking} coreStopped={coreStopped} onDraft={onDraft} />
+      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} draft={workspace.drafts[id] ?? ""} live={live} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} />
     </main>
   );
 }
 
-function RunStatus({ run }: { run: Run }) {
-  if (run.status === "streaming") return <p className="status">Working…</p>;
-  if (run.status === "waiting") return <p className="status">Waiting for your answer</p>;
-  if (run.status === "interrupted") return <p className="status interrupted">Interrupted before the reply was finished. Nothing was sent again.</p>;
-  return null;
+interface HeaderProps extends Pick<ConversationProps, "discussion" | "workspace" | "coreStopped" | "problem" | "onRename" | "onClose" | "onLinks" | "onHandoff"> {
+  isWorking: boolean;
 }
 
-const outcomes = { allowed: "Allowed once", denied: "Denied", expired: "Expired. The agent that asked is gone." };
+function Header({ discussion, workspace, isWorking, coreStopped, problem, onRename, onClose, onLinks, onHandoff }: HeaderProps) {
+  const [title, setTitle] = useState<string>();
+  const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
+  const finish = () => {
+    if (title?.trim() && title.trim() !== discussion.title) onRename(title);
+    setTitle(undefined);
+  };
+
+  return (
+    <header>
+      <span className="home">{projectName(discussion.homeProjectId)}</span>
+      <span aria-hidden>/</span>
+      {title === undefined ? (
+        <>
+          <strong title={discussion.title}>{discussion.title}</strong>
+          <Menu label="Discussion menu" className="quiet" icon={<Icon name="down" />}>
+            <button disabled={coreStopped} onClick={() => setTitle(discussion.title)}>
+              Rename
+            </button>
+            <button disabled={coreStopped} onClick={onLinks}>
+              Show in other projects…
+            </button>
+            <button disabled={coreStopped || isWorking} title={isWorking ? "Stop the agent first" : undefined} onClick={onClose}>
+              Close discussion
+            </button>
+          </Menu>
+        </>
+      ) : (
+        <input
+          className="rename"
+          aria-label="Discussion name"
+          autoFocus
+          maxLength={maxTitleLength}
+          value={title}
+          onFocus={({ target }) => target.select()}
+          onChange={({ target }) => setTitle(target.value)}
+          onBlur={finish}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter") finish();
+            if (event.key === "Escape") setTitle(undefined);
+          }}
+        />
+      )}
+      <span className="also" role={problem ? "alert" : undefined}>
+        {problem || (discussion.linkedProjectIds.length > 0 && `Also in ${discussion.linkedProjectIds.map(projectName).join(", ")}`)}
+      </span>
+      <button className="primary" disabled={coreStopped} onClick={onHandoff}>
+        Handoff
+      </button>
+    </header>
+  );
+}
+
+interface EntryViewProps {
+  entry: Entry;
+  agentName: string;
+}
+
+/** Only the growing reply is drawn again while text arrives, however long the discussion is. */
+const EntryView = memo(function EntryView({ entry, agentName }: EntryViewProps) {
+  if (entry.role === "user") {
+    return (
+      <div className="request">
+        <p className="bubble">{entry.text}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="reply" data-testid="reply">
+      <strong>
+        <img src={icon} alt="" width="24" height="24" /> Octave <small>{agentName}</small>
+      </strong>
+      <p>{entry.text}</p>
+    </div>
+  );
+});
+
+const outcomes = {
+  streaming: "Working…",
+  waiting: "Waiting for your answer",
+  stopping: "Stopping…",
+  cancelled: "Stopped. What arrived until then is kept.",
+  interrupted: "Interrupted before the reply was finished. Nothing was sent again.",
+};
+
+/** `text` is what to send again. Only the latest message has it. */
+function RunState({ run, text, agent, coreStopped }: { run: Run; text: string | undefined; agent: AgentDefault; coreStopped: boolean }) {
+  // Kept across a lost answer, so a second click cannot start a second run.
+  const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
+  const [problem, setProblem] = useState("");
+  if (run.status === "completed") return null;
+  const isProblem = run.status === "failed" || run.status === "interrupted";
+  const canRepeat = !isLive(run.status) && text !== undefined;
+
+  const repeat = async (selection: AgentSelection) => {
+    const result = await window.octave.submitMessage(run.discussionId, submissionId, text!, selection).catch(() => undefined);
+    if (result?.status === "accepted") return;
+    setProblem(result && result.reason in problems ? problems[result.reason as keyof typeof problems] : "Your message was not sent.");
+  };
+
+  return (
+    <p className={`status ${isProblem ? "interrupted" : ""}`}>
+      {problem || (run.status === "failed" ? failures[run.failure ?? "backend-error"] : outcomes[run.status])}
+      {canRepeat && (
+        <button className="quiet" disabled={coreStopped || !agent} title={agent ? undefined : "Choose an agent below first"} onClick={() => agent && void repeat(agent)}>
+          Send again
+        </button>
+      )}
+    </p>
+  );
+}
+
+const answers = { allowed: "Allowed once", denied: "Denied", expired: "Expired. The agent that asked is gone." };
 
 function Permission({ request, disabled }: { request: PermissionRequest; disabled: boolean }) {
   const [isSending, setIsSending] = useState(false);
@@ -93,7 +221,7 @@ function Permission({ request, disabled }: { request: PermissionRequest; disable
             </button>
           </>
         ) : (
-          <span>{outcomes[request.status]}</span>
+          <span>{answers[request.status]}</span>
         )}
       </div>
     </section>
@@ -101,19 +229,25 @@ function Permission({ request, disabled }: { request: PermissionRequest; disable
 }
 
 interface ComposerProps {
-  discussionId: string;
+  discussion: Discussion;
+  agent: AgentDefault;
+  projectAgent: AgentDefault;
+  catalog: AgentCatalog;
   draft: string;
-  isWorking: boolean;
+  live: Run | undefined;
   coreStopped: boolean;
+  isNew: boolean;
   onDraft: (text: string) => void;
 }
 
-function Composer({ discussionId, draft, isWorking, coreStopped, onDraft }: ComposerProps) {
+function Composer({ discussion, agent, projectAgent, catalog, draft, live, coreStopped, isNew, onDraft }: ComposerProps) {
+  const discussionId = discussion.id;
   const [problem, setProblem] = useState("");
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
   // A retry of the same text keeps its ID, so a lost answer cannot turn into a second run.
   const submission = useRef<{ id: string; text: string }>(undefined);
+  const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
 
   const change = (text: string) => {
     onDraft(text);
@@ -123,14 +257,14 @@ function Composer({ discussionId, draft, isWorking, coreStopped, onDraft }: Comp
     );
   };
 
-  const canSend = draft.trim() !== "" && !isWorking && !coreStopped;
+  const canSend = draft.trim() !== "" && !live && !coreStopped && agent !== null && !selectionProblem;
   const send = async () => {
-    if (!canSend) return;
+    if (!canSend || !agent) return;
     if (submission.current?.text !== draft) submission.current = { id: `submission-${crypto.randomUUID()}`, text: draft };
     const { id, text } = submission.current;
     try {
-      const result = await window.octave.submitMessage(discussionId, id, text);
-      if (result.status === "rejected") return setProblem("Your message was not sent.");
+      const result = await window.octave.submitMessage(discussionId, id, text, agent);
+      if (result.status === "rejected") return setProblem(result.reason in problems ? problems[result.reason as keyof typeof problems] : "Your message was not sent.");
       submission.current = undefined;
       setProblem("");
       if (latestDraft.current === text) onDraft("");
@@ -139,8 +273,13 @@ function Composer({ discussionId, draft, isWorking, coreStopped, onDraft }: Comp
     }
   };
 
-  const stopped = `Octave stopped working. Quit and start it again. ${problem || "Your work is saved."}`;
-  const hint = coreStopped ? stopped : problem || (isWorking ? "You can write now and send when the reply is finished." : "Enter to send");
+  const hint = () => {
+    if (coreStopped) return `Octave stopped working. Quit and start it again. ${problem || "Your work is saved."}`;
+    if (problem) return problem;
+    if (live) return "Write now, send when the reply is finished";
+    if (!agent) return "Choose an agent to send";
+    return selectionProblem ? problems[selectionProblem] : "Enter to send";
+  };
 
   return (
     <form
@@ -153,6 +292,7 @@ function Composer({ discussionId, draft, isWorking, coreStopped, onDraft }: Comp
       <textarea
         aria-label="Message"
         placeholder="Capture a thought or decision…"
+        autoFocus={isNew}
         maxLength={maxMessageLength}
         value={draft}
         readOnly={coreStopped}
@@ -164,27 +304,106 @@ function Composer({ discussionId, draft, isWorking, coreStopped, onDraft }: Comp
         }}
       />
       <div className="actions">
-        <span role="status">{hint}</span>
+        <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
+        {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
+        <button type="button" className="outline stop" style={{ visibility: live ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => live && void window.octave.cancelRun(live.id).catch(() => {})}>
+          Stop
+        </button>
+        <span role="status" title={hint()}>
+          {hint()}
+        </span>
         <button className="send" aria-label="Send" disabled={!canSend}>
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-            <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          <Icon name="send" />
         </button>
       </div>
     </form>
   );
 }
 
-/** Follows new text at the end, and stays put for someone who scrolled up to read. */
-function useFollowedScroll(revision: number) {
+function AgentChoice({ discussion, agent, projectAgent, catalog, isMissing, disabled }: Pick<ComposerProps, "discussion" | "agent" | "projectAgent" | "catalog"> & { isMissing: boolean; disabled: boolean }) {
+  const id = useId();
+  const [isOpen, setIsOpen] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
+  const choose = (value: AgentSelection | string) => {
+    window.octave.chooseAgent(discussion.id, typeof value === "string" ? null : value).then(
+      ({ status }) => setHasFailed(status !== "accepted"),
+      () => setHasFailed(true),
+    );
+  };
+  return (
+    <>
+      <button type="button" className={`quiet agent ${isMissing ? "missing" : ""}`} aria-label="Agent for this discussion" popoverTarget={id} disabled={disabled}>
+        <span>{agent ? describeAgent(catalog, agent) : "Choose an agent"}</span>
+        <Icon name="down" />
+      </button>
+      <div id={id} popover="auto" className="popover agent-popover" onToggle={(event) => setIsOpen(event.newState === "open")}>
+        {/* Asks the backends what they offer, so it exists only while it is open. */}
+        {isOpen && (
+          <AgentFields catalog={catalog} value={discussion.agent ?? "project"} others={[{ value: "project", label: projectAgent ? `Project default · ${describeAgent(catalog, projectAgent)}` : "Choose an agent" }]} onChange={choose} />
+        )}
+        <small>{hasFailed ? "The choice was not saved. Try again." : "Applies from the next message in this discussion."}</small>
+      </div>
+    </>
+  );
+}
+
+/** Close enough to the start to fetch the next page before the reader gets there. */
+const loadDistance = 600;
+
+interface ThreadScrollOptions {
+  discussionId: string;
+  older: number | null;
+  firstRunId: string | undefined;
+  revision: number;
+  onHistory: (page: HistoryPage) => void;
+}
+
+/** Follows new text at the end, stays put for someone reading further up, and adds older messages above without moving the text. */
+function useThreadScroll({ discussionId, older, firstRunId, revision, onHistory }: ThreadScrollOptions) {
   const ref = useRef<HTMLDivElement>(null);
   const isAtEnd = useRef(true);
-  useLayoutEffect(() => {
-    if (isAtEnd.current && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [revision]);
-  const onScroll = () => {
+  const isLoading = useRef(false);
+  const fromEnd = useRef(0);
+
+  const measure = () => {
     const { scrollHeight, scrollTop, clientHeight } = ref.current!;
     isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24;
+    fromEnd.current = scrollHeight - scrollTop;
   };
-  return { ref, onScroll };
+
+  const loadOlder = async () => {
+    if (older === null || isLoading.current) return;
+    isLoading.current = true;
+    const result = await window.octave.getHistory(discussionId, older).catch(() => undefined);
+    isLoading.current = false;
+    if (!ref.current || result?.status !== "loaded") return;
+    measure();
+    onHistory(result.page);
+  };
+
+  // The distance to the end is what older messages above leave unchanged.
+  const shownFirst = useRef(firstRunId);
+  useLayoutEffect(() => {
+    if (shownFirst.current !== undefined && shownFirst.current !== firstRunId) ref.current!.scrollTop = ref.current!.scrollHeight - fromEnd.current;
+    shownFirst.current = firstRunId;
+  }, [firstRunId]);
+
+  useLayoutEffect(() => {
+    if (isAtEnd.current) ref.current!.scrollTop = ref.current!.scrollHeight;
+  }, [revision]);
+
+  const loadIfNear = () => {
+    if (ref.current!.scrollTop < loadDistance) void loadOlder();
+  };
+  // Also when a page is too short to scroll at all.
+  useEffect(loadIfNear, [older]);
+
+  return {
+    ref,
+    loadOlder,
+    onScroll: () => {
+      measure();
+      loadIfNear();
+    },
+  };
 }

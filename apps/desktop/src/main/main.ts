@@ -1,6 +1,7 @@
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { app, ipcMain, session, type BrowserWindow } from "electron";
-import { channels, InvalidCommandError, parseCommand, type Command, type InstanceSummary } from "@octave/contracts";
+import { app, clipboard, dialog, ipcMain, Menu, session, type BrowserWindow } from "electron";
+import { channels, InvalidCommandError, isLive, parseCommand, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
@@ -40,7 +41,10 @@ function run(launch: Launch, paths: ProfilePaths) {
   const record = createDiagnostics(join(paths.logs, "main.jsonl"), { profileId: profile.id, launchId });
   let window: BrowserWindow | undefined;
   let core: CoreProcess | undefined;
+  /** Known here as well, so quitting can ask without waiting for the core. */
+  const liveRuns = new Map<string, RunStatus>();
   let isStopping = false;
+  let isAsking = false;
   let hasStopped = false;
   let isShown = false;
   let hasBeenReady = false;
@@ -76,6 +80,50 @@ function run(launch: Launch, paths: ProfilePaths) {
     });
   };
 
+  const receive = (event: WorkspaceEvent) => {
+    if (event.type === "run.changed") {
+      if (isLive(event.run.status)) liveRuns.set(event.run.id, event.run.status);
+      else liveRuns.delete(event.run.id);
+    }
+    window?.webContents.send(channels.workspaceEvent, event);
+  };
+
+  /** The only write outside the profile. The person picks the file in a system dialog. */
+  const exportText = async (fileName: string, text: string) => {
+    const options = { defaultPath: fileName, filters: [{ name: "Markdown", extensions: ["md"] }] };
+    const { canceled, filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+    if (canceled || !filePath) return { status: "cancelled" } as const;
+    return writeFile(filePath, text).then(
+      () => ({ status: "saved" }) as const,
+      () => ({ status: "failed" }) as const,
+    );
+  };
+
+  const stopAndQuit = () => {
+    if (isStopping) return;
+    record("app.stopping");
+    void stopCore().then(() => app.quit());
+  };
+
+  const askToQuit = async () => {
+    isAsking = true;
+    const total = liveRuns.size;
+    const waiting = [...liveRuns.values()].filter((status) => status === "waiting").length;
+    const { response } = await dialog.showMessageBox({
+      type: "warning",
+      message: total === 1 ? "1 agent is still active" : `${total} agents are still active`,
+      detail: `${waiting > 0 ? `${waiting === 1 ? "1 is" : `${waiting} are`} waiting for your answer. ` : ""}Stopped work shows as interrupted next time, and nothing is sent again. To keep agents running, close the window instead.`,
+      buttons: ["Stay open", "Stop and quit"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    isAsking = false;
+    record("app.quit-answered", { reason: response === 1 ? "stop" : "stay" });
+    if (response === 1) stopAndQuit();
+    // Without a window there would be nothing left to show that Octave stayed.
+    else if (!window && !isStopping) openWindow();
+  };
+
   const stopCore = async () => {
     isStopping = true;
     await core?.stop();
@@ -104,6 +152,11 @@ function run(launch: Launch, paths: ProfilePaths) {
       hasBeenReady = true;
       return null;
     }
+    if (command.type === "text.copy") {
+      clipboard.writeText(command.text);
+      return null;
+    }
+    if (command.type === "brief.export") return exportText(command.fileName, command.text);
     if (!core) throw new Error("The core has not started");
     return core.handle(command);
   };
@@ -136,15 +189,22 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (hasStopped) return;
     // Also for a second quit, which would otherwise overtake the core while it closes the database.
     event.preventDefault();
-    if (isStopping) return;
-    record("app.stopping");
-    void stopCore().then(() => app.quit());
+    if (isStopping || isAsking) return;
+    if (liveRuns.size > 0 && (launch.askBeforeQuit ?? !launch.hidden)) void askToQuit();
+    else stopAndQuit();
   });
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
 
   void app.whenReady().then(async () => {
+    // A launcher or terminal that ends Octave cannot answer a question. Chromium installs its own handlers while it
+    // starts and turns these signals into a normal quit, so handlers from before this point would be replaced.
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stopAndQuit);
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
+    // Electron's own menu also has a File menu, whose only entry on macOS is Close Window with ⌘W. Octave has one window
+    // and no tabs, so that key would mostly be pressed by habit.
+    if (process.platform === "darwin") {
+      Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]));
+    }
     if (!launch.hidden) app.dock?.setIcon(join(import.meta.dirname, "icon.png"));
 
     const starting = new CoreProcess(
@@ -159,9 +219,10 @@ function run(launch: Launch, paths: ProfilePaths) {
       },
       {
         temporaryFolder: paths.tmp,
-        onEvent: (event) => window?.webContents.send(channels.workspaceEvent, event),
+        onEvent: receive,
         onExit: () => {
           record("core.stopped");
+          liveRuns.clear();
           if (!isStopping) window?.webContents.send(channels.coreStopped);
         },
       },
