@@ -7,10 +7,10 @@ export * from "./quota.ts";
 export * from "./steering.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
-import type { Brief } from "./brief.ts";
+import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefResults, type BriefWork } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
-import { parseIdeasCommand, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
+import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import type { AgentQuota } from "./quota.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
 import type { ReplyUsage } from "./usage.ts";
@@ -103,6 +103,7 @@ export interface WorkspaceSnapshot {
   quotas: AgentQuota[];
   decisions: DecisionRecord[];
   briefs: Record<string, Brief>;
+  briefWork: BriefWork;
   ideas: IdeasSnapshot;
   designs: DesignsSnapshot;
   sidebarWidth: number;
@@ -126,6 +127,7 @@ export type WorkspaceChange =
   | { type: "quota.changed"; quota: AgentQuota }
   | SteerChange
   | IdeasChange
+  | BriefChange
   | DesignsChange;
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
@@ -191,13 +193,13 @@ export type CoreCommand =
   | { type: "decision.save"; decision: DecisionRecord }
   | { type: "comment.save"; comment: PassageComment }
   | { type: "comment.remove"; discussionId: string; commentId: string }
-  | { type: "brief.save"; discussionId: string; brief: Brief }
+  | BriefCommand
   | IdeasCommand
   | DesignsCommand;
 
 export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string };
 
-export interface CommandResults extends IdeasResults, DesignsResults {
+export interface CommandResults extends IdeasResults, BriefResults, DesignsResults {
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -214,7 +216,7 @@ export interface CommandResults extends IdeasResults, DesignsResults {
   "project.update": ChangeResult<"unknown-project">;
   "discussion.create": ChangeResult<"unknown-project" | "id-conflict">;
   "discussion.rename": ChangeResult<"unknown-discussion">;
-  "discussion.close": ChangeResult<"unknown-discussion" | "run-active">;
+  "discussion.close": ChangeResult<"unknown-discussion" | "run-active" | "draft-active">;
   "discussion.reopen": ChangeResult<"unknown-discussion">;
   "discussion.link": ChangeResult<"unknown-discussion" | "unknown-project">;
   "discussion.choose-agent": ChangeResult<"unknown-discussion">;
@@ -222,7 +224,6 @@ export interface CommandResults extends IdeasResults, DesignsResults {
   "decision.save": ChangeResult<"unknown-discussion" | "unknown-source">;
   "comment.save": ChangeResult<"unknown-discussion" | "unknown-source" | "already-sent">;
   "comment.remove": ChangeResult<"unknown-discussion">;
-  "brief.save": ChangeResult<"unknown-discussion">;
   "instance.summary": InstanceSummary;
   "window.ready": null;
   "text.copy": null;
@@ -260,6 +261,7 @@ export interface OctaveBridge {
   saveComment(comment: PassageComment): Promise<CommandResults["comment.save"]>;
   removeComment(discussionId: string, commentId: string): Promise<CommandResults["comment.remove"]>;
   saveBrief(discussionId: string, brief: Brief): Promise<CommandResults["brief.save"]>;
+  briefs: BriefBridge;
   ideas: IdeasBridge;
   designs: DesignsBridge;
   copyText(text: string): Promise<null>;
@@ -378,14 +380,8 @@ function parseSubmittedDraft(value: unknown): SubmittedDraft {
   return { text: parseText(input["text"], "text"), commentIds: parseIds(input["commentIds"], "commentIds") };
 }
 
-function parseBrief(value: unknown): Brief {
-  const input = object(value, "goal", "openQuestions", "acceptanceChecks", "excludedDecisionIds");
-  return {
-    goal: parseText(input["goal"], "goal"),
-    openQuestions: parseText(input["openQuestions"], "openQuestions"),
-    acceptanceChecks: parseText(input["acceptanceChecks"], "acceptanceChecks"),
-    excludedDecisionIds: parseIds(input["excludedDecisionIds"], "excludedDecisionIds"),
-  };
+function refuse(reason: string): never {
+  throw new InvalidCommandError(reason);
 }
 
 /** Rejects unknown commands, unknown fields and values of the wrong shape. */
@@ -492,9 +488,6 @@ export function parseCommand(value: unknown): Command {
     case "comment.remove":
       fields("discussionId", "commentId");
       return { type: "comment.remove", discussionId: id("discussionId"), commentId: id("commentId") };
-    case "brief.save":
-      fields("discussionId", "brief");
-      return { type: "brief.save", discussionId: id("discussionId"), brief: parseBrief(input["brief"]) };
     case "text.copy":
       fields("text");
       return { type: "text.copy", text: text() };
@@ -509,7 +502,7 @@ export function parseCommand(value: unknown): Command {
       const fileName = input["fileName"];
       // Only a suggestion for the save dialog, but it must not carry a folder.
       if (typeof fileName !== "string" || !/^[\p{L}\p{N}-]{1,80}\.md$/u.test(fileName)) throw new InvalidCommandError("Invalid file name");
-      return { type: "brief.export", fileName, text: text() };
+      return { type: "brief.export", fileName, text: parseMarkdown(input["text"], { refuse }) };
     }
     case "design.export": {
       fields("fileName", "html");
@@ -520,11 +513,8 @@ export function parseCommand(value: unknown): Command {
       return { type: "design.export", fileName, html };
     }
     default: {
-      const refuse = (reason: string): never => {
-        throw new InvalidCommandError(reason);
-      };
-      const reader = { fields, id: parseId, text: parseText, object, count: parseCount, refuse };
-      return parseIdeasCommand(input, reader) ?? parseDesignsCommand(input, reader) ?? refuse("Unknown command");
+      const read: CommandReader = { fields, id: parseId, text: parseText, object, count: parseCount, refuse };
+      return parseBriefCommand(input, read, parseSelection) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? refuse("Unknown command");
     }
   }
 }

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { designsMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
+import { briefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
 
 /** Append only. The position in this list is the schema version. */
@@ -218,6 +219,7 @@ export const migrations: readonly string[] = [
   ideasMigration,
   settledSuggestionsMigration,
   designsMigration,
+  briefsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

@@ -85,6 +85,12 @@ function run(launch: Launch, paths: ProfilePaths) {
       if (isLive(event.run.status)) liveRuns.set(event.run.id, event.run.status);
       else liveRuns.delete(event.run.id);
     }
+    // A draft of a brief also ends with the app, and it may have used something already.
+    if (event.type === "brief.draft-changed") {
+      const { id, status } = event.draft;
+      if (status === "running" || status === "stopping") liveRuns.set(id, "streaming");
+      else liveRuns.delete(id);
+    }
     window?.webContents.send(channels.workspaceEvent, event);
   };
 

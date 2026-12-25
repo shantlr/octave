@@ -1,96 +1,205 @@
-import { briefFileName, maxMessageLength, renderBrief, type Brief, type DecisionRecord, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { briefFileName, briefSections, maxMessageLength, renderBrief, type AgentSelection, type Brief, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice, type WorkspaceSnapshot } from "@octave/contracts";
 import { useState } from "react";
 import { Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
+import { briefWorkOf } from "./handoff/brief-state.ts";
+import { DraftBar } from "./handoff/draft-bar.tsx";
+import { DraftNotes } from "./handoff/draft-notes.tsx";
+import "./handoff/handoff.css";
+import { addItems, openSections } from "./handoff/merge.ts";
+import { ReadyPanel } from "./handoff/ready-panel.tsx";
+import { SourcesPanel } from "./handoff/sources-panel.tsx";
+import { SuggestionsPanel, type Before } from "./handoff/suggestions-panel.tsx";
+import { useDraft } from "./handoff/use-draft.ts";
+import { sectionNames } from "./handoff/words.ts";
 import { HandoffNotes } from "./ideas/handoff-notes.tsx";
 
-const fields = [
-  { key: "goal", label: "Goal", hint: "What should change, and for whom?" },
-  { key: "openQuestions", label: "Open questions", hint: "One per line" },
-  { key: "acceptanceChecks", label: "Acceptance checks", hint: "One per line" },
-] as const;
+const hints: Record<BriefSection, string> = {
+  goal: "What should change, and for whom?",
+  openQuestions: "One per line",
+  acceptanceChecks: "One per line",
+  ruledOut: "One per line, with the reason",
+  parked: "One per line",
+};
+
+type Tab = "preview" | "suggestions" | "sources" | "ready";
+
+/** What a section was before a choice, by draft. Kept while a decision takes the place of this dialog. */
+const undoable = new Map<string, Partial<Record<BriefSection, Before>>>();
 
 interface HandoffProps {
   discussion: Discussion;
   workspace: WorkspaceSnapshot;
   brief: Brief;
+  /** The agent of the discussion. A draft uses it unless another one is chosen here. */
+  agent: AgentSelection | null;
   onBrief: (brief: Brief) => void;
   onDecide: (decision: DecisionDraft) => void;
+  onShow: (entryId: string) => void;
   onClose: () => void;
 }
 
-export function Handoff({ discussion, workspace, brief, onBrief, onDecide, onClose }: HandoffProps) {
+export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide, onShow, onClose }: HandoffProps) {
   const [status, setStatus] = useState("");
+  const [tab, setTab] = useState<Tab>("preview");
+  const [revisionId, setRevisionId] = useState<string>();
+  const { latest, suggested, revisions } = briefWorkOf(workspace.briefWork, discussion.id);
+  const drafting = useDraft({ discussionId: discussion.id, workspace, brief, agent, draft: latest });
   const decisions = workspace.decisions.filter(({ discussionId, status }) => discussionId === discussion.id && status === "active");
   const markdown = renderBrief({ discussion, projects: workspace.projects, decisions, brief });
+  const lastRevision = revisions.at(-1);
+  const isApproved = lastRevision?.markdown === markdown;
+  const openCount = suggested ? openSections(brief, suggested).length : 0;
 
+  const report = (work: Promise<{ status: string }>, failed: string) =>
+    work.then(
+      (result) => setStatus(result.status === "accepted" ? "" : failed),
+      () => setStatus(failed),
+    );
   const change = (changes: Partial<Brief>) => {
     const next = { ...brief, ...changes };
     onBrief(next);
-    window.octave.saveBrief(discussion.id, next).then(
-      () => setStatus(""),
-      () => setStatus("Your last change was not saved."),
-    );
+    void report(window.octave.saveBrief(discussion.id, next), "Your last change was not saved.");
   };
-  const copy = () =>
-    window.octave.copyText(markdown).then(
+  const choose = (section: BriefSection, choice: SuggestionChoice | null, next: Brief, previous = brief) => {
+    const known = undoable.get(suggested!.id) ?? {};
+    undoable.set(suggested!.id, { ...known, [section]: choice ? { brief: previous, after: next[section] } : undefined });
+    onBrief(next);
+    return report(window.octave.briefs.choose(suggested!.id, section, choice, next), "Your last change was not saved.");
+  };
+  const undo = (section: BriefSection) => {
+    const { brief: previous } = undoable.get(suggested!.id)?.[section] ?? { brief };
+    const others = brief.evidence.filter((evidence) => evidence.section !== section);
+    void choose(section, null, { ...brief, [section]: previous[section], evidence: [...others, ...previous.evidence.filter((evidence) => evidence.section === section)] });
+  };
+  const addAll = () => {
+    let next = brief;
+    for (const section of openSections(brief, suggested!)) {
+      const added = addItems(next, section, suggested!.proposal![section]);
+      if (!added) continue;
+      void choose(section, "added", added, next);
+      next = added;
+    }
+  };
+  const approve = async () => {
+    const id = `brief-${crypto.randomUUID()}`;
+    const result = await window.octave.briefs.approve(discussion.id, id, brief, markdown).catch(() => undefined);
+    if (result?.status === "accepted") {
+      setStatus("");
+      setRevisionId(id);
+      setTab("ready");
+    } else setStatus(result?.reason === "out-of-date" ? "Something changed just now. Look at the preview again." : "The brief was not marked ready. Try again.");
+  };
+  const copy = (text: string) =>
+    void window.octave.copyText(text).then(
       () => setStatus("Copied"),
       () => setStatus("Could not copy the brief."),
     );
-  const save = () =>
-    window.octave.exportBrief(briefFileName(discussion.title), markdown).then(
+  const save = (name: string, text: string) =>
+    void window.octave.exportBrief(name, text).then(
       (result) => setStatus({ saved: "Saved", cancelled: "", failed: "Could not write the file. Choose another folder." }[result.status]),
       () => setStatus("Could not save the brief."),
     );
+  const show = (next: Tab) => {
+    setStatus("");
+    setTab(next);
+  };
+
+  // A tab can lose what it shows only when another profile state is loaded.
+  const revision = revisions.find(({ id }) => id === revisionId) ?? lastRevision;
+  const shown = (tab === "suggestions" && !suggested) || (tab === "ready" && !revision) ? "preview" : tab;
+  const tabs: { id: Tab; label: string; count?: number; isDisabled?: boolean }[] = [
+    { id: "preview", label: "Preview" },
+    { id: "suggestions", label: "Suggestions", count: openCount, isDisabled: !suggested },
+    { id: "sources", label: "Sources" },
+    { id: "ready", label: "Ready", isDisabled: !revision },
+  ];
 
   return (
     <Dialog label="Handoff" className="handoff" onClose={onClose}>
-      <div className="brief-fields">
-        <h2>Handoff</h2>
-        <p className="lead">A brief for the next agent or person. Messages and drafts stay here.</p>
-        {fields.map(({ key, label, hint }) => (
-          <div key={key}>
-            <label className="field-label" htmlFor={`brief-${key}`}>
-              {label}
-            </label>
-            <textarea id={`brief-${key}`} rows={3} placeholder={hint} maxLength={maxMessageLength} value={brief[key]} onChange={({ target }) => change({ [key]: target.value })} />
-          </div>
-        ))}
-        <HandoffNotes discussion={discussion} workspace={workspace} goal={brief.goal} onGoal={(goal) => change({ goal })} />
-        <fieldset>
-          <legend className="field-label">Decisions</legend>
-          {decisions.length === 0 && <p className="none">None yet.</p>}
-          {decisions.map((decision) => (
-            <DecisionRow
-              key={decision.id}
-              decision={decision}
-              isIncluded={!brief.excludedDecisionIds.includes(decision.id)}
-              onInclude={(isIncluded) => change({ excludedDecisionIds: isIncluded ? brief.excludedDecisionIds.filter((id) => id !== decision.id) : [...brief.excludedDecisionIds, decision.id] })}
-              onEdit={() => onDecide({ record: decision, isNew: false })}
-            />
+      <div className="brief-side">
+        <div className="brief-fields">
+          <h2>Handoff</h2>
+          <p className="lead">A brief for the next agent or person. Only a goal is needed.</p>
+          {briefSections.map((section) => (
+            <div key={section}>
+              <label className="field-label" htmlFor={`brief-${section}`}>
+                {sectionNames[section]}
+              </label>
+              <textarea id={`brief-${section}`} rows={section === "ruledOut" || section === "parked" ? 2 : 3} placeholder={hints[section]} maxLength={maxMessageLength} value={brief[section]} onChange={({ target }) => change({ [section]: target.value })} />
+            </div>
           ))}
-          <button
-            className="outline add-decision"
-            onClick={() => onDecide({ record: { id: `decision-${crypto.randomUUID()}`, discussionId: discussion.id, sourceEntryId: null, text: "", rationale: "", status: "active" }, isNew: true })}
-          >
-            <Icon name="plus" /> Add a decision
-          </button>
-        </fieldset>
+          <HandoffNotes discussion={discussion} workspace={workspace} goal={brief.goal} onGoal={(goal) => change({ goal })} />
+          <DraftNotes discussion={discussion} workspace={workspace} includedNoteIds={brief.includedNoteIds} onInclude={(includedNoteIds) => change({ includedNoteIds })} />
+          <fieldset>
+            <legend className="field-label">Decisions</legend>
+            {decisions.length === 0 && <p className="none">None yet.</p>}
+            {decisions.map((decision) => (
+              <DecisionRow
+                key={decision.id}
+                decision={decision}
+                isIncluded={!brief.excludedDecisionIds.includes(decision.id)}
+                onInclude={(isIncluded) => change({ excludedDecisionIds: isIncluded ? brief.excludedDecisionIds.filter((id) => id !== decision.id) : [...brief.excludedDecisionIds, decision.id] })}
+                onEdit={() => onDecide({ record: decision, isNew: false })}
+              />
+            ))}
+            <button
+              className="outline add-decision"
+              onClick={() => onDecide({ record: { id: `decision-${crypto.randomUUID()}`, discussionId: discussion.id, sourceEntryId: null, text: "", rationale: "", status: "active" }, isNew: true })}
+            >
+              <Icon name="plus" /> Add a decision
+            </button>
+          </fieldset>
+        </div>
+        <DraftBar
+          workspace={workspace}
+          agent={drafting.agent}
+          onAgent={drafting.choose}
+          inspected={drafting.inspected}
+          draft={latest}
+          openCount={openCount}
+          problem={drafting.problem}
+          isStarting={drafting.isStarting}
+          onDraft={() => void drafting.start()}
+          onStop={() => void drafting.stop()}
+          onReview={() => show("suggestions")}
+          onSources={() => show("sources")}
+        />
       </div>
       <div className="brief-preview">
-        <h3>Preview</h3>
-        <pre tabIndex={0} aria-label="Brief preview">
-          {markdown}
-        </pre>
-        <footer>
-          <span role="status">{status}</span>
-          <button className="outline" onClick={() => void save()}>
-            Save as…
-          </button>
-          <button className="primary" onClick={() => void copy()}>
-            Copy Markdown
-          </button>
-        </footer>
+        <div className="brief-tabs" role="group" aria-label="Show">
+          {tabs.map(({ id, label, count = 0, isDisabled = false }) => (
+            <button key={id} type="button" aria-pressed={shown === id} disabled={isDisabled} onClick={() => show(id)}>
+              {label}
+              {count > 0 && <span className="brief-tab-count">{count}</span>}
+            </button>
+          ))}
+        </div>
+        {shown === "suggestions" && <SuggestionsPanel brief={brief} draft={suggested!} before={undoable.get(suggested!.id) ?? {}} onChoose={(section, choice, next) => void choose(section, choice, next)} onUndo={undo} onAddAll={addAll} onShow={onShow} />}
+        {shown === "sources" && <SourcesPanel input={drafting.inspected?.input} brief={brief} workspace={workspace} onShow={onShow} />}
+        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onShow={onShow} onCopy={copy} onSave={save} />}
+        {shown === "preview" && (
+          <>
+            <pre tabIndex={0} aria-label="Brief preview">
+              {markdown}
+            </pre>
+            {/* An answer to a button takes the place of the state for a moment, so nothing below moves. */}
+            <p className="brief-ready-state" role="status">
+              {status || (brief.goal.trim() === "" ? "Write a goal to mark this ready." : !lastRevision ? "Not marked ready yet." : isApproved ? `Same as Ready ${lastRevision.number}.` : `Changed since Ready ${lastRevision.number}, which stays as it was.`)}
+            </p>
+            <footer>
+              <button className="outline" onClick={() => save(briefFileName(discussion.title), markdown)}>
+                Save as…
+              </button>
+              <button className="outline" onClick={() => copy(markdown)}>
+                Copy Markdown
+              </button>
+              <button className="primary" disabled={brief.goal.trim() === "" || isApproved} onClick={() => void approve()}>
+                Mark ready
+              </button>
+            </footer>
+          </>
+        )}
       </div>
     </Dialog>
   );

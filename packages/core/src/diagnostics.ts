@@ -58,6 +58,11 @@ export type DiagnosticName =
   | "steer.sent"
   | "rates.refreshed"
   | "rates.refresh-failed"
+  | "brief.started"
+  | "brief.completed"
+  | "brief.cancelled"
+  | "brief.failed"
+  | "brief.approved"
   | "adapter.finished"
   | "adapter.checked";
 

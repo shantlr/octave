@@ -1,11 +1,19 @@
 import { methods } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { BackendId } from "../src/events.ts";
+import type { Ledger, Outcome } from "../src/ledger.ts";
 import { startAgent } from "../src/launch.ts";
 import { providers } from "../src/providers.ts";
 import { connectClient } from "../src/session.ts";
 
 export function startLive(backendId: BackendId, cwd: string) {
   return startAgent(providers[backendId], import.meta.url, cwd);
+}
+
+/** Ends a counted test. One that completed has to say what it used, or the script fails. */
+export function settle(ledger: Ledger, attempt: number, outcome: Outcome) {
+  if (ledger.finish(attempt, outcome).isReported) return;
+  console.error(`       NOT REPORTED: this test (${outcome.end}) did not say all that it used, so it counts as its whole token limit`);
+  if (outcome.end === "completed") process.exitCode = 1;
 }
 
 /** Removes a test from the history that the person sees in the agent itself. */

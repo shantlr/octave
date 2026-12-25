@@ -1,4 +1,5 @@
 import type { AgentCatalog, AgentSelection, Decision, RunFailure, RunUsage, UsageSource } from "@octave/contracts";
+import { sampleDraft } from "./brief/sample.ts";
 import { sampleCatalog } from "./sample-catalog.ts";
 import type { SteerableConnection, SteerableMessage, SteerUpdate } from "./steering.ts";
 
@@ -67,6 +68,13 @@ export interface AgentConnector {
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
   /** Used instead of `connect` where it exists. Without it, nobody can write while the agent works. */
   connectSteerable?(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection;
+  /** Whether this backend can be started so that its model is offered no tool at all. Asking a model not to use them is not enough. */
+  canIsolate?(backendId: string): boolean;
+  /**
+   * One request without tools, files or a stored session, apart from everything else in its discussion. Throws for a backend
+   * that cannot do that. Without this method, nothing can be drafted.
+   */
+  connectIsolated?(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
 }
 
 export type Step =
@@ -112,6 +120,9 @@ export class ScriptedAgent implements AgentConnector {
   readonly stats = { connections: 0, answers: 0, cancellations: 0 };
   #catalog = sampleCatalog;
   #onCatalogChange: (catalog: AgentCatalog) => void = () => {};
+  #nextDraft: Step[] | undefined;
+  /** What the last isolated request was given. */
+  lastDraftPrompt: string | undefined;
 
   constructor(options: ScriptedAgentOptions) {
     this.#options = options;
@@ -141,10 +152,32 @@ export class ScriptedAgent implements AgentConnector {
   }
 
   connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
+    return this.#open(run, this.#options.script(run), onMessage);
+  }
+
+  /** One of the samples cannot, so a window has both cases. */
+  canIsolate(backendId: string) {
+    return backendId === "sample";
+  }
+
+  connectIsolated(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
+    if (!this.canIsolate(run.selection.backendId)) throw new Error("This sample cannot work without tools");
+    this.lastDraftPrompt = run.prompt;
+    const steps = this.#nextDraft ?? [{ type: "text", text: sampleDraft(run.prompt) }, { type: "completed" }];
+    this.#nextDraft = undefined;
+    return this.#open(run, steps, onMessage as (message: SteerableMessage) => void);
+  }
+
+  /** Replaces the answer to the next isolated request, to test what an agent can do wrong. */
+  setNextDraft(steps: Step[]) {
+    this.#nextDraft = steps;
+  }
+
+  #open(run: AgentRun, steps: Step[], onMessage: (message: SteerableMessage) => void): SteerableConnection {
     this.stats.connections += 1;
     const script: LiveScript = {
       runId: run.runId,
-      steps: this.#options.script(run),
+      steps,
       sequence: 0,
       waitingFor: undefined,
       last: undefined,

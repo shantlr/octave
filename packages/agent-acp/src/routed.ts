@@ -1,7 +1,7 @@
 import type { AgentCatalog } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun, SteerableConnection, SteerableMessage } from "@octave/core";
 
-type SteerableConnector = AgentConnector & Required<Pick<AgentConnector, "connectSteerable">>;
+type SteerableConnector = AgentConnector & Required<Pick<AgentConnector, "connectSteerable" | "canIsolate" | "connectIsolated">>;
 
 /** Keeps sample data and real agents apart. */
 export class RoutedConnector implements AgentConnector {
@@ -36,6 +36,15 @@ export class RoutedConnector implements AgentConnector {
 
   connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
     return this.#for(run).connectSteerable(run, onMessage);
+  }
+
+  canIsolate(backendId: string) {
+    const isLive = this.#live.catalog.backends.some(({ id }) => id === backendId);
+    return (isLive ? this.#live : this.#sample).canIsolate(backendId);
+  }
+
+  connectIsolated(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
+    return this.#for(run).connectIsolated(run, onMessage);
   }
 
   #for(run: AgentRun) {

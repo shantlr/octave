@@ -14,8 +14,8 @@ import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
-import { defaultAllowance, Ledger, sharedLedger } from "../src/ledger.ts";
-import { forget } from "./agents.ts";
+import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
+import { forget, settle } from "./agents.ts";
 
 /** Three replies in a hidden, disposable Octave, with a message to the agent in the middle of each. Or two at the same time. */
 const { values } = parseArgs({
@@ -24,8 +24,6 @@ const { values } = parseArgs({
     rehearse: { type: "boolean", default: false },
     /** One reply of each agent, both at work at the same time. */
     together: { type: "boolean", default: false },
-    /** Raises the number of live tests a day, if the person allowed it. */
-    attempts: { type: "string", default: String(defaultAllowance.attemptsPerDay) },
     screenshots: { type: "string" },
   },
 });
@@ -37,7 +35,7 @@ type Global = { octave: OctaveBridge };
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-steering-")));
 const build = join(desktopRoot, "out", "live", newId());
-const ledger = isLive ? new Ledger(sharedLedger, { ...defaultAllowance, attemptsPerDay: Number(values.attempts) }) : undefined;
+const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
 if (standIns) standIns.onAgent = (agent) => playAlone(agent, 3000);
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: isLive ? "development" : "test" };
@@ -76,6 +74,9 @@ async function openDiscussion(selection: AgentSelection) {
   await page.keyboard.press("Escape");
 }
 
+/** A message that arrives late starts a second run, which used something as well. */
+const tokensOf = async (discussionId: string | undefined) => reportedTokens((await workspace()).runs.filter((run) => run.discussionId === discussionId).map(({ usage }) => usage));
+
 /** One reply in a discussion of its own, counted before it starts. */
 async function converse(name: string, selection: AgentSelection, prompt: string, during: () => Promise<void>) {
   await openDiscussion(selection);
@@ -91,8 +92,8 @@ async function converse(name: string, selection: AgentSelection, prompt: string,
   } finally {
     const run = await newest(selection.backendId).catch(() => undefined);
     end = run?.failure ?? run?.status ?? end;
-    tokens = run?.usage?.totalTokens ?? null;
-    if (attempt !== undefined) ledger!.finish(attempt, { end, elapsedMs: Date.now() - startedAt, tokens, costUsd: run?.usage?.costUsd ?? null });
+    tokens = await tokensOf(run?.discussionId).catch(() => null);
+    if (attempt !== undefined) settle(ledger!, attempt, { end, elapsedMs: Date.now() - startedAt, tokens, costUsd: run?.usage?.costUsd ?? null });
     for (const pid of processTree(app!.process().pid!)) seen.add(pid);
   }
   const { runs, entries, steers } = await workspace();
@@ -193,7 +194,7 @@ async function converseTogether() {
   } finally {
     for (const [index, id] of attempts.entries()) {
       const run = await newest(both[index]!).catch(() => undefined);
-      ledger!.finish(id, { end: run?.failure ?? run?.status ?? "error", elapsedMs: Date.now() - startedAt, tokens: run?.usage?.totalTokens ?? null, costUsd: run?.usage?.costUsd ?? null });
+      settle(ledger!, id, { end: run?.failure ?? run?.status ?? "error", elapsedMs: Date.now() - startedAt, tokens: await tokensOf(run?.discussionId).catch(() => null), costUsd: run?.usage?.costUsd ?? null });
     }
     for (const pid of processTree(app!.process().pid!)) seen.add(pid);
   }

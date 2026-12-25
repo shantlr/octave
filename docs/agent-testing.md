@@ -32,7 +32,7 @@ Historical [ACP session loading](https://agentclientprotocol.com/protocol/sessio
 
 ## Shared live allowance
 
-The user wants more freedom to investigate real provider behavior. The previous two-attempt daily ceiling was too restrictive. Shared usage monitoring across worktrees is agreed. Distinguish interactive debugging from unattended maintenance. Numerical settings remain proposals.
+The user wants more freedom to investigate real provider behavior. The previous two-attempt daily ceiling was too restrictive. Shared usage monitoring across worktrees is agreed. Distinguish interactive debugging from unattended maintenance. The limit is 5 million tokens in any 24 hours, and there is none on the number of tests. In return, every test has to report truthfully what it used. Other numerical settings remain proposals.
 
 For a concrete investigation, try a short series of live probes. Each probe should have a purpose, such as reproducing the symptom, isolating a capability gap or checking a fix. Capture a sanitized fixture when useful. After two unsuccessful fixes, collect diagnostic evidence before another attempt. Replays handle routine regressions. Use live verification again where the real adapter matters.
 
@@ -40,7 +40,7 @@ For a concrete investigation, try a short series of live probes. Each probe shou
 - Use one local test launcher with a per-user ledger outside all checkout and disposable profile directories. Use a mock ledger for tests of the limiter. If the real ledger is unavailable or the deadline cannot be enforced, skip the live run and explain why.
 - Use a new short session, a fixed small prompt and a synthetic working directory. Allow only the specific read needed for the scenario. Disable unrelated integrations and tools. Use a scenario-specific timeout, initially 60 seconds for small probes, and terminate only the owned process tree. Enforce output limits where available.
 - Use an existing supported subscription login only. Never fall back to metered API credentials or another provider. When the billing route is unclear, skip live execution. Keep login material out of profiles, fixtures and logs.
-- Record the reason, attempt count, elapsed time, stop reason and reported usage when available. Show missing usage as unknown. Request and time limits cannot guarantee an exact token or subscription quota ceiling. Never estimate a percentage of the user's remaining plan from token counts.
+- Record the reason, attempt count, elapsed time, stop reason and reported usage when available. Show missing or partial usage as unknown, and count it as the whole token limit of the test. A test that completes without a whole report fails. Request and time limits cannot guarantee an exact token or subscription quota ceiling. Never estimate a percentage of the user's remaining plan from token counts.
 - No live calls for routine CI, application launches or replay failures. A test skipped for budget reasons is labeled skipped. The shared ledger covers this machine only. Remote runners use replay until coordination exists.
 
 ## First proof

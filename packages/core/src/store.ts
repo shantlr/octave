@@ -1,5 +1,6 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { BriefStore } from "./brief/store.ts";
 import { DesignStore } from "./designs/store.ts";
 import { StartupError } from "./errors.ts";
 import { IdeaStore } from "./ideas/store.ts";
@@ -49,6 +50,7 @@ export const historyPageSize = 30;
 /** The only owner of a profile's database. */
 export class Store {
   readonly #database: DatabaseSync;
+  readonly briefs: BriefStore;
   readonly ideas: IdeaStore;
   readonly designs: DesignStore;
 
@@ -60,6 +62,7 @@ export class Store {
       this.#database.close();
       throw error;
     }
+    this.briefs = new BriefStore(this.#database);
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
   }
@@ -86,6 +89,10 @@ export class Store {
 
   findProject(id: string) {
     return this.#projects(`WHERE id = ?`, id)[0];
+  }
+
+  projects() {
+    return this.#projects();
   }
 
   updateProject({ id, name, color, agentOverride }: Project) {
@@ -221,10 +228,6 @@ export class Store {
   /** Puts the comments of a message that was not read back into the draft. */
   releaseComments(steerId: string) {
     return this.#all(`UPDATE passage_comments SET steer_id = NULL WHERE steer_id = ? AND run_id IS NULL RETURNING ${commentColumns}`, steerId) as PassageComment[];
-  }
-
-  saveBrief(discussionId: string, brief: Brief) {
-    this.#run(`INSERT INTO briefs (discussion_id, content) VALUES (?, ?) ON CONFLICT (discussion_id) DO UPDATE SET content = excluded.content`, discussionId, JSON.stringify(brief));
   }
 
   saveDraft(discussionId: string, text: string) {
@@ -479,7 +482,6 @@ export class Store {
     const discussions = this.#discussions();
     const pages = discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => ({ id, ...this.history(id, null) }));
     const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts`) as { discussionId: string; text: string }[];
-    const briefs = this.#all(`SELECT discussion_id AS discussionId, content FROM briefs`) as { discussionId: string; content: string }[];
     const settings = this.#get(`SELECT sidebar_width AS sidebarWidth FROM window_settings`) as { sidebarWidth: number } | undefined;
 
     return {
@@ -494,7 +496,8 @@ export class Store {
       steers: this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as Steer[],
       quotas: this.quotas(),
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],
-      briefs: Object.fromEntries(briefs.map(({ discussionId, content }) => [discussionId, JSON.parse(content) as Brief])),
+      briefs: this.briefs.briefs(),
+      briefWork: this.briefs.snapshot(),
       ideas: this.ideas.snapshot(),
       designs: this.designs.snapshot(),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,

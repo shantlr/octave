@@ -12,8 +12,8 @@ import { choose } from "../../../tests/support/select.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
-import { Ledger, sharedLedger } from "../src/ledger.ts";
-import { forget } from "./agents.ts";
+import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
+import { forget, settle } from "./agents.ts";
 
 /** One short conversation with both agents in a hidden, disposable Octave. Four messages, each counted before it is sent. */
 const claude: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
@@ -68,7 +68,7 @@ async function send(purpose: string, text: string, selection: AgentSelection, wh
       await whileRunning?.(run, reply);
       continue;
     }
-    ledger.finish(attempt, { end: run.failure ?? run.status, elapsedMs: Date.now() - startedAt, tokens: run.usage?.totalTokens ?? null, costUsd: run.usage?.costUsd ?? null });
+    settle(ledger, attempt, { end: run.failure ?? run.status, elapsedMs: Date.now() - startedAt, tokens: reportedTokens([run.usage]), costUsd: run.usage?.costUsd ?? null });
     console.log(`${purpose}: ${run.status}${run.failure ? ` (${run.failure})` : ""}, ${Date.now() - startedAt} ms, ${run.usage?.totalTokens ?? "unknown"} tokens, ${JSON.stringify(run.effectiveAgent)}\n  ${JSON.stringify(reply.slice(0, 120))}`);
     return { run, reply };
   }

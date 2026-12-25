@@ -47,7 +47,8 @@ function control(action: AgentControl): AgentStats {
   else if (action.type === "disconnect") agent.disconnect(action.runId);
   else if (action.type === "replay-last") agent.replayLast(action.runId);
   else if (action.type === "set-available") agent.setAvailable(action.backendId, action.isAvailable);
-  return { ...agent.stats, ...agents.stats() };
+  else if (action.type === "set-next-draft") agent.setNextDraft(action.steps);
+  return { ...agent.stats, ...agents.stats(), lastDraftPrompt: agent.lastDraftPrompt ?? null };
 }
 
 function getRunning() {

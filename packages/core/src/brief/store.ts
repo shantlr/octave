@@ -1,0 +1,168 @@
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { emptyBrief, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type BriefSection, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
+import type { RunRates } from "../pricing/rates.ts";
+import type { UsageRecord } from "../pricing/usage.ts";
+
+const draftColumns = `id, discussion_id AS discussionId, status, failure, agent, effective_agent AS effectiveAgent, usage, input, base, proposal, dropped_items AS droppedItems, choices, started_at AS startedAt`;
+const revisionColumns = `id, discussion_id AS discussionId, number, title, markdown, evidence, decisions, artifacts, approved_at AS approvedAt`;
+
+/** The brief tables of a profile. The connection belongs to the store of the core. */
+export class BriefStore {
+  readonly #database: DatabaseSync;
+
+  constructor(database: DatabaseSync) {
+    this.#database = database;
+  }
+
+  save(discussionId: string, brief: Brief) {
+    this.#run(`INSERT INTO briefs (discussion_id, content) VALUES (?, ?) ON CONFLICT (discussion_id) DO UPDATE SET content = excluded.content`, discussionId, JSON.stringify(brief));
+  }
+
+  addDraft({ id, discussionId, status, agent, input, base, startedAt }: BriefDraft) {
+    this.#run(
+      `INSERT INTO brief_drafts (id, discussion_id, status, agent, input, base, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      discussionId,
+      status,
+      JSON.stringify(agent),
+      JSON.stringify(input),
+      JSON.stringify(base),
+      startedAt,
+    );
+  }
+
+  findDraft(id: string) {
+    return this.#drafts(`WHERE id = ?`, id)[0];
+  }
+
+  liveDrafts() {
+    return this.#drafts(`WHERE status IN ('running', 'stopping')`);
+  }
+
+  setStatus(id: string, status: DraftStatus, failure: DraftFailure | null = null) {
+    this.#run(`UPDATE brief_drafts SET status = ?, failure = ? WHERE id = ?`, status, failure, id);
+  }
+
+  setSource(id: string, source: UsageSource) {
+    this.#run(`UPDATE brief_drafts SET source = ? WHERE id = ?`, source, id);
+  }
+
+  setEffectiveAgent(id: string, agent: AgentSelection) {
+    this.#run(`UPDATE brief_drafts SET effective_agent = ? WHERE id = ?`, JSON.stringify(agent), id);
+  }
+
+  setUsage(id: string, usage: RunUsage, rates: RunRates | null) {
+    this.#run(`UPDATE brief_drafts SET usage = ?, rates = ? WHERE id = ?`, JSON.stringify(usage), rates && JSON.stringify(rates), id);
+  }
+
+  setProposal(id: string, proposal: BriefDraft["proposal"], droppedItems: number) {
+    this.#run(`UPDATE brief_drafts SET proposal = ?, dropped_items = ? WHERE id = ?`, JSON.stringify(proposal), droppedItems, id);
+  }
+
+  setChoices(id: string, choices: Partial<Record<BriefSection, SuggestionChoice>>) {
+    this.#run(`UPDATE brief_drafts SET choices = ? WHERE id = ?`, JSON.stringify(choices), id);
+  }
+
+  addRevision({ id, discussionId, number, title, markdown, evidence, decisions, artifacts, approvedAt }: BriefRevision) {
+    this.#run(
+      `INSERT INTO brief_revisions (id, discussion_id, number, title, markdown, evidence, decisions, artifacts, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      discussionId,
+      number,
+      title,
+      markdown,
+      JSON.stringify(evidence),
+      JSON.stringify(decisions),
+      JSON.stringify(artifacts),
+      approvedAt,
+    );
+  }
+
+  findRevision(id: string) {
+    return this.#revisions(`WHERE id = ?`, id)[0];
+  }
+
+  nextNumber(discussionId: string) {
+    return (this.#all(`SELECT coalesce(max(number), 0) + 1 AS next FROM brief_revisions WHERE discussion_id = ?`, discussionId)[0] as { next: number }).next;
+  }
+
+  /** In order, with the state of the exchange that each message belongs to. */
+  messages(discussionId: string) {
+    return this.#all(
+      `SELECT entries.id, entries.discussion_id AS discussionId, entries.run_id AS runId, entries.role, entries.text, runs.status AS runStatus
+       FROM entries JOIN runs ON runs.id = entries.run_id WHERE entries.discussion_id = ? ORDER BY entries.position`,
+      discussionId,
+    ) as (Entry & { runStatus: RunStatus })[];
+  }
+
+  /** Notes of the home project that still exist, in the order they were written. */
+  notes(discussionId: string, ids: readonly string[]) {
+    return this.#all(
+      `SELECT id, text FROM ideas WHERE removed_at IS NULL AND project_id = (SELECT home_project_id FROM discussions WHERE id = ?) AND id IN (SELECT value FROM json_each(?)) ORDER BY rowid`,
+      discussionId,
+      JSON.stringify(ids),
+    ) as Pick<Idea, "id" | "text">[];
+  }
+
+  /** Each finished request once. It has a session of its own, so its quote is never shared. */
+  usageRecords(scope: UsageScope | { draftId: string }): UsageRecord[] {
+    const [where, value] =
+      scope === "everything" ? ["1 = 1"]
+      : "draftId" in scope ? ["id = ?", scope.draftId]
+      : "discussionId" in scope ? ["discussion_id = ?", scope.discussionId]
+      : ["discussion_id IN (SELECT id FROM discussions WHERE home_project_id = ?1 UNION SELECT discussion_id FROM discussion_links WHERE project_id = ?1)", scope.projectId];
+    const rows = this.#all(
+      `SELECT id AS runId, json_extract(agent, '$.backendId') AS backendId, source, usage, rates FROM brief_drafts WHERE status NOT IN ('running', 'stopping') AND ${where} ORDER BY rowid`,
+      ...(value === undefined ? [] : [value]),
+    ) as { runId: string; backendId: string; source: UsageSource | null; usage: string | null; rates: string | null }[];
+    return rows.map(({ usage, rates, ...row }) => ({ ...row, usage: parse<RunUsage>(usage), rates: parse<RunRates>(rates), turnInSession: 1, previousQuoteUsd: null }));
+  }
+
+  /** Briefs from before a field existed get its empty value. */
+  briefs(): Record<string, Brief> {
+    const rows = this.#all(`SELECT discussion_id AS discussionId, content FROM briefs`) as { discussionId: string; content: string }[];
+    return Object.fromEntries(rows.map(({ discussionId, content }) => [discussionId, { ...emptyBrief, ...(JSON.parse(content) as Partial<Brief>) }]));
+  }
+
+  snapshot(): BriefWork {
+    return { drafts: this.#drafts(`WHERE rowid IN (SELECT max(rowid) FROM brief_drafts GROUP BY discussion_id UNION SELECT max(rowid) FROM brief_drafts WHERE proposal IS NOT NULL GROUP BY discussion_id)`), revisions: this.#revisions() };
+  }
+
+  #drafts(where: string, ...values: SQLInputValue[]) {
+    const rows = this.#all(`SELECT ${draftColumns} FROM brief_drafts ${where} ORDER BY rowid`, ...values) as (Pick<BriefDraft, "id" | "discussionId" | "status" | "failure" | "droppedItems" | "startedAt"> & Record<"agent" | "input" | "base" | "choices", string> & Record<"effectiveAgent" | "usage" | "proposal", string | null>)[];
+    return rows.map(
+      ({ agent, effectiveAgent, usage, input, base, proposal, choices, ...row }): BriefDraft => ({
+        ...row,
+        agent: JSON.parse(agent) as AgentSelection,
+        effectiveAgent: parse(effectiveAgent),
+        usage: parse(usage),
+        input: JSON.parse(input) as BriefDraft["input"],
+        base: JSON.parse(base) as BriefDraft["base"],
+        proposal: parse(proposal),
+        choices: JSON.parse(choices) as BriefDraft["choices"],
+      }),
+    );
+  }
+
+  #revisions(where = "", ...values: SQLInputValue[]) {
+    const rows = this.#all(`SELECT ${revisionColumns} FROM brief_revisions ${where} ORDER BY rowid`, ...values) as (Omit<BriefRevision, "evidence" | "decisions" | "artifacts"> & Record<"evidence" | "decisions" | "artifacts", string>)[];
+    return rows.map(
+      ({ evidence, decisions, artifacts, ...row }): BriefRevision => ({
+        ...row,
+        evidence: JSON.parse(evidence) as BriefRevision["evidence"],
+        decisions: JSON.parse(decisions) as BriefRevision["decisions"],
+        artifacts: JSON.parse(artifacts) as BriefRevision["artifacts"],
+      }),
+    );
+  }
+
+  #run(sql: string, ...values: SQLInputValue[]) {
+    this.#database.prepare(sql).run(...values);
+  }
+
+  #all(sql: string, ...values: SQLInputValue[]): unknown[] {
+    return this.#database.prepare(sql).all(...values).map((row) => ({ ...row }));
+  }
+}
+
+const parse = <Value>(text: string | null) => (text === null ? null : (JSON.parse(text) as Value));

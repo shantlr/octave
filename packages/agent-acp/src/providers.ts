@@ -13,6 +13,10 @@ export interface Provider {
   /** The part of the quota that every model uses. Others are for one model, or cost extra. */
   planPool: string;
   sessionMeta?: Record<string, unknown>;
+  /** Settings of a session whose model is offered no tool at all, and that is not kept. Missing when the agent has no such settings. */
+  isolatedMeta?: Record<string, unknown>;
+  /** Set on the copy from `isolated`. */
+  isIsolated?: true;
   /**
    * How a message reaches the agent while it works. A `prompt` says by itself when it was read, but starts a turn when it
    * comes too late. Only the `extension` of Codex can promise that it never does.
@@ -45,8 +49,17 @@ const claudeCode: Provider = {
       },
     },
   },
+  isolatedMeta: {
+    // Takes the place of the instructions for coding, which describe tools and a project.
+    systemPrompt: "You turn records of a discussion into a structured brief. You answer with one JSON object.",
+    claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [], maxTurns: 1, persistSession: false } },
+  },
 };
 
+/**
+ * Has no `isolatedMeta`. With every feature off, Codex 2.17 still offers its models a way to run code, to patch files and to
+ * start other agents. Those come from its list of models, and no setting takes them away.
+ */
 const codex: Provider = {
   backendId: "codex",
   packageName: "@agentclientprotocol/codex-acp",
@@ -63,6 +76,11 @@ const codex: Provider = {
 };
 
 export const providers: Record<BackendId, Provider> = { "claude-code": claudeCode, codex };
+
+/** The same agent without tools. Undefined when it cannot work like that. */
+export function isolated({ isolatedMeta, ...provider }: Provider): Provider | undefined {
+  return isolatedMeta && { ...provider, sessionMeta: isolatedMeta, isIsolated: true };
+}
 
 const paidPools = ["extra_usage", "credits"];
 

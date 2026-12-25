@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CoreCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
+import { emptyBrief, type CoreCommand, type ScenarioName, type WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
@@ -146,7 +146,7 @@ test("a decision keeps its source, can be withdrawn and returns with its brief",
   expect(first.handle({ type: "decision.save", decision: { ...written, discussionId: diagnostics } })).toEqual({ status: "rejected", reason: "unknown-source" });
   expect(first.handle({ type: "decision.save", decision: { ...written, id: "z", discussionId: "missing" } })).toEqual({ status: "rejected", reason: "unknown-discussion" });
   first.handle({ type: "decision.save", decision: { ...decision, status: "withdrawn" } });
-  const brief = { goal: "Goal", openQuestions: "", acceptanceChecks: "", excludedDecisionIds: ["x"] };
+  const brief = { ...emptyBrief, goal: "Goal", openQuestions: "", acceptanceChecks: "", excludedDecisionIds: ["x"] };
   first.handle({ type: "brief.save", discussionId: checkout, brief });
   first.core.close();
   const second = start("busy-workspace");

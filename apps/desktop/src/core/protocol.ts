@@ -1,5 +1,5 @@
 import type { CommandResults, CoreCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
-import type { StartupErrorCode } from "@octave/core";
+import type { StartupErrorCode, Step } from "@octave/core";
 import type { AgentAccess } from "../main/launch.ts";
 
 /** Private messages between the Electron main process and the core process. */
@@ -17,7 +17,7 @@ export interface CoreSettings {
   agents?: AgentAccess;
 }
 
-export type AgentControl = { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "set-available"; backendId: string; isAvailable: boolean } | { type: "stats" };
+export type AgentControl = { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "set-available"; backendId: string; isAvailable: boolean } | { type: "set-next-draft"; steps: Step[] } | { type: "stats" };
 export interface AgentStats {
   connections: number;
   answers: number;
@@ -25,6 +25,8 @@ export interface AgentStats {
   /** Messages that went to a real agent or a recording of one, and requests for the catalog. */
   prompts: number;
   refreshes: number;
+  /** The whole request for the last draft of a brief that went to the sample agent. */
+  lastDraftPrompt: string | null;
 }
 
 export type ToCore =

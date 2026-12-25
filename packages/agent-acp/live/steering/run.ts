@@ -6,23 +6,23 @@ import { parseArgs } from "node:util";
 import { installedAdapter } from "../../src/adapter.ts";
 import { backendIds, type BackendId } from "../../src/events.ts";
 import { startAgent } from "../../src/launch.ts";
-import { defaultAllowance, Ledger, sharedLedger } from "../../src/ledger.ts";
+import { Ledger, sharedLedger } from "../../src/ledger.ts";
 import { providers } from "../../src/providers.ts";
-import { forget } from "../agents.ts";
+import { forget, settle } from "../agents.ts";
 import { SteeringClient } from "./client.ts";
 import { repeated, scenarios, sendAgain } from "./scenarios.ts";
 
 // One small conversation with a real agent, sending messages while it works. It uses the subscription.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { purpose: { type: "string" }, tokens: { type: "string", default: "120000" }, seconds: { type: "string", default: "120" }, attempts: { type: "string", default: String(defaultAllowance.attemptsPerDay) } },
+  options: { purpose: { type: "string" }, tokens: { type: "string", default: "120000" }, seconds: { type: "string", default: "120" } },
 });
 const backendId = positionals[0] as BackendId;
 const name = positionals[1] ?? "";
 const scenario = backendIds.includes(backendId) ? scenarios[backendId][name] : undefined;
 if (!scenario || !values.purpose) {
   const choices = backendIds.map((id) => `${id} <${Object.keys(scenarios[id]).join(" | ")}>`).join("\n  ");
-  console.error(`node packages/agent-acp/live/steering/run.ts <agent> <scenario> --purpose "why"\n  ${choices}\n\nThis uses your subscription. --attempts raises the number of live tests a day, if the person allowed it.`);
+  console.error(`node packages/agent-acp/live/steering/run.ts <agent> <scenario> --purpose "why"\n  ${choices}\n\nThis uses your subscription.`);
   process.exit(1);
 }
 const small = { "claude-code": { model: "haiku" }, codex: { model: "gpt-6-luna", thinking: "low" } }[backendId];
@@ -64,7 +64,7 @@ function usedTokens() {
   return frames.findLast(({ params }) => params?.tokenUsage)?.params?.tokenUsage?.total.totalTokens ?? null;
 }
 
-const ledger = new Ledger(sharedLedger, { ...defaultAllowance, attemptsPerDay: Number(values.attempts) });
+const ledger = new Ledger(sharedLedger);
 const attempt = ledger.reserve(backendId, `steering ${name}: ${values.purpose}`, tokenLimit);
 const startedAt = performance.now();
 let end = "error";
@@ -72,8 +72,11 @@ let client: SteeringClient | undefined;
 let sessionId: string | undefined;
 let kill = () => {};
 let wasKilled = false;
+/** A second program counts from zero, so its report does not have what the first one used. */
+let programs = 0;
 const openClient = async (known?: string) => {
   const adapter = start();
+  programs += 1;
   kill = () => {
     wasKilled = true;
     process.kill(-adapter.pid!, "SIGKILL");
@@ -106,14 +109,14 @@ try {
     console.log("       a new adapter gets a known message again");
     await sendAgain(await openClient(sessionId), again);
   }
-  if (!hasGivenUp) end = "completed";
+  if (!hasGivenUp) end = wasKilled ? "killed" : "completed";
 } finally {
   clearTimeout(deadline);
   await client?.close();
-  // A killed agent never says what it used, and the next one counts from zero.
-  const tokens = wasKilled ? null : usedTokens();
+  // A killed or cut off agent never says all that it used.
+  const tokens = wasKilled || hasGivenUp || programs !== 1 ? null : usedTokens();
   const costUsd = client?.steps.findLast((step) => step.type === "cost")?.usd ?? null;
-  ledger.finish(attempt, { end, elapsedMs: Math.round(performance.now() - startedAt), tokens, costUsd });
+  settle(ledger, attempt, { end, elapsedMs: Math.round(performance.now() - startedAt), tokens, costUsd });
   console.log(`\n${end}, ${tokens} tokens\n\nBetween adapter and agent:`);
   const [first] = entries();
   for (const { at, direction, frame } of entries()) console.log(String(at - first!.at).padStart(6), direction, JSON.stringify(frame));

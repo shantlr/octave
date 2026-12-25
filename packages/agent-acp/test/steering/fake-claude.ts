@@ -28,6 +28,8 @@ export class FakeClaude {
   readonly #unread = new Set<string>();
   #program!: Program;
   sessionId = "";
+  /** How the adapter started it. */
+  argv: string[] = [];
   #total = 0;
   #answers = new Map<string, (response: Frame) => void>();
   #waiters: (() => void)[] = [];
@@ -39,6 +41,7 @@ export class FakeClaude {
       return;
     }
     this.#program = program;
+    this.argv = argv;
     const valueOf = (name: string) => argv.find((argument) => argument.startsWith(`${name}=`))?.split("=")[1] ?? (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
     this.resumed = valueOf("--resume");
     this.sessionId = this.resumed ?? valueOf("--session-id") ?? randomUUID();

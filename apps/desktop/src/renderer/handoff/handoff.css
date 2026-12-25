@@ -1,0 +1,66 @@
+/* Only for the handoff. What it shares with other dialogs is in style.css. */
+.handoff { width: 1040px; height: 700px; }
+.brief-side { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.brief-fields { scrollbar-gutter: stable; }
+
+.draft-bar { padding: 12px 26px 14px; border-top: 1px solid var(--line); }
+.draft-actions { height: 34px; display: flex; align-items: center; gap: 6px; }
+.draft-actions > .outline { flex: none; min-width: 158px; justify-content: center; }
+.draft-actions .agent { flex: 0 1 auto; min-width: 0; font-size: 13px; }
+.draft-actions .agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-status { margin-top: 8px; font-size: 12px; line-height: 17px; color: var(--sub); }
+/* Two lines are always there, so the fields above never move. */
+.draft-status p { height: 34px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.draft-status .problem { color: var(--warning); }
+.draft-links { height: 24px; margin-top: 4px; display: flex; gap: 14px; }
+.draft-links .quiet { min-width: 0; height: 24px; padding: 0; font-size: 12px; color: var(--accent); white-space: nowrap; }
+.draft-links .quiet:hover:enabled { background: none; text-decoration: underline; }
+
+.handoff .brief-preview { min-width: 0; }
+.brief-tabs { flex: none; height: 32px; margin: 0 36px 12px 0; display: flex; gap: 2px; }
+.brief-tabs button { height: 30px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 550; color: var(--sub); }
+.brief-tabs button:hover:enabled { background: var(--bubble); }
+.brief-tabs [aria-pressed="true"] { background: var(--selected); color: var(--accent); }
+.brief-tab-count { min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; background: var(--accent); color: white; }
+.brief-ready-state { flex: none; margin-top: 10px; font-size: 12px; color: var(--sub); }
+.handoff .brief-preview footer { margin-top: 10px; }
+.handoff .brief-preview footer span { min-width: 0; font-size: 12px; }
+.brief-preview footer button { flex: none; }
+
+.brief-panel-scroll { flex: 1; min-height: 0; padding-right: 8px; overflow-y: auto; scrollbar-gutter: stable; font-size: 13px; }
+.brief-preview > .field { flex: none; margin-bottom: 12px; grid-template-columns: 70px minmax(0, 1fr); }
+.brief-panel-scroll h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.brief-panel-scroll h4:not(:first-child) { margin-top: 20px; }
+.brief-panel-scroll > .none { margin-bottom: 8px; font-size: 12px; }
+.brief-panel-scroll > pre { flex: none; overflow: visible; }
+.brief-panel-scroll p { overflow-wrap: anywhere; }
+
+.brief-suggestion { margin-bottom: 12px; padding: 14px 16px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.brief-suggestion > ul { display: grid; gap: 12px; }
+.brief-suggestion p { white-space: pre-wrap; }
+.brief-item-notes { display: flex; flex-wrap: wrap; column-gap: 12px; font-size: 12px; color: var(--sub); }
+.brief-item-notes small { font-size: 12px; }
+.brief-item-notes .brief-tentative { color: var(--warning); }
+.brief-item-notes .brief-evidence[open] { flex-basis: 100%; }
+.brief-suggestion-actions { min-height: 34px; margin-top: 10px; display: flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: 12px; }
+.brief-suggestion-actions span { flex: 1; color: var(--sub); }
+.brief-suggestion-actions button { flex: none; height: 30px; padding: 0 10px; font-size: 13px; }
+
+.brief-evidence summary { width: fit-content; font-size: 12px; color: var(--accent); cursor: pointer; }
+.brief-evidence ul, .brief-panel-scroll > ul { margin-top: 6px; display: grid; gap: 8px; }
+.brief-evidence-list > li { padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.brief-evidence-list small { font-size: 11px; color: var(--sub); }
+.brief-source { padding: 6px 12px 10px; border-radius: 10px; background: var(--side); }
+.brief-panel-scroll > ul > .brief-source { border: 1px solid var(--line); background: var(--paper); }
+.brief-source-head { min-height: 28px; display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 550; }
+.brief-source-head small { color: var(--warning); font-weight: 400; }
+.brief-source-head .quiet { margin-left: auto; font-size: 12px; font-weight: 400; }
+.brief-source blockquote { max-height: 132px; margin: 0; overflow-y: auto; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The details also open outside of dialogs, whose headings look different. */
+.handoff .details h3 { margin: 0; color: inherit; }
+
+@media (max-width: 900px) {
+  .handoff .brief-preview { padding-inline: 16px; }
+  .handoff .brief-preview footer button { padding: 0 10px; }
+}

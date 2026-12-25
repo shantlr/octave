@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { discover } from "../src/capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "../src/events.ts";
-import { Ledger, sharedLedger } from "../src/ledger.ts";
+import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { providers } from "../src/providers.ts";
 import { sanitize, tap, writeRecording, type Frame } from "../src/recording.ts";
 import { Session } from "../src/session.ts";
-import { forget, startLive } from "./agents.ts";
+import { forget, settle, startLive } from "./agents.ts";
 import { note, scenarios } from "./scenarios.ts";
 
 const small: Record<BackendId, { model: string; thinking?: string }> = { "claude-code": { model: "haiku" }, codex: { model: "gpt-6-luna", thinking: "low" } };
@@ -77,7 +77,10 @@ async function runLive(name: string) {
       onEvent: (event) => {
         console.log(String(elapsed()).padStart(6), describe(event));
         if (event.type === "session") ({ providerSessionId } = event);
-        if (event.type === "usage") ({ totalTokens: tokens, costUsd } = event.usage);
+        if (event.type === "usage") {
+          tokens = reportedTokens([event.usage]);
+          ({ costUsd } = event.usage);
+        }
         if (event.type === "permission") setTimeout(() => session.answer(event.key, scenario.decision ?? "deny"), 300);
         if (!isStopped && scenario.cancelWhen?.(event)) {
           isStopped = true;
@@ -96,7 +99,7 @@ async function runLive(name: string) {
     clearTimeout(deadline);
     const elapsedMs = elapsed();
     await session.close();
-    ledger.finish(attempt, { end: end.type === "failed" ? end.reason : end.type, elapsedMs, tokens, costUsd });
+    settle(ledger, attempt, { end: end.type === "failed" ? end.reason : end.type, elapsedMs, tokens, costUsd });
     console.log(String(elapsedMs).padStart(6), "END", JSON.stringify(end), JSON.stringify(session.stats), `stop ${elapsed() - elapsedMs} ms`);
 
     const bytes = frames.reduce((sum, { message }) => sum + JSON.stringify(message).length, 0);

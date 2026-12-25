@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentBackend, AgentCatalog } from "@octave/contracts";
 import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHandoff, type AgentMessage, type AgentRun, type SteerableConnection, type SteerableMessage, type SteerMessage } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
-import { providers, type Provider } from "./providers.ts";
+import { isolated, providers, type Provider } from "./providers.ts";
 import type { QuotaObservation } from "./quota-meters.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
@@ -29,6 +29,9 @@ export interface AcpConnectorOptions {
   onQuota?: (observation: QuotaObservation) => void;
   onChecked?: (backendId: BackendId, availability: AgentBackend["availability"], durationMs: number) => void;
 }
+
+/** Far more than the longest request for a draft and its answer. */
+const isolatedTokens = 200_000;
 
 const names: Record<BackendId, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
@@ -90,12 +93,46 @@ export class AcpConnector implements AgentConnector {
 
   /** Like `connect`, for an owner that lets a person write while the agent works. */
   connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
-    if (run.origin !== "user") throw new Error("Only a message of a person may reach a real agent");
-    const backendId = backendIds.find((id) => id === run.selection.backendId);
-    if (!backendId) throw new Error("This backend is not a real agent");
-    const provider = providers[backendId];
-    const cwd = this.#folderFor(run.discussionId);
+    const provider = providerOf(run);
+    const { discussionId } = run;
+    return this.#open(run, onMessage, {
+      provider,
+      cwd: this.#folderFor(discussionId),
+      limits: this.#options.limits,
+      released: this.#closing.get(discussionId),
+      onClosing: (closing) => {
+        this.#closing.set(discussionId, closing);
+        void closing.finally(() => this.#closing.get(discussionId) === closing && this.#closing.delete(discussionId));
+      },
+    });
+  }
 
+  canIsolate(backendId: string) {
+    return backendIds.some((id) => id === backendId && isolated(providers[id]) !== undefined);
+  }
+
+  /** It has a session and a folder of its own, so it neither waits for a run of its discussion nor holds one up. */
+  connectIsolated(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
+    const provider = isolated(providerOf(run));
+    if (!provider) throw new Error("This agent cannot work without tools");
+    mkdirSync(this.#options.folder, { recursive: true, mode: 0o700 });
+    const cwd = mkdtempSync(join(this.#options.folder, "draft-"));
+    const removeFolder = () => rmSync(cwd, { recursive: true, force: true });
+    try {
+      return this.#open(run, (message) => isSteerMessage(message) || onMessage(message), {
+        provider,
+        cwd,
+        limits: { tokens: isolatedTokens, ...this.#options.limits },
+        onClosing: (closing) => void closing.finally(removeFolder),
+      });
+    } catch (error) {
+      removeFolder();
+      throw error;
+    }
+  }
+
+  #open(run: AgentRun, onMessage: (message: SteerableMessage) => void, { provider, cwd, limits, released, onClosing }: { provider: Provider; cwd: string; limits: Partial<Limits> | undefined; released?: Promise<void> | undefined; onClosing: (closing: Promise<void>) => void }): SteerableConnection {
+    const { backendId } = provider;
     let sequence = 0;
     let isClosed = false;
     const send = (message: Unnumbered<SteerableMessage> | { type: "disconnected" }) => {
@@ -117,9 +154,9 @@ export class AcpConnector implements AgentConnector {
       submissionId: run.submissionId,
       selection: { modelId: run.selection.modelId, thinkingId: run.selection.thinkingId },
       ...(run.session.providerSessionId !== null && { providerSessionId: run.session.providerSessionId }),
-      ...(this.#closing.has(run.discussionId) && { released: this.#closing.get(run.discussionId)! }),
+      ...(released && { released }),
       ...(run.handoff && { handoff: describeHandoff(run.handoff) }),
-      ...(this.#options.limits && { limits: this.#options.limits }),
+      ...(limits && { limits }),
       onEvent: (event) => {
         if (event.type === "text") return batch.add(event.text);
         if (event.type === "ended" && event.end.type === "failed" && event.end.reason === "signed-out") this.#forgetQuota(backendId);
@@ -149,11 +186,7 @@ export class AcpConnector implements AgentConnector {
       close: () => {
         batch.flush();
         isClosed = true;
-        const closing = session.close().finally(() => {
-          this.#sessions.delete(session);
-          if (this.#closing.get(run.discussionId) === closing) this.#closing.delete(run.discussionId);
-        });
-        this.#closing.set(run.discussionId, closing);
+        onClosing(session.close().finally(() => this.#sessions.delete(session)));
       },
     };
   }
@@ -218,6 +251,13 @@ export class AcpConnector implements AgentConnector {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     return folder;
   }
+}
+
+function providerOf({ origin, selection }: AgentRun) {
+  if (origin !== "user") throw new Error("Only a message of a person may reach a real agent");
+  const backendId = backendIds.find((id) => id === selection.backendId);
+  if (!backendId) throw new Error("This backend is not a real agent");
+  return providers[backendId];
 }
 
 /** Collects text, so a fast answer does not cause a database write for each word. */

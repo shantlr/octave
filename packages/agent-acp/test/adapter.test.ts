@@ -6,7 +6,7 @@ import type { AgentMessage } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { adapterEnvironment, installedAdapter, startAdapter } from "../src/adapter.ts";
 import { AcpConnector } from "../src/connector.ts";
-import { Ledger } from "../src/ledger.ts";
+import { Ledger, reportedTokens } from "../src/ledger.ts";
 import { providers } from "../src/providers.ts";
 import { recording, run, textOf } from "./support.ts";
 
@@ -107,11 +107,11 @@ test.each(["completed", "disconnected"])("a program that writes a lot and ends a
   await connector.closeAll();
 }, 10_000);
 
-test("two launchers cannot take the last live test", async () => {
+test("two launchers cannot take the last tokens", async () => {
   const path = join(folder, "ledger.db");
   new Ledger(path).close();
   const script = `import { Ledger } from ${JSON.stringify(join(import.meta.dirname, "../src/ledger.ts"))};
-    const ledger = new Ledger(${JSON.stringify(path)}, { attemptsPerDay: 1, tokensPerDay: 1000 });
+    const ledger = new Ledger(${JSON.stringify(path)}, { tokensPerDay: 100 });
     try { ledger.reserve("codex", "race", 100); console.log("reserved"); } catch { console.log("refused"); }`;
   const launch = () => new Promise<string>((resolve) => {
     const child = spawn(process.execPath, ["--input-type=module", "-e", script]);
@@ -123,23 +123,47 @@ test("two launchers cannot take the last live test", async () => {
 });
 
 test("the ledger counts unknown use as the most it could be, and a crash gives nothing back", () => {
-  const ledger = new Ledger(join(folder, "ledger.db"), { attemptsPerDay: 5, tokensPerDay: 1000 });
+  const ledger = new Ledger(join(folder, "ledger.db"), { tokensPerDay: 1000 });
   const first = ledger.reserve("codex", "a", 400);
   expect(() => ledger.reserve("codex", "b", 100)).toThrow("Another live test");
   ledger.finish(first, { end: "cancelled", elapsedMs: 1, tokens: null, costUsd: null });
-  expect(ledger.today()).toEqual({ attempts: 1, tokens: 400 });
+  expect(ledger.today()).toEqual({ attempts: 1, tokens: 400, unreported: 1, assumedTokens: 400 });
   expect(() => ledger.reserve("codex", "c", 700)).toThrow("beyond the allowance");
   ledger.close();
 });
 
 test("two agents at once count as two, and start both or not at all", () => {
-  const ledger = new Ledger(join(folder, "ledger.db"), { attemptsPerDay: 3, tokensPerDay: 1000 });
+  const ledger = new Ledger(join(folder, "ledger.db"), { tokensPerDay: 1000 });
   expect(() => ledger.reserveTogether(["claude-code", "codex"], "a", 600)).toThrow("beyond the allowance");
   expect(ledger.today().attempts).toBe(0);
   const ids = ledger.reserveTogether(["claude-code", "codex"], "b", 200);
-  expect(ledger.today()).toEqual({ attempts: 2, tokens: 400 });
+  expect(ledger.today()).toMatchObject({ attempts: 2, tokens: 400 });
   expect(() => ledger.reserve("codex", "c", 100)).toThrow("Another live test");
   for (const id of ids) ledger.finish(id, { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
-  expect(() => ledger.reserveTogether(["claude-code", "codex"], "d", 100)).toThrow("live tests a day");
+  expect(ledger.today()).toEqual({ attempts: 2, tokens: 20, unreported: 0, assumedTokens: 0 });
   ledger.close();
+});
+
+test("any number of small tests may run, until their tokens are used up", () => {
+  const ledger = new Ledger(join(folder, "ledger.db"), { tokensPerDay: 1000 });
+  for (let count = 0; count < 90; count += 1) ledger.finish(ledger.reserve("codex", "small", 100), { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
+  expect(ledger.today()).toEqual({ attempts: 90, tokens: 900, unreported: 0, assumedTokens: 0 });
+  ledger.finish(ledger.reserve("codex", "last", 100), { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
+  expect(() => ledger.reserve("codex", "too much", 100)).toThrow("beyond the allowance");
+  ledger.close();
+});
+
+test.each([null, 0, -5, Number.NaN])("a report of %s tokens is no report", (tokens) => {
+  const ledger = new Ledger(join(folder, "ledger.db"), { tokensPerDay: 1000 });
+  expect(ledger.finish(ledger.reserve("codex", "a", 300), { end: "completed", elapsedMs: 1, tokens, costUsd: null })).toEqual({ isReported: false });
+  expect(ledger.today()).toMatchObject({ tokens: 300, unreported: 1 });
+  ledger.close();
+});
+
+test("a sum that would be too low is not given", () => {
+  const model = { modelId: "m", inputTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1, reasoningTokens: null, totalTokens: 50 };
+  const whole = { totalTokens: 50, inputTokens: 1, cachedTokens: 0, outputTokens: 1, costUsd: null, models: [model], leftOut: null };
+  expect(reportedTokens([whole, whole])).toBe(100);
+  expect(reportedTokens([])).toBeNull();
+  for (const partial of [null, undefined, { ...whole, totalTokens: null }, { ...whole, leftOut: "earlier-answers" as const }, { ...whole, models: [model, { ...model, totalTokens: null }] }]) expect(reportedTokens([whole, partial])).toBeNull();
 });

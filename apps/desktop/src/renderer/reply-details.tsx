@@ -4,7 +4,7 @@ import { Icon } from "./controls.tsx";
 import { describeModel, describeTotal, formatCount, formatDate, formatPrice, formatUsd } from "./usage-text.ts";
 
 /** What a finished reply used. Asked for when it opens, so nothing counts along while an agent works. */
-export function ReplyDetails({ run, backendName, onHold }: { run: Run; backendName: string; /** Keeps the thread where it is. */ onHold: (isHeld: boolean, holder: string) => void }) {
+export function ReplyDetails({ run, backendName, onHold, label = "Reply details" }: { run: Pick<Run, "id" | "usage">; /** Something else than a reply can have used an agent. */ label?: string; backendName: string; /** Keeps the thread where it is. */ onHold: (isHeld: boolean, holder: string) => void }) {
   const id = useId();
   const [isOpen, setIsOpen] = useState(false);
   const [result, setResult] = useState<UsageResult | "failed">();
@@ -30,10 +30,10 @@ export function ReplyDetails({ run, backendName, onHold }: { run: Run; backendNa
 
   return (
     <>
-      <button type="button" className="quiet" aria-label="Reply details" title="Reply details" popoverTarget={id}>
+      <button type="button" className="quiet" aria-label={label} title={label} popoverTarget={id}>
         <Icon name="details" />
       </button>
-      <div id={id} popover="auto" className={`popover details ${result ? "" : "loading"}`} role="dialog" aria-label="Reply details" onBeforeToggle={({ newState }) => setIsOpen(newState === "open")}>
+      <div id={id} popover="auto" className={`popover details ${result ? "" : "loading"}`} role="dialog" aria-label={label} onBeforeToggle={({ newState }) => setIsOpen(newState === "open")}>
         {result && (result !== "failed" && result.status === "loaded" ? <Usage usage={result.usage} run={run} backendName={backendName} /> : <span role="alert">The details could not be read. Close this and try again.</span>)}
       </div>
     </>
@@ -52,7 +52,7 @@ const leftOut: Record<ReplyUsage["leftOut"][number], string> = {
   "earlier-answers": "The agent answered several times, and only the last answer was reported.",
 };
 
-function Usage({ usage, run, backendName }: { usage: ReplyUsage; run: Run; backendName: string }) {
+function Usage({ usage, run, backendName }: { usage: ReplyUsage; run: Pick<Run, "id" | "usage">; backendName: string }) {
   const { report, source, apiEquivalent } = usage;
   const isMissing = report === "missing";
   const totals = run.usage;

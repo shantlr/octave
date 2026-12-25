@@ -1,0 +1,392 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { briefSections, type OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
+import { expect, test as base, type Instance } from "../support/lab.ts";
+import { choose } from "../support/select.ts";
+import { StandInAgents } from "../support/stand-ins.ts";
+
+/** The sample agent drafts by fixed rules. In one test, the real adapter of Claude Code does, above an agent that the test plays. */
+const test = base.extend<{ agents: StandInAgents }>({
+  agents: async ({}, use) => {
+    const agents = await new StandInAgents().open();
+    try {
+      await use(agents);
+    } finally {
+      await agents.close();
+    }
+  },
+});
+
+type Window = { octave: OctaveBridge };
+const { diagnostics } = fixtureIds;
+const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
+const field = (octave: Instance, name: string) => octave.page.getByRole("textbox", { name, exact: true });
+const preview = (octave: Instance) => octave.page.getByLabel("Brief preview");
+const bar = (octave: Instance) => octave.page.getByRole("region", { name: "Draft with agent" });
+const suggestion = (octave: Instance, name: string) => octave.page.getByRole("region", { name: `Suggestion for ${name}` });
+const tab = (octave: Instance, name: RegExp) => octave.page.getByRole("group", { name: "Show" }).getByRole("button", { name });
+const prompt = async (octave: Instance) => (await octave.controlAgent({ type: "stats" })).lastDraftPrompt!;
+const latestDraft = async (octave: Instance) => (await workspace(octave)).briefWork.drafts.at(-1)!;
+
+async function openDiagnostics(octave: Instance) {
+  await octave.row("Octave", "Agent diagnostics").click();
+}
+
+/** One message, and the reply of the sample agent. */
+async function say(octave: Instance, text: string) {
+  await octave.message.fill(text);
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(octave.page.locator(".bubble").last()).toHaveText(text);
+  await octave.finishLatest(4);
+  await expect(octave.reply.last()).toContainText("nothing left this computer");
+}
+
+const decide = (octave: Instance, id: string, text: string, sourceEntryId: string | null = null) =>
+  octave.page.evaluate(([decisionId, words, source, discussionId]) => (globalThis as unknown as Window).octave.saveDecision({ id: decisionId, discussionId, sourceEntryId: source, text: words, rationale: "", status: "active" }), [id, text, sourceEntryId, diagnostics] as const);
+
+/** Plays the sample agent's answer, in two steps. */
+async function answer(octave: Instance, steps = 2) {
+  const { id } = await latestDraft(octave);
+  for (let step = 0; step < steps; step += 1) await octave.controlAgent({ type: "deliver", runId: id });
+}
+
+async function saveTo(octave: Instance, target: string) {
+  await octave.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
+  }, target);
+  await button(octave, "Save as…").click();
+  await expect(octave.page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  return readFileSync(target);
+}
+
+const words = {
+  goal: "The diagnostics screen shows why an agent stopped.",
+  check: "A lost connection must name the last event.",
+  open: "Should the log be searchable?",
+  ruledOut: "I dropped the idea of a live chart.",
+  parked: "Exports can come later.",
+};
+
+test("a discussion becomes a drafted, checked, approved and exported brief", async ({ lab }) => {
+  const octave = await lab.open("whole");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await say(octave, Object.values(words).join(" "));
+  await say(octave, "The customer Zanzibar must stay unnamed.");
+  const { entries } = await workspace(octave);
+  const secret = entries.findLast(({ role }) => role === "user")!;
+  await decide(octave, "decision-kept", "Keep the last 40 events.");
+  await decide(octave, "decision-secret", "Hide Zanzibar everywhere.", secret.id);
+  await octave.message.fill("An unsent thought");
+
+  await button(octave, "Handoff").click();
+  await expect(button(octave, "Mark ready")).toBeDisabled();
+  await page.getByRole("checkbox", { name: "Hide Zanzibar everywhere." }).uncheck();
+  await expect(bar(octave)).toContainText("Reads 3 messages and 1 decision");
+  await octave.screenshot("70-handoff-start");
+
+  await test.step("the window shows what goes out, and exactly that goes out", async () => {
+    await tab(octave, /^Sources/).click();
+    const sources = page.getByRole("group", { name: "Sources" });
+    await expect(sources).toContainText("1 message left out together with a decision that you excluded.");
+    await expect(sources).not.toContainText("Zanzibar");
+    await octave.screenshot("71-what-the-agent-reads");
+    await button(octave, "Draft with agent").click();
+    await expect(button(octave, "Stop drafting")).toBeVisible();
+    const sent = await prompt(octave);
+    for (const present of [words.goal, "Keep the last 40 events."]) expect(sent).toContain(present);
+    for (const absent of ["Zanzibar", "An unsent thought", "passenger", "/Users"]) expect(sent).not.toContain(absent);
+  });
+
+  await test.step("suggestions change nothing until they are chosen", async () => {
+    await answer(octave);
+    await expect(bar(octave)).toContainText("5 sections to review, drafted by Sample");
+    await expect(field(octave, "Goal")).toHaveValue("");
+    await button(octave, "Review suggestions").click();
+    await expect(suggestion(octave, "Open questions")).toContainText(words.open);
+    await suggestion(octave, "Goal").getByText("1 source").click();
+    await expect(suggestion(octave, "Goal")).toContainText("You wrote");
+    await octave.screenshot("72-suggestions");
+    await button(octave, "Add all").click();
+    await expect(page.getByText("All decided.")).toBeVisible();
+    for (const [name, text] of [["Goal", words.goal], ["Acceptance checks", words.check], ["Open questions", words.open], ["Ruled out", words.ruledOut], ["Parked for later", words.parked]] as const) await expect(field(octave, name)).toHaveValue(text);
+  });
+
+  await tab(octave, /^Preview/).click();
+  await octave.screenshot("73-preview");
+  const shown = await preview(octave).textContent();
+  await button(octave, "Mark ready").click();
+  const approved = page.getByLabel("Approved Markdown");
+  await expect(approved).toHaveText(shown!, { useInnerText: false });
+  await octave.screenshot("74-ready");
+  const saved = await saveTo(octave, join(lab.root, "approved.md"));
+  expect(saved.toString("utf8")).toBe(shown);
+  for (const absent of ["Zanzibar", "Noted.", "An unsent thought", "/Users"]) expect(shown).not.toContain(absent);
+
+  await test.step("later edits stay out of it", async () => {
+    await field(octave, "Goal").fill("Something else entirely.");
+    await page.getByRole("checkbox", { name: "Keep the last 40 events." }).uncheck();
+    await expect(approved).toHaveText(shown!);
+    await tab(octave, /^Preview/).click();
+    await expect(page.getByText("Changed since Ready 1, which stays as it was.")).toBeVisible();
+    await expect(preview(octave)).toContainText("Something else entirely.");
+  });
+  await octave.quit();
+
+  const again = await lab.open("whole");
+  await openDiagnostics(again);
+  await button(again, "Handoff").click();
+  await expect(field(again, "Goal")).toHaveValue("Something else entirely.");
+  await tab(again, /^Ready/).click();
+  expect((await saveTo(again, join(lab.root, "again.md"))).equals(saved)).toBe(true);
+  const { runs } = await workspace(again);
+  expect(runs.filter(({ discussionId }) => discussionId === diagnostics)).toHaveLength(2);
+
+  await test.step("a source opens in the discussion", async () => {
+    const line = again.page.getByRole("group", { name: "Approved brief" }).getByRole("listitem").filter({ hasText: words.parked }).first();
+    await line.getByText("1 source").click();
+    await line.getByRole("button", { name: "Show in discussion" }).click();
+    await expect(again.page.getByRole("dialog")).toHaveCount(0);
+    await expect(again.page.locator(".bubble").first()).toBeInViewport();
+  });
+  await again.quit();
+});
+
+test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => {
+  const octave = await lab.open("goal", { scenario: "empty" });
+  await octave.page.evaluate(() => (globalThis as unknown as Window).octave.createProject({ id: "p", name: "Octave", color: "#6d5bd0", agentOverride: null }, "d"));
+  await octave.row("Octave", "New discussion").click();
+  await button(octave, "Handoff").click();
+  await expect(bar(octave)).toContainText("There is nothing to read yet.");
+  await expect(button(octave, "Draft with agent")).toBeDisabled();
+  await field(octave, "Goal").fill("Show why an agent stopped.");
+  const expected = "# New discussion\n\nProject: Octave\n\n## Goal\n\nShow why an agent stopped.\n";
+  expect((await saveTo(octave, join(lab.root, "draft.md"))).toString("utf8")).toBe(expected);
+  await button(octave, "Mark ready").click();
+  expect((await saveTo(octave, join(lab.root, "ready.md"))).toString("utf8")).toBe(expected);
+  expect((await octave.controlAgent({ type: "stats" })).connections).toBe(0);
+  await octave.quit();
+});
+
+test("a reply that comes late overwrites nothing, and each section has its own choice", async ({ lab }) => {
+  const octave = await lab.open("late");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await say(octave, Object.values(words).join(" "));
+  await button(octave, "Handoff").click();
+  await field(octave, "Parked for later").fill("My own parked work");
+  await field(octave, "Open questions").fill("My first question?");
+  await button(octave, "Draft with agent").click();
+  await field(octave, "Goal").fill("Typed while the agent worked.");
+
+  await test.step("the discussion can change its agent and go on meanwhile", async () => {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.evaluate((id) => (globalThis as unknown as Window).octave.chooseAgent(id, { backendId: "sample-plain", modelId: null, thinkingId: null }), diagnostics);
+    await octave.row("OES", "Passenger types").click();
+    await openDiagnostics(octave);
+    await button(octave, "Handoff").click();
+    await expect(button(octave, "Stop drafting")).toBeVisible();
+  });
+  // The dialog has finished opening.
+  await page.getByRole("dialog").evaluate((element) => Promise.all((element as unknown as { getAnimations(): { finished: Promise<unknown> }[] }).getAnimations().map(({ finished }) => finished)).then(() => undefined));
+  const place = await field(octave, "Goal").boundingBox();
+  await answer(octave);
+  await expect(bar(octave)).toContainText("5 sections to review");
+  await expect(field(octave, "Goal")).toHaveValue("Typed while the agent worked.");
+  expect(await field(octave, "Goal").boundingBox()).toEqual(place);
+
+  await button(octave, "Review suggestions").click();
+  const goal = suggestion(octave, "Goal");
+  await expect(goal).toContainText("You changed this section after the draft started.");
+  await octave.screenshot("75-late-reply");
+  await goal.getByRole("button", { name: "Keep mine" }).click();
+  await expect(goal).toContainText("Kept yours");
+  await suggestion(octave, "Parked for later").getByRole("button", { name: "Replace mine" }).click();
+  await expect(field(octave, "Parked for later")).toHaveValue(words.parked);
+  await suggestion(octave, "Parked for later").getByRole("button", { name: "Undo" }).click();
+  await expect(field(octave, "Parked for later")).toHaveValue("My own parked work");
+  await suggestion(octave, "Parked for later").getByRole("button", { name: "Replace mine" }).click();
+  await button(octave, "Add all").click();
+  const mine = { goal: "Typed while the agent worked.", openQuestions: `My first question?\n${words.open}`, acceptanceChecks: words.check, ruledOut: words.ruledOut, parked: words.parked };
+  await expect(field(octave, "Open questions")).toHaveValue(mine.openQuestions);
+  // What was replaced is changed by hand, so an undo would lose those words.
+  await field(octave, "Parked for later").fill(`${words.parked}\nMore`);
+  await expect(suggestion(octave, "Parked for later").getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await octave.quit();
+
+  const again = await lab.open("late");
+  await openDiagnostics(again);
+  const { briefs, briefWork } = await workspace(again);
+  expect(Object.fromEntries(briefSections.map((section) => [section, briefs[diagnostics]![section]]))).toEqual({ ...mine, parked: `${words.parked}\nMore` });
+  expect(briefWork.drafts[0]!.choices).toEqual({ goal: "kept", parked: "replaced", openQuestions: "added", acceptanceChecks: "added", ruledOut: "added" });
+  await button(again, "Handoff").click();
+  await expect(bar(again)).toContainText("This agent cannot work without tools");
+  await again.quit();
+});
+
+test("a draft that fails, stops or gets lost leaves the brief usable, and is never sent twice", async ({ lab }) => {
+  const octave = await lab.open("failed");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await say(octave, Object.values(words).join(" "));
+  await button(octave, "Handoff").click();
+  await field(octave, "Goal").fill("My goal.");
+  const { connections } = await octave.controlAgent({ type: "stats" });
+
+  await octave.controlAgent({ type: "set-next-draft", steps: [{ type: "text", text: "Sure, here is your brief!" }, { type: "completed" }] });
+  await button(octave, "Draft with agent").click();
+  await answer(octave);
+  await expect(bar(octave)).toContainText("The reply was not a brief that Octave can read. Your brief did not change.");
+  await octave.screenshot("76-unreadable-reply");
+  await test.step("a small window has room for it", async () => {
+    const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height] as const);
+    await resize(760, 480);
+    await expect.poll(() => page.getByRole("dialog").evaluate((element: any) => element.getBoundingClientRect().right <= 760 && [...element.querySelectorAll("footer button, .brief-tabs button, .draft-actions button")].every((child: any) => child.getBoundingClientRect().right <= element.getBoundingClientRect().right && child.scrollWidth <= child.clientWidth) && [...element.querySelectorAll(".brief-preview, .brief-side")].every((part: any) => part.scrollWidth <= part.clientWidth))).toBe(true);
+    await octave.screenshot("79-small-window");
+    await resize(1340, 840);
+  });
+
+  await octave.controlAgent({ type: "set-next-draft", steps: [{ type: "text", text: JSON.stringify({ goal: { text: "Invented", sources: ["m99"] }, openQuestions: [], acceptanceChecks: [], ruledOut: [], parked: [] }) }, { type: "completed" }] });
+  await button(octave, "Draft with agent").click();
+  await answer(octave);
+  await expect(bar(octave)).toContainText("Nothing in the reply had a source in this discussion.");
+  await expect(page.getByText("Invented")).toHaveCount(0);
+
+  await button(octave, "Draft with agent").click();
+  await button(octave, "Stop drafting").click();
+  await expect(bar(octave)).toContainText("Stopped. Your brief did not change.");
+
+  await button(octave, "Draft with agent").click();
+  await expect(button(octave, "Stop drafting")).toBeVisible();
+  await octave.controlAgent({ type: "disconnect", runId: (await latestDraft(octave)).id });
+  await expect(bar(octave)).toContainText("The connection to the agent was lost.");
+  await expect(field(octave, "Goal")).toHaveValue("My goal.");
+  expect((await octave.controlAgent({ type: "stats" })).connections).toBe(connections + 4);
+
+  await test.step("an agent that cannot work without tools is refused before anything is sent", async () => {
+    await button(octave, "Agent for the draft").click();
+    await choose(page, "Agent", { value: "agent:sample-plain" });
+    await page.keyboard.press("Escape");
+    await expect(bar(octave)).toContainText("This agent cannot work without tools, so it cannot draft.");
+    await expect(button(octave, "Draft with agent")).toBeDisabled();
+    await octave.screenshot("77-unsupported-agent");
+    await button(octave, "Agent for the draft").click();
+    await choose(page, "Agent", { value: "agent:sample" });
+    await page.keyboard.press("Escape");
+  });
+
+  await button(octave, "Draft with agent").click();
+  await expect(button(octave, "Stop drafting")).toBeVisible();
+  await octave.crash();
+  const again = await lab.open("failed");
+  await openDiagnostics(again);
+  await button(again, "Handoff").click();
+  await expect(bar(again)).toContainText("Octave closed before the reply was complete.");
+  expect((await again.controlAgent({ type: "stats" })).connections).toBe(0);
+  expect((await saveTo(again, join(lab.root, "after.md"))).toString("utf8")).toBe("# Agent diagnostics\n\nProject: Octave\n\n## Goal\n\nMy goal.\n");
+  expect(JSON.stringify(again.diagnostics())).not.toMatch(/Invented|My goal|searchable/);
+  await again.quit();
+});
+
+test("Claude Code gets only the chosen records and no tools, and the planning agent hears nothing", async ({ lab, agents }) => {
+  const octave = await lab.open("payload", { agents: agents.access });
+  const { page } = octave;
+  await page.evaluate(async (id) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.refreshCatalog();
+    await bridge.chooseAgent(id, { backendId: "claude-code", modelId: "haiku", thinkingId: null });
+    await bridge.saveDraft(id, "");
+  }, diagnostics);
+  await expect.poll(async () => (await workspace(octave)).catalog.backends.filter(({ kind }) => kind === "live").map(({ availability }) => availability.status), { timeout: 15_000 }).toEqual(["available", "available"]);
+  await page.reload();
+  await openDiagnostics(octave);
+
+  const ask = async (text: string) => {
+    await octave.message.fill(text);
+    await octave.message.press("ControlOrMeta+Enter");
+    const claude = await agents.claude(text);
+    const message = await claude.message(1);
+    claude.takes(message);
+    claude.init();
+    return { claude, message };
+  };
+  const end = async (claude: FakeClaude, message: FakeClaude["received"][number], reply: string) => {
+    claude.says(reply);
+    claude.result([message], 700);
+    await expect(octave.reply.last()).toHaveText(reply);
+    await expect.poll(async () => (await workspace(octave)).runs.findLast(({ discussionId }) => discussionId === diagnostics)?.status).toBe("completed");
+  };
+  const first = await ask("Show why an agent stopped.");
+  await end(first.claude, first.message, "I could also draw a live chart.");
+  const second = await ask("The customer Zanzibar must stay unnamed.");
+  await end(second.claude, second.message, "Understood.");
+  const { entries } = await workspace(octave);
+  await decide(octave, "decision-kept", "Keep the last 40 events.");
+  await decide(octave, "decision-secret", "Hide the big customer.", entries.findLast(({ role }) => role === "user")!.id);
+  const saveNote = (ideaId: string, text: string) => page.evaluate(([id, body, project, source]) => (globalThis as unknown as Window).octave.ideas.save(id, project, body, source), [ideaId, text, fixtureIds.octave, { discussionId: diagnostics, entryId: null, quote: "", start: null }] as const);
+  await saveNote("idea-in", "Included note about colours");
+  await saveNote("idea-out", "Private note about salaries");
+
+  // The agent that plans is in the middle of a reply.
+  const planning = await ask("Think about it for a while.");
+  planning.claude.says("Half a thought");
+  await expect(octave.reply.last()).toHaveText("Half a thought");
+
+  await button(octave, "Handoff").click();
+  await page.getByRole("checkbox", { name: "Hide the big customer." }).uncheck();
+  await page.getByRole("checkbox", { name: "Included note about colours" }).check();
+  await expect(page.getByRole("checkbox", { name: "Private note about salaries" })).not.toBeChecked();
+  await expect(bar(octave)).toContainText("Reads 3 messages, 1 decision and 1 note");
+  await button(octave, "Draft with agent").click();
+  await expect(button(octave, "Stop drafting")).toBeVisible();
+  let drafting!: FakeClaude;
+  await expect.poll(() => (drafting = agents.claudes.find(({ received }) => received[0]?.text.startsWith("Turn the records"))!) !== undefined, { timeout: 15_000 }).toBe(true);
+
+  const [message] = drafting.received;
+  const sent = message!.text;
+  for (const present of ["Show why an agent stopped.", "I could also draw a live chart.", "Keep the last 40 events.", "Included note about colours"]) expect(sent).toContain(present);
+  for (const absent of ["Zanzibar", "Hide the big customer.", "Private note", "Half a thought", "Think about it", "passenger", lab.root, "/Users"]) expect(sent).not.toContain(absent);
+  const { argv } = drafting;
+  for (const setting of ["--tools=", "--setting-sources=", "--strict-mcp-config", "--max-turns=1"]) expect(argv).toContain(setting);
+  expect(argv).toContain("--no-session-persistence");
+  expect(argv.join(" ")).not.toContain("--resume");
+
+  drafting.takes(message!);
+  drafting.init();
+  const labelOf = (text: string) => JSON.parse(sent.split("\n").find((line) => line.startsWith("{") && line.includes(text))!).id as string;
+  drafting.says(JSON.stringify({ goal: { text: "Show why an agent stopped.", sources: [labelOf("Show why")] }, openQuestions: [{ text: "Is a live chart wanted?", sources: [labelOf("live chart")] }, { text: "Made up?", sources: ["m42"] }], acceptanceChecks: [], ruledOut: [], parked: [] }));
+  drafting.result([message!], 1500);
+  await expect(bar(octave)).toContainText("2 sections to review, drafted by Claude Code · Haiku");
+  await button(octave, "Review suggestions").click();
+  await expect(suggestion(octave, "Open questions")).toContainText("Only the agent said this");
+  await expect(page.getByRole("group", { name: "Suggestions" })).toContainText("1 suggestion was dropped, because the source does not exist.");
+  await button(octave, "Draft details").click();
+  await expect(page.getByRole("dialog", { name: "Draft details" })).toContainText("1,500 tokens");
+  await octave.screenshot("78-claude-draft");
+  await page.keyboard.press("Escape");
+
+  await test.step("Codex offers no way without tools, so nothing starts", async () => {
+    const started = agents.codexes.filter(({ starts }) => starts.length > 0).length;
+    await button(octave, "Agent for the draft").click();
+    await choose(page, "Agent", { value: "agent:codex" });
+    await page.keyboard.press("Escape");
+    await expect(bar(octave)).toContainText("This agent cannot work without tools");
+    expect(agents.codexes.filter(({ starts }) => starts.length > 0)).toHaveLength(started);
+  });
+
+  // One message, and still in the same reply.
+  expect(planning.claude.received).toHaveLength(1);
+  expect(planning.claude.interrupts).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  planning.claude.says(", and the rest.");
+  planning.claude.result([planning.message], 900);
+  await expect.poll(async () => (await workspace(octave)).runs.findLast(({ discussionId }) => discussionId === diagnostics)?.status).toBe("completed");
+  const { id, effectiveAgent } = await latestDraft(octave);
+  expect(effectiveAgent).toEqual({ backendId: "claude-code", modelId: "haiku", thinkingId: null });
+  expect(await page.evaluate((draftId) => (globalThis as unknown as Window).octave.getUsage(draftId), id)).toMatchObject({ status: "loaded", usage: { totalTokens: 1500 } });
+  await octave.quit();
+});

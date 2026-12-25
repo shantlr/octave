@@ -102,7 +102,7 @@ export function App() {
   const attempt = async (work: () => Promise<{ status: string; reason?: string }>) => {
     const result = await work().catch(() => ({ status: "failed", reason: undefined }));
     const isDone = result.status === "accepted";
-    setProblem(isDone ? "" : result.reason === "run-active" ? "The agent is still working. Stop it before you close the discussion." : "That change was not saved. Try again.");
+    setProblem(isDone ? "" : result.reason === "run-active" ? "The agent is still working. Stop it before you close the discussion." : result.reason === "draft-active" ? "A brief is still being drafted. Stop it in Handoff before you close the discussion." : "That change was not saved. Try again.");
     return isDone;
   };
 
@@ -293,15 +293,20 @@ export function App() {
               onClose={close}
             />
           )}
-          {workspace && discussion && panel.type === "handoff" && (
+          {workspace && discussion && project && panel.type === "handoff" && (
             <Handoff
               discussion={discussion}
               workspace={workspace}
               brief={workspace.briefs[discussion.id] ?? emptyBrief}
+              agent={resolveAgent(workspace.defaultAgent, project, discussion)}
               onBrief={(brief) => dispatch({ type: "brief", discussionId: discussion.id, brief })}
               onDecide={(decision) => {
                 setProblem("");
                 setPanel({ type: "decision", decision });
+              }}
+              onShow={(entryId) => {
+                close();
+                void ideas.goTo({ discussionId: discussion.id, entryId, quote: "", start: null });
               }}
               onClose={close}
             />

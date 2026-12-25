@@ -53,6 +53,8 @@ test("every recording keeps the totals it had, and now also its model", () => {
   const luna = ["gpt-6-luna, cache writes null"];
   expect(found).toEqual({
     "claude-code-allow": [15833, 278, 11763, 211, haiku],
+    // Recorded after cache writes were kept.
+    "claude-code-brief": [2832, 2, 0, 1341, ["claude-haiku-5-5, cache writes 1489"]],
     "claude-code-cancel": [7858, 2, 4159, 261, haiku],
     "claude-code-deny": [15574, 4, 11761, 220, haiku],
     "claude-code-read": [15459, 4, 11739, 132, haiku],

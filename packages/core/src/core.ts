@@ -30,6 +30,7 @@ import {
 } from "@octave/contracts";
 import type { AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
+import { Briefs } from "./brief/briefs.ts";
 import { Designs } from "./designs/designs.ts";
 import { buildDiscussionHandoff, renderDiscussionHandoff } from "./discussion-handoff.ts";
 import { Ideas } from "./ideas/ideas.ts";
@@ -85,6 +86,7 @@ export class Core {
   readonly #options: CoreOptions;
   readonly #store: Store;
   readonly #ideas: Ideas;
+  readonly #briefs: Briefs;
   readonly #designs: Designs;
   /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
   readonly #links = new Map<string, Link>();
@@ -121,6 +123,15 @@ export class Core {
         return [{ type: "catalog.changed", catalog }];
       }),
     );
+    this.#briefs = new Briefs({
+      store: this.#store,
+      agent: options.agent,
+      record: options.record,
+      change: (work) => this.#change(work),
+      ratesFor: (backendId, usage) => (usage.models ? pickRates(this.#rates, backendId, usage.models.map(({ modelId }) => modelId)) : null),
+      onLive: () => void this.#refreshRates(),
+      cancelTimeout: options.cancelTimeout ?? 5000,
+    });
     this.#seed();
     this.#store.transaction(() => this.#ideas.catchUp());
   }
@@ -181,6 +192,7 @@ export class Core {
       case "discussion.close":
         // Work nobody can see would keep running, so it has to be stopped first.
         if (this.#isBusy(command.discussionId)) return { status: "rejected", reason: "run-active" };
+        if (this.#briefs.isDrafting(command.discussionId)) return { status: "rejected", reason: "draft-active" };
         return this.#changeDiscussion(command.discussionId, ({ id, closedAt }) => this.#store.setClosedAt(id, closedAt ?? new Date().toISOString()));
       case "discussion.reopen":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setClosedAt(id, null));
@@ -214,9 +226,12 @@ export class Core {
         return this.#accept(() => (this.#store.removeComment(discussionId, commentId) ? [{ type: "comments.removed", commentIds: [commentId] }] : []));
       }
       case "brief.save":
-        if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
-        this.#store.saveBrief(command.discussionId, command.brief);
-        return { status: "accepted" };
+      case "brief.inspect":
+      case "brief.draft":
+      case "brief.cancel-draft":
+      case "brief.choose":
+      case "brief.approve":
+        return this.#briefs.handle(command);
       case "design.add":
       case "design.branch":
       case "design.approve":
@@ -233,14 +248,15 @@ export class Core {
     return this.#designs.find(revisionId);
   }
 
-  /** The details of one reply. */
+  /** The details of one reply, or of one draft of a brief. */
   usageOf(runId: string): ReplyUsage | undefined {
-    const [record] = this.#store.usageRecords({ runId });
+    const [record] = [...this.#store.usageRecords({ runId }), ...this.#store.briefs.usageRecords({ draftId: runId })];
     return record && describeReply(record, this.#rates);
   }
 
   usageTotals(scope: UsageScope): UsageTotals {
-    return sumReplies(this.#store.usageRecords(scope).map((record) => describeReply(record, this.#rates)));
+    // A draft of a brief is no reply, but it uses the same subscription.
+    return sumReplies([...this.#store.usageRecords(scope), ...this.#store.briefs.usageRecords(scope)].map((record) => describeReply(record, this.#rates)));
   }
 
   /** What an agent said about its subscription, without being asked for it. */
@@ -261,6 +277,7 @@ export class Core {
     this.#isClosed = true;
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     for (const link of [...this.#links.values()]) this.#closeLink(link);
+    this.#briefs.close();
     this.#store.close();
   }
 
