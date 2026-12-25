@@ -8,6 +8,7 @@ import type { AgentSelection, OctaveBridge, Run } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
+import { choose } from "../../../tests/support/select.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
@@ -38,11 +39,11 @@ async function open() {
 }
 
 /** Uses the window like a person does. */
-async function choose({ backendId, modelId, thinkingId }: AgentSelection) {
+async function chooseAgent({ backendId, modelId, thinkingId }: AgentSelection) {
   await page.getByRole("button", { name: "Agent for this discussion" }).click();
-  await page.getByLabel("Agent", { exact: true }).selectOption(`agent:${backendId}`);
-  await page.getByLabel("Model", { exact: true }).selectOption(modelId, { timeout: 30_000 });
-  if (thinkingId) await page.getByLabel("Thinking level", { exact: true }).selectOption(thinkingId);
+  await choose(page, "Agent", { value: `agent:${backendId}` });
+  if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
+  if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
   await page.keyboard.press("Escape");
 }
 
@@ -50,7 +51,7 @@ const workspace = () => page.evaluate(() => (globalThis as unknown as Global).oc
 const collect = () => processTree(app.process().pid!).forEach((pid) => seen.add(pid));
 
 async function send(purpose: string, text: string, selection: AgentSelection, whileRunning?: (run: Run, reply: string) => Promise<unknown>) {
-  await choose(selection);
+  await chooseAgent(selection);
   const attempt = ledger.reserve(selection.backendId, `desktop: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const known = (await workspace()).runs.map((run) => run.id);

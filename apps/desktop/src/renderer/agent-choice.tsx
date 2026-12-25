@@ -1,5 +1,6 @@
 import { thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type RunFailure, type SelectionProblem, type SubmitResult, type UnavailableReason } from "@octave/contracts";
-import { useEffect, useId } from "react";
+import { useEffect } from "react";
+import { Select } from "./select.tsx";
 
 const unavailable: Record<UnavailableReason, string> = {
   "not-installed": "not installed",
@@ -47,6 +48,10 @@ export function describeAgent({ backends }: AgentCatalog, selection: AgentDefaul
   return [backend.name, ...(modelId === null ? [] : [nameOf(backend.models, modelId)]), ...(thinkingId === null ? [] : [nameOf(thinkingLevelsFor(backend, modelId), thinkingId)])].join(" · ");
 }
 
+/** Keeps the agents apart from the other choices in the same list. */
+const agentPrefix = "agent:";
+const agentValue = (backendId: string) => `${agentPrefix}${backendId}`;
+
 interface AgentFieldsProps {
   catalog: AgentCatalog;
   /** An agent, or the value of one of the other options. */
@@ -58,7 +63,6 @@ interface AgentFieldsProps {
 
 /** Offers only what the backends report. A saved choice that disappeared stays visible until the user replaces it. */
 export function AgentFields({ catalog, value, others, onChange }: AgentFieldsProps) {
-  const id = useId();
   useEffect(() => void window.octave.refreshCatalog().catch(() => {}), []);
 
   const selection = typeof value === "string" ? undefined : value;
@@ -68,27 +72,20 @@ export function AgentFields({ catalog, value, others, onChange }: AgentFieldsPro
 
   return (
     <div className="agent-fields">
-      <div className="field">
-        <label htmlFor={`${id}-backend`}>Agent</label>
-        <select
-          id={`${id}-backend`}
-          value={selection ? `agent:${selection.backendId}` : (value as string)}
-          onChange={({ target }) => onChange(target.value.startsWith("agent:") ? { backendId: target.value.slice(6), modelId: null, thinkingId: null } : target.value)}
-        >
-          {others.map((other) => (
-            <option key={other.value} value={other.value}>
-              {other.label}
-            </option>
-          ))}
-          {catalog.backends.map((candidate) => (
-            <option key={candidate.id} value={`agent:${candidate.id}`} disabled={candidate.availability.status === "unavailable"}>
-              {candidate.name}
-              {candidate.availability.status === "unavailable" && ` (${unavailable[candidate.availability.reason]})`}
-            </option>
-          ))}
-          {selection && !backend && <option value={`agent:${selection.backendId}`}>{selection.backendId} (no longer offered)</option>}
-        </select>
-      </div>
+      <Select
+        label="Agent"
+        value={selection ? agentValue(selection.backendId) : (value as string)}
+        options={[
+          ...others,
+          ...catalog.backends.map(({ id, name, availability }) => ({
+            value: agentValue(id),
+            label: availability.status === "unavailable" ? `${name} (${unavailable[availability.reason]})` : name,
+            disabled: availability.status === "unavailable",
+          })),
+          ...(selection && !backend ? [{ value: agentValue(selection.backendId), label: `${selection.backendId} (no longer offered)` }] : []),
+        ]}
+        onChange={(chosen) => onChange(chosen.startsWith(agentPrefix) ? { backendId: chosen.slice(agentPrefix.length), modelId: null, thinkingId: null } : chosen)}
+      />
       <Options
         label="Model"
         options={backend?.models ?? []}
@@ -130,20 +127,19 @@ interface OptionsProps {
 }
 
 function Options({ label, options, value, fallback, empty, onChange }: OptionsProps) {
-  const id = useId();
   const isMissing = value !== null && !options.some((option) => option.id === value);
+  const isEmpty = options.length === 0 && !isMissing;
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} disabled={options.length === 0 && !isMissing} value={value ?? ""} onChange={({ target }) => onChange(target.value === "" ? null : target.value)}>
-        <option value="">{options.length === 0 && !isMissing ? empty : fallback}</option>
-        {options.map((option) => (
-          <option key={option.id} value={option.id} title={option.description}>
-            {option.name}
-          </option>
-        ))}
-        {isMissing && <option value={value}>{value} (no longer offered)</option>}
-      </select>
-    </div>
+    <Select
+      label={label}
+      disabled={isEmpty}
+      value={value ?? ""}
+      options={[
+        { value: "", label: isEmpty ? empty : fallback },
+        ...options.map(({ id, name, description }) => ({ value: id, label: name, description })),
+        ...(isMissing ? [{ value, label: `${value} (no longer offered)` }] : []),
+      ]}
+      onChange={(chosen) => onChange(chosen === "" ? null : chosen)}
+    />
   );
 }

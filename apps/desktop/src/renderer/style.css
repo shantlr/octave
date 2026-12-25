@@ -22,7 +22,7 @@ button:enabled { cursor: pointer; }
 button:disabled { opacity: 0.45; }
 h3 { margin: 0; }
 svg { flex: none; }
-input, select, textarea { font: inherit; color: inherit; }
+input, textarea { font: inherit; color: inherit; }
 kbd { font: inherit; font-size: 11px; }
 .primary { height: 34px; padding: 0 14px; font-weight: 600; font-size: 13px; background: var(--accent); color: white; }
 .primary:hover:enabled { background: #46359c; }
@@ -216,9 +216,20 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 
 .agent-fields { display: grid; gap: 10px; }
 .field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; font-weight: 550; }
-select, .dialog input:not([type]), .dialog textarea { width: 100%; padding: 0 11px; border: 1px solid #d9daea; border-radius: 9px; background: var(--paper); }
-select { height: 38px; padding-right: 32px; font-weight: 400; text-overflow: ellipsis; appearance: none; background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2363677f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 10px center; }
-select:disabled { color: var(--sub); background-color: var(--side); opacity: 1; }
+.select, .dialog input:not([type]), .dialog textarea { width: 100%; padding: 0 11px; border: 1px solid #d9daea; border-radius: 9px; background: var(--paper); }
+.select { height: 38px; padding-right: 10px; display: flex; align-items: center; gap: 6px; text-align: left; font-weight: 400; }
+.select span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select svg { color: var(--sub); }
+.select:hover:enabled, .select[aria-expanded="true"] { border-color: #b9bbd6; }
+.select:disabled { color: var(--sub); background: var(--side); opacity: 1; }
+/* Never higher than the larger side of its button, so it always fits above or below. */
+.options { min-width: anchor-size(width); max-width: min(420px, 100vw - 24px); max-height: min(320px, 50vh - 28px); padding: 5px; overflow-y: auto; overscroll-behavior: contain; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; font-size: 13px; font-weight: 400; }
+.options [role="option"] { min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; line-height: 1.35; cursor: pointer; }
+.options [role="option"] span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.options [role="option"] svg { color: var(--accent); }
+.options [data-active] { background: var(--bubble); }
+.options [aria-disabled] { color: var(--sub); opacity: 0.65; cursor: default; }
+@media (forced-colors: active) { .options [data-active] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .dialog textarea { display: block; padding: 9px 11px; line-height: 1.45; resize: none; }
 
 .dialog { padding: 0; border: 0; border-radius: 20px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); color: inherit; background: var(--paper); box-shadow: 0 24px 80px #17183030; }

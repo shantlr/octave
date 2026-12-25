@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkoutRun, expect, test, type Instance } from "../support/lab.ts";
+import { choose, field } from "../support/select.ts";
 
 const shortReply = 4;
 const menu = (octave: Instance, name: string, item: string) => async () => {
@@ -30,15 +31,15 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
 
   await test.step("a global default applies here", async () => {
     await page.keyboard.press("ControlOrMeta+,");
-    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample agent" });
-    await page.getByLabel("Model").selectOption({ label: "Detailed" });
-    await page.getByLabel("Thinking level").selectOption({ label: "High" });
+    await choose(page, "Agent", "Sample agent");
+    await choose(page, "Model", "Detailed");
+    await choose(page, "Thinking level", "High");
     await octave.screenshot("04-settings-agents");
     // A backend without these controls clears them, and the first one does not get them back.
-    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample without options" });
-    await expect(page.getByLabel("Model")).toBeDisabled();
-    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample agent" });
-    await expect(page.getByLabel("Thinking level")).toHaveValue("");
+    await choose(page, "Agent", "Sample without options");
+    await expect(field(page, "Model")).toBeDisabled();
+    await choose(page, "Agent", "Sample agent");
+    await expect(field(page, "Thinking level")).toHaveText("Default (Low)");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample agent");
   });
@@ -53,12 +54,12 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
 
   await test.step("the project overrides the default and goes back to it", async () => {
     await menu(octave, "Octave menu", "Project settings")();
-    await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample without options" });
+    await choose(page, "Agent", "Sample without options");
     await octave.screenshot("06-project-settings");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample without options");
     await menu(octave, "Octave menu", "Project settings")();
-    await page.getByLabel("Agent", { exact: true }).selectOption({ index: 0 });
+    await choose(page, "Agent", "Global default · Sample agent");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample agent");
   });
@@ -122,7 +123,7 @@ test("a change of settings leaves the running reply alone, and a missing agent i
   await octave.deliver();
   await octave.message.fill("Next question");
   await agent.click();
-  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "Sample without options" });
+  await choose(page, "Agent", "Sample without options");
   await octave.screenshot("11-agent-choice");
   await page.keyboard.press("Escape");
   await expect(agent).toHaveText("Sample without options");
@@ -138,6 +139,115 @@ test("a change of settings leaves the running reply alone, and a missing agent i
   await octave.message.press("ControlOrMeta+Enter");
   await octave.finishLatest(shortReply);
   await expect(page.getByTestId("reply").locator("small")).toHaveText(["Sample agent", "Sample without options"]);
+  await octave.quit();
+});
+
+test("a list of options works with the keyboard alone and says what it does", async ({ lab }) => {
+  const octave = await lab.open("select");
+  const { page } = octave;
+  const { keyboard } = page;
+  const agent = field(page, "Agent");
+  const model = field(page, "Model");
+  const list = page.getByRole("listbox");
+  /** What a screen reader announces: the option that the focused field points to. */
+  const active = async () => page.locator(`[id="${await agent.getAttribute("aria-activedescendant")}"]`).textContent();
+  const press = async (...keys: string[]) => {
+    for (const key of keys) await keyboard.press(key);
+  };
+  await press("ControlOrMeta+,");
+  await agent.focus();
+
+  await test.step("each way to open it starts at the current choice", async () => {
+    for (const key of ["Enter", "Space", "ArrowDown", "ArrowUp"]) {
+      await press(key);
+      await expect(list).toBeVisible();
+      await expect(agent).toHaveAttribute("aria-expanded", "true");
+      expect(await active()).toBe("Sample agent");
+      await expect(list.getByRole("option", { selected: true })).toHaveText("Sample agent");
+      await press("Escape");
+      await expect(list).toHaveCount(0);
+      await expect(agent).toHaveAttribute("aria-expanded", "false");
+      await expect(agent).toBeFocused();
+    }
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  });
+
+  await test.step("moving chooses nothing, and an option that is not available is passed over", async () => {
+    await press("Home");
+    expect(await active()).toBe("Ask each time");
+    await press("ArrowUp");
+    expect(await active()).toBe("Ask each time");
+    await press("PageDown", "ArrowDown");
+    expect(await active()).toBe("Sample without options");
+    await expect(list.getByRole("option", { name: /not installed/ })).toBeDisabled();
+    await octave.screenshot("20-select-open");
+    await press("Escape");
+    await expect(agent).toHaveText("Sample agent");
+  });
+
+  await test.step("typing finds an option", async () => {
+    await press("s");
+    expect(await active()).toBe("Sample without options");
+    await press("s");
+    expect(await active()).toBe("Sample agent");
+    await page.waitForTimeout(600);
+    await keyboard.type("sample w");
+    expect(await active()).toBe("Sample without options");
+    await page.waitForTimeout(600);
+    await press("Space");
+    await expect(list).toHaveCount(0);
+    await expect(agent).toHaveText("Sample without options");
+    await expect(model).toBeDisabled();
+  });
+
+  await test.step("a list that scrolls opens at the current choice", async () => {
+    const popover = page.locator(`[id="${await agent.getAttribute("aria-controls")}"]`);
+    await popover.evaluate((element) => element.style.setProperty("max-height", "60px"));
+    for (const open of [() => agent.click(), () => press("Enter"), () => press("ArrowDown")]) {
+      await popover.evaluate((element) => (element.scrollTop = 0));
+      await open();
+      await expect(list.getByRole("option", { selected: true })).toBeInViewport({ ratio: 0.9, timeout: 2000 });
+      await press("Escape");
+    }
+    await popover.evaluate((element) => element.style.removeProperty("max-height"));
+  });
+
+  await test.step("Tab takes the choice along to the next field", async () => {
+    await press("ArrowDown", "ArrowUp", "Tab");
+    await expect(agent).toHaveText("Sample agent");
+    await expect(list).toHaveCount(0);
+    await expect(agent).not.toBeFocused();
+    await model.focus();
+    await press("Enter", "End", "Enter");
+    await expect(model).toHaveText("Detailed");
+    await expect(model).toBeFocused();
+  });
+
+  await test.step("a click elsewhere or on the field closes it", async () => {
+    await agent.click();
+    await expect(list).toBeVisible();
+    await agent.click();
+    await expect(list).toHaveCount(0);
+    await agent.click();
+    await list.getByRole("option", { name: /not installed/ }).click({ force: true });
+    await expect(list).toBeVisible();
+    await page.getByRole("heading", { name: "Agents" }).click();
+    await expect(list).toHaveCount(0);
+    await expect(agent).toHaveText("Sample agent");
+    await press("Escape");
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+  });
+
+  await test.step("inside the popover of the composer, only the list closes", async () => {
+    await page.getByRole("button", { name: "Agent for this discussion" }).click();
+    await agent.click();
+    await octave.screenshot("21-select-in-popover");
+    await press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(agent).toBeVisible();
+    await press("Escape");
+    await expect(agent).toHaveCount(0);
+  });
   await octave.quit();
 });
 
