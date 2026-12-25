@@ -11,7 +11,7 @@ export function DecisionDialog({ draft, problem, onSave, onClose }: { draft: Dec
   const [text, setText] = useState(draft.record.text);
   const [rationale, setRationale] = useState(draft.record.rationale);
   return (
-    <Dialog label="Decision" className="editor" onClose={onClose}>
+    <Dialog label="Decision" className="editor" isChanged={text !== draft.record.text || rationale !== draft.record.rationale} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();

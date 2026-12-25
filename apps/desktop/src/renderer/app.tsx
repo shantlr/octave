@@ -1,6 +1,7 @@
 import { emptyBrief, resolveAgent, sidebarWidths, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Conversation } from "./conversation.tsx";
+import { DialogPresence } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
 import { Handoff } from "./handoff.tsx";
 import { LinksDialog, ProjectEditor } from "./project-editor.tsx";
@@ -18,10 +19,27 @@ type Panel =
   /** Opened from the handoff, and returns to it. */
   | { type: "decision"; decision: DecisionDraft };
 
+interface OpenedPanel {
+  id: string;
+  panel: Panel;
+  /** Still on screen, but only to fade out. */
+  isLeaving: boolean;
+}
+
+/** The same type stays the same dialog, as when Settings turns a page. Any other takes its place. */
+function replacePanel(opened: OpenedPanel[], next: Panel | undefined, id: string): OpenedPanel[] {
+  if (next && opened.some(({ panel, isLeaving }) => !isLeaving && panel.type === next.type)) {
+    return opened.map((entry) => (entry.isLeaving ? entry : { ...entry, panel: next }));
+  }
+  const leaving = opened.map((entry) => ({ ...entry, isLeaving: true }));
+  return next ? [...leaving, { id, panel: next, isLeaving: false }] : leaving;
+}
+
 export function App() {
   const [state, dispatch] = useWorkspace();
   const [instance, setInstance] = useState<InstanceSummary>();
-  const [panel, setPanel] = useState<Panel>();
+  const [opened, setOpened] = useState<OpenedPanel[]>([]);
+  const panel = opened.find(({ isLeaving }) => !isLeaving)?.panel;
   const [createdId, setCreatedId] = useState<string>();
   const [problem, setProblem] = useState("");
   const { workspace, selectedId, unread, coreStopped } = state;
@@ -40,7 +58,8 @@ export function App() {
     const open = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "," || !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
-      setPanel((current) => current ?? { type: "settings", page: { section: "agents" } });
+      const id = crypto.randomUUID();
+      setOpened((current) => (current.some(({ isLeaving }) => !isLeaving) ? current : replacePanel(current, { type: "settings", page: { section: "agents" } }, id)));
     };
     window.addEventListener("keydown", open);
     return () => window.removeEventListener("keydown", open);
@@ -48,6 +67,10 @@ export function App() {
 
   if (!isReady) return null;
 
+  const setPanel = (next: Panel | undefined) => {
+    const id = crypto.randomUUID();
+    setOpened((current) => replacePanel(current, next, id));
+  };
   const close = () => setPanel(undefined);
   const select = (discussionId: string) => {
     setProblem("");
@@ -132,68 +155,72 @@ export function App() {
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={() => setPanel({ type: "project" })} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
       )}
 
-      {workspace && panel?.type === "settings" && (
-        <Settings
-          page={panel.page}
-          workspace={workspace}
-          problem={problem}
-          onPage={(page) => setPanel({ type: "settings", page })}
-          onClose={close}
-          onDefaultAgent={(agent) => void attempt(() => window.octave.saveDefaultAgent(agent))}
-          onNewProject={() => setPanel({ type: "project" })}
-          onEditProject={(edited) => setPanel({ type: "project", project: edited, returnTo: panel.page })}
-          onNewDiscussion={(projectId) => void newDiscussion(projectId)}
-          onOpen={(discussionId) => {
-            select(discussionId);
-            close();
-          }}
-          onReopen={(discussionId) => void reopen(discussionId)}
-        />
-      )}
-      {workspace && panel?.type === "project" && (
-        <ProjectEditor
-          project={panel.project}
-          position={workspace.projects.length}
-          workspace={workspace}
-          problem={problem}
-          onSave={saveProject}
-          onClose={() => setPanel(panel.returnTo && { type: "settings", page: panel.returnTo })}
-        />
-      )}
-      {workspace && discussion && panel?.type === "links" && (
-        <LinksDialog
-          discussion={discussion}
-          projects={workspace.projects}
-          problem={problem}
-          onSave={async (projectIds) => {
-            if (await attempt(() => window.octave.linkDiscussion(discussion.id, projectIds))) close();
-          }}
-          onClose={close}
-        />
-      )}
-      {workspace && discussion && panel?.type === "handoff" && (
-        <Handoff
-          discussion={discussion}
-          workspace={workspace}
-          brief={workspace.briefs[discussion.id] ?? emptyBrief}
-          onBrief={(brief) => dispatch({ type: "brief", discussionId: discussion.id, brief })}
-          onDecide={(decision) => {
-            setProblem("");
-            setPanel({ type: "decision", decision });
-          }}
-          onClose={close}
-        />
-      )}
-      {panel?.type === "decision" && (
-        <DecisionDialog
-          draft={panel.decision}
-          problem={problem}
-          onSave={async (decision) => {
-            if (await attempt(() => window.octave.saveDecision(decision))) setPanel({ type: "handoff" });
-          }}
-          onClose={() => setPanel({ type: "handoff" })}
-        />
-      )}
+      {opened.map(({ id, panel, isLeaving }) => (
+        <DialogPresence key={id} isLeaving={isLeaving} onGone={() => setOpened((current) => current.filter((entry) => entry.id !== id))}>
+          {workspace && panel.type === "settings" && (
+            <Settings
+              page={panel.page}
+              workspace={workspace}
+              problem={problem}
+              onPage={(page) => setPanel({ type: "settings", page })}
+              onClose={close}
+              onDefaultAgent={(agent) => void attempt(() => window.octave.saveDefaultAgent(agent))}
+              onNewProject={() => setPanel({ type: "project" })}
+              onEditProject={(edited) => setPanel({ type: "project", project: edited, returnTo: panel.page })}
+              onNewDiscussion={(projectId) => void newDiscussion(projectId)}
+              onOpen={(discussionId) => {
+                select(discussionId);
+                close();
+              }}
+              onReopen={(discussionId) => void reopen(discussionId)}
+            />
+          )}
+          {workspace && panel.type === "project" && (
+            <ProjectEditor
+              project={panel.project}
+              position={workspace.projects.length}
+              workspace={workspace}
+              problem={problem}
+              onSave={saveProject}
+              onClose={() => setPanel(panel.returnTo && { type: "settings", page: panel.returnTo })}
+            />
+          )}
+          {workspace && discussion && panel.type === "links" && (
+            <LinksDialog
+              discussion={discussion}
+              projects={workspace.projects}
+              problem={problem}
+              onSave={async (projectIds) => {
+                if (await attempt(() => window.octave.linkDiscussion(discussion.id, projectIds))) close();
+              }}
+              onClose={close}
+            />
+          )}
+          {workspace && discussion && panel.type === "handoff" && (
+            <Handoff
+              discussion={discussion}
+              workspace={workspace}
+              brief={workspace.briefs[discussion.id] ?? emptyBrief}
+              onBrief={(brief) => dispatch({ type: "brief", discussionId: discussion.id, brief })}
+              onDecide={(decision) => {
+                setProblem("");
+                setPanel({ type: "decision", decision });
+              }}
+              onClose={close}
+            />
+          )}
+          {panel.type === "decision" && (
+            <DecisionDialog
+              draft={panel.decision}
+              problem={problem}
+              onSave={async (decision) => {
+                if (await attempt(() => window.octave.saveDecision(decision))) setPanel({ type: "handoff" });
+              }}
+              onClose={() => setPanel({ type: "handoff" })}
+            />
+          )}
+        </DialogPresence>
+      ))}
     </div>
   );
 }

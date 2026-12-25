@@ -1,5 +1,5 @@
 import type { Project } from "@octave/contracts";
-import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffectEvent, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 const paths = {
   plus: "M8 3v10M3 8h10",
@@ -48,19 +48,75 @@ export function Menu({ label, className, icon, children }: { label: string; clas
   );
 }
 
-/** Stays open on a click outside, because most dialogs hold text that would be lost. */
-export function Dialog({ label, className, onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
+const Presence = createContext({ isLeaving: false, onGone: () => {} });
+
+/** Skips every update while the dialog leaves, so it fades out with what it last showed. */
+const Kept = memo(({ children }: { isLeaving: boolean; children: ReactNode }) => children, (_, { isLeaving }) => isLeaving);
+
+/** Around a dialog that fades out before it is removed. The owner removes it on `onGone`. */
+export function DialogPresence({ isLeaving, onGone, children }: { isLeaving: boolean; onGone: () => void; children: ReactNode }) {
+  return (
+    <Presence value={{ isLeaving, onGone }}>
+      <Kept isLeaving={isLeaving}>{children}</Kept>
+    </Presence>
+  );
+}
+
+/** As long as the usual pause between the two clicks of a double click. */
+const doubleClickTime = 500;
+
+/** The second click of a double click belongs to the dialog that has just closed, not to what was behind it. */
+function ignoreSecondClick() {
+  const ignore = (event: MouseEvent) => {
+    if (event.detail < 2) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("click", ignore, true);
+  setTimeout(() => window.removeEventListener("click", ignore, true), doubleClickTime);
+}
+
+function isOutside({ currentTarget, clientX, clientY }: ReactMouseEvent) {
+  const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
+  return clientX < left || clientX > right || clientY < top || clientY > bottom;
+}
+
+/**
+ * Closes on Escape and on a click outside. Text selected by dragging out of the dialog does not count as one.
+ * With `isChanged`, a click outside does nothing, because a slip would lose what was entered.
+ */
+export function Dialog({ label, className, isChanged = false, onClose, children }: { label: string; className?: string; isChanged?: boolean; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const isPressedOutside = useRef(false);
+  const { isLeaving, onGone } = useContext(Presence);
+  const reportGone = useEffectEvent(onGone);
   useLayoutEffect(() => {
     const element = dialog.current!;
+    if (isLeaving) {
+      ignoreSecondClick();
+      // Already closed by the cleanup below. The styles keep it in view until its fade ends.
+      void Promise.allSettled(element.getAnimations({ subtree: true }).map(({ finished }) => finished)).then(() => reportGone());
+      return;
+    }
     element.showModal();
+    // A cleanup runs before React focuses new fields. Until the dialog is closed, the page behind it refuses focus.
     return () => element.close();
-  }, []);
+  }, [isLeaving]);
+
   return (
     <dialog
       ref={dialog}
       className={`dialog ${className ?? ""}`}
       aria-label={label}
+      inert={isLeaving}
+      onMouseDown={(event) => {
+        // With a list open, the click closes only that list.
+        isPressedOutside.current = isOutside(event) && !event.currentTarget.querySelector(":popover-open");
+      }}
+      onClick={(event) => {
+        // Not `closedby="any"`: it would also close on the second click of the double click that opened the dialog.
+        if (event.detail === 1 && event.target === event.currentTarget && isPressedOutside.current && isOutside(event) && !isChanged) onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

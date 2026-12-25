@@ -314,8 +314,8 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, comments, m
     if (!agent) return "Choose an agent to send";
     if (selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
-    if (comments.length === 0) return `${sendKey} to send`;
-    return `${sendKey} to send ${draft.trim() ? "with " : ""}${comments.length} ${comments.length === 1 ? "comment" : "comments"}`;
+    if (comments.length === 0) return "";
+    return `Sends ${draft.trim() ? "with " : ""}${comments.length} ${comments.length === 1 ? "comment" : "comments"}`;
   };
 
   return (
@@ -353,6 +353,7 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, comments, m
         </span>
         <button className="send" aria-label="Send" title={`Send (${sendKey})`} aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"} disabled={!canSend}>
           <Icon name="send" />
+          <kbd>{sendKey}</kbd>
         </button>
       </div>
     </form>

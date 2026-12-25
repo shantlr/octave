@@ -343,7 +343,7 @@ test("passages cross formatting, code and tables, repeat, overlap, and go out in
 
   await test.step("comments and a general message are sent together", async () => {
     await octave.message.fill("Otherwise fine.");
-    await expect(page.getByRole("status").filter({ hasText: "Enter to send with 4 comments" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Sends with 4 comments" })).toBeVisible();
     await octave.message.press("ControlOrMeta+Enter");
     await expect(chips(octave)).toHaveCount(0);
     await expect(octave.message).toHaveValue("");

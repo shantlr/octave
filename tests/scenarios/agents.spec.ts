@@ -102,6 +102,7 @@ test("the walkthrough: from an empty profile to both agents, by hand", async ({ 
     await octave.message.press("ControlOrMeta+Enter");
   };
   const chooseAgent = async (agent: string, model: string) => {
+    await expect(page.locator("dialog")).toHaveCount(0); // The project editor has the same fields until it has faded out.
     await page.getByRole("button", { name: "Agent for this discussion" }).click();
     await choose(page, "Agent", agent);
     await choose(page, "Model", { value: model });

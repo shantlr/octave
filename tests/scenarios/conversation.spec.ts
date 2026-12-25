@@ -270,7 +270,7 @@ test("the send shortcut sends, and Enter only adds lines", async ({ lab }) => {
 
   await message.fill("One");
   await expect(send(octave)).toHaveAttribute("title", `Send (${shown})`);
-  await expect(page.getByRole("status").filter({ hasText: `${shown} to send` })).toBeVisible();
+  await expect(send(octave).getByText(shown, { exact: true })).toBeVisible();
   await message.press("Enter");
   await page.keyboard.type("Two");
   await message.press("Shift+Enter");
@@ -331,7 +331,9 @@ test("a narrow pane scrolls code and tables inside the reply", async ({ lab }) =
   await expect.poll(async () => (await page.getByRole("navigation", { name: "Workspace" }).boundingBox())!.width).toBe(420);
   await expect.poll(() => fromEnd(octave)).toBeLessThan(2);
   const hint = page.locator(".composer [role=status]");
-  await expect(hint).toHaveText(/Enter to send$/);
+  await octave.message.fill("Wait");
+  await expect(hint).toHaveText("");
+  await expect(send(octave).locator("kbd")).toBeHidden();
   expect(await hint.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   expect(await thread(octave).evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   for (const wide of [reply.locator("pre"), reply.locator(".table")]) expect(await wide.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);

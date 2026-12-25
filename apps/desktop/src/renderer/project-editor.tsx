@@ -17,13 +17,14 @@ interface ProjectEditorProps {
 }
 
 export function ProjectEditor({ project, position, workspace, problem, onSave, onClose }: ProjectEditorProps) {
-  const [edited, setEdited] = useState<Project>(() => project ?? { id: `project-${crypto.randomUUID()}`, name: "", color: projectColors[position % projectColors.length]!, agentOverride: null });
+  const [original] = useState<Project>(() => project ?? { id: `project-${crypto.randomUUID()}`, name: "", color: projectColors[position % projectColors.length]!, agentOverride: null });
+  const [edited, setEdited] = useState(original);
   const [isSaving, setIsSaving] = useState(false);
   const { name, color, agentOverride } = edited;
   const canSave = name.trim() !== "" && !isSaving;
 
   return (
-    <Dialog label={project ? "Project settings" : "New project"} className="editor" onClose={onClose}>
+    <Dialog label={project ? "Project settings" : "New project"} className="editor" isChanged={JSON.stringify(edited) !== JSON.stringify(original)} onClose={onClose}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -71,9 +72,10 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
 
 export function LinksDialog({ discussion, projects, problem, onSave, onClose }: { discussion: Discussion; projects: Project[]; problem: string; onSave: (projectIds: string[]) => void; onClose: () => void }) {
   const [linked, setLinked] = useState(discussion.linkedProjectIds);
+  const isChanged = linked.length !== discussion.linkedProjectIds.length || linked.some((id) => !discussion.linkedProjectIds.includes(id));
   const others = projects.filter(({ id }) => id !== discussion.homeProjectId);
   return (
-    <Dialog label="Show in other projects" className="editor" onClose={onClose}>
+    <Dialog label="Show in other projects" className="editor" isChanged={isChanged} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();

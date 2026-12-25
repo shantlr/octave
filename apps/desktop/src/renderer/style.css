@@ -8,6 +8,7 @@
   --ink: #202139;
   --sub: #63677f;
   --warning: #9a4a1c;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color: var(--ink);
   background: var(--paper);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -23,7 +24,8 @@ button:disabled { opacity: 0.45; }
 h3 { margin: 0; }
 svg { flex: none; }
 input, textarea { font: inherit; color: inherit; }
-kbd { font: inherit; font-size: 11px; }
+kbd { flex: none; padding: 1px 6px; font: inherit; font-size: 11px; font-weight: 500; white-space: nowrap; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+:is(.primary, .send) kbd { border-color: #ffffff40; background: #ffffff24; }
 .primary { height: 34px; padding: 0 14px; font-weight: 600; font-size: 13px; background: var(--accent); color: white; }
 .primary:hover:enabled { background: #46359c; }
 .outline { height: 34px; padding: 0 13px; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 550; border: 1px solid var(--line); background: var(--paper); }
@@ -63,7 +65,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion .link { color: var(--sub); }
 .open-settings { flex: none; height: 34px; margin-bottom: -4px; display: flex; align-items: center; gap: 9px; padding: 0 8px; font-weight: 550; color: var(--sub); }
 .open-settings:hover:enabled { background: var(--bubble); }
-.open-settings kbd { margin-left: auto; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+.open-settings kbd { margin-left: auto; }
 .instance { flex: none; display: grid; padding: 12px 8px 0; border-top: 1px solid var(--line); font-size: 12px; color: var(--sub); }
 /* The end of a profile name tells two profiles of one checkout apart, so it wraps instead of being cut. */
 .instance strong { color: var(--ink); font-weight: 570; line-height: 1.35; overflow-wrap: anywhere; }
@@ -144,7 +146,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .note footer { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
 .note footer button { height: 28px; padding: 0 9px; font-size: 12px; }
 .note footer .quiet { margin-left: -5px; }
-.note kbd { margin-left: 3px; opacity: 0.8; }
+.note kbd { margin-left: 3px; }
 .note small { display: block; padding: 0 4px 6px; font-size: 12px; color: var(--sub); }
 .note blockquote { max-height: 60px; margin: 2px 4px 6px; padding-left: 10px; overflow-y: auto; border-left: 3px solid var(--line); color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; }
 .note [role="alert"] { padding: 0 4px; font-size: 12px; color: var(--warning); }
@@ -171,15 +173,16 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .actions .stop { height: 32px; }
 /* A narrow pane has no room beside the buttons, and half a hint helps nobody. */
 .composer { container-type: inline-size; }
-@container (max-width: 400px) {
+@container (max-width: 480px) {
   .actions { flex-wrap: wrap; }
-  .actions [role="status"] { flex: 1 0 100%; order: -1; text-align: left; }
+  .actions [role="status"] { flex: 1 0 100%; order: -1; min-height: 1.5em; text-align: left; }
+  .send kbd { display: none; }
   .actions .stop { margin-left: auto; }
 }
 .agent { max-width: 45%; margin-left: -6px; font-size: 12px; }
 .agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent.missing { color: var(--accent); font-weight: 600; }
-.send { flex: none; width: 32px; height: 32px; display: grid; place-items: center; background: var(--accent); color: white; }
+.send { flex: none; min-width: 32px; height: 32px; padding: 0 7px; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--accent); color: white; }
 .send:disabled { opacity: 0.4; }
 .blank { flex: 1; display: grid; place-content: center; text-align: center; color: var(--sub); }
 .blank h1 { margin-bottom: 6px; color: var(--ink); }
@@ -232,11 +235,18 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 @media (forced-colors: active) { .options [data-active] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .dialog textarea { display: block; padding: 9px 11px; line-height: 1.45; resize: none; }
 
-.dialog { padding: 0; border: 0; border-radius: 20px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); color: inherit; background: var(--paper); box-shadow: 0 24px 80px #17183030; }
+/* Position and overflow repeat what the browser gives only to an open modal, so nothing jumps while one fades out. */
+.dialog { position: fixed; inset: 0; margin: auto; overflow: auto; padding: 0; border: 0; border-radius: 20px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); color: inherit; background: var(--paper); box-shadow: 0 24px 80px #17183030; }
 .dialog::backdrop { background: #16153142; }
-/* Only the shade fades. A dialog that fades as well would show the page through its own text. */
-.dialog[open]::backdrop { opacity: 1; transition: opacity 120ms ease-out; }
-@starting-style { .dialog[open]::backdrop { opacity: 0; } }
+/* Both ways take equally long, so the shade stays even when one dialog replaces another. */
+.dialog, .dialog::backdrop { opacity: 0; transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out), overlay 250ms allow-discrete, display 250ms allow-discrete; }
+.dialog { transform: scale(0.96); }
+.dialog[open], .dialog[open]::backdrop { opacity: 1; transform: none; }
+.dialog:not([open])::backdrop { pointer-events: none; }
+@starting-style {
+  .dialog[open], .dialog[open]::backdrop { opacity: 0; }
+  .dialog[open] { transform: scale(0.96); }
+}
 .dialog h2 { font-size: 21px; line-height: 1.35; letter-spacing: -0.7px; }
 .dialog h3 { margin: 22px 0 4px; font-size: 13px; font-weight: 600; color: var(--accent); }
 .dialog .close { position: absolute; top: 16px; right: 16px; }
@@ -262,8 +272,8 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .link-list label { min-height: 40px; display: flex; align-items: center; gap: 10px; }
 .link-list span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.settings { width: 810px; height: 560px; }
-.settings[open] { display: grid; grid-template-columns: 194px minmax(0, 1fr); }
+.settings { width: 810px; height: 560px; grid-template-columns: 194px minmax(0, 1fr); }
+.settings[open] { display: grid; }
 .settings nav { padding: 24px 12px; background: var(--side); border-right: 1px solid var(--line); }
 .settings nav h2 { padding: 0 11px 20px; font-size: 18px; }
 .settings nav button { width: 100%; height: 40px; margin-bottom: 3px; padding: 0 11px; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 550; }
@@ -282,8 +292,8 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .project-title .tile { width: 26px; height: 26px; border-radius: 8px; font-size: 14px; }
 .row-actions { display: flex; gap: 8px; }
 
-.handoff { width: 960px; height: 640px; }
-.handoff[open] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+.handoff { width: 960px; height: 640px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+.handoff[open] { display: grid; }
 .brief-fields { min-height: 0; overflow-y: auto; padding: 24px 26px; }
 .brief-fields fieldset { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; }
 .brief-fields legend { margin: 0 0 4px; padding: 0; }

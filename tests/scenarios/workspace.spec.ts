@@ -12,6 +12,12 @@ const menu = (octave: Instance, name: string, item: string) => async () => {
 };
 const rows = (octave: Instance, project: string) => octave.page.getByRole("region", { name: project, exact: true }).locator(".discussion .title");
 
+/** A label finds the fields of a dialog that still fades out as well, so this waits for its end. */
+const onlyDialog = async ({ page }: Instance, name: string) => {
+  await expect(page.locator(`dialog[open][aria-label="${name}"]`)).toBeVisible();
+  await expect(page.locator("dialog")).toHaveCount(1);
+};
+
 test("from an empty profile to a closed and reopened discussion", async ({ lab }) => {
   const octave = await lab.open("empty", { scenario: "empty" });
   const { page } = octave;
@@ -31,6 +37,7 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
 
   await test.step("a global default applies here", async () => {
     await page.keyboard.press("ControlOrMeta+,");
+    await onlyDialog(octave, "Settings");
     await choose(page, "Agent", "Sample agent");
     await choose(page, "Model", "Detailed");
     await choose(page, "Thinking level", "High");
@@ -54,11 +61,13 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
 
   await test.step("the project overrides the default and goes back to it", async () => {
     await menu(octave, "Octave menu", "Project settings")();
+    await onlyDialog(octave, "Project settings");
     await choose(page, "Agent", "Sample without options");
     await octave.screenshot("06-project-settings");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample without options");
     await menu(octave, "Octave menu", "Project settings")();
+    await onlyDialog(octave, "Project settings");
     await choose(page, "Agent", "Global default · Sample agent");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample agent");
@@ -411,5 +420,152 @@ test("long names stay inside a narrow window", async ({ lab }) => {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   expect(await isInside()).toBe(true);
   await octave.screenshot("18-narrow-projects");
+  await octave.quit();
+});
+
+test("a dialog closes on a click outside and fades both ways", async ({ lab }) => {
+  const octave = await lab.open("backdrop");
+  const { page } = octave;
+  const dialogs = page.locator("dialog");
+  const outside = { x: 8, y: 300 };
+  /** Holds every fade halfway, so the test does not depend on timing. */
+  const holdFades = () =>
+    dialogs.evaluateAll((all) =>
+      all.map((element) => {
+        const fades = element.getAnimations({ subtree: true }).filter(({ transitionProperty }: { transitionProperty: string }) => transitionProperty === "opacity");
+        for (const fade of fades) {
+          fade.pause();
+          fade.currentTime = 40;
+        }
+        const view = element.ownerDocument.defaultView!;
+        const { top, height } = element.getBoundingClientRect();
+        return { count: fades.length, card: Number(view.getComputedStyle(element).opacity), shade: Number(view.getComputedStyle(element, "::backdrop").opacity), middle: Math.round(top + height / 2), columns: view.getComputedStyle(element).gridTemplateColumns };
+      }),
+    );
+  const play = () =>
+    dialogs.evaluateAll((all) => {
+      for (const element of all) for (const animation of element.getAnimations({ subtree: true })) animation.play();
+    });
+  const isHalfway = (value: number) => value > 0 && value < 1;
+
+  await page.keyboard.press("ControlOrMeta+,");
+  const entering = await holdFades();
+  expect(entering).toHaveLength(1);
+  expect(entering[0]!.count).toBe(2);
+  expect(isHalfway(entering[0]!.card) && isHalfway(entering[0]!.shade)).toBe(true);
+  await play();
+
+  // A drag that starts inside is a text selection, not a click outside.
+  const heading = (await page.getByRole("heading", { name: "Agents" }).boundingBox())!;
+  await page.mouse.move(heading.x + 5, heading.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(outside.x, outside.y);
+  await page.mouse.up();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+
+  // With a list open, a click outside closes only that list.
+  await field(page, "Agent").click();
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.mouse.click(outside.x, outside.y);
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await page.waitForTimeout(400); // Longer than a fade, so a dialog that was closing is gone.
+  await onlyDialog(octave, "Settings");
+
+  await page.mouse.click(outside.x, outside.y);
+  const leaving = await holdFades();
+  expect(leaving).toHaveLength(1);
+  expect(leaving[0]!.count).toBe(2);
+  expect(isHalfway(leaving[0]!.card) && isHalfway(leaving[0]!.shade)).toBe(true);
+  expect(Math.abs(leaving[0]!.middle - entering[0]!.middle)).toBeLessThanOrEqual(1);
+  expect(leaving[0]!.columns).toBe(entering[0]!.columns);
+  // The page takes clicks while the dialog still fades.
+  await page.getByRole("button", { name: "Handoff" }).click();
+  await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
+  await play();
+  await expect(dialogs).toHaveCount(1);
+
+  // A dialog opened from another one returns to it.
+  await page.getByRole("button", { name: "Add a decision" }).click();
+  await expect(page.getByRole("dialog", { name: "Decision" })).toBeVisible();
+  await expect(dialogs).toHaveCount(1);
+  await page.mouse.click(outside.x, outside.y);
+  await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
+  await expect(dialogs).toHaveCount(1);
+  await page.mouse.click(outside.x, outside.y);
+  await expect(dialogs).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.keyboard.press("ControlOrMeta+,");
+  await expect(dialogs).toHaveCount(1);
+  await page.mouse.click(outside.x, outside.y);
+  await expect(dialogs).toHaveCount(0);
+  await octave.quit();
+});
+
+test("a click outside keeps a dialog with unsaved changes", async ({ lab }) => {
+  const octave = await lab.open("unsaved");
+  const { page } = octave;
+  const dialog = page.locator("dialog[open]");
+  const clickOutside = () => page.mouse.click(8, 300);
+  /** Changed, it stays. Changed back, it closes. */
+  const check = async (name: string, change: () => Promise<void>, undo: () => Promise<void>) => {
+    await onlyDialog(octave, name);
+    await change();
+    await clickOutside();
+    await page.waitForTimeout(400); // Longer than a fade, so a dialog that was closing is gone.
+    await expect(dialog).toHaveAttribute("aria-label", name);
+    await undo();
+    await clickOutside();
+  };
+
+  const projectName = page.getByRole("textbox", { name: "Project name" });
+  await page.getByRole("button", { name: "New project" }).focus();
+  await page.keyboard.press("Enter");
+  await check("New project", () => projectName.fill("Kept"), () => projectName.fill(""));
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await menu(octave, "Discussion menu", "Show in other projects…")();
+  const project = page.getByRole("checkbox").first();
+  await check("Show in other projects", () => project.click(), () => project.click());
+  await expect(page.locator("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Add a decision" }).click();
+  const why = page.getByRole("textbox", { name: "Why" });
+  await check("Decision", () => why.fill("Kept"), () => why.fill(""));
+  await onlyDialog(octave, "Handoff");
+
+  // Escape is deliberate, so it still discards.
+  await page.getByRole("button", { name: "Add a decision" }).click();
+  await why.fill("Discarded");
+  await page.keyboard.press("Escape");
+  await onlyDialog(octave, "Handoff");
+  await octave.quit();
+});
+
+test("a double click opens or closes a dialog only once", async ({ lab }) => {
+  const octave = await lab.open("double");
+  const { page } = octave;
+  const titles = await page.locator(".discussion .title").allTextContents();
+  const button = (await page.getByRole("button", { name: "Settings" }).boundingBox())!;
+  await page.mouse.dblclick(button.x + 20, button.y + 10);
+  await onlyDialog(octave, "Settings");
+  await page.waitForTimeout(400); // Longer than a fade, so a dialog that was closing is gone.
+  await onlyDialog(octave, "Settings");
+
+  // The second click must not reach what lies behind the shade.
+  const behind = (await page.getByRole("button", { name: "New discussion", exact: true }).first().boundingBox())!;
+  await page.mouse.dblclick(behind.x + 20, behind.y + 10);
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await page.waitForTimeout(400);
+  expect(await page.locator(".discussion .title").allTextContents()).toEqual(titles);
+
+  // From a dialog that returns to another one, it goes back one step.
+  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Add a decision" }).click();
+  await onlyDialog(octave, "Decision");
+  await page.mouse.dblclick(8, 300);
+  await page.waitForTimeout(400);
+  await onlyDialog(octave, "Handoff");
   await octave.quit();
 });
