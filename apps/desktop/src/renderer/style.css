@@ -136,6 +136,16 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .status.interrupted { color: var(--warning); }
 .status button { font-weight: 550; color: var(--ink); }
 
+/* Paler until the agent has read it. It keeps its place then, because it already stands at the end of the reply. */
+.pending-message, .undelivered { display: grid; justify-items: end; gap: 6px; margin-top: 24px; font-size: 15px; line-height: 1.6; }
+.pending-message .bubble { opacity: 0.6; }
+.pending-message small { font-size: 12px; color: var(--sub); }
+.undelivered { margin: 0 0 28px; }
+.undelivered .bubble { border: 1px dashed #b9bad3; background: var(--paper); }
+.undelivered .why { font-size: 13px; color: var(--warning); text-align: right; }
+.undelivered .choices { display: flex; gap: 6px; }
+.undelivered .quiet { height: 34px; padding: 0 12px; font-size: 13px; font-weight: 550; color: var(--ink); }
+
 /* Colours only. Anything that changes the size of the text would move it. */
 ::highlight(comment) { background-color: #dcd8ff; color: #282546; text-decoration: underline 1px var(--accent); }
 ::highlight(comment-overlap) { background-color: #c3bbff; color: #282546; }
@@ -199,7 +209,21 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .address button { flex: none; }
 .address .outline { color: var(--ink); }
 .agent-popover { width: 340px; padding: 16px; position-area: top span-right; }
+.agent-popover { max-height: calc(100vh - 120px); overflow-y: auto; }
 .agent-popover small { display: block; margin-top: 12px; color: var(--sub); }
+.subscriptions { margin-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.subscription { padding-top: 12px; }
+.subscription .line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--sub); }
+.subscription h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.agent-popover .subscription small { margin-top: 4px; font-size: 12px; }
+.limit { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; margin-top: 8px; }
+.limit .amount { font-variant-numeric: tabular-nums; }
+.limit i { grid-column: 1 / -1; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--bubble); overflow: hidden; }
+.limit b { display: block; height: 100%; background: var(--accent); }
+.limit small { grid-column: 1 / -1; }
+/* An older number can be wrong by now, so it must not look like the current one. */
+.limit.old .amount { color: var(--sub); }
+.limit.old b { background: #b9bad3; }
 
 /* Belongs to its reply, so it leaves together with it. */
 .details { width: min(400px, 100vw - 24px); max-height: min(520px, 100vh - 24px); padding: 16px 18px; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; position-visibility: anchors-visible; overscroll-behavior: contain; font-size: 13px; line-height: 1.45; cursor: auto; }

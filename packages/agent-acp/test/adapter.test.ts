@@ -131,3 +131,15 @@ test("the ledger counts unknown use as the most it could be, and a crash gives n
   expect(() => ledger.reserve("codex", "c", 700)).toThrow("beyond the allowance");
   ledger.close();
 });
+
+test("two agents at once count as two, and start both or not at all", () => {
+  const ledger = new Ledger(join(folder, "ledger.db"), { attemptsPerDay: 3, tokensPerDay: 1000 });
+  expect(() => ledger.reserveTogether(["claude-code", "codex"], "a", 600)).toThrow("beyond the allowance");
+  expect(ledger.today().attempts).toBe(0);
+  const ids = ledger.reserveTogether(["claude-code", "codex"], "b", 200);
+  expect(ledger.today()).toEqual({ attempts: 2, tokens: 400 });
+  expect(() => ledger.reserve("codex", "c", 100)).toThrow("Another live test");
+  for (const id of ids) ledger.finish(id, { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
+  expect(() => ledger.reserveTogether(["claude-code", "codex"], "d", 100)).toThrow("live tests a day");
+  ledger.close();
+});

@@ -1,12 +1,14 @@
 import type { AgentCatalog } from "@octave/contracts";
-import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "@octave/core";
+import type { AgentConnection, AgentConnector, AgentMessage, AgentRun, SteerableConnection, SteerableMessage } from "@octave/core";
+
+type SteerableConnector = AgentConnector & Required<Pick<AgentConnector, "connectSteerable">>;
 
 /** Keeps sample data and real agents apart. */
 export class RoutedConnector implements AgentConnector {
-  readonly #sample: AgentConnector;
-  readonly #live: AgentConnector;
+  readonly #sample: SteerableConnector;
+  readonly #live: SteerableConnector;
 
-  constructor(sample: AgentConnector, live: AgentConnector) {
+  constructor(sample: SteerableConnector, live: SteerableConnector) {
     this.#sample = sample;
     this.#live = live;
   }
@@ -29,7 +31,15 @@ export class RoutedConnector implements AgentConnector {
 
   /** Only a message of a person that names a real agent gets to one. Everything else is played from a script. */
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
+    return this.#for(run).connect(run, onMessage);
+  }
+
+  connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
+    return this.#for(run).connectSteerable(run, onMessage);
+  }
+
+  #for(run: AgentRun) {
     const isLive = run.origin === "user" && this.#live.catalog.backends.some(({ id }) => id === run.selection.backendId);
-    return (isLive ? this.#live : this.#sample).connect(run, onMessage);
+    return isLive ? this.#live : this.#sample;
   }
 }

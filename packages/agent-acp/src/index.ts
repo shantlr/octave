@@ -4,5 +4,7 @@ export { type Adapter } from "./adapter.ts";
 export { startAgent } from "./launch.ts";
 export { backendIds, type BackendId, type SteerUpdate } from "./events.ts";
 export { readObservation, type ObservationReading, type ObservationStatus, type QuotaObservation } from "./quota-meters.ts";
+export { toAgentQuota, toObservation } from "./quota-report.ts";
+export { startStandIn, type StandIns } from "./stand-in.ts";
 export { providers } from "./providers.ts";
 export { replayConnector } from "./demo.ts";

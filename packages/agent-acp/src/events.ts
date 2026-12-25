@@ -1,24 +1,11 @@
 import type { AgentSelection, RunFailure, RunUsage } from "@octave/contracts";
+import type { SteerUpdate } from "@octave/core";
 
-export const backendIds = ["claude-code", "codex"] as const;
-export type BackendId = (typeof backendIds)[number];
+export { backendIds, type BackendId } from "./backends.ts";
 
 export type Selection = Omit<AgentSelection, "backendId">;
 
-/**
- * What became of a message that was sent while the agent worked. Until one of these arrives, it is pending.
- * Each message gets one, which is only repeated when the same message is given again.
- */
-export type SteerUpdate =
-  /**
-   * Part of the conversation now. With `startsRun`, the run before it is over: the agent answers this message in a turn of
-   * its own, and everything up to the next end belongs to that one, with its own usage.
-   */
-  | { type: "steer-read"; submissionId: string; startsRun: boolean }
-  /** The agent never saw it and gives no answer. It is still the person's text. */
-  | { type: "steer-returned"; submissionId: string }
-  /** Nobody knows whether the agent read it. Only a person may send it again. */
-  | { type: "steer-uncertain"; submissionId: string };
+export type { SteerUpdate };
 
 export type SessionEvent =
   | SteerUpdate

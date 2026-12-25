@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentBackend, AgentCatalog } from "@octave/contracts";
-import type { AgentConnection, AgentConnector, AgentHandoff, AgentMessage, AgentRun } from "@octave/core";
+import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHandoff, type AgentMessage, type AgentRun, type SteerableConnection, type SteerableMessage, type SteerMessage } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
-import { backendIds, type BackendId, type SessionEvent, type SteerUpdate } from "./events.ts";
+import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
 import { providers, type Provider } from "./providers.ts";
 import type { QuotaObservation } from "./quota-meters.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
@@ -13,23 +13,7 @@ import { Session, type Limits, type QuotaReport, type SessionStats } from "./ses
 /** Without the numbering, which the connection adds. */
 type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : never;
 
-export type SteerMessage = SteerUpdate & { sequence: number };
-
-/**
- * What a connection sends when its owner can handle messages during a run. All share one numbering. After a final message,
- * `steer-read` with `startsRun` begins the next run of the same connection, which ends with a final message of its own.
- */
-export type SteerableMessage = AgentMessage | SteerMessage;
-
-export interface SteerableConnection extends AgentConnection {
-  /**
-   * Gives a message to the agent while it works. `submissionId` stays the same for as long as the message exists, and is
-   * delivered at most once. The verdict arrives as a `SteerMessage`, which can be before this returns.
-   */
-  steer(submissionId: string, text: string): void;
-  /** Messages without a verdict. Closing the connection before this is empty can lose the answer to one of them. */
-  readonly pendingSteers: readonly string[];
-}
+export type { SteerableConnection, SteerableMessage, SteerMessage };
 
 export interface AcpConnectorOptions {
   /** Each discussion gets a folder of its own in here. It starts empty, so there is no repository in reach by accident. */
@@ -76,6 +60,11 @@ export class AcpConnector implements AgentConnector {
   /** What is known without asking. Read it with `readObservation`. */
   quota(backendId: BackendId): QuotaObservation {
     return this.#quotas.get(backendId) ?? { backendId, snapshot: null, failedAt: null };
+  }
+
+  /** What was known before this start. Newer words are kept. */
+  restoreQuota(observation: QuotaObservation) {
+    if (!this.#quotas.has(observation.backendId)) this.#quotas.set(observation.backendId, observation);
   }
 
   restoreCatalog(cached: AgentCatalog) {
@@ -270,10 +259,6 @@ function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (k
     default:
       return event;
   }
-}
-
-function isSteerMessage<Message extends { type: string }>(message: Message): message is Extract<Message, { type: SteerUpdate["type"] }> {
-  return message.type === "steer-read" || message.type === "steer-returned" || message.type === "steer-uncertain";
 }
 
 /** Earlier messages are quoted as JSON, so text in them cannot pass for an instruction outside of the quotes. */

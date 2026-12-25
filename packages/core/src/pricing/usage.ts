@@ -10,6 +10,8 @@ export interface UsageRecord {
   rates: RunRates | null;
   /** `null` for a run without a session. */
   turnInSession: number | null;
+  /** A message to the working agent started this run, so the same program went on and had counted every model before. */
+  isFollowUp?: boolean;
   /** The quote of the turn before. `null` when it is missing, or lower than an earlier one and so no safe point to count from. */
   previousQuoteUsd: number | null;
 }
@@ -70,10 +72,10 @@ export function priceModel(usage: ModelUsage, backendId: string, kept: RunRates 
 
 const add = (left: PriceRange, right: PriceRange): PriceRange => ({ lowUsd: left.lowUsd + right.lowUsd, highUsd: left.highUsd + right.highUsd });
 
-export function describeReply({ runId, backendId, source, usage, rates, turnInSession, previousQuoteUsd }: UsageRecord, current: RateSnapshot): ReplyUsage {
+export function describeReply({ runId, backendId, source, usage, rates, turnInSession, isFollowUp = false, previousQuoteUsd }: UsageRecord, current: RateSnapshot): ReplyUsage {
   const isLive = source === "live";
   // Every message starts the adapter again, and its first report after that leaves out all but the main conversation.
-  const isResumedClaude = backendId === "claude-code" && turnInSession !== null && turnInSession > 1;
+  const isResumedClaude = backendId === "claude-code" && turnInSession !== null && turnInSession > 1 && !isFollowUp;
   const leftOut: ReplyUsage["leftOut"] = [...(isResumedClaude ? ["other-models" as const] : []), ...(usage?.leftOut ? [usage.leftOut] : [])];
   const models = (usage?.models ?? []).map((model) => ({
     usage: model,

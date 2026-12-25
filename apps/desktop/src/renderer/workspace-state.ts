@@ -1,4 +1,4 @@
-import type { Brief, HistoryPage, WorkspaceEvent, WorkspaceSnapshot } from "@octave/contracts";
+import { returnToDraft, type Brief, type HistoryPage, type WorkspaceEvent, type WorkspaceSnapshot } from "@octave/contracts";
 
 export interface WorkspaceState {
   workspace: WorkspaceSnapshot | undefined;
@@ -17,6 +17,8 @@ export type Action =
   | { type: "event"; event: WorkspaceEvent }
   | { type: "selected"; discussionId: string }
   | { type: "draft"; discussionId: string; text: string }
+  /** The core has this text now. Anything newer stays. */
+  | { type: "draft-sent"; discussionId: string; text: string }
   | { type: "brief"; discussionId: string; brief: Brief }
   | { type: "history"; discussionId: string; page: HistoryPage }
   | { type: "core-stopped" };
@@ -27,7 +29,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
     case "loaded": {
       // Text on screen is newer than a snapshot that repairs a gap.
-      const workspace = { ...action.workspace, drafts: { ...action.workspace.drafts, ...state.workspace?.drafts }, briefs: { ...action.workspace.briefs, ...state.workspace?.briefs } };
+      const workspace = { ...action.workspace, drafts: { ...action.workspace.drafts, ...state.workspace?.drafts, ...returnedDrafts(state.workspace, action.workspace) }, briefs: { ...action.workspace.briefs, ...state.workspace?.briefs } };
       return { ...state, workspace, isStale: false, selectedId: openDiscussion(workspace, state.selectedId) };
     }
     case "selected": {
@@ -40,6 +42,10 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       if (!state.workspace) return state;
       const drafts = { ...state.workspace.drafts, [action.discussionId]: action.text };
       return { ...state, workspace: { ...state.workspace, drafts } };
+    }
+    case "draft-sent": {
+      if (state.workspace?.drafts[action.discussionId] !== action.text) return state;
+      return { ...state, workspace: { ...state.workspace, drafts: { ...state.workspace.drafts, [action.discussionId]: "" } } };
     }
     case "brief": {
       if (!state.workspace) return state;
@@ -73,6 +79,17 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
   }
 }
 
+/** Only the core puts a message back into a draft. When its event got lost, the card is gone and the core's draft ends with the one on screen. */
+function returnedDrafts(shown: WorkspaceSnapshot | undefined, saved: WorkspaceSnapshot) {
+  const gone = shown?.steers.filter(({ id }) => !saved.steers.some((steer) => steer.id === id)) ?? [];
+  return Object.fromEntries(
+    gone.flatMap(({ discussionId }) => {
+      const [before, after] = [shown?.drafts[discussionId] ?? "", saved.drafts[discussionId] ?? ""];
+      return after !== "" && (before.trim() === "" || after.endsWith(`\n\n${before}`)) ? [[discussionId, after]] : [];
+    }),
+  );
+}
+
 function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): WorkspaceSnapshot {
   const next = { ...workspace, sequence: event.sequence };
   switch (event.type) {
@@ -98,6 +115,14 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
       return { ...next, comments: upsert(workspace.comments, event.comment) };
     case "comments.removed":
       return { ...next, comments: workspace.comments.filter(({ id }) => !event.commentIds.includes(id)) };
+    case "steer.changed":
+      return { ...next, steers: upsert(workspace.steers, event.steer) };
+    case "steer.removed":
+      return { ...next, steers: workspace.steers.filter(({ id }) => id !== event.steerId) };
+    case "draft.returned":
+      return { ...next, drafts: { ...workspace.drafts, [event.discussionId]: returnToDraft(event.text, workspace.drafts[event.discussionId] ?? "") } };
+    case "quota.changed":
+      return { ...next, quotas: [...workspace.quotas.filter(({ backendId }) => backendId !== event.quota.backendId), event.quota] };
     case "default-agent.changed":
       return { ...next, defaultAgent: event.defaultAgent };
   }
@@ -126,6 +151,8 @@ function upsert<Item extends { id: string }>(items: Item[], item: Item) {
 }
 
 function markUnread({ unread, selectedId }: WorkspaceState, event: WorkspaceEvent) {
-  const discussionId = event.type === "entry.appended" ? event.discussionId : event.type === "entry.added" ? event.entry.discussionId : undefined;
+  // A message that did not arrive needs the person as much as a reply does.
+  const isBack = event.type === "steer.changed" && event.steer.status !== "pending";
+  const discussionId = event.type === "entry.appended" ? event.discussionId : event.type === "entry.added" ? event.entry.discussionId : isBack ? event.steer.discussionId : undefined;
   return discussionId === undefined || discussionId === selectedId || unread.has(discussionId) ? unread : new Set(unread).add(discussionId);
 }

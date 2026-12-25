@@ -1,5 +1,4 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnyMessage, Stream } from "@agentclientprotocol/sdk/experimental/v2/unstable";
@@ -11,51 +10,16 @@ import { AcpConnector, type SteerableMessage } from "../../src/connector.ts";
 import type { Limits } from "../../src/session.ts";
 import { SteeringClient } from "../../live/steering/client.ts";
 import { run } from "../support.ts";
-
-export type Frame = Record<string, unknown>;
-
-/** One program that the adapter started, played by the test. */
-export interface Program {
-  argv: string[];
-  send(frame: Frame): void;
-  /** Ends the program, as a crash would. */
-  end(output?: string): void;
-}
-
-interface Agent {
-  start(program: Program): void;
-  receive(frame: Frame, program: Program): void;
-}
+import { listen, type Agent } from "./listen.ts";
 
 /**
  * Starts the real, pinned adapter with the settings of Octave. Only the program below it is replaced.
  * Its home is an empty folder, so it cannot reach the settings or the account of a person.
  */
-async function start(backendId: BackendId, agent: Agent) {
+export async function start(backendId: BackendId, agent: Agent) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "octave-steer-")));
-  const sockets = new Set<Socket>();
-  const server = createServer((socket) => {
-    sockets.add(socket);
-    let program: Program | undefined;
-    let text = "";
-    socket.on("error", () => {});
-    socket.on("close", () => sockets.delete(socket));
-    socket.on("data", (bytes) => {
-      text += bytes.toString();
-      const lines = text.split("\n");
-      text = lines.pop()!;
-      for (const line of lines.filter((candidate) => candidate !== "")) {
-        const frame = JSON.parse(line) as Frame;
-        if (program) agent.receive(frame, program);
-        else {
-          program = { argv: frame["argv"] as string[], send: (message) => socket.write(`${JSON.stringify(message)}\n`), end: (output = "") => socket.end(output) };
-          agent.start(program);
-        }
-      }
-    });
-  });
   const socketPath = join(folder, "agent.sock");
-  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  const stopListening = await listen(socketPath, () => agent);
 
   const provider = providers[backendId];
   const command = installedAdapter(provider.packageName, import.meta.url);
@@ -80,8 +44,7 @@ async function start(backendId: BackendId, agent: Agent) {
       // A test ended it already.
     }
     await end();
-    for (const socket of sockets) socket.destroy();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await stopListening();
     rmSync(folder, { recursive: true, force: true });
   };
   return { adapter, provider, folder, close };
@@ -126,7 +89,7 @@ export async function connect<Played extends Agent>(backendId: BackendId, agent:
 }
 
 /** Holds back what the adapter says, so that Octave decides without knowing it yet. */
-function gated({ readable, writable }: Stream) {
+export function gated({ readable, writable }: Stream) {
   let isOpen = true;
   let waiting: AnyMessage[] = [];
   let pass: (message: AnyMessage) => void = () => {};

@@ -1,5 +1,6 @@
 import type { AgentCatalog, AgentSelection, Decision, RunFailure, RunUsage, UsageSource } from "@octave/contracts";
 import { sampleCatalog } from "./sample-catalog.ts";
+import type { SteerableConnection, SteerableMessage, SteerUpdate } from "./steering.ts";
 
 /** Messages of one connection are numbered from 1 without gaps. `completed`, `cancelled` and `failed` are final. */
 export type AgentMessage =
@@ -64,6 +65,8 @@ export interface AgentConnector {
   /** Called when the user opens an agent choice, never at startup. Sends no prompt. */
   refreshCatalog(): void;
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
+  /** Used instead of `connect` where it exists. Without it, nobody can write while the agent works. */
+  connectSteerable?(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection;
 }
 
 export type Step =
@@ -84,14 +87,18 @@ interface LiveScript {
   steps: Step[];
   sequence: number;
   waitingFor: { requestId: string; allowed: Step[]; denied: Step[] } | undefined;
-  last: AgentMessage | undefined;
+  last: SteerableMessage | undefined;
+  /** Messages that came during the script. Without a verdict, they wait for the next step. */
+  steers: Map<string, { text: string; verdict: SteerUpdate["type"] | undefined }>;
   open: boolean;
   timer: NodeJS.Timeout | undefined;
-  onMessage: (message: AgentMessage) => void;
+  onMessage: (message: SteerableMessage) => void;
 }
 
 /** Leaves time to look at a request before the script drops the connection under it. */
 const disconnectDelayFactor = 20;
+
+const unread = ({ steers }: LiveScript) => [...steers].filter(([, { verdict }]) => verdict === undefined);
 
 /** A disconnect is the one thing that can happen while a request is open. */
 function canContinue(script: LiveScript) {
@@ -130,6 +137,10 @@ export class ScriptedAgent implements AgentConnector {
   }
 
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
+    return this.connectSteerable(run, onMessage as (message: SteerableMessage) => void);
+  }
+
+  connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
     this.stats.connections += 1;
     const script: LiveScript = {
       runId: run.runId,
@@ -137,6 +148,7 @@ export class ScriptedAgent implements AgentConnector {
       sequence: 0,
       waitingFor: undefined,
       last: undefined,
+      steers: new Map(),
       open: true,
       timer: undefined,
       onMessage,
@@ -157,10 +169,23 @@ export class ScriptedAgent implements AgentConnector {
         if (!script.open) return;
         this.stats.cancellations += 1;
         this.#stop(script);
+        this.#settle(script, "steer-returned");
         script.last = { type: "cancelled", sequence: ++script.sequence };
         script.onMessage(script.last);
       },
-      close: () => this.#stop(script),
+      close: () => {
+        this.#stop(script);
+        this.#settle(script, "steer-uncertain");
+      },
+      steer: (submissionId, text) => {
+        const known = script.steers.get(submissionId);
+        if (!known) script.steers.set(submissionId, { text, verdict: undefined });
+        else if (known.verdict) this.#tell(script, submissionId, known.verdict);
+        if (!script.open) this.#settle(script, "steer-returned");
+      },
+      get pendingSteers() {
+        return unread(script).map(([id]) => id);
+      },
     };
   }
 
@@ -176,6 +201,7 @@ export class ScriptedAgent implements AgentConnector {
   disconnect(runId: string) {
     const script = this.#find(runId);
     this.#stop(script);
+    this.#settle(script, "steer-uncertain");
     script.onMessage({ type: "disconnected" });
   }
 
@@ -184,6 +210,21 @@ export class ScriptedAgent implements AgentConnector {
     const { last, onMessage } = this.#find(runId);
     if (!last) throw new Error("The scripted agent has not sent anything yet");
     onMessage(last);
+  }
+
+  /** Gives every waiting message the same verdict. */
+  #settle(script: LiveScript, verdict: SteerUpdate["type"]) {
+    for (const [id, steer] of unread(script)) {
+      steer.verdict = verdict;
+      this.#tell(script, id, verdict);
+    }
+  }
+
+  #tell(script: LiveScript, submissionId: string, type: SteerUpdate["type"]) {
+    const sequence = ++script.sequence;
+    const message: SteerableMessage = type === "steer-read" ? { type, sequence, submissionId, startsRun: false } : { type, sequence, submissionId };
+    script.last = message;
+    script.onMessage(message);
   }
 
   #find(runId: string) {
@@ -213,6 +254,8 @@ export class ScriptedAgent implements AgentConnector {
       this.disconnect(script.runId);
       return;
     }
+    // Read before the next words, as a real agent does between two steps.
+    this.#settle(script, step.type === "text" || step.type === "permission" ? "steer-read" : "steer-returned");
     const sequence = ++script.sequence;
     let message: AgentMessage;
     if (step.type === "permission") {

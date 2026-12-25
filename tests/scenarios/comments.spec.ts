@@ -479,7 +479,8 @@ test("a note survives older pages, a growing reply and a new size", async ({ lab
     await octave.page.keyboard.press("ControlOrMeta+Enter");
     await expect(chips(octave)).toHaveCount(1);
     expect(await locate(octave, "answer 125")).toEqual(passage);
-    await expect(send(octave)).toBeDisabled();
+    // A comment can go to the agent while it works.
+    await expect(send(octave)).toBeEnabled();
   });
 
   await test.step("older messages arrive above an open note", async () => {

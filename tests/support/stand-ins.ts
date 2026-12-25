@@ -1,0 +1,73 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { StandIns } from "../../packages/agent-acp/src/index.ts";
+import { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
+import { FakeCodex } from "../../packages/agent-acp/test/steering/fake-codex.ts";
+import { listen, type Agent } from "../../packages/agent-acp/test/steering/listen.ts";
+import { repositoryRoot } from "../../tools/launch.ts";
+
+/**
+ * Plays Claude Code and Codex for a whole Octave, below the real, pinned adapters. Every program that an adapter starts gets an
+ * agent of its own, so two discussions can work at once. Contacts nobody.
+ */
+export class StandInAgents {
+  readonly claudes: FakeClaude[] = [];
+  readonly codexes: FakeCodex[] = [];
+  readonly #folder: string;
+  readonly #closers: (() => Promise<void>)[] = [];
+  /** Hears of each new agent, to let it play by itself. */
+  onAgent: ((agent: FakeClaude | FakeCodex) => void) | undefined;
+  access!: StandIns & { mode: "stand-in" };
+
+  constructor() {
+    // The path of a socket has a limit of about 100 characters, which a test folder can exceed.
+    this.#folder = realpathSync(mkdtempSync("/tmp/octave-agents-"));
+  }
+
+  async open() {
+    const home = join(this.#folder, "home");
+    mkdirSync(home);
+    const sockets = {
+      "claude-code": await this.#listen("claude", () => this.#add(this.claudes, new FakeClaude())),
+      codex: await this.#listen("codex", () => this.#add(this.codexes, new FakeCodex())),
+    };
+    this.access = { mode: "stand-in", bridge: join(repositoryRoot, "packages/agent-acp/test/steering/bridge.ts"), home, sockets };
+    return this;
+  }
+
+  /** The Claude Code that got this message first. Others were only asked what they offer. */
+  async claude(text: string) {
+    return until(() => this.claudes.find(({ received }) => received[0]?.text.endsWith(text)), `a Claude Code with ${text}`);
+  }
+
+  async codex(text: string) {
+    return until(() => this.codexes.find(({ starts }) => starts[0]?.text.endsWith(text)), `a Codex with ${text}`);
+  }
+
+  async close() {
+    await Promise.all(this.#closers.map((close) => close()));
+    rmSync(this.#folder, { recursive: true, force: true });
+  }
+
+  #add<Played extends FakeClaude | FakeCodex>(list: Played[], agent: Played) {
+    list.push(agent);
+    this.onAgent?.(agent);
+    return agent;
+  }
+
+  async #listen(name: string, play: () => Agent) {
+    const path = join(this.#folder, `${name}.sock`);
+    this.#closers.push(await listen(path, play));
+    return path;
+  }
+}
+
+async function until<Value>(find: () => Value | undefined, what: string) {
+  const deadline = performance.now() + 15_000;
+  for (;;) {
+    const found = find();
+    if (found) return found;
+    if (performance.now() > deadline) throw new Error(`There is no ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}

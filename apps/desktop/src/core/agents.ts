@@ -1,16 +1,18 @@
 import { createRequire } from "node:module";
-import { AcpConnector, replayConnector, RoutedConnector, startAgent, type AcpConnectorOptions } from "@octave/agent-acp";
+import { AcpConnector, replayConnector, RoutedConnector, startAgent, startStandIn, toAgentQuota, toObservation, type AcpConnectorOptions } from "@octave/agent-acp";
+import type { AgentQuota } from "@octave/contracts";
 import type { AgentConnector, ScriptedAgent } from "@octave/core";
 import type { Record as RecordDiagnostic } from "@octave/core/diagnostics";
 import type { CoreSettings } from "./protocol.ts";
 
 /** The only place that decides whether this Octave can reach a real agent. */
-export function createAgents(sample: ScriptedAgent, settings: CoreSettings, record: RecordDiagnostic): { connector: AgentConnector; stats: () => AcpConnector["stats"] } {
+export function createAgents(sample: ScriptedAgent, settings: CoreSettings, record: RecordDiagnostic, onQuota: (quota: AgentQuota) => void): { connector: AgentConnector; stats: () => AcpConnector["stats"]; restoreQuotas: (quotas: AgentQuota[]) => void } {
   const { agents, agentFolder: folder } = settings;
-  if (!agents) return { connector: sample, stats: () => ({ prompts: 0, refreshes: 0 }) };
+  if (!agents) return { connector: sample, stats: () => ({ prompts: 0, refreshes: 0 }), restoreQuotas: () => {} };
 
   const options: Omit<AcpConnectorOptions, "start" | "source"> = {
     folder,
+    onQuota: (observation) => onQuota(toAgentQuota(observation)),
     onStats: ({ discussionId, runId, selection }, { startMs, firstTextMs, received, duplicates }) =>
       record("adapter.finished", {
         discussionId,
@@ -23,13 +25,16 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
       }),
     onChecked: (backendId, availability, durationMs) => record("adapter.checked", { backendId, durationMs, reason: "reason" in availability ? availability.reason : availability.status }),
   };
-  const live =
-    agents.mode === "replay"
-      ? replayConnector(agents.recordings, options)
-      : new AcpConnector({
-          ...options,
-          source: "live",
-          start: (provider, cwd) => startAgent(provider, createRequire(import.meta.url).resolve("@octave/agent-acp/package.json"), cwd),
-        });
-  return { connector: new RoutedConnector(sample, live), stats: () => live.stats };
+  const from = createRequire(import.meta.url).resolve("@octave/agent-acp/package.json");
+  const connect = () => {
+    // A recording says nothing about the person's subscription, and its profile can also be used live.
+    if (agents.mode === "replay") return replayConnector(agents.recordings, { ...options, onQuota: () => {} });
+    if (agents.mode === "stand-in") return new AcpConnector({ ...options, source: "replay", start: (provider, cwd) => startStandIn(provider, from, cwd, agents) });
+    return new AcpConnector({ ...options, source: "live", start: (provider, cwd) => startAgent(provider, from, cwd) });
+  };
+  const live = connect();
+  const restoreQuotas = (quotas: AgentQuota[]) => {
+    for (const observation of quotas.map(toObservation)) if (observation) live.restoreQuota(observation);
+  };
+  return { connector: new RoutedConnector(sample, live), stats: () => live.stats, restoreQuotas };
 }

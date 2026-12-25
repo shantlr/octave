@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Frame, Program } from "./stand-in.ts";
+import type { Frame, Program } from "./listen.ts";
 
 interface Received {
   uuid: string;
@@ -9,6 +9,7 @@ interface Received {
 }
 
 const model = "claude-haiku-5-5";
+const applied = { settings: "settings_applied", disallowedTools: "disallowed_tools_applied", additionalDirectories: "additional_directories_applied" };
 
 /**
  * Plays Claude Code below its adapter 0.119.2, one frame at a time. The order of frames is that of a real run
@@ -19,12 +20,14 @@ export class FakeClaude {
   readonly received: Received[] = [];
   readonly interrupts: Frame[] = [];
   readonly withdrawals: string[] = [];
+  /** The session that it goes on with. */
+  resumed: string | undefined;
   /** Whether a message can still be taken back. */
   canWithdraw = true;
   /** Messages that wait in the queue of the agent. */
   readonly #unread = new Set<string>();
   #program!: Program;
-  #sessionId = "";
+  sessionId = "";
   #total = 0;
   #answers = new Map<string, (response: Frame) => void>();
   #waiters: (() => void)[] = [];
@@ -36,7 +39,9 @@ export class FakeClaude {
       return;
     }
     this.#program = program;
-    this.#sessionId = argv.find((argument) => argument.startsWith("--session-id="))?.split("=")[1] ?? randomUUID();
+    const valueOf = (name: string) => argv.find((argument) => argument.startsWith(`${name}=`))?.split("=")[1] ?? (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+    this.resumed = valueOf("--resume");
+    this.sessionId = this.resumed ?? valueOf("--session-id") ?? randomUUID();
   }
 
   receive(frame: Frame, program: Program) {
@@ -64,6 +69,8 @@ export class FakeClaude {
     switch (request["subtype"]) {
       case "initialize":
         return {
+          // The SDK ends the session when Claude Code does not confirm what the request carried.
+          ...Object.fromEntries(Object.entries(applied).flatMap(([name, answer]) => (request[name] === undefined ? [] : [[answer, true]]))),
           commands: [],
           models: [{ value: "default", resolvedModel: model, displayName: "Default", description: "" }, { value: "haiku", resolvedModel: model, displayName: "Haiku", description: "" }],
           account: { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" },
@@ -108,7 +115,7 @@ export class FakeClaude {
   }
 
   send(frame: Frame) {
-    this.#program.send({ session_id: this.#sessionId, uuid: randomUUID(), ...frame });
+    this.#program.send({ session_id: this.sessionId, uuid: randomUUID(), ...frame });
   }
 
   #echoes({ uuid, text }: Received) {
@@ -189,6 +196,12 @@ export class FakeClaude {
 
   aborted(messages: Received[], tokens: number) {
     this.result(messages, tokens, { subtype: "error_during_execution", is_error: true, stop_reason: null, terminal_reason: "aborted_tools", errors: [] }, "cancelled");
+  }
+
+  /** What it tells about the subscription during a turn. `utilization` goes from 0 to 1. */
+  limits(windows: Record<string, { utilization: number; resetsAt: number; status?: string }>) {
+    const [rateLimitType] = Object.keys(windows);
+    this.send({ type: "rate_limit_event", rate_limit_info: { status: windows[rateLimitType!]!.status ?? "allowed", rateLimitType, resetsAt: windows[rateLimitType!]!.resetsAt, unifiedWindows: windows } });
   }
 
   /** Only when no message is left. */

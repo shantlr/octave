@@ -6,6 +6,7 @@ import {
   renderMessage,
   type AgentCatalog,
   type AgentDefault,
+  type AgentQuota,
   type AgentSelection,
   type Decision,
   type Discussion,
@@ -14,16 +15,21 @@ import {
   type PassageComment,
   type PermissionRequest,
   type Run,
+  type Steer,
+  type SubmitResult,
   type WorkspaceSnapshot,
 } from "@octave/contracts";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import icon from "../../../../docs/brand/octave-app-icon.svg";
-import { AgentFields, describeAgent, explainRejection, failures, problems } from "./agent-choice.tsx";
+import { AgentFields, describeAgent, explainRejection, explainSteer, failures, problems } from "./agent-choice.tsx";
 import { CommentChips, useCommenting } from "./comments.tsx";
 import { Icon, Menu } from "./controls.tsx";
 import { Markdown } from "./markdown.tsx";
 import { ReplyDetails } from "./reply-details.tsx";
 import { isMac, isSendShortcut, sendKey } from "./shortcuts.ts";
+import { forgetSubmission, submissionFor } from "./submissions.ts";
+import { Subscriptions } from "./subscriptions.tsx";
+import { PendingMessages, UndeliveredMessages } from "./undelivered.tsx";
 
 interface ConversationProps {
   discussion: Discussion;
@@ -37,6 +43,8 @@ interface ConversationProps {
   isNew: boolean;
   problem: string;
   onDraft: (text: string) => void;
+  /** The core has this text. What was typed since then stays. */
+  onDraftSent: (text: string) => void;
   onHistory: (page: HistoryPage) => void;
   onRename: (title: string) => void;
   onClose: () => void;
@@ -44,12 +52,19 @@ interface ConversationProps {
   onHandoff: () => void;
 }
 
-export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onHistory, onRename, onClose, onLinks, onHandoff }: ConversationProps) {
+export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, onHandoff }: ConversationProps) {
   const { id } = discussion;
   const runs = useMemo(() => workspace.runs.filter(({ discussionId }) => discussionId === id), [workspace.runs, id]);
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
   const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.requests, id]);
   const live = runs.find(({ status }) => isLive(status));
+  const steers = useMemo(() => workspace.steers.filter(({ discussionId }) => discussionId === id), [workspace.steers, id]);
+  const pending = steers.filter(({ status }) => status === "pending");
+  /** The reply is over, but the agent can still read a message and go on. */
+  const isSettling = !live && pending.length > 0;
+  /** Its text returns to the draft with events that can come after the answer, so the card has to be gone first. */
+  const [editedId, setEditedId] = useState<string>();
+  const isEditing = steers.some((steer) => steer.id === editedId);
   const older = workspace.older[id] ?? null;
   const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, onHistory });
   /** In the order of the text. Those on messages that are not loaded are older than the rest. */
@@ -69,9 +84,11 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
     message.current?.focus();
   };
 
+  const backendName = (run: Run | undefined) => (run ? describeAgent(workspace.catalog, { backendId: run.agent.backendId, modelId: null, thinkingId: null }) : "The agent");
+
   return (
     <main className="conversation">
-      <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} onHandoff={onHandoff} />
+      <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined || isSettling} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} onHandoff={onHandoff} />
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <div className="column">
           {older === null ? (
@@ -84,20 +101,30 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
           {runs.length === 0 && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
           {runs.map((run) => (
             <article key={run.id} data-run={run.id}>
-              {entries.get(run.id)?.map((entry) => (
-                <EntryView key={entry.id} entry={entry} run={run} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={describeAgent(workspace.catalog, { backendId: run.agent.backendId, modelId: null, thinkingId: null })} />
+              {entries.get(run.id)?.map((entry, _index, all) => (
+                <EntryView key={entry.id} entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
               ))}
               {requests.get(run.id)?.map((request) => (
                 <Permission key={request.id} request={request} disabled={coreStopped} />
               ))}
-              <RunState run={run} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped} />
+              {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
+              <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped} />
             </article>
           ))}
+          <UndeliveredMessages
+            steers={steers.filter(({ status }) => status !== "pending")}
+            live={live}
+            agent={agent}
+            disabled={coreStopped || isSettling}
+            nameOf={(runId) => backendName(runs.find((run) => run.id === runId))}
+            onEditing={setEditedId}
+            onEdited={() => message.current?.focus()}
+          />
           {commenting.note}
         </div>
       </div>
       <CommentChips comments={comments} disabled={coreStopped} onOpen={commenting.reveal} onRemove={removeComment} />
-      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} draft={workspace.drafts[id] ?? ""} comments={comments} message={message} live={live} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} />
+      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />
     </main>
   );
 }
@@ -163,6 +190,8 @@ function Header({ discussion, workspace, isWorking, coreStopped, problem, onRena
 interface EntryViewProps {
   entry: Entry;
   run: Run;
+  /** The end of the reply. The details of its usage cover all of its parts. */
+  isLast: boolean;
   onHold: (isHeld: boolean, holder: string) => void;
   comments: PassageComment[] | undefined;
   agentName: string;
@@ -170,7 +199,7 @@ interface EntryViewProps {
 }
 
 /** Only the growing reply is drawn again while text arrives, however long the discussion is. */
-const EntryView = memo(function EntryView({ entry, run, onHold, comments, agentName, backendName }: EntryViewProps) {
+const EntryView = memo(function EntryView({ entry, run, isLast, onHold, comments, agentName, backendName }: EntryViewProps) {
   if (entry.role === "user") {
     return (
       <div className="request">
@@ -183,7 +212,7 @@ const EntryView = memo(function EntryView({ entry, run, onHold, comments, agentN
     <div className="reply" data-testid="reply">
       <div className="byline">
         <img src={icon} alt="" width="24" height="24" /> <strong>Octave</strong> <small>{agentName}</small>
-        {isFinished && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}
+        {isFinished && isLast && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}
       </div>
       <Markdown text={entry.text} entryId={entry.id} isFinished={isFinished} comments={comments} />
     </div>
@@ -199,7 +228,7 @@ const outcomes = {
 };
 
 /** `text` is what to send again. Only the latest message has it. */
-function RunState({ run, text, agent, coreStopped }: { run: Run; text: string | undefined; agent: AgentDefault; coreStopped: boolean }) {
+function RunState({ run, isSettling, text, agent, coreStopped }: { run: Run; isSettling: boolean; text: string | undefined; agent: AgentDefault; coreStopped: boolean }) {
   // Kept across a lost answer, so a second click cannot start a second run.
   const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
   const [problem, setProblem] = useState("");
@@ -217,7 +246,7 @@ function RunState({ run, text, agent, coreStopped }: { run: Run; text: string | 
     <p className={`status ${isProblem ? "interrupted" : ""}`}>
       {problem || (run.status === "failed" ? failures[run.failure ?? "backend-error"] : outcomes[run.status])}
       {canRepeat && (
-        <button className="quiet" disabled={coreStopped || !agent} title={agent ? undefined : "Choose an agent below first"} onClick={() => agent && void repeat(agent)}>
+        <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose an agent below first"} onClick={() => agent && void repeat(agent)}>
           Send again
         </button>
       )}
@@ -267,18 +296,21 @@ interface ComposerProps {
   comments: PassageComment[];
   message: RefObject<HTMLTextAreaElement | null>;
   live: Run | undefined;
+  /** Messages to the agent that have no verdict yet. */
+  pending: Steer[];
+  workerName: string;
+  /** A message is on its way back into the draft. */
+  isEditing: boolean;
+  quotas: AgentQuota[];
   coreStopped: boolean;
   isNew: boolean;
   onDraft: (text: string) => void;
+  onDraftSent: (text: string) => void;
 }
 
-function Composer({ discussion, agent, projectAgent, catalog, draft, comments, message, live, coreStopped, isNew, onDraft }: ComposerProps) {
+function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, comments, message, live, pending, workerName, isEditing, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
   const discussionId = discussion.id;
   const [problem, setProblem] = useState("");
-  const latestDraft = useRef(draft);
-  latestDraft.current = draft;
-  // A retry of the same text keeps its ID, so a lost answer cannot turn into a second run.
-  const submission = useRef<{ id: string; text: string }>(undefined);
   const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
 
   const change = (text: string) => {
@@ -291,31 +323,38 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, comments, m
 
   const whole = renderMessage(draft, comments);
   const isTooLong = whole.length > maxMessageLength;
-  const canSend = whole.trim() !== "" && !isTooLong && !live && !coreStopped && agent !== null && !selectionProblem;
+  const isSettling = !live && pending.length > 0;
+  /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
+  const hasReceiver = live ? live.status !== "stopping" : !isSettling && agent !== null && !selectionProblem;
+  const canSend = whole.trim() !== "" && !isTooLong && !coreStopped && !isEditing && hasReceiver;
   const send = async () => {
-    if (!canSend || !agent) return;
-    if (submission.current?.text !== whole) submission.current = { id: `submission-${crypto.randomUUID()}`, text: whole };
-    const { id, text } = submission.current;
+    if (!canSend) return;
+    const id = submissionFor(discussionId, whole);
+    const parts = { text: draft, commentIds: comments.map((comment) => comment.id) };
     try {
-      const result = await window.octave.submitMessage(discussionId, id, text, agent, { text: draft, commentIds: comments.map((comment) => comment.id) });
-      if (result.status === "rejected") return setProblem(explainRejection(result));
-      submission.current = undefined;
+      const result = live ? await window.octave.steerRun(discussionId, live.id, id, whole, parts) : await window.octave.submitMessage(discussionId, id, whole, agent!, parts);
+      // Refused for good, so the next attempt needs an ID of its own.
+      if (result.status === "accepted" || result.reason === "submission-conflict") forgetSubmission(discussionId);
+      if (result.status === "rejected") return setProblem(live ? explainSteer(result) : explainRejection(result as Extract<SubmitResult, { status: "rejected" }>));
       setProblem("");
-      if (latestDraft.current === draft) onDraft("");
+      onDraftSent(draft);
     } catch {
       setProblem("Your message was not sent.");
     }
   };
 
+  const stoppable = live?.id ?? pending[0]?.runId;
   const hint = () => {
     if (coreStopped) return `Octave stopped working. Quit and start it again. ${problem || "Your work is saved."}`;
     if (problem) return problem;
-    if (live) return "Write now, send when the reply is finished";
-    if (!agent) return "Choose an agent to send";
-    if (selectionProblem) return problems[selectionProblem];
+    if (live?.status === "stopping") return "Stopping. Your text stays here.";
+    if (isSettling) return `Checking whether ${workerName} read your message`;
+    if (!live && !agent) return "Choose an agent to send";
+    if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
-    if (comments.length === 0) return "";
-    return `Sends ${draft.trim() ? "with " : ""}${comments.length} ${comments.length === 1 ? "comment" : "comments"}`;
+    const what = comments.length === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${comments.length} ${comments.length === 1 ? "comment" : "comments"}`;
+    if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
+    return live ? `${what || "Goes"} to ${workerName} while it works` : what;
   };
 
   return (
@@ -333,7 +372,7 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, comments, m
         autoFocus={isNew}
         maxLength={maxMessageLength}
         value={draft}
-        readOnly={coreStopped}
+        readOnly={coreStopped || isEditing}
         onChange={(event) => change(event.target.value)}
         onKeyDown={(event: KeyboardEvent) => {
           if (!isSendShortcut(event)) return;
@@ -343,9 +382,9 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, comments, m
         }}
       />
       <div className="actions">
-        <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
+        <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} quotas={quotas} workerName={live && workerName} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
-        <button type="button" className="outline stop" style={{ visibility: live ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => live && void window.octave.cancelRun(live.id).catch(() => {})}>
+        <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void window.octave.cancelRun(stoppable).catch(() => {})}>
           Stop
         </button>
         <span role="status" title={hint()}>
@@ -360,7 +399,7 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, comments, m
   );
 }
 
-function AgentChoice({ discussion, agent, projectAgent, catalog, isMissing, disabled }: Pick<ComposerProps, "discussion" | "agent" | "projectAgent" | "catalog"> & { isMissing: boolean; disabled: boolean }) {
+function AgentChoice({ discussion, agent, projectAgent, catalog, quotas, workerName, isMissing, disabled }: Pick<ComposerProps, "discussion" | "agent" | "projectAgent" | "catalog" | "quotas"> & { /** Set while an agent works. */ workerName: string | undefined; isMissing: boolean; disabled: boolean }) {
   const id = useId();
   const [isOpen, setIsOpen] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
@@ -381,7 +420,8 @@ function AgentChoice({ discussion, agent, projectAgent, catalog, isMissing, disa
         {isOpen && (
           <AgentFields catalog={catalog} value={discussion.agent ?? "project"} others={[{ value: "project", label: projectAgent ? `Project default · ${describeAgent(catalog, projectAgent)}` : "Choose an agent" }]} onChange={choose} />
         )}
-        <small>{hasFailed ? "The choice was not saved. Try again." : "Applies from the next message in this discussion."}</small>
+        <small>{hasFailed ? "The choice was not saved. Try again." : workerName ? `Applies from the next reply. Until then, your messages go to ${workerName}.` : "Applies from the next message in this discussion."}</small>
+        {isOpen && <Subscriptions catalog={catalog} quotas={quotas} backendId={agent?.backendId} />}
       </div>
     </>
   );

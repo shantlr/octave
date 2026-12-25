@@ -38,16 +38,22 @@ export class Ledger {
 
   /** Throws when nothing may start now. */
   reserve(backend: string, purpose: string, tokenLimit: number) {
+    return this.reserveTogether([backend], purpose, tokenLimit)[0]!;
+  }
+
+  /** For agents that work at the same time on purpose. Each one counts, and either all may start or none. */
+  reserveTogether(backends: string[], purpose: string, tokenLimit: number) {
     this.#database.exec("BEGIN IMMEDIATE");
     try {
       const running = this.#database.prepare("SELECT pid FROM attempts WHERE end IS NULL").all() as { pid: number }[];
       if (running.some(({ pid }) => isAlive(pid))) throw new Error("Another live test is running");
       const { attempts, tokens } = this.today();
-      if (attempts >= this.#allowance.attemptsPerDay) throw new Error(`The allowance of ${this.#allowance.attemptsPerDay} live tests a day is used up`);
-      if (tokens + tokenLimit > this.#allowance.tokensPerDay) throw new Error(`This could go beyond the allowance of ${this.#allowance.tokensPerDay} tokens a day`);
-      const { lastInsertRowid } = this.#database.prepare("INSERT INTO attempts (started_at, backend, purpose, pid, token_limit) VALUES (?, ?, ?, ?, ?)").run(Date.now(), backend, purpose, process.pid, tokenLimit);
+      if (attempts + backends.length > this.#allowance.attemptsPerDay) throw new Error(`The allowance of ${this.#allowance.attemptsPerDay} live tests a day is used up`);
+      if (tokens + backends.length * tokenLimit > this.#allowance.tokensPerDay) throw new Error(`This could go beyond the allowance of ${this.#allowance.tokensPerDay} tokens a day`);
+      const insert = this.#database.prepare("INSERT INTO attempts (started_at, backend, purpose, pid, token_limit) VALUES (?, ?, ?, ?, ?)");
+      const ids = backends.map((backend) => Number(insert.run(Date.now(), backend, purpose, process.pid, tokenLimit).lastInsertRowid));
       this.#database.exec("COMMIT");
-      return Number(lastInsertRowid);
+      return ids;
     } catch (error) {
       this.#database.exec("ROLLBACK");
       throw error;

@@ -1,4 +1,4 @@
-import type { Frame, Program } from "./stand-in.ts";
+import type { Frame, Program } from "./listen.ts";
 
 interface Request {
   id: number;
@@ -26,6 +26,10 @@ export class FakeCodex {
   readonly interrupts: string[] = [];
   /** Set to answer the next `turn/steer` later, or with an error. */
   onSteer: ((accept: () => void, refuse: (message: string) => void) => void) | undefined;
+  /** The thread that it goes on with. */
+  resumed: string | undefined;
+  /** Its answer about the subscription. */
+  rateLimits: Frame = { limitId: "codex", limitName: null, primary: { usedPercent: 1, windowDurationMins: 10_080, resetsAt: null }, secondary: null, credits: null, planType: "plus" };
   #program!: Program;
   #turns = 0;
   #running: string | undefined;
@@ -64,12 +68,16 @@ export class FakeCodex {
       case "model/list":
         return reply({ data: [{ id: model, model, displayName: "GPT-6 Luna", description: "", hidden: false, isDefault: true, inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }], defaultReasoningEffort: "low", additionalSpeedTiers: [], serviceTiers: [] }], nextCursor: null });
       case "thread/start":
+      case "thread/resume":
+        this.resumed = params["threadId"] as string | undefined;
         return reply({
-          thread: { id: threadId, preview: "", ephemeral: false, modelProvider: "openai", model, createdAt: 1, updatedAt: 1, status: { type: "idle" }, path: null, cwd: params["cwd"], cliVersion: "0.179.0", source: "appServer", name: null, turns: [] },
+          thread: this.#thread(params["cwd"]),
           model, modelProvider: "openai", serviceTier: null, cwd: params["cwd"], approvalPolicy: "on-request", approvalsReviewer: "user", sandbox: { type: "readOnly", networkAccess: false }, reasoningEffort: "low",
         });
+      case "thread/read":
+        return reply({ thread: this.#thread("/") });
       case "account/rateLimits/read":
-        return reply({ rateLimits: { limitId: "codex", limitName: null, primary: { usedPercent: 1, windowDurationMins: 10_080, resetsAt: null }, secondary: null, credits: null, planType: "plus" }, rateLimitsByLimitId: {} });
+        return reply({ rateLimits: this.rateLimits, rateLimitsByLimitId: {} });
       case "turn/start": {
         const turnId = `turn-${++this.#turns}`;
         this.#running = turnId;
@@ -92,6 +100,10 @@ export class FakeCodex {
       default:
         return reply({ data: [], nextCursor: null });
     }
+  }
+
+  #thread(cwd: unknown) {
+    return { id: threadId, preview: "", ephemeral: false, historyMode: "legacy", modelProvider: "openai", model, createdAt: 1, updatedAt: 1, status: { type: "idle" }, path: null, cwd, cliVersion: "0.179.0", source: "appServer", name: null, turns: [] };
   }
 
   async started(count: number) {

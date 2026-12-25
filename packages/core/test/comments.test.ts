@@ -128,6 +128,6 @@ test("a profile from the version before keeps its data and can have comments", (
   expect(store.snapshot()).toMatchObject({ drafts: { d: "kept" }, comments: [] });
   store.close();
   const database = new DatabaseSync(path);
-  expect(database.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
+  expect(database.prepare("PRAGMA user_version").get()).toEqual({ user_version: migrations.length });
   database.close();
 });

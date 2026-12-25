@@ -21,8 +21,9 @@ function start(settings: CoreSettings) {
   try {
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
-    const agents = createAgents(agent, settings, record);
-    const core = new Core({ databasePath: settings.databasePath, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
+    const agents = createAgents(agent, settings, record, (quota) => core.observeQuota(quota));
+    const core: Core = new Core({ databasePath: settings.databasePath, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
+    agents.restoreQuotas(core.quotas);
     running = { core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");
     send({ type: "ready" });

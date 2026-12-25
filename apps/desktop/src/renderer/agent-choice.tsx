@@ -1,4 +1,4 @@
-import { thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type RunFailure, type SelectionProblem, type SubmitResult, type UnavailableReason } from "@octave/contracts";
+import { thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ResendSteerResult, type ResolveSteerResult, type RunFailure, type SelectionProblem, type SteerResult, type SubmitResult, type UnavailableReason } from "@octave/contracts";
 import { useEffect } from "react";
 import { Select } from "./select.tsx";
 
@@ -21,6 +21,21 @@ export const problems: Record<SelectionProblem, string> = {
 export function explainRejection(result: Extract<SubmitResult, { status: "rejected" }>) {
   if (result.reason === "decisions-too-long") return `Decisions take ${result.characters.toLocaleString("en")} of ${result.limit.toLocaleString("en")} characters. Shorten or withdraw some in Handoff.`;
   return result.reason in problems ? problems[result.reason as SelectionProblem] : "Your message was not sent.";
+}
+
+type SteerRejection = Extract<SteerResult | ResolveSteerResult | ResendSteerResult, { status: "rejected" }>;
+
+const steerProblems: Partial<Record<SteerRejection["reason"], string>> = {
+  "run-over": "The reply ended first, so nothing was sent. Send it as the next message.",
+  "run-stopping": "The agent is stopping, so nothing was sent.",
+  "not-supported": "This agent takes no messages while it works.",
+  "draft-too-long": "Your draft would get too long. Shorten it first.",
+  "run-active": "The agent is still busy, so nothing was sent.",
+};
+
+/** Why a message to a working agent went nowhere. Its text is always kept. */
+export function explainSteer(result: SteerRejection) {
+  return steerProblems[result.reason] ?? explainRejection(result as Extract<SubmitResult, { status: "rejected" }>);
 }
 
 export const failures: Record<RunFailure, string> = {

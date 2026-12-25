@@ -13,6 +13,8 @@ const workspace: WorkspaceSnapshot = {
   requests: [],
   drafts: {},
   comments: [],
+  steers: [],
+  quotas: [],
   decisions: [],
   briefs: {},
   sidebarWidth: 246,
@@ -66,4 +68,38 @@ test("a comment is replaced by its newer version, and leaves when it was removed
   const edited: WorkspaceChange = { type: "comment.changed", comment: { ...comment, text: "Two" } };
   expect(play(saved, edited).workspace?.comments).toMatchObject([{ text: "Two" }]);
   expect(play(saved, { type: "comments.removed", commentIds: ["c", "other"] }).workspace?.comments).toEqual([]);
+});
+
+const steer = { id: "s", discussionId: "b", runId: "r", text: "Text", status: "pending" as const };
+
+test("a message to a working agent leaves when it was read, and one that comes back marks its discussion", () => {
+  expect(play({ type: "steer.changed", steer })).toMatchObject({ workspace: { steers: [steer] }, unread: new Set() });
+  expect(play({ type: "steer.changed", steer }, { type: "steer.changed", steer: { ...steer, status: "uncertain" } })).toMatchObject({ workspace: { steers: [{ status: "uncertain" }] }, unread: new Set(["b"]) });
+  expect(play({ type: "steer.changed", steer }, { type: "steer.removed", steerId: "s" }).workspace?.steers).toEqual([]);
+});
+
+test("a sent draft only leaves when nothing was typed since, and a returned text goes in front", () => {
+  const typed = (text: string): Action => ({ type: "draft", discussionId: "a", text });
+  const sent: Action = { type: "draft-sent", discussionId: "a", text: "One" };
+  expect(play(typed("One"), sent).workspace?.drafts["a"]).toBe("");
+  expect(play(typed("One two"), sent).workspace?.drafts["a"]).toBe("One two");
+  const returned: WorkspaceChange = { type: "draft.returned", discussionId: "a", text: "Back" };
+  expect(play(returned).workspace?.drafts["a"]).toBe("Back");
+  expect(play(typed("Newer"), returned).workspace?.drafts["a"]).toBe("Back\n\nNewer");
+});
+
+test("each agent has one last word about its subscription", () => {
+  const quota = (backendId: string, failedAt: number): WorkspaceChange => ({ type: "quota.changed", quota: { backendId, snapshot: null, failedAt } });
+  expect(play(quota("codex", 1), quota("claude-code", 2), quota("codex", 3)).workspace?.quotas).toMatchObject([{ backendId: "claude-code", failedAt: 2 }, { backendId: "codex", failedAt: 3 }]);
+});
+
+test("a text that came back during a gap in the events is on screen after the repair", () => {
+  const returned = { ...steer, discussionId: "a", status: "returned" as const };
+  const gap = (screen: string, core: string, steers = [] as (typeof returned)[]) =>
+    play({ type: "steer.changed", steer: returned }, { type: "draft", discussionId: "a", text: screen }, { type: "loaded", workspace: { ...workspace, sequence: 9, steers, drafts: { a: core } } }).workspace?.drafts["a"];
+  expect(gap("Newer", "Back\n\nNewer")).toBe("Back\n\nNewer");
+  expect(gap("", "Back")).toBe("Back");
+  // Otherwise the screen is ahead of the core.
+  expect(gap("Newer and more", "Newer")).toBe("Newer and more");
+  expect(gap("", "Old", [returned])).toBe("");
 });

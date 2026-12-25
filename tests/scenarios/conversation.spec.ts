@@ -302,14 +302,20 @@ test("the send shortcut sends, and Enter only adds lines", async ({ lab }) => {
   expect(await runs()).toBe(2);
   await expect(page.locator(".bubble")).toHaveText("One\nTwo\nThree日本", { useInnerText: true });
 
-  await test.step("while the agent works, the draft waits", async () => {
-    await message.fill("Too early");
-    await expect(send(octave)).toBeDisabled();
-    await message.press("ControlOrMeta+Enter");
-    await expect(message).toHaveValue("Too early");
-    expect(await runs()).toBe(2);
-    await octave.finishLatest(4);
+  await test.step("while the agent works, the same keys write and send to it", async () => {
+    await message.fill("Shorter");
+    await message.press("Enter");
+    await message.press("Shift+Enter");
+    await message.pressSequentially("please");
+    await expect(message).toHaveValue("Shorter\n\nplease");
     await expect(send(octave)).toBeEnabled();
+    await message.press("ControlOrMeta+Enter");
+    await expect(message).toHaveValue("");
+    await octave.finishLatest(4);
+    await expect(page.locator(".bubble")).toHaveText(["One\nTwo\nThree日本", "Shorter\n\nplease"], { useInnerText: true });
+    // It went to the same run.
+    expect(await runs()).toBe(2);
+    await message.fill("Next");
     await message.press("ControlOrMeta+Enter");
     await expect(message).toHaveValue("");
     expect(await runs()).toBe(3);

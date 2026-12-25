@@ -145,6 +145,7 @@ export function App() {
           isNew={discussion.id === createdId}
           problem={problem}
           onDraft={(text) => dispatch({ type: "draft", discussionId: discussion.id, text })}
+          onDraftSent={(text) => dispatch({ type: "draft-sent", discussionId: discussion.id, text })}
           onHistory={(page) => dispatch({ type: "history", discussionId: discussion.id, page })}
           onRename={(title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title))}
           onClose={() => void attempt(() => window.octave.closeDiscussion(discussion.id))}

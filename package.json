@@ -17,7 +17,8 @@
     "baseline": "node tools/baseline.ts",
     "measure:agents": "node --disable-warning=ExperimentalWarning tools/measure-agents.ts",
     "live": "node packages/agent-acp/live/run.ts",
-    "live:desktop": "node packages/agent-acp/live/desktop.ts"
+    "live:desktop": "node packages/agent-acp/live/desktop.ts",
+    "live:steering": "node packages/agent-acp/live/steering-desktop.ts"
   },
   "devDependencies": {
     "@octave/contracts": "workspace:*",

@@ -1,5 +1,5 @@
 import type { QuotaMeter, QuotaPool } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import type { BackendId } from "./events.ts";
+import type { BackendId } from "./backends.ts";
 import { providers } from "./providers.ts";
 
 /** One answer to `quota/status`, or one `quota/status_update`. Each replaces the one before it, also when it has no pools. */

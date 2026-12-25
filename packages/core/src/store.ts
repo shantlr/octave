@@ -1,5 +1,5 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type Brief, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { StartupError } from "./errors.ts";
 import { migrate, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
@@ -10,6 +10,14 @@ export interface StoredRun extends Run {
   lastSequence: number;
   sessionId: string | null;
   source: UsageSource | null;
+}
+
+/** Every message to a working agent, also those that a window no longer shows. */
+export interface StoredSteer extends Omit<Steer, "status"> {
+  draft: string;
+  status: Steer["status"] | "read";
+  readerRunId: string | null;
+  resolution: "edit" | "discard" | "resent" | null;
 }
 
 export interface StoredSession {
@@ -28,6 +36,10 @@ const discussionColumns = `id, title, home_project_id AS homeProjectId, closed_a
 const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS sourceEntryId, text, rationale, status`;
 
 const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text`;
+
+const steerColumns = `id, discussion_id AS discussionId, run_id AS runId, text, status`;
+/** Comments that belong to the draft of their discussion. */
+const inDraft = `run_id IS NULL AND steer_id IS NULL`;
 
 /** A window receives this many runs per open discussion, and as many again for each step back. */
 export const historyPageSize = 30;
@@ -153,21 +165,56 @@ export class Store {
   }
 
   findComment(id: string) {
-    const row = this.#get(`SELECT ${commentColumns}, run_id AS runId FROM passage_comments WHERE id = ?`, id) as (PassageComment & { runId: string | null }) | undefined;
+    const row = this.#get(`SELECT ${commentColumns}, ${inDraft} AS isInDraft FROM passage_comments WHERE id = ?`, id) as (PassageComment & { isInDraft: number }) | undefined;
     if (!row) return undefined;
-    const { runId, ...comment } = row;
-    return { comment, isSent: runId !== null };
+    const { isInDraft, ...comment } = row;
+    return { comment, isSent: isInDraft === 0 };
   }
 
   /** Returns how many there were. A sent comment stays. */
   removeComment(discussionId: string, id: string) {
-    return this.#run(`DELETE FROM passage_comments WHERE id = ? AND discussion_id = ? AND run_id IS NULL`, id, discussionId);
+    return this.#run(`DELETE FROM passage_comments WHERE id = ? AND discussion_id = ? AND ${inDraft}`, id, discussionId);
   }
 
   /** Keeps their passages with the run, and takes them out of the draft. Returns the IDs of those that were in it. */
   markCommentsSent(discussionId: string, ids: string[], runId: string) {
-    const rows = this.#all(`UPDATE passage_comments SET run_id = ? WHERE discussion_id = ? AND run_id IS NULL AND id IN (SELECT value FROM json_each(?)) RETURNING id`, runId, discussionId, JSON.stringify(ids)) as { id: string }[];
+    const rows = this.#all(`UPDATE passage_comments SET run_id = ? WHERE discussion_id = ? AND ${inDraft} AND id IN (SELECT value FROM json_each(?)) RETURNING id`, runId, discussionId, JSON.stringify(ids)) as { id: string }[];
     return rows.map(({ id }) => id);
+  }
+
+  /** Keeps the comments with the message instead of the draft. Returns the IDs of those that were in it. */
+  addSteer({ id, discussionId, runId, text }: Steer, draft: string, commentIds: string[]) {
+    this.#run(`INSERT INTO steers (id, discussion_id, run_id, text, draft, status) VALUES (?, ?, ?, ?, ?, 'pending')`, id, discussionId, runId, text, draft);
+    const rows = this.#all(`UPDATE passage_comments SET steer_id = ? WHERE discussion_id = ? AND ${inDraft} AND id IN (SELECT value FROM json_each(?)) RETURNING id`, id, discussionId, JSON.stringify(commentIds)) as { id: string }[];
+    return rows.map((row) => row.id);
+  }
+
+  findSteer(id: string) {
+    return this.#get(`SELECT ${steerColumns}, draft, reader_run_id AS readerRunId, resolution FROM steers WHERE id = ?`, id) as StoredSteer | undefined;
+  }
+
+  /** Oldest first, of one discussion or of all. */
+  pendingSteers(discussionId?: string) {
+    return this.#all(`SELECT ${steerColumns} FROM steers WHERE status = 'pending' AND discussion_id = coalesce(?, discussion_id) ORDER BY rowid`, discussionId ?? null) as Steer[];
+  }
+
+  setSteerStatus(id: string, status: "returned" | "uncertain") {
+    this.#run(`UPDATE steers SET status = ? WHERE id = ?`, status, id);
+  }
+
+  /** Its comments now belong to the run that read them. */
+  setSteerRead(id: string, runId: string) {
+    this.#run(`UPDATE steers SET status = 'read', reader_run_id = ? WHERE id = ?`, runId, id);
+    this.#run(`UPDATE passage_comments SET run_id = ? WHERE steer_id = ?`, runId, id);
+  }
+
+  resolveSteer(id: string, resolution: NonNullable<StoredSteer["resolution"]>) {
+    this.#run(`UPDATE steers SET resolution = ? WHERE id = ?`, resolution, id);
+  }
+
+  /** Puts the comments of a message that was not read back into the draft. */
+  releaseComments(steerId: string) {
+    return this.#all(`UPDATE passage_comments SET steer_id = NULL WHERE steer_id = ? AND run_id IS NULL RETURNING ${commentColumns}`, steerId) as PassageComment[];
   }
 
   saveBrief(discussionId: string, brief: Brief) {
@@ -180,6 +227,10 @@ export class Store {
       discussionId,
       text,
     );
+  }
+
+  draft(discussionId: string) {
+    return (this.#get(`SELECT text FROM drafts WHERE discussion_id = ?`, discussionId) as { text: string } | undefined)?.text ?? "";
   }
 
   /** Keeps a draft that changed after the message was sent. */
@@ -246,16 +297,17 @@ export class Store {
     const rows = this.#all(
       `SELECT id AS runId, json_extract(agent, '$.backendId') AS backendId, status, source, usage, rates,
          CASE WHEN session_id IS NOT NULL THEN row_number() OVER session END AS turnInSession,
+         coalesce(connection_id = lag(connection_id) OVER session, 0) AS isFollowUp,
          CASE WHEN session_id IS NOT NULL AND lag(json_extract(usage, '$.costUsd')) OVER session = max(json_extract(usage, '$.costUsd')) OVER earlier
            THEN lag(json_extract(usage, '$.costUsd')) OVER session END AS previousQuoteUsd
        FROM runs WHERE ${where}
        WINDOW session AS (PARTITION BY session_id ORDER BY rowid), earlier AS (PARTITION BY session_id ORDER BY rowid ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
        ORDER BY rowid`,
       ...(value === undefined ? [] : [value]),
-    ) as (Omit<UsageRecord, "usage" | "rates"> & { status: RunStatus; usage: string | null; rates: string | null })[];
+    ) as (Omit<UsageRecord, "usage" | "rates" | "isFollowUp"> & { isFollowUp: number; status: RunStatus; usage: string | null; rates: string | null })[];
     return rows
       .filter(({ runId, status }) => (typeof scope === "object" && "runId" in scope ? runId === scope.runId : !isLive(status)))
-      .map(({ status: _, usage, rates, ...row }) => ({ ...row, usage: readUsage(usage), rates: parseJson<RunRates>(rates) }));
+      .map(({ status: _, usage, rates, isFollowUp, ...row }) => ({ ...row, isFollowUp: isFollowUp === 1, usage: readUsage(usage), rates: parseJson<RunRates>(rates) }));
   }
 
   cachedRates(): RateSnapshot | undefined {
@@ -334,6 +386,11 @@ export class Store {
     this.#run(`DELETE FROM entry_chunks WHERE entry_id = ?`, id);
   }
 
+  /** A reply is in several parts when messages were read in between. */
+  replyIds(runId: string) {
+    return (this.#all(`SELECT id FROM entries WHERE run_id = ? AND role = 'agent' ORDER BY position`, runId) as { id: string }[]).map(({ id }) => id);
+  }
+
   addRequest(request: PermissionRequest) {
     this.#run(
       `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -374,6 +431,14 @@ export class Store {
 
   saveCatalog(catalog: AgentCatalog) {
     this.#run(`INSERT INTO agent_catalog (only_row, content) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET content = excluded.content`, JSON.stringify(catalog));
+  }
+
+  quotas() {
+    return (this.#all(`SELECT content FROM agent_quota ORDER BY backend_id`) as { content: string }[]).map(({ content }) => JSON.parse(content) as AgentQuota);
+  }
+
+  saveQuota(quota: AgentQuota) {
+    this.#run(`INSERT INTO agent_quota (backend_id, content) VALUES (?, ?) ON CONFLICT (backend_id) DO UPDATE SET content = excluded.content`, quota.backendId, JSON.stringify(quota));
   }
 
   hasDefaultAgent() {
@@ -419,7 +484,9 @@ export class Store {
       runs: pages.flatMap(({ runs }) => runs),
       requests: pages.flatMap(({ requests }) => requests),
       drafts: Object.fromEntries(drafts.map(({ discussionId, text }) => [discussionId, text])),
-      comments: this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE run_id IS NULL ORDER BY rowid`) as PassageComment[],
+      comments: this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE ${inDraft} ORDER BY rowid`) as PassageComment[],
+      steers: this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as Steer[],
+      quotas: this.quotas(),
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],
       briefs: Object.fromEntries(briefs.map(({ discussionId, content }) => [discussionId, JSON.parse(content) as Brief])),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,

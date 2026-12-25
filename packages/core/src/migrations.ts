@@ -183,6 +183,36 @@ export const migrations: readonly string[] = [
   ) STRICT;
   CREATE INDEX unsent_comments ON passage_comments (discussion_id) WHERE run_id IS NULL;
   `,
+  `
+  -- Messages that were written while an agent worked. One that was read has an entry as well, and the others are in no transcript.
+  CREATE TABLE steers (
+    -- The submission ID.
+    id TEXT PRIMARY KEY,
+    discussion_id TEXT NOT NULL REFERENCES discussions (id),
+    -- The run that worked when it was sent.
+    run_id TEXT NOT NULL REFERENCES runs (id),
+    text TEXT NOT NULL,
+    -- The part that was typed, without the comments.
+    draft TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'read', 'returned', 'uncertain')),
+    -- The run that read it. It can be a new one.
+    reader_run_id TEXT REFERENCES runs (id),
+    -- What the person did with one that was not read.
+    resolution TEXT CHECK (resolution IN ('edit', 'discard', 'resent'))
+  ) STRICT;
+  CREATE INDEX open_steers ON steers (discussion_id) WHERE status <> 'read' AND resolution IS NULL;
+
+  -- Set while the comment is part of such a message. It leaves the draft then, and can come back.
+  ALTER TABLE passage_comments ADD COLUMN steer_id TEXT REFERENCES steers (id);
+  DROP INDEX unsent_comments;
+  CREATE INDEX unsent_comments ON passage_comments (discussion_id) WHERE run_id IS NULL AND steer_id IS NULL;
+
+  -- What each agent last said about its subscription, as JSON.
+  CREATE TABLE agent_quota (
+    backend_id TEXT PRIMARY KEY,
+    content TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

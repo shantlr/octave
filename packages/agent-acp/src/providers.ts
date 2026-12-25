@@ -1,5 +1,5 @@
 import type { QuotaPool } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import type { BackendId } from "./events.ts";
+import type { BackendId } from "./backends.ts";
 
 /** What differs between the two adapters. Everything else follows the protocol. */
 export interface Provider {

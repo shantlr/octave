@@ -70,6 +70,8 @@ test("both agents answer in one discussion, ask once and can be stopped", async 
   await octave.page.evaluate((runId) => (globalThis as unknown as Page).octave.cancelRun(runId), (await lastRun(octave))!.id);
   await expect.poll(async () => (await lastRun(octave))?.status).toBe("cancelled");
 
+  // A recording says nothing about the subscription of the person.
+  expect((await workspace(octave)).quotas).toEqual([]);
   expect(octave.diagnostics()).toContainEqual(expect.objectContaining({ name: "adapter.finished", backendId: "codex", startMs: expect.any(Number), firstTextMs: expect.any(Number) }));
   expect(JSON.stringify(octave.diagnostics())).not.toContain("example.com");
   await octave.quit();

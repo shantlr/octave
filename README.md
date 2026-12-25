@@ -2,7 +2,7 @@
 
 A desktop workspace for brainstorming, design and parallel agent sessions.
 
-[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), but only when Octave starts with `--agents live`. Usage is kept for each model and compared with API prices ([results](docs/M1.5-A-results.md)), and each finished reply can show it ([results](docs/M1.6-B-results.md)). Passages of a reply can have comments that go out with the next message ([results](docs/M1.5-B3-results.md)). By default, replies come from a scripted agent, and no credential or subscription is involved.
+[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), but only when Octave starts with `--agents live`. Usage is kept for each model and compared with API prices ([results](docs/M1.5-A-results.md)), and each finished reply can show it ([results](docs/M1.6-B-results.md)). Passages of a reply can have comments that go out with the next message ([results](docs/M1.5-B3-results.md)). A message can also reach an agent while it works, and the agent choice shows what is left of each subscription ([results](docs/M1.7-results.md)). By default, replies come from a scripted agent, and no credential or subscription is involved.
 
 ## Develop
 
@@ -45,6 +45,7 @@ Hidden windows on macOS use a changed copy of Electron, `background-electron-<ve
 
     pnpm live <claude-code|codex> <scenario> --purpose "why"   # one agent without a window, --save records it
     pnpm live:desktop                                          # four short messages in a hidden Octave
+    pnpm live:steering                                         # three replies, with a message in the middle of each
     pnpm live usage                                            # today's count
 
 ## Where things are

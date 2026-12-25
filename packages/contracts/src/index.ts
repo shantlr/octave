@@ -1,10 +1,14 @@
 export * from "./agents.ts";
 export * from "./brief.ts";
 export * from "./comments.ts";
+export * from "./quota.ts";
+export * from "./steering.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import type { Brief } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
+import type { AgentQuota } from "./quota.ts";
+import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
 import type { ReplyUsage } from "./usage.ts";
 
 export const scenarioNames = ["empty", "busy-workspace", "interrupted-agent", "long-history"] as const;
@@ -89,6 +93,10 @@ export interface WorkspaceSnapshot {
   drafts: Record<string, string>;
   /** Those that are not sent yet, also of closed discussions. */
   comments: PassageComment[];
+  /** Messages to working agents that are not part of a discussion, oldest first. */
+  steers: Steer[];
+  /** The last word of each agent about its subscription. Missing for one that never gave any. */
+  quotas: AgentQuota[];
   decisions: DecisionRecord[];
   briefs: Record<string, Brief>;
   sidebarWidth: number;
@@ -108,7 +116,9 @@ export type WorkspaceChange =
   | { type: "comment.changed"; comment: PassageComment }
   /** Removed by the user, or sent. */
   | { type: "comments.removed"; commentIds: string[] }
-  | { type: "default-agent.changed"; defaultAgent: AgentDefault };
+  | { type: "default-agent.changed"; defaultAgent: AgentDefault }
+  | { type: "quota.changed"; quota: AgentQuota }
+  | SteerChange;
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
 
@@ -149,6 +159,11 @@ export type CoreCommand =
   | { type: "workspace.get" }
   | { type: "draft.save"; discussionId: string; text: string }
   | { type: "message.submit"; discussionId: string; submissionId: string; text: string; selection: AgentSelection; /** Without it, the text itself was the draft. */ draft?: SubmittedDraft }
+  /** Goes to the run that works, and never starts one by itself. */
+  | { type: "message.steer"; discussionId: string; runId: string; submissionId: string; text: string; draft: SubmittedDraft }
+  | { type: "steer.resolve"; steerId: string; choice: SteerChoice }
+  /** The selection only counts when the message starts a run. */
+  | { type: "steer.resend"; steerId: string; selection: AgentSelection | null }
   | { type: "run.cancel"; runId: string }
   | { type: "catalog.refresh" }
   | { type: "request.answer"; runId: string; requestId: string; decision: Decision }
@@ -176,6 +191,9 @@ export interface CommandResults {
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
+  "message.steer": SteerResult;
+  "steer.resolve": ResolveSteerResult;
+  "steer.resend": ResendSteerResult;
   "run.cancel": CancelResult;
   "catalog.refresh": null;
   "request.answer": AnswerResult;
@@ -208,6 +226,10 @@ export interface OctaveBridge {
   getWorkspace(): Promise<WorkspaceSnapshot>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
   submitMessage(discussionId: string, submissionId: string, text: string, selection: AgentSelection, draft?: SubmittedDraft): Promise<SubmitResult>;
+  /** `submissionId` stays the same when an answer got lost and the same message is given again. */
+  steerRun(discussionId: string, runId: string, submissionId: string, text: string, draft: SubmittedDraft): Promise<SteerResult>;
+  resolveSteer(steerId: string, choice: SteerChoice): Promise<ResolveSteerResult>;
+  resendSteer(steerId: string, selection: AgentSelection | null): Promise<ResendSteerResult>;
   cancelRun(runId: string): Promise<CancelResult>;
   refreshCatalog(): Promise<null>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
@@ -386,6 +408,21 @@ export function parseCommand(value: unknown): Command {
       if (message.trim() === "") throw new InvalidCommandError("Empty message");
       return { type: "message.submit", discussionId: id("discussionId"), submissionId: id("submissionId"), text: message, selection: parseSelection(input["selection"]), ...(input["draft"] !== undefined && { draft: parseSubmittedDraft(input["draft"]) }) };
     }
+    case "message.steer": {
+      fields("discussionId", "runId", "submissionId", "text", "draft");
+      const message = text();
+      if (message.trim() === "") throw new InvalidCommandError("Empty message");
+      return { type: "message.steer", discussionId: id("discussionId"), runId: id("runId"), submissionId: id("submissionId"), text: message, draft: parseSubmittedDraft(input["draft"]) };
+    }
+    case "steer.resolve": {
+      fields("steerId", "choice");
+      const choice = input["choice"];
+      if (choice !== "edit" && choice !== "discard") throw new InvalidCommandError("Invalid choice");
+      return { type: "steer.resolve", steerId: id("steerId"), choice };
+    }
+    case "steer.resend":
+      fields("steerId", "selection");
+      return { type: "steer.resend", steerId: id("steerId"), selection: parseAgent(input["selection"]) };
     case "run.cancel":
     case "usage.get":
       fields("runId");
