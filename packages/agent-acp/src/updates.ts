@@ -48,6 +48,11 @@ export class Updates {
     else this.#passOn(update);
   }
 
+  /** The next text begins a reply of its own. */
+  startReply() {
+    this.#lastMessageId = undefined;
+  }
+
   #addText(messageId: string, text: string) {
     if (text === "") return;
     const known = this.#messages.get(messageId);

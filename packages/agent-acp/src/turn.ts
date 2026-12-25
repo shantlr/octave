@@ -13,6 +13,17 @@ export class Turn {
   #answeredWhileIdle = false;
   #timer: NodeJS.Timeout | undefined;
 
+  /** How the agent finished, as soon as nothing speaks against it. `ended` follows a moment later. */
+  get finished() {
+    return this.#answeredWhileIdle ? undefined : this.#finalIdle;
+  }
+
+  /** An agent that is idle with an open question or a subagent goes on by itself. */
+  get #finalIdle() {
+    if (!this.#started || this.#openRequests > 0 || this.#idle?.background?.some((work) => BackgroundWork.isSubagent(work))) return undefined;
+    return this.#idle;
+  }
+
   update(update: StateUpdate) {
     if (StateUpdate.isIdle(update)) this.#idle = update;
     else {
@@ -40,9 +51,8 @@ export class Turn {
 
   #check() {
     clearTimeout(this.#timer);
-    const idle = this.#idle;
-    if (!idle || !this.#started || this.#openRequests > 0) return;
-    if (idle.background?.some((work) => BackgroundWork.isSubagent(work))) return;
+    const idle = this.#finalIdle;
+    if (!idle) return;
     this.#timer = setTimeout(() => this.#end.resolve(idle), this.#answeredWhileIdle ? restartTime : 0);
   }
 }

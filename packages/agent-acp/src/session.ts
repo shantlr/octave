@@ -1,12 +1,13 @@
 import { setTimeout as wait } from "node:timers/promises";
 import {
-  client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, RequestPermissionSubject, SessionConfigOption, SessionUpdate,
+  client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, RequestPermissionSubject, SessionConfigOption, SessionUpdate, StateUpdate,
   type ClientContext, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { Decision, RunFailure } from "@octave/contracts";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
 import { isPlanUsedUp, type Provider } from "./providers.ts";
+import { announcesSteering, Steering } from "./steering.ts";
 import { Turn } from "./turn.ts";
 import { shortenPaths, Updates } from "./updates.ts";
 import { readUsage, TokenEstimate } from "./usage.ts";
@@ -20,11 +21,13 @@ export interface Limits {
   identity: number;
   /** After a request to stop. */
   cancel: number;
+  /** After the end of a turn, until each message that was sent during it has a verdict. */
+  settle: number;
   /** Estimated while the agent works, so the real number can be a little higher. */
   tokens?: number;
 }
 
-export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, identity: 10_000, cancel: 4000 };
+export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, identity: 10_000, cancel: 4000, settle: 10_000 };
 
 export interface SessionOptions {
   provider: Provider;
@@ -84,9 +87,11 @@ const drainTime = 1000;
 export class Session {
   readonly #options: SessionOptions;
   readonly #limits: Limits;
-  readonly #turn = new Turn();
+  /** Missing only after the end of a turn, while a message that was sent during it has no verdict. */
+  #turn: Turn | undefined = new Turn();
+  readonly #steering: Steering;
   readonly #updates: Updates;
-  readonly #tokens = new TokenEstimate();
+  #tokens = new TokenEstimate();
   readonly #open = new Map<string, (decision: Decision | undefined) => void>();
   readonly #end = Promise.withResolvers<SessionEnd>();
   readonly #startedAt = performance.now();
@@ -95,14 +100,22 @@ export class Session {
   #isOver = false;
   #isCancelled = false;
   #isPrompted = false;
+  /** The agent has read the first message. */
+  #isInserted = false;
+  #isWorking = false;
+  /** How often the cost changed in this turn. Claude Code reports it once for each answer. */
+  #answers = 0;
+  #lastEnd: SessionEnd | undefined;
   #stopReason: RunFailure | undefined;
   #agent: ClientContext | undefined;
+  #connection: ClientConnection | undefined;
   #sessionId: string | undefined;
   #selection: Selection | undefined;
   #costUsd: number | null = null;
   #nextKey = 0;
   #progressTimer: NodeJS.Timeout | undefined;
   #cancelTimer: NodeJS.Timeout | undefined;
+  #settleTimer: NodeJS.Timeout | undefined;
 
   constructor(options: SessionOptions) {
     this.#options = options;
@@ -111,7 +124,32 @@ export class Session {
       if (event.type === "text") this.stats.firstTextMs ??= this.#elapsed();
       this.#emit(event);
     }, options.cwd);
+    // Its verdicts also reach a session that is over, because the text belongs to a person.
+    this.#steering = new Steering(options.provider.steering, (submissionId, verdict, isRepeated) => {
+      const startsRun = verdict === "read" && !isRepeated && this.#startTurnIfOver();
+      options.onEvent(verdict === "read" ? { type: "steer-read", submissionId, startsRun } : { type: `steer-${verdict}`, submissionId });
+      if (startsRun) this.#emitSelection();
+      this.#deliver();
+      this.#closeIfSettled();
+    });
     void this.#run();
+  }
+
+  /**
+   * Gives a message to the agent while it works. It never starts a turn on purpose, and is never sent twice.
+   * What became of it arrives as a `SteerUpdate`, which can be before this returns.
+   */
+  steer(submissionId: string, text: string) {
+    // This is the message that the session began with.
+    if (submissionId === this.#options.submissionId) return;
+    this.#steering.add(submissionId, text);
+    if (this.#isOver || !this.#turn || this.#stopping()) this.#steering.returnHeld();
+    else this.#deliver();
+  }
+
+  /** Messages that wait for a verdict. The session has to stay open for them, also after the end of the turn. */
+  get pendingSteers() {
+    return this.#steering.pending;
   }
 
   /** Does nothing for a request that is no longer open. */
@@ -155,7 +193,9 @@ export class Session {
         .connect(adapter.stream);
       const { agent } = connection;
       this.#agent = agent;
-      await initialize(agent);
+      this.#connection = connection;
+      const { _meta: meta } = await initialize(agent);
+      this.#steering.isAnnounced = announcesSteering(meta);
       const [sessionId] = await Promise.all([this.#openSession(agent), requireSubscription(agent, this.#limits.identity)]);
       const quota = await agent.request(methods.agent.quota.status, {}).catch(() => undefined);
       this.#checkQuota(quota?.pools ?? []);
@@ -169,10 +209,15 @@ export class Session {
       const { prompt, handoff, submissionId, providerSessionId } = this.#options;
       const text = handoff !== undefined && providerSessionId === undefined ? `${handoff}\n\n${prompt}` : prompt;
       await agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text }], idempotencyKey: submissionId });
-      this.#complete(await this.#turn.ended);
+      this.#isInserted = true;
+      this.#follow();
+      this.#deliver();
+      await this.ended;
     } catch (error) {
       if (error instanceof SessionError) this.#fail(error.reason);
       else {
+        // A stop also refuses a first message that the agent did not read yet.
+        if (this.#stopping()) return this.#finish(this.#stopped());
         // A lost program also breaks the open request. Its exit says so more precisely.
         const isLost = await Promise.race([adapter.exited.then(() => true), wait(200).then(() => false)]);
         if (isLost) await lost;
@@ -231,7 +276,12 @@ export class Session {
     const selection = { modelId: read(names.model), thinkingId: read(names.thinking) };
     if (this.#sessionId === undefined || (selection.modelId === this.#selection?.modelId && selection.thinkingId === this.#selection?.thinkingId)) return;
     this.#selection = selection;
-    this.#emit({ type: "session", providerSessionId: this.#sessionId, selection });
+    // Between two turns it waits for the next one, which always begins with it.
+    if (this.#turn) this.#emitSelection();
+  }
+
+  #emitSelection() {
+    if (this.#sessionId !== undefined && this.#selection) this.#emit({ type: "session", providerSessionId: this.#sessionId, selection: this.#selection });
   }
 
   #receive(sessionId: string, update: SessionUpdate) {
@@ -243,10 +293,23 @@ export class Session {
       this.#updates.counts.ignored += 1;
       return;
     }
-    if (SessionUpdate.isStateUpdate(update)) this.#turn.update(update);
+    if (SessionUpdate.isStateUpdate(update)) {
+      this.#isWorking = !StateUpdate.isIdle(update);
+      this.#turn?.update(update);
+      this.#deliver();
+    } else if (SessionUpdate.isUserMessage(update) || SessionUpdate.isUserMessageChunk(update)) {
+      this.#updates.counts.ignored += 1;
+      this.#steering.repeated(update);
+    }
     else if (SessionUpdate.isConfigOptionUpdate(update)) this.#reportSelection(update.configOptions);
+    // Between two turns there is no reply that this could belong to.
+    else if (!this.#turn) this.#updates.counts.ignored += 1;
     else if (SessionUpdate.isUsageUpdate(update)) {
-      this.#costUsd = update.cost?.currency === "USD" ? update.cost.amount : this.#costUsd;
+      if (update.cost?.currency === "USD") {
+        // It is a running total, so the same amount again is a repeated update.
+        if (update.cost.amount !== this.#costUsd) this.#answers += 1;
+        this.#costUsd = update.cost.amount;
+      }
       this.#tokens.contextFilled(update);
       this.#checkTokens();
     } else {
@@ -258,18 +321,21 @@ export class Session {
   async #ask(request: RequestPermissionRequest, withdrawn: AbortSignal) {
     const allow = request.options.find(({ kind }) => kind === "allow_once");
     const deny = request.options.find(({ kind }) => kind === "reject_once");
-    if (this.#isOver || this.#stopping()) return { outcome: { outcome: "cancelled" as const } };
+    const turn = this.#turn;
+    if (this.#isOver || !turn || this.#stopping()) return { outcome: { outcome: "cancelled" as const } };
 
     const key = String(++this.#nextKey);
-    this.#turn.requestOpened();
+    turn.requestOpened();
     const decision = await new Promise<Decision | undefined>((resolve) => {
       this.#open.set(key, resolve);
       withdrawn.addEventListener("abort", () => this.#expire(key), { once: true });
       clearTimeout(this.#progressTimer);
       this.#emit({ type: "permission", key, ...this.#describe(request) });
     });
-    this.#turn.requestClosed();
+    turn.requestClosed();
     this.#sawProgress();
+    // The adapter has to get the decision first. It handles one message after the other.
+    setTimeout(() => this.#deliver(), 0);
     // Never a lasting permission: Octave only asked about this one time.
     const option = decision === "allow" ? allow : decision === "deny" ? deny : undefined;
     return { outcome: option ? { outcome: "selected" as const, optionId: option.optionId } : { outcome: "cancelled" as const } };
@@ -285,7 +351,7 @@ export class Session {
 
   #sawProgress() {
     clearTimeout(this.#progressTimer);
-    if (this.#isOver || !this.#isPrompted || this.#open.size > 0) return;
+    if (this.#isOver || !this.#turn || !this.#isPrompted || this.#open.size > 0) return;
     this.#progressTimer = setTimeout(() => this.#abort("no-progress"), this.#limits.progress);
   }
 
@@ -303,6 +369,7 @@ export class Session {
 
   #stop() {
     this.#expireRequests();
+    this.#steering.returnHeld();
     // Before the message is sent there is no work to stop, and #run sees the flag.
     if (this.#isPrompted) void this.#agent?.notify(methods.agent.session.cancel, { sessionId: this.#sessionId! }).catch(() => {});
     this.#cancelTimer = setTimeout(() => this.#finish(this.#stopped()), this.#limits.cancel);
@@ -312,17 +379,83 @@ export class Session {
     return this.#stopReason ? { type: "failed", reason: this.#stopReason } : { type: "cancelled" };
   }
 
+  /** Sends waiting messages, as soon as they can join the turn that runs. */
+  #deliver() {
+    if (this.#isOver || !this.#turn || !this.#isInserted || !this.#isWorking || this.#stopping()) return;
+    // A loss also takes back the permission that a message waited for. That may not send it into nowhere.
+    if (this.#connection?.signal.aborted) return;
+    if (this.#options.provider.holdsSteeringForPermission && this.#open.size > 0) return;
+    this.#steering.send(this.#agent!, this.#sessionId!);
+  }
+
+  /** The agent read a message. When it was finished before, this message has started a turn. Returns whether it did. */
+  #startTurnIfOver() {
+    // The next turn can begin before the end of this one was looked at. While a subagent or a question is
+    // still open, the run is not over, and the message joins it.
+    const { finished } = this.#turn ?? {};
+    if (finished) this.#complete(finished);
+    if (this.#isOver || this.#turn) return false;
+    const isUsedUp = this.#isUsedUp();
+    clearTimeout(this.#settleTimer);
+    this.#lastEnd = undefined;
+    this.#turn = new Turn();
+    if (this.#isWorking) this.#turn.update({ state: "running" });
+    this.#answers = 0;
+    this.#tokens = new TokenEstimate();
+    this.#updates.startReply();
+    this.#follow();
+    this.#sawProgress();
+    if (isUsedUp) this.#abort("usage-limit");
+    return true;
+  }
+
+  #follow() {
+    const turn = this.#turn;
+    void turn?.ended.then((end) => {
+      if (turn !== this.#turn || this.#isOver) return;
+      this.#complete(end);
+      // Paid credits can take over when a plan is used up, so nothing may start the next turn.
+      if (this.#isUsedUp() && this.#steering.pending.length > 0) this.#abort("usage-limit");
+      this.#closeIfSettled();
+    });
+  }
+
+  #isUsedUp() {
+    return this.#lastEnd?.type === "failed" && this.#lastEnd.reason === "usage-limit";
+  }
+
   #complete(end: IdleStateUpdate) {
-    if (this.#isOver) return;
-    const usage = readUsage(end, this.#costUsd);
+    const usage = readUsage(end, this.#costUsd, this.#answers);
     if (Object.values(usage).some((value) => value !== null)) this.#emit({ type: "usage", usage });
+    this.#endTurn(this.#outcome(end));
+  }
+
+  #outcome(end: IdleStateUpdate): SessionEnd {
     if (IdleStateUpdate.isError(end)) {
       const code = end.error?.code;
-      this.#fail(code === codes.quota ? "usage-limit" : code === codes.signIn ? "signed-out" : "backend-error");
-    } else if (this.#stopReason) this.#fail(this.#stopReason);
-    else if (IdleStateUpdate.isCancelled(end)) this.#finish({ type: "cancelled" });
-    else if (IdleStateUpdate.isEndTurn(end) || !end.stopReason) this.#finish({ type: "completed" });
-    else this.#fail("stopped-early");
+      return { type: "failed", reason: code === codes.quota ? "usage-limit" : code === codes.signIn ? "signed-out" : "backend-error" };
+    }
+    if (this.#stopReason) return { type: "failed", reason: this.#stopReason };
+    if (IdleStateUpdate.isCancelled(end)) return { type: "cancelled" };
+    return IdleStateUpdate.isEndTurn(end) || !end.stopReason ? { type: "completed" } : { type: "failed", reason: "stopped-early" };
+  }
+
+  #endTurn(end: SessionEnd) {
+    const turn = this.#turn;
+    if (!turn) return;
+    this.#expireRequests();
+    turn.dispose();
+    clearTimeout(this.#progressTimer);
+    this.#turn = undefined;
+    this.#steering.turnEnded();
+    this.#emit({ type: "ended", end });
+    this.#lastEnd = end;
+    // One of the messages can still start a turn, and closing now would lose it.
+    if (!this.#isOver) this.#settleTimer = setTimeout(() => this.#finish(end), this.#limits.settle);
+  }
+
+  #closeIfSettled() {
+    if (!this.#turn && this.#lastEnd && this.#steering.pending.length === 0) this.#finish(this.#lastEnd);
   }
 
   #fail(reason: RunFailure) {
@@ -333,8 +466,13 @@ export class Session {
     if (this.#isOver) return;
     this.#expireRequests();
     this.#isOver = true;
-    for (const timer of [this.#progressTimer, this.#cancelTimer]) clearTimeout(timer);
-    this.#turn.dispose();
+    for (const timer of [this.#progressTimer, this.#cancelTimer, this.#settleTimer]) clearTimeout(timer);
+    this.#steering.lost();
+    if (this.#turn) {
+      this.#turn.dispose();
+      this.#turn = undefined;
+      this.#options.onEvent({ type: "ended", end });
+    }
     Object.assign(this.stats, this.#updates.counts);
     this.#end.resolve(end);
   }

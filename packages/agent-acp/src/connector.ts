@@ -5,12 +5,30 @@ import type { AgentBackend, AgentCatalog } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentHandoff, AgentMessage, AgentRun } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
-import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
+import { backendIds, type BackendId, type SessionEvent, type SteerUpdate } from "./events.ts";
 import { providers, type Provider } from "./providers.ts";
 import { Session, type Limits, type SessionStats } from "./session.ts";
 
 /** Without the numbering, which the connection adds. */
 type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : never;
+
+export type SteerMessage = SteerUpdate & { sequence: number };
+
+/**
+ * What a connection sends when its owner can handle messages during a run. All share one numbering. After a final message,
+ * `steer-read` with `startsRun` begins the next run of the same connection, which ends with a final message of its own.
+ */
+export type SteerableMessage = AgentMessage | SteerMessage;
+
+export interface SteerableConnection extends AgentConnection {
+  /**
+   * Gives a message to the agent while it works. `submissionId` stays the same for as long as the message exists, and is
+   * delivered at most once. The verdict arrives as a `SteerMessage`, which can be before this returns.
+   */
+  steer(submissionId: string, text: string): void;
+  /** Messages without a verdict. Closing the connection before this is empty can lose the answer to one of them. */
+  readonly pendingSteers: readonly string[];
+}
 
 export interface AcpConnectorOptions {
   /** Each discussion gets a folder of its own in here. It starts empty, so there is no repository in reach by accident. */
@@ -68,6 +86,12 @@ export class AcpConnector implements AgentConnector {
   }
 
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
+    // Without `steer` in its type, there is nothing that such a message could be about.
+    return this.connectSteerable(run, (message) => isSteerMessage(message) || onMessage(message));
+  }
+
+  /** Like `connect`, for an owner that lets a person write while the agent works. */
+  connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
     if (run.origin !== "user") throw new Error("Only a message of a person may reach a real agent");
     const backendId = backendIds.find((id) => id === run.selection.backendId);
     if (!backendId) throw new Error("This backend is not a real agent");
@@ -76,9 +100,10 @@ export class AcpConnector implements AgentConnector {
 
     let sequence = 0;
     let isClosed = false;
-    const send = (message: Unnumbered<AgentMessage> | { type: "disconnected" }) => {
-      if (isClosed) return;
-      onMessage(message.type === "disconnected" ? message : ({ ...message, sequence: ++sequence } as AgentMessage));
+    const send = (message: Unnumbered<SteerableMessage> | { type: "disconnected" }) => {
+      // A verdict still counts after closing. Without it, the text of a person could disappear.
+      if (isClosed && !isSteerMessage(message)) return;
+      onMessage(message.type === "disconnected" ? message : ({ ...message, sequence: ++sequence } as SteerableMessage));
     };
     const batch = new TextBatch(this.#options.batchTime ?? 50, (text) => send({ type: "text", text }));
     /** A request of one connection can never be answered through another one. */
@@ -106,10 +131,8 @@ export class AcpConnector implements AgentConnector {
       },
     });
     this.#sessions.add(session);
-    void session.ended.then((end) => {
-      batch.flush();
+    void session.ended.then(() => {
       this.#options.onStats?.(run, session.stats);
-      send(end.type === "failed" ? { type: "failed", code: end.reason } : end);
     });
 
     return {
@@ -119,6 +142,10 @@ export class AcpConnector implements AgentConnector {
         if (key !== undefined) session.answer(key, decision);
       },
       cancel: () => session.cancel(),
+      steer: (submissionId, text) => session.steer(submissionId, text),
+      get pendingSteers() {
+        return session.pendingSteers;
+      },
       close: () => {
         batch.flush();
         isClosed = true;
@@ -194,7 +221,7 @@ class TextBatch {
   }
 }
 
-function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (key: string) => string): Unnumbered<AgentMessage> {
+function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (key: string) => string): Unnumbered<SteerableMessage> | { type: "disconnected" } {
   switch (event.type) {
     case "permission":
       return { type: "permission", requestId: requestId(event.key), title: event.title, detail: event.detail };
@@ -202,9 +229,15 @@ function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (k
       return { type: "request-expired", requestId: requestId(event.key) };
     case "session":
       return { type: "session", providerSessionId: event.providerSessionId, effective: event.selection };
+    case "ended":
+      return event.end.type === "failed" ? { type: "failed", code: event.end.reason } : event.end;
     default:
       return event;
   }
+}
+
+function isSteerMessage<Message extends { type: string }>(message: Message): message is Extract<Message, { type: SteerUpdate["type"] }> {
+  return message.type === "steer-read" || message.type === "steer-returned" || message.type === "steer-uncertain";
 }
 
 /** Earlier messages are quoted as JSON, so text in them cannot pass for an instruction outside of the quotes. */

@@ -33,6 +33,8 @@ export interface FakeBehavior {
   identity?: string | undefined;
   /** Runs for each message. The turn ends when it returns, unless it returns "open". */
   onPrompt?: (turn: FakeTurn) => Promise<unknown> | unknown;
+  /** Runs for each later message, before the answer that says it was read. Sends nothing by itself. */
+  onSteer?: (turn: FakeTurn) => Promise<unknown> | unknown;
   onCancel?: (turn: FakeTurn) => void;
   onResume?: () => void;
   /** Uses this model, whatever Octave asks for. */
@@ -47,11 +49,13 @@ export interface FakeTurn {
   update(update: SessionUpdate, sessionId?: string): Promise<void>;
   say(text: string, messageId?: string): Promise<void>;
   end(stopReason?: string, more?: object): Promise<void>;
+  /** The agent changes its model by itself. */
+  useModel(model: string): Promise<void>;
   client: AgentContext;
 }
 
 /** An adapter inside the test, with the real protocol over real bytes, and no process. */
-export function fakeAdapter({ identity, onPrompt, onCancel, onResume, forcedModel, pools = [], isStuck }: FakeBehavior = {}) {
+export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, forcedModel, pools = [], isStuck }: FakeBehavior = {}) {
   const calls: { method: string; params: unknown }[] = [];
   const up = new TransformStream<Uint8Array, Uint8Array>();
   const down = new TransformStream<Uint8Array, Uint8Array>();
@@ -63,6 +67,7 @@ export function fakeAdapter({ identity, onPrompt, onCancel, onResume, forcedMode
       text,
       client,
       update,
+      useModel: (model) => update({ sessionUpdate: "config_option_update", configOptions: options([{ configId: "model", value: model }]) }),
       say: (content, messageId = "message-1") => update({ sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text: content } }),
       end: (stopReason = "end_turn", more = {}) => update({ sessionUpdate: "state_update", state: "idle", stopReason, ...more } as SessionUpdate),
     };
@@ -95,7 +100,12 @@ export function fakeAdapter({ identity, onPrompt, onCancel, onResume, forcedMode
     .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
       log("prompt", params);
       const [block] = params.prompt;
+      const isLater = turn !== undefined;
       const current = (turn = makeTurn(client, block && "text" in block ? String(block.text) : ""));
+      if (isLater && onSteer) {
+        await onSteer(current);
+        return { messageId: "later-message" };
+      }
       void (async () => {
         await current.update({ sessionUpdate: "state_update", state: "running" });
         if ((await onPrompt?.(current)) !== "open") await current.end();

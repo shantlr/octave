@@ -13,6 +13,13 @@ export interface Provider {
   /** The part of the quota that every model uses. Others are for one model, or cost extra. */
   planPool: string;
   sessionMeta?: Record<string, unknown>;
+  /**
+   * How a message reaches the agent while it works. A `prompt` says by itself when it was read, but starts a turn when it
+   * comes too late. Only the `extension` of Codex can promise that it never does.
+   */
+  steering: "prompt" | "extension";
+  /** Claude Code puts off a message that arrives during a permission, and then starts a second turn for it. */
+  holdsSteeringForPermission: boolean;
 }
 
 const claudeCode: Provider = {
@@ -22,6 +29,8 @@ const claudeCode: Provider = {
   options: { model: "model", thinking: "effort", mode: "mode" },
   mode: "default",
   planPool: "plan",
+  steering: "prompt",
+  holdsSteeringForPermission: true,
   sessionMeta: {
     claudeCode: {
       options: {
@@ -45,6 +54,8 @@ const codex: Provider = {
   // Commands run in a sandbox that cannot write or reach the network. Everything beyond that asks.
   mode: "read-only",
   planPool: "codex",
+  steering: "extension",
+  holdsSteeringForPermission: false,
 };
 
 export const providers: Record<BackendId, Provider> = { "claude-code": claudeCode, codex };

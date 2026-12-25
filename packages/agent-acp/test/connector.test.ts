@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { methods, type SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import { methods, RequestError, type SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { ScriptedAgent, type AgentMessage, type AgentRun } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { AcpConnector, describeHandoff } from "../src/connector.ts";
+import { AcpConnector, describeHandoff, type SteerableMessage } from "../src/connector.ts";
 import { RoutedConnector } from "../src/routed.ts";
 import type { Limits } from "../src/session.ts";
 import { fakeAdapter, run, textOf, typesOf, type FakeBehavior, type FakeTurn } from "./support.ts";
@@ -197,6 +197,91 @@ test("a lost connection keeps the text so far and expires requests", async () =>
   expect(await ended()).toEqual({ type: "disconnected" });
   expect(textOf(messages)).toBe("Half a");
   expect(typesOf(messages)).toEqual(["session", "text", "permission", "request-expired", "disconnected"]);
+});
+
+test("a Codex adapter without the steering extension gets no message during a run", async () => {
+  const fake = fakeAdapter({ ...subscription, onPrompt: () => "open" });
+  const messages: SteerableMessage[] = [];
+  const connector = new AcpConnector({ folder, start: () => fake.adapter });
+  const connection = connector.connectSteerable(run({ selection: { backendId: "codex", modelId: null, thinkingId: null } }), (message) => messages.push(message));
+  connection.steer("submission-2", "Wait");
+  await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: "steer-returned", submissionId: "submission-2", sequence: messages.length }));
+  expect(fake.prompts()).toBe(1);
+  connection.close();
+});
+
+/** The agent works on the first message, and gets a second one, B. */
+async function steer(behavior: FakeBehavior) {
+  let turn!: FakeTurn;
+  const fake = fakeAdapter({ ...subscription, onPrompt: async (first) => ((turn = first), await first.say("One"), "open"), ...behavior });
+  const messages: SteerableMessage[] = [];
+  const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 1 });
+  const connection = connector.connectSteerable(run(), (message) => messages.push(message));
+  const seen = (fits: Partial<SteerableMessage>) => vi.waitFor(() => expect(messages).toContainEqual(expect.objectContaining(fits)));
+  await seen({ type: "text" });
+  connection.steer("B", "B");
+  return { ...fake, connection, messages, seen, turn, types: () => messages.map(({ type }) => type) };
+}
+const cost = (amount: number) => ({ sessionUpdate: "usage_update", used: 1, size: 10, cost: { amount, currency: "USD" } }) satisfies SessionUpdate;
+
+test("a message that is read while a subagent still works joins the run, and leaves the subagent's question open", async () => {
+  let outcome: unknown;
+  const { connection, messages, seen, turn, types } = await steer({
+    onSteer: async ({ update, end, client }) => {
+      await update(cost(1));
+      await end("end_turn", { background: [{ type: "subagent", sessionId: "session-2" }] });
+      void ask({ client }).then((answer) => (outcome = answer));
+    },
+  });
+  await seen({ type: "steer-read", startsRun: false });
+  expect(types()).toEqual(["session", "text", "permission", "steer-read"]);
+  connection.answer("run-1-permission-1", "allow");
+  await vi.waitFor(() => expect(outcome).toEqual({ outcome: { outcome: "selected", optionId: "yes" } }));
+  await turn.update({ sessionUpdate: "state_update", state: "running" });
+  await turn.update(cost(2));
+  await turn.end();
+  await seen({ type: "completed" });
+  expect(types().slice(4)).toEqual(["usage", "completed"]);
+  expect(messages.find(({ type }) => type === "usage")).toMatchObject({ usage: { leftOut: "earlier-answers" } });
+});
+
+test("a model that changes between two runs is told with the second one", async () => {
+  const change = Promise.withResolvers<void>();
+  const { messages, seen, types } = await steer({
+    onSteer: async ({ end, useModel }) => {
+      await end();
+      await change.promise;
+      await useModel("large");
+    },
+  });
+  await seen({ type: "completed" });
+  change.resolve();
+  await seen({ type: "steer-read", startsRun: true });
+  expect(types()).toEqual(["session", "text", "completed", "steer-read", "session"]);
+  expect(messages.at(-1)).toMatchObject({ effective: { modelId: "large" } });
+});
+
+const usedUp = { error: { code: -32003, message: "limit" } };
+
+test("a run that ends on a used up plan stops a message that waits for the next turn", async () => {
+  const stopped = Promise.withResolvers<void>();
+  const { seen, types } = await steer({
+    onSteer: async ({ end }) => {
+      await end("error", usedUp);
+      await stopped.promise;
+      throw new RequestError(-32800, "cancelled");
+    },
+    onCancel: () => stopped.resolve(),
+  });
+  await seen({ type: "steer-returned" });
+  expect(types()).toEqual(["session", "text", "failed", "steer-returned"]);
+});
+
+test("a turn that already began after a used up plan is stopped", async () => {
+  const { messages, seen, calls } = await steer({ onSteer: ({ end }) => end("error", usedUp), onCancel: ({ end, update }) => void update({ sessionUpdate: "state_update", state: "running" }).then(() => end("cancelled")) });
+  await seen({ type: "steer-read", startsRun: true });
+  await vi.waitFor(() => expect(messages.filter(({ type }) => type === "failed")).toMatchObject([{ code: "usage-limit" }, { code: "usage-limit" }]));
+  expect(calls.filter(({ method }) => method === "cancel")).toHaveLength(1);
 });
 
 test("nothing arrives after closing", async () => {
