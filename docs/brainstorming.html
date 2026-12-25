@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Octave · Three ways to brainstorm</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ef;color:#242923;font:15px/1.55 system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:4vh 3vw}header,nav,footer,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}h1{font:normal 32px Georgia;margin:0}h2{font-size:21px;letter-spacing:-.6px;margin:0 0 18px}h3{font-size:15px;margin:22px 0 4px}small,footer,#hint{color:#62695f}button,textarea{font:inherit;color:inherit}button{cursor:pointer;background:transparent;border:0;border-radius:8px;padding:8px 13px;font-size:14px}button:hover{background:#e8ebe4}button[aria-pressed=true],#simulate{background:#254f41;color:white}#hint{min-height:3em}article{display:grid;grid-template-columns:220px 1fr;min-height:530px;background:white;border:1px solid #dcded7;border-radius:16px;box-shadow:0 10px 40px #36392008;overflow:hidden}aside{background:#fafbf8;padding:22px 12px;border-right:1px solid #e8ebe4}aside strong{padding:10px;display:block;margin-bottom:16px}aside button{text-align:left;width:100%;margin-bottom:5px}aside small{display:block;color:inherit;opacity:.82}section{padding:26px;min-width:0}#panes{display:grid;grid-template-columns:1.55fr 1fr}#panes>section+section{border-left:1px solid #eee}#panes.doc{grid-template-columns:1fr 1fr}#panes.topic{display:block;max-width:760px;margin:auto;width:100%}.bubble{margin:12px 0 18px;padding:12px 15px;border-radius:12px;background:#f1f5ef;white-space:pre-wrap;overflow-wrap:anywhere}textarea{width:100%;border:1px solid #daddd6;border-radius:12px;resize:vertical;min-height:90px;padding:12px}textarea:focus{outline:2px solid #467664}p{margin:6px 0 16px}.label{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#49725b;font-weight:650;margin-bottom:10px}.preview{padding:20px;background:#eff1ec;border-radius:10px;margin:16px 0}.card{padding:14px;background:white;border:1px solid #e5e6df;border-radius:10px;margin:6px 0}footer{margin-top:16px;font-size:14px}footer span{flex:1}nav{gap:4px}#tabs{margin-bottom:20px}#tabs:empty{display:none}
+@media(max-width:900px){article{grid-template-columns:175px 1fr}#panes,#panes.doc{display:block}section{padding:18px}#hint{min-height:5em}}@media(max-width:620px){article{display:block}aside{display:flex;overflow:auto;padding:8px}aside strong{display:none}aside button{min-width:136px}h1{font-size:26px}header{gap:12px}nav button{padding:6px}footer{display:block}}
+</style>
+<main>
+<header><h1>Three ways to brainstorm</h1><nav id="modes"></nav></header>
+<p id="hint"></p>
+<article><aside><strong>◈ &nbsp; Octave</strong><div id="list" style="display:contents"></div></aside>
+<div><section style="padding-bottom:0"><div class="label" id="label"></div><h2 id="title"></h2><nav id="tabs"></nav></section><div id="panes"></div></div></article>
+<footer><span>Try leaving a draft, then simulate a reply in another topic. Sample data only. Drafts last until reload.</span><button id="simulate">Simulate reply elsewhere</button></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const data=[
+['Parallel discussions','Keeping topics separate','Discussions','I lose my place when several agents reply at once.','Keep the current topic in view. Mark the other topic unread and leave its reply there.','Preserve drafts and reading position per topic.','Should a tangent open beside the current discussion?','I sketched a split view for comparing two discussions.','Active discussions','Design handoff · 1 new reply'],
+['Design handoff','Exporting a mockup','Handoff format','The screenshot misses all the behavior we agreed on.','Pair the selected version with a short brief and a runnable preview.','Pin the selected design and explain the nonvisual behavior.','How should a coding agent verify keyboard behavior?','I added keyboard checks to the proposed brief.','Compact menu · v4','Preview + implementation brief'],
+['Agent diagnostics','Reproducing a freeze','Diagnostics','I keep having to reproduce agent bugs myself.','Replay a recorded session against an isolated project and collect a trace.','Keep sensitive content out of exported traces.','How do we detect duplicated output on reconnect?','The replay scenario now includes a disconnect.','Session replay','Run 02 · reconnect']
+].map(v=>({v,draft:'',unread:false,reply:false,tab:0}))
+let mode=2,current=0
+function buttons(id,names,selected,change){
+ $(id).replaceChildren(...names.map((name,i)=>{const b=document.createElement('button');b.innerHTML=name;b.setAttribute('aria-pressed',i===selected);b.onclick=()=>{change(i);render()};return b}))
+}
+function render(){
+ const d=data[current],v=d.v
+ if(mode!==2||d.tab===1)d.unread=false
+ buttons('modes',['A · Chat','B · Document','C · Topic'],mode,i=>mode=i)
+ $('hint').textContent=['Pick a conversation. Read the exchange first, with a short summary alongside it.','Pick a document. Read the current wording first, with comments alongside it.','Pick a topic. See where you left off, then open its discussion or designs.'][mode]
+ buttons('list',data.map(x=>x.v[mode===1?2:0]+'<small>'+(x.unread?'● New reply':x.draft?'Draft':x===d?'Open':'Up to date')+'</small>'),current,i=>{current=i;if(mode!==2||data[i].tab===1)data[i].unread=false})
+ $('label').textContent=['Conversation','Project notes / Section','Topic'][mode]
+ $('title').textContent=v[mode===0?1:mode===1?2:0]
+ buttons('tabs',mode===2?['Overview','Discussion'+(d.unread?' ●':''),'Designs']:[],d.tab,i=>{d.tab=i;if(i===1)d.unread=false})
+ const chat='<section><div class="label">'+(mode===1?'Comments on this section':'Discussion')+'</div><div class="bubble">'+v[3]+'</div><b>Agent</b><p>'+v[4]+'</p>'+(d.reply?'<p>'+v[7]+'</p>':'')+'<textarea id="draft" aria-label="Draft reply" placeholder="Leave a draft here…"></textarea></section>'
+ const note='<section><div class="label">'+['Summary','Working draft','Where you left off'][mode]+'</div><h2>'+v[1]+'</h2><p>'+v[3]+'</p><h3>Agreed</h3>'+v[5]+'<h3>Still open</h3>'+v[6]+'</section>'
+ $('panes').className=['','doc','topic'][mode]
+ $('panes').innerHTML=mode===0?chat+note:mode===1?note+chat:d.tab===0?note+'<section><button id="resume">Continue discussion →</button></section>':d.tab===1?chat:'<section><div class="label">Direction A</div><div class="preview"><div class="card"><b>'+v[8]+'</b></div><div class="card">'+v[9]+'</div></div></section>'
+ if($('draft')){d.unread=false;$('draft').value=d.draft;$('draft').oninput=e=>d.draft=e.target.value}
+ if($('resume'))$('resume').onclick=()=>{d.tab=1;d.unread=false;render()}
+}
+$('simulate').onclick=()=>{const i=(current+1)%data.length;data[i].reply=data[i].unread=true;$('list').children[i].querySelector('small').textContent='● New reply'}
+render()
+</script>
+</html>

@@ -1,0 +1,81 @@
+# Octave's first working discussion
+
+Proposal for starting development while the [workspace study](studio.html) continues. The [notebook](../BRAINSTORM.md) records the wider product direction.
+
+## First milestone
+
+Use Octave to discuss its own sidebar over two days. Open a second discussion about diagnostics while the first agent is responding. Quit, reopen and keep working. Export a short brief for another agent. No repository checkout, worktree or design approval is required to think.
+
+The full MVP adds standalone mockups, element comments, pinned approvals and a portable design package. The first milestone makes the conversation underneath all of that reliable.
+
+See the [local architecture proposal](architecture.md) for the agreed stack, process ownership and the first integration checkpoint. The [domain proposal](domain.md) describes the shared fixture and project boundaries.
+
+## A discussion outlives an agent session
+
+    Octave project
+      ├── Shared facts and decisions, each with a source
+      ├── Discussion A · Sidebar
+      │     ├── Draft, transcript and linked designs
+      │     ├── Claude session · interrupted
+      │     └── Codex session · continued from a brief
+      └── Discussion B · Diagnostics
+            └── Independent draft, transcript and requests
+
+A discussion is the place the user returns to. An agent session is one way of working there. A run is a single submitted request and its progress. Selecting a different discussion changes the view only. An agent response always goes to the discussion that started the run.
+
+For a new discussion, include relevant project decisions automatically with links back to their sources. Keep exploratory statements local until accepted. For example, “use Grid” can travel across discussions. “Try a dark header” remains an experiment. A design approval alone says nothing about a merge. Start with explicit decisions and automatic reuse. Test automatic extraction separately against false positives.
+
+## Small initial architecture
+
+    Desktop window                 Isolated test driver
+            |                               |
+     Validated bridge                       |
+            +-------------------------------+
+                            |
+                 Local Octave core
+              ├── Workspace store
+              ├── Agent connection
+              └── Brief export
+
+Desktop first and independent test instances are agreed requirements. The desktop app uses Electron, TypeScript and React. A utility process is proposed for the modular core. Each worktree has a private development profile. Each automated run gets a fresh profile. Verify two instances can run together before integrating live agents. See the [isolation and restart scenario](architecture.md#first-acceptance-test).
+
+Start with these operations. The exact wire format can change.
+
+| Operation | Observable guarantee |
+| --- | --- |
+| Open discussion and load a page of history | Works with no connected agent. Reading never starts a run. |
+| Save draft for a discussion | A delayed save from A cannot change B. |
+| Submit a message with a client request ID | Retrying the same submission returns the existing run. Clear the matching draft only after durable acceptance. |
+| Follow a run or cancel it | Updates carry discussion and run IDs. Background activity never changes focus. |
+| Answer a pending request | Bind to the exact run and request. Reject stale or duplicate answers. Never replay a grant. |
+| Record a decision and export a brief | Preserve the source and rationale. Exclude unrelated chat, drafts and private traces. |
+
+Persist enough to read completed turns and identify interrupted ones. Keep transport traces bounded. Avoid duplicating a complete transcript at each streamed update. After restart, show interrupted work honestly and let the user resume explicitly. Native continuation and a fresh session with a brief are separate paths.
+
+## Work that can proceed together
+
+| Track | First deliverable | Can start with |
+| --- | --- | --- |
+| Local workspace and UI | Two real discussions, editable drafts, paged history and restart recovery | Scripted agent and the existing Grid reference |
+| Agent connection | One real ACP round trip, cancellation, permission request and disconnect with timing and storage measurements | A small command-line driver independent of the UI |
+| Verification | Isolated test workspace, deterministic delayed replies and a local failure report with trace IDs | The scenario below and the same scripted agent |
+| Product exploration | Compare a busy sidebar and an approved design with later drafts | Existing HTML prototype, kept independent of application code |
+
+Start by agreeing on discussion, run and request identity plus the example scenario. Keep the first three tracks in the same repository. Connect the real adapter to the simplest working discussion as soon as it can stream text. Try the second provider against the same scenario before generalizing the adapter.
+
+## First integration test
+
+1. Open Sidebar and Diagnostics. Leave a private draft in Sidebar.
+2. Submit a request in Diagnostics. Return to Sidebar while the reply streams.
+3. Interrupt the connection after a permission request. Replay the last update twice.
+4. Verify one pending request, unchanged focus and draft, and no automatic permission grant.
+5. Restart the application with the agent offline. Read both discussions and verify interrupted status. Attempt to answer the expired request and verify that nothing runs.
+6. Record the Grid decision and export the Sidebar brief. Check that the private draft, Diagnostics conversation and traces are absent.
+
+Capture time to first readable page, bytes written and stored per run, and duplicate events. Run this with fixtures on each change. Recheck adapter behavior with real agents before relying on resume or permission handling.
+
+## Later milestones
+
+1. Use real discussions to generate a standalone design, comment on an element and approve a specific revision. Continue exploring while the exported brief and assets remain pinned.
+2. Let a fresh coding agent implement a small Octave change from that package. Record where context was missing.
+3. Introduce automatic dispatch, worktrees, multi-repository coordination and remote runners once the manual handoff is trustworthy.

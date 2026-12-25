@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Octave · Focus study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#242830;background:#fff;font:15px/1.6 system-ui,sans-serif;display:grid;grid-template-columns:282px 1fr;height:100dvh}
+aside{background:#f6f7f9;padding:22px 14px;overflow:auto;border-right:1px solid #e9ebef}header,footer{display:flex;align-items:center;gap:12px;padding:0 10px}header{font-weight:650;font-size:18px;letter-spacing:-.6px}header i{background:#3844a1;color:white;width:29px;height:29px;text-align:center;border-radius:9px}
+button,input,textarea{font:inherit;color:inherit;border:0;border-radius:9px;padding:8px 11px;background:transparent}button{cursor:pointer;text-align:left;font-size:14px}button:hover{background:#e8ebf0}button[aria-current=true]{background:#e2e6fb;color:#303d94}nav button{width:100%;display:flex;align-items:center;gap:8px}nav button span{flex:1}small,footer,summary{font-size:13px;color:#656c7b}nav small{display:block;padding:18px 10px 4px;font-weight:650}nav b{font-size:11px;color:#515eac;font-weight:550}input{width:100%;background:white;border:1px solid #e4e6ec;margin:24px 0 0;font-size:14px}summary{cursor:pointer}aside details{margin:18px 0;padding:10px;border-top:1px solid #e0e3e9}
+main{overflow:auto;display:flex;flex-direction:column}main header{padding:16px 4%;border-bottom:1px solid #eee;justify-content:space-between;font-size:14px;letter-spacing:0;font-weight:500}main header button{border:1px solid #e1e4eb}article,footer{width:min(90%,700px);margin:0 auto}article{padding:6vh 0;flex:1}h1{font-size:29px;letter-spacing:-1px;margin:6px 0 22px;line-height:1.25}article details{background:#f7f8fb;padding:12px 16px;border-radius:10px;margin-bottom:32px}article summary{color:#485398}p{white-space:pre-wrap;overflow-wrap:anywhere}.user{margin:20px 0 28px auto;background:#eef0fa;padding:14px 18px;border-radius:18px 18px 4px 18px;width:fit-content;max-width:87%}footer{display:block;padding:0 0 22px}textarea{width:100%;font-size:15px;min-height:96px;border:1px solid #dcdfe6;box-shadow:0 3px 14px #151b3510;resize:vertical;padding:14px}dialog{border:none;border-radius:18px;padding:24px;max-width:min(420px,95vw);box-shadow:0 20px 90px #171a3222}dialog::backdrop{background:#20203033}dialog button{display:block;width:100%}dialog small{display:block}
+@media(max-width:720px){body{display:block;height:auto}aside{max-height:34vh;border-bottom:1px solid #ddd}main{overflow:visible}article{padding:22px 0}main header{padding:10px 5%}}
+</style>
+<aside><header><i>◈</i>Octave</header><input type="search" placeholder="Find work across projects    ⌘ K" aria-label="Find work"><nav id="active"></nav><details id="history"><summary>History</summary><nav id="past"></nav></details></aside>
+<main><header><span id="path"></span><button id="options">Discussion actions ▾</button></header>
+<article><small id="state"></small><h1></h1><details id="context"><summary>What this chat knows</summary><p></p></details><div id="chat"></div></article>
+<footer><textarea placeholder="Try leaving a draft before switching projects…" aria-label="Draft"></textarea>Interactive study · Sample data only · Reload to reset</footer></main>
+<dialog><strong>Discussion actions</strong><div id="choices"></div><button onclick="this.parentNode.close()">Cancel</button></dialog>
+<script>
+const $=q=>document.querySelector(q)
+const memory={Octave:'Brainstorming and standalone designs come first. Export a portable brief for any coding agent.',OES:'The app and Reginald share acceptance scenarios. Review changes in each repository independently.'}
+const items=[
+ ['Octave','Switching discussions','How can I switch projects without losing my place?','Keep a stable list of active discussions grouped by project. Open one at a time and preserve each draft.'],
+ ['Octave','Design variants','How can I explore alternatives freely?','Fork the components with each direction.','New'],
+ ['Octave','Agent diagnostics','Can the agent reproduce a freeze?','Preparing a replay fixture.','Running'],
+ ['OES','Booking flow','How do we verify the new flow?','The app and helper agree on the scenario. Ready for review.','Review'],
+ ['OES','Reginald support','Add a fixture for the new flow.','Checking the helper against the app.','Running'],
+ ['Octave','Design export','Make the mockup portable.','The selected preview and assets now export together.','','Merged','Export includes local assets so previews work offline.'],
+ ['Octave','Main chat','Could all responses land in a single conversation?','This mixed unrelated updates.','','Dropped']
+].map(([project,title,ask,answer,status='',closed='',outcome=''])=>({project,title,ask,answer,status,closed,outcome,draft:''}))
+let selected=items[0]
+function list(){
+ const q=$('input').value.trim().toLowerCase()
+ for(const [id,past] of [['#active',false],['#past',true]]){
+ const el=$(id);el.replaceChildren()
+ for(const project of Object.keys(memory)){
+ const matches=items.filter(x=>x.project===project&&!!x.closed===past&&(project+' '+x.title).toLowerCase().includes(q))
+ if(!matches.length)continue
+ const h=document.createElement('small');h.textContent=project;el.append(h)
+ for(const x of matches){const b=document.createElement('button');b.innerHTML='<span></span><b></b>';b.firstChild.textContent=x.title;b.lastChild.textContent=x.closed||x.status|| (x.draft?'Draft':'');b.setAttribute('aria-current',selected===x);b.onclick=()=>openItem(x);el.append(b)}
+ }}
+ if(q)$('#history').open=true
+}
+function openItem(x){
+ selected=x;if(x.status==='New')x.status=''
+ $('input').value='';$('#history').open=!!x.closed;list()
+ $('#path').textContent=x.project+' / '+(x.closed?'History':'Active')
+ $('h1').textContent=x.title;$('#state').textContent=x.closed||x.status||'Discussion'
+ $('#context').open=!!x.fresh
+ $('#context p').textContent=memory[x.project]+'\n\n'+(x.context||'No earlier discussion attached.')
+ $('#chat').replaceChildren()
+ for(const [text,cls] of [[x.ask,'user'],[x.answer,'agent']]){if(text){const p=document.createElement('p');p.className=cls;p.textContent=text;$('#chat').append(p)}}
+ $('textarea').value=x.draft;$('textarea').hidden=!!x.closed;$('main').scrollTop=0
+}
+$('textarea').oninput=e=>{selected.draft=e.target.value;list()}
+$('input').oninput=list
+$('input').onkeydown=e=>{if(e.key==='Enter')$('nav button')?.click()}
+document.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!$('dialog').open){e.preventDefault();$('input').select()}}
+$('#options').onclick=()=>{
+ const x=selected;$('#choices').replaceChildren()
+ function action(title,hint,fn){const b=document.createElement('button');b.textContent=title;const sub=document.createElement('small');sub.textContent=hint;b.append(sub);b.onclick=()=>{$('dialog').close();fn()};$('#choices').append(b)}
+ function fresh(iterate){
+ const n={project:x.project,title:x.title+(iterate?' · Next':' · Fresh'),fresh:true,draft:'',context:iterate?'Shipped — '+x.outcome:'Earlier proposals and messages excluded. Project decisions retained.'}
+ items.push(n);openItem(n)}
+ if(x.closed==='Merged')action('Start next iteration','Carry over the shipped outcome and rationale.',()=>fresh(true))
+ action('Start from scratch','Keep project decisions only. The original stays available.',()=>fresh(false))
+ if(!x.closed){
+ for(const status of ['Parked','Dropped'])action(status==='Parked'?'Park for later':'Drop idea',status==='Parked'?'Resume later from history.':'Keep a record without adding it to shared decisions.',()=>{x.closed=status;openItem(items.find(t=>!t.closed)||x)})
+ }else if(x.closed!=='Merged')action('Reopen','Restore this exact discussion and draft.',()=>{x.closed='';openItem(x)})
+ $('dialog').showModal()
+}
+openItem(selected)
+</script></html>

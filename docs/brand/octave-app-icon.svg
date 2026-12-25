@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Octave app icon">
+  <title>Octave app icon</title>
+  <rect x="64" y="64" width="896" height="896" rx="211" fill="#5945B6"/>
+  <svg x="195" y="195" width="634" height="634" viewBox="0 0 400 400">
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 33.5 277.5
+      C 21 251 14 223 14 193
+      C 14 90 97 8 200 8
+      C 303 8 386 92 386 198
+      C 386 305 304 392 199 392
+      C 134 392 76 357 42 293
+      C 76 243 133 212 190 190
+      C 249 167 316 144 316 96
+      C 316 65 290 35 253 35
+      C 193 35 111 122 113 196
+      C 77 219 51 245 33.5 277.5 Z
+      M 94 305
+      C 98 264 164 216 218 201
+      C 260 189 290 208 290 246
+      C 290 296 239 345 180 360
+      C 133 372 89 352 94 305 Z"/>
+  </svg>
+</svg>

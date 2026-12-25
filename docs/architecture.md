@@ -1,0 +1,112 @@
+# Octave desktop architecture
+
+**Agreed** — desktop first, a modular monolith, and independent development and testing of concurrent changes. There is no browser product planned. The HTML studies remain disposable design references.
+
+**Stack decision** — Electron, TypeScript, React, Vite, pnpm, SQLite, Vitest and Playwright. Begin with [M0 desktop isolation](M0.md), then build the [working discussion milestone](core.md). The process layout and library choices beyond that stack are recommendations.
+
+## What development should feel like
+
+Imagine using Octave to direct two agents working on Octave itself.
+
+    Daily Octave                  Real projects and runs
+       |
+       +-- Worktree A             Sidebar changes
+       |     +-- Octave Dev A     12 sample projects, private database
+       |
+       +-- Worktree B             ACP reconnect changes
+             +-- Octave Dev B     Delayed replies, private database
+
+Both agents can launch a real desktop build, inspect it, change their branch and rerun tests concurrently. A migration failure, hot reload or stop command in B must leave A and the daily app alone. This is a development requirement even before Octave learns to manage worktrees.
+
+## One desktop application
+
+    Desktop window · Original Grid
+             |
+       narrow preload bridge
+             |
+    Electron main · window lifecycle, native menus, profile lock
+             |
+       private process messages
+             |
+    Octave core · one modular monolith per profile
+       ├── Projects, discussions and knowledge
+       ├── Runs, permissions and diagnostics
+       ├── Local store · SQLite and revision files
+       └── Execution · fake agent or ACP over stdio
+                                ├── Claude adapter
+                                └── Codex adapter
+
+Ship the core with the desktop app. A single [Electron utility process](https://www.electronjs.org/docs/latest/api/utility-process) can host all its modules together and keep database and agent work off the window lifecycle thread. Use direct module calls inside the core. Reserve process messages for genuine boundaries. There is no local HTTP application API, separately installed server or background daemon in this proposal.
+
+**Window behavior to try.** Closing the window while an agent runs keeps the app available from the menu bar or tray with a count of pending decisions. Reopening attaches to the existing run. Explicit Quit shows affected runs and offers to stay open or stop them. An unexpected exit leaves unfinished work interrupted on next launch. Sleep can pause local work. Continuing after Quit or through laptop sleep is a separate hosting decision.
+
+## Why start with Electron
+
+[Electron](https://www.electronjs.org/docs/latest/tutorial/process-model) lets us try the existing Grid interactions in a desktop window and use TypeScript across the core, adapters and UI. Proceed directly with Electron. No comparative Tauri build is planned.
+
+| Area | Initial approach |
+| --- | --- |
+| Desktop | Electron main, isolated preload, React renderer built with Vite |
+| Core | TypeScript modules in one utility process, independent of Electron imports |
+| Storage | SQLite per profile, versioned migrations, revision files for large outputs |
+| Agents | Deterministic fake, then one real [ACP adapter](https://agentclientprotocol.com/protocol/transports) at a time |
+| Testing | Vitest for core behavior, Playwright for real Electron flows, packaged launch smoke test |
+| Repository | pnpm workspace with small shared contracts |
+
+[Playwright's Electron support](https://playwright.dev/docs/api/class-electron) is experimental. Pin the tested pairing and verify desktop launch, window reopen and cleanup in the first experiment. Keep core scenario tests runnable without Electron.
+
+## Isolation rules for the first launcher
+
+| Boundary | Expected behavior |
+| --- | --- |
+| Code | Run the checkout's own build. Keep mutable build output and hot reload channels scoped to the worktree or run. Use unique ports where development tooling needs them. |
+| Identity | Daily, development and test profiles use separate roots. Derive a stable development ID from the canonical worktree path. Add a unique run ID for each automated test, including simultaneous tests in one checkout. Display the profile and branch in development windows. |
+| Desktop state | Create profile directories first. Set Electron userData before taking the instance lock and sessionData before ready. Lock per profile so reopening A focuses A. A second writer to the same database must fail closed. |
+| Data | Keep SQLite, migrations, attachments, logs, traces, downloads and screenshots under the selected profile. Fail startup if isolation cannot be established. Never fall back to daily data. |
+| Side effects | Seed synthetic projects in temporary directories. Default to fake agents, no inherited provider credentials, no global shortcuts, OS notifications or auto-updates. Use a separate opt-in live test profile and explicit repository scope. Profiles separate state. A process running as the same OS user still needs appropriate filesystem restrictions for untrusted code. |
+| Cleanup | Stop only owned child processes. Retain the failing run's sanitized report and reproduction details. Delete only verified disposable test roots. Preserve normal development profiles across restarts. |
+
+See the [Electron app API](https://www.electronjs.org/docs/latest/api/app) for profile paths and single-instance locks. Give each renderer a small typed bridge, validate the sender and payload, and keep Node integration off with context isolation and sandboxing enabled. Generated previews must never receive this bridge. See [Electron security guidance](https://www.electronjs.org/docs/latest/tutorial/security).
+
+## Electron performance baseline
+
+Run the same offline fixture with one and three desktop instances on the target Mac. Measure total memory across the complete process trees including the core, idle CPU, cold launch to usable history, input latency during streaming and time to rerun an isolated test. Repeat with the same build mode, fixture and viewport. Use these measurements to catch regressions.
+
+Use [recorded agent sessions and a shared live allowance](agent-testing.md) to make the experiment repeatable without multiplying subscription use by the number of instances.
+
+## Parallel implementation boundaries
+
+    apps/desktop           main, preload, renderer and utility process entry
+    packages/core          workspace, storage, runs, permissions and adapters
+    packages/contracts     validated commands, events, IDs and error shapes
+    tests/scenarios        fake agent, isolated profiles and Electron flows
+
+1. **Launcher and isolation** — open two marked windows from separate worktrees and prove independent storage, locks and cleanup.
+2. **Core and persistence** — use a temporary store to test drafts, durable submission IDs and interrupted runs. Store a submission and its run together. An uncertain dispatch after a crash requires reconciliation before another attempt.
+3. **UI** — implement Original Grid against a fixture using the same bridge contract. Load history by page and resume after a cursor. Background replies update badges without changing focus.
+4. **Agent connection** — test ACP in a temporary project independently of window code. Bind requests to the exact run and live connection. Expire them on agent disconnect. [History replay](https://agentclientprotocol.com/protocol/session-setup) must never execute commands or resend approvals.
+
+Start with a shared scenario describing two discussions, a draft, a delayed update, one permission request and a disconnect. Include profile, discussion and run IDs in bounded diagnostics. Measure committed bytes and paint delays without logging private text.
+
+## First acceptance test
+
+These commands describe the desired developer experience. They are not implemented yet.
+
+    # Worktree A
+    pnpm dev --scenario busy-workspace
+
+    # Worktree B, concurrently
+    pnpm dev --scenario interrupted-agent
+
+    # Two fresh test profiles in a single checkout
+    pnpm test:e2e --scenario parallel-instances
+
+- Use two disposable profiles and a third synthetic stand-in for daily data. Assert distinct roots and unchanged sentinel data in the stand-in. Never use a real personal database for this test.
+- Save different drafts under identical project and discussion IDs in A and B. Deliver a pending request to B. Only B can see or answer it.
+- Restart B during a streamed response. A must remain interactive with its own draft and uninterrupted stream. B must recover its draft, show an interrupted run and reject the stale request.
+- Relaunch A against its existing profile and verify focus returns to A. Close and reopen its window during a run. Verify one run and no duplicated output.
+- Quit both instances. Check for orphan processes, active listeners and mixed reports. Rerun concurrently from the same checkout.
+
+## Later
+
+Keep remote workers behind the execution interface. A future always-on coordinator could own remote work when the laptop sleeps. A future phone client would need a deliberately authenticated interface. Neither requires exposing desktop IPC to a network today. Defer Azure, automated scheduling and remote execution until local discussion and handoff work reliably.
