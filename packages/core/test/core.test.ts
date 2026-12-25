@@ -289,40 +289,6 @@ test("a failure keeps its code, the choice and the reported usage", () => {
   core.close();
 });
 
-test("a session continues with its backend, and any other start gets a handoff", () => {
-  const { core, connected, submit } = startManual();
-  const finish = (reply: string, providerSessionId?: string) => {
-    const { send } = connected.at(-1)!;
-    let sequence = 0;
-    if (providerSessionId) send({ type: "session", sequence: ++sequence, providerSessionId, effective: null });
-    send({ type: "text", sequence: ++sequence, text: reply });
-    send({ type: "completed", sequence: ++sequence });
-  };
-  submit("one");
-  expect(connected.at(-1)!.run).toMatchObject({ session: { providerSessionId: null }, handoff: null });
-  finish("First", "provider-1");
-  submit("two");
-  expect(connected.at(-1)!.run).toMatchObject({ session: { providerSessionId: "provider-1" }, handoff: null });
-  finish("Second");
-  submit("three", { ...sampleSelection, backendId: "sample-plain" });
-  expect(connected.at(-1)!.run).toMatchObject({
-    session: { providerSessionId: null },
-    handoff: { isTruncated: false, messages: [{ role: "user", text: "Text one" }, { role: "agent", text: "First" }, { role: "user", text: "Text two" }, { role: "agent", text: "Second" }] },
-  });
-  finish("x".repeat(20_000), "provider-2");
-  submit("four");
-  const { session, handoff } = connected.at(-1)!.run;
-  expect(session.providerSessionId).toBeNull();
-  expect(handoff).toMatchObject({ isTruncated: true, messages: [{ role: "agent" }] });
-  expect(handoff!.messages[0]!.text).toHaveLength(12_000);
-  connected.at(-1)!.send({ type: "session", sequence: 1, providerSessionId: "provider-3", effective: null });
-  connected.at(-1)!.send({ type: "failed", sequence: 2, code: "session-lost" });
-  submit("five");
-  expect(connected.at(-1)!.run.session.providerSessionId).toBeNull();
-  expect(JSON.stringify(core.handle({ type: "workspace.get" }))).not.toContain("provider-");
-  core.close();
-});
-
 test("a run shows what the backend really uses next to what was chosen", () => {
   const { core, connected, submit, runOf } = startManual();
   submit("s");

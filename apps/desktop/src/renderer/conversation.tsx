@@ -18,7 +18,7 @@ import {
 } from "@octave/contracts";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import icon from "../../../../docs/brand/octave-app-icon.svg";
-import { AgentFields, describeAgent, failures, problems } from "./agent-choice.tsx";
+import { AgentFields, describeAgent, explainRejection, failures, problems } from "./agent-choice.tsx";
 import { CommentChips, useCommenting } from "./comments.tsx";
 import { Icon, Menu } from "./controls.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -210,7 +210,7 @@ function RunState({ run, text, agent, coreStopped }: { run: Run; text: string | 
   const repeat = async (selection: AgentSelection) => {
     const result = await window.octave.submitMessage(run.discussionId, submissionId, text!, selection).catch(() => undefined);
     if (result?.status === "accepted") return;
-    setProblem(result && result.reason in problems ? problems[result.reason as keyof typeof problems] : "Your message was not sent.");
+    setProblem(result ? explainRejection(result) : "Your message was not sent.");
   };
 
   return (
@@ -298,7 +298,7 @@ function Composer({ discussion, agent, projectAgent, catalog, draft, comments, m
     const { id, text } = submission.current;
     try {
       const result = await window.octave.submitMessage(discussionId, id, text, agent, { text: draft, commentIds: comments.map((comment) => comment.id) });
-      if (result.status === "rejected") return setProblem(result.reason in problems ? problems[result.reason as keyof typeof problems] : "Your message was not sent.");
+      if (result.status === "rejected") return setProblem(explainRejection(result));
       submission.current = undefined;
       setProblem("");
       if (latestDraft.current === draft) onDraft("");

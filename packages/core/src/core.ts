@@ -24,15 +24,16 @@ import {
   type WorkspaceChange,
   type WorkspaceEvent,
 } from "@octave/contracts";
-import type { AgentConnection, AgentConnector, AgentHandoff, AgentMessage, AgentRun } from "./agent.ts";
+import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
+import { buildDiscussionHandoff, renderDiscussionHandoff } from "./discussion-handoff.ts";
 import { runIdFor } from "./ids.ts";
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
 import { describeReply, sumReplies } from "./pricing/usage.ts";
 import type { Scenario } from "./scenarios.ts";
 import { sampleSelection } from "./sample-catalog.ts";
-import { Store } from "./store.ts";
+import { Store, type StoredRun } from "./store.ts";
 
 export interface CoreOptions {
   databasePath: string;
@@ -69,7 +70,8 @@ function titleFrom(text: string) {
 const hour = 3_600_000;
 const day = 24 * hour;
 
-const handoffLimits = { messages: 20, characters: 12_000 };
+/** Only these show that an agent has read its prompt. A session gets its ID before that. */
+const provesDelivery: ReadonlySet<AgentMessage["type"]> = new Set(["text", "activity", "permission", "completed"]);
 
 /** Owns one profile. Every change is saved before anyone hears about it. */
 export class Core {
@@ -77,6 +79,8 @@ export class Core {
   readonly #store: Store;
   readonly #connections = new Map<string, AgentConnection>();
   readonly #tallies = new Map<string, Tally>();
+  /** Provider sessions by run, as long as nothing shows that they know the discussion. */
+  readonly #unprovenSessions = new Map<string, string>();
   readonly #cancelTimers = new Map<string, NodeJS.Timeout>();
   #sequence = 0;
   #rates: RateSnapshot;
@@ -310,7 +314,13 @@ export class Core {
     // Another backend has answered since then, so an older session would miss a part of the discussion.
     const canContinue = previous?.backendId === selection.backendId && previous.providerSessionId !== null;
     const session = canContinue ? { id: previous.id, providerSessionId: previous.providerSessionId } : { id: randomUUID(), providerSessionId: null };
-    const handoff = canContinue ? null : this.#handoff(discussionId);
+    const context = canContinue ? null : buildDiscussionHandoff({ discussionId, ...this.#store.handoffRecords(discussionId) });
+    if (context?.status === "decisions-exceed-budget") {
+      this.#options.record("handoff.refused", { discussionId, reason: context.status });
+      return { status: "rejected", reason: "decisions-too-long", characters: context.requiredCharacters, limit: context.availableCharacters };
+    }
+    const isNews = context !== null && context.decisions.length + context.messages.length + context.omitted.messages > 0;
+    const prompt = isNews ? `${renderDiscussionHandoff(context)}\n\n${text}` : text;
 
     const run: Run = { id: runId, discussionId, submissionId, status: "streaming", failure: null, agent: selection, effectiveAgent: null, usage: null };
     const connectionId = randomUUID();
@@ -334,7 +344,7 @@ export class Core {
     this.#options.record("run.started", { discussionId, agentRunId: runId });
 
     try {
-      const connection = this.#options.agent.connect({ runId, discussionId, submissionId, prompt: text, origin, selection, session, handoff }, (message) => this.#receive(runId, connectionId, message));
+      const connection = this.#options.agent.connect({ runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null }, (message) => this.#receive(runId, connectionId, message));
       this.#connections.set(runId, connection);
       this.#store.setRunSource(runId, connection.source ?? "sample");
       if (connection.source === "live") void this.#refreshRates();
@@ -360,21 +370,6 @@ export class Core {
     } catch {
       record("rates.refresh-failed");
     }
-  }
-
-  /** The latest messages that fit. A message that would exceed the limit is left out whole, except for the newest one. */
-  #handoff(discussionId: string): AgentHandoff | null {
-    const entries = this.#store.latestEntries(discussionId, handoffLimits.messages + 1);
-    if (entries.length === 0) return null;
-    const messages: AgentHandoff["messages"] = [];
-    let left = handoffLimits.characters;
-    for (const { role, text } of entries.toReversed().slice(0, handoffLimits.messages)) {
-      if (text.length > left && messages.length > 0) break;
-      messages.unshift({ role, text: text.slice(-left) });
-      left -= text.length;
-      if (left <= 0) break;
-    }
-    return { messages, isTruncated: messages.length < entries.length || left < 0 };
   }
 
   #cancel(runId: string): CancelResult {
@@ -440,6 +435,7 @@ export class Core {
 
     this.#options.record(`agent.${message.type}`, { ...diagnostic, ...(message.type === "failed" && { reason: message.code }) });
     if (message.type === "completed" || message.type === "cancelled") {
+      this.#keepProvenSession(run, message);
       this.#finish(run, message.type, { sequence: message.sequence });
       return;
     }
@@ -450,9 +446,9 @@ export class Core {
 
     this.#change(() => {
       this.#store.setLastSequence(runId, message.sequence);
+      this.#keepProvenSession(run, message);
       switch (message.type) {
         case "session":
-          if (run.sessionId !== null) this.#store.setProviderSession(run.sessionId, message.providerSessionId);
           if (!message.effective) return [];
           this.#store.setEffectiveAgent(runId, { backendId: run.agent.backendId, ...message.effective });
           return [this.#runChanged(runId)];
@@ -487,6 +483,21 @@ export class Core {
     });
   }
 
+  /**
+   * A session that failed or was stopped before its prompt arrived never got the handoff. Continuing it would lose the discussion,
+   * so its ID is only saved once the agent has done something with the prompt. Until then, the next message starts over with a handoff.
+   */
+  #keepProvenSession({ id: runId, sessionId }: StoredRun, message: AgentMessage) {
+    if (sessionId === null) return;
+    if (message.type === "session") {
+      if (this.#store.hasProviderSession(sessionId)) this.#store.setProviderSession(sessionId, message.providerSessionId);
+      else this.#unprovenSessions.set(runId, message.providerSessionId);
+    } else if (provesDelivery.has(message.type) && this.#unprovenSessions.has(runId)) {
+      this.#store.setProviderSession(sessionId, this.#unprovenSessions.get(runId)!);
+      this.#unprovenSessions.delete(runId);
+    }
+  }
+
   /** The only way a run ends. Whatever is still open around it ends with it. */
   #finish(run: Run, status: FinalStatus, { reason, failure, sequence }: { reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout"; failure?: RunFailure; sequence?: number }) {
     this.#change(() => {
@@ -499,6 +510,7 @@ export class Core {
     });
     this.#connections.get(run.id)?.close();
     this.#connections.delete(run.id);
+    this.#unprovenSessions.delete(run.id);
     clearTimeout(this.#cancelTimers.get(run.id));
     this.#cancelTimers.delete(run.id);
 

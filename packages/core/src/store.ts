@@ -290,12 +290,20 @@ export class Store {
     this.#run(`INSERT INTO agent_sessions (id, discussion_id, backend_id) VALUES (?, ?, ?)`, id, discussionId, backendId);
   }
 
+  hasProviderSession(id: string) {
+    return this.#get(`SELECT 1 FROM agent_sessions WHERE id = ? AND provider_session_id IS NOT NULL`, id) !== undefined;
+  }
+
   setProviderSession(id: string, providerSessionId: string | null) {
     this.#run(`UPDATE agent_sessions SET provider_session_id = ? WHERE id = ?`, providerSessionId, id);
   }
 
-  latestEntries(discussionId: string, limit: number) {
-    return this.#all(`SELECT ${entryColumns} FROM entries WHERE discussion_id = ? ORDER BY position DESC LIMIT ?`, discussionId, limit).toReversed() as Entry[];
+  /** What a new session can be told about a discussion. Drafts, unsent comments and other discussions are never read. */
+  handoffRecords(discussionId: string) {
+    return {
+      decisions: this.#all(`SELECT ${decisionColumns} FROM decisions WHERE discussion_id = ? ORDER BY rowid`, discussionId) as DecisionRecord[],
+      entries: this.#all(`SELECT ${entryColumns} FROM entries WHERE discussion_id = ? ORDER BY position`, discussionId) as Entry[],
+    };
   }
 
   addEntry(entry: Entry) {

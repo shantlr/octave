@@ -30,7 +30,7 @@ export interface AgentConnection {
   close(): void;
 }
 
-/** Bounded context for a session that starts in the middle of a discussion. */
+/** The adapter's own form of a handoff. It has no place for decisions, so the core puts the finished handoff into `AgentRun.prompt` instead. */
 export interface AgentHandoff {
   messages: { role: "user" | "agent"; text: string }[];
   /** Older messages were left out. */
@@ -41,13 +41,14 @@ export interface AgentRun {
   runId: string;
   discussionId: string;
   submissionId: string;
+  /** What the agent reads. When a new session joins an existing discussion, the handoff comes before the user's message. */
   prompt: string;
   /** `scenario` is sample data. It must never reach a live backend, whatever the selection says. */
   origin: "user" | "scenario";
   selection: AgentSelection;
   /** Without a provider session there is nothing to resume, and the connector starts a new one. */
   session: { id: string; providerSessionId: string | null };
-  /** Set when a new provider session continues an existing discussion. */
+  /** Always `null` from the core, so that no adapter adds a second handoff to the one in `prompt`. */
   handoff: AgentHandoff | null;
 }
 

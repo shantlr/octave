@@ -127,7 +127,9 @@ export type ProfileKind = (typeof profileKinds)[number];
 
 export type SubmitResult =
   | { status: "accepted"; runId: string; duplicate: boolean }
-  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | SelectionProblem };
+  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | SelectionProblem }
+  /** A new agent session gets every active decision whole, and these need more characters than the limit allows. Nothing was saved or sent. */
+  | { status: "rejected"; reason: "decisions-too-long"; characters: number; limit: number };
 
 export type CancelResult = { status: "accepted" } | { status: "rejected"; reason: "unknown-run" | "already-finished" };
 

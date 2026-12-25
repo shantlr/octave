@@ -1,4 +1,4 @@
-import { thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type RunFailure, type SelectionProblem, type UnavailableReason } from "@octave/contracts";
+import { thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type RunFailure, type SelectionProblem, type SubmitResult, type UnavailableReason } from "@octave/contracts";
 import { useEffect, useId } from "react";
 
 const unavailable: Record<UnavailableReason, string> = {
@@ -15,6 +15,12 @@ export const problems: Record<SelectionProblem, string> = {
   "unsupported-model": "This model is no longer offered. Choose another one.",
   "unsupported-thinking": "This thinking level is not offered for the model. Choose another one.",
 };
+
+/** Why a message was not sent, and what to do about it. */
+export function explainRejection(result: Extract<SubmitResult, { status: "rejected" }>) {
+  if (result.reason === "decisions-too-long") return `Decisions take ${result.characters.toLocaleString("en")} of ${result.limit.toLocaleString("en")} characters. Shorten or withdraw some in Handoff.`;
+  return result.reason in problems ? problems[result.reason as SelectionProblem] : "Your message was not sent.";
+}
 
 export const failures: Record<RunFailure, string> = {
   "not-installed": "The agent is not installed on this computer.",

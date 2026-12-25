@@ -33,6 +33,7 @@ export type DiagnosticName =
   | "window.crashed"
   | "window.load-failed"
   | "command.rejected"
+  | "handoff.refused"
   | "run.started"
   | "run.completed"
   | "run.cancelled"

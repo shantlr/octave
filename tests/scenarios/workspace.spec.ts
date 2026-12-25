@@ -225,6 +225,37 @@ test("a decision becomes a brief without the rest of the discussion", async ({ l
   await again.quit();
 });
 
+test("decisions that are too long for a new agent say so and keep the draft", async ({ lab }) => {
+  const octave = await lab.open("overflow");
+  const { page } = octave;
+  await octave.row("Octave", "Agent diagnostics").click();
+  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Add a decision" }).click();
+  await page.getByRole("textbox", { name: "Decision", exact: true }).fill("x".repeat(12_500));
+  await page.getByRole("button", { name: "Add decision" }).click();
+  await expect(page.getByRole("button", { name: /^Edit decision/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await octave.message.fill("Kept draft");
+  await octave.message.press("ControlOrMeta+Enter");
+  const reason = page.getByText("Decisions take 12,500 of 12,000 characters. Shorten or withdraw some in Handoff.");
+  await expect(reason).toBeVisible();
+  expect(await reason.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(octave.message).toHaveValue("Kept draft");
+  await octave.screenshot("18-decisions-too-long");
+
+  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: /^Edit decision/ }).click();
+  await page.getByRole("button", { name: "Withdraw" }).click();
+  await expect(page.getByText("None yet.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(page.locator(".bubble")).toHaveText("Kept draft");
+  await expect(octave.message).toHaveValue("");
+  await octave.quit();
+});
+
 test("nothing moves when a reply ends or the pointer passes over it", async ({ lab }) => {
   const octave = await lab.open("still");
   const { page } = octave;
