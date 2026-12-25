@@ -1,0 +1,219 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { methods, type AgentContext, type AnyMessage, type QuotaPool } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AcpConnector, type SteerableMessage } from "../src/connector.ts";
+import { readObservation, type QuotaObservation } from "../src/quota-meters.ts";
+import { replay } from "../src/replay.ts";
+import { fakeAdapter, recording, run, type FakeBehavior, type FakeTurn } from "./support.ts";
+
+let folder: string;
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "octave-quota-"));
+});
+afterEach(() => {
+  rmSync(folder, { recursive: true, force: true });
+});
+
+const minute = 60_000;
+const inMinutes = (minutes: number) => new Date(Date.now() + minutes * minute).toISOString();
+const plan = (usedPercent: number, change: Partial<QuotaPool> = {}): QuotaPool => ({ poolId: "plan", state: "available", meters: [{ meterId: "five_hour", usedPercent, window: "PT5H", resetsAt: inMinutes(3) }], ...change });
+const push = (client: AgentContext, pools: QuotaPool[]) => client.notify(methods.client.quota.statusUpdate, { pools });
+const unable = () => {
+  throw new Error("Private account text");
+};
+
+/** One connector whose programs behave one after the other as given. */
+function open(...behaviors: FakeBehavior[]) {
+  const fakes = behaviors.map((behavior) => fakeAdapter({ identity: "account", ...behavior }));
+  const seen: QuotaObservation[] = [];
+  let started = 0;
+  const connector = new AcpConnector({ folder, start: () => fakes[started++]!.adapter, batchTime: 1, onQuota: (observation) => seen.push(observation) });
+  const send = (onMessage: (message: SteerableMessage) => void = () => {}) => {
+    const messages: SteerableMessage[] = [];
+    const connection = connector.connectSteerable(run({ discussionId: `discussion-${started}` }), (message) => (messages.push(message), onMessage(message)));
+    const end = () => vi.waitFor(() => messages.find(({ type }) => ["completed", "failed", "cancelled", "disconnected"].includes(type)) ?? expect.fail("not over"));
+    return { connection, messages, end };
+  };
+  const read = (ageMs = 0) => {
+    const observation = connector.quota("claude-code");
+    return readObservation(observation, (observation.snapshot?.receivedAt ?? Date.now()) + ageMs);
+  };
+  return { fakes, connector, seen, send, read };
+}
+
+test("before the first session nothing is known, and refreshing the catalog does not ask", async () => {
+  const onQuota = vi.fn(() => []);
+  const { connector, read, seen } = open({ onQuota }, { onQuota });
+  expect(read()).toMatchObject({ backendId: "claude-code", status: "none", source: "none", receivedAt: null, failedAt: null });
+  connector.refreshCatalog();
+  await vi.waitFor(() => expect(connector.catalog.backends.map(({ availability }) => availability.status)).toEqual(["available", "available"]));
+  expect(onQuota).not.toHaveBeenCalled();
+  expect(seen).toEqual([]);
+});
+
+test("the answer and later updates are kept with their time, and only for their own backend", async () => {
+  const before = Date.now();
+  const onQuota = vi.fn(() => [plan(10)]);
+  const { connector, seen, send, read } = open({ onQuota, onPrompt: ({ client }) => push(client, [plan(20)]) });
+  const { end, messages } = send();
+  expect(await end()).toMatchObject({ type: "completed" });
+  expect(seen.map(({ snapshot }) => snapshot?.pools[0]?.meters[0]?.usedPercent)).toEqual([10, 20]);
+  expect(connector.quota("claude-code")).toBe(seen[1]);
+  expect(read()).toMatchObject({ status: "reported", failedAt: null, account: { state: "available", meters: [{ usedPercent: 20, freshness: "current" }] } });
+  expect(read().receivedAt).toBeGreaterThanOrEqual(before);
+  expect(connector.quota("codex")).toEqual({ backendId: "codex", snapshot: null, failedAt: null });
+  // One question for each session, and nothing about it among the messages of the run.
+  expect(onQuota).toHaveBeenCalledTimes(1);
+  expect(messages.map(({ type }) => type)).toEqual(["session", "completed"]);
+});
+
+test("an empty answer, an old one and a window that is over are told apart", async () => {
+  const { send, read } = open({ onQuota: () => [] }, { onQuota: () => [plan(100, { state: "exhausted" })] });
+  await send().end();
+  expect(read()).toMatchObject({ status: "empty", account: null, failedAt: null });
+  expect(read(6 * minute)).toMatchObject({ status: "stale", source: "empty" });
+
+  await send().end();
+  expect(read()).toMatchObject({ status: "reported", account: { state: "exhausted", meters: [{ usedPercent: 100 }] } });
+  expect(read(4 * minute)).toMatchObject({ status: "reported", account: { state: "unknown", meters: [{ usedPercent: null, lastUsedPercent: 100, freshness: "reset-passed" }] } });
+  expect(read(6 * minute)).toMatchObject({ status: "stale", account: { state: "unknown" } });
+});
+
+test("an agent that cannot answer is unavailable and not empty, and still gets the message", async () => {
+  const { fakes, connector, seen, send, read } = open({ onQuota: unable }, { onQuota: () => [plan(30)] }, { onQuota: unable });
+  expect(await send().end()).toMatchObject({ type: "completed" });
+  expect(fakes[0]!.prompts()).toBe(1);
+  expect(read()).toMatchObject({ status: "unavailable", source: "none", receivedAt: null, failedAt: expect.any(Number) });
+  expect(JSON.stringify(seen)).not.toContain("Private");
+
+  await send().end();
+  expect(read()).toMatchObject({ status: "reported", failedAt: null });
+  const known = connector.quota("claude-code").snapshot;
+
+  // What was known stays, with its own time.
+  await send().end();
+  expect(connector.quota("claude-code").snapshot).toBe(known);
+  expect(read()).toMatchObject({ status: "reported", failedAt: expect.any(Number), account: { meters: [{ usedPercent: 30 }] } });
+  expect(read(6 * minute)).toMatchObject({ status: "stale", failedAt: expect.any(Number) });
+
+  const empty = open({ onQuota: () => [] }, { onQuota: unable });
+  await empty.send().end();
+  expect(empty.read()).toMatchObject({ status: "empty", failedAt: null });
+  await empty.send().end();
+  expect(empty.read()).toMatchObject({ status: "unavailable", source: "empty" });
+});
+
+test("an empty answer of a new Claude Code session keeps what is known, because it can hide a failed read", async () => {
+  const { connector, send, read } = open({ onQuota: () => [plan(95)] }, { onQuota: () => [] }, { onQuota: () => [plan(96)], onPrompt: ({ client }) => push(client, []) });
+  await send().end();
+  const known = connector.quota("claude-code").snapshot;
+  await send().end();
+  expect(connector.quota("claude-code").snapshot).toBe(known);
+  expect(read()).toMatchObject({ status: "reported", failedAt: expect.any(Number), account: { meters: [{ usedPercent: 95 }] } });
+  // An update is only empty when the values really are gone.
+  await send().end();
+  expect(read()).toMatchObject({ status: "empty", failedAt: null });
+});
+
+test("a listener that fails does not get in the way of the usage limit", async () => {
+  const fake = fakeAdapter({ identity: "account", onQuota: () => [plan(90)], onPrompt: async ({ client }) => (await push(client, [plan(100, { state: "exhausted" })]), "open") });
+  const connector = new AcpConnector({ folder, start: () => fake.adapter, onQuota: unable });
+  const messages: SteerableMessage[] = [];
+  connector.connectSteerable(run(), (message) => messages.push(message));
+  await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: "failed", code: "usage-limit" }));
+  expect(fake.prompts()).toBe(1);
+  expect(connector.quota("claude-code").snapshot?.pools[0]?.state).toBe("exhausted");
+});
+
+test("an agent that never answers the question is unavailable", async () => {
+  const fake = fakeAdapter({ identity: "account", onQuota: () => new Promise<never>(() => {}) });
+  const connector = new AcpConnector({ folder, start: () => fake.adapter, limits: { start: 100 } });
+  const messages: SteerableMessage[] = [];
+  connector.connectSteerable(run(), (message) => messages.push(message));
+  await vi.waitFor(() => expect(messages.at(-1)).toMatchObject({ type: "failed", code: "start-timeout" }));
+  expect(readObservation(connector.quota("claude-code"), Date.now()).status).toBe("unavailable");
+  expect(fake.prompts()).toBe(0);
+});
+
+test.each(["message", "refresh"])("a %s that finds nobody signed in forgets the quota of the account", async (way) => {
+  const { connector, seen, send, read } = open({ onQuota: () => [plan(100)] }, { identity: "none" }, { identity: "none" });
+  await send().end();
+  expect(read().status).toBe("reported");
+  if (way === "message") expect(await send().end()).toMatchObject({ type: "failed", code: "signed-out" });
+  else connector.refreshCatalog();
+  await vi.waitFor(() => expect(read().status).toBe("none"));
+  expect(seen.at(-1)).toEqual({ backendId: "claude-code", snapshot: null, failedAt: null });
+});
+
+test("closing during the question does not make the agent unavailable", async () => {
+  const asked = Promise.withResolvers<void>();
+  const { connector, seen, send } = open({ onQuota: () => (asked.resolve(), new Promise<never>(() => {})) });
+  const { connection } = send();
+  await asked.promise;
+  connection.close();
+  await connector.closeAll();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(seen).toEqual([]);
+});
+
+test("an update right behind the answer is not replaced by it", async () => {
+  const fake = fakeAdapter({ identity: "account", onQuota: () => [plan(10)] });
+  const update = { jsonrpc: "2.0", method: "quota/status_update", params: { pools: [plan(20)] } } as AnyMessage;
+  const readable = fake.adapter.stream.readable.pipeThrough(new TransformStream<AnyMessage, AnyMessage>({
+    transform(message, controller) {
+      controller.enqueue(message);
+      if ("result" in message && JSON.stringify(message.result).includes('"pools"')) controller.enqueue(update);
+    },
+  }));
+  const seen: unknown[] = [];
+  const connector = new AcpConnector({ folder, start: () => ({ ...fake.adapter, stream: { ...fake.adapter.stream, readable } }), onQuota: ({ snapshot }) => seen.push(snapshot?.pools[0]?.meters[0]?.usedPercent) });
+  const messages: string[] = [];
+  connector.connect(run(), ({ type }) => messages.push(type));
+  await vi.waitFor(() => expect(messages).toContain("completed"));
+  expect(seen).toEqual([10, 20]);
+});
+
+test("a plan that runs out stops the run, returns the waiting message, and can already be read", async () => {
+  let turn!: FakeTurn;
+  let outcome: unknown;
+  const { fakes, send, read } = open({
+    onQuota: () => [plan(90)],
+    onPrompt: async (first) => {
+      turn = first;
+      const request = { sessionId: "session-1", title: "Run?", options: [{ optionId: "yes", name: "Yes", kind: "allow_once" as const }] };
+      void first.client.request(methods.client.session.requestPermission, request).then((answer) => (outcome = answer));
+      return "open";
+    },
+  });
+  let atEnd: unknown;
+  const { connection, messages, end } = send(({ type }) => type === "failed" && (atEnd = read().account?.state));
+  await vi.waitFor(() => expect(messages.map(({ type }) => type)).toContain("permission"));
+  // Claude Code gets no message while a permission is open.
+  connection.steer("B", "B");
+  await push(turn.client, [plan(95)]);
+  await vi.waitFor(() => expect(read().account?.meters[0]?.usedPercent).toBe(95));
+  expect(messages.map(({ type }) => type)).toEqual(["session", "permission"]);
+  expect(connection.pendingSteers).toEqual(["B"]);
+
+  await push(turn.client, [plan(100, { state: "exhausted" })]);
+  expect(await end()).toMatchObject({ type: "failed", code: "usage-limit" });
+  expect(atEnd).toBe("exhausted");
+  expect(messages.map(({ type }) => type)).toEqual(["session", "permission", "request-expired", "steer-returned", "failed"]);
+  await vi.waitFor(() => expect(outcome).toEqual({ outcome: { outcome: "cancelled" } }));
+  expect(fakes[0]!.prompts()).toBe(1);
+});
+
+test.each(["claude-code", "codex"] as const)("the recorded session of %s gives an observation", async (backendId) => {
+  const source = recording(`${backendId}-read`);
+  const settings = JSON.stringify(source.frames.find(({ message }) => "method" in message && message.method === "session/new")?.message);
+  const choice = (name: string) => new RegExp(`"configId":"${name}"[^}]*"value":"([^"]+)"`).exec(settings)?.[1] ?? null;
+  const connector = new AcpConnector({ folder, start: (_provider, cwd) => replay(source, cwd) });
+  const messages: string[] = [];
+  connector.connect(run({ selection: { backendId, modelId: choice("model"), thinkingId: choice(backendId === "codex" ? "reasoning_effort" : "effort") } }), ({ type }) => messages.push(type));
+  await vi.waitFor(() => expect(messages).toContain("completed"));
+  // The recordings leave out how full the windows were.
+  expect(readObservation(connector.quota(backendId), Date.now())).toMatchObject({ backendId, status: "reported", account: { state: "available", meters: [] } });
+  await connector.closeAll();
+});

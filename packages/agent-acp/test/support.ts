@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { agent, methods, ndJsonStream, PROTOCOL_VERSION, type AgentContext, type SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import { agent, methods, ndJsonStream, PROTOCOL_VERSION, type AgentContext, type QuotaPool, type SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { AgentMessage, AgentRun } from "@octave/core";
 import type { Adapter } from "../src/adapter.ts";
 import { readRecording } from "../src/recording.ts";
@@ -40,6 +40,8 @@ export interface FakeBehavior {
   /** Uses this model, whatever Octave asks for. */
   forcedModel?: string;
   pools?: { poolId: string; state: string }[];
+  /** Answers the question about the quota instead of `pools`. Can throw. */
+  onQuota?: (client: AgentContext) => Promise<QuotaPool[]> | QuotaPool[];
   /** Never answers the first message. */
   isStuck?: boolean;
 }
@@ -55,7 +57,7 @@ export interface FakeTurn {
 }
 
 /** An adapter inside the test, with the real protocol over real bytes, and no process. */
-export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, forcedModel, pools = [], isStuck }: FakeBehavior = {}) {
+export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, forcedModel, pools = [], onQuota, isStuck }: FakeBehavior = {}) {
   const calls: { method: string; params: unknown }[] = [];
   const up = new TransformStream<Uint8Array, Uint8Array>();
   const down = new TransformStream<Uint8Array, Uint8Array>();
@@ -96,7 +98,7 @@ export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, f
     .onRequest(methods.agent.session.new, ({ params }) => (log("new", params), { sessionId: "session-1", configOptions: options(params.configOptions as never) }))
     .onRequest(methods.agent.session.resume, ({ params }) => (log("resume", params), onResume?.(), { configOptions: options(params.configOptions as never) }))
     .onRequest(methods.agent.session.setTitle, ({ params }) => (log("title", params), { title: params.title }))
-    .onRequest(methods.agent.quota.status, () => ({ pools: pools.map((pool) => ({ ...pool, meters: [] })) }))
+    .onRequest(methods.agent.quota.status, async ({ client }) => ({ pools: onQuota ? await onQuota(client) : pools.map((pool) => ({ ...pool, meters: [] })) }))
     .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
       log("prompt", params);
       const [block] = params.prompt;

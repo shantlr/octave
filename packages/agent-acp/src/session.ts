@@ -29,6 +29,8 @@ export interface Limits {
 
 export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, identity: 10_000, cancel: 4000, settle: 10_000 };
 
+export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { type: "failed" };
+
 export interface SessionOptions {
   provider: Provider;
   adapter: Adapter;
@@ -43,6 +45,8 @@ export interface SessionOptions {
   handoff?: string;
   limits?: Partial<Limits>;
   onEvent: (event: SessionEvent) => void;
+  /** Each quota answer and update. No event, because it is about the account and not the run. May not throw, because the usage limit is checked after it. */
+  onQuota?: (report: QuotaReport) => void;
 }
 
 export interface SessionStats {
@@ -183,12 +187,16 @@ export class Session {
       else if (this.#isPrompted) this.#finish({ type: "disconnected" });
       else this.#fail(how === "not-started" ? "not-installed" : "start-failed");
     });
-    const startTimer = setTimeout(() => this.#fail("start-timeout"), this.#limits.start);
+    let isAskingQuota = false;
+    const startTimer = setTimeout(() => {
+      if (isAskingQuota) this.#options.onQuota?.({ type: "failed" });
+      this.#fail("start-timeout");
+    }, this.#limits.start);
     try {
       const { app, initialize, requireSubscription } = connectClient();
       connection = app
         .onNotification(methods.client.session.update, ({ params }) => this.#receive(params.sessionId, params.update))
-        .onNotification(methods.client.quota.statusUpdate, ({ params }) => this.#checkQuota(params.pools))
+        .onNotification(methods.client.quota.statusUpdate, ({ params }) => this.#receiveQuota("update", params.pools))
         .onRequest(methods.client.session.requestPermission, ({ params, signal }) => this.#ask(params, signal))
         .connect(adapter.stream);
       const { agent } = connection;
@@ -197,8 +205,12 @@ export class Session {
       const { _meta: meta } = await initialize(agent);
       this.#steering.isAnnounced = announcesSteering(meta);
       const [sessionId] = await Promise.all([this.#openSession(agent), requireSubscription(agent, this.#limits.identity)]);
+      isAskingQuota = true;
       const quota = await agent.request(methods.agent.quota.status, {}).catch(() => undefined);
-      this.#checkQuota(quota?.pools ?? []);
+      isAskingQuota = false;
+      if (quota) this.#receiveQuota("answer", quota.pools);
+      // A session that is over broke the question off itself. That says nothing about the agent.
+      else if (!this.#isOver) this.#options.onQuota?.({ type: "failed" });
       if (this.#isOver) return;
       if (this.#isCancelled) return this.#finish({ type: "cancelled" });
 
@@ -341,7 +353,9 @@ export class Session {
     return { outcome: option ? { outcome: "selected" as const, optionId: option.optionId } : { outcome: "cancelled" as const } };
   }
 
-  #checkQuota(pools: QuotaPool[]) {
+  #receiveQuota(type: "answer" | "update", pools: QuotaPool[]) {
+    // Told first, so whoever hears that the plan is used up can already read why.
+    this.#options.onQuota?.({ type, pools });
     if (isPlanUsedUp(this.#options.provider, pools, this.#selection?.modelId ?? null)) this.#abort("usage-limit");
   }
 

@@ -20,6 +20,8 @@ export interface Provider {
   steering: "prompt" | "extension";
   /** Claude Code puts off a message that arrives during a permission, and then starts a second turn for it. */
   holdsSteeringForPermission: boolean;
+  /** Claude Code's adapter answers without any quota data when it could not read it. Codex's says that it failed. */
+  hidesFailedQuota: boolean;
 }
 
 const claudeCode: Provider = {
@@ -31,6 +33,7 @@ const claudeCode: Provider = {
   planPool: "plan",
   steering: "prompt",
   holdsSteeringForPermission: true,
+  hidesFailedQuota: true,
   sessionMeta: {
     claudeCode: {
       options: {
@@ -56,6 +59,7 @@ const codex: Provider = {
   planPool: "codex",
   steering: "extension",
   holdsSteeringForPermission: false,
+  hidesFailedQuota: false,
 };
 
 export const providers: Record<BackendId, Provider> = { "claude-code": claudeCode, codex };

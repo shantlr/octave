@@ -7,7 +7,8 @@ import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent, type SteerUpdate } from "./events.ts";
 import { providers, type Provider } from "./providers.ts";
-import { Session, type Limits, type SessionStats } from "./session.ts";
+import type { QuotaObservation } from "./quota-meters.ts";
+import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
 /** Without the numbering, which the connection adds. */
 type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : never;
@@ -40,6 +41,8 @@ export interface AcpConnectorOptions {
   batchTime?: number;
   limits?: Partial<Limits>;
   onStats?: (run: AgentRun, stats: SessionStats) => void;
+  /** Hears each new observation. An error in it is dropped, because quota information may never disturb a run. Nothing is asked for it: a session asks once before its message, and agents report changes. */
+  onQuota?: (observation: QuotaObservation) => void;
   onChecked?: (backendId: BackendId, availability: AgentBackend["availability"], durationMs: number) => void;
 }
 
@@ -54,6 +57,7 @@ export class AcpConnector implements AgentConnector {
   /** By discussion, while its last program is still ending. */
   readonly #closing = new Map<string, Promise<void>>();
   readonly #checking = new Set<BackendId>();
+  readonly #quotas = new Map<BackendId, QuotaObservation>();
   /** Programs started so far, so a test can prove that there were none. */
   readonly stats = { prompts: 0, refreshes: 0 };
 
@@ -67,6 +71,11 @@ export class AcpConnector implements AgentConnector {
 
   onCatalogChange(listener: (catalog: AgentCatalog) => void) {
     this.#onCatalogChange = listener;
+  }
+
+  /** What is known without asking. Read it with `readObservation`. */
+  quota(backendId: BackendId): QuotaObservation {
+    return this.#quotas.get(backendId) ?? { backendId, snapshot: null, failedAt: null };
   }
 
   restoreCatalog(cached: AgentCatalog) {
@@ -124,11 +133,13 @@ export class AcpConnector implements AgentConnector {
       ...(this.#options.limits && { limits: this.#options.limits }),
       onEvent: (event) => {
         if (event.type === "text") return batch.add(event.text);
+        if (event.type === "ended" && event.end.type === "failed" && event.end.reason === "signed-out") this.#forgetQuota(backendId);
         // Everything else keeps its place after the text that came before it.
         batch.flush();
         if (event.type === "permission") openKeys.set(requestId(event.key), event.key);
         send(toMessage(event, requestId));
       },
+      onQuota: (report) => this.#observeQuota(provider, report),
     });
     this.#sessions.add(session);
     void session.ended.then(() => {
@@ -175,10 +186,35 @@ export class AcpConnector implements AgentConnector {
     }
     const availability = found.status === "unavailable" ? found : { status: found.status };
     this.#options.onChecked?.(backendId, availability, Math.round(performance.now() - startedAt));
+    if (found.status === "unavailable" && found.reason === "signed-out") this.#forgetQuota(backendId);
     if (found.status === "unavailable") this.#update(backendId, { availability: found });
     else {
       const { models, thinkingLevels, defaults } = found.capabilities;
       this.#update(backendId, { availability: { status: "available" }, models, thinkingLevels, defaults });
+    }
+  }
+
+  /** All sessions of a backend use the same account, so the latest word counts, whichever session it came from. */
+  #observeQuota({ backendId, hidesFailedQuota }: Provider, report: QuotaReport) {
+    const now = Date.now();
+    const known = this.quota(backendId);
+    // An empty answer can hide a failed read. It may not erase values, which get old by themselves.
+    const isUnclear = report.type === "answer" && report.pools.length === 0 && hidesFailedQuota && !!known.snapshot?.pools.length;
+    if (report.type === "failed" || isUnclear) this.#setQuota({ ...known, failedAt: now });
+    else this.#setQuota({ backendId, snapshot: { backendId, pools: report.pools, receivedAt: now }, failedAt: null });
+  }
+
+  /** Nobody is signed in, so the values belong to an account that is gone. */
+  #forgetQuota(backendId: BackendId) {
+    if (this.#quotas.has(backendId)) this.#setQuota({ backendId, snapshot: null, failedAt: null });
+  }
+
+  #setQuota(observation: QuotaObservation) {
+    this.#quotas.set(observation.backendId, observation);
+    try {
+      this.#options.onQuota?.(observation);
+    } catch {
+      // The observation is kept and can still be read.
     }
   }
 

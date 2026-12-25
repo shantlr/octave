@@ -10,6 +10,25 @@ export interface QuotaSnapshot {
   receivedAt: number;
 }
 
+/** The last word of one agent about its quota. Keep it as it is, and read it with `readObservation` when it is needed. */
+export interface QuotaObservation {
+  backendId: BackendId;
+  /** The latest answer or update of any session. Null when there was none since Octave started. */
+  snapshot: QuotaSnapshot | null;
+  /** When the agent last could not say it, in Unix milliseconds. Null when it did since then. Never removes the snapshot. */
+  failedAt: number | null;
+}
+
+/**
+ * - `none`: nobody asked yet, or nobody is signed in any more.
+ * - `unavailable`: the agent was asked and could not say, and nothing is left from before.
+ * - `empty`: the agent answered recently that it has no quota data. That is neither room nor a used up plan. From Claude Code it can
+ *   also be a failed read, which its adapter does not tell.
+ * - `stale`: the last answer is too old to rely on.
+ * - `reported`: recent values. A window can still have started again since then, see `freshness` of each meter.
+ */
+export type ObservationStatus = "none" | "unavailable" | "empty" | "stale" | "reported";
+
 /**
  * - `current`: recent enough to rely on.
  * - `stale`: too old.
@@ -58,20 +77,46 @@ export interface QuotaReading {
   unrecognized: PoolReading[];
 }
 
+export interface ObservationReading extends QuotaReading {
+  backendId: BackendId;
+  status: ObservationStatus;
+  /** When Octave got the values, in Unix milliseconds. */
+  receivedAt: number | null;
+  /** Set when a later question failed, so the values are the last known ones. */
+  failedAt: number | null;
+}
+
 const creditPools: Record<BackendId, string> = { "claude-code": "extra_usage", codex: "credits" };
 
 /** Both adapters only send changes, so a quiet period is normal. After this, ask again. */
 const defaultMaxAgeMs = 5 * 60_000;
 
+/** Reads an observation as of `now`. The result has to be read again later, because time alone changes it. */
+export function readObservation({ backendId, snapshot, failedAt }: QuotaObservation, now: number, maxAgeMs = defaultMaxAgeMs): ObservationReading {
+  return { ...readQuota(snapshot ?? undefined, now, maxAgeMs), backendId, status: statusOf(snapshot, failedAt, now, maxAgeMs), receivedAt: snapshot?.receivedAt ?? null, failedAt };
+}
+
+function statusOf(snapshot: QuotaSnapshot | null, failedAt: number | null, now: number, maxAgeMs: number): ObservationStatus {
+  // An empty answer leaves nothing to fall back on when a later question fails.
+  if (failedAt !== null && !snapshot?.pools.length) return "unavailable";
+  if (!snapshot) return "none";
+  if (isTooOld(snapshot, now, maxAgeMs)) return "stale";
+  return snapshot.pools.length === 0 ? "empty" : "reported";
+}
+
+/** A negative age means that the clock was changed, so the real age is unknown. */
+function isTooOld({ receivedAt }: QuotaSnapshot, now: number, maxAgeMs: number) {
+  const age = now - receivedAt;
+  return !(age >= 0 && age <= maxAgeMs);
+}
+
 /** Reads a snapshot as of `now`. Keep the snapshot rather than the result, because time alone changes the result. */
 export function readQuota(snapshot: QuotaSnapshot | undefined, now: number, maxAgeMs = defaultMaxAgeMs): QuotaReading {
   const reading: QuotaReading = { source: "none", account: null, models: [], credits: null, unrecognized: [] };
   if (!snapshot) return reading;
-  const { backendId, pools, receivedAt } = snapshot;
+  const { backendId, pools } = snapshot;
   reading.source = pools.length === 0 ? "empty" : "reported";
-  const age = now - receivedAt;
-  // A negative age means that the clock was changed, so the real age is unknown.
-  const isStale = !(age >= 0 && age <= maxAgeMs);
+  const isStale = isTooOld(snapshot, now, maxAgeMs);
 
   for (const pool of pools) {
     const read = readPool(pool, now, isStale);
