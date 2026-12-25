@@ -1,13 +1,14 @@
 import type { AgentDefault, Run, Steer } from "@octave/contracts";
 import { useState } from "react";
 import { explainSteer } from "./agent-choice.tsx";
+import { MessageText } from "./review/message-text.tsx";
 import { forgetSubmission } from "./submissions.ts";
 
 /** On their way to the agent. They stand where they will be when the agent reads them. */
 export function PendingMessages({ steers, isWaiting, agentName }: { steers: Steer[]; /** The agent waits for a permission. */ isWaiting: boolean; agentName: string }) {
   return steers.map(({ id, text }) => (
     <div key={id} className="pending-message" role="group" aria-label="Message on its way">
-      <p className="bubble">{text}</p>
+      <MessageText text={text} />
       <small>{isWaiting ? "Waits for your answer above. It does not answer the request." : `On its way to ${agentName}`}</small>
     </div>
   ));
@@ -59,7 +60,7 @@ function Undelivered({ steer, live, agent, disabled, nameOf, onEditing, onEdited
 
   return (
     <section className="undelivered" aria-label={isReturned ? "Message not delivered" : "Message with unknown delivery"}>
-      <p className="bubble">{steer.text}</p>
+      <MessageText text={steer.text} />
       <p className="why" role="status">
         {problem || (isReturned ? `Not delivered. ${name} never read this.` : `Nobody knows whether ${name} read this. Sending it again can repeat it.`)}
       </p>

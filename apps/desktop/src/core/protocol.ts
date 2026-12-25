@@ -1,4 +1,4 @@
-import type { CommandResults, CoreCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
+import type { CommandResults, CoreCommand, InspectCommand, ReviewReadCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
 import type { StartupErrorCode, Step } from "@octave/core";
 import type { AgentAccess } from "../main/launch.ts";
 
@@ -29,15 +29,18 @@ export interface AgentStats {
   lastDraftPrompt: string | null;
 }
 
+/** Everything the main process can ask the core. */
+export type CoreQuestion = CoreCommand | ReviewReadCommand | InspectCommand;
+
 export type ToCore =
   | { type: "start"; settings: CoreSettings }
-  | { type: "command"; id: number; command: CoreCommand }
+  | { type: "command"; id: number; command: CoreQuestion }
   | { type: "agent-control"; id: number; control: AgentControl }
   | { type: "stop" };
 
 export type FromCore =
   | { type: "ready" }
   | { type: "failed"; code: StartupErrorCode | "unexpected" }
-  | { type: "result"; id: number; result: CommandResults[CoreCommand["type"]] | AgentStats }
+  | { type: "result"; id: number; result: CommandResults[CoreQuestion["type"]] | AgentStats }
   | { type: "error"; id: number; message: string }
   | { type: "event"; event: WorkspaceEvent };

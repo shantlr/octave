@@ -2,6 +2,7 @@ import type { Project } from "@octave/contracts";
 import { createContext, memo, useContext, useEffectEvent, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 const paths = {
+  code: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5",
   plus: "M8 3v10M3 8h10",
   more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   close: "m4 4 8 8M12 4l-8 8",

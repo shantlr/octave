@@ -20,6 +20,8 @@ import "./studio/studio.css";
 import { Studio } from "./studio/studio.tsx";
 import { useStudio } from "./studio/use-studio.ts";
 import { LinksDialog, ProjectEditor } from "./project-editor.tsx";
+import "./review/associations.css";
+import { ReviewButton } from "./review/draft-comments.tsx";
 import { Settings, type SettingsPage } from "./settings.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { useWorkspace } from "./workspace.ts";
@@ -135,15 +137,22 @@ export function App() {
   const studio = useStudio({ workspace, dispatch, panes });
   const ideas = useIdeas({ workspace, dispatch, panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
 
-  const saveProject = async (project: Project) => {
+  /** Without a change, nothing is written, so a project without a repository never gets to know about them. */
+  const saveRepositories = async (projectId: string, paths: string[]) => {
+    const saved = workspace?.repositories.filter((repository) => repository.projectId === projectId).map(({ path }) => path) ?? [];
+    return JSON.stringify(saved) === JSON.stringify(paths) || (await attempt(() => window.octave.review.saveRepositories(projectId, paths)));
+  };
+  const saveProject = async (project: Project, repositoryPaths: string[]) => {
     if (panel?.type === "project" && panel.project) {
-      if (!(await attempt(() => window.octave.updateProject(project)))) return false;
+      if (!(await attempt(() => window.octave.updateProject(project))) || !(await saveRepositories(project.id, repositoryPaths))) return false;
       setPanel(panel.returnTo && { type: "settings", page: panel.returnTo });
       return true;
     }
     const discussionId = `discussion-${crypto.randomUUID()}`;
     if (!(await attempt(() => window.octave.createProject(project, discussionId)))) return false;
+    const hasRepositories = await saveRepositories(project.id, repositoryPaths);
     showNew(discussionId);
+    if (!hasRepositories) setProblem("The repositories were not saved. Add them again in the settings of the project.");
     return true;
   };
 
@@ -214,6 +223,7 @@ export function App() {
               <button className="outline" onClick={() => openIdeas(project.id)}>
                 Ideas
               </button>
+              <ReviewButton discussion={discussion} repositories={workspace.repositories} disabled={coreStopped} />
             </>
           }
           tools={(message) => (
@@ -328,9 +338,9 @@ export function App() {
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-function findUnused({ discussions, runs, drafts, ideas, designs }: WorkspaceSnapshot, projectId: string) {
+function findUnused({ discussions, runs, drafts, codeComments, ideas, designs }: WorkspaceSnapshot, projectId: string) {
   return discussions.find(
-    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !drafts[id] && !ideas.links.some(({ discussionId }) => discussionId === id) && !designs.revisions.some(({ discussionId }) => discussionId === id) && !runs.some(({ discussionId }) => discussionId === id),
+    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !drafts[id] && !codeComments.some(({ discussionId }) => discussionId === id) && !ideas.links.some(({ discussionId }) => discussionId === id) && !designs.revisions.some(({ discussionId }) => discussionId === id) && !runs.some(({ discussionId }) => discussionId === id),
   );
 }
 

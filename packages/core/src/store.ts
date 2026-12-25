@@ -7,6 +7,7 @@ import { IdeaStore } from "./ideas/store.ts";
 import { migrate, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
 import type { UsageRecord } from "./pricing/usage.ts";
+import { ReviewStore } from "./review/store.ts";
 
 export interface StoredRun extends Run {
   connectionId: string;
@@ -53,6 +54,7 @@ export class Store {
   readonly briefs: BriefStore;
   readonly ideas: IdeaStore;
   readonly designs: DesignStore;
+  readonly review: ReviewStore;
 
   constructor(path: string, migrations?: readonly string[]) {
     this.#database = open(path);
@@ -65,6 +67,7 @@ export class Store {
     this.briefs = new BriefStore(this.#database);
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
+    this.review = new ReviewStore(this.#database);
   }
 
   close() {
@@ -192,14 +195,14 @@ export class Store {
   /** Keeps their passages with the run, and takes them out of the draft. Returns the IDs of those that were in it. */
   markCommentsSent(discussionId: string, ids: string[], runId: string) {
     const rows = this.#all(`UPDATE passage_comments SET run_id = ? WHERE discussion_id = ? AND ${inDraft} AND id IN (SELECT value FROM json_each(?)) RETURNING id`, runId, discussionId, JSON.stringify(ids)) as { id: string }[];
-    return rows.map(({ id }) => id);
+    return [...rows.map(({ id }) => id), ...this.review.markSent(discussionId, ids, runId)];
   }
 
   /** Keeps the comments with the message instead of the draft. Returns the IDs of those that were in it. */
   addSteer({ id, discussionId, runId, text }: Steer, draft: string, commentIds: string[]) {
     this.#run(`INSERT INTO steers (id, discussion_id, run_id, text, draft, status) VALUES (?, ?, ?, ?, ?, 'pending')`, id, discussionId, runId, text, draft);
     const rows = this.#all(`UPDATE passage_comments SET steer_id = ? WHERE discussion_id = ? AND ${inDraft} AND id IN (SELECT value FROM json_each(?)) RETURNING id`, id, discussionId, JSON.stringify(commentIds)) as { id: string }[];
-    return rows.map((row) => row.id);
+    return [...rows.map((row) => row.id), ...this.review.giveToSteer(discussionId, commentIds, id)];
   }
 
   findSteer(id: string) {
@@ -219,13 +222,14 @@ export class Store {
   setSteerRead(id: string, runId: string) {
     this.#run(`UPDATE steers SET status = 'read', reader_run_id = ? WHERE id = ?`, runId, id);
     this.#run(`UPDATE passage_comments SET run_id = ? WHERE steer_id = ?`, runId, id);
+    this.review.setSteerRead(id, runId);
   }
 
   resolveSteer(id: string, resolution: NonNullable<StoredSteer["resolution"]>) {
     this.#run(`UPDATE steers SET resolution = ? WHERE id = ?`, resolution, id);
   }
 
-  /** Puts the comments of a message that was not read back into the draft. */
+  /** Puts the comments of a message that was not read back into the draft. Those on code have `review.releaseComments`. */
   releaseComments(steerId: string) {
     return this.#all(`UPDATE passage_comments SET steer_id = NULL WHERE steer_id = ? AND run_id IS NULL RETURNING ${commentColumns}`, steerId) as PassageComment[];
   }
@@ -493,6 +497,8 @@ export class Store {
       requests: pages.flatMap(({ requests }) => requests),
       drafts: Object.fromEntries(drafts.map(({ discussionId, text }) => [discussionId, text])),
       comments: this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE ${inDraft} ORDER BY rowid`) as PassageComment[],
+      codeComments: this.review.draftComments(),
+      repositories: this.review.repositories(),
       steers: this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as Steer[],
       quotas: this.quotas(),
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],

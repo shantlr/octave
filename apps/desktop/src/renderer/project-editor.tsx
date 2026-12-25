@@ -2,6 +2,7 @@ import { maxTitleLength, projectColors, type Discussion, type Project, type Work
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Tile } from "./controls.tsx";
+import { RepositoriesField, type RepositoryChoice } from "./review/repositories-field.tsx";
 
 const colorNames = ["Purple", "Teal", "Orange", "Plum", "Blue", "Pink"];
 
@@ -12,25 +13,27 @@ interface ProjectEditorProps {
   workspace: WorkspaceSnapshot;
   problem: string;
   /** Resolves to false when the project was not saved. */
-  onSave: (project: Project) => Promise<boolean>;
+  onSave: (project: Project, repositoryPaths: string[]) => Promise<boolean>;
   onClose: () => void;
 }
 
 export function ProjectEditor({ project, position, workspace, problem, onSave, onClose }: ProjectEditorProps) {
   const [original] = useState<Project>(() => project ?? { id: `project-${crypto.randomUUID()}`, name: "", color: projectColors[position % projectColors.length]!, agentOverride: null });
   const [edited, setEdited] = useState(original);
+  const [originalRepositories] = useState<RepositoryChoice[]>(() => workspace.repositories.filter(({ projectId }) => projectId === project?.id));
+  const [repositories, setRepositories] = useState(originalRepositories);
   const [isSaving, setIsSaving] = useState(false);
   const { name, color, agentOverride } = edited;
   const canSave = name.trim() !== "" && !isSaving;
 
   return (
-    <Dialog label={project ? "Project settings" : "New project"} className="editor" isChanged={JSON.stringify(edited) !== JSON.stringify(original)} onClose={onClose}>
+    <Dialog label={project ? "Project settings" : "New project"} className="editor" isChanged={JSON.stringify([edited, repositories]) !== JSON.stringify([original, originalRepositories])} onClose={onClose}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
           if (!canSave) return;
           setIsSaving(true);
-          if (!(await onSave(edited))) setIsSaving(false);
+          if (!(await onSave(edited, repositories.map(({ path }) => path)))) setIsSaving(false);
         }}
       >
         <h2>{project ? "Project settings" : "New project"}</h2>
@@ -56,6 +59,7 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
           value={agentOverride ? (agentOverride.selection ?? "ask") : "inherit"}
           onChange={(value) => setEdited({ ...edited, agentOverride: value === "inherit" ? null : { selection: typeof value === "string" ? null : value } })}
         />
+        <RepositoriesField repositories={repositories} onChange={setRepositories} />
         <footer>
           <span role="alert">{problem}</span>
           <button type="button" className="quiet" onClick={onClose}>

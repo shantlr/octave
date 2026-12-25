@@ -7,7 +7,8 @@ import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
 import { launchVariable, parseLaunch, type Launch } from "./launch.ts";
 import { prepareProfile, type ProfilePaths } from "./profile.ts";
-import { createWindow, focusWindow, isTrustedSender } from "./window.ts";
+import { ReviewWindows } from "./review-windows.ts";
+import { createWindow, focusWindow, isTrustedSender, pageAddress } from "./window.ts";
 
 /** A page that crashes again this soon would only keep crashing. */
 const crashPause = 10_000;
@@ -39,6 +40,7 @@ function start() {
 function run(launch: Launch, paths: ProfilePaths) {
   const { profile, launchId } = launch;
   const record = createDiagnostics(join(paths.logs, "main.jsonl"), { profileId: profile.id, launchId });
+  const reviews = new ReviewWindows(launch);
   let window: BrowserWindow | undefined;
   let core: CoreProcess | undefined;
   /** Known here as well, so quitting can ask without waiting for the core. */
@@ -92,6 +94,7 @@ function run(launch: Launch, paths: ProfilePaths) {
       else liveRuns.delete(id);
     }
     window?.webContents.send(channels.workspaceEvent, event);
+    reviews.send(event);
   };
 
   /** The only write outside the profile. The person picks the file in a system dialog. */
@@ -103,6 +106,14 @@ function run(launch: Launch, paths: ProfilePaths) {
       () => ({ status: "saved" }) as const,
       () => ({ status: "failed" }) as const,
     );
+  };
+
+  /** The only way a folder gets into Octave: the person picks it in a system dialog. */
+  const chooseRepository = async () => {
+    const options = { properties: ["openDirectory" as const], buttonLabel: "Add", message: "Choose the folder of a Git repository" };
+    const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    const path = filePaths[0];
+    return canceled || path === undefined || !core ? ({ status: "cancelled" } as const) : core.handle({ type: "repository.inspect", path });
   };
 
   const stopAndQuit = () => {
@@ -132,6 +143,7 @@ function run(launch: Launch, paths: ProfilePaths) {
 
   const stopCore = async () => {
     isStopping = true;
+    await reviews.closeAll();
     await core?.stop();
     hasStopped = true;
   };
@@ -170,17 +182,28 @@ function run(launch: Launch, paths: ProfilePaths) {
     }
     if (command.type === "brief.export") return exportText(command.fileName, command.text);
     if (command.type === "design.export") return exportText(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
+    if (command.type === "repository.choose") return chooseRepository();
+    if (command.type === "review.open") {
+      reviews.open(command.discussionId, command.commentId);
+      return null;
+    }
     if (!core) throw new Error("The core has not started");
     return core.handle(command);
   };
 
   ipcMain.handle(channels.command, (event, input: unknown) => {
-    if (!isTrustedSender(event, window, launch)) {
+    const review = reviews.senderOf(event);
+    if (!review && !isTrustedSender(event, window, pageAddress(launch))) {
       record("command.rejected", { reason: "sender" });
       throw new Error("This page may not send commands");
     }
     try {
-      return handle(parseCommand(input));
+      const command = parseCommand(input);
+      if (!review) return handle(command);
+      if (!reviews.mayAsk(review, command)) throw new InvalidCommandError("A review may not send this command");
+      if (command.type !== "window.ready") return handle(command);
+      reviews.show(review);
+      return null;
     } catch (error) {
       if (error instanceof InvalidCommandError) record("command.rejected", { reason: "payload" });
       throw error;
@@ -238,7 +261,9 @@ function run(launch: Launch, paths: ProfilePaths) {
         onExit: () => {
           record("core.stopped");
           liveRuns.clear();
-          if (!isStopping) window?.webContents.send(channels.coreStopped);
+          if (isStopping) return;
+          window?.webContents.send(channels.coreStopped);
+          reviews.coreStopped();
         },
       },
     );

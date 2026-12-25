@@ -13,6 +13,8 @@ const workspace: WorkspaceSnapshot = {
   requests: [],
   drafts: {},
   comments: [],
+  codeComments: [],
+  repositories: [],
   steers: [],
   quotas: [],
   decisions: [],

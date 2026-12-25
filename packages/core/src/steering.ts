@@ -142,7 +142,7 @@ export class Steers {
     if (!replaced) return { changes: [], commentIds: draft.commentIds };
     const { store } = this.#host;
     store.resolveSteer(replaced.id, "resent");
-    return { changes: [{ type: "steer.removed", steerId: replaced.id }], commentIds: store.releaseComments(replaced.id).map(({ id }) => id) };
+    return { changes: [{ type: "steer.removed", steerId: replaced.id }], commentIds: [...store.releaseComments(replaced.id), ...store.review.releaseComments(replaced.id)].map(({ id }) => id) };
   }
 
   /** A verdict counts whenever it comes, but only the first one for each message. */
@@ -173,11 +173,13 @@ export class Steers {
       if (choice === "discard") return [{ type: "steer.removed", steerId }];
       const { discussionId, draft } = steer;
       const comments = store.releaseComments(steerId);
+      const codeComments = store.review.releaseComments(steerId);
       if (draft.trim() !== "") store.saveDraft(discussionId, joined);
       // The card leaves last. Until then, a window lets nobody type over the text that comes back.
       return [
         ...(draft.trim() === "" ? [] : [{ type: "draft.returned" as const, discussionId, text: draft }]),
         ...comments.map((comment) => ({ type: "comment.changed" as const, comment })),
+        ...codeComments.map((comment) => ({ type: "code-comment.changed" as const, comment })),
         { type: "steer.removed", steerId },
       ];
     });

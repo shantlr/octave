@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   findSelectionProblem,
   isLive,
+  isReviewCommand,
   storableText,
   type AgentQuota,
   type AgentSelection,
@@ -38,6 +39,7 @@ import { runIdFor } from "./ids.ts";
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
 import { describeReply, sumReplies } from "./pricing/usage.ts";
+import { Review } from "./review/review.ts";
 import type { Scenario } from "./scenarios.ts";
 import { sampleSelection } from "./sample-catalog.ts";
 import { createLink, isSteerMessage, pendingOf, replyIdOf, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
@@ -88,6 +90,8 @@ export class Core {
   readonly #ideas: Ideas;
   readonly #briefs: Briefs;
   readonly #designs: Designs;
+  /** Also answers what has to be read from a repository. */
+  readonly review: Review;
   /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
   readonly #links = new Map<string, Link>();
   readonly #steers: Steers;
@@ -104,6 +108,7 @@ export class Core {
     this.#store = new Store(options.databasePath);
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
     this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
+    this.review = new Review(this.#store, (work) => this.#accept(work));
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     const stored = this.#store.cachedRates();
     this.#rates = stored && Date.parse(stored.observedAt) > Date.parse(bundledRates.observedAt) ? stored : bundledRates;
@@ -138,6 +143,7 @@ export class Core {
 
   handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): CommandResults[Type];
   handle(command: CoreCommand): CommandResults[CoreCommand["type"]] {
+    if (isReviewCommand(command)) return this.review.handle(command);
     switch (command.type) {
       case "workspace.get":
         return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...this.#store.snapshot() };
@@ -275,6 +281,7 @@ export class Core {
 
   close() {
     this.#isClosed = true;
+    this.review.close();
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     for (const link of [...this.#links.values()]) this.#closeLink(link);
     this.#briefs.close();
@@ -359,6 +366,12 @@ export class Core {
     });
   }
 
+  /** The words of the person, without the code or the passages that they are about. */
+  #thoughtOf({ text, commentIds }: SubmittedDraft) {
+    if (text.trim() !== "") return text;
+    return commentIds.map((id) => this.#store.review.findComment(id)?.comment.text).find((words) => words !== undefined) ?? "";
+  }
+
   #submit({ discussionId, submissionId, text, selection, origin, draft = { text, commentIds: [] }, replaces }: { discussionId: string; submissionId: string; text: string; selection: AgentSelection; origin: AgentRun["origin"]; draft?: SubmittedDraft; replaces?: StoredSteer }): SubmitResult {
     const discussion = this.#store.findDiscussion(discussionId);
     if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
@@ -401,7 +414,7 @@ export class Core {
       if (!replaces) this.#store.clearSubmittedDraft(discussionId, draft.text);
       const commentIds = this.#store.markCommentsSent(discussionId, taken.commentIds, runId);
       const isFirst = this.#store.hasProvisionalTitle(discussionId);
-      if (isFirst) this.#store.renameDiscussion(discussionId, titleFrom(text));
+      if (isFirst) this.#store.renameDiscussion(discussionId, titleFrom(this.#thoughtOf(draft) || text));
       return [
         ...taken.changes,
         ...(isFirst ? [{ type: "discussion.changed" as const, discussion: this.#store.findDiscussion(discussionId)! }] : []),

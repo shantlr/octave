@@ -4,6 +4,7 @@ export * from "./comments.ts";
 export * from "./designs.ts";
 export * from "./ideas.ts";
 export * from "./quota.ts";
+export * from "./review.ts";
 export * from "./steering.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
@@ -12,6 +13,7 @@ import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import type { AgentQuota } from "./quota.ts";
+import { parseReviewCommand, type CodeComment, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewWindowCommand } from "./review.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
 import type { ReplyUsage } from "./usage.ts";
 
@@ -97,6 +99,9 @@ export interface WorkspaceSnapshot {
   drafts: Record<string, string>;
   /** Those that are not sent yet, also of closed discussions. */
   comments: PassageComment[];
+  /** Comments on code that belong to a draft. */
+  codeComments: CodeComment[];
+  repositories: ProjectRepository[];
   /** Messages to working agents that are not part of a discussion, oldest first. */
   steers: Steer[];
   /** The last word of each agent about its subscription. Missing for one that never gave any. */
@@ -121,14 +126,15 @@ export type WorkspaceChange =
   | { type: "discussion.changed"; discussion: Discussion }
   | { type: "decision.changed"; decision: DecisionRecord }
   | { type: "comment.changed"; comment: PassageComment }
-  /** Removed by the user, or sent. */
+  /** Removed by the user, or sent. Also those on code. */
   | { type: "comments.removed"; commentIds: string[] }
   | { type: "default-agent.changed"; defaultAgent: AgentDefault }
   | { type: "quota.changed"; quota: AgentQuota }
   | SteerChange
   | IdeasChange
   | BriefChange
-  | DesignsChange;
+  | DesignsChange
+  | ReviewChange;
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
 
@@ -195,11 +201,12 @@ export type CoreCommand =
   | { type: "comment.remove"; discussionId: string; commentId: string }
   | BriefCommand
   | IdeasCommand
-  | DesignsCommand;
+  | DesignsCommand
+  | ReviewCommand;
 
-export type Command = CoreCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string };
+export type Command = CoreCommand | ReviewReadCommand | ReviewWindowCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string };
 
-export interface CommandResults extends IdeasResults, BriefResults, DesignsResults {
+export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults {
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -264,6 +271,7 @@ export interface OctaveBridge {
   briefs: BriefBridge;
   ideas: IdeasBridge;
   designs: DesignsBridge;
+  review: ReviewBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
   openLink(address: string): Promise<CommandResults["link.open"]>;
@@ -277,6 +285,7 @@ export const channels = {
   command: "octave:command",
   workspaceEvent: "octave:workspace-event",
   coreStopped: "octave:core-stopped",
+  showComment: "octave:show-comment",
 } as const;
 
 export const maxMessageLength = 100_000;
@@ -514,7 +523,7 @@ export function parseCommand(value: unknown): Command {
     }
     default: {
       const read: CommandReader = { fields, id: parseId, text: parseText, object, count: parseCount, refuse };
-      return parseBriefCommand(input, read, parseSelection) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? refuse("Unknown command");
+      return parseBriefCommand(input, read, parseSelection) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? refuse("Unknown command");
     }
   }
 }

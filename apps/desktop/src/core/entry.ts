@@ -1,7 +1,8 @@
+import { isReviewRead } from "@octave/contracts";
 import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { createAgents } from "./agents.ts";
-import type { AgentControl, AgentStats, CoreSettings, FromCore, ToCore } from "./protocol.ts";
+import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, ToCore } from "./protocol.ts";
 
 const port = process.parentPort;
 const send = (message: FromCore) => port.postMessage(message);
@@ -12,7 +13,7 @@ port.on("message", ({ data }) => {
   const message = data as ToCore;
   if (message.type === "start") start(message.settings);
   else if (message.type === "stop") stop();
-  else if (message.type === "command") respond(message.id, () => getRunning().core.handle(message.command));
+  else if (message.type === "command") answer(message.id, message.command);
   else respond(message.id, () => control(message.control));
 });
 
@@ -49,6 +50,15 @@ function control(action: AgentControl): AgentStats {
   else if (action.type === "set-available") agent.setAvailable(action.backendId, action.isAvailable);
   else if (action.type === "set-next-draft") agent.setNextDraft(action.steps);
   return { ...agent.stats, ...agents.stats(), lastDraftPrompt: agent.lastDraftPrompt ?? null };
+}
+
+function answer(id: number, command: CoreQuestion) {
+  if (!isReviewRead(command)) return respond(id, () => getRunning().core.handle(command));
+  // Reads a repository, and must not hold up anything else.
+  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(getRunning().core.review.read(command))).then(
+    (result) => send({ type: "result", id, result }),
+    (error: unknown) => send({ type: "error", id, message: error instanceof Error ? error.message : "Unknown error" }),
+  );
 }
 
 function getRunning() {

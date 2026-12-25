@@ -1,5 +1,5 @@
 import { maxMessageLength, type PassageComment } from "@octave/contracts";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Icon } from "./controls.tsx";
 import { findPassage, paint, paintedAt, readText, selectedPassage } from "./passages.ts";
 import { isSendShortcut, sendKey } from "./shortcuts.ts";
@@ -394,10 +394,12 @@ interface CommentChipsProps {
   disabled: boolean;
   onOpen: (comment: PassageComment) => void;
   onRemove: (comment: PassageComment) => void;
+  /** More chips for the same row. `undefined` when there are none. */
+  children?: ReactNode;
 }
 
 /** Lies over the empty end of the thread, so the text does not move when the first comment arrives. */
-export function CommentChips({ comments, disabled, onOpen, onRemove }: CommentChipsProps) {
+export function CommentChips({ comments, disabled, onOpen, onRemove, children }: CommentChipsProps) {
   const list = useRef<HTMLUListElement>(null);
   const known = useRef(new Set(comments.map(({ id }) => id)));
   useLayoutEffect(() => {
@@ -406,7 +408,7 @@ export function CommentChips({ comments, disabled, onOpen, onRemove }: CommentCh
     if (added !== -1) list.current?.children[added]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [comments]);
 
-  if (comments.length === 0) return null;
+  if (comments.length === 0 && !children) return null;
   return (
     <div className="comments">
       <ul ref={list} aria-label="Comments in this draft">
@@ -421,6 +423,7 @@ export function CommentChips({ comments, disabled, onOpen, onRemove }: CommentCh
             </button>
           </li>
         ))}
+        {children}
       </ul>
     </div>
   );

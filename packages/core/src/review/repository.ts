@@ -1,0 +1,320 @@
+import { splitLines, type ChangedFile, type ChangedFileStatus, type CodeComment, type CodeCommentState, type FileContent, type RepositoryChanges, type ReviewFile, type ReviewNotice } from "@octave/contracts";
+import { join } from "node:path";
+import { describeContent, maxImageBytes, maxTextBytes, WorkingTree, type KnownVersions, type WorkingFile } from "./files.ts";
+import { blobId, git, gitPaths, gitText, inspectRepository, lineConversion, readBlobs, readSettings, splitNul, verifyRepository, type GitOptions, type RepositorySettings } from "./git.ts";
+import { findRenames, type RenameSide } from "./renames.ts";
+
+/** Beyond this, a list of changes is a generated folder rather than something a person reads. */
+const maxFiles = 3000;
+const parallelReads = 16;
+/** Of deleted or new files whose lines are compared to find renames. Beyond it, only files with the same content are recognized. */
+const maxRenameBytes = 32 * 1024 * 1024;
+
+interface HeadFile {
+  mode: string;
+  id: string;
+}
+
+interface Head {
+  commit: string | null;
+  files: ReadonlyMap<string, HeadFile>;
+}
+
+interface Change {
+  path: string;
+  oldPath: string | null;
+  status: ChangedFileStatus;
+  version: string;
+  before: HeadFile | undefined;
+  /** The staged version differs from the one in the working tree. */
+  isPartlyStaged: boolean;
+  /** Git gives this file its own line endings, so other ones on the disk are no change. */
+  convertsLines: boolean;
+}
+
+const isGitlink = (file: HeadFile | undefined) => file?.mode === "160000";
+
+/** One checkout. Everything here only reads, and it looks at the disk again for each question. */
+export class Repository {
+  readonly root: string;
+  readonly #signal: AbortSignal;
+  /** File versions of the last look, by path. */
+  readonly #versions: KnownVersions = new Map();
+  /** Of blobs, by their ID. */
+  readonly #sizes = new Map<string, number>();
+  /** Finding renames is slow, and mostly nothing has changed since the last look. */
+  #renames: { key: string; found: Promise<Map<string, string>> } | undefined;
+  /** A commit never changes, so its list of files is read once. */
+  #head: Head | undefined;
+
+  constructor(root: string, signal: AbortSignal) {
+    this.root = root;
+    this.#signal = signal;
+  }
+
+  async changes(limit = maxFiles): Promise<Omit<RepositoryChanges, "files"> & { files: Omit<ChangedFile, "viewed">[] }> {
+    const { head, files, omitted, branch } = await this.#look(limit);
+    return { head: head.commit, branch, omitted, files: files.map(({ path, oldPath, status, version }) => ({ path, oldPath, status, version })) };
+  }
+
+  /** Undefined when the file is like it is in HEAD. */
+  async file(path: string): Promise<Omit<ReviewFile, "isViewed"> | undefined> {
+    const { head, files, tree, options, twins } = await this.#look(maxFiles, path);
+    const change = files.find((file) => file.path === path);
+    if (!change) return undefined;
+    const maxBytes = isImageName(path) ? maxImageBytes : maxTextBytes;
+    const [before, work] = await Promise.all([this.#blob(change.before, options, maxBytes), this.#readWork(tree, path, change.before, options, { withBytes: true, maxBytes, hasTwin: twins.has(path) })]);
+    const after = describeWork(work);
+    // Read a moment after the list, so the version comes from what is shown.
+    const version = versionOf(change.before, work);
+    return {
+      path,
+      oldPath: change.oldPath,
+      status: change.status,
+      version,
+      head: head.commit,
+      original: { ...before.content, version: change.before?.id ?? null },
+      current: { ...after.content, version: work.type === "file" ? work.version : null },
+      notices: noticesOf(change, before, after, work),
+    };
+  }
+
+  /** Compares comments with what is on disk now. In the order of the comments. */
+  async check(comments: readonly CodeComment[]): Promise<CodeCommentState[]> {
+    const options = await this.#prepare();
+    const head = comments.some(({ side }) => side === "original") ? await this.#readHead(options) : undefined;
+    return eachOf(comments, (comment) => this.#checkOne(comment, head, options));
+  }
+
+  async #checkOne({ path, side, start, end, excerpt, revision }: CodeComment, head: Head | undefined, options: GitOptions): Promise<CodeCommentState> {
+    let version: string;
+    let content: FileContent;
+    if (side === "original") {
+      const file = head?.files.get(path);
+      if (!file || isGitlink(file)) return "unavailable";
+      version = file.id;
+      if (version === revision.version) return "current";
+      content = (await this.#blob(file, options)).content;
+    } else {
+      const work = await new WorkingTree(this.root, revision.version.length, this.#versions).read(path, { withBytes: true });
+      if (work.type !== "file") return "unavailable";
+      version = work.version;
+      if (version === revision.version) return "current";
+      content = describeWork(work).content;
+    }
+    if (content.type !== "text" && content.type !== "link") return "lines-changed";
+    return splitLines(content.text).slice(start - 1, end).join("\n") === excerpt ? "file-changed" : "lines-changed";
+  }
+
+  /** Git has to be asked first which programs it must not start. */
+  async #prepare(): Promise<RepositorySettings> {
+    await verifyRepository(this.root, this.#signal);
+    return readSettings(this.root, this.#signal);
+  }
+
+  /**
+   * Compares the working tree with HEAD. Git only names the files that could differ, from its index and without reading them.
+   * Their content is compared here, because Git would run the filters of the repository for that.
+   * `wanted` is looked at even when the list is too long to have it.
+   */
+  async #look(limit = maxFiles, wanted?: string) {
+    const options = await this.#prepare();
+    const head = await this.#readHead(options);
+    const [branch, staged, touched, conflicted, untracked] = await Promise.all([
+      gitText(this.root, ["symbolic-ref", "--quiet", "--short", "HEAD"], options),
+      // Without a commit, everything in the index is new.
+      head.commit === null ? gitPaths(this.root, ["ls-files", "--cached", "-z"], options) : gitPaths(this.root, ["diff-index", "--cached", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", head.commit], options),
+      gitPaths(this.root, ["diff-files", "--name-only", "--ignore-submodules=dirty", "-z"], options),
+      gitPaths(this.root, ["diff-files", "--name-only", "--diff-filter=U", "--ignore-submodules=dirty", "-z"], options),
+      gitPaths(this.root, ["ls-files", "--others", "--exclude-standard", "-z"], options),
+    ]);
+    const inIndex = new Set(staged);
+    const inWork = new Set(touched);
+    const conflicts = new Set(conflicted);
+    // Another repository inside of this one ends with a slash.
+    const others = untracked.map((path) => path.replace(/\/$/, "")).sort();
+    // A generated folder that nobody ignored must not push out what a person changed.
+    const all = [...new Set([...[...staged, ...touched].sort(), ...others])];
+    const paths = [...new Set([...all.slice(0, limit), ...all.filter((path) => path === wanted)])].sort();
+    const names = Map.groupBy(all, (path) => path.toLowerCase());
+    const twins = new Set([...names.values()].flatMap((same) => (same.length > 1 ? same : [])));
+    // Only what is in the list is looked at again.
+    const listed = new Set(paths);
+    for (const path of this.#versions.keys()) if (!listed.has(path)) this.#versions.delete(path);
+
+    const idLength = this.#idLength(head);
+    const tree = new WorkingTree(this.root, idLength, this.#versions);
+    const works = await eachOf(paths, (path) => this.#readWork(tree, path, head.files.get(path), options, { hasTwin: twins.has(path) }));
+    const conversions = await this.#conversionsOf(paths, works, head, options);
+
+    const found = paths.flatMap((path, index): Change[] => {
+      const work = works[index]!;
+      const before = head.files.get(path);
+      const change = { path, oldPath: null, before, version: versionOf(before, work), isPartlyStaged: inIndex.has(path) && inWork.has(path), convertsLines: conversions.has(path) };
+      if (conflicts.has(path)) return [{ ...change, status: "conflicted", isPartlyStaged: false }];
+      if (work.type === "unavailable") return [{ ...change, status: "unavailable" }];
+      const isSame = work.type === "absent" ? before === undefined : before !== undefined && before.mode === work.mode && (before.id === work.version || (change.convertsLines && before.id === work.converted?.version));
+      if (isSame) return inIndex.has(path) ? [{ ...change, status: "index-only", isPartlyStaged: false }] : [];
+      return [{ ...change, status: work.type === "absent" ? "deleted" : before ? "changed" : "new" }];
+    });
+    return { head, branch: branch ?? null, tree, options, twins, omitted: Math.max(0, all.length - limit), files: await this.#joinRenames(found, tree, idLength, options) };
+  }
+
+  async #readWork(tree: WorkingTree, path: string, before: HeadFile | undefined, options: RepositorySettings, { withBytes = false, maxBytes = maxTextBytes, hasTwin = false } = {}): Promise<WorkingFile> {
+    const work = await tree.read(path, { withBytes, maxBytes, hasTwin, sizeBefore: async () => before && (await this.#size(before, options)) });
+    if (work.type === "file" && work.mode !== "120000" && !options.tracksMode) return { ...work, mode: before?.mode === "100755" ? "100755" : "100644" };
+    if (work.type !== "unavailable" || work.reason !== "repository") return work;
+    // A folder took the place of a file. What is in it has entries of its own.
+    if (before && !isGitlink(before)) return { type: "absent" };
+    const commit = await this.#commitIn(join(this.root, path));
+    return { ...work, ...(commit !== undefined && { commit }) };
+  }
+
+  /** What a repository inside of this one has checked out. Without its own `.git`, Git would answer for the outer one. */
+  async #commitIn(folder: string) {
+    const inner = await inspectRepository(folder, this.#signal).catch(() => undefined);
+    if (inner?.status !== "found" || inner.path !== folder) return undefined;
+    return gitText(folder, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { signal: this.#signal }).catch(() => undefined);
+  }
+
+  /** Files whose line endings Git replaces by its own. Only those with CRLF are asked for. */
+  async #conversionsOf(paths: readonly string[], works: readonly WorkingFile[], head: Head, options: RepositorySettings) {
+    const candidates = new Map(paths.flatMap((path, index) => {
+      const work = works[index]!;
+      return work.type === "file" && work.converted && head.files.has(path) ? [[path, work.converted] as const] : [];
+    }));
+    const rules = await lineConversion(this.root, [...candidates.keys()], options);
+    return new Set([...candidates].flatMap(([path, { looksLikeText }]) => (rules.get(path) === "always" || (rules.get(path) === "auto" && looksLikeText) ? [path] : [])));
+  }
+
+  async #joinRenames(changes: Change[], tree: WorkingTree, idLength: number, options: GitOptions) {
+    const sideOf = ({ path, before, version }: Change): RenameSide => ({ path, version: before?.id ?? version.slice(version.lastIndexOf("-") + 1) });
+    const deleted = changes.filter(({ status, before }) => status === "deleted" && !isGitlink(before));
+    const added = changes.filter(({ status }) => status === "new");
+    if (deleted.length === 0 || added.length === 0) return changes;
+    const byPath = new Map(changes.map((change) => [change.path, change]));
+    const [from, to] = [deleted.map(sideOf), added.map(sideOf)];
+    const key = JSON.stringify([from, to]);
+    if (this.#renames?.key !== key) {
+      const found = findRenames(from, to, blobId(new Uint8Array(), idLength), (sides, isDeleted) => {
+        const files = sides.map(({ path }) => byPath.get(path)!);
+        return isDeleted ? this.#textsInHead(files, options) : this.#textsInWork(files, tree);
+      });
+      this.#renames = { key, found };
+      // The next look tries again.
+      found.catch(() => this.#renames?.found === found && (this.#renames = undefined));
+    }
+    const renames = await this.#renames!.found;
+    const old = new Set(renames.values());
+    return changes.flatMap((change) => {
+      if (old.has(change.path)) return [];
+      const oldPath = renames.get(change.path);
+      if (oldPath === undefined) return [change];
+      const { before } = byPath.get(oldPath)!;
+      return [{ ...change, oldPath, before, status: "renamed" as const, version: `${before!.mode}-${before!.id}${change.version.slice(change.version.indexOf(".."))}` }];
+    });
+  }
+
+  async #textsInHead(files: readonly Change[], options: GitOptions) {
+    const blobs = await readBlobs(this.root, files.map(({ before }) => before!.id), maxTextBytes, maxRenameBytes, options);
+    return files.map(({ before }) => {
+      const bytes = blobs.get(before!.id);
+      return bytes && textOf(describeContent(before!.mode, bytes.length, bytes).content);
+    });
+  }
+
+  async #textsInWork(files: readonly Change[], tree: WorkingTree) {
+    const texts: (string | undefined)[] = [];
+    let total = 0;
+    for (const { path } of files) {
+      const work = total < maxRenameBytes ? await tree.read(path, { withBytes: true }) : undefined;
+      if (work?.type === "file") total += work.bytes?.length ?? 0;
+      texts.push(work && textOf(describeWork(work).content));
+    }
+    return texts;
+  }
+
+  async #readHead(options: GitOptions): Promise<Head> {
+    const commit = (await gitText(this.root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], options)) ?? null;
+    if (this.#head?.commit === commit) return this.#head;
+    const files = new Map<string, HeadFile>();
+    if (commit !== null) {
+      for (const line of splitNul(await git(this.root, ["ls-tree", "-r", "-z", "--full-tree", commit], options))) {
+        const tab = line.indexOf("\t");
+        const [mode, , id] = line.slice(0, tab).split(" ");
+        files.set(line.slice(tab + 1), { mode: mode!, id: id! });
+      }
+    }
+    return (this.#head = { commit, files });
+  }
+
+  #idLength({ commit }: Head) {
+    return commit?.length ?? 40;
+  }
+
+  async #size({ id }: HeadFile, options: GitOptions) {
+    const known = this.#sizes.get(id);
+    if (known !== undefined) return known;
+    const size = Number(await gitText(this.root, ["cat-file", "-s", id], options).catch(() => undefined));
+    if (Number.isSafeInteger(size)) this.#sizes.set(id, size);
+    return Number.isSafeInteger(size) ? size : undefined;
+  }
+
+  async #blob(file: HeadFile | undefined, options: GitOptions, maxBytes = maxTextBytes): Promise<{ content: FileContent; isUtf8: boolean }> {
+    if (!file) return { content: { type: "absent" }, isUtf8: true };
+    if (isGitlink(file)) return { content: { type: "unavailable", reason: "repository" }, isUtf8: true };
+    const missing = { content: { type: "unavailable", reason: "missing-object" }, isUtf8: true } as const;
+    const size = await this.#size(file, options);
+    if (size === undefined) return missing;
+    if (size > maxBytes) return describeContent(file.mode, size, undefined);
+    const bytes = await git(this.root, ["cat-file", "blob", file.id], options).catch(() => undefined);
+    return bytes ? describeContent(file.mode, size, bytes) : missing;
+  }
+}
+
+function describeWork(work: WorkingFile): { content: FileContent; isUtf8: boolean } {
+  if (work.type === "file") return describeContent(work.mode, work.size, work.bytes);
+  return { content: work.type === "unavailable" ? { type: "unavailable", reason: work.reason } : work, isUtf8: true };
+}
+
+/** Only these may be larger than a text. What they are is decided by their content. */
+const isImageName = (path: string) => /\.(png|apng|jpe?g|gif|webp|avif|ico|bmp)$/i.test(path);
+
+const textOf = (content: FileContent) => (content.type === "text" ? content.text : undefined);
+
+function versionOf(before: HeadFile | undefined, work: WorkingFile) {
+  const after = work.type === "file" ? `${work.mode}-${work.version}` : work.type === "absent" ? "absent" : `${work.reason}${work.commit ? `-${work.commit}` : ""}`;
+  return `${before ? `${before.mode}-${before.id}` : "absent"}..${after}`;
+}
+
+type Described = ReturnType<typeof describeWork>;
+
+function noticesOf({ before: file, isPartlyStaged, convertsLines }: Change, before: Described, after: Described, work: WorkingFile): ReviewNotice[] {
+  const notices: ReviewNotice[] = [];
+  if (isPartlyStaged) notices.push("partly-staged");
+  if (file && work.type === "file" && file.mode !== work.mode) notices.push(file.mode === "120000" || work.mode === "120000" ? "type" : "mode");
+  if (!before.isUtf8 || !after.isUtf8) notices.push("encoding");
+  if (before.content.type === "text" && before.content.text.startsWith("version https://git-lfs.github.com/spec/")) notices.push("lfs-pointer");
+  if (before.content.type === "text" && after.content.type === "text") {
+    const [old, now] = [before.content.text, after.content.text];
+    if (old !== "" && now !== "") {
+      if (!convertsLines && old.includes("\r\n") !== now.includes("\r\n")) notices.push("line-endings");
+      if (old.endsWith("\n") !== now.endsWith("\n")) notices.push("final-newline");
+    }
+  }
+  return notices;
+}
+
+/** In the order of the items, but only some of them at the same time. */
+async function eachOf<Item, Result>(items: readonly Item[], work: (item: Item) => Promise<Result>) {
+  const results: Result[] = new Array(items.length);
+  let next = 0;
+  const take = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(parallelReads, items.length) }, take));
+  return results;
+}

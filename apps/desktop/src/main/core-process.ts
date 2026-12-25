@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { utilityProcess } from "electron";
-import type { CommandResults, CoreCommand, WorkspaceEvent } from "@octave/contracts";
-import type { AgentControl, AgentStats, CoreSettings, FromCore, ToCore } from "../core/protocol.ts";
+import type { CommandResults, WorkspaceEvent } from "@octave/contracts";
+import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, ToCore } from "../core/protocol.ts";
 
 const stopTimeout = 3000;
 
@@ -42,7 +42,7 @@ export class CoreProcess {
     this.#send({ type: "start", settings });
   }
 
-  handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): Promise<CommandResults[Type]> {
+  handle<Type extends CoreQuestion["type"]>(command: Extract<CoreQuestion, { type: Type }>): Promise<CommandResults[Type]> {
     return this.#ask((id) => ({ type: "command", id, command }));
   }
 

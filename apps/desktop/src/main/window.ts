@@ -3,14 +3,19 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow } from "electron";
 import type { Launch } from "./launch.ts";
 
-const rendererFile = join(import.meta.dirname, "renderer", "index.html");
+const rendererFolder = join(import.meta.dirname, "renderer");
 
-export function createWindow(launch: Launch, onLoadFailed: () => void) {
+interface Page {
+  address: string;
+  width: number;
+  height: number;
+  minWidth: number;
+  minHeight: number;
+}
+
+export function createWindow(launch: Launch, onLoadFailed: () => void, { address, ...size }: Page = { address: pageAddress(launch), width: 1340, height: 840, minWidth: 760, minHeight: 480 }) {
   const window = new BrowserWindow({
-    width: 1340,
-    height: 840,
-    minWidth: 760,
-    minHeight: 480,
+    ...size,
     show: false,
     title: `Octave · ${launch.profile.id}`,
     backgroundColor: "#ffffff",
@@ -23,9 +28,9 @@ export function createWindow(launch: Launch, onLoadFailed: () => void) {
     },
   });
   window.on("page-title-updated", (event) => event.preventDefault());
-  // Octave has one page, which may reload itself. Any other page would receive the bridge.
+  // A window has one page, which may reload itself. Any other page would receive the bridge.
   window.webContents.on("will-navigate", (event) => {
-    if (event.url !== rendererAddress(launch)) event.preventDefault();
+    if (event.url !== address) event.preventDefault();
   });
   // The only frames inside the page are previews of mockups. A link in one must not take it anywhere.
   window.webContents.on("will-frame-navigate", (event) => {
@@ -33,7 +38,7 @@ export function createWindow(launch: Launch, onLoadFailed: () => void) {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
-  void window.loadURL(rendererAddress(launch)).catch((error: { code?: string }) => {
+  void window.loadURL(address).catch((error: { code?: string }) => {
     // A reload or a closed window aborts the first load. Neither is a failure.
     if (!window.isDestroyed() && error.code !== "ERR_ABORTED") onLoadFailed();
   });
@@ -49,12 +54,16 @@ export function focusWindow(window: BrowserWindow, launch: Launch) {
 }
 
 /** Only the top frame of our own page in our own window may send commands. */
-export function isTrustedSender(event: Electron.IpcMainInvokeEvent, window: BrowserWindow | undefined, launch: Launch) {
+export function isTrustedSender(event: Electron.IpcMainInvokeEvent, window: BrowserWindow | undefined, address: string) {
   if (!window || window.isDestroyed() || event.sender !== window.webContents) return false;
   if (event.senderFrame === null || event.senderFrame !== window.webContents.mainFrame) return false;
-  return event.senderFrame.url === rendererAddress(launch);
+  return event.senderFrame.url === address;
 }
 
-function rendererAddress(launch: Launch) {
-  return launch.rendererUrl ?? pathToFileURL(rendererFile).href;
+/** Without a name, the page of the main window. */
+export function pageAddress({ rendererUrl }: Launch, page?: string, parameters: Record<string, string> = {}) {
+  if (page === undefined) return rendererUrl ?? pathToFileURL(join(rendererFolder, "index.html")).href;
+  const url = rendererUrl === undefined ? pathToFileURL(join(rendererFolder, page)) : new URL(page, rendererUrl);
+  for (const [name, value] of Object.entries(parameters)) url.searchParams.set(name, value);
+  return url.href;
 }

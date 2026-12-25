@@ -8,6 +8,7 @@ import {
   type AgentDefault,
   type AgentQuota,
   type AgentSelection,
+  type CodeComment,
   type Decision,
   type Discussion,
   type Entry,
@@ -28,6 +29,8 @@ import { useSourceJump } from "./ideas/source-jump.ts";
 import type { SourceJump } from "./ideas/use-ideas.ts";
 import { Markdown } from "./markdown.tsx";
 import { ReplyDetails } from "./reply-details.tsx";
+import { CodeCommentChips, useDraftCodeComments } from "./review/draft-comments.tsx";
+import { MessageText } from "./review/message-text.tsx";
 import { isMac, isSendShortcut, sendKey } from "./shortcuts.ts";
 import { forgetSubmission, submissionFor } from "./submissions.ts";
 import { Subscriptions } from "./subscriptions.tsx";
@@ -89,6 +92,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
     // Text that arrives changes no order, but another number of entries can.
   }, [workspace.comments, workspace.entries.length, id]);
   const commentsByEntry = useMemo(() => Map.groupBy(comments, ({ entryId }) => entryId), [comments]);
+  const codeComments = useDraftCodeComments(id, workspace.codeComments);
   const message = useRef<HTMLTextAreaElement>(null);
   const commenting = useCommenting({ discussionId: id, comments, thread, message, coreStopped, onSaveIdea });
   useSourceJump(thread, jump, onJumped);
@@ -144,9 +148,11 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
           {commenting.note}
         </div>
       </div>
-      <CommentChips comments={comments} disabled={coreStopped} onOpen={commenting.reveal} onRemove={removeComment} />
+      <CommentChips comments={comments} disabled={coreStopped} onOpen={commenting.reveal} onRemove={removeComment}>
+        {codeComments.length > 0 && <CodeCommentChips discussionId={id} comments={codeComments} disabled={coreStopped} />}
+      </CommentChips>
       {tools(message)}
-      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />
+      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} codeComments={codeComments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />
     </main>
   );
 }
@@ -226,7 +232,7 @@ const EntryView = memo(function EntryView({ entry, run, isLast, onHold, comments
   if (entry.role === "user") {
     return (
       <div className="request" data-message={entry.id}>
-        <p className="bubble">{entry.text}</p>
+        <MessageText text={entry.text} />
       </div>
     );
   }
@@ -317,6 +323,7 @@ interface ComposerProps {
   catalog: AgentCatalog;
   draft: string;
   comments: PassageComment[];
+  codeComments: CodeComment[];
   message: RefObject<HTMLTextAreaElement | null>;
   live: Run | undefined;
   /** Messages to the agent that have no verdict yet. */
@@ -331,7 +338,7 @@ interface ComposerProps {
   onDraftSent: (text: string) => void;
 }
 
-function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, comments, message, live, pending, workerName, isEditing, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, comments, codeComments, message, live, pending, workerName, isEditing, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
   const discussionId = discussion.id;
   const [problem, setProblem] = useState("");
   const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
@@ -344,7 +351,7 @@ function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, com
     );
   };
 
-  const whole = renderMessage(draft, comments);
+  const whole = renderMessage(draft, comments, codeComments);
   const isTooLong = whole.length > maxMessageLength;
   const isSettling = !live && pending.length > 0;
   /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
@@ -353,7 +360,7 @@ function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, com
   const send = async () => {
     if (!canSend) return;
     const id = submissionFor(discussionId, whole);
-    const parts = { text: draft, commentIds: comments.map((comment) => comment.id) };
+    const parts = { text: draft, commentIds: [...comments, ...codeComments].map((comment) => comment.id) };
     try {
       const result = live ? await window.octave.steerRun(discussionId, live.id, id, whole, parts) : await window.octave.submitMessage(discussionId, id, whole, agent!, parts);
       // Refused for good, so the next attempt needs an ID of its own.
@@ -375,7 +382,8 @@ function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, com
     if (!live && !agent) return "Choose an agent to send";
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
-    const what = comments.length === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${comments.length} ${comments.length === 1 ? "comment" : "comments"}`;
+    const count = comments.length + codeComments.length;
+    const what = count === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
     if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
     return live ? `${what || "Goes"} to ${workerName} while it works` : what;
   };
