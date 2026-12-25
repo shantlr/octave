@@ -1,0 +1,65 @@
+import { appendFileSync, renameSync, statSync } from "node:fs";
+
+/** Only identifiers, numbers and fixed codes. There is no field for text, so private content has no way in. */
+export interface DiagnosticDetails {
+  discussionId?: string;
+  agentRunId?: string;
+  sequence?: number;
+  reason?: string;
+}
+
+export type DiagnosticName =
+  | "app.started"
+  | "app.stopping"
+  | "app.second-launch"
+  | "core.ready"
+  | "core.failed"
+  | "core.closed"
+  | "core.stopped"
+  | "window.opened"
+  | "window.ready"
+  | "window.closed"
+  | "window.crashed"
+  | "window.load-failed"
+  | "command.rejected"
+  | "run.started"
+  | "run.interrupted"
+  | "request.answered"
+  | "request.answer-rejected"
+  | "agent.text"
+  | "agent.permission"
+  | "agent.completed"
+  | "agent.event-ignored";
+
+export type Record = (name: DiagnosticName, details?: DiagnosticDetails) => void;
+
+export interface DiagnosticEvent extends DiagnosticDetails {
+  at: string;
+  profileId: string;
+  launchId: string;
+  name: DiagnosticName;
+}
+
+const maxFileSize = 256 * 1024;
+
+/** Keeps the current file and one older file per process. */
+export function createDiagnostics(file: string, { profileId, launchId }: { profileId: string; launchId: string }, maxSize = maxFileSize): Record {
+  let size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+
+  return (name, details = {}) => {
+    // Fields are picked one by one, because a caller's object can carry more than its type says, such as a path.
+    const { discussionId, agentRunId, sequence, reason } = details;
+    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, sequence, reason };
+    const line = `${JSON.stringify(event)}\n`;
+    try {
+      if (size + line.length > maxSize) {
+        renameSync(file, `${file}.1`);
+        size = 0;
+      }
+      appendFileSync(file, line, { mode: 0o600 });
+      size += line.length;
+    } catch {
+      // Losing a diagnostic must not stop the app.
+    }
+  };
+}

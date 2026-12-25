@@ -1,0 +1,85 @@
+:root {
+  --paper: #ffffff;
+  --side: #f6f7fc;
+  --bubble: #eeeffc;
+  --line: #e6e7f1;
+  --accent: #5945b6;
+  --selected: #e8e8fd;
+  --ink: #202139;
+  --sub: #63677f;
+  --warning: #9a4a1c;
+  color: var(--ink);
+  background: var(--paper);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+h1, h2, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+button { font: inherit; color: inherit; border: 0; background: none; border-radius: 8px; }
+button:enabled { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.app { height: 100%; display: flex; }
+
+.sidebar { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; background: var(--side); }
+.brand { height: 60px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.7px; }
+.needs-you { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: var(--paper); border: 1px solid var(--line); font-weight: 550; }
+.needs-you:disabled { color: var(--sub); }
+.count { min-width: 20px; padding: 0 6px; border-radius: 10px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--sub); }
+.needs-you:enabled .count { background: var(--accent); color: white; }
+.projects { flex: 1; min-height: 0; overflow-y: auto; }
+.projects h2 { display: flex; align-items: center; gap: 9px; padding: 14px 8px 6px; font-size: 14px; font-weight: 620; }
+.tile { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: white; background: var(--tile); }
+.discussion { width: 100%; min-height: 35px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 36px; position: relative; font-size: 13px; color: var(--sub); text-align: left; }
+.discussion:hover { background: var(--bubble); }
+.discussion[aria-current="true"] { background: var(--selected); color: var(--accent); }
+.discussion[aria-current="true"]::before { content: ""; position: absolute; left: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.discussion .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.discussion small { flex: none; font-size: 11px; color: var(--accent); }
+.discussion .link { color: var(--sub); }
+.instance { flex: none; display: grid; padding: 12px 8px 0; border-top: 1px solid var(--line); font-size: 12px; color: var(--sub); }
+/* The end of a profile name tells two profiles of one checkout apart, so it wraps instead of being cut. */
+.instance strong { color: var(--ink); font-weight: 570; line-height: 1.35; overflow-wrap: anywhere; }
+.instance span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.divider { flex: none; width: 1px; position: relative; background: var(--line); cursor: col-resize; touch-action: none; }
+/* The line gets thicker without moving anything. The delay keeps it quiet while the pointer only passes. */
+.divider::before { content: ""; position: absolute; inset: 0 -1px; z-index: 1; background: var(--accent); opacity: 0; transition: opacity 120ms ease-out; }
+.divider:hover::before { opacity: 0.55; transition-delay: 80ms; }
+.divider:active::before, .divider:focus-visible::before { opacity: 1; transition-delay: 0s; }
+.divider:focus-visible { outline: none; }
+.divider::after { content: ""; position: absolute; inset: 0 -4px; z-index: 1; }
+
+.conversation { flex: 1; min-width: 0; display: flex; flex-direction: column; background: linear-gradient(165deg, #f8f8ff, var(--paper) 45%); }
+.conversation header { height: 60px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--paper); color: var(--sub); white-space: nowrap; }
+.conversation header strong { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.also { margin-left: auto; font-size: 12px; }
+.thread { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.column, .composer { width: min(810px, 100% - 48px); margin-inline: auto; }
+.column { padding: 34px 0 28px; }
+.column h1, .blank h1 { font-size: 28px; line-height: 1.25; letter-spacing: -1px; margin-bottom: 24px; }
+article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
+.bubble { width: fit-content; max-width: 90%; margin: 0 0 24px auto; padding: 12px 15px; border-radius: 15px 15px 4px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply strong { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+.reply p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.permission { display: grid; gap: 10px; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 14px #20213908; }
+.permission code { padding: 8px 10px; border-radius: 6px; background: var(--side); font-size: 13px; overflow-wrap: anywhere; }
+.answers { min-height: 34px; display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 14px; }
+.answers button { height: 34px; padding: 0 14px; font-weight: 550; color: var(--ink); }
+.answers button:hover:enabled { background: var(--bubble); }
+.answers .primary, .answers .primary:hover:enabled { background: var(--ink); color: white; }
+.answers button:disabled { opacity: 0.5; }
+.status { min-height: 24px; margin-top: 12px; font-size: 13px; color: var(--sub); }
+.status.interrupted { color: var(--warning); }
+
+.composer { flex: none; margin-bottom: 22px; padding: 14px; border: 1px solid #d9daea; border-radius: 16px; background: var(--paper); box-shadow: 0 4px 18px #2021390a; }
+.composer:focus-within { border-color: var(--accent); }
+.composer textarea { display: block; width: 100%; height: 62px; resize: none; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 15px; }
+.composer textarea::placeholder { color: var(--sub); }
+.actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--sub); }
+.send { flex: none; width: 32px; height: 32px; display: grid; place-items: center; background: var(--accent); color: white; }
+.send:disabled { opacity: 0.4; }
+.blank { flex: 1; display: grid; place-content: center; text-align: center; color: var(--sub); }
+.blank h1 { margin-bottom: 6px; color: var(--ink); }

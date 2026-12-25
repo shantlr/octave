@@ -2,7 +2,51 @@
 
 A desktop workspace for brainstorming, design and parallel agent sessions.
 
-Start with the [M0 implementation plan](docs/M0.md) for the first independently testable desktop build. The current repository contains planning documents and interactive HTML studies.
+[M0](docs/M0.md) is implemented: independent desktop instances with sample data and a scripted agent. No real agent, credential or subscription is involved. See the [results](docs/M0-results.md).
+
+## Develop
+
+You need Node 22.18 or newer and pnpm 11.
+
+    pnpm install
+    pnpm dev                                          # opens Octave and reloads on changes
+    pnpm dev --scenario interrupted-agent --profile b # a second, separate Octave from the same checkout
+
+Each worktree has its own profile, so its data survives a restart. The window shows the profile, scenario and branch at the bottom left. Stop with Ctrl+C.
+
+| Option of `pnpm dev` | Effect |
+| --- | --- |
+| `--scenario <name>` | `busy-workspace` (default), `interrupted-agent` or `empty` |
+| `--profile <name>` | Uses an additional profile of this worktree. At most 28 lowercase letters, digits and hyphens |
+| `--reset` | Deletes this profile's data first. Refuses while Octave is open for it |
+| `--hidden` | Runs without a visible window |
+
+Scenarios send their sample request once per profile. Add `--reset` to watch one again from the start, or to see `empty` without the data of an earlier scenario.
+
+Development profiles are in `~/Library/Application Support/Octave Development/profiles` on macOS. `OCTAVE_DEV_PROFILES` selects another folder.
+
+## Check
+
+    pnpm typecheck
+    pnpm test                                     # core and profile rules, without Electron
+    pnpm test:e2e                                 # real Electron windows, hidden
+    pnpm test:e2e --scenario parallel-instances   # or smoke, worktrees, failure-report
+    pnpm build && pnpm start                      # a build that needs no server
+    pnpm baseline                                 # start time and memory of one and three instances
+
+`pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Runs can overlap, because each one has its own build and temporary folder. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths.
+
+## Where things are
+
+    apps/desktop         Electron main process, preload script, core process entry and React window
+    packages/core        projects, discussions, runs, storage and the scripted agent, without Electron
+    packages/contracts   data, commands and events that all parts share
+    tools                build, development launcher, test runner and baseline
+    tests                scenarios against real windows
+
+Do not use a top-level `await` in `apps/desktop/src/main`. Electron would wait for the file to finish, the file would wait for Electron, and Playwright would hang.
+
+## Documents
 
 - [Product notebook](BRAINSTORM.md)
 - [Desktop architecture](docs/architecture.md)

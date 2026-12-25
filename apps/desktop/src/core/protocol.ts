@@ -1,0 +1,33 @@
+import type { CommandResults, CoreCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
+import type { StartupErrorCode } from "@octave/core";
+
+/** Private messages between the Electron main process and the core process. */
+export interface CoreSettings {
+  profileId: string;
+  launchId: string;
+  scenario: ScenarioName;
+  databasePath: string;
+  logPath: string;
+  stepDelay?: number;
+  /** Lets a test drive the scripted agent. */
+  allowAgentControl: boolean;
+}
+
+export type AgentControl = { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "stats" };
+export interface AgentStats {
+  connections: number;
+  answers: number;
+}
+
+export type ToCore =
+  | { type: "start"; settings: CoreSettings }
+  | { type: "command"; id: number; command: CoreCommand }
+  | { type: "agent-control"; id: number; control: AgentControl }
+  | { type: "stop" };
+
+export type FromCore =
+  | { type: "ready" }
+  | { type: "failed"; code: StartupErrorCode | "unexpected" }
+  | { type: "result"; id: number; result: CommandResults[CoreCommand["type"]] | AgentStats }
+  | { type: "error"; id: number; message: string }
+  | { type: "event"; event: WorkspaceEvent };

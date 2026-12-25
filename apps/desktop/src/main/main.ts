@@ -1,0 +1,190 @@
+import { join } from "node:path";
+import { app, ipcMain, session, type BrowserWindow } from "electron";
+import { channels, InvalidCommandError, parseCommand, type Command, type InstanceSummary } from "@octave/contracts";
+import { createDiagnostics } from "@octave/core/diagnostics";
+import type { AgentControl } from "../core/protocol.ts";
+import { CoreProcess } from "./core-process.ts";
+import { launchVariable, parseLaunch, type Launch } from "./launch.ts";
+import { prepareProfile, type ProfilePaths } from "./profile.ts";
+import { createWindow, focusWindow, isTrustedSender } from "./window.ts";
+
+/** A page that crashes again this soon would only keep crashing. */
+const crashPause = 10_000;
+
+// No top-level await in this file. Electron only becomes ready after the file has finished, so it would wait forever under Playwright.
+
+function start() {
+  const launch = parseLaunch(process.env[launchVariable]);
+  const paths = prepareProfile(launch.profile);
+
+  app.setName("Octave");
+  app.setPath("userData", paths["user-data"]);
+  app.setPath("sessionData", paths.session);
+  app.setPath("logs", paths.logs);
+  app.setPath("temp", paths.tmp);
+  app.setPath("downloads", paths.downloads);
+  app.setPath("crashDumps", paths.crashes);
+  // The real keychain is shared by every Electron app on this computer.
+  app.commandLine.appendSwitch("use-mock-keychain");
+
+  if (!app.requestSingleInstanceLock()) {
+    console.error(`Octave is already open for profile ${launch.profile.id}. Its window has the focus now.`);
+    app.exit(0);
+    return;
+  }
+  run(launch, paths);
+}
+
+function run(launch: Launch, paths: ProfilePaths) {
+  const { profile, launchId } = launch;
+  const record = createDiagnostics(join(paths.logs, "main.jsonl"), { profileId: profile.id, launchId });
+  let window: BrowserWindow | undefined;
+  let core: CoreProcess | undefined;
+  let isStopping = false;
+  let hasStopped = false;
+  let isShown = false;
+  let hasBeenReady = false;
+  let lastCrash = -Infinity;
+  record("app.started");
+
+  const openWindow = () => {
+    if (window) return focusWindow(window, launch);
+    const opened = createWindow(launch, () => {
+      record("window.load-failed");
+      console.error("Octave could not load its window. Build it again with pnpm build, or restart pnpm dev.");
+      opened.destroy();
+      // Later windows may fail while a run continues. The next attempt to open one tries again.
+      if (!hasBeenReady) void stopCore().then(() => app.exit(1));
+    });
+    window = opened;
+    isShown = false;
+    record("window.opened");
+    opened.webContents.on("render-process-gone", (_event, { reason }) => {
+      record("window.crashed", { reason });
+      if (isStopping || window !== opened) return;
+      const isRepeated = Date.now() - lastCrash < crashPause;
+      lastCrash = Date.now();
+      window = undefined;
+      // The replacement comes first, because the app quits without a window on some systems.
+      if (isRepeated) console.error("The window crashed twice in a row. Open Octave again to retry.");
+      else openWindow();
+      setImmediate(() => opened.destroy());
+    });
+    opened.on("closed", () => {
+      if (window === opened) window = undefined;
+      record("window.closed");
+    });
+  };
+
+  const stopCore = async () => {
+    isStopping = true;
+    await core?.stop();
+    hasStopped = true;
+  };
+
+  const handle = (command: Command) => {
+    if (command.type === "instance.summary") {
+      return {
+        profileId: profile.id,
+        profileKind: profile.kind,
+        branch: launch.branch,
+        launchId,
+        scenario: launch.scenario,
+        electronVersion: process.versions.electron,
+      } satisfies InstanceSummary;
+    }
+    if (command.type === "window.ready") {
+      record("window.ready");
+      // A page that reloads during development must not take the focus from the editor.
+      if (window && !isShown) {
+        if (launch.keepFocus && !launch.hidden && !hasBeenReady) window.showInactive();
+        else focusWindow(window, launch);
+      }
+      isShown = true;
+      hasBeenReady = true;
+      return null;
+    }
+    if (!core) throw new Error("The core has not started");
+    return core.handle(command);
+  };
+
+  ipcMain.handle(channels.command, (event, input: unknown) => {
+    if (!isTrustedSender(event, window, launch)) {
+      record("command.rejected", { reason: "sender" });
+      throw new Error("This page may not send commands");
+    }
+    try {
+      return handle(parseCommand(input));
+    } catch (error) {
+      if (error instanceof InvalidCommandError) record("command.rejected", { reason: "payload" });
+      throw error;
+    }
+  });
+
+  app.on("second-instance", () => {
+    record("app.second-launch");
+    if (core) openWindow();
+  });
+  app.on("activate", () => {
+    if (core && !isStopping) openWindow();
+  });
+  app.on("window-all-closed", () => {
+    // On macOS the app and its runs stay alive without a window.
+    if (process.platform !== "darwin") app.quit();
+  });
+  app.on("before-quit", (event) => {
+    if (hasStopped) return;
+    // Also for a second quit, which would otherwise overtake the core while it closes the database.
+    event.preventDefault();
+    if (isStopping) return;
+    record("app.stopping");
+    void stopCore().then(() => app.quit());
+  });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
+
+  void app.whenReady().then(async () => {
+    session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    session.defaultSession.setPermissionCheckHandler(() => false);
+    if (!launch.hidden) app.dock?.setIcon(join(import.meta.dirname, "icon.png"));
+
+    const starting = new CoreProcess(
+      {
+        profileId: profile.id,
+        launchId,
+        scenario: launch.scenario,
+        databasePath: join(paths.data, "octave.db"),
+        logPath: join(paths.logs, "core.jsonl"),
+        ...(launch.stepDelay !== undefined && { stepDelay: launch.stepDelay }),
+        allowAgentControl: profile.kind === "test",
+      },
+      {
+        temporaryFolder: paths.tmp,
+        onEvent: (event) => window?.webContents.send(channels.workspaceEvent, event),
+        onExit: () => {
+          record("core.stopped");
+          if (!isStopping) window?.webContents.send(channels.coreStopped);
+        },
+      },
+    );
+    try {
+      await starting.ready;
+    } catch (error) {
+      console.error(`Octave could not open profile ${profile.id}: ${(error as Error).message}`);
+      app.exit(1);
+      return;
+    }
+    core = starting;
+    if (profile.kind === "test") {
+      Object.assign(globalThis, { octaveTest: { controlAgent: (control: AgentControl) => starting.controlAgent(control) } });
+    }
+    if (!isStopping) openWindow();
+  });
+}
+
+try {
+  start();
+} catch (error) {
+  // Every message here is written by Octave and has no path in it.
+  console.error(`Octave did not start: ${error instanceof Error ? error.message : "unknown error"}`);
+  app.exit(1);
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@octave/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./diagnostics": "./src/diagnostics.ts",
+    "./ids": "./src/ids.ts",
+    "./scenarios": "./src/scenarios.ts"
+  },
+  "dependencies": {
+    "@octave/contracts": "workspace:*"
+  }
+}

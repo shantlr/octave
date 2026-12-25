@@ -1,0 +1,175 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { test as base, _electron, type ElectronApplication, type Page } from "@playwright/test";
+import type { ProfileKind, ScenarioName } from "@octave/contracts";
+import { runIdFor } from "@octave/core/ids";
+import { fixtureIds } from "@octave/core/scenarios";
+import type { AgentControl, AgentStats } from "../../apps/desktop/src/core/protocol.ts";
+import type { Launch } from "../../apps/desktop/src/main/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../tools/launch.ts";
+import { expectGone, isAlive, listeners, processTree } from "./processes.ts";
+import { readDiagnostics, writeReport, type ReportedInstance } from "./report.ts";
+import { testRun } from "./test-run.ts";
+
+export const checkoutRun = runIdFor(fixtureIds.checkoutSubmission);
+export const checkoutRequest = `${checkoutRun}-permission-6`;
+
+const startTimeout = 20_000;
+
+interface LaunchOptions {
+  scenario?: ScenarioName;
+  build?: string;
+  kind?: ProfileKind;
+  rendererUrl?: string;
+}
+
+/** One running Octave with a real window. */
+export class Instance {
+  readonly app: ElectronApplication;
+  readonly launch: Launch;
+  electronVersion = "unknown";
+  readonly pid: number;
+  /** Set once the window exists. */
+  page!: Page;
+  #seenPids: number[] = [];
+
+  constructor(app: ElectronApplication, launch: Launch) {
+    this.app = app;
+    this.launch = launch;
+    this.pid = app.process().pid!;
+    this.pids();
+  }
+
+  get profileId() { return this.launch.profile.id; }
+  get launchId() { return this.launch.launchId; }
+  get scenario() { return this.launch.scenario; }
+
+  get message() { return this.page.getByRole("textbox", { name: "Message" }); }
+  get reply() { return this.page.getByTestId("reply").locator("p"); }
+  get needsYou() { return this.page.getByTestId("needs-you-count"); }
+  get permission() { return this.page.getByRole("region", { name: "Permission request" }); }
+
+  /** The row in a project's list. A shared discussion has one in each of its projects. */
+  row(project: string, title: string) {
+    return this.page.getByRole("region", { name: project }).getByRole("button", { name: title });
+  }
+
+  pids() {
+    this.#seenPids = [...new Set([...this.#seenPids, ...processTree(this.pid)])];
+    return this.#seenPids;
+  }
+
+  isRunning() { return isAlive(this.pid); }
+  diagnostics() { return readDiagnostics(join(this.launch.profile.root, "logs")); }
+
+  controlAgent(control: AgentControl): Promise<AgentStats> {
+    return this.app.evaluate((_electron, action) => (globalThis as unknown as { octaveTest: { controlAgent(control: AgentControl): Promise<AgentStats> } }).octaveTest.controlAgent(action), control);
+  }
+
+  async deliver(steps = 1) {
+    for (let step = 0; step < steps; step += 1) await this.controlAgent({ type: "deliver", runId: checkoutRun });
+  }
+
+  /** Ends the app the normal way and proves that nothing stays behind. */
+  async quit() {
+    const pids = this.pids();
+    const ports = listeners(pids);
+    await this.app.close();
+    await expectGone(pids);
+    const open = new Set(listeners());
+    const left = ports.filter((port) => open.has(port));
+    if (left.length > 0) throw new Error(`Still listening after quit: ${left.join(", ")}`);
+  }
+
+  /** Ends only the main process, as a crash would. The rest must notice by itself. */
+  async crash() {
+    const pids = this.pids();
+    process.kill(this.pid, "SIGKILL");
+    await expectGone(pids);
+  }
+
+  /** Last resort during cleanup. Touches only processes this instance started. */
+  kill() {
+    if (!this.isRunning()) return;
+    for (const pid of this.pids()) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+}
+
+/** Launches instances for one test, below a folder that disappears with it. */
+export class Lab {
+  readonly run = testRun();
+  readonly root: string;
+  readonly instances: Instance[] = [];
+  /** Instances that a test started by itself, so a failure report covers them too. */
+  readonly observed: ReportedInstance[] = [];
+
+  constructor() {
+    this.root = realpathSync(mkdtempSync(join(this.run.root, "test-")));
+    mkdirSync(join(this.root, "profiles"));
+  }
+
+  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl }: LaunchOptions = {}): Launch {
+    return {
+      profile: { id: profileId, root: join(this.root, "profiles", profileId), kind },
+      launchId: `${this.run.id}-${newId()}`,
+      branch: "test",
+      scenario,
+      hidden: !this.run.headed,
+      ...(rendererUrl !== undefined && { rendererUrl }),
+    };
+  }
+
+  async open(profileId: string, options: LaunchOptions = {}) {
+    const launch = this.settings(profileId, options);
+    const app = await _electron.launch({ timeout: startTimeout, executablePath: electronPath({ hidden: !this.run.headed }), args: [join(options.build ?? this.run.build, "main.js")], env: launchEnvironment(launch) }).catch((error: unknown) => {
+      // Playwright has ended the process by now. The report still needs what it logged.
+      const { profile, launchId, scenario } = launch;
+      this.observed.push({ profileId: profile.id, launchId, scenario, isRunning: () => false, diagnostics: () => readDiagnostics(join(profile.root, "logs")) });
+      throw error;
+    });
+    // Registered before anything else can fail, so cleanup and reports always know about it.
+    const instance = new Instance(app, launch);
+    this.instances.push(instance);
+    instance.electronVersion = await app.evaluate(() => process.versions["electron"]!);
+    instance.page = await app.firstWindow({ timeout: startTimeout });
+    await instance.page.getByTestId("profile").waitFor({ timeout: startTimeout });
+    return instance;
+  }
+
+  /** Launches without Playwright and waits for the process to end. */
+  openAndWait(launch: Partial<Launch> | undefined, build = this.run.build) {
+    const env = launchEnvironment(launch as Launch);
+    if (!launch) delete env["OCTAVE_LAUNCH"];
+    return spawnSync(electronPath({ hidden: !this.run.headed }), [join(build, "main.js")], { env, encoding: "utf8", timeout: 20_000 });
+  }
+
+  report(info: Parameters<typeof writeReport>[1], run = this.run) {
+    const electronVersion = this.instances[0]?.electronVersion ?? "not started";
+    return writeReport(run, info, electronVersion, [...this.instances, ...this.observed]);
+  }
+
+  close() {
+    for (const instance of this.instances) instance.kill();
+    rmSync(this.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+export const test = base.extend<{ lab: Lab }>({
+  lab: async ({}, use, info) => {
+    const lab = new Lab();
+    try {
+      await use(lab);
+      if (info.status !== info.expectedStatus) console.error(`Report: ${lab.report(info)}`);
+    } finally {
+      lab.close();
+    }
+  },
+});
+export { expect } from "@playwright/test";

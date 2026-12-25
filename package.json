@@ -1,0 +1,29 @@
+{
+  "name": "octave",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "postinstall": "pnpm --filter @octave/desktop exec install-electron --no",
+    "dev": "node tools/dev.ts",
+    "build": "node tools/build.ts",
+    "start": "node tools/start.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/desktop/src/renderer/tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "node tools/e2e.ts",
+    "baseline": "node tools/baseline.ts"
+  },
+  "devDependencies": {
+    "@octave/contracts": "workspace:*",
+    "@octave/core": "workspace:*",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@vitejs/plugin-react": "6.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

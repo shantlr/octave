@@ -1,0 +1,109 @@
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import react from "@vitejs/plugin-react";
+import { build, type InlineConfig, type Plugin, type Rolldown } from "vite";
+import { desktopRoot, repositoryRoot } from "./launch.ts";
+
+const source = join(desktopRoot, "src");
+
+export function rendererConfig(): InlineConfig {
+  return {
+    configFile: false,
+    root: join(source, "renderer"),
+    base: "./",
+    logLevel: "warn",
+    plugins: [react(), contentSecurityPolicy()],
+    server: { fs: { allow: [repositoryRoot] } },
+  };
+}
+
+function contentSecurityPolicy(): Plugin {
+  return {
+    name: "octave-content-security-policy",
+    transformIndexHtml(_html, { server }) {
+      // Hot reload needs an inline script, inline styles and a socket to its own server.
+      const content = server
+        ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:*"
+        : "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
+      return [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content }, injectTo: "head-prepend" }];
+    },
+  };
+}
+
+function processConfig(outDir: string, watch: boolean, input: Record<string, string>, output: Rolldown.OutputOptions): InlineConfig {
+  return {
+    configFile: false,
+    root: desktopRoot,
+    logLevel: "warn",
+    ssr: { noExternal: true },
+    build: {
+      ssr: true,
+      outDir,
+      emptyOutDir: false,
+      target: "node24",
+      watch: watch ? {} : null,
+      rolldownOptions: { input, external: ["electron"], output },
+    },
+  };
+}
+
+function processConfigs(outDir: string, watch: boolean) {
+  return [
+    processConfig(outDir, watch, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
+    // A sandboxed preload script must be a single CommonJS file.
+    processConfig(outDir, watch, { preload: join(source, "preload/preload.ts") }, { format: "cjs", entryFileNames: "preload.cjs" }),
+  ];
+}
+
+function prepare(outDir: string) {
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+  copyFileSync(join(repositoryRoot, "docs/brand/octave-app-icon.png"), join(outDir, "icon.png"));
+}
+
+/** A complete build that needs no server. */
+export async function buildDesktop(outDir: string) {
+  prepare(outDir);
+  try {
+    await Promise.all([build({ ...rendererConfig(), build: { outDir: join(outDir, "renderer"), emptyOutDir: false } }), ...processConfigs(outDir, false).map((config) => build(config))]);
+  } catch (error) {
+    // Half a build would start without a window.
+    rmSync(outDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/** Builds everything except the renderer, and again after each change. Resolves after the first build. */
+export async function watchProcesses(outDir: string, onRebuilt: () => void) {
+  prepare(outDir);
+  const watchers = (await Promise.all(processConfigs(outDir, true).map((config) => build(config)))) as Rolldown.RolldownWatcher[];
+  await Promise.all(
+    watchers.map(
+      (watcher) =>
+        new Promise<void>((resolve, reject) => {
+          let isFirst = true;
+          let hasFailed = false;
+          watcher.on("event", (event) => {
+            if (event.code === "START") hasFailed = false;
+            if (event.code === "ERROR") {
+              hasFailed = true;
+              console.error(event.error.message);
+              if (isFirst) reject(event.error);
+            }
+            // END also follows an error. The running Octave then keeps the last working build.
+            if (event.code !== "END" || hasFailed) return;
+            if (!isFirst) onRebuilt();
+            isFirst = false;
+            resolve();
+          });
+        }),
+    ),
+  );
+  return () => Promise.all(watchers.map((watcher) => watcher.close()));
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  await buildDesktop(join(desktopRoot, "out", "build"));
+  console.log("Built apps/desktop/out/build. Start it with pnpm start.");
+}

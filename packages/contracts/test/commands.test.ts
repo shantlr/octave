@@ -1,0 +1,36 @@
+import { expect, test } from "vitest";
+import { InvalidCommandError, maxMessageLength, parseCommand } from "../src/index.ts";
+
+test("valid commands pass unchanged", () => {
+  const commands = [
+    { type: "workspace.get" },
+    { type: "draft.save", discussionId: "d", text: "" },
+    { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello" },
+    { type: "request.answer", runId: "r", requestId: "q", decision: "deny" },
+  ];
+  for (const command of commands) expect(parseCommand(command)).toEqual(command);
+});
+
+test("text loses characters that the database cannot return", () => {
+  expect(parseCommand({ type: "draft.save", discussionId: "d", text: "a\0b" })).toEqual({ type: "draft.save", discussionId: "d", text: "ab" });
+});
+
+test.each([
+  null,
+  "workspace.get",
+  [],
+  {},
+  { type: "database.query", sql: "SELECT 1" },
+  { type: "workspace.get", path: "/" },
+  { type: "draft.save", discussionId: "d" },
+  { type: "draft.save", discussionId: "", text: "x" },
+  { type: "draft.save", discussionId: "x".repeat(201), text: "x" },
+  { type: "draft.save", discussionId: "d", text: "x".repeat(maxMessageLength + 1) },
+  { type: "message.submit", discussionId: "d", submissionId: "s", text: "  " },
+  { type: "request.answer", runId: "r", requestId: "q", decision: "always" },
+  { type: "draft.save", discussionId: "d\0", text: "" },
+  { type: "sidebar.resize", width: 199 },
+  { type: "sidebar.resize", width: 250.5 },
+])("invalid command %# is refused", (command) => {
+  expect(() => parseCommand(command)).toThrow(InvalidCommandError);
+});

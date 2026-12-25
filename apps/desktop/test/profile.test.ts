@@ -1,0 +1,78 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { LaunchError, parseLaunch } from "../src/main/launch.ts";
+import { developmentProfileId, isProfileName } from "../../../tools/launch.ts";
+import { prepareProfile } from "../src/main/profile.ts";
+
+let parent: string;
+beforeEach(() => {
+  parent = realpathSync(mkdtempSync(join(tmpdir(), "octave-profile-")));
+});
+afterEach(() => rmSync(parent, { recursive: true }));
+
+const profile = (id: string, root = join(parent, id)) => ({ id, root, kind: "test" as const });
+
+test("a new profile keeps all its folders below its own root and opens again", () => {
+  const paths = prepareProfile(profile("a"));
+  expect(Object.values(paths).every((path) => path.startsWith(join(parent, "a/")) && existsSync(path))).toBe(true);
+  expect(prepareProfile(profile("a"))).toEqual(paths);
+  expect(readdirSync(parent)).toEqual(["a"]);
+});
+
+test("unclear profile folders are refused and stay as they are", () => {
+  prepareProfile(profile("a"));
+  mkdirSync(join(parent, "other"));
+  writeFileSync(join(parent, "other", "notes.txt"), "mine");
+  writeFileSync(join(parent, "file"), "");
+  symlinkSync(join(parent, "a"), join(parent, "link"));
+  symlinkSync(parent, join(parent, "linked-parent"));
+
+  const refused = [
+    { ...profile("a"), root: "relative/a" },
+    { ...profile("a"), root: `${parent}/x/../a` },
+    { ...profile("b"), root: join(parent, "a") },
+    { ...profile("a"), kind: "development" as const },
+    profile("other"),
+    profile("file"),
+    profile("link"),
+    profile("a", join(parent, "linked-parent", "a")),
+    profile("a", join(parent, "missing", "a")),
+  ];
+  for (const candidate of refused) expect(() => prepareProfile(candidate), candidate.root).toThrow(LaunchError);
+  expect(readdirSync(join(parent, "other"))).toEqual(["notes.txt"]);
+});
+
+test("a data folder that leads elsewhere is refused", () => {
+  const { data } = prepareProfile(profile("a"));
+  rmSync(data, { recursive: true });
+  symlinkSync(tmpdir(), data);
+  expect(() => prepareProfile(profile("a"))).toThrow(LaunchError);
+});
+
+test("profile names are used in full or refused", () => {
+  const names = ["b", "checkout-passenger-types-a", "checkout-passenger-types-b", "x".repeat(28)];
+  expect(names.every(isProfileName)).toBe(true);
+  expect(new Set(names.map((name) => developmentProfileId(parent, name))).size).toBe(names.length);
+  for (const name of ["", "a_b", "A", "-a", "../a", "日本", "x".repeat(29)]) expect(isProfileName(name), name).toBe(false);
+});
+
+test("a launch needs complete and valid settings", () => {
+  const valid = { profile: profile("a"), launchId: "l", branch: "main", scenario: "empty", hidden: true };
+  expect(parseLaunch(JSON.stringify(valid))).toEqual(valid);
+  const invalid = [
+    undefined,
+    "{",
+    "null",
+    "{}",
+    ...[
+      { ...valid, profile: { ...valid.profile, id: "../a" } },
+      { ...valid, profile: { ...valid.profile, kind: "daily" } },
+      { ...valid, scenario: "unknown" },
+      { ...valid, rendererUrl: "http://127.0.0.1:1234/" },
+      { ...valid, profile: { ...valid.profile, kind: "development" }, rendererUrl: "https://example.com/" },
+    ].map((value) => JSON.stringify(value)),
+  ];
+  for (const json of invalid) expect(() => parseLaunch(json)).toThrow(LaunchError);
+});
