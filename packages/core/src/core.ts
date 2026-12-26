@@ -21,6 +21,7 @@ import {
   type ResendSteerResult,
   type Run,
   type RunFailure,
+  type RunUsage,
   type SaveDraftResult,
   type SteerResult,
   type SubmitResult,
@@ -39,7 +40,7 @@ import { Implementations, type ImplementationWorkspace } from "./implementations
 import { Ideas } from "./ideas/ideas.ts";
 import { runIdFor } from "./ids.ts";
 import type { MemoryPort } from "./memory/contract.ts";
-import { findMemoryPort } from "./memory/recall/find-port.ts";
+import { Capture, type MemoryOptions } from "./memory/capture/capture.ts";
 import { Recall, StaleKnowledge, type Context } from "./memory/recall/recall.ts";
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
@@ -63,8 +64,10 @@ export interface CoreOptions {
   downloadPrices?: () => Promise<string>;
   /** Holds the checkouts of all implementations of this profile, and nothing else. Without it, nothing can be implemented. */
   implementationFolder?: string;
+  /** What agents may report, and what may be spent on it. Without it, nothing is captured. */
+  memory?: MemoryOptions;
   /** Takes the place of the storage of project knowledge in a test. */
-  memory?: (store: Store) => MemoryPort;
+  memoryPort?: (store: Store) => MemoryPort;
 }
 
 interface Submission {
@@ -115,6 +118,9 @@ export class Core {
   readonly #briefs: Briefs;
   readonly #designs: Designs;
   readonly #implementations: Implementations;
+  readonly #memory: Capture;
+  /** For whoever answers a command about the memory. An edit here is a change like any other, so every window hears of it. */
+  readonly knowledge: MemoryPort;
   readonly #recall: Recall;
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
@@ -135,7 +141,7 @@ export class Core {
     this.#store = new Store(options.databasePath, undefined, options.backupBeforeMigration);
     this.#recall = new Recall({
       store: this.#store,
-      port: options.memory?.(this.#store) ?? findMemoryPort(this.#store),
+      port: options.memoryPort?.(this.#store) ?? this.#store.memory,
       change: (work) => this.#change(work),
       introductionFor: (discussionId) => this.#implementations?.introductionFor(discussionId),
     });
@@ -143,6 +149,34 @@ export class Core {
     this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
     this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId));
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
+    const ratesFor = (backendId: string, usage: RunUsage) => (usage.models ? pickRates(this.#rates, backendId, usage.models.map(({ modelId }) => modelId)) : null);
+    // Before anything changes, so it hears of every message, also of those that the last start left open.
+    this.#memory = new Capture({
+      store: this.#store,
+      agent: options.agent,
+      record: options.record,
+      change: (work) => this.#change(work),
+      isBusy: () => this.#links.size > 0 || this.#briefs.isAnyDrafting,
+      ratesFor,
+      onLive: () => void this.#refreshRates(),
+      cancelTimeout: options.cancelTimeout ?? 5000,
+      options: options.memory ?? {},
+    });
+    const { memory } = this.#store;
+    this.knowledge = {
+      read: (...input) => memory.read(...input),
+      source: (...input) => memory.source(...input),
+      edit: (...input) => {
+        let result: ReturnType<MemoryPort["edit"]> = "denied";
+        this.#change(() => {
+          result = memory.edit(...input);
+          return [];
+        });
+        return result;
+      },
+      stage: (input) => memory.stage(input),
+      manifest: (...input) => memory.manifest(...input),
+    };
     const stored = this.#store.cachedRates();
     this.#rates = stored && Date.parse(stored.observedAt) > Date.parse(bundledRates.observedAt) ? stored : bundledRates;
     const age = Date.now() - Date.parse(this.#rates.observedAt);
@@ -169,7 +203,7 @@ export class Core {
       agent: options.agent,
       record: options.record,
       change: (work) => this.#change(work),
-      ratesFor: (backendId, usage) => (usage.models ? pickRates(this.#rates, backendId, usage.models.map(({ modelId }) => modelId)) : null),
+      ratesFor,
       onLive: () => void this.#refreshRates(),
       cancelTimeout: options.cancelTimeout ?? 5000,
     });
@@ -184,6 +218,7 @@ export class Core {
       countEdits: (path) => this.review.countChanges(path),
       folder: options.implementationFolder,
     });
+    this.#memory.start();
   }
 
   handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): CommandResults[Type];
@@ -192,7 +227,7 @@ export class Core {
     switch (command.type) {
       case "workspace.get": {
         const snapshot = this.#store.snapshot();
-        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, runs: snapshot.runs.map((run) => this.#withActivity(run)), ...(this.#recall.isAvailable && { hasMemory: true }) };
+        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, runs: snapshot.runs.map((run) => this.#withActivity(run)) };
       }
       case "draft.save":
         return this.#saveDraft(command.discussionId, command.text);
@@ -330,8 +365,13 @@ export class Core {
   }
 
   usageTotals(scope: UsageScope): UsageTotals {
-    // A draft of a brief is no reply, but it uses the same subscription.
-    return sumReplies([...this.#store.usageRecords(scope), ...this.#store.briefs.usageRecords(scope)].map((record) => describeReply(record, this.#rates)));
+    // A draft of a brief and a request for the memory are no replies, but they use the same subscription.
+    return sumReplies([...this.#store.usageRecords(scope), ...this.#store.briefs.usageRecords(scope), ...this.#memory.usageRecords(scope)].map((record) => describeReply(record, this.#rates)));
+  }
+
+  /** What was captured in a discussion and what it cost, as counts and codes. */
+  memoryStatus(discussionId: string) {
+    return this.#memory.status(discussionId);
   }
 
   /** What an agent said about its subscription, without being asked for it. */
@@ -350,6 +390,7 @@ export class Core {
 
   close() {
     this.#isClosed = true;
+    this.#memory.close();
     this.review.close();
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     for (const link of [...this.#links.values()]) this.#closeLink(link);
@@ -534,7 +575,9 @@ export class Core {
 
   #connect(request: AgentRun, onMessage: (message: SteerableMessage) => void) {
     const { agent } = this.#options;
-    return agent.connectSteerable ? agent.connectSteerable(request, onMessage) : agent.connect(request, onMessage);
+    const link = this.#links.get(request.discussionId)!;
+    const offered = this.#memory.offer(request, link);
+    return this.#memory.attach(offered, link, agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage));
   }
 
   #noteSource(runId: string, { source = "sample" }: AgentConnection) {
@@ -545,6 +588,7 @@ export class Core {
   #runStarted({ id, discussionId }: Run) {
     this.#tallies.set(id, { startedAt: Date.now(), eventCount: 0, duplicateCount: 0, bytesWritten: 0 });
     this.#options.record("run.started", { discussionId, agentRunId: id });
+    this.#memory.yield();
   }
 
   /** Also after the end of a run, while the agent may still read a message and go on. */
@@ -703,6 +747,18 @@ export class Core {
     if (tally) tally.eventCount += 1;
 
     this.#options.record(`agent.${message.type}`, { ...diagnostic, ...(message.type === "failed" && { reason: message.code }) });
+    if (provesDelivery.has(message.type) && this.#memory.isUnproven(runId)) {
+      this.#change(() => {
+        this.#memory.proveDelivery(runId);
+        return [];
+      });
+    }
+    if ((message.type === "cancelled" || message.type === "failed") && message.isUnsent) {
+      this.#change(() => {
+        this.#memory.returnPrompt(runId);
+        return [];
+      });
+    }
     if (message.type === "completed" || message.type === "cancelled") {
       this.#keepProvenSession(run, message);
       this.#finish(run, message.type, { sequence: message.sequence });
@@ -857,8 +913,11 @@ export class Core {
 
   #change(work: () => WorkspaceChange[]) {
     const save = () => {
+      // Left by a change that failed and was taken back.
+      this.#store.memory.takeChanges();
       const changes = work();
-      return [...changes, ...this.#ideas.observe(changes)];
+      this.#memory.observe(changes);
+      return [...changes, ...this.#ideas.observe(changes), ...this.#store.memory.takeChanges()];
     };
     for (const change of this.#store.transaction(save)) this.#options.onEvent({ ...change, sequence: ++this.#sequence });
   }

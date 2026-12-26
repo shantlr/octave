@@ -38,13 +38,20 @@ export class RoutedConnector implements AgentConnector {
     return this.#for(run).connectSteerable(run, onMessage);
   }
 
+  offersTool(backendId: string) {
+    return this.#owning(backendId).offersTool?.(backendId) === true;
+  }
+
   canIsolate(backendId: string) {
-    const isLive = this.#live.catalog.backends.some(({ id }) => id === backendId);
-    return (isLive ? this.#live : this.#sample).canIsolate(backendId);
+    return this.#owning(backendId).canIsolate(backendId);
   }
 
   connectIsolated(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
     return this.#for(run).connectIsolated(run, onMessage);
+  }
+
+  #owning(backendId: string) {
+    return this.#live.catalog.backends.some(({ id }) => id === backendId) ? this.#live : this.#sample;
   }
 
   #for(run: AgentRun) {

@@ -51,7 +51,7 @@ In `live`, opening an agent choice starts both agents for a few seconds to read 
 - The terminal's provider keys do not reach the agents. Before each message, the agent has to report a subscription account. Anything else ends as `billing-unclear` or `signed-out`.
 - When the plan is used up, the run ends, so paid credits do not take over.
 - Nothing is sent a second time by itself.
-- `pnpm live` and `pnpm live:desktop` share a limit of 5 million tokens in 24 hours. It was 30 messages and 1.5 million tokens at first. Messages in the window are not in this count.
+- `pnpm live` and `pnpm live:desktop` share a limit of 20 million tokens in 24 hours. It was 30 messages and 1.5 million tokens at first, and then 5 million tokens. Messages in the window are not in this count.
 
 ## Speed and memory
 

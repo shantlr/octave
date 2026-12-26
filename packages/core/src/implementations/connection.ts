@@ -41,7 +41,7 @@ export function connectInWorkspace({ open, connect, onConnected, onMessage }: Op
     if (isOver) return;
     isOver = true;
     giveBack();
-    send({ type: "failed", code });
+    send({ type: "failed", code, isUnsent: true });
   };
   const steer = (submissionId: string, text: string) => {
     if (inner && "steer" in inner) (inner as SteerableConnection).steer(submissionId, text);
@@ -82,7 +82,7 @@ export function connectInWorkspace({ open, connect, onConnected, onMessage }: Op
       if (isOver) return;
       isOver = true;
       giveBack();
-      send({ type: "cancelled" });
+      send({ type: "cancelled", isUnsent: true });
     },
     close: () => {
       if (inner) {

@@ -114,7 +114,7 @@ test.each([
   [undefined, "billing-unclear"],
 ])("an account of kind %s sends nothing", async (identity, code) => {
   const { ended, prompts } = connect({ identity }, {}, { identity: 50 });
-  expect(await ended()).toMatchObject({ type: "failed", code });
+  expect(await ended()).toMatchObject({ type: "failed", code, isUnsent: true });
   expect(prompts()).toBe(0);
 });
 
@@ -125,7 +125,7 @@ test.each([
   ["paid credits", "extra_usage", "small", undefined],
 ])("a used up quota of %s", async (_, poolId, modelId, code) => {
   const { ended, prompts } = connect({ ...subscription, pools: [{ poolId, state: "exhausted" }] }, { selection: { backendId: "claude-code", modelId, thinkingId: null } });
-  expect(await ended()).toMatchObject(code ? { type: "failed", code } : { type: "completed" });
+  expect(await ended()).toMatchObject(code ? { type: "failed", code, isUnsent: true } : { type: "completed" });
   expect(prompts()).toBe(code ? 0 : 1);
 });
 

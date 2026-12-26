@@ -175,34 +175,10 @@ export function validateDecisionReport({ report, entries, deliveries, decisions 
     if (!proposal) return rejected("malformed");
     if (proposal.commitment !== "explicit") return rejected("not-explicit");
 
-    const { messageId, commentId, replacesDecisionId } = proposal;
-    const delivery = deliveryById.get(messageId);
-    const entry = entryById.get(messageId);
-    if (entry && entry.role !== "user") return rejected("not-user-message");
-    // A message on its way may have no entry yet.
-    if (delivery ? delivery.status !== "read" : entry) return rejected("delivery-unconfirmed");
-    if (!entry || !delivery) return rejected("unknown-source");
-
-    // The combined text of a review also contains the quoted passages, so a remark in it has to be named.
-    const comment = delivery.comments.find(({ id }) => id === commentId);
-    if (!comment && (commentId !== null || delivery.comments.length > 0)) return rejected("unknown-source");
-    const quote = comment?.quote ?? null;
-    if (quote && quote.entryId !== null && !entryById.has(quote.entryId)) return rejected("quote-out-of-scope");
-
-    const [found, another] = findExcerpt(withoutQuotes(comment?.text ?? entry.text), proposal.excerpt);
-    if (!found) return rejected("excerpt-not-found");
-    if (another) return rejected("excerpt-ambiguous");
-
-    const evidence: DecisionEvidence = {
-      discussionId,
-      messageId,
-      messageRunId: entry.runId,
-      reportedByRunId: runId,
-      commentId,
-      quote: quote && { entryId: quote.entryId, text: quote.text },
-      ...found,
-    };
-    const { position } = delivery;
+    const { messageId, replacesDecisionId } = proposal;
+    const located = findEvidence(proposal, { discussionId, runId, entryById, deliveryById });
+    if ("rejection" in located) return rejected(located.rejection);
+    const { evidence, position } = located;
 
     const isRepeatOf = (decision: KnownDecision) => hasSameSource(decision, evidence) || isSameText(decision.record.text, proposal.text);
     // Once a decision has ended, the user is free to make the same one again.
@@ -238,6 +214,39 @@ export function validateDecisionReport({ report, entries, deliveries, decisions 
     };
   };
   return report.proposals.map(check);
+}
+
+export interface EvidenceSource {
+  discussionId: string;
+  /** The run whose agent reports. */
+  runId: string;
+  /** Only of this discussion. */
+  entryById: ReadonlyMap<string, Entry>;
+  deliveryById: ReadonlyMap<string, UserMessageDelivery>;
+}
+
+/** Where the user wrote these words. Holds for everything that an agent claims to have read, not only for decisions. */
+export function findEvidence({ messageId, commentId, excerpt }: Pick<DecisionProposal, "messageId" | "commentId" | "excerpt">, { discussionId, runId, entryById, deliveryById }: EvidenceSource): { evidence: DecisionEvidence; position: number } | { rejection: DecisionRejection } {
+  const delivery = deliveryById.get(messageId);
+  const entry = entryById.get(messageId);
+  if (entry && entry.role !== "user") return { rejection: "not-user-message" };
+  // A message on its way may have no entry yet.
+  if (delivery ? delivery.status !== "read" : entry) return { rejection: "delivery-unconfirmed" };
+  if (!entry || !delivery) return { rejection: "unknown-source" };
+
+  // The combined text of a review also contains the quoted passages, so a remark in it has to be named.
+  const comment = delivery.comments.find(({ id }) => id === commentId);
+  if (!comment && (commentId !== null || delivery.comments.length > 0)) return { rejection: "unknown-source" };
+  const quote = comment?.quote ?? null;
+  if (quote && quote.entryId !== null && !entryById.has(quote.entryId)) return { rejection: "quote-out-of-scope" };
+
+  const [found, another] = findExcerpt(withoutQuotes(comment?.text ?? entry.text), excerpt);
+  if (!found) return { rejection: "excerpt-not-found" };
+  if (another) return { rejection: "excerpt-ambiguous" };
+  return {
+    evidence: { discussionId, messageId, messageRunId: entry.runId, reportedByRunId: runId, commentId, quote: quote && { entryId: quote.entryId, text: quote.text }, ...found },
+    position: delivery.position,
+  };
 }
 
 function rejected(reason: DecisionRejection, conflictingDecisionId: string | null = null): DecisionCheck {
@@ -309,12 +318,14 @@ function hasSameSource({ record, evidence: recorded }: KnownDecision, evidence: 
   return recorded ? overlaps(recorded, evidence) : record.sourceEntryId === evidence.messageId;
 }
 
-function overlaps(one: DecisionEvidence, other: DecisionEvidence) {
+type Place = Pick<DecisionEvidence, "messageId" | "commentId" | "start" | "end">;
+
+export function overlaps(one: Place, other: Place) {
   return one.messageId === other.messageId && one.commentId === other.commentId && one.start < other.end && other.start < one.end;
 }
 
 /** Only for repeats. Different words for the same thing are not recognized here. */
-function isSameText(one: string, other: string) {
+export function isSameText(one: string, other: string) {
   const plain = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").replace(/[\s.!]+$/, "").trimStart();
   return plain(one) === plain(other);
 }

@@ -1,0 +1,55 @@
+import { MCP_PROTOCOL_VERSION, McpOverAcpProvider, McpProtocolError, type ClientContext, type McpRequestHandler } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import type { AgentTool } from "@octave/core";
+import { toolServer } from "./providers.ts";
+
+const codes = { unknownMethod: -32601, invalidParams: -32602 };
+/** Neither the tool nor its description changes while a session is open, and nobody else may keep them. */
+const uncached = { ttlMs: 0, cacheScope: "private" };
+
+/**
+ * Serves one tool over the connection that a session has anyway. There is no program, no port of Octave and no setting of the
+ * person involved. The connection belongs to one run, so nobody else can call it, and no call can name another discussion.
+ */
+export class ToolServer {
+  readonly #provider = new McpOverAcpProvider();
+  readonly #tool: AgentTool;
+
+  constructor(tool: AgentTool) {
+    this.#tool = tool;
+  }
+
+  get handleRequest() {
+    return this.#provider.handleRequest;
+  }
+
+  /** `sessionId` is not known before the session is open, and nothing can be called before that. */
+  register(agent: ClientContext, sessionId: () => string | undefined) {
+    return this.#provider.registerServer(agent, {
+      name: toolServer,
+      handler: this.#handle,
+      admit: (request) => {
+        // A subagent has a session of its own. It did not get the message of the person, so it cannot report about it.
+        if (request.method === "tools/call" && request.requireSession() !== sessionId()) request.rejectSession();
+      },
+    }).declaration;
+  }
+
+  readonly #handle: McpRequestHandler = ({ method, params }) => {
+    const { name, title, description, inputSchema } = this.#tool;
+    switch (method) {
+      case "server/discover":
+        return { result: { resultType: "complete", ...uncached, supportedVersions: [MCP_PROTOCOL_VERSION], capabilities: { tools: {} } } };
+      case "tools/list":
+        this.#tool.onOffered();
+        // Codex asks the person first unless a tool says that it destroys nothing and stays on this computer.
+        return { result: { resultType: "complete", ...uncached, tools: [{ name, title, description, inputSchema, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }] } };
+      case "tools/call": {
+        if (params?.["name"] !== name) throw new McpProtocolError(codes.invalidParams, "Unknown tool");
+        const { text, isError } = this.#tool.call(params["arguments"]);
+        return { result: { resultType: "complete", content: [{ type: "text", text }], isError } };
+      }
+      default:
+        throw new McpProtocolError(codes.unknownMethod, "Unknown method");
+    }
+  };
+}

@@ -9,8 +9,7 @@ import { withhold, type Revoked } from "./withhold.ts";
 
 interface Host {
   store: Store;
-  /** Without it, everything works as it did before Octave had project knowledge. */
-  port: MemoryPort | undefined;
+  port: MemoryPort;
   change: (work: () => WorkspaceChange[]) => void;
   /** What a new session of an implementation has to know first. */
   introductionFor: (discussionId: string) => string | undefined;
@@ -30,7 +29,7 @@ export interface Context {
   /** The session to go on with. Missing when a new one starts. */
   previous: StoredSession | undefined;
   prompt: string;
-  knowledge: Knowledge | undefined;
+  knowledge: Knowledge;
 }
 
 interface Knowledge extends Selection {
@@ -57,22 +56,17 @@ export class Recall {
     this.#host = host;
   }
 
-  get isAvailable() {
-    return this.#host.port !== undefined;
-  }
-
   compose({ discussion, text, backendId }: ContextRequest): Context | HandoffOverflow {
     const { store, port, introductionFor } = this.#host;
     const latest = store.latestSession(discussion.id);
     // Another backend has answered since then, so an older session would miss a part of the discussion.
     const previous = latest?.backendId === backendId && latest.providerSessionId !== null ? latest : undefined;
-    if (!port && previous) return { status: "ready", session: "continued", previous, prompt: text, knowledge: undefined };
 
     // Until the first message or the person names it, the title says nothing.
     const title = discussion.isTitleProvisional ? "" : discussion.title;
     const topic = topicOf(text, title);
-    const frame = port?.read(discussion.id, latest?.id ?? null, buildQuery(text, title));
-    if (frame && previous && !this.#mustRenew(discussion.id, previous, frame)) {
+    const frame = port.read(discussion.id, latest?.id ?? null, buildQuery(text, title));
+    if (previous && !this.#mustRenew(discussion.id, previous, frame)) {
       const selection = selectKnowledge({ ...sourceOf(frame), sent: sentOf(frame), decisions: this.#decisionsOf(frame), handedOver: [], topic, homeProjectId: discussion.homeProjectId, limit: knowledgeLimit });
       if (selection.untold.length === 0) {
         const prompt = selection.text === "" ? text : [selection.text, messageMarker, text].join("\n\n");
@@ -82,14 +76,14 @@ export class Recall {
 
     const records = store.handoffRecords(discussion.id);
     const told = this.#told(discussion.id, records.entries);
-    const revoked = frame ? this.#revoked(discussion.id, frame, told, records.entries) : [];
-    const { decisions, entries: allowed } = frame ? withoutRevoked(records, frame, revoked) : records;
+    const revoked = this.#revoked(discussion.id, frame, told, records.entries);
+    const { decisions, entries: allowed } = withoutRevoked(records, frame, revoked);
     const handedOver = decisions.filter(({ status }) => status === "active");
     const required = handedOver.reduce((sum, decision) => sum + decision.text.length + decision.rationale.length, 0);
     const room = Math.max(0, defaultHandoffLimits.characters - required);
-    const selection = frame && selectKnowledge({ ...sourceOf(frame), sent: new Map(), decisions: records.decisions, handedOver, topic, corrected: correctedIds(frame, told), homeProjectId: discussion.homeProjectId, limit: Math.min(knowledgeLimit, room) });
-    const knowledge = selection?.text ?? "";
-    const entries = withhold(allowed, (selection?.untold ?? []).map(({ id }) => ({ id, text: undefined, entryId: null, runIds: told.get(id)!.runIds, isCorrected: true })));
+    const selection = selectKnowledge({ ...sourceOf(frame), sent: new Map(), decisions: records.decisions, handedOver, topic, corrected: correctedIds(frame, told), homeProjectId: discussion.homeProjectId, limit: Math.min(knowledgeLimit, room) });
+    const knowledge = selection.text;
+    const entries = withhold(allowed, selection.untold.map(({ id }) => ({ id, text: undefined, entryId: null, runIds: told.get(id)!.runIds, isCorrected: true })));
     // Decisions that do not fit are reported against the whole limit. Then there is no room for knowledge either.
     const handoff = buildDiscussionHandoff({ discussionId: discussion.id, decisions, entries, limits: { characters: defaultHandoffLimits.characters - knowledge.length } });
     if (handoff.status !== "ready") return handoff;
@@ -103,13 +97,12 @@ export class Recall {
       session: previous ? "renewed" : "new",
       previous: undefined,
       prompt: [introduction, before, text].filter((part) => part !== undefined).join("\n\n"),
-      knowledge: selection && frame && { ...selection, frame, revokedIds: new Set(revoked.map(({ id }) => id)) },
+      knowledge: { ...selection, frame, revokedIds: new Set(revoked.map(({ id }) => id)) },
     };
   }
 
   /** Belongs into the change that saves the run. */
   stage({ session, knowledge }: Context, { discussionId, sessionId, runId }: { discussionId: string; sessionId: string; runId: string }) {
-    if (!knowledge || !this.#host.port) return;
     const { used, frame, text } = knowledge;
     const refs = (items: Selected[]) => items.map(({ item: { id, revision } }) => ({ id, revision }));
     const result = this.#host.port.stage({
@@ -133,29 +126,28 @@ export class Recall {
     const discussion = store.findDiscussion(command.discussionId);
     switch (command.type) {
       case "memory.preview":
-        if (!port) return { status: "rejected", reason: "unavailable" };
         return discussion ? this.#preview({ discussion, text: command.text, backendId: command.agent?.backendId ?? null }) : { status: "rejected", reason: "unknown-discussion" };
       case "memory.source":
-        return (port && discussion && this.#source(port, discussion, command.ref)) || { status: "rejected", reason: "hidden" };
+        return (discussion && this.#source(port, discussion, command.ref)) || { status: "rejected", reason: "hidden" };
       case "memory.edit": {
-        if (!port || !discussion) return { status: "rejected", reason: "denied" };
+        if (!discussion) return { status: "rejected", reason: "denied" };
         const outcome: { result: ReturnType<MemoryPort["edit"]> } = { result: "denied" };
         this.#host.change(() => {
           outcome.result = port.edit(discussion.id, command.version, command.ref, command.edit);
-          // The storage of knowledge will report this itself. Remove it here once that is merged.
-          return outcome.result === "saved" ? [{ type: "memory.changed" }] : [];
+          // The real storage reports this itself. Only the one that takes its place in a test does not.
+          return outcome.result === "saved" && port !== store.memory ? [{ type: "memory.changed" }] : [];
         });
         return outcome.result === "saved" ? { status: "accepted" } : { status: "rejected", reason: outcome.result };
       }
       case "memory.past":
-        return port && discussion && store.findRun(command.runId)?.discussionId === discussion.id ? this.#past(port, discussion, command.runId) : { status: "rejected", reason: "unknown-run" };
+        return discussion && store.findRun(command.runId)?.discussionId === discussion.id ? this.#past(port, discussion, command.runId) : { status: "rejected", reason: "unknown-run" };
     }
   }
 
   #preview(request: ContextRequest): MemoryResults["memory.preview"] {
     const context = this.compose(request);
     if (context.status !== "ready") return { status: "rejected", reason: "decisions-too-long", characters: context.requiredCharacters, limit: context.availableCharacters };
-    const { used, related, text, frame } = context.knowledge!;
+    const { used, related, text, frame } = context.knowledge;
     const { discussion } = request;
     const excluded = new Set(frame.excludedIds);
     return {
@@ -205,7 +197,7 @@ export class Recall {
   /** Fields are picked one by one, so nothing else that a record carries can reach a window. */
   #view(discussionId: string, { id, revision, scope, topic, kind, state, text }: MemoryItem): KnowledgeItem {
     const shown = scope.kind === "project" ? { kind: scope.kind, projectId: scope.projectId } : { kind: scope.kind };
-    return { id, revision, scope: shown, topic, kind, state, text, hasSource: this.#host.port?.source(discussionId, { id, revision }) != null };
+    return { id, revision, scope: shown, topic, kind, state, text, hasSource: this.#host.port.source(discussionId, { id, revision }) !== null };
   }
 
   /** Nothing can be taken out of the history that a provider keeps. The only way is a session that never had it. */
@@ -230,7 +222,7 @@ export class Recall {
   #told(discussionId: string, entries: readonly Entry[]) {
     const told = new Map<string, Told>();
     for (const runId of new Set(entries.map((entry) => entry.runId))) {
-      const manifest = this.#host.port?.manifest(discussionId, runId);
+      const manifest = this.#host.port.manifest(discussionId, runId);
       for (const { id, revision } of [...(manifest?.selected ?? []), ...(manifest?.injected ?? [])]) {
         const earlier = told.get(id);
         told.set(id, { oldest: Math.min(revision, earlier?.oldest ?? revision), runIds: new Set(earlier?.runIds).add(runId) });
@@ -258,7 +250,7 @@ export class Recall {
 
   #entryOf(discussionId: string, { candidates }: MemoryFrame, id: string) {
     const item = candidates.find((candidate) => candidate.id === id);
-    return (item && this.#host.port!.source(discussionId, { id, revision: item.revision })?.entryId) ?? null;
+    return (item && this.#host.port.source(discussionId, { id, revision: item.revision })?.entryId) ?? null;
   }
 }
 
@@ -271,8 +263,8 @@ interface Told {
 const correctedIds = ({ candidates }: MemoryFrame, told: ReadonlyMap<string, Told>) => new Set(candidates.filter(({ id, revision }) => (told.get(id)?.oldest ?? revision) < revision).map(({ id }) => id));
 
 /** Decisions go out as such. The refs let a later message say that one of them changed. */
-function refsOf(selection: Selection | undefined, handedOver: readonly DecisionRecord[]) {
-  const items = (selection?.used ?? []).filter(({ use }) => use === "handoff").map(({ item }) => item);
+function refsOf(selection: Selection, handedOver: readonly DecisionRecord[]) {
+  const items = selection.used.filter(({ use }) => use === "handoff").map(({ item }) => item);
   return new Map([...Map.groupBy(items, (item) => decisionOf(item, handedOver)!.id)].map(([id, same]) => [id, same.map(refOf).join(", ")]));
 }
 

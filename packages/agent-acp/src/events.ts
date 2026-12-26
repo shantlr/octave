@@ -23,7 +23,8 @@ export type SessionEvent =
   /** The end of one turn. A session has more than one only when a message during a turn started the next. */
   | { type: "ended"; end: SessionEnd };
 
-export type SessionEnd = { type: "completed" } | { type: "cancelled" } | { type: "failed"; reason: RunFailure } | { type: "disconnected" };
+/** `isUnsent` when it ended before the first message was sent. */
+export type SessionEnd = { type: "completed" } | { type: "cancelled"; isUnsent?: true } | { type: "failed"; reason: RunFailure; isUnsent?: true } | { type: "disconnected" };
 
 /** Carries a code only. The backend's own text can quote private content. */
 export class SessionError extends Error {

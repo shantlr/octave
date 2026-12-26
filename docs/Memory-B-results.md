@@ -1,6 +1,6 @@
 # Memory B results
 
-A message can bring along what earlier discussions settled, and a Knowledge pane shows, corrects and excludes it. It is built against the shared contract and a stand-in. The real storage is Memory A. Without it, Octave behaves as before and has no Knowledge button.
+A message can bring along what earlier discussions settled, and a Knowledge pane shows, corrects and excludes it. The storage is [Memory A](Memory-A-results.md). Most tests and the live test still use a stand-in with sample knowledge.
 
     your message ──► words ──► MemoryPort.read ──► choose ──┬─► preview in the pane
                                                             └─► the message itself (same code)
@@ -59,25 +59,29 @@ More: [related history](previews/memory-b/02-related.png), [a correction](previe
 | New discussion, question below a long quote | Claude Code | "Nobody sees which agents wait for an answer." |
 | The decision from its handoff changed | Claude Code, same session | Sorted by name, in place of the earlier "stable order" |
 
+After the merge with Memory A it ran three times, still with the stand-in. Two passed. In the first, Codex failed to start at the switch, before anything was sent, and the cause was not found.
+
 Sending changed for every message, so `pnpm live:desktop` (36,738 tokens) and `pnpm live:steering` (65,484 tokens) ran as well, and passed.
 
 ## Limits
 
-- The storage is not merged, so nothing here has met real records or the search index.
+- Only a few tests use the real storage. The live test does not yet.
 - After an exclusion, every later change of the agent also leaves out replies that came after the fresh start, because nothing records when something was taken back.
 - A restart forgets what a session was started without. That can start a session fresh once more than needed.
 - Whether a message of yours says the same as an excluded entry is decided by two thirds of its words. Very different words get through.
 - An earlier message shows the words of now, marked "Changed since". The contract has no way to read the words of then.
 - The list is sorted again when a reply is complete. A menu that is open at that moment closes.
-- The width of the pane is forgotten when the window reloads. Its place in the database belongs to Memory A.
+- The width of the pane is forgotten when the window reloads.
 - The real agents were tried with short questions and the invented knowledge of the stand-in, not with long discussions.
 
-## To do when Memory A is merged
+## With the storage of Memory A
 
-1. Merge `packages/contracts/src/memory.ts`. A has only `MemoryChange` there, with the same shape.
-2. Use `store.memory` in `core.ts`, and remove `find-port.ts` and `hasMemory`.
-3. Remove `memory.changed` from `Recall.handle`, because the storage reports it.
-4. Run `recall.test.ts` and `memory.spec.ts` with the real storage, then remove `memoryStandIn` from the launch settings and from `live:memory`, and run that again.
-5. A decision that an agent got before knowledge existed is not in its record, so excluding it does not start that session fresh. Handle this for sessions from before the merge.
-6. The storage leaves out of `sent` and `manifest` what a discussion may no longer see. Nothing can stop being shared today. Once it can, the session has to start fresh, so the storage must still name it.
-7. Look at real outgoing messages with capture switched on. A adds a short reference note in `#connect`, which is not in "Exact text".
+It is connected since 2026-12-26: Octave always has a storage now, so the button is always there. Tests put A and B together in `end-to-end.test.ts` and `memory.spec.ts`. A decision that is saved while a session goes on reaches it with the next message.
+
+Still to do:
+
+1. Run `recall.test.ts`, the other scenarios and `live:memory` with the real storage, then remove `memoryStandIn` and `memoryPort`.
+2. A decision that an agent got before knowledge existed is not in its record, so excluding it does not start that session fresh. Handle this for sessions from before the merge.
+3. The storage leaves out of `sent` and `manifest` what a discussion may no longer see. Nothing can stop being shared today. Once it can, the session has to start fresh, so the storage must still name it.
+4. With capture switched on, a short reference note is added in `#connect`, which is not in "Exact text".
+5. A linked project gives no knowledge in the real storage. The stand-in does, so its tests are wider than that.

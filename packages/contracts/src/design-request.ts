@@ -7,6 +7,9 @@ export const designRequest = {
   keep: " Keep what I did not mention as it is.",
 } as const;
 
+/** Comes before the page that a change is about, when the Studio adds it to the message. */
+export const designPageIntro = "\n\nThis is the mockup I mean:\n\n";
+
 /** A message with only the words of the person. */
 export function withoutDesignRequest(text: string) {
   const { one, three, keep } = designRequest;

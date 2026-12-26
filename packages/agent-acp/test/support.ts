@@ -44,6 +44,8 @@ export interface FakeBehavior {
   onQuota?: (client: AgentContext) => Promise<QuotaPool[]> | QuotaPool[];
   /** Never answers the first message. */
   isStuck?: boolean;
+  /** Says that it can reach tools over the same connection. */
+  carriesTools?: boolean;
 }
 
 export interface FakeTurn {
@@ -57,7 +59,7 @@ export interface FakeTurn {
 }
 
 /** An adapter inside the test, with the real protocol over real bytes, and no process. */
-export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, forcedModel, pools = [], onQuota, isStuck }: FakeBehavior = {}) {
+export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, forcedModel, pools = [], onQuota, isStuck, carriesTools }: FakeBehavior = {}) {
   const calls: { method: string; params: unknown }[] = [];
   const up = new TransformStream<Uint8Array, Uint8Array>();
   const down = new TransformStream<Uint8Array, Uint8Array>();
@@ -88,7 +90,7 @@ export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, f
     .onRequest(methods.agent.initialize, async ({ params }) => {
       log("initialize", params);
       if (isStuck) await new Promise(() => {});
-      return { protocolVersion: PROTOCOL_VERSION, info: { name: "fake", version: "1.2.3" } };
+      return { protocolVersion: PROTOCOL_VERSION, info: { name: "fake", version: "1.2.3" }, ...(carriesTools && { capabilities: { session: { mcp: { acp: {} } } } }) };
     })
     .onRequest(methods.agent.auth.status, async ({ client }) => {
       if (identity !== undefined) await client.notify("_auth/status_update", { authStatus: { kind: identity } });

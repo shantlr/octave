@@ -6,8 +6,8 @@ interface ModelRequest {
   input: { type: string; output?: unknown }[];
 }
 
-/** Stands in for the model of Codex on this computer. It calls the tool `ping` of the server `notes` once, then answers. */
-export async function startLocalModel() {
+/** Stands in for the model of Codex on this computer. It calls one tool once for each message of the person, then answers. `input` gets everything that the model was sent. */
+export async function startLocalModel({ namespace, name, input } = { namespace: "mcp__notes", name: "ping", input: (_request: string): unknown => ({}) }) {
   const requests: ModelRequest[] = [];
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -16,10 +16,10 @@ export async function startLocalModel() {
       if (request.method !== "POST") return void response.writeHead(404).end();
       const body = JSON.parse(Buffer.concat(chunks).toString()) as ModelRequest;
       requests.push(body);
-      const hasCalled = body.input.some(({ type }) => type === "function_call_output");
+      const hasCalled = body.input.at(-1)?.type === "function_call_output";
       const item = hasCalled
         ? { type: "message", id: "message", role: "assistant", content: [{ type: "output_text", text: "Done" }] }
-        : { type: "function_call", id: "call", call_id: "call", namespace: "mcp__notes", name: "ping", arguments: "{}" };
+        : { type: "function_call", id: "call", call_id: "call", namespace, name, arguments: JSON.stringify(input(JSON.stringify(body.input))) };
       const events = [
         { type: "response.created", response: { id: "response" } },
         { type: "response.output_item.done", output_index: 0, item },

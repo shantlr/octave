@@ -76,7 +76,8 @@ test("Claude to Codex to Claude: each new session gets decisions and history onc
   decide("d1", "Use SQLite", { rationale: "One file" });
 
   submit("claude-code", "two");
-  expect(last().run).toMatchObject({ prompt: "Question two", handoff: null, session: { providerSessionId: "claude-1" } });
+  // The session goes on, and hears of the decision that was saved in the meantime.
+  expect(last().run).toMatchObject({ prompt: expect.stringMatching(/"text":"Use SQLite"}\n\nThe person now writes:\n\nQuestion two$/), handoff: null, session: { providerSessionId: "claude-1" } });
   finish("completed", null, "Answer two");
 
   submit("codex", "three");
@@ -179,7 +180,8 @@ test("a revoked decision is gone from the next session, a changed one has its ne
   decide("d1", "Use Redis", { status: "withdrawn" });
   decide("d2", "Port 443");
   submit("claude-code", "three");
-  expect(texts(last().run.prompt)).toEqual(["Port 443", "Question one", "Answer one", "Question two", "Answer two"]);
+  // Codex had read what is withdrawn now, so its answer can rest on that.
+  expect(texts(last().run.prompt)).toEqual(["Port 443", "Question one", "Answer one", "Question two"]);
   core.close();
 });
 
@@ -192,7 +194,7 @@ test("a restart keeps the session, and a switch after it gets the whole discussi
 
   const second = start();
   second.submit("claude-code", "two");
-  expect(second.last().run).toMatchObject({ prompt: "Question two", session: { providerSessionId: "claude-1" } });
+  expect(second.last().run).toMatchObject({ prompt: expect.stringMatching(/"text":"Use SQLite"}\n\nThe person now writes:\n\nQuestion two$/), session: { providerSessionId: "claude-1" } });
   second.last().send({ type: "text", sequence: 1, text: "Half an " });
   second.last().send({ type: "text", sequence: 2, text: "answer" });
   second.core.close();

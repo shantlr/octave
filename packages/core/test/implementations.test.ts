@@ -7,6 +7,7 @@ import { emptyBrief, renderBrief, type AgentSelection, type CoreCommand, type De
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AgentConnector, AgentMessage, AgentRun } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
+import type { MemoryOptions } from "../src/memory/capture/capture.ts";
 import { sampleCatalog, sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import type { SteerableConnection, SteerableMessage } from "../src/steering.ts";
@@ -68,6 +69,7 @@ class Worker {
 
 class Crew implements AgentConnector {
   readonly catalog = sampleCatalog;
+  offersTool() { return true; }
   readonly workers: Worker[] = [];
   /** Runs in the checkout for as long as the agent does. */
   program: string | undefined;
@@ -106,11 +108,11 @@ class Crew implements AgentConnector {
   }
 }
 
-function start(crew = new Crew()) {
+function start(crew = new Crew(), memory: MemoryOptions = {}) {
   const events: WorkspaceEvent[] = [];
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
   const records: { name: string; reason: string | undefined }[] = [];
-  const core = new Core({ databasePath: join(folder, "octave.db"), implementationFolder: join(folder, "implementations"), scenario, agent: crew, record: (name, details) => records.push({ name, reason: details?.reason }), onEvent: (event) => events.push(event) });
+  const core = new Core({ databasePath: join(folder, "octave.db"), implementationFolder: join(folder, "implementations"), scenario, agent: crew, memory, record: (name, details) => records.push({ name, reason: details?.reason }), onEvent: (event) => events.push(event) });
   cores.push(core);
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
@@ -151,8 +153,8 @@ const until = (check: () => void) => vi.waitFor(check, { timeout: 20_000, interv
 const reaches = (octave: Octave, discussionId: string, status: Implementation["status"]) => until(() => expect(octave.found(discussionId).status).toBe(status));
 
 /** A repository in a project, and everything for a quick fix. */
-async function prepared({ setupCommand = null, crew = new Crew() }: { setupCommand?: string | null; crew?: Crew } = {}) {
-  const octave = start(crew);
+async function prepared({ setupCommand = null, crew = new Crew(), memory }: { setupCommand?: string | null; crew?: Crew; memory?: MemoryOptions } = {}) {
+  const octave = start(crew, memory);
   const root = app();
   const repositoryId = await octave.add(octaveProject, root);
   const { branches } = await octave.look(repositoryId);
@@ -208,6 +210,26 @@ test("an approved brief goes to an agent in a checkout of its own, and the origi
   expect(git(root, "rev-parse", "main")).toBe(git(root, "rev-parse", "HEAD"));
   // The planning discussion did not change either.
   expect(octave.workspace().runs.filter((run) => run.discussionId === diagnostics)).toEqual([]);
+});
+
+test("a launch settles nothing new for the memory, and what the person says there later can", async () => {
+  const { octave, request, crew } = await prepared({ memory: { capture: true } });
+  const discussionId = idOf(octave.launch(request()));
+  await until(() => expect(crew.workers).toHaveLength(1));
+  const [worker] = crew.workers;
+  expect(worker!.run.tool).toBeDefined();
+  expect(worker!.run.prompt).not.toContain("octave-reference");
+  worker!.reply();
+  await reaches(octave, discussionId, "started");
+  expect(octave.core.memoryStatus(discussionId).gaps).toEqual([]);
+
+  await until(() => expect(octave.submit(discussionId, "later", "Prices are always whole numbers")).toMatchObject({ status: "accepted" }));
+  await until(() => expect(crew.workers).toHaveLength(2));
+  const later = crew.workers[1]!;
+  const [, message] = /has the reference (m-[0-9a-f]+)/.exec(later.run.prompt)!;
+  later.run.tool!.call({ items: [{ message, quote: "Prices are always whole numbers", kind: "decision", status: "settled", topic: "Prices", statement: "Prices are whole numbers" }] });
+  later.reply();
+  expect(octave.core.knowledge.read(diagnostics, null).candidates).toMatchObject([{ text: "Prices are whole numbers", scope: { kind: "project" } }]);
 });
 
 test("the same launch twice is one implementation, and another one with its ID is refused", async () => {

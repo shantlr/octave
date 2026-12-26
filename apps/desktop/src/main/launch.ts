@@ -21,8 +21,15 @@ export interface Launch {
   rendererUrl?: string;
   /** Without it, there are only sample agents. */
   agents?: AgentAccess;
-  /** A module that plays the storage of project knowledge. Only for tests and live tests, until Octave has a real one. The installed app has no launch settings, so it cannot name one. */
+  /** Lets agents report knowledge. Missing means off. Only for development and tests. */
+  memory?: MemoryAccess;
+  /** A module that plays the storage of project knowledge. Only for tests and live tests. The installed app has no launch settings, so it cannot name one. */
   memoryStandIn?: string;
+}
+
+export interface MemoryAccess {
+  /** An allowance for requests of their own in any 24 hours, which look again at what no agent reported. Without it, there are none. */
+  tokensPerDay?: number;
 }
 
 export const launchVariable = "OCTAVE_LAUNCH";
@@ -45,7 +52,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memoryStandIn } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, memoryStandIn } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -65,6 +72,7 @@ export function parseLaunch(json: string | undefined): Launch {
   return {
     ...(memoryStandIn !== undefined && { memoryStandIn }),
     ...(agents !== undefined && { agents: parseAgents(agents, kind as ProfileKind) }),
+    ...(memory !== undefined && { memory: parseMemory(memory) }),
     profile: { id, root, kind: kind as ProfileKind },
     launchId,
     branch,
@@ -87,6 +95,13 @@ function parseAgents(value: unknown, kind: ProfileKind): AgentAccess {
   // Tests run often and without anyone watching.
   if (mode === "live" && kind === "development") return { mode };
   throw new LaunchError("The agent setting is not valid");
+}
+
+function parseMemory(value: unknown): MemoryAccess {
+  const { tokensPerDay } = object(value);
+  if (tokensPerDay === undefined) return {};
+  if (typeof tokensPerDay !== "number" || !Number.isSafeInteger(tokensPerDay) || tokensPerDay <= 0) throw new LaunchError("The allowance for the memory is not valid");
+  return { tokensPerDay };
 }
 
 function object(value: unknown) {

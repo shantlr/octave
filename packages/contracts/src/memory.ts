@@ -68,7 +68,7 @@ export type MemoryCommand =
 export interface MemoryResults {
   "memory.preview":
     | { status: "loaded"; preview: KnowledgePreview }
-    | { status: "rejected"; reason: "unavailable" | "unknown-discussion" }
+    | { status: "rejected"; reason: "unknown-discussion" }
     | { status: "rejected"; reason: "decisions-too-long"; characters: number; limit: number };
   "memory.source":
     | { status: "loaded"; excerpt: string; /** The message that has these words, where this discussion may lead to it. */ place: { discussionId: string; entryId: string } | null }

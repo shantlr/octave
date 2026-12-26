@@ -6,18 +6,19 @@ import { parseArgs } from "node:util";
 import { createServer } from "vite";
 import { readProfileMarker } from "../apps/desktop/src/main/profile.ts";
 import { rendererConfig, watchProcesses } from "./build.ts";
-import { currentBranch, desktopRoot, developmentProfile, electronPath, fail, launchEnvironment, newId, parseAgents, parseScenario } from "./launch.ts";
+import { currentBranch, desktopRoot, developmentProfile, electronPath, fail, launchEnvironment, newId, parseAgents, parseMemory, parseScenario } from "./launch.ts";
 
 // An inherited "production" would silently turn hot reload off.
 process.env["NODE_ENV"] = "development";
 
 const { values } = parseArgs({
-  options: { scenario: { type: "string", default: "busy-workspace" }, profile: { type: "string" }, agents: { type: "string", default: "samples" }, reset: { type: "boolean", default: false }, hidden: { type: "boolean", default: false } },
+  options: { scenario: { type: "string", default: "busy-workspace" }, profile: { type: "string" }, agents: { type: "string", default: "samples" }, memory: { type: "string", default: "off" }, "memory-tokens": { type: "string" }, reset: { type: "boolean", default: false }, hidden: { type: "boolean", default: false } },
 });
 const scenario = parseScenario(values.scenario);
 const profile = developmentProfile(values.profile);
 const launchId = newId();
 const agents = parseAgents(values.agents);
+const memory = parseMemory(values.memory, values["memory-tokens"]);
 
 if (values.reset) resetProfile();
 markCheckout(profile);
@@ -53,7 +54,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 
 function launch({ keepFocus = false } = {}) {
   electron = spawn(electronPath({ hidden: values.hidden }), [join(outDir, "main.js")], {
-    env: launchEnvironment({ profile, launchId, branch: currentBranch(), scenario, hidden: values.hidden, keepFocus, ...agents, stepDelay: 700, rendererUrl }),
+    env: launchEnvironment({ profile, launchId, branch: currentBranch(), scenario, hidden: values.hidden, keepFocus, ...agents, ...memory, stepDelay: 700, rendererUrl }),
     stdio: "inherit",
   });
   electron.once("exit", (code) => {

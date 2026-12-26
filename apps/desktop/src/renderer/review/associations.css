@@ -16,8 +16,9 @@
   .review-button span { display: none; }
 }
 @container (max-width: 430px) {
-  .conversation > header:has(> .review-button) { gap: 4px; }
-  .conversation > header:has(> .review-button) > :is(.outline, .primary) { padding-inline: 8px; }
+  .conversation > header { gap: 4px; }
+  .conversation > header > :is(.outline, .primary) { padding-inline: 8px; }
+  .conversation > header > strong { min-width: 40px; }
 }
 /* Comments on code in a sent message. */
 .bubble.with-code { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }

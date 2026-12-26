@@ -1,5 +1,5 @@
 import type { DesignRevision, DesignsSnapshot, Entry, Run } from "@octave/contracts";
-import { directionLetter, fencedHtml, omittedHtml, withoutDesignRequest, withoutHtml } from "@octave/contracts";
+import { designPageIntro, directionLetter, fencedHtml, omittedHtml, withoutDesignRequest, withoutHtml } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { askInDraft } from "../src/renderer/studio/ask.ts";
 import { pastedHtml } from "../src/renderer/studio/fenced-html.ts";
@@ -43,6 +43,8 @@ test("a request never replaces what is written, and asking twice adds nothing", 
   expect(askInDraft(kept.text, { type: "directions" })).toEqual(kept);
   const change = askInDraft("larger title", { type: "changes", title: "Prices", label: "A2", html: "<pre>```</pre>" });
   expect(change.text.startsWith("Change the mockup “Prices” (A2): larger title\n\n")).toBe(true);
+  // The memory looks for these words, so that nothing in the page counts as said by the person.
+  expect(change.text).toContain(`${designPageIntro}\`\`\`\`html\n<pre>`);
   // The page itself has a fence, so the one around it is longer.
   expect(fencedHtml(change.text)).toEqual(["<pre>```</pre>"]);
 });

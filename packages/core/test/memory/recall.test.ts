@@ -31,7 +31,8 @@ type Agent = "claude-code" | "codex";
 const agentOf = (backendId: Agent) => ({ backendId, modelId: null, thinkingId: null });
 const inOctave = { kind: "project", projectId: octave } as const;
 
-function start({ hasMemory = true, wrap = (port: MemoryPort) => port, searches = false } = {}) {
+/** `isReal` uses the storage of Octave. */
+function start({ isReal = false, wrap = (port: MemoryPort) => port, searches = false } = {}) {
   const connected: { run: AgentRun; send: (message: SteerableMessage) => void }[] = [];
   const events: WorkspaceEvent[] = [];
   const recorded: unknown[] = [];
@@ -42,8 +43,8 @@ function start({ hasMemory = true, wrap = (port: MemoryPort) => port, searches =
     scenario: { ...scenarios["busy-workspace"], submission: undefined as never },
     record: (name, details) => recorded.push({ name, ...details }),
     onEvent: (event) => events.push(event),
-    ...(hasMemory && {
-      memory: (store) => {
+    ...(!isReal && {
+      memoryPort: (store) => {
         memory = new FakeMemory({
           searches,
           projectsOf: (id) => {
@@ -90,7 +91,7 @@ function start({ hasMemory = true, wrap = (port: MemoryPort) => port, searches =
       const { run, send } = last();
       send({ type: "session", sequence: 1, providerSessionId, effective: null });
       send({ type: "text", sequence: 2, text });
-      if (hasMemory) memory.deliver(run.runId);
+      if (!isReal) memory.deliver(run.runId);
       send({ type: "completed", sequence: 3 });
     },
     edit(id: string, edit: Extract<CoreCommand, { type: "memory.edit" }>["edit"], discussionId: string = diagnostics) {
@@ -101,15 +102,14 @@ function start({ hasMemory = true, wrap = (port: MemoryPort) => port, searches =
   };
 }
 
-test("without storage for knowledge, everything stays as it was", () => {
-  const { submit, answer, prompt, last, handle } = start({ hasMemory: false });
+test("with nothing recorded, a message goes out as it was written", () => {
+  const { submit, answer, prompt, last, handle } = start({ isReal: true });
   submit("one", "First");
   expect(prompt()).toBe("First");
   answer("Yes");
   submit("two", "Second");
   expect(last().run).toMatchObject({ prompt: "Second", session: { providerSessionId: "claude-code-1" } });
-  expect(handle({ type: "workspace.get" }).hasMemory).toBeUndefined();
-  expect(handle({ type: "memory.preview", discussionId: diagnostics, text: "", agent: null })).toEqual({ status: "rejected", reason: "unavailable" });
+  expect(handle({ type: "memory.past", discussionId: diagnostics, runId: runIdFor("two") })).toMatchObject({ status: "loaded", used: [] });
 });
 
 test("the first proof: another discussion keeps History reachable, and the preview is what goes out", () => {

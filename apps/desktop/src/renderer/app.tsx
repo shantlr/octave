@@ -283,12 +283,10 @@ export function App() {
                   Ideas
                 </button>
               )}
-              {workspace.hasMemory && (
-                <button className="outline knowledge-button" aria-label="Knowledge" aria-pressed={knowledge.isOpen(discussion.id)} title="What the agent is told besides your message" onClick={() => knowledge.toggle(discussion.id)}>
-                  <Icon name="knowledge" />
-                  <span>Knowledge</span>
-                </button>
-              )}
+              <button className="outline knowledge-button" aria-label="Knowledge" aria-pressed={knowledge.isOpen(discussion.id)} title="What the agent is told besides your message" onClick={() => knowledge.toggle(discussion.id)}>
+                <Icon name="knowledge" />
+                <span>Knowledge</span>
+              </button>
               <ReviewButton discussion={discussion} repositories={workspace.repositories} implementation={implementation} disabled={coreStopped} />
               {!implementation && (
                 <button className="primary" disabled={coreStopped} onClick={() => setPanel({ type: "handoff" })}>
@@ -323,7 +321,7 @@ export function App() {
           <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
         </>
       )}
-      {workspace?.hasMemory && discussion && project && !ideasProject && knowledge.isOpen(discussion.id) && (
+      {workspace && discussion && project && !ideasProject && knowledge.isOpen(discussion.id) && (
         <>
           <KnowledgePane
             key={`knowledge-${discussion.id}`}

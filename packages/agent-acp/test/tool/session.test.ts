@@ -1,0 +1,77 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { methods, type AgentContext } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import type { AgentTool } from "@octave/core";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AcpConnector } from "../../src/connector.ts";
+import { fakeAdapter, run, type FakeBehavior } from "../support.ts";
+
+let folder: string;
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "octave-tool-"));
+});
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+const calls: unknown[] = [];
+let offered = 0;
+const tool: AgentTool = { name: "report", title: "Report", description: "Reports", inputSchema: { type: "object" }, onOffered: () => (offered += 1), call: (input) => (calls.push(input), { text: "Received", isError: false }) };
+beforeEach(() => {
+  calls.length = 0;
+  offered = 0;
+});
+
+async function play(behavior: FakeBehavior, change: Parameters<typeof run>[0] = {}, isolated = false) {
+  const fake = fakeAdapter({ identity: "account", ...behavior });
+  const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5 });
+  const types: string[] = [];
+  const connection = connector[isolated ? "connectIsolated" : "connect"](run({ tool, ...change }), ({ type }) => types.push(type));
+  await vi.waitFor(() => expect(types.at(-1)).toMatch(/completed|failed/), 3000);
+  connection.close();
+  await connector.closeAll();
+  return { ...fake, opened: fake.calls.find(({ method }) => method === "new" || method === "resume")!.params as { mcpServers?: { type: string; name: string; serverId: string }[]; _meta?: unknown } };
+}
+
+const ask = (client: AgentContext, serverId: string, method: string, params: object, sessionId?: string) =>
+  client.request(methods.client.mcp.message, { serverId, requestId: `${method}-${Math.random()}`, method, params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } }, ...(sessionId && { sessionId }) } as never) as Promise<unknown>;
+
+test.each([["a new", null, "new"], ["a resumed", "session-1", "resume"]])("%s session gets the tool, which only its own turn can use", async (_, providerSessionId, method) => {
+  const outcomes: Record<string, unknown> = {};
+  let serverId = "";
+  const fake = fakeAdapter({
+    identity: "account",
+    carriesTools: true,
+    onPrompt: async ({ client, say }) => {
+      serverId = (fake.calls.find((call) => call.method === method)!.params as { mcpServers: { serverId: string }[] }).mcpServers[0]!.serverId;
+      const input = { name: "report", arguments: { items: [] } };
+      outcomes["list"] = await ask(client, serverId, "tools/list", {});
+      outcomes["own"] = await ask(client, serverId, "tools/call", input, "session-1");
+      for (const [name, request] of Object.entries({
+        "another session": () => ask(client, serverId, "tools/call", input, "session-2"),
+        "no session": () => ask(client, serverId, "tools/call", input),
+        "another tool": () => ask(client, serverId, "tools/call", { ...input, name: "bash" }, "session-1"),
+        "another server": () => ask(client, "octave:other", "tools/call", input, "session-1"),
+        "another method": () => ask(client, serverId, "resources/list", {}, "session-1"),
+      })) outcomes[name] = await request().then((result) => JSON.stringify(result).includes(`"error"`) ? "refused" : "allowed", () => "refused");
+      await say("Done");
+    },
+  });
+  const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5 });
+  const types: string[] = [];
+  const connection = connector.connect(run({ tool, session: { id: "row", providerSessionId } }), ({ type }) => types.push(type));
+  await vi.waitFor(() => expect(types).toContain("completed"), 3000);
+  connection.close();
+  await connector.closeAll();
+  expect(JSON.stringify(outcomes["list"])).toContain(`"report"`);
+  expect(JSON.stringify(outcomes["own"])).toContain("Received");
+  expect(outcomes).toMatchObject({ "another session": "refused", "no session": "refused", "another tool": "refused", "another server": "refused", "another method": "refused" });
+  expect(calls).toEqual([{ items: [] }]);
+  expect(offered).toBe(1);
+});
+
+test("an adapter that cannot carry it, a run without it and an isolated request get no tool", async () => {
+  expect((await play({})).opened.mcpServers).toBeUndefined();
+  expect((await play({ carriesTools: true }, { tool: undefined } as never)).opened.mcpServers).toBeUndefined();
+  expect((await play({ carriesTools: true }, {}, true)).opened.mcpServers).toBeUndefined();
+  expect(offered).toBe(0);
+});

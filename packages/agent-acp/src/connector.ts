@@ -110,6 +110,11 @@ export class AcpConnector implements AgentConnector {
     });
   }
 
+  /** Both adapters carry it. One that stops doing so opens its session without the tool. */
+  offersTool(backendId: string) {
+    return backendIds.some((id) => id === backendId);
+  }
+
   canIsolate(backendId: string) {
     return backendIds.some((id) => id === backendId && isolated(providers[id]) !== undefined);
   }
@@ -125,7 +130,7 @@ export class AcpConnector implements AgentConnector {
       return this.#open(run, (message) => isSteerMessage(message) || onMessage(message), {
         provider,
         cwd,
-        limits: { tokens: isolatedTokens, ...this.#options.limits },
+        limits: { tokens: Math.min(run.tokenLimit ?? isolatedTokens, isolatedTokens), ...this.#options.limits },
         onClosing: (closing) => void closing.finally(removeFolder),
       });
     } catch (error) {
@@ -169,6 +174,8 @@ export class AcpConnector implements AgentConnector {
       ...(released && { released }),
       ...(run.handoff && { handoff: describeHandoff(run.handoff) }),
       ...(limits && { limits }),
+      // An isolated request is offered no tool at all.
+      ...(run.tool && !provider.isIsolated && { tool: run.tool }),
       onEvent: (event) => {
         if (event.type === "text" && !event.startsMessage) return batch.add(event.text);
         if (event.type === "ended" && event.end.type === "failed" && event.end.reason === "signed-out") this.#forgetQuota(backendId);
@@ -316,7 +323,7 @@ function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (k
     case "session":
       return { type: "session", providerSessionId: event.providerSessionId, effective: event.selection };
     case "ended":
-      return event.end.type === "failed" ? { type: "failed", code: event.end.reason } : event.end;
+      return event.end.type === "failed" ? { type: "failed", code: event.end.reason, ...(event.end.isUnsent && { isUnsent: true }) } : event.end;
     default:
       return event;
   }

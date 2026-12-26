@@ -127,8 +127,6 @@ export interface WorkspaceSnapshot {
   sidebarWidth: number;
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
-  /** Missing as long as this Octave keeps no project knowledge. */
-  hasMemory?: boolean;
 }
 
 export type WorkspaceChange =

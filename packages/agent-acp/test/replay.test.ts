@@ -84,7 +84,7 @@ test("another choice than in the recording ends the replay", async () => {
   const connector = new AcpConnector({ folder, start: (_, cwd) => replay(recording("claude-code-read"), cwd, { onMismatch: (reason) => mismatches.push(reason) }) });
   const messages: AgentMessage[] = [];
   connector.connect(run({ selection: { backendId: "claude-code", modelId: "opus", thinkingId: null } }), (message) => messages.push(message));
-  await vi.waitFor(() => expect(messages).toEqual([{ type: "failed", code: "start-failed", sequence: 1 }]));
+  await vi.waitFor(() => expect(messages).toEqual([{ type: "failed", code: "start-failed", isUnsent: true, sequence: 1 }]));
   expect(mismatches).toEqual(["Octave sent another configOptions with session/new"]);
 });
 

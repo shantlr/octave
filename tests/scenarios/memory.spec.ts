@@ -5,7 +5,7 @@ import { repositoryRoot } from "../../tools/launch.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
-/** The real window, core and adapters. Played: the storage of knowledge, until that is merged, and the agents below their adapters. */
+/** The real window, core and adapters. Played: the agents below their adapters, and the storage of knowledge where sample knowledge is needed. */
 const test = base.extend<{ agents: StandInAgents }>({
   agents: async ({}, use) => {
     const agents = await new StandInAgents().open();
@@ -226,9 +226,18 @@ test("a small window and long text leave the composer free", async ({ lab }) => 
   await octave.quit();
 });
 
-test("without storage for knowledge there is no button", async ({ lab }) => {
-  const octave = await lab.open("absent");
-  await expect(button(octave, "Handoff")).toBeVisible();
-  await expect(button(octave, "Knowledge")).toHaveCount(0);
+test("the storage of Octave: a decision is knowledge at once, and a correction changes both", async ({ lab }) => {
+  const octave = await lab.open("real");
+  await octave.row("Octave", "Agent diagnostics").click();
+  await button(octave, "Knowledge").click();
+  await octave.page.evaluate((discussionId) => (globalThis as unknown as Window).octave.saveDecision({ id: "own", discussionId, sourceEntryId: null, text: "Exports are plain text", rationale: "", status: "active" }), fixtureIds.diagnostics);
+  await expect(entry(octave, /^Exports are plain text/)).toBeVisible();
+  await act(octave, /^Exports are plain text/, /^Correct for/);
+  await pane(octave).getByRole("textbox", { name: "Correction" }).fill("Exports are Markdown");
+  await octave.page.keyboard.press("ControlOrMeta+Enter");
+  await expect(entry(octave, /^Exports are Markdown/)).toBeVisible();
+  expect((await workspace(octave)).decisions.find(({ id }) => id === "own")).toMatchObject({ text: "Exports are Markdown", status: "active" });
+  await act(octave, /^Exports are Markdown/, /^Undo last change/);
+  await expect(entry(octave, /^Exports are plain text/)).toBeVisible();
   await octave.quit();
 });

@@ -76,7 +76,7 @@ test.each([
   const messages: unknown[] = [];
   const connector = new AcpConnector({ folder, start: (_provider, cwd) => startAdapter(command, cwd) });
   connector.connect(run(), (message) => messages.push(message));
-  await vi.waitFor(() => expect(messages).toEqual([{ type: "failed", code, sequence: 1 }]), 5000);
+  await vi.waitFor(() => expect(messages).toEqual([{ type: "failed", code, isUnsent: true, sequence: 1 }]), 5000);
   await connector.closeAll();
 });
 

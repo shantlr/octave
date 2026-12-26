@@ -1,7 +1,8 @@
 import { pathToFileURL } from "node:url";
 import { isImplementationRead, isReviewRead } from "@octave/contracts";
-import { Core, downloadPrices, type CoreOptions, ScriptedAgent, StartupError, scenarios } from "@octave/core";
+import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios, type CoreOptions, type MemoryOptions } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
+import type { MemoryAccess } from "../main/launch.ts";
 import { createAgents } from "./agents.ts";
 import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, ToCore } from "./protocol.ts";
 
@@ -24,9 +25,9 @@ async function start(settings: CoreSettings) {
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
     // Never part of a build. Only a launcher for tests names one.
-    const memory = settings.memoryStandIn === undefined ? undefined : ((await import(/* @vite-ignore */ pathToFileURL(settings.memoryStandIn).href)) as { default: NonNullable<CoreOptions["memory"]> }).default;
+    const memoryPort = settings.memoryStandIn === undefined ? undefined : ((await import(/* @vite-ignore */ pathToFileURL(settings.memoryStandIn).href)) as { default: NonNullable<CoreOptions["memoryPort"]> }).default;
     const agents = createAgents(agent, settings, record, (quota) => core.observeQuota(quota));
-    const core: Core = new Core({ databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(memory && { memory }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
+    const core: Core = new Core({ databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(memoryPort && { memoryPort }), ...(settings.memory && { memory: memoryOptions(settings.memory) }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
     agents.restoreQuotas(core.quotas);
     running = { core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");
@@ -37,6 +38,11 @@ async function start(settings: CoreSettings) {
     send({ type: "failed", code });
   }
 }
+
+/** One request gets at most this much of the allowance. */
+const tokensPerJob = 60_000;
+
+const memoryOptions = ({ tokensPerDay }: MemoryAccess): MemoryOptions => ({ capture: true, ...(tokensPerDay !== undefined && { reconcile: { tokensPerDay, tokensPerJob: Math.min(tokensPerJob, tokensPerDay) } }) });
 
 /** Shorter than the time after which the main process ends this one. */
 const settleTime = 2000;

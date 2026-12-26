@@ -55,6 +55,11 @@ export class Briefs {
     }
   }
 
+  /** A request is on its way, in whatever discussion. */
+  get isAnyDrafting() {
+    return this.#live.size > 0;
+  }
+
   handle(command: BriefCommand): BriefResults[BriefCommand["type"]] {
     const { store } = this.#options;
     switch (command.type) {

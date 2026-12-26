@@ -103,6 +103,16 @@ export function writing(provider: Provider, { path, gitFolders }: { path: string
   return { ...provider, mode: "workspace-write", env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, ...inCheckout }) } };
 }
 
+/** The name under which agents see the server that Octave offers itself. */
+export const toolServer = "octave";
+
+/** The same agent, which may call the tool of Octave without asking. Everything else asks as before. Codex reads that from the tool itself. */
+export function offering(provider: Provider, toolName: string): Provider {
+  if (provider.backendId !== "claude-code") return provider;
+  const { claudeCode } = provider.sessionMeta as { claudeCode: { options: Record<string, unknown> } };
+  return { ...provider, sessionMeta: { claudeCode: { options: { ...claudeCode.options, allowedTools: [`mcp__${toolServer}__${toolName}`] } } } };
+}
+
 /** The same agent without tools. Undefined when it cannot work like that. */
 export function isolated({ isolatedMeta, ...provider }: Provider): Provider | undefined {
   return isolatedMeta && { ...provider, sessionMeta: isolatedMeta, isIsolated: true };

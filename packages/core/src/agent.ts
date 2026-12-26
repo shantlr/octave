@@ -19,8 +19,9 @@ export type AgentMessage =
   /** The agent no longer waits for this answer. */
   | { type: "request-expired"; sequence: number; requestId: string }
   | { type: "completed"; sequence: number }
-  | { type: "cancelled"; sequence: number }
-  | { type: "failed"; sequence: number; code: RunFailure }
+  /** `isUnsent` when the prompt never left Octave. Without it, nobody knows. */
+  | { type: "cancelled"; sequence: number; isUnsent?: true }
+  | { type: "failed"; sequence: number; code: RunFailure; isUnsent?: true }
   | { type: "disconnected" };
 
 export interface AgentConnection {
@@ -42,6 +43,22 @@ export interface AgentWorkspace {
   path: string;
   /** What Git writes outside of the checkout for a commit. A sandbox has to allow it. */
   gitFolders: string[];
+}
+
+/**
+ * A tool of Octave that one run offers to its agent. The core answers every call, so an adapter only carries it. It can
+ * neither reach files nor allow anything, which is why an agent may use it without a question.
+ */
+export interface AgentTool {
+  name: string;
+  title: string;
+  description: string;
+  /** A JSON schema of an object. */
+  inputSchema: Record<string, unknown>;
+  /** The agent was told about the tool. Without this call, nobody knows whether it had one. */
+  onOffered(): void;
+  /** `input` comes from a model, so nothing about it is known. May not throw. */
+  call(input: unknown): { text: string; isError: boolean };
 }
 
 /** The adapter's own form of a handoff. It has no place for decisions, so the core puts the finished handoff into `AgentRun.prompt` instead. */
@@ -66,6 +83,10 @@ export interface AgentRun {
   handoff: AgentHandoff | null;
   /** Only for an implementation. Without it, the agent works in a private folder and cannot change files. */
   workspace?: AgentWorkspace;
+  /** Ends with the connection. An adapter that cannot offer it runs without it, and says nothing. */
+  tool?: AgentTool;
+  /** The most tokens that an isolated request may use, as far as the adapter can estimate them. */
+  tokenLimit?: number;
 }
 
 /**
@@ -82,6 +103,8 @@ export interface AgentConnector {
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
   /** Used instead of `connect` where it exists. Without it, nobody can write while the agent works. */
   connectSteerable?(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection;
+  /** Whether runs of this backend can offer an `AgentTool`. Without this method, none can. */
+  offersTool?(backendId: string): boolean;
   /** Whether this backend can be started so that its model is offered no tool at all. Asking a model not to use them is not enough. */
   canIsolate?(backendId: string): boolean;
   /**
@@ -94,6 +117,8 @@ export interface AgentConnector {
 export type Step =
   | { type: "text"; text: string }
   | { type: "permission"; title: string; detail: string; allowed: Step[]; denied: Step[] }
+  /** Uses the tool that Octave offered. `input` gets everything the agent has read so far, the prompt first. */
+  | { type: "tool"; input: (read: string[]) => unknown }
   | { type: "completed" }
   | { type: "failed"; code: RunFailure }
   | { type: "disconnected" };
@@ -102,10 +127,13 @@ export interface ScriptedAgentOptions {
   script: (run: AgentRun) => Step[];
   /** Milliseconds between steps. Without it, each step waits for `deliver`. */
   stepDelay?: number;
+  /** Takes the tool of a run, as an agent that supports it does. */
+  usesTool?: boolean;
 }
 
 interface LiveScript {
   runId: string;
+  run: AgentRun;
   steps: Step[];
   sequence: number;
   waitingFor: { requestId: string; allowed: Step[]; denied: Step[] } | undefined;
@@ -137,6 +165,8 @@ export class ScriptedAgent implements AgentConnector {
   #nextDraft: Step[] | undefined;
   /** What the last isolated request was given. */
   lastDraftPrompt: string | undefined;
+  /** What Octave answered to each use of its tool. */
+  readonly toolReplies: (ReturnType<AgentTool["call"]> | undefined)[] = [];
 
   constructor(options: ScriptedAgentOptions) {
     this.#options = options;
@@ -169,6 +199,10 @@ export class ScriptedAgent implements AgentConnector {
     return this.#open(run, this.#options.script(run), onMessage);
   }
 
+  offersTool() {
+    return this.#options.usesTool === true;
+  }
+
   /** One of the samples cannot, so a window has both cases. */
   canIsolate(backendId: string) {
     return backendId === "sample";
@@ -191,6 +225,7 @@ export class ScriptedAgent implements AgentConnector {
     this.stats.connections += 1;
     const script: LiveScript = {
       runId: run.runId,
+      run,
       steps,
       sequence: 0,
       waitingFor: undefined,
@@ -201,6 +236,7 @@ export class ScriptedAgent implements AgentConnector {
       onMessage,
     };
     this.#scripts.set(run.runId, script);
+    if (this.#options.usesTool) run.tool?.onOffered();
     this.#schedule(script);
 
     return {
@@ -302,13 +338,17 @@ export class ScriptedAgent implements AgentConnector {
       return;
     }
     // Read before the next words, as a real agent does between two steps.
-    this.#settle(script, step.type === "text" || step.type === "permission" ? "steer-read" : "steer-returned");
+    this.#settle(script, step.type === "text" || step.type === "permission" || step.type === "tool" ? "steer-read" : "steer-returned");
     const sequence = ++script.sequence;
     let message: AgentMessage;
     if (step.type === "permission") {
       const requestId = `${script.runId}-permission-${sequence}`;
       script.waitingFor = { requestId, allowed: [...step.allowed], denied: [...step.denied] };
       message = { type: "permission", sequence, requestId, title: step.title, detail: step.detail };
+    } else if (step.type === "tool") {
+      const read = [script.run.prompt, ...[...script.steers.values()].filter(({ verdict }) => verdict === "steer-read").map(({ text }) => text)];
+      this.toolReplies.push(script.run.tool?.call(step.input(read)));
+      message = { type: "activity", sequence, activityId: `${script.runId}-tool-${sequence}`, tool: "octave", title: script.run.tool?.name ?? "", status: "completed" };
     } else if (step.type === "text") {
       message = { type: "text", sequence, text: step.text };
     } else if (step.type === "failed") {

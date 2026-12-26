@@ -3,13 +3,15 @@ import { isAbsolute, relative, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   BackgroundWork, client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, RequestPermissionSubject, SessionConfigOption, SessionUpdate, StateUpdate,
-  type ClientContext, type QuotaPool, type RequestPermissionRequest,
+  type ClientContext, type McpServerAcpDeclaration, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { Decision, RunFailure } from "@octave/contracts";
+import type { AgentTool } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
-import { isPlanUsedUp, type Provider } from "./providers.ts";
+import { isPlanUsedUp, offering, type Provider } from "./providers.ts";
 import { announcesSteering, Steering } from "./steering.ts";
+import { ToolServer } from "./tool-server.ts";
 import { Turn } from "./turn.ts";
 import { shortenPaths, Updates } from "./updates.ts";
 import { readUsage, TokenEstimate } from "./usage.ts";
@@ -46,6 +48,8 @@ export interface SessionOptions {
   /** Resolves when the last program that used this session is gone. Codex refuses to open a session twice. */
   released?: Promise<void>;
   handoff?: string;
+  /** Left out when the adapter cannot carry it. A reply matters more than the tool. */
+  tool?: AgentTool;
   limits?: Partial<Limits>;
   onEvent: (event: SessionEvent) => void;
   /** Each quota answer and update. No event, because it is about the account and not the run. May not throw, because the usage limit is checked after it. */
@@ -198,6 +202,8 @@ export class Session {
     }, this.#limits.start);
     try {
       const { app, initialize, requireSubscription } = connectClient();
+      const tools = this.#options.tool && new ToolServer(this.#options.tool);
+      if (tools) app.onRequest(methods.client.mcp.message, tools.handleRequest);
       connection = app
         .onNotification(methods.client.session.update, ({ params }) => this.#receive(params.sessionId, params.update))
         .onNotification(methods.client.quota.statusUpdate, ({ params }) => this.#receiveQuota("update", params.pools))
@@ -206,9 +212,10 @@ export class Session {
       const { agent } = connection;
       this.#agent = agent;
       this.#connection = connection;
-      const { _meta: meta } = await initialize(agent);
+      const { _meta: meta, capabilities } = await initialize(agent);
       this.#steering.isAnnounced = announcesSteering(meta);
-      const [sessionId] = await Promise.all([this.#openSession(agent), requireSubscription(agent, this.#limits.identity)]);
+      const server = capabilities?.session?.mcp?.acp ? tools?.register(agent, () => this.#sessionId) : undefined;
+      const [sessionId] = await Promise.all([this.#openSession(agent, server), requireSubscription(agent, this.#limits.identity)]);
       isAskingQuota = true;
       const quota = await agent.request(methods.agent.quota.status, {}).catch(() => undefined);
       isAskingQuota = false;
@@ -246,14 +253,16 @@ export class Session {
     }
   }
 
-  async #openSession(agent: ClientContext) {
-    const { provider, cwd, selection, providerSessionId, released } = this.#options;
+  async #openSession(agent: ClientContext, server: McpServerAcpDeclaration | undefined) {
+    const { cwd, selection, providerSessionId, released, tool } = this.#options;
+    const provider = server && tool ? offering(this.#options.provider, tool.name) : this.#options.provider;
     await released;
     const chosen = { [provider.options.mode]: provider.mode, ...(selection.modelId !== null && { [provider.options.model]: selection.modelId }), ...(selection.thinkingId !== null && { [provider.options.thinking]: selection.thinkingId }) };
     const settings = {
       cwd,
       configOptions: Object.entries(chosen).map(([configId, value]) => ({ configId, type: "id" as const, value })),
       ...(provider.sessionMeta && { _meta: provider.sessionMeta }),
+      ...(server && { mcpServers: [server] }),
     };
 
     let sessionId = providerSessionId;
@@ -508,8 +517,9 @@ export class Session {
     this.#finish({ type: "failed", reason });
   }
 
-  #finish(end: SessionEnd) {
+  #finish(how: SessionEnd) {
     if (this.#isOver) return;
+    const end: SessionEnd = !this.#isPrompted && (how.type === "failed" || how.type === "cancelled") ? { ...how, isUnsent: true } : how;
     this.#expireRequests();
     this.#isOver = true;
     for (const timer of [this.#progressTimer, this.#cancelTimer, this.#settleTimer]) clearTimeout(timer);

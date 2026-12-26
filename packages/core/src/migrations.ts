@@ -4,6 +4,7 @@ import { StartupError } from "./errors.ts";
 import { briefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
 import { implementationsMigration } from "./implementations/migration.ts";
+import { memoryMigration } from "./memory/capture/migration.ts";
 import { reviewMigration } from "./review/migration.ts";
 
 /** Append only. The position in this list is the schema version. */
@@ -226,6 +227,7 @@ export const migrations: readonly string[] = [
   implementationsMigration,
   `ALTER TABLE permission_requests ADD COLUMN session_approval TEXT CHECK (session_approval IN ('available', 'granted'));`,
   `ALTER TABLE permission_requests ADD COLUMN after_entry_id TEXT REFERENCES entries(id);`,
+  memoryMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {
