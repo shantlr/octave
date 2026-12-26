@@ -381,10 +381,14 @@ test("nothing moves when a reply ends or the pointer passes over it", async ({ l
   const octave = await lab.open("still");
   const { page } = octave;
   await octave.deliver(6);
-  const places = () =>
-    Promise.all(
-      [octave.reply, page.locator(".bubble"), octave.message, page.getByRole("button", { name: "Agent for this discussion" }), page.getByRole("button", { name: "Send", exact: true }), octave.permission, octave.row("Octave", "Agent diagnostics")].map((part) => part.boundingBox()),
+  const places = async () => {
+    const boxes = await Promise.all(
+      [octave.reply, page.locator(".bubble"), octave.message, page.getByRole("button", { name: "Agent for this discussion" }), page.getByRole("button", { name: "Send", exact: true }), octave.row("Octave", "Agent diagnostics")].map((part) => part.boundingBox()),
     );
+    // A request that nobody can answer any more folds up, in the same place.
+    const { x, y, width } = (await octave.permission.boundingBox())!;
+    return [...boxes, { x, y, width }];
+  };
   const before = await places();
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByText("Stopped. What arrived until then is kept.")).toBeVisible();

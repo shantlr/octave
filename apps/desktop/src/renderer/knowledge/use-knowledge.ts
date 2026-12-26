@@ -1,0 +1,105 @@
+import type { AgentDefault, Discussion, KnowledgeEdit, KnowledgeItem, KnowledgePreview, KnowledgeRef, MemoryResults, WorkspaceSnapshot } from "@octave/contracts";
+import { useEffect, useRef, useState } from "react";
+import { messageOf } from "../draft-message.ts";
+import type { DiscussionPanes } from "../studio/panes.ts";
+import { editProblems, receiptOf } from "./words.ts";
+
+/** A correction that is being written. It belongs to the version on screen when it was started. */
+export interface Correction extends KnowledgeRef {
+  /** The same item can be on screen more than once. */
+  place: string;
+  text: string;
+}
+
+/** What outlives the pane, until the window reloads. */
+export function useKnowledge(panes: DiscussionPanes) {
+  const [corrections, setCorrections] = useState<Readonly<Record<string, Correction | undefined>>>({});
+  const [paneWidth, setPaneWidth] = useState<number>();
+  return {
+    isOpen: (discussionId: string) => panes.isOpen(discussionId, "knowledge"),
+    toggle: (discussionId: string) => panes.toggle(discussionId, "knowledge"),
+    correctionOf: (discussionId: string) => corrections[discussionId],
+    setCorrection: (discussionId: string, correction: Correction | undefined) => setCorrections((current) => ({ ...current, [discussionId]: correction })),
+    paneWidth,
+    /** shortcut: forgotten with the window, unlike the other panes. The table for it belongs to the storage of knowledge. */
+    savePaneWidth: async (width: number) => setPaneWidth(width),
+  };
+}
+
+export type KnowledgeControl = ReturnType<typeof useKnowledge>;
+
+/** While someone types, one question at the end is enough. Any other change shows at once, so nobody acts on what was. */
+const pause = 250;
+
+interface PreviewOptions {
+  discussion: Discussion;
+  workspace: WorkspaceSnapshot;
+  agent: AgentDefault;
+  memoryVersion: number;
+  disabled: boolean;
+}
+
+type Rejection = Extract<MemoryResults["memory.preview"], { status: "rejected" }>;
+
+/** Reads from the core what the next message would bring along. Never asks an agent. */
+export function usePreview({ discussion, workspace, agent, memoryVersion, disabled }: PreviewOptions) {
+  const { id } = discussion;
+  const [preview, setPreview] = useState<KnowledgePreview>();
+  const [problem, setProblem] = useState<Rejection | "failed">();
+  const [look, setLook] = useState(0);
+  const text = messageOf(workspace, id);
+  const last = workspace.runs.findLast(({ discussionId }) => discussionId === id);
+  const lastText = useRef(text);
+
+  useEffect(() => {
+    if (disabled) return;
+    let isCurrent = true;
+    const load = () =>
+      window.octave.memory.preview(id, text, agent).then(
+        (result) => {
+          if (!isCurrent) return;
+          setProblem(result.status === "loaded" ? undefined : result);
+          if (result.status === "loaded") setPreview(result.preview);
+        },
+        () => isCurrent && setProblem("failed"),
+      );
+    const timer = setTimeout(() => void load(), lastText.current === text ? 0 : pause);
+    lastText.current = text;
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [id, text, agent?.backendId, discussion, workspace.decisions, last?.id, last?.status, memoryVersion, disabled, look]);
+
+  return { preview, problem, reload: () => setLook((current) => current + 1) };
+}
+
+export interface Notice {
+  text: string;
+  isProblem: boolean;
+  /** `revision` is the one that the change made, if it made one. */
+  undo?: { id: string; edit: KnowledgeEdit; revision: number | undefined } | undefined;
+}
+
+/** Changes knowledge, and says what happened. */
+export function useEdits({ discussionId, preview, projects, reload }: { discussionId: string; preview: KnowledgePreview | undefined; projects: WorkspaceSnapshot["projects"]; reload: () => void }) {
+  const [notice, setNotice] = useState<Notice>();
+  const [isSaving, setIsSaving] = useState(false);
+  const save = async (item: KnowledgeItem, edit: KnowledgeEdit, revision = item.revision) => {
+    if (!preview || isSaving) return false;
+    setIsSaving(true);
+    const result = await window.octave.memory.edit(discussionId, preview.version, { id: item.id, revision }, edit).catch(() => undefined);
+    setIsSaving(false);
+    reload();
+    if (result?.status !== "accepted") {
+      setNotice({ text: result ? editProblems[result.reason] : "The change was not saved. Try again.", isProblem: true });
+      return false;
+    }
+    const { text, undo } = receiptOf(edit, item, projects);
+    setNotice({ text, isProblem: false, undo: undo && { id: item.id, edit: undo, revision: edit.action === "correct" ? revision + 1 : undefined } });
+    return true;
+  };
+  /** The item as the change left it. Once it has changed again, an undo would take back that instead. */
+  const undone = notice?.undo && [...(preview?.used ?? []), ...(preview?.related ?? [])].map(({ item }) => item).concat(preview?.excluded ?? []).find(({ id, revision }) => id === notice.undo!.id && revision === (notice.undo!.revision ?? revision));
+  return { notice, isSaving, save, undo: undone && notice?.undo ? () => void save(undone, notice.undo!.edit) : undefined };
+}

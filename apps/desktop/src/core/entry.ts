@@ -1,5 +1,6 @@
+import { pathToFileURL } from "node:url";
 import { isImplementationRead, isReviewRead } from "@octave/contracts";
-import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios } from "@octave/core";
+import { Core, downloadPrices, type CoreOptions, ScriptedAgent, StartupError, scenarios } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { createAgents } from "./agents.ts";
 import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, ToCore } from "./protocol.ts";
@@ -11,19 +12,21 @@ let running: { core: Core; record: ReturnType<typeof createDiagnostics>; agent: 
 
 port.on("message", ({ data }) => {
   const message = data as ToCore;
-  if (message.type === "start") start(message.settings);
+  if (message.type === "start") void start(message.settings);
   else if (message.type === "stop") stop();
   else if (message.type === "command") answer(message.id, message.command);
   else respond(message.id, () => control(message.control));
 });
 
-function start(settings: CoreSettings) {
+async function start(settings: CoreSettings) {
   const record = createDiagnostics(settings.logPath, settings);
   try {
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
+    // Never part of a build. Only a launcher for tests names one.
+    const memory = settings.memoryStandIn === undefined ? undefined : ((await import(/* @vite-ignore */ pathToFileURL(settings.memoryStandIn).href)) as { default: NonNullable<CoreOptions["memory"]> }).default;
     const agents = createAgents(agent, settings, record, (quota) => core.observeQuota(quota));
-    const core: Core = new Core({ databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
+    const core: Core = new Core({ databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(memory && { memory }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
     agents.restoreQuotas(core.quotas);
     running = { core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");

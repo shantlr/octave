@@ -72,6 +72,8 @@ test("a launch needs complete and valid settings", () => {
       { ...valid, scenario: "unknown" },
       { ...valid, rendererUrl: "http://127.0.0.1:1234/" },
       { ...valid, profile: { ...valid.profile, kind: "development" }, rendererUrl: "https://example.com/" },
+      { ...valid, memoryStandIn: 1 },
+      { ...valid, profile: { ...valid.profile, kind: "personal" }, memoryStandIn: "/a.ts" },
     ].map((value) => JSON.stringify(value)),
   ];
   for (const json of invalid) expect(() => parseLaunch(json)).toThrow(LaunchError);
@@ -80,6 +82,7 @@ test("a launch needs complete and valid settings", () => {
 test("the installed app has one persistent profile that development launchers cannot select", () => {
   const daily = personalLaunch(parent);
   expect(daily).toMatchObject({ agents: { mode: "live" }, scenario: "empty", hidden: false });
+  expect(daily.memoryStandIn).toBeUndefined();
   expect(daily.profile.root).toBe(join(parent, "Octave", "personal"));
   const paths = prepareProfile(daily.profile);
   expect(prepareProfile(personalLaunch(parent).profile)).toEqual(paths);

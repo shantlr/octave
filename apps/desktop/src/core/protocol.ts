@@ -18,6 +18,7 @@ export interface CoreSettings {
   /** Holds the checkouts of all implementations. */
   implementationFolder: string;
   agents?: AgentAccess;
+  memoryStandIn?: string;
 }
 
 export type AgentControl = { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "set-available"; backendId: string; isAvailable: boolean } | { type: "set-next-draft"; steps: Step[] } | { type: "stats" };

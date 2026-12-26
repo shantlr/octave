@@ -8,7 +8,7 @@ Development scenarios and limited subscription-backed testing are agreed directi
 | --- | --- | --- |
 | Scripted agent | Force a late chunk, duplicate event, expired permission or abrupt exit | Every relevant change |
 | Recorded adapter | Replay a real Codex or Claude Code exchange through Octave's ACP client and desktop UI | Every relevant change, offline |
-| Live adapter | Verify current authentication, startup, streaming, cancellation or changed provider behavior | Use early to discover real limitations, reproduce a provider-specific bug and verify a fix |
+| Live adapter | Verify current authentication, startup, streaming, cancellation or changed provider behavior | Always before work is reported as ready, when an agent run can reach the change. Also early, to discover real limitations or reproduce a provider-specific bug |
 
 A passing replay proves how Octave handles that recording. It cannot prove the current provider still behaves that way. Breaking a CSS selector or fixing a sidebar layout never needs a live model call.
 
@@ -32,7 +32,9 @@ Historical [ACP session loading](https://agentclientprotocol.com/protocol/sessio
 
 ## Shared live allowance
 
-The user wants more freedom to investigate real provider behavior. The previous two-attempt daily ceiling was too restrictive. Shared usage monitoring across worktrees is agreed. Distinguish interactive debugging from unattended maintenance. The limit is 5 million tokens in any 24 hours, and there is none on the number of tests. In return, every test has to report truthfully what it used. Other numerical settings remain proposals.
+Since 2026-12-26, live tests are a fixed last step of every piece of work, without asking first. [AGENTS.md](../AGENTS.md) has the steps.
+
+The user wants more freedom to investigate real provider behavior. The previous two-attempt daily ceiling was too restrictive. Shared usage monitoring across worktrees is agreed. Distinguish interactive debugging from unattended maintenance. The limit is 20 million tokens in any 24 hours (5 million until 2026-12-26), and there is none on the number of tests. In return, every test has to report truthfully what it used. Other numerical settings remain proposals.
 
 For a concrete investigation, try a short series of live probes. Each probe should have a purpose, such as reproducing the symptom, isolating a capability gap or checking a fix. Capture a sanitized fixture when useful. After two unsuccessful fixes, collect diagnostic evidence before another attempt. Replays handle routine regressions. Use live verification again where the real adapter matters.
 
@@ -41,7 +43,7 @@ For a concrete investigation, try a short series of live probes. Each probe shou
 - Use a new short session, a fixed small prompt and a synthetic working directory. Allow only the specific read needed for the scenario. Disable unrelated integrations and tools. Use a scenario-specific timeout, initially 60 seconds for small probes, and terminate only the owned process tree. Enforce output limits where available.
 - Use an existing supported subscription login only. Never fall back to metered API credentials or another provider. When the billing route is unclear, skip live execution. Keep login material out of profiles, fixtures and logs.
 - Record the reason, attempt count, elapsed time, stop reason and reported usage when available. Show missing or partial usage as unknown, and count it as the whole token limit of the test. A test that completes without a whole report fails. Request and time limits cannot guarantee an exact token or subscription quota ceiling. Never estimate a percentage of the user's remaining plan from token counts.
-- No live calls for routine CI, application launches or replay failures. A test skipped for budget reasons is labeled skipped. The shared ledger covers this machine only. Remote runners use replay until coordination exists.
+- No live calls for unattended CI, application launches or replay failures. A test skipped for budget reasons is labeled skipped. The shared ledger covers this machine only. Remote runners use replay until coordination exists.
 
 ## First proof
 

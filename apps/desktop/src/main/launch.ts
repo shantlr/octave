@@ -21,6 +21,8 @@ export interface Launch {
   rendererUrl?: string;
   /** Without it, there are only sample agents. */
   agents?: AgentAccess;
+  /** A module that plays the storage of project knowledge. Only for tests and live tests, until Octave has a real one. The installed app has no launch settings, so it cannot name one. */
+  memoryStandIn?: string;
 }
 
 export const launchVariable = "OCTAVE_LAUNCH";
@@ -43,7 +45,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memoryStandIn } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -58,8 +60,10 @@ export function parseLaunch(json: string | undefined): Launch {
   if (rendererUrl !== undefined && (kind !== "development" || typeof rendererUrl !== "string" || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(rendererUrl))) {
     throw new LaunchError("The renderer address is not valid");
   }
+  if (memoryStandIn !== undefined && typeof memoryStandIn !== "string") throw new LaunchError("The memory setting is not valid");
 
   return {
+    ...(memoryStandIn !== undefined && { memoryStandIn }),
     ...(agents !== undefined && { agents: parseAgents(agents, kind as ProfileKind) }),
     profile: { id, root, kind: kind as ProfileKind },
     launchId,

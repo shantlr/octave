@@ -83,6 +83,12 @@ const bridge: OctaveBridge = {
     removeComment: (discussionId, commentId) => send({ type: "code-comment.remove", discussionId, commentId }),
     onShowComment: (listener) => listen<string>(channels.showComment, listener),
   },
+  memory: {
+    preview: (discussionId, text, agent) => send({ type: "memory.preview", discussionId, text, agent }),
+    getSource: (discussionId, ref) => send({ type: "memory.source", discussionId, ref }),
+    edit: (discussionId, version, ref, edit) => send({ type: "memory.edit", discussionId, version, ref, edit }),
+    getPast: (discussionId, runId) => send({ type: "memory.past", discussionId, runId }),
+  },
   implementations: {
     look: (repositoryId) => send({ type: "implementation.look", repositoryId }),
     launch: (request) => send({ type: "implementation.launch", ...request }),

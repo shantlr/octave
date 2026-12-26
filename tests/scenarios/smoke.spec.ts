@@ -126,7 +126,7 @@ test("a crashed core stops the text box instead of losing text", async ({ lab })
   await octave.message.fill("Saved");
   await octave.app.evaluate(({ app }) => void process.kill(app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid, "SIGKILL"));
   await expect(octave.message).not.toBeEditable();
-  await expect(octave.page.getByRole("status")).toContainText("Octave stopped working");
+  await expect(octave.page.getByRole("status").filter({ hasText: "Octave stopped working" })).toBeVisible();
   await octave.quit();
 
   const again = await lab.open("core-crash");

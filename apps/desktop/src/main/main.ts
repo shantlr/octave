@@ -319,6 +319,7 @@ function run(launch: Launch, paths: ProfilePaths) {
         agentFolder: join(paths.data, "agent-folders"),
         implementationFolder: join(paths.data, "implementations"),
         ...(launch.agents && { agents: launch.agents }),
+        ...(launch.memoryStandIn !== undefined && { memoryStandIn: launch.memoryStandIn }),
       },
       {
         temporaryFolder: paths.tmp,

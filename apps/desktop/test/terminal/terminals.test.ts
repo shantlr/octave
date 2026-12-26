@@ -7,7 +7,8 @@ import { drawScreen, splitOpenSequence } from "../../src/main/terminal/screen.ts
 import { SerializeAddon } from "../../src/main/terminal/serialize-addon.js";
 import { createTerminals, createWorld, isAlive } from "./support.ts";
 
-const until = (check: () => unknown, timeout = 8000) => vi.waitFor(() => expect(check()).toBeTruthy(), { timeout, interval: 20 });
+/** Ends as soon as it is true. Real shells take long while other worktrees keep the computer busy. */
+const until = (check: () => unknown, timeout = 20_000) => vi.waitFor(() => expect(check()).toBeTruthy(), { timeout, interval: 20 });
 /** Computed by the shell, so the echo of what was typed never looks like its answer. */
 const pidIn = (text: string, label = "PID") => Number(new RegExp(`${label}=(\\d+)`).exec(text)?.[1]);
 
@@ -50,7 +51,7 @@ describe("shells", () => {
     one.type("stty size\n");
     await until(() => one.text().includes("19 71"));
     one.type("sleep 300\n");
-    await vi.waitFor(async () => expect(await terminals.useOf(keyOf("one"))).toMatchObject({ foreground: "sleep" }), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await terminals.useOf(keyOf("one"))).toMatchObject({ foreground: "sleep" }), { timeout: 20_000 });
     one.type("\x03");
     one.type("echo back-$((6*7))\n");
     await until(() => one.text().includes("back-42"));
@@ -116,7 +117,7 @@ describe("shells", () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(slow.received() - before).toBeLessThan(200_000);
     slow.type("\x03");
-    await vi.waitFor(async () => expect(await terminals.useOf(keyOf("one"))).toMatchObject({ foreground: null }), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await terminals.useOf(keyOf("one"))).toMatchObject({ foreground: null }), { timeout: 20_000 });
   });
 
   test("a view that is hidden while it opens does not appear, and holds nothing back", async () => {
@@ -206,7 +207,7 @@ describe("what a review found", () => {
     } finally {
       for (const pid of [...running(editor), ...running(trap)]) process.kill(pid, "SIGKILL");
     }
-  }, 20_000);
+  });
 
   test("a program of another user counts as running, and a second try does not forget it", async () => {
     const { resolve, keyOf } = await createWorld("one");
@@ -232,7 +233,7 @@ describe("what a review found", () => {
     (await terminals.holdClosed(keyOf("one")))();
     expect(isAlive(pid)).toBe(false);
     expect(await terminals.useOf(keyOf("one"))).toBeNull();
-  }, 30_000);
+  });
 
   test("another discussion of the same implementation can stop a shell whose folder was replaced", async () => {
     const { bindings, resolve } = await createWorld("one");
@@ -334,7 +335,7 @@ describe("the end of a shell", () => {
     release();
     expect((await show("one", { restart: true })).result).toMatchObject({ status: "open" });
     stranger.kill();
-  }, 20_000);
+  });
 
   test("M4-A refuses a cleanup while a shell is open, and does it afterwards", async () => {
     const { resolve, keyOf, worktrees } = await createWorld("one", "two");

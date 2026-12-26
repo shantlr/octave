@@ -21,6 +21,7 @@ export const problems: Record<SelectionProblem, string> = {
 export function explainRejection(result: Extract<SubmitResult, { status: "rejected" }>) {
   if (result.reason === "decisions-too-long") return `Decisions take ${result.characters.toLocaleString("en")} of ${result.limit.toLocaleString("en")} characters. Shorten or withdraw some in Handoff.`;
   if (result.reason === "workspace-unavailable") return "The checkout is not ready, so nothing was sent.";
+  if (result.reason === "knowledge-changed") return "Project knowledge changed at that moment, so nothing was sent. Send it again.";
   return result.reason in problems ? problems[result.reason as SelectionProblem] : "Your message was not sent.";
 }
 

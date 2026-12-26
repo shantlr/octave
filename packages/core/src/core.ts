@@ -34,11 +34,13 @@ import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import { Briefs } from "./brief/briefs.ts";
 import { Designs } from "./designs/designs.ts";
-import { buildDiscussionHandoff, renderDiscussionHandoff } from "./discussion-handoff.ts";
 import { connectInWorkspace } from "./implementations/connection.ts";
 import { Implementations, type ImplementationWorkspace } from "./implementations/implementations.ts";
 import { Ideas } from "./ideas/ideas.ts";
 import { runIdFor } from "./ids.ts";
+import type { MemoryPort } from "./memory/contract.ts";
+import { findMemoryPort } from "./memory/recall/find-port.ts";
+import { Recall, StaleKnowledge, type Context } from "./memory/recall/recall.ts";
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
 import { describeReply, sumReplies } from "./pricing/usage.ts";
@@ -61,6 +63,19 @@ export interface CoreOptions {
   downloadPrices?: () => Promise<string>;
   /** Holds the checkouts of all implementations of this profile, and nothing else. Without it, nothing can be implemented. */
   implementationFolder?: string;
+  /** Takes the place of the storage of project knowledge in a test. */
+  memory?: (store: Store) => MemoryPort;
+}
+
+interface Submission {
+  discussionId: string;
+  submissionId: string;
+  text: string;
+  selection: AgentSelection;
+  origin: AgentRun["origin"];
+  /** Without it, the text itself was the draft. */
+  draft?: SubmittedDraft;
+  replaces?: StoredSteer | undefined;
 }
 
 type FinalStatus = Exclude<Run["status"], "streaming" | "waiting" | "stopping">;
@@ -83,6 +98,9 @@ function titleFrom(text: string) {
   return `${cut.slice(0, cut.lastIndexOf(" ") > limit / 2 ? cut.lastIndexOf(" ") : limit).trimEnd()}…`;
 }
 
+/** A change of the knowledge between reading and saving is rare, so more attempts mean that something is wrong. */
+const maxAttempts = 3;
+
 const hour = 3_600_000;
 const day = 24 * hour;
 
@@ -97,6 +115,7 @@ export class Core {
   readonly #briefs: Briefs;
   readonly #designs: Designs;
   readonly #implementations: Implementations;
+  readonly #recall: Recall;
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
   /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
@@ -114,6 +133,12 @@ export class Core {
   constructor(options: CoreOptions) {
     this.#options = options;
     this.#store = new Store(options.databasePath, undefined, options.backupBeforeMigration);
+    this.#recall = new Recall({
+      store: this.#store,
+      port: options.memory?.(this.#store) ?? findMemoryPort(this.#store),
+      change: (work) => this.#change(work),
+      introductionFor: (discussionId) => this.#implementations?.introductionFor(discussionId),
+    });
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
     this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
     this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId));
@@ -167,7 +192,7 @@ export class Core {
     switch (command.type) {
       case "workspace.get": {
         const snapshot = this.#store.snapshot();
-        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, runs: snapshot.runs.map((run) => this.#withActivity(run)) };
+        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, runs: snapshot.runs.map((run) => this.#withActivity(run)), ...(this.#recall.isAvailable && { hasMemory: true }) };
       }
       case "draft.save":
         return this.#saveDraft(command.discussionId, command.text);
@@ -253,6 +278,11 @@ export class Core {
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return this.#accept(() => (this.#store.removeComment(discussionId, commentId) ? [{ type: "comments.removed", commentIds: [commentId] }] : []));
       }
+      case "memory.preview":
+      case "memory.source":
+      case "memory.edit":
+      case "memory.past":
+        return this.#recall.handle(command);
       case "implementation.launch":
       case "implementation.decide":
         return this.#implementations.handle(command);
@@ -417,7 +447,7 @@ export class Core {
     return commentIds.map((id) => this.#store.review.findComment(id)?.comment.text).find((words) => words !== undefined) ?? "";
   }
 
-  #submit({ discussionId, submissionId, text, selection, origin, draft = { text, commentIds: [] }, replaces }: { discussionId: string; submissionId: string; text: string; selection: AgentSelection; origin: AgentRun["origin"]; draft?: SubmittedDraft; replaces?: StoredSteer }): SubmitResult {
+  #submit({ discussionId, submissionId, text, selection, origin, draft = { text, commentIds: [] }, replaces }: Submission): SubmitResult {
     const discussion = this.#store.findDiscussion(discussionId);
     if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
 
@@ -437,30 +467,39 @@ export class Core {
     if (problem) return { status: "rejected", reason: problem };
 
     const runId = runIdFor(submissionId);
-    const previous = this.#store.latestSession(discussionId);
-    // Another backend has answered since then, so an older session would miss a part of the discussion.
-    const canContinue = previous?.backendId === selection.backendId && previous.providerSessionId !== null;
-    const session = canContinue ? { id: previous.id, providerSessionId: previous.providerSessionId } : { id: randomUUID(), providerSessionId: null };
-    const context = canContinue ? null : buildDiscussionHandoff({ discussionId, ...this.#store.handoffRecords(discussionId) });
-    if (context?.status === "decisions-exceed-budget") {
-      this.#options.record("handoff.refused", { discussionId, reason: context.status });
-      return { status: "rejected", reason: "decisions-too-long", characters: context.requiredCharacters, limit: context.availableCharacters };
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const context = this.#recall.compose({ discussion, text, backendId: selection.backendId });
+      if (context.status === "decisions-exceed-budget") {
+        this.#options.record("handoff.refused", { discussionId, reason: context.status });
+        return { status: "rejected", reason: "decisions-too-long", characters: context.requiredCharacters, limit: context.availableCharacters };
+      }
+      try {
+        this.#start({ discussionId, submissionId, text, selection, origin, draft, replaces }, runId, context);
+        return { status: "accepted", runId, duplicate: false };
+      } catch (error) {
+        // Nothing of the attempt was saved or sent. What the agent would get has to be looked up again.
+        if (!(error instanceof StaleKnowledge)) throw error;
+        this.#options.record("memory.stale", { discussionId });
+      }
     }
-    const isNews = context !== null && context.decisions.length + context.messages.length + context.omitted.messages > 0;
-    const introduction = canContinue ? undefined : this.#implementations?.introductionFor(discussionId);
-    const prompt = [...(introduction === undefined ? [] : [introduction]), ...(isNews ? [renderDiscussionHandoff(context)] : []), text].join("\n\n");
+    return { status: "rejected", reason: "knowledge-changed" };
+  }
 
+  #start({ discussionId, submissionId, text, selection, origin, draft, replaces }: Submission & { draft: SubmittedDraft }, runId: string, context: Context) {
+    const { previous, prompt } = context;
+    const session = previous ? { id: previous.id, providerSessionId: previous.providerSessionId } : { id: randomUUID(), providerSessionId: null };
     const run: Run = { id: runId, discussionId, submissionId, status: "streaming", failure: null, agent: selection, effectiveAgent: null, usage: null };
     const link = createLink(discussionId, runId, origin);
     this.#change(() => {
       const taken = this.#steers.takeOver(replaces, draft);
-      if (!canContinue) this.#store.addSession(session.id, discussionId, selection.backendId);
+      if (!previous) this.#store.addSession(session.id, discussionId, selection.backendId);
       this.#store.addRun(run, { connectionId: link.id, sessionId: session.id, origin });
+      this.#recall.stage(context, { discussionId, sessionId: session.id, runId });
       const request = { id: `${runId}-request`, discussionId, runId, role: "user" as const, text };
       this.#store.addEntry(request);
       if (!replaces) this.#store.clearSubmittedDraft(discussionId, draft.text);
       const commentIds = this.#store.markCommentsSent(discussionId, taken.commentIds, runId);
-      const isFirst = discussion.isTitleProvisional;
+      const isFirst = this.#store.findDiscussion(discussionId)!.isTitleProvisional;
       if (isFirst) this.#store.renameDiscussion(discussionId, titleFrom(this.#thoughtOf(draft) || text));
       return [
         ...taken.changes,
@@ -470,6 +509,7 @@ export class Core {
         ...(commentIds.length > 0 ? [{ type: "comments.removed" as const, commentIds }] : []),
       ];
     });
+    if (context.session === "renewed") this.#options.record("handoff.renewed", { discussionId, agentRunId: runId });
     this.#runStarted(run);
     this.#links.set(discussionId, link);
 
@@ -490,7 +530,6 @@ export class Core {
     } catch {
       this.#finish(run, "failed", { failure: "start-failed" });
     }
-    return { status: "accepted", runId, duplicate: false };
   }
 
   #connect(request: AgentRun, onMessage: (message: SteerableMessage) => void) {

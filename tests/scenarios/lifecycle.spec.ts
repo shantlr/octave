@@ -31,7 +31,8 @@ test("quitting with active work asks first, and Stay open changes nothing", asyn
   await octave.row("OES", "Passenger types").click();
   await octave.page.getByRole("button", { name: "Allow once" }).click();
   await octave.deliver(3);
-  await expect(octave.reply).toContainText("compare both fixture sets");
+  // What the agent says after an answer stands below the request.
+  await expect(octave.reply.last()).toContainText("compare both fixture sets");
 
   await answerQuit(octave, 1);
   const pids = octave.pids();

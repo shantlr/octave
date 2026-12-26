@@ -23,6 +23,9 @@ import { StudioButton } from "./studio/studio-button.tsx";
 import "./studio/studio.css";
 import { Studio } from "./studio/studio.tsx";
 import { useStudio } from "./studio/use-studio.ts";
+import "./knowledge/knowledge.css";
+import { KnowledgePane } from "./knowledge/knowledge-pane.tsx";
+import { useKnowledge } from "./knowledge/use-knowledge.ts";
 import { LinksDialog, ProjectEditor } from "./project-editor.tsx";
 import "./review/associations.css";
 import { ReviewButton } from "./review/draft-comments.tsx";
@@ -146,6 +149,7 @@ export function App() {
     return true;
   };
   const panes = useDiscussionPanes();
+  const knowledge = useKnowledge(panes);
   const studio = useStudio({ workspace, dispatch, panes });
   const ideas = useIdeas({ workspace, dispatch, panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
 
@@ -279,6 +283,12 @@ export function App() {
                   Ideas
                 </button>
               )}
+              {workspace.hasMemory && (
+                <button className="outline knowledge-button" aria-label="Knowledge" aria-pressed={knowledge.isOpen(discussion.id)} title="What the agent is told besides your message" onClick={() => knowledge.toggle(discussion.id)}>
+                  <Icon name="knowledge" />
+                  <span>Knowledge</span>
+                </button>
+              )}
               <ReviewButton discussion={discussion} repositories={workspace.repositories} implementation={implementation} disabled={coreStopped} />
               {!implementation && (
                 <button className="primary" disabled={coreStopped} onClick={() => setPanel({ type: "handoff" })}>
@@ -310,6 +320,21 @@ export function App() {
       {workspace && discussion && project && !ideasProject && studio.isOpen(discussion.id) && (
         <>
           <Studio key={`studio-${discussion.id}`} discussion={discussion} workspace={workspace} control={studio} coreStopped={coreStopped} />
+          <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
+        </>
+      )}
+      {workspace?.hasMemory && discussion && project && !ideasProject && knowledge.isOpen(discussion.id) && (
+        <>
+          <KnowledgePane
+            key={`knowledge-${discussion.id}`}
+            discussion={discussion}
+            workspace={workspace}
+            agent={resolveAgent(workspace.defaultAgent, project, discussion)}
+            memoryVersion={state.memoryVersion}
+            control={knowledge}
+            coreStopped={coreStopped}
+            onShow={({ discussionId, entryId }, excerpt) => void ideas.goTo({ discussionId, entryId, quote: excerpt, start: null })}
+          />
           <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
         </>
       )}

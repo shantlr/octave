@@ -25,6 +25,7 @@ import icon from "../../../../docs/brand/octave-app-icon.svg";
 import { AgentFields, describeAgent, explainRejection, explainSteer, failures, problems } from "./agent-choice.tsx";
 import { CommentChips, useCommenting } from "./comments.tsx";
 import { Icon, Menu } from "./controls.tsx";
+import { commentsOf } from "./draft-message.ts";
 import { useSourceJump } from "./ideas/source-jump.ts";
 import type { SourceJump } from "./ideas/use-ideas.ts";
 import { Markdown } from "./markdown.tsx";
@@ -89,14 +90,8 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
   const isEditing = steers.some((steer) => steer.id === editedId);
   const older = workspace.older[id] ?? null;
   const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, onHistory });
-  /** In the order of the text. Those on messages that are not loaded are older than the rest. */
-  const comments = useMemo(() => {
-    const own = workspace.comments.filter(({ discussionId }) => discussionId === id);
-    if (own.length < 2) return own;
-    const positions = new Map(workspace.entries.map((entry, index) => [entry.id, index]));
-    return own.sort((one, other) => (positions.get(one.entryId) ?? -1) - (positions.get(other.entryId) ?? -1) || one.start - other.start);
-    // Text that arrives changes no order, but another number of entries can.
-  }, [workspace.comments, workspace.entries.length, id]);
+  // Text that arrives changes no order, but another number of entries can.
+  const comments = useMemo(() => commentsOf(workspace, id), [workspace.comments, workspace.entries.length, id]);
   const commentsByEntry = useMemo(() => Map.groupBy(comments, ({ entryId }) => entryId), [comments]);
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
   const message = useRef<HTMLTextAreaElement>(null);

@@ -24,6 +24,7 @@ interface LaunchOptions {
   rendererUrl?: string;
   agents?: AgentAccess;
   askBeforeQuit?: boolean;
+  memoryStandIn?: string;
 }
 
 /** One running Octave with a real window. */
@@ -129,7 +130,7 @@ export class Lab {
     mkdirSync(join(this.root, "profiles"));
   }
 
-  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents }: LaunchOptions = {}): Launch {
+  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents, memoryStandIn }: LaunchOptions = {}): Launch {
     return {
       profile: { id: profileId, root: join(this.root, "profiles", profileId), kind },
       launchId: `${this.run.id}-${newId()}`,
@@ -139,6 +140,7 @@ export class Lab {
       ...(askBeforeQuit !== undefined && { askBeforeQuit }),
       ...(rendererUrl !== undefined && { rendererUrl }),
       ...(agents && { agents }),
+      ...(memoryStandIn !== undefined && { memoryStandIn }),
     };
   }
 

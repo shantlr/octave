@@ -1,4 +1,4 @@
-export { Core } from "./core.ts";
+export { Core, type CoreOptions } from "./core.ts";
 export * from "./agent.ts";
 export { isSteerMessage, type SteerableConnection, type SteerableMessage, type SteerMessage, type SteerUpdate } from "./steering.ts";
 export { sampleCatalog, sampleSelection } from "./sample-catalog.ts";

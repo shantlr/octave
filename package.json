@@ -26,6 +26,7 @@
     "live:desktop": "node packages/agent-acp/live/desktop.ts",
     "live:handoff": "node packages/agent-acp/live/handoff-desktop.ts",
     "live:implementation": "node packages/agent-acp/live/implementation-desktop.ts",
+    "live:memory": "node packages/agent-acp/live/memory-desktop.ts",
     "live:review": "node packages/agent-acp/live/review-desktop.ts",
     "live:steering": "node packages/agent-acp/live/steering-desktop.ts"
   },

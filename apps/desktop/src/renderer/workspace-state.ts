@@ -14,6 +14,8 @@ export interface WorkspaceState {
   unread: ReadonlySet<string>;
   /** Set when an event is missing. The next snapshot repairs it. */
   isStale: boolean;
+  /** Counts changes of project knowledge. The window keeps none of it, so whoever shows some asks again. */
+  memoryVersion: number;
   coreStopped: boolean;
 }
 
@@ -30,14 +32,14 @@ export type Action =
   | { type: "history"; discussionId: string; page: HistoryPage }
   | { type: "core-stopped" };
 
-export const initialState: WorkspaceState = { workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, unread: new Set(), isStale: false, coreStopped: false };
+export const initialState: WorkspaceState = { workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
 
 export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
     case "loaded": {
       // Text on screen is newer than a snapshot that repairs a gap.
       const workspace = { ...action.workspace, drafts: { ...action.workspace.drafts, ...state.workspace?.drafts, ...returnedDrafts(state.workspace, action.workspace) }, briefs: { ...action.workspace.briefs, ...state.workspace?.briefs } };
-      return { ...state, workspace, isStale: false, selectedId: openDiscussion(workspace, state.selectedId) };
+      return { ...state, workspace, isStale: false, memoryVersion: state.memoryVersion + 1, selectedId: openDiscussion(workspace, state.selectedId) };
     }
     case "selected": {
       const unread = new Set(state.unread);
@@ -88,7 +90,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       if (action.event.sequence !== workspace.sequence + 1) return { ...state, isStale: true };
       const next = applyEvent(workspace, action.event);
       const hasArrived = isOpen(next, state.awaitedId);
-      return { ...state, workspace: next, selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, ideasAt: hasArrived ? undefined : state.ideasAt, unread: markUnread(state, action.event) };
+      return { ...state, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, ideasAt: hasArrived ? undefined : state.ideasAt, unread: markUnread(state, action.event) };
     }
   }
 }
@@ -143,6 +145,8 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
       return { ...next, drafts: { ...workspace.drafts, [event.discussionId]: returnToDraft(event.text, workspace.drafts[event.discussionId] ?? "") } };
     case "quota.changed":
       return { ...next, quotas: [...workspace.quotas.filter(({ backendId }) => backendId !== event.quota.backendId), event.quota] };
+    case "memory.changed":
+      return next;
     case "default-agent.changed":
       return { ...next, defaultAgent: event.defaultAgent };
     case "idea.changed":
