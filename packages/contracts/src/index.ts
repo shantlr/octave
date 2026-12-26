@@ -5,6 +5,7 @@ export * from "./design-request.ts";
 export * from "./designs.ts";
 export * from "./fenced-html.ts";
 export * from "./ideas.ts";
+export * from "./implementations.ts";
 export * from "./quota.ts";
 export * from "./review.ts";
 export * from "./steering.ts";
@@ -14,6 +15,7 @@ import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type Br
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
+import { parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
 import type { AgentQuota } from "./quota.ts";
 import { parseReviewCommand, type CodeComment, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewWindowCommand } from "./review.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
@@ -104,6 +106,8 @@ export interface WorkspaceSnapshot {
   /** Comments on code that belong to a draft. */
   codeComments: CodeComment[];
   repositories: ProjectRepository[];
+  /** Oldest first. */
+  implementations: Implementation[];
   /** Messages to working agents that are not part of a discussion, oldest first. */
   steers: Steer[];
   /** The last word of each agent about its subscription. Missing for one that never gave any. */
@@ -136,7 +140,8 @@ export type WorkspaceChange =
   | IdeasChange
   | BriefChange
   | DesignsChange
-  | ReviewChange;
+  | ReviewChange
+  | ImplementationEvent;
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
 
@@ -155,7 +160,7 @@ export type ProfileKind = (typeof profileKinds)[number];
 
 export type SubmitResult =
   | { status: "accepted"; runId: string; duplicate: boolean }
-  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | SelectionProblem }
+  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | "workspace-unavailable" | SelectionProblem }
   /** A new agent session gets every active decision whole, and these need more characters than the limit allows. Nothing was saved or sent. */
   | { status: "rejected"; reason: "decisions-too-long"; characters: number; limit: number };
 
@@ -204,11 +209,12 @@ export type CoreCommand =
   | BriefCommand
   | IdeasCommand
   | DesignsCommand
-  | ReviewCommand;
+  | ReviewCommand
+  | ImplementationCommand;
 
-export type Command = CoreCommand | ReviewReadCommand | ReviewWindowCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type Command = CoreCommand | ImplementationReadCommand | ReviewReadCommand | ReviewWindowCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
-export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults {
+export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, ImplementationResults {
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -274,6 +280,7 @@ export interface OctaveBridge {
   ideas: IdeasBridge;
   designs: DesignsBridge;
   review: ReviewBridge;
+  implementations: ImplementationBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
   openLink(address: string): Promise<CommandResults["link.open"]>;
@@ -525,7 +532,7 @@ export function parseCommand(value: unknown): Command {
     }
     default: {
       const read: CommandReader = { fields, id: parseId, text: parseText, object, count: parseCount, refuse };
-      return parseBriefCommand(input, read, parseSelection) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? refuse("Unknown command");
+      return parseBriefCommand(input, read, parseSelection) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseImplementationCommand(input, read, parseSelection) ?? refuse("Unknown command");
     }
   }
 }

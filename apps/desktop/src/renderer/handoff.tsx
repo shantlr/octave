@@ -1,4 +1,4 @@
-import { briefDesign, briefFileName, briefSections, maxMessageLength, renderBrief, withDesign, type AgentSelection, type Brief, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice, type WorkspaceSnapshot } from "@octave/contracts";
+import { briefDesign, briefFileName, briefSections, maxMessageLength, renderBrief, withDesign, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice, type WorkspaceSnapshot } from "@octave/contracts";
 import { useMemo, useState } from "react";
 import { Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
@@ -39,10 +39,12 @@ interface HandoffProps {
   onBrief: (brief: Brief) => void;
   onDecide: (decision: DecisionDraft) => void;
   onShow: (entryId: string) => void;
+  onImplement: (revision: BriefRevision) => void;
+  onOpen: (discussionId: string) => void;
   onClose: () => void;
 }
 
-export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide, onShow, onClose }: HandoffProps) {
+export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide, onShow, onImplement, onOpen, onClose }: HandoffProps) {
   const [status, setStatus] = useState("");
   const [tab, setTab] = useState<Tab>("preview");
   const [isExporting, setIsExporting] = useState(false);
@@ -196,7 +198,7 @@ export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide
         </div>
         {shown === "suggestions" && <SuggestionsPanel brief={brief} draft={suggested!} before={undoable.get(suggested!.id) ?? {}} onChoose={(section, choice, next) => void choose(section, choice, next)} onUndo={undo} onAddAll={addAll} onShow={onShow} />}
         {shown === "sources" && <SourcesPanel input={drafting.inspected?.input} brief={brief} workspace={workspace} onShow={onShow} />}
-        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onShow={onShow} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={(id) => void saveFolder(id)} />}
+        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onShow={onShow} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={(id) => void saveFolder(id)} onImplement={onImplement} onOpen={onOpen} />}
         {shown === "preview" && (
           <>
             <pre tabIndex={0} aria-label="Brief preview">

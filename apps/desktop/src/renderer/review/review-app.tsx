@@ -1,4 +1,4 @@
-import { maxExcerptLength, reviewTreeWidths, reviewViews, type CodeComment, type ReviewFile, type ReviewState, type ReviewView } from "@octave/contracts";
+import { maxExcerptLength, reviewTreeWidths, reviewViews, type CodeComment, type ReviewBase, type ReviewFile, type ReviewState, type ReviewView } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
@@ -163,7 +163,7 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
             onChange={(id) => void chooseRepository(id)}
           />
         )}
-        {look?.changes && <span className="head">{describeHead(look.changes.branch, look.changes.head)}</span>}
+        {look?.changes && <span className="head">{describeHead(look.changes.branch, look.changes.head)}{look.changes.base && ` · since ${nameBase(look.changes.base)}`}</span>}
         <span className="report" role="status">
           {isStopped ? "Octave stopped working. Quit and start it again." : report || (draftCount > 0 ? `${draftCount} ${draftCount === 1 ? "comment" : "comments"} in the draft` : "")}
         </span>
@@ -184,7 +184,7 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
       ) : !look ? (
         <div className="message" />
       ) : files.length === 0 && !shown?.file ? (
-        <Message title="No changes">The working tree is like {look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</Message>
+        <Message title="No changes">The working tree is like {look.changes?.base ? nameBase(look.changes.base) : look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</Message>
       ) : (
         <>
           <div className="toolbar">
@@ -225,6 +225,7 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
                 key={`${repositoryId} ${shown.path}`}
                 shown={shown}
                 view={place.view}
+                base={look.changes?.base ?? null}
                 problem={look.problem && repositoryProblems[look.problem]}
                 outdated={outdated}
                 comments={comments.filter((comment) => comment.path === shown.path || (comment.side === "original" && comment.path === shown.file?.oldPath))}
@@ -256,7 +257,7 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
                       start,
                       end,
                       excerpt,
-                      revision: { head: file.head, version: file[side].version! },
+                      revision: { head: file.head, version: file[side].version!, ...(file.base !== null && { base: file.base }) },
                       text: "",
                       isAdded: false,
                     },
@@ -275,6 +276,8 @@ const pathOn = (file: ReviewFile, side: "original" | "current") => (side === "or
 
 interface OpenFileProps {
   shown: ShownFile;
+  /** What it is compared with, when that is not HEAD. */
+  base: ReviewBase | null;
   view: ReviewView;
   problem: string | undefined;
   outdated: "changed" | "gone" | undefined;
@@ -288,7 +291,7 @@ interface OpenFileProps {
 
 const noLines = { original: undefined, current: undefined };
 
-function OpenFile({ shown, view, problem, outdated, comments, states, notes, onRefresh, onViewed, onSelect }: OpenFileProps) {
+function OpenFile({ shown, base, view, problem, outdated, comments, states, notes, onRefresh, onViewed, onSelect }: OpenFileProps) {
   const { file, path } = shown;
   // The same content keeps its lines, so marking a file as viewed does not compare it again.
   const lines = useMemo(() => (file ? linesOfFile(file) : noLines), [file?.version]);
@@ -340,22 +343,23 @@ function OpenFile({ shown, view, problem, outdated, comments, states, notes, onR
       )}
       <CodeView lines={lines} view={view} comments={all} states={states} notes={notes} onSelect={(range, excerpt) => (file ? onSelect(file, range, excerpt) : undefined)}>
         {file && <ImagePreview file={file} view={view} />}
-        <Explanation shown={shown} view={view} hasDifference={counts === undefined || counts.added + counts.removed > 0} />
+        <Explanation shown={shown} base={base} view={view} hasDifference={counts === undefined || counts.added + counts.removed > 0} />
       </CodeView>
     </section>
   );
 }
 
 /** Everything about a file that its lines do not show. */
-function Explanation({ shown: { file, problem }, view, hasDifference }: { shown: ShownFile; view: ReviewView; hasDifference: boolean }) {
+function Explanation({ shown: { file, problem }, base, view, hasDifference }: { shown: ShownFile; base: ReviewBase | null; view: ReviewView; hasDifference: boolean }) {
   const texts: ReactNode[] = [];
-  if (!file) texts.push(problem === "not-changed" ? "This file has no changes. It is like HEAD, or it was never part of it." : repositoryProblems[problem ?? "failed"]);
+  const compared = base ? nameBase(base) : "HEAD";
+  if (!file) texts.push(problem === "not-changed" ? `This file has no changes. It is like ${compared}, or it was never part of it.` : repositoryProblems[problem ?? "failed"]);
   else {
     const [before, after] = [explainContent(file.original), explainContent(file.current)];
     if (view !== "current" && before) texts.push(<><b>Original:</b> {before}</>);
     if (after) texts.push(<><b>Current:</b> {after}</>);
     if (file.current.type === "absent" && view === "current") texts.push("This file was deleted, so there is no current version.");
-    if (file.status === "index-only") texts.push("The working tree is like HEAD, but another version is staged. Unstage it, or a commit will contain it.");
+    if (file.status === "index-only") texts.push(`The working tree is like ${compared}, but another version is staged. Unstage it, or a commit will contain it.`);
     if (file.status === "conflicted") texts.push("This file has a merge conflict. You see it with its conflict marks.");
     for (const notice of file.notices) texts.push(notices[notice]);
     const isEmpty = file.current.type === "text" && file.current.text === "";
@@ -388,6 +392,8 @@ function nameRepository({ id, name, path, projectName }: ReviewState["repositori
   const label = hasTwin ? path.split("/").slice(-2).join("/") : name;
   return all.some((other) => other.projectName !== projectName) ? `${label} · ${projectName}` : label;
 }
+
+const nameBase = ({ name, commit }: ReviewBase) => `${name} ${commit.slice(0, 7)}`;
 
 function describeHead(branch: string | null, head: string | null) {
   const commit = head === null ? "no commit yet" : head.slice(0, 7);

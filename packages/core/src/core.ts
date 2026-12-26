@@ -14,6 +14,7 @@ import {
   type Decision,
   type DesignDocument,
   type Discussion,
+  type ImplementationReadCommand,
   type PassageComment,
   type PermissionRequest,
   type ReplyUsage,
@@ -29,11 +30,13 @@ import {
   type WorkspaceChange,
   type WorkspaceEvent,
 } from "@octave/contracts";
-import type { AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
+import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import { Briefs } from "./brief/briefs.ts";
 import { Designs } from "./designs/designs.ts";
 import { buildDiscussionHandoff, renderDiscussionHandoff } from "./discussion-handoff.ts";
+import { connectInWorkspace } from "./implementations/connection.ts";
+import { Implementations, type ImplementationWorkspace } from "./implementations/implementations.ts";
 import { Ideas } from "./ideas/ideas.ts";
 import { runIdFor } from "./ids.ts";
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
@@ -56,6 +59,8 @@ export interface CoreOptions {
   cancelTimeout?: number;
   /** Reads the public price file, at most once a day and only when a live run starts. Without it, nothing is downloaded. */
   downloadPrices?: () => Promise<string>;
+  /** Holds the checkouts of all implementations of this profile, and nothing else. Without it, nothing can be implemented. */
+  implementationFolder?: string;
 }
 
 type FinalStatus = Exclude<Run["status"], "streaming" | "waiting" | "stopping">;
@@ -91,6 +96,7 @@ export class Core {
   readonly #ideas: Ideas;
   readonly #briefs: Briefs;
   readonly #designs: Designs;
+  readonly #implementations: Implementations;
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
   /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
@@ -109,7 +115,7 @@ export class Core {
     this.#store = new Store(options.databasePath, undefined, options.backupBeforeMigration);
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
     this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
-    this.review = new Review(this.#store, (work) => this.#accept(work));
+    this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId));
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     const stored = this.#store.cachedRates();
     this.#rates = stored && Date.parse(stored.observedAt) > Date.parse(bundledRates.observedAt) ? stored : bundledRates;
@@ -122,13 +128,15 @@ export class Core {
     this.#steers.giveUp();
     const cached = this.#store.cachedCatalog();
     if (cached) options.agent.restoreCatalog(cached);
-    options.agent.onCatalogChange((catalog) =>
+    options.agent.onCatalogChange((catalog) => {
+      // An agent can still answer while the last ones end, and the database is closed by then.
+      if (this.#isClosed) return;
       this.#change(() => {
         // A backend that is still being asked would otherwise look that way after the next start.
         if (catalog.backends.every(({ availability }) => availability.status !== "checking")) this.#store.saveCatalog(catalog);
         return [{ type: "catalog.changed", catalog }];
-      }),
-    );
+      });
+    });
     this.#briefs = new Briefs({
       store: this.#store,
       designs: this.#designs,
@@ -141,6 +149,15 @@ export class Core {
     });
     this.#seed();
     this.#store.transaction(() => this.#ideas.catchUp());
+    this.#implementations = new Implementations({
+      store: this.#store,
+      record: options.record,
+      catalog: () => options.agent.catalog,
+      change: (work) => this.#change(work),
+      submit: (message) => this.#submit({ ...message, origin: "user" }),
+      countEdits: (path) => this.review.countChanges(path),
+      folder: options.implementationFolder,
+    });
   }
 
   handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): CommandResults[Type];
@@ -199,7 +216,7 @@ export class Core {
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
       case "discussion.close":
         // Work nobody can see would keep running, so it has to be stopped first.
-        if (this.#isBusy(command.discussionId)) return { status: "rejected", reason: "run-active" };
+        if (this.#isBusy(command.discussionId) || this.#implementations.isBusy(command.discussionId)) return { status: "rejected", reason: "run-active" };
         if (this.#briefs.isDrafting(command.discussionId)) return { status: "rejected", reason: "draft-active" };
         return this.#changeDiscussion(command.discussionId, ({ id, closedAt }) => this.#store.setClosedAt(id, closedAt ?? new Date().toISOString()));
       case "discussion.reopen":
@@ -233,6 +250,9 @@ export class Core {
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return this.#accept(() => (this.#store.removeComment(discussionId, commentId) ? [{ type: "comments.removed", commentIds: [commentId] }] : []));
       }
+      case "implementation.launch":
+      case "implementation.decide":
+        return this.#implementations.handle(command);
       case "brief.save":
       case "brief.inspect":
       case "brief.draft":
@@ -255,6 +275,19 @@ export class Core {
   /** A mockup by the ID that never changes, for a handoff that runs in the core. Windows use `design.get`. */
   designOf(revisionId: string): DesignDocument | undefined {
     return this.#designs.find(revisionId);
+  }
+
+  /**
+   * The checkout of an implementation, for whatever in the core works with its files. A window only names its discussion. Each
+   * call looks at the checkout again, so ask right before each use. It says nothing about who writes there at the moment.
+   */
+  resolveImplementationWorkspace(discussionId: string): Promise<ImplementationWorkspace> {
+    return this.#implementations.resolve(discussionId);
+  }
+
+  /** What a repository offers for a launch. */
+  readImplementation(command: ImplementationReadCommand) {
+    return this.#implementations.read(command);
   }
 
   /** The details of one reply, or of one draft of a brief. */
@@ -288,7 +321,13 @@ export class Core {
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     for (const link of [...this.#links.values()]) this.#closeLink(link);
     this.#briefs.close();
+    this.#implementations.close();
     this.#store.close();
+  }
+
+  /** After `close`: waits for agents that worked in a checkout, but not for longer than this. */
+  settle(time: number) {
+    return this.#implementations.settle(time);
   }
 
   /** Every new project starts with an empty discussion, so the first thought needs no second form. */
@@ -389,6 +428,7 @@ export class Core {
     if (steered) return steered.isSame ? { status: "accepted", runId: steered.runId, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
     if (discussion.closedAt !== null) return { status: "rejected", reason: "discussion-closed" };
     if (this.#isBusy(discussionId)) return { status: "rejected", reason: "run-active" };
+    if (this.#implementations?.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
     // A window can be behind, so the choice is checked again against what the backends offer now.
     const problem = origin === "user" ? findSelectionProblem(this.#options.agent.catalog, selection) : undefined;
     if (problem) return { status: "rejected", reason: problem };
@@ -404,7 +444,8 @@ export class Core {
       return { status: "rejected", reason: "decisions-too-long", characters: context.requiredCharacters, limit: context.availableCharacters };
     }
     const isNews = context !== null && context.decisions.length + context.messages.length + context.omitted.messages > 0;
-    const prompt = isNews ? `${renderDiscussionHandoff(context)}\n\n${text}` : text;
+    const introduction = canContinue ? undefined : this.#implementations?.introductionFor(discussionId);
+    const prompt = [...(introduction === undefined ? [] : [introduction]), ...(isNews ? [renderDiscussionHandoff(context)] : []), text].join("\n\n");
 
     const run: Run = { id: runId, discussionId, submissionId, status: "streaming", failure: null, agent: selection, effectiveAgent: null, usage: null };
     const link = createLink(discussionId, runId, origin);
@@ -430,17 +471,33 @@ export class Core {
     this.#links.set(discussionId, link);
 
     try {
-      const { agent } = this.#options;
       const request: AgentRun = { runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
       const receive = (message: SteerableMessage) => this.#receive(link, message);
-      const connection = agent.connectSteerable ? agent.connectSteerable(request, receive) : agent.connect(request, receive);
-      link.connection = connection;
-      this.#store.setRunSource(runId, connection.source ?? "sample");
-      if (connection.source === "live") void this.#refreshRates();
+      if (this.#implementations?.find(discussionId)) {
+        link.connection = connectInWorkspace({
+          open: () => this.#implementations.open(discussionId, runId),
+          connect: (workspace, onMessage) => this.#connect({ ...request, workspace }, onMessage),
+          onConnected: (connection) => this.#noteSource(runId, connection),
+          onMessage: receive,
+        });
+      } else {
+        link.connection = this.#connect(request, receive);
+        this.#noteSource(runId, link.connection);
+      }
     } catch {
       this.#finish(run, "failed", { failure: "start-failed" });
     }
     return { status: "accepted", runId, duplicate: false };
+  }
+
+  #connect(request: AgentRun, onMessage: (message: SteerableMessage) => void) {
+    const { agent } = this.#options;
+    return agent.connectSteerable ? agent.connectSteerable(request, onMessage) : agent.connect(request, onMessage);
+  }
+
+  #noteSource(runId: string, { source = "sample" }: AgentConnection) {
+    this.#store.setRunSource(runId, source);
+    if (source === "live") void this.#refreshRates();
   }
 
   #runStarted({ id, discussionId }: Run) {

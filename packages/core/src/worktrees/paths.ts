@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { WorktreeError } from "./errors.ts";
 import type { ImplementationKey } from "./records.ts";
 
@@ -51,6 +51,12 @@ export function nameFor({ repositoryId, implementationId }: ImplementationKey) {
 
 export function repositoryNameFor(repositoryId: string) {
   return `${slug(repositoryId)}-${hash(repositoryId)}`;
+}
+
+/** Starts with the name of the checkout, so its folder is easy to recognize. */
+export function proposeRepositoryId(commonDir: string, inode: string) {
+  const name = basename(commonDir) === ".git" ? basename(dirname(commonDir)) : basename(commonDir);
+  return `${slug(name)}-${hash(JSON.stringify([commonDir, inode]))}`;
 }
 
 function slug(text: string) {

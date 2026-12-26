@@ -81,6 +81,11 @@ const bridge: OctaveBridge = {
     removeComment: (discussionId, commentId) => send({ type: "code-comment.remove", discussionId, commentId }),
     onShowComment: (listener) => listen<string>(channels.showComment, listener),
   },
+  implementations: {
+    look: (repositoryId) => send({ type: "implementation.look", repositoryId }),
+    launch: (request) => send({ type: "implementation.launch", ...request }),
+    decide: (implementationId, choice) => send({ type: "implementation.decide", implementationId, choice }),
+  },
   copyText: (text) => send({ type: "text.copy", text }),
   openLink: (address) => send({ type: "link.open", address }),
   exportBrief: (fileName, text) => send({ type: "brief.export", fileName, text }),

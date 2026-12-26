@@ -101,6 +101,11 @@ export class Records {
     return this.#db.prepare(`${select} ORDER BY w.createdAt, implementationId`).all() as unknown as WorktreeRecord[];
   }
 
+  /** The ID that this repository already has. */
+  repositoryIdOf(commonDir: string, inode: string) {
+    return this.#db.prepare("SELECT id FROM repositories WHERE commonDir = ? AND inode = ?").get(commonDir, inode)?.["id"] as string | undefined;
+  }
+
   /** One repository has one ID, and one ID has one repository. A new repository at an old place needs a new ID. */
   checkRepository(id: string, commonDir: string, inode: string) {
     const known = this.#db.prepare("SELECT id, commonDir, inode FROM repositories WHERE id = ? OR (commonDir = ? AND inode = ?)").all(id, commonDir, inode);

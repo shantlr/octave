@@ -30,6 +30,18 @@ export interface AgentConnection {
   /** Asks the agent to stop. The connection confirms with `cancelled`, or with another final message that came first. */
   cancel(): void;
   close(): void;
+  /** The program that it started. Missing without one. */
+  readonly processId?: number | undefined;
+  /** Resolves some time after `close`, when that program is gone. Missing without one. */
+  readonly ended?: Promise<void>;
+}
+
+/** Where an agent may change files. It comes from the core, which has just looked at it, and never from a window. */
+export interface AgentWorkspace {
+  /** The checkout. */
+  path: string;
+  /** What Git writes outside of the checkout for a commit. A sandbox has to allow it. */
+  gitFolders: string[];
 }
 
 /** The adapter's own form of a handoff. It has no place for decisions, so the core puts the finished handoff into `AgentRun.prompt` instead. */
@@ -52,6 +64,8 @@ export interface AgentRun {
   session: { id: string; providerSessionId: string | null };
   /** Always `null` from the core, so that no adapter adds a second handoff to the one in `prompt`. */
   handoff: AgentHandoff | null;
+  /** Only for an implementation. Without it, the agent works in a private folder and cannot change files. */
+  workspace?: AgentWorkspace;
 }
 
 /**

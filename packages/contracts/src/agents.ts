@@ -81,6 +81,7 @@ export const runFailures = [
   "no-progress",
   "stopped-early",
   "backend-error",
+  "workspace-unavailable",
 ] as const;
 /** Fixed codes, so provider messages stay out of the database and the diagnostics. */
 export type RunFailure = (typeof runFailures)[number];

@@ -6,7 +6,7 @@ import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHa
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
-import { isolated, providers, type Provider } from "./providers.ts";
+import { isolated, providers, writing, type Provider } from "./providers.ts";
 import type { QuotaObservation } from "./quota-meters.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
@@ -93,11 +93,12 @@ export class AcpConnector implements AgentConnector {
 
   /** Like `connect`, for an owner that lets a person write while the agent works. */
   connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
-    const provider = providerOf(run);
-    const { discussionId } = run;
+    const { discussionId, workspace } = run;
+    const provider = workspace ? writing(providerOf(run), workspace) : providerOf(run);
     return this.#open(run, onMessage, {
       provider,
-      cwd: this.#folderFor(discussionId),
+      // Never a guess: without a checkout from the core, there is only the private folder.
+      cwd: workspace?.path ?? this.#folderFor(discussionId),
       limits: this.#options.limits,
       released: this.#closing.get(discussionId),
       onClosing: (closing) => {
@@ -146,9 +147,11 @@ export class AcpConnector implements AgentConnector {
     const openKeys = new Map<string, string>();
 
     this.stats.prompts += 1;
+    const adapter = this.#options.start(provider, cwd, run);
+    const { promise: ended, resolve: reportEnd } = Promise.withResolvers<void>();
     const session = new Session({
       provider,
-      adapter: this.#options.start(provider, cwd, run),
+      adapter,
       cwd,
       prompt: run.prompt,
       submissionId: run.submissionId,
@@ -174,6 +177,8 @@ export class AcpConnector implements AgentConnector {
 
     return {
       source: this.#options.source ?? "replay",
+      processId: adapter.pid,
+      ended,
       answer: (id, decision) => {
         const key = openKeys.get(id);
         if (key !== undefined) session.answer(key, decision);
@@ -186,7 +191,12 @@ export class AcpConnector implements AgentConnector {
       close: () => {
         batch.flush();
         isClosed = true;
-        onClosing(session.close().finally(() => this.#sessions.delete(session)));
+        onClosing(
+          session.close().finally(() => {
+            this.#sessions.delete(session);
+            reportEnd();
+          }),
+        );
       },
     };
   }

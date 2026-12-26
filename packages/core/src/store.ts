@@ -4,6 +4,7 @@ import { BriefStore } from "./brief/store.ts";
 import { DesignStore } from "./designs/store.ts";
 import { StartupError } from "./errors.ts";
 import { IdeaStore } from "./ideas/store.ts";
+import { ImplementationStore } from "./implementations/store.ts";
 import { migrate, migrations as schema, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
 import type { UsageRecord } from "./pricing/usage.ts";
@@ -55,6 +56,7 @@ export class Store {
   readonly ideas: IdeaStore;
   readonly designs: DesignStore;
   readonly review: ReviewStore;
+  readonly implementations: ImplementationStore;
 
   constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false) {
     this.#database = open(path);
@@ -79,6 +81,7 @@ export class Store {
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
     this.review = new ReviewStore(this.#database);
+    this.implementations = new ImplementationStore(this.#database);
   }
 
   close() {
@@ -510,6 +513,7 @@ export class Store {
       comments: this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE ${inDraft} ORDER BY rowid`) as PassageComment[],
       codeComments: this.review.draftComments(),
       repositories: this.review.repositories(),
+      implementations: this.implementations.snapshot(),
       steers: this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as Steer[],
       quotas: this.quotas(),
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],

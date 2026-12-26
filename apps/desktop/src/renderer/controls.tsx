@@ -17,6 +17,7 @@ const paths = {
   list: "M3 4h10M3 8h10M3 12h10",
   studio: "M2.5 3h11v10h-11zM2.5 6h11M6.5 6v7",
   settings: "M2 5h6M12 5h2M2 11h2M8 11h6M10 3.2v3.6M6 9.2v3.6",
+  implementation: "M8 2.5 13.5 8 8 13.5 2.5 8z",
   agents: "M8 2 13.5 5v6L8 14l-5.5-3V5zM2.5 5 8 8l5.5-3M8 8v6",
   projects: "M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z",
 };

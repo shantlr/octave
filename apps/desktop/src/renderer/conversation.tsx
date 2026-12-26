@@ -54,9 +54,15 @@ interface ConversationProps {
   onRename: (title: string) => void;
   onClose: () => void;
   onLinks: () => void;
-  onHandoff: () => void;
-  /** Stands before the handoff. */
   headerActions: ReactNode;
+  /** More about this discussion, at the end of its menu. */
+  menuItems?: ReactNode;
+  /** Takes the place of the title in front of the first message. */
+  introduction?: ReactNode;
+  /** Why the agent cannot get a message now. */
+  blocked?: string | undefined;
+  /** Cannot be closed meanwhile. */
+  isPreparing?: boolean;
   /** Stands above the composer. */
   tools: (message: RefObject<HTMLTextAreaElement | null>) => ReactNode;
   /** Stands below each finished reply. */
@@ -68,7 +74,7 @@ interface ConversationProps {
   onJumped: () => void;
 }
 
-export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, onHandoff, headerActions, tools, afterReply, afterRun, onSaveIdea, jump, onJumped }: ConversationProps) {
+export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, headerActions, menuItems, introduction, blocked, isPreparing = false, tools, afterReply, afterRun, onSaveIdea, jump, onJumped }: ConversationProps) {
   const { id } = discussion;
   const runs = useMemo(() => workspace.runs.filter(({ discussionId }) => discussionId === id), [workspace.runs, id]);
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
@@ -106,17 +112,17 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
 
   return (
     <main className="conversation">
-      <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined || isSettling} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} onHandoff={onHandoff} headerActions={headerActions} />
+      <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined || isSettling || isPreparing} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} headerActions={headerActions} menuItems={menuItems} />
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <div className="column">
           {older === null ? (
-            <h1>{discussion.title}</h1>
+            (introduction ?? <h1>{discussion.title}</h1>)
           ) : (
             <button className="quiet earlier" onClick={() => void thread.loadOlder()}>
               Show earlier messages
             </button>
           )}
-          {runs.length === 0 && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
+          {runs.length === 0 && !introduction && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
           {older === null && afterRun(null)}
           {runs.map((run) => (
             <Fragment key={run.id}>
@@ -131,7 +137,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
                   <Permission key={request.id} request={request} disabled={coreStopped} />
                 ))}
                 {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
-                <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped} />
+                <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped || blocked !== undefined} />
               </article>
               {afterRun(run.id)}
             </Fragment>
@@ -152,16 +158,16 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
         {codeComments.length > 0 && <CodeCommentChips discussionId={id} comments={codeComments} disabled={coreStopped} />}
       </CommentChips>
       {tools(message)}
-      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} codeComments={codeComments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />
+      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} codeComments={codeComments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} blocked={blocked} placeholder={introduction ? "Write to the agent…" : "Capture a thought or decision…"} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />
     </main>
   );
 }
 
-interface HeaderProps extends Pick<ConversationProps, "discussion" | "workspace" | "coreStopped" | "problem" | "onRename" | "onClose" | "onLinks" | "onHandoff" | "headerActions"> {
+interface HeaderProps extends Pick<ConversationProps, "discussion" | "workspace" | "coreStopped" | "problem" | "onRename" | "onClose" | "onLinks" | "headerActions" | "menuItems"> {
   isWorking: boolean;
 }
 
-function Header({ discussion, workspace, isWorking, coreStopped, problem, onRename, onClose, onLinks, onHandoff, headerActions }: HeaderProps) {
+function Header({ discussion, workspace, isWorking, coreStopped, problem, onRename, onClose, onLinks, headerActions, menuItems }: HeaderProps) {
   const [title, setTitle] = useState<string>();
   const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
   const finish = () => {
@@ -186,6 +192,7 @@ function Header({ discussion, workspace, isWorking, coreStopped, problem, onRena
             <button disabled={coreStopped || isWorking} title={isWorking ? "Stop the agent first" : undefined} onClick={onClose}>
               Close discussion
             </button>
+            {menuItems}
           </Menu>
         </>
       ) : (
@@ -209,9 +216,6 @@ function Header({ discussion, workspace, isWorking, coreStopped, problem, onRena
         {problem || (discussion.linkedProjectIds.length > 0 && `Also in ${discussion.linkedProjectIds.map(projectName).join(", ")}`)}
       </span>
       {headerActions}
-      <button className="primary" disabled={coreStopped} onClick={onHandoff}>
-        Handoff
-      </button>
     </header>
   );
 }
@@ -331,6 +335,8 @@ interface ComposerProps {
   workerName: string;
   /** A message is on its way back into the draft. */
   isEditing: boolean;
+  blocked: string | undefined;
+  placeholder: string;
   quotas: AgentQuota[];
   coreStopped: boolean;
   isNew: boolean;
@@ -338,7 +344,7 @@ interface ComposerProps {
   onDraftSent: (text: string) => void;
 }
 
-function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, comments, codeComments, message, live, pending, workerName, isEditing, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, comments, codeComments, message, live, pending, workerName, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
   const discussionId = discussion.id;
   const [problem, setProblem] = useState("");
   const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
@@ -355,7 +361,7 @@ function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, com
   const isTooLong = whole.length > maxMessageLength;
   const isSettling = !live && pending.length > 0;
   /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
-  const hasReceiver = live ? live.status !== "stopping" : !isSettling && agent !== null && !selectionProblem;
+  const hasReceiver = live ? live.status !== "stopping" : blocked === undefined && !isSettling && agent !== null && !selectionProblem;
   const canSend = whole.trim() !== "" && !isTooLong && !coreStopped && !isEditing && hasReceiver;
   const send = async () => {
     if (!canSend) return;
@@ -379,6 +385,7 @@ function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, com
     if (problem) return problem;
     if (live?.status === "stopping") return "Stopping. Your text stays here.";
     if (isSettling) return `Checking whether ${workerName} read your message`;
+    if (!live && blocked !== undefined) return blocked;
     if (!live && !agent) return "Choose an agent to send";
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
@@ -399,7 +406,7 @@ function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, com
       <textarea
         ref={message}
         aria-label="Message"
-        placeholder="Capture a thought or decision…"
+        placeholder={placeholder}
         autoFocus={isNew}
         maxLength={maxMessageLength}
         value={draft}

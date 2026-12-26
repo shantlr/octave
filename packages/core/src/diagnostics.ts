@@ -4,6 +4,7 @@ import { appendFileSync, renameSync, statSync } from "node:fs";
 export interface DiagnosticDetails {
   discussionId?: string;
   agentRunId?: string;
+  implementationId?: string;
   sequence?: number;
   reason?: string;
   durationMs?: number;
@@ -65,7 +66,19 @@ export type DiagnosticName =
   | "brief.failed"
   | "brief.approved"
   | "adapter.finished"
-  | "adapter.checked";
+  | "adapter.checked"
+  | "implementation.launched"
+  | "implementation.changed"
+  | "implementation.save-failed"
+  | "implementation.setup-ended"
+  | "implementation.processes-left"
+  | "workspace.opened"
+  | "workspace.released"
+  | "workspace.refused"
+  | "worktree.step"
+  | "worktree.done"
+  | "worktree.refused"
+  | "worktree.failed";
 
 export type Record = (name: DiagnosticName, details?: DiagnosticDetails) => void;
 
@@ -84,8 +97,8 @@ export function createDiagnostics(file: string, { profileId, launchId }: { profi
 
   return (name, details = {}) => {
     // Fields are picked one by one, because a caller's object can carry more than its type says, such as a path.
-    const { discussionId, agentRunId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, bytesWritten, backendId, startMs } = details;
-    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, bytesWritten, backendId, startMs };
+    const { discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, bytesWritten, backendId, startMs } = details;
+    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, bytesWritten, backendId, startMs };
     const line = `${JSON.stringify(event)}\n`;
     try {
       if (size + line.length > maxSize) {

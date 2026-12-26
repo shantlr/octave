@@ -28,6 +28,9 @@ export class FakeCodex {
   onSteer: ((accept: () => void, refuse: (message: string) => void) => void) | undefined;
   /** The thread that it goes on with. */
   resumed: string | undefined;
+  /** What the last thread and the last turn were asked to be: folder, sandbox and the rest. */
+  thread: Frame = {};
+  turn: Frame = {};
   /** Its answer about the subscription. */
   rateLimits: Frame = { limitId: "codex", limitName: null, primary: { usedPercent: 1, windowDurationMins: 10_080, resetsAt: null }, secondary: null, credits: null, planType: "plus" };
   #program!: Program;
@@ -69,6 +72,7 @@ export class FakeCodex {
         return reply({ data: [{ id: model, model, displayName: "GPT-6 Luna", description: "", hidden: false, isDefault: true, inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }], defaultReasoningEffort: "low", additionalSpeedTiers: [], serviceTiers: [] }], nextCursor: null });
       case "thread/start":
       case "thread/resume":
+        this.thread = params;
         this.resumed = params["threadId"] as string | undefined;
         return reply({
           thread: this.#thread(params["cwd"]),
@@ -80,6 +84,7 @@ export class FakeCodex {
         return reply({ rateLimits: this.rateLimits, rateLimitsByLimitId: {} });
       case "turn/start": {
         const turnId = `turn-${++this.#turns}`;
+        this.turn = params;
         this.#running = turnId;
         this.starts.push({ text: textOf(), clientId, turnId });
         reply({ turn: { id: turnId, items: [], status: "inProgress", error: null } });
@@ -158,9 +163,9 @@ export class FakeCodex {
     this.#notify("item/completed", { threadId, turnId, item: this.#command(id, "completed"), completedAtMs: 1 });
   }
 
-  asks(turnId: string, itemId: string) {
+  asks(turnId: string, itemId: string, command = "curl https://example.com") {
     const id = `ask-${++this.#asked}`;
-    this.#program.send({ id, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId, startedAtMs: 1, reason: "network", command: "curl https://example.com", cwd: "/", commandActions: [], availableDecisions: ["accept", "cancel"] } });
+    this.#program.send({ id, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId, startedAtMs: 1, reason: "network", command, cwd: "/", commandActions: [], availableDecisions: ["accept", "cancel"] } });
     return new Promise<Frame>((resolve) => this.#answers.set(id, resolve));
   }
 

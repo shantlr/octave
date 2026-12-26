@@ -133,6 +133,8 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
       return { ...next, codeComments: upsert(workspace.codeComments, event.comment) };
     case "repositories.changed":
       return { ...next, repositories: [...workspace.repositories.filter(({ projectId }) => projectId !== event.projectId), ...event.repositories] };
+    case "implementation.changed":
+      return { ...next, implementations: upsert(workspace.implementations, event.implementation) };
     case "steer.changed":
       return { ...next, steers: upsert(workspace.steers, event.steer) };
     case "steer.removed":

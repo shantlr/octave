@@ -20,6 +20,7 @@ export const problems: Record<SelectionProblem, string> = {
 /** Why a message was not sent, and what to do about it. */
 export function explainRejection(result: Extract<SubmitResult, { status: "rejected" }>) {
   if (result.reason === "decisions-too-long") return `Decisions take ${result.characters.toLocaleString("en")} of ${result.limit.toLocaleString("en")} characters. Shorten or withdraw some in Handoff.`;
+  if (result.reason === "workspace-unavailable") return "The checkout is not ready, so nothing was sent.";
   return result.reason in problems ? problems[result.reason as SelectionProblem] : "Your message was not sent.";
 }
 
@@ -51,6 +52,7 @@ export const failures: Record<RunFailure, string> = {
   "no-progress": "The agent made no progress and was stopped.",
   "stopped-early": "The agent stopped before it finished.",
   "backend-error": "The agent reported an error.",
+  "workspace-unavailable": "The checkout could not be used, so nothing was sent.",
 };
 
 const nameOf = (options: { id: string; name: string }[], id: string) => options.find((option) => option.id === id)?.name ?? id;

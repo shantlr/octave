@@ -1,0 +1,586 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  branchNameOf,
+  choicesFor,
+  findSelectionProblem,
+  isPreparing,
+  resolveAgent,
+  type AgentCatalog,
+  type AgentSelection,
+  type Discussion,
+  type ImplementationChoice,
+  type ImplementationCommand,
+  type ImplementationIssue,
+  type ImplementationReadCommand,
+  type ImplementationResults,
+  type ImplementationScope,
+  type LaunchRequest,
+  type LaunchResult,
+  type SubmitResult,
+  type WorkspaceChange,
+} from "@octave/contracts";
+import type { AgentConnection } from "../agent.ts";
+import type { Record as RecordDiagnostic } from "../diagnostics.ts";
+import type { Store } from "../store.ts";
+import { WorktreeError, Worktrees, type ImplementationKey, type Resolution, type WorktreeBinding, type WorktreeInspection, type WorktreeWriter } from "../worktrees/index.ts";
+import { commitOfBranch, listBranches } from "./branches.ts";
+import type { OpenedWorkspace } from "./connection.ts";
+import { OwnedProcesses } from "./owned-processes.ts";
+import { firstMessage, introduce, titleOf } from "./scope.ts";
+import { runSetup, type SetupRun } from "./setup.ts";
+import { toView, type Progress, type StoredImplementation } from "./store.ts";
+
+/**
+ * Where the files of an implementation are. Looked up and checked again for each question, so use it at once and do not keep it.
+ * `not-prepared`: there is no checkout yet, or it is just being made. `blocked`: `code` and `message` say what is wrong with it.
+ */
+export type ImplementationWorkspace =
+  | { status: "ready"; implementationId: string; binding: WorktreeBinding }
+  | { status: "unavailable"; reason: "not-an-implementation" | "not-prepared" }
+  | { status: "unavailable"; reason: "blocked"; code: string; message: string };
+
+interface Host {
+  store: Store;
+  record: RecordDiagnostic;
+  catalog: () => AgentCatalog;
+  change: (work: () => WorkspaceChange[]) => void;
+  /** A message like any other of the person, with an ID that stays the same. */
+  submit: (message: { discussionId: string; submissionId: string; text: string; selection: AgentSelection }) => SubmitResult;
+  /** Undefined when the repository cannot be read. */
+  countEdits: (repositoryPath: string) => Promise<number | undefined>;
+  /** Belongs to this profile alone. Without it, nothing can be implemented. */
+  folder: string | undefined;
+}
+
+/** An agent that Octave ended a moment ago can take this long. */
+const settleTime = 15_000;
+const endTime = 2000;
+const lookPause = 3000;
+/** After something could not be saved, as on a full disk. */
+const savePause = 2000;
+
+/** Octave is ending. Whatever is half done is found again at the next start. */
+class Closed extends Error {}
+
+class Blocked extends Error {
+  readonly issue: ImplementationIssue;
+  constructor(issue: ImplementationIssue) {
+    super(issue.code);
+    this.issue = issue;
+  }
+}
+
+const resolutions: Partial<Record<ImplementationChoice, Resolution>> = { recreate: "recreate", "accept-checkout": "accept-checkout", "accept-repository": "accept-repository", "writer-stopped": "writer-stopped" };
+
+/** Brings approved work to an agent in a checkout of its own. Every step is saved before it is done, and no step with an unknown outcome is repeated by itself. */
+export class Implementations {
+  readonly #host: Host;
+  readonly #worktrees: Worktrees | undefined;
+  /** Why there are none. */
+  readonly #storageIssue: ImplementationIssue | undefined;
+  /** By implementation, while Octave works on it by itself. */
+  readonly #jobs = new Map<string, Promise<void>>();
+  readonly #setups = new Map<string, SetupRun>();
+  /** By implementation, while an agent that was told to end is still there. */
+  readonly #releasing = new Map<string, Promise<void>>();
+  /** By implementation: programs that outlived their agent. The checkout stays taken until they are gone. */
+  readonly #left = new Map<string, OwnedProcesses>();
+  readonly #recovered: Promise<void>;
+  #isClosed = false;
+
+  constructor(host: Host) {
+    this.#host = host;
+    if (host.folder !== undefined) {
+      try {
+        this.#worktrees = new Worktrees({
+          root: host.folder,
+          record: ({ outcome, implementationId, step, reason, durationMs }) => host.record(`worktree.${outcome}`, { ...(implementationId !== undefined && { implementationId }), ...((step ?? reason) !== undefined && { reason: (step ?? reason)! }), ...(durationMs !== undefined && { durationMs }) }),
+        });
+      } catch (error) {
+        // Discussions work without it, whatever is wrong with the folder.
+        this.#storageIssue = error instanceof WorktreeError ? issueOf(error) : { ...noStorage, message: "Octave cannot use its folder for checkouts. Look at the permissions and the free space of the disk, then start Octave again." };
+        host.record("worktree.failed", { reason: this.#storageIssue.code });
+      }
+    }
+    this.#settleInterrupted();
+    this.#recovered = this.#worktrees ? this.#recoverAll(this.#worktrees).catch((error: unknown) => void (error instanceof Closed || host.record("worktree.failed", { reason: "unexpected" }))) : Promise.resolve();
+  }
+
+  handle(command: ImplementationCommand): ImplementationResults[ImplementationCommand["type"]] {
+    return command.type === "implementation.launch" ? this.#launch(command) : this.#decide(command.implementationId, command.choice);
+  }
+
+  async read({ repositoryId }: ImplementationReadCommand): Promise<ImplementationResults["implementation.look"]> {
+    const { store, countEdits } = this.#host;
+    const repository = store.review.repositories().find(({ id }) => id === repositoryId);
+    if (!repository) return { status: "rejected", reason: "unknown-repository" };
+    const [branches, edits] = await Promise.all([listBranches(repository.path), countEdits(repository.path)]);
+    if ("problem" in branches) return { status: "rejected", reason: branches.problem };
+    return { status: "found", base: { branches: branches.found, editedFiles: edits ?? null, setupCommand: store.implementations.lastSetupCommand(repositoryId) } };
+  }
+
+  /** For everything in the core that needs the files of an implementation. The answer never comes from a window. */
+  async resolve(discussionId: string): Promise<ImplementationWorkspace> {
+    const implementation = this.#host.store.implementations.findByDiscussion(discussionId);
+    if (!implementation) return { status: "unavailable", reason: "not-an-implementation" };
+    const key = keyOf(implementation);
+    if (!this.#worktrees) return blocked(this.#storageIssue ?? noStorage);
+    if (!key || implementation.branch === null) return { status: "unavailable", reason: "not-prepared" };
+    try {
+      const inspection = await this.#worktrees.inspect(key);
+      const issue = problemOf(inspection);
+      if (!issue) {
+        // Git can pass through a state that looks wrong, as in a rebase. A look that finds it well also says so.
+        if (implementation.status === "started" && implementation.issue && implementation.issue.code !== processesLeft.code && !this.#jobs.has(implementation.id)) this.#setIssue(implementation.id, null);
+        return { status: "ready", implementationId: implementation.id, binding: inspection.binding };
+      }
+      if (this.#jobs.has(implementation.id)) return { status: "unavailable", reason: "not-prepared" };
+      // The person sees it in the discussion, also when it was found somewhere else.
+      // An agent at work can be in the middle of something, so it counts only when it is still there afterwards.
+      if (implementation.status === "started" && inspection.writer !== "active") this.#setIssue(implementation.id, issue);
+      return blocked(issue);
+    } catch (error) {
+      if (error instanceof WorktreeError) return blocked(issueOf(error));
+      throw error;
+    }
+  }
+
+  find(discussionId: string) {
+    return this.#host.store.implementations.findByDiscussion(discussionId);
+  }
+
+  /** Why a message cannot go to its agent now. */
+  refuses(discussionId: string, submissionId: string) {
+    const implementation = this.find(discussionId);
+    if (!implementation || submissionId === submissionIdOf(implementation)) return false;
+    return implementation.status !== "started" || implementation.issue !== null || this.#jobs.has(implementation.id);
+  }
+
+  /** What a new session has to know first. */
+  introductionFor(discussionId: string) {
+    const implementation = this.find(discussionId);
+    return implementation && introduce(implementation);
+  }
+
+  isBusy(discussionId: string) {
+    const implementation = this.find(discussionId);
+    return implementation !== undefined && this.#jobs.has(implementation.id);
+  }
+
+  /** The only way for an agent to get to the files. Throws when it must not start. */
+  async open(discussionId: string, runId: string): Promise<OpenedWorkspace> {
+    const { id } = this.find(discussionId)!;
+    const refuse = (issue: ImplementationIssue) => {
+      this.#host.record("workspace.refused", { implementationId: id, agentRunId: runId, reason: issue.code });
+      this.#setIssue(id, issue);
+      return new Blocked(issue);
+    };
+    await this.#recovered;
+    // The last agent of this discussion can be of another provider, and still be ending.
+    await this.#releasing.get(id);
+    this.#requireOpen();
+    if (this.#left.has(id)) throw refuse(processesLeft);
+    const key = keyOf(this.find(discussionId)!);
+    if (!this.#worktrees || !key) throw refuse(this.#storageIssue ?? noStorage);
+    let writer: WorktreeWriter;
+    try {
+      writer = await this.#worktrees.openWriter(key);
+    } catch (error) {
+      this.#requireOpen();
+      throw refuse(error instanceof WorktreeError ? issueOf(error) : unexpected);
+    }
+    this.#host.record("workspace.opened", { implementationId: id, agentRunId: runId });
+    let owned: OwnedProcesses | undefined;
+    return {
+      workspace: { path: writer.binding.path, gitFolders: writer.gitFolders },
+      follow: ({ processId }) => {
+        if (processId !== undefined) owned = new OwnedProcesses(processId);
+      },
+      release: (connection) => {
+        this.#waitFor(id, this.#release(id, writer, connection, owned));
+      },
+    };
+  }
+
+  /** Nothing new starts, and running setups end. Agents are closed by the core before. */
+  close() {
+    this.#isClosed = true;
+    for (const setup of this.#setups.values()) setup.stop();
+  }
+
+  /** After `close`: gives agents a moment to end, so the next start finds free checkouts. What takes longer is settled there. */
+  async settle(time: number) {
+    const all = Promise.allSettled([...this.#releasing.values(), ...this.#jobs.values()]);
+    await Promise.race([all, sleep(time)]);
+    try {
+      this.#worktrees?.close();
+    } catch {
+      // One is still taken. The system frees it with this process.
+    }
+  }
+
+  // Launching
+
+  #launch({ type: _, ...request }: { type: "implementation.launch" } & LaunchRequest): LaunchResult {
+    const { store, record, change, catalog } = this.#host;
+    const known = store.implementations.findByLaunch(request.launchId);
+    if (known) return JSON.stringify(known.request) === JSON.stringify(request) ? { status: "accepted", discussionId: known.discussionId, duplicate: true } : { status: "rejected", reason: "launch-conflict" };
+    if (!this.#worktrees) return { status: "rejected", reason: "storage-unavailable" };
+
+    const { source, selection } = request;
+    const repository = store.review.repositories().find(({ id }) => id === request.repositoryId);
+    if (!repository) return { status: "rejected", reason: "unknown-repository" };
+    let scope: ImplementationScope;
+    if (source.type === "brief") {
+      const revision = store.briefs.findRevision(source.revisionId);
+      if (!revision) return { status: "rejected", reason: "unknown-brief" };
+      const { id, number, title, markdown } = revision;
+      scope = { type: "brief", revisionId: id, number, title, markdown };
+      if (!this.#belongsTo(revision.discussionId, repository.projectId)) return { status: "rejected", reason: "unknown-repository" };
+    } else {
+      if (source.discussionId !== null && !store.hasDiscussion(source.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+      if (source.discussionId !== null && !this.#belongsTo(source.discussionId, repository.projectId)) return { status: "rejected", reason: "unknown-repository" };
+      scope = { type: "goal", title: titleOf(source.goal), markdown: source.goal };
+    }
+    const problem = findSelectionProblem(catalog(), selection);
+    if (problem) return { status: "rejected", reason: problem };
+
+    const planningDiscussionId = source.type === "brief" ? store.briefs.findRevision(source.revisionId)!.discussionId : source.discussionId;
+    const id = `${slug(scope.title)}-${randomUUID().slice(0, 8)}`;
+    const discussion: Discussion = { id: `discussion-${randomUUID()}`, title: scope.title, homeProjectId: repository.projectId, linkedProjectIds: [], closedAt: null, agent: selection };
+    change(() => {
+      store.addDiscussion(discussion);
+      store.setDiscussionAgent(discussion.id, selection);
+      store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: request.setupCommand, base: request.base });
+      return [{ type: "discussion.changed", discussion }, this.#changed(id)];
+    });
+    record("implementation.launched", { implementationId: id, discussionId: discussion.id, backendId: selection.backendId });
+    this.#work(id);
+    return { status: "accepted", discussionId: discussion.id, duplicate: false };
+  }
+
+  #belongsTo(discussionId: string, projectId: string) {
+    const { homeProjectId, linkedProjectIds } = this.#host.store.findDiscussion(discussionId)!;
+    return homeProjectId === projectId || linkedProjectIds.includes(projectId);
+  }
+
+  #decide(id: string, choice: ImplementationChoice): ImplementationResults["implementation.decide"] {
+    const implementation = this.#host.store.implementations.find(id);
+    if (!implementation) return { status: "rejected", reason: "unknown-implementation" };
+    // A window can be behind, and a second click must not repeat what the first one started.
+    if (!choicesFor(implementation).includes(choice) || (this.#jobs.has(id) && choice !== "stop-setup")) return { status: "rejected", reason: "not-applicable" };
+    switch (choice) {
+      case "stop-setup":
+        this.#setups.get(id)?.stop();
+        break;
+      case "retry-setup":
+        this.#save(id, { setupState: "waiting", setupExitCode: null, setupOutput: "" });
+        this.#work(id);
+        break;
+      case "skip-setup":
+        this.#save(id, { setupState: "skipped" });
+        this.#work(id);
+        break;
+      case "accept-base":
+        this.#save(id, { base: implementation.issue!.base! });
+        this.#work(id);
+        break;
+      case "end-processes":
+        void this.#left.get(id)?.end();
+        break;
+      default:
+        this.#work(id, resolutions[choice]);
+    }
+    return { status: "accepted" };
+  }
+
+  /** Goes on from wherever this implementation is. One at a time for each. */
+  #work(id: string, resolution?: Resolution) {
+    if (this.#jobs.has(id)) return;
+    const job = this.#goOn(id, resolution)
+      .catch((error: unknown) => {
+        if (error instanceof Closed || this.#isClosed) return;
+        const issue = error instanceof Blocked ? error.issue : error instanceof WorktreeError ? issueOf(error) : unexpected;
+        return this.#insist(id, () => this.#save(id, { ...(this.#find(id).status !== "started" && { status: "blocked" }), issue }));
+      })
+      .finally(() => this.#jobs.delete(id));
+    this.#jobs.set(id, job);
+  }
+
+  async #goOn(id: string, resolution: Resolution | undefined) {
+    const { status, setup } = this.#find(id);
+    // A new checkout has only what was committed, so the setup belongs to it again. Until then, no agent gets it.
+    const needsSetup = resolution === "recreate" && setup.state === "done";
+    const hasStarted = status === "started" && !needsSetup;
+    if (!hasStarted) this.#save(id, { status: "preparing", issue: null, ...(needsSetup && { setupState: "waiting", setupExitCode: null, setupOutput: "" }) });
+    await this.#recovered;
+    const binding = await this.#checkOut(id, resolution, () => needsSetup && this.#save(id, { setupState: "done", setupExitCode: setup.exitCode, setupOutput: setup.output }));
+    if (hasStarted) return this.#setIssue(id, null);
+    if (await this.#setUp(id, binding)) this.#start(id);
+  }
+
+  /** Makes the checkout, or finds out whether the one that is there can be used. */
+  async #checkOut(id: string, resolution: Resolution | undefined, onUnchanged: () => void): Promise<WorktreeBinding> {
+    const worktrees = this.#worktrees;
+    if (!worktrees) throw new Blocked(this.#storageIssue ?? noStorage);
+    await this.#releasing.get(id);
+    if (this.#left.has(id)) throw new Blocked(processesLeft);
+    const implementation = this.#find(id);
+    const { repositoryPath: location, baseRef, base } = implementation;
+    let key = keyOf(implementation);
+    if (!key) {
+      const repositoryId = await worktrees.repositoryIdFor(location);
+      this.#save(id, { worktreeRepositoryId: repositoryId });
+      key = { repositoryId, implementationId: id };
+    }
+
+    let inspection = await this.#recover(worktrees, key, resolution, onUnchanged);
+    if (!inspection) {
+      // The branch can have moved since it was on screen.
+      const current = await commitOfBranch(location, baseRef);
+      if (current !== undefined && current !== base) throw new Blocked(movedBase(baseRef, base, current));
+      this.#requireOpen();
+      await worktrees.prepare({ ...key, location, baseRef });
+      inspection = await worktrees.inspect(key);
+    }
+    this.#requireOpen();
+    const issue = problemOf(inspection);
+    if (issue) throw new Blocked(issue);
+    const { binding } = inspection;
+    // It can also move between the check and Git's own look. Nothing has run in the checkout then.
+    if (binding.base !== base) throw new Blocked(movedBase(baseRef, base, binding.base));
+    this.#save(id, { branch: binding.branch, path: binding.path });
+    return binding;
+  }
+
+  /** Undefined when nothing was ever recorded for it. */
+  async #recover(worktrees: Worktrees, key: ImplementationKey, resolution: Resolution | undefined, onUnchanged: () => void): Promise<WorktreeInspection | undefined> {
+    try {
+      return await worktrees.recover(key, resolution);
+    } catch (error) {
+      if (!(error instanceof WorktreeError)) throw error;
+      if (error.code === "unknown-implementation") return undefined;
+      // It was settled in another way in the meantime.
+      if (error.code === "resolution-not-applicable") {
+        onUnchanged();
+        return worktrees.inspect(key);
+      }
+      throw error;
+    }
+  }
+
+  /** False when the person has to decide first. */
+  async #setUp(id: string, binding: WorktreeBinding) {
+    const { setupCommand, setup } = this.#find(id);
+    if (setupCommand === null || setup.state === "none" || setup.state === "done" || setup.state === "skipped") return true;
+    if (setup.state !== "waiting") {
+      this.#save(id, { status: setup.state === "failed" ? "setup-failed" : "setup-uncertain" });
+      return false;
+    }
+    const writer = await this.#worktrees!.openWriter(keyOf(this.#find(id))!);
+    try {
+      this.#requireOpen();
+      // From here on, only the person can let it run a second time.
+      this.#save(id, { status: "setting-up", setupState: "running", setupExitCode: null, setupOutput: "" });
+    } catch (error) {
+      await this.#free(id, writer);
+      throw error;
+    }
+    const startedAt = Date.now();
+    const run = runSetup(setupCommand, binding.path, (output) => {
+      if (this.#isClosed) return;
+      try {
+        this.#save(id, { setupOutput: output });
+      } catch {
+        // Only for reading along. The end is saved again, and a full disk may not end Octave.
+      }
+    });
+    this.#setups.set(id, run);
+    const { exitCode, output, left, owned } = await run.ended;
+    this.#setups.delete(id);
+    if (left > 0 && owned) this.#keepFor(id, writer, owned);
+    else await this.#free(id, writer);
+    // Then it counts as uncertain at the next start, because it was cut off.
+    this.#requireOpen();
+    this.#host.record("implementation.setup-ended", { implementationId: id, reason: exitCode === 0 ? "done" : "failed", durationMs: Date.now() - startedAt });
+    if (exitCode === 0) {
+      this.#save(id, { setupState: "done", setupExitCode: 0, setupOutput: output });
+      if (left > 0) throw new Blocked(processesLeft);
+      return true;
+    }
+    this.#save(id, { status: "setup-failed", setupState: "failed", setupExitCode: exitCode, setupOutput: output });
+    return false;
+  }
+
+  /** The first message has one ID for ever, so it can only be sent once. */
+  #start(id: string) {
+    const { store, submit } = this.#host;
+    const implementation = this.#find(id);
+    // The setup of a checkout that was made again. The message is not.
+    if (store.findRunBySubmission(submissionIdOf(implementation))) return this.#save(id, { status: "started" });
+    this.#save(id, { status: "starting" });
+    const { discussionId, scope } = implementation;
+    // The same agent that the window shows below the discussion.
+    const discussion = store.findDiscussion(discussionId)!;
+    const selection = resolveAgent(store.defaultAgent(), store.findProject(discussion.homeProjectId)!, discussion);
+    if (!selection) return this.#save(id, { status: "agent-refused", issue: { code: "no-agent", message: "" } });
+    const result = submit({ discussionId, submissionId: submissionIdOf(implementation), text: firstMessage(scope), selection });
+    if (result.status === "accepted") this.#save(id, { status: "started" });
+    else this.#save(id, { status: "agent-refused", issue: { code: result.reason, message: "" } });
+  }
+
+  // Ending
+
+  /** Whoever wants the checkout next comes after this. */
+  #waitFor(id: string, work: Promise<void>) {
+    const releasing = work
+      .catch((error: unknown) => void (error instanceof Closed || this.#host.record("worktree.failed", { implementationId: id, reason: "unexpected" })))
+      .finally(() => this.#releasing.get(id) === releasing && this.#releasing.delete(id));
+    this.#releasing.set(id, releasing);
+  }
+
+  async #release(id: string, writer: WorktreeWriter, connection: AgentConnection | undefined, owned: OwnedProcesses | undefined) {
+    // The tree is still whole here. Later, a server that left the group has lost its parent.
+    await owned?.alive();
+    await connection?.ended;
+    const left = (await owned?.settle(endTime)) ?? 0;
+    if (left > 0) return this.#keepFor(id, writer, owned!);
+    owned?.stopLooking();
+    await this.#free(id, writer);
+  }
+
+  /** Saved in the records of the checkouts, which can fail on a full disk. Nobody else gets the checkout before that. */
+  async #free(id: string, writer: WorktreeWriter) {
+    await this.#insist(id, () => writer.release());
+    if (!this.#isClosed) this.#host.record("workspace.released", { implementationId: id });
+  }
+
+  /** Tries until it is saved, or until Octave ends. The next start settles the rest. */
+  async #insist(id: string, save: () => unknown) {
+    for (let isFirst = true; ; isFirst = false) {
+      try {
+        save();
+        return;
+      } catch (error) {
+        if (error instanceof Closed || this.#isClosed) return;
+        if (isFirst) this.#host.record("implementation.save-failed", { implementationId: id });
+        await sleep(savePause, undefined, { ref: false });
+      }
+    }
+  }
+
+  /** The agent is gone, but something that it started is not. It could still write, so nobody else may. */
+  #keepFor(id: string, writer: WorktreeWriter, owned: OwnedProcesses) {
+    this.#left.set(id, owned);
+    this.#host.record("implementation.processes-left", { implementationId: id });
+    void this.#insist(id, () => this.#left.has(id) && this.#find(id).status === "started" && this.#setIssue(id, processesLeft));
+    const look = async () => {
+      while (((await owned.alive())?.length ?? 1) > 0) {
+        if (this.#isClosed) return;
+        await sleep(this.#left.has(id) ? lookPause / 3 : lookPause, undefined, { ref: false });
+      }
+      owned.stopLooking();
+      await this.#free(id, writer);
+      this.#left.delete(id);
+      if (this.#isClosed) return;
+      const { status, issue } = this.#find(id);
+      if (issue?.code !== processesLeft.code) return;
+      if (status === "started") await this.#insist(id, () => this.#setIssue(id, null));
+      // It was waiting for nothing else.
+      else this.#work(id);
+    };
+    look().catch(() => this.#host.record("worktree.failed", { implementationId: id, reason: "unexpected" }));
+  }
+
+  // Starting again
+
+  /** Runs that were cut off are settled by the core. This is about everything before the first run. */
+  #settleInterrupted() {
+    const { store } = this.#host;
+    for (const implementation of store.implementations.all()) {
+      const { id, status, setup, issue } = implementation;
+      // Those programs were ours, and the records of the checkouts know whether something is still inside.
+      if (issue?.code === processesLeft.code) store.implementations.update(id, { issue: null, ...(status === "blocked" && { status: "interrupted" }) });
+      if (setup.state === "running") store.implementations.update(id, { setupState: "uncertain", status: "setup-uncertain" });
+      else if (isPreparing(implementation)) store.implementations.update(id, { status: setup.state !== "waiting" && store.findRunBySubmission(submissionIdOf(implementation)) ? "started" : "interrupted" });
+    }
+  }
+
+  async #recoverAll(worktrees: Worktrees) {
+    const { store } = this.#host;
+    const byId = new Map((await worktrees.recoverAll()).map((inspection) => [inspection.binding.implementationId, inspection]));
+    this.#requireOpen();
+    for (const implementation of store.implementations.all()) {
+      const inspection = byId.get(implementation.id);
+      if (inspection) this.#waitFor(implementation.id, this.#settleWriter(worktrees, implementation, inspection));
+    }
+  }
+
+  /** The agent of an Octave that has just ended needs a moment. Others do not wait for it. */
+  async #settleWriter(worktrees: Worktrees, { id, status }: StoredImplementation, inspection: WorktreeInspection) {
+    const end = Date.now() + settleTime;
+    while (inspection.state === "ready" && inspection.writer === "unconfirmed" && Date.now() < end) {
+      await sleep(500, undefined, { ref: false });
+      this.#requireOpen();
+      inspection = await worktrees.recover({ repositoryId: inspection.binding.repository.id, implementationId: id });
+    }
+    if (status === "started") this.#setIssue(id, problemOf(inspection) ?? null);
+  }
+
+  // Saving
+
+  #find(id: string): StoredImplementation {
+    this.#requireOpen();
+    return this.#host.store.implementations.find(id)!;
+  }
+
+  #requireOpen() {
+    if (this.#isClosed) throw new Closed();
+  }
+
+  #changed(id: string): WorkspaceChange {
+    return { type: "implementation.changed", implementation: toView(this.#host.store.implementations.find(id)!) };
+  }
+
+  #save(id: string, changes: Partial<Progress>) {
+    this.#requireOpen();
+    this.#host.change(() => {
+      this.#host.store.implementations.update(id, changes);
+      return [this.#changed(id)];
+    });
+    if (changes.status) this.#host.record("implementation.changed", { implementationId: id, reason: changes.status });
+  }
+
+  #setIssue(id: string, issue: ImplementationIssue | null) {
+    if (this.#isClosed || JSON.stringify(this.#find(id).issue) === JSON.stringify(issue)) return;
+    this.#save(id, { issue });
+  }
+}
+
+const noStorage: ImplementationIssue = { code: "storage-unavailable", message: "This Octave has no place for checkouts." };
+const unexpected: ImplementationIssue = { code: "unexpected", message: "Something went wrong that Octave does not know. Nothing was sent. Try again." };
+const processesLeft: ImplementationIssue = { code: "processes-left", message: "The agent has ended, but a program that it started still runs and could change files. Octave goes on as soon as it is gone." };
+
+const issueOf = ({ code, message }: { code: string; message: string }): ImplementationIssue => ({ code, message });
+const blocked = ({ code, message }: ImplementationIssue): ImplementationWorkspace => ({ status: "unavailable", reason: "blocked", code, message });
+const submissionIdOf = ({ id }: Pick<StoredImplementation, "id">) => `launch-${id}`;
+const keyOf = ({ id, worktreeRepositoryId }: StoredImplementation): ImplementationKey | undefined => (worktreeRepositoryId === null ? undefined : { repositoryId: worktreeRepositoryId, implementationId: id });
+
+/** Undefined when an agent may work there. */
+function problemOf({ state, issue, writer, binding }: WorktreeInspection): ImplementationIssue | undefined {
+  if (state === "removed") return { code: "removed", message: `The checkout was cleaned up. Its commits are on ${binding.branch}.` };
+  if (state !== "ready") return issue ? issueOf(issue) : unexpected;
+  if (writer === "unconfirmed") return { code: "writer-unconfirmed", message: `Octave ended while something worked in this checkout, and a program is still inside ${existsSync(binding.path) ? binding.path : "it"}. Close it, then check again.` };
+  return undefined;
+}
+
+function movedBase(baseRef: string, base: string, current: string): ImplementationIssue {
+  return { code: "base-moved", message: `${branchNameOf(baseRef)} was at ${base.slice(0, 7)} when you started this, and is at ${current.slice(0, 7)} now.`, base: current };
+}
+
+/** Becomes part of the branch name. */
+function slug(title: string) {
+  return title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").slice(0, 22).replace(/^-|-$/g, "") || "work";
+}

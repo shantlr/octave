@@ -1,0 +1,136 @@
+import { basename } from "node:path";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { AgentSelection, Implementation, ImplementationIssue, ImplementationScope, ImplementationStatus, LaunchRequest, SetupState } from "@octave/contracts";
+
+/** What a window does not get. */
+export interface StoredImplementation extends Implementation {
+  request: LaunchRequest;
+  /** The person's own checkout. */
+  repositoryPath: string;
+  worktreeRepositoryId: string | null;
+  path: string | null;
+}
+
+/** Everything that may change after the launch. */
+export interface Progress {
+  base: string;
+  worktreeRepositoryId: string;
+  branch: string;
+  path: string;
+  status: ImplementationStatus;
+  setupState: SetupState;
+  setupExitCode: number | null;
+  setupOutput: string;
+  issue: ImplementationIssue | null;
+}
+
+const columnOf: Record<keyof Progress, string> = {
+  base: "base",
+  worktreeRepositoryId: "worktree_repository_id",
+  branch: "branch",
+  path: "path",
+  status: "status",
+  setupState: "setup_state",
+  setupExitCode: "setup_exit_code",
+  setupOutput: "setup_output",
+  issue: "issue",
+};
+
+const select = `
+  SELECT i.id, i.request, i.discussion_id AS discussionId, i.planning_discussion_id AS planningDiscussionId, i.repository_id AS repositoryId, r.path AS repositoryPath,
+    i.scope, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
+    i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue
+  FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id`;
+
+interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" | "setup" | "issue" | "repositoryName"> {
+  request: string;
+  scope: string;
+  agent: string;
+  setupState: SetupState;
+  setupExitCode: number | null;
+  setupOutput: string;
+  issue: string | null;
+}
+
+/** The implementations of a profile. The connection belongs to the store of the core. */
+export class ImplementationStore {
+  readonly #database: DatabaseSync;
+
+  constructor(database: DatabaseSync) {
+    this.#database = database;
+  }
+
+  add({ id, request, discussionId, planningDiscussionId, repositoryId, scope, baseRef, agent, setupCommand, base }: Pick<StoredImplementation, "id" | "request" | "discussionId" | "planningDiscussionId" | "repositoryId" | "scope" | "baseRef" | "agent" | "setupCommand" | "base">) {
+    this.#database
+      .prepare(
+        `INSERT INTO implementations (id, launch_id, request, discussion_id, planning_discussion_id, repository_id, revision_id, scope, base_ref, agent, setup_command, created_at, base, status, setup_state)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'preparing', ?)`,
+      )
+      .run(
+        id,
+        request.launchId,
+        JSON.stringify(request),
+        discussionId,
+        planningDiscussionId,
+        repositoryId,
+        scope.type === "brief" ? scope.revisionId : null,
+        JSON.stringify(scope),
+        baseRef,
+        JSON.stringify(agent),
+        setupCommand,
+        new Date().toISOString(),
+        base,
+        setupCommand === null ? "none" : "waiting",
+      );
+  }
+
+  update(id: string, changes: Partial<Progress>) {
+    const entries = Object.entries(changes) as [keyof Progress, SQLInputValue | ImplementationIssue][];
+    if (entries.length === 0) return;
+    const values = entries.map(([, value]) => (typeof value === "object" && value !== null ? JSON.stringify(value) : (value as SQLInputValue)));
+    this.#database.prepare(`UPDATE implementations SET ${entries.map(([name]) => `${columnOf[name]} = ?`).join(", ")} WHERE id = ?`).run(...values, id);
+  }
+
+  find(id: string) {
+    return this.#read(`${select} WHERE i.id = ?`, id)[0];
+  }
+
+  findByDiscussion(discussionId: string) {
+    return this.#read(`${select} WHERE i.discussion_id = ?`, discussionId)[0];
+  }
+
+  findByLaunch(launchId: string) {
+    return this.#read(`${select} WHERE i.launch_id = ?`, launchId)[0];
+  }
+
+  all() {
+    return this.#read(`${select} ORDER BY i.rowid`);
+  }
+
+  snapshot(): Implementation[] {
+    return this.all().map(toView);
+  }
+
+  /** The command of the last launch in this repository, also when it was none. */
+  lastSetupCommand(repositoryId: string) {
+    const row = this.#database.prepare(`SELECT setup_command AS command FROM implementations WHERE repository_id = ? ORDER BY rowid DESC LIMIT 1`).get(repositoryId) as { command: string | null } | undefined;
+    return row?.command ?? null;
+  }
+
+  #read(sql: string, ...values: SQLInputValue[]): StoredImplementation[] {
+    return (this.#database.prepare(sql).all(...values) as unknown as Row[]).map(({ request, scope, agent, setupState, setupExitCode, setupOutput, issue, ...row }) => ({
+      ...row,
+      repositoryName: basename(row.repositoryPath) || row.repositoryPath,
+      request: JSON.parse(request) as LaunchRequest,
+      scope: JSON.parse(scope) as ImplementationScope,
+      agent: JSON.parse(agent) as AgentSelection,
+      setup: { state: setupState, exitCode: setupExitCode, output: setupOutput },
+      issue: issue === null ? null : (JSON.parse(issue) as ImplementationIssue),
+    }));
+  }
+}
+
+/** Picked one by one, because a window gets no path of a checkout that it could send back. */
+export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue }: StoredImplementation): Implementation {
+  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue };
+}

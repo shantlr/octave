@@ -9,6 +9,7 @@ interface Received {
 }
 
 const model = "claude-haiku-5-5";
+const webFetch: { name: string; input: Frame } = { name: "WebFetch", input: { url: "https://example.com", prompt: "heading" } };
 const applied = { settings: "settings_applied", disallowedTools: "disallowed_tools_applied", additionalDirectories: "additional_directories_applied" };
 
 /**
@@ -30,6 +31,10 @@ export class FakeClaude {
   sessionId = "";
   /** How the adapter started it. */
   argv: string[] = [];
+  /** Where it works. */
+  folder = "";
+  /** What it may do without asking. */
+  mode: unknown;
   #total = 0;
   #answers = new Map<string, (response: Frame) => void>();
   #waiters: (() => void)[] = [];
@@ -42,6 +47,7 @@ export class FakeClaude {
     }
     this.#program = program;
     this.argv = argv;
+    this.folder = program.cwd;
     const valueOf = (name: string) => argv.find((argument) => argument.startsWith(`${name}=`))?.split("=")[1] ?? (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
     this.resumed = valueOf("--resume");
     this.sessionId = this.resumed ?? valueOf("--session-id") ?? randomUUID();
@@ -83,6 +89,7 @@ export class FakeClaude {
       case "get_settings":
         return { effective: {}, sources: [], applied: { model, effort: null } };
       case "set_permission_mode":
+        this.mode = request["mode"];
         return { mode: request["mode"] };
       case "interrupt": {
         this.interrupts.push(request);
@@ -161,8 +168,8 @@ export class FakeClaude {
     this.send({ type: "assistant", parent_tool_use_id: null, message: { ...message, content: [{ type: "text", text }] } });
   }
 
-  usesTool(id: string) {
-    this.send({ type: "assistant", parent_tool_use_id: null, message: { id: randomUUID(), type: "message", role: "assistant", model, content: [{ type: "tool_use", id, name: "WebFetch", input: { url: "https://example.com", prompt: "heading" } }], stop_reason: null, usage: {} } });
+  usesTool(id: string, { name, input } = webFetch) {
+    this.send({ type: "assistant", parent_tool_use_id: null, message: { id: randomUUID(), type: "message", role: "assistant", model, content: [{ type: "tool_use", id, name, input }], stop_reason: null, usage: {} } });
   }
 
   toolEnds(id: string) {
@@ -170,9 +177,9 @@ export class FakeClaude {
   }
 
   /** Resolves with the decision, or never when the request is taken back. */
-  asks(id: string) {
+  asks(id: string, { name, input } = webFetch) {
     const requestId = `ask-${id}`;
-    this.send({ type: "control_request", request_id: requestId, request: { subtype: "can_use_tool", tool_name: "WebFetch", tool_use_id: id, input: { url: "https://example.com", prompt: "heading" }, permission_suggestions: [] } });
+    this.send({ type: "control_request", request_id: requestId, request: { subtype: "can_use_tool", tool_name: name, tool_use_id: id, input, permission_suggestions: [] } });
     return new Promise<Frame>((resolve) => this.#answers.set(requestId, resolve));
   }
 

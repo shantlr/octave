@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, clipboard, dialog, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
-import { channels, hasDesignPolicy, InvalidCommandError, isLive, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
+import { channels, hasDesignPolicy, InvalidCommandError, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
@@ -92,6 +92,12 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (event.type === "brief.draft-changed") {
       const { id, status } = event.draft;
       if (status === "running" || status === "stopping") liveRuns.set(id, "streaming");
+      else liveRuns.delete(id);
+    }
+    // A command that is cut off has to be decided about later.
+    if (event.type === "implementation.changed") {
+      const { id } = event.implementation;
+      if (isPreparing(event.implementation)) liveRuns.set(id, "streaming");
       else liveRuns.delete(id);
     }
     window?.webContents.send(channels.workspaceEvent, event);
@@ -273,6 +279,7 @@ function run(launch: Launch, paths: ProfilePaths) {
         ...(launch.stepDelay !== undefined && { stepDelay: launch.stepDelay }),
         allowAgentControl: profile.kind === "test",
         agentFolder: join(paths.data, "agent-folders"),
+        implementationFolder: join(paths.data, "implementations"),
         ...(launch.agents && { agents: launch.agents }),
       },
       {

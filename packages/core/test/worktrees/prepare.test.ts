@@ -364,3 +364,17 @@ test("files that never look clean in Git do not stop a new checkout", async () =
   await worktrees.prepare(request);
   expect((await worktrees.inspect(request)).state).toBe("ready");
 });
+
+test("a repository has one ID, whichever of its checkouts names it, and looking it up writes nothing", async () => {
+  const { repository, request } = fixture;
+  const worktrees = start();
+  const before = stateOf(repository);
+  const proposed = await worktrees.repositoryIdFor(repository);
+  expect(await worktrees.repositoryIdFor(repository)).toBe(proposed);
+  expect(stateOf(repository)).toEqual(before);
+  await worktrees.prepare(request);
+  expect(await worktrees.repositoryIdFor(repository)).toBe(request.repositoryId);
+  const other = `${repository}-other`;
+  git(repository, "worktree", "add", "--quiet", "--detach", other);
+  expect(await worktrees.repositoryIdFor(other)).toBe(request.repositoryId);
+});

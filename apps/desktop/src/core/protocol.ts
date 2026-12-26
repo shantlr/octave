@@ -1,4 +1,4 @@
-import type { CommandResults, CoreCommand, InspectCommand, ReviewReadCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
+import type { CommandResults, CoreCommand, ImplementationReadCommand, InspectCommand, ReviewReadCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
 import type { StartupErrorCode, Step } from "@octave/core";
 import type { AgentAccess } from "../main/launch.ts";
 
@@ -15,6 +15,8 @@ export interface CoreSettings {
   allowAgentControl: boolean;
   /** Holds the working folder of each discussion with a real agent. */
   agentFolder: string;
+  /** Holds the checkouts of all implementations. */
+  implementationFolder: string;
   agents?: AgentAccess;
 }
 
@@ -31,7 +33,7 @@ export interface AgentStats {
 }
 
 /** Everything the main process can ask the core. */
-export type CoreQuestion = CoreCommand | ReviewReadCommand | InspectCommand;
+export type CoreQuestion = CoreCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand;
 
 export type ToCore =
   | { type: "start"; settings: CoreSettings }

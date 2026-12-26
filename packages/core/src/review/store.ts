@@ -4,12 +4,12 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { reviewTreeWidths, type CodeComment, type ProjectRepository, type ReviewView } from "@octave/contracts";
 
 const commentColumns = `id, discussion_id AS discussionId, repository_id AS repositoryId, repository_name AS repositoryName, path, side,
-  start_line AS start, end_line AS "end", excerpt, head, version, text, is_added AS isAdded`;
+  start_line AS start, end_line AS "end", excerpt, head, base, version, text, is_added AS isAdded`;
 const isUnsent = `run_id IS NULL AND steer_id IS NULL`;
 const isInDraft = `${isUnsent} AND is_added = 1`;
 
-type CommentRow = Omit<CodeComment, "revision" | "isAdded"> & { head: string | null; version: string; isAdded: number };
-const readComment = ({ head, version, isAdded, ...row }: CommentRow): CodeComment => ({ ...row, revision: { head, version }, isAdded: isAdded === 1 });
+type CommentRow = Omit<CodeComment, "revision" | "isAdded"> & { head: string | null; base: string | null; version: string; isAdded: number };
+const readComment = ({ head, base, version, isAdded, ...row }: CommentRow): CodeComment => ({ ...row, revision: { head, version, ...(base !== null && { base }) }, isAdded: isAdded === 1 });
 
 /** The review tables of a profile. The connection belongs to the store of the core. */
 export class ReviewStore {
@@ -22,6 +22,12 @@ export class ReviewStore {
   repositories(projectId?: string): ProjectRepository[] {
     const rows = this.#all(`SELECT id, project_id AS projectId, path FROM project_repositories WHERE removed_at IS NULL AND project_id = coalesce(?, project_id) ORDER BY position, rowid`, projectId ?? null) as Omit<ProjectRepository, "name">[];
     return rows.map((row) => ({ ...row, name: basename(row.path) || row.path }));
+  }
+
+  /** Also one that left its project. */
+  findRepository(id: string): ProjectRepository | undefined {
+    const row = this.#all(`SELECT id, project_id AS projectId, path FROM project_repositories WHERE id = ?`, id)[0] as Omit<ProjectRepository, "name"> | undefined;
+    return row && { ...row, name: basename(row.path) || row.path };
   }
 
   /** The list in this order. A path that was in it before gets its old ID back. */
@@ -73,7 +79,7 @@ export class ReviewStore {
   /** Only the note changes later, never what it is about. */
   saveComment({ id, discussionId, repositoryId, repositoryName, path, side, start, end, excerpt, revision, text, isAdded }: CodeComment) {
     this.#run(
-      `INSERT INTO code_comments (id, discussion_id, repository_id, repository_name, path, side, start_line, end_line, excerpt, head, version, text, is_added) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO code_comments (id, discussion_id, repository_id, repository_name, path, side, start_line, end_line, excerpt, head, base, version, text, is_added) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET text = excluded.text, is_added = excluded.is_added`,
       id,
       discussionId,
@@ -85,6 +91,7 @@ export class ReviewStore {
       end,
       excerpt,
       revision.head,
+      revision.base ?? null,
       revision.version,
       text,
       Number(isAdded),

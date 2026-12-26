@@ -1,4 +1,4 @@
-import { emptyBrief, resolveAgent, sidebarWidths, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { emptyBrief, isPreparing, resolveAgent, sidebarWidths, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Conversation } from "./conversation.tsx";
 import { DialogPresence, Icon } from "./controls.tsx";
@@ -12,6 +12,9 @@ import { LinkedNotes } from "./ideas/linked-notes.tsx";
 import { SuggestionsButton } from "./ideas/links.tsx";
 import { Suggestions } from "./ideas/suggestions.tsx";
 import { useIdeas } from "./ideas/use-ideas.ts";
+import { ImplementationIntroduction, ImplementationState, ScopeDialog } from "./implementation/implementation-view.tsx";
+import { LaunchDialog, type LaunchIntent } from "./implementation/launch-dialog.tsx";
+import { scopeName } from "./implementation/words.ts";
 import { Approvals } from "./studio/approvals.tsx";
 import { useDiscussionPanes } from "./studio/panes.ts";
 import { ReplyDesigns } from "./studio/reply-designs.tsx";
@@ -33,6 +36,9 @@ type Panel =
   | { type: "project"; project?: Project; returnTo?: SettingsPage }
   | { type: "links" }
   | { type: "handoff" }
+  | { type: "launch"; intent: LaunchIntent }
+  /** The approved brief or the goal of the implementation on screen. */
+  | { type: "scope" }
   | { type: "suggestions"; projectId: string }
   /** Opened from the handoff, and returns to it. */
   | { type: "decision"; decision: DecisionDraft };
@@ -160,6 +166,19 @@ export function App() {
 
   const discussion = workspace?.discussions.find(({ id }) => id === selectedId);
   const project = workspace?.projects.find(({ id }) => id === discussion?.homeProjectId);
+  const implementation = workspace?.implementations.find(({ discussionId }) => discussionId === selectedId);
+  const isUnderway = workspace?.runs.some(({ discussionId }) => discussionId === selectedId) ?? false;
+  const quickFix = (projectIds: string[], discussionId: string | null) => {
+    setProblem("");
+    setPanel({ type: "launch", intent: { type: "goal", discussionId, projectIds } });
+  };
+  /** Also from a project whose list is closed. */
+  const openDiscussion = (discussionId: string) => {
+    ideas.clearJump();
+    close();
+    if (workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt != null) void reopen(discussionId);
+    else select(discussionId);
+  };
   const pending = workspace && project ? pendingOf(workspace.ideas, project.id) : [];
   const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
 
@@ -182,6 +201,7 @@ export function App() {
         onSettings={(page) => setPanel({ type: "settings", page })}
         onEditProject={(edited) => setPanel({ type: "project", project: edited })}
         onIdeas={openIdeas}
+        onQuickFix={(projectId) => quickFix([projectId], null)}
       />
       {workspace && ideasProject ? (
         <IdeasView
@@ -212,7 +232,16 @@ export function App() {
           onRename={(title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title))}
           onClose={() => void attempt(() => window.octave.closeDiscussion(discussion.id))}
           onLinks={() => setPanel({ type: "links" })}
-          onHandoff={() => setPanel({ type: "handoff" })}
+          menuItems={
+            !implementation && (
+              <button disabled={coreStopped} onClick={() => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id)}>
+                Quick fix…
+              </button>
+            )
+          }
+          introduction={implementation && <ImplementationIntroduction isUnderway={isUnderway} implementation={implementation} workspace={workspace} disabled={coreStopped} onScope={() => setPanel({ type: "scope" })} onPlanning={openDiscussion} />}
+          blocked={implementation && (implementation.status !== "started" ? "You can write to the agent after it has started." : implementation.issue ? "The agent gets nothing until the checkout is ready." : undefined)}
+          isPreparing={implementation !== undefined && isPreparing(implementation)}
           headerActions={
             <>
               {/* Only seen while a small window gives the place of the list to the Studio. */}
@@ -220,16 +249,34 @@ export function App() {
                 <Icon name="list" />
               </button>
               {pending.length > 0 && <SuggestionsButton count={pending.length} onOpen={() => setPanel({ type: "suggestions", projectId: project.id })} />}
-              <button className="outline" onClick={() => openIdeas(project.id)}>
-                Ideas
-              </button>
-              <ReviewButton discussion={discussion} repositories={workspace.repositories} disabled={coreStopped} />
+              {implementation ? (
+                <>
+                  {/* Reserved for M4-C: the terminal and "Open in", for this discussion alone. They ask the core where the checkout is. */}
+                  <div className="workspace-actions" />
+                  <button className="outline" onClick={() => setPanel({ type: "scope" })}>
+                    {scopeName(implementation)}
+                  </button>
+                </>
+              ) : (
+                <button className="outline" onClick={() => openIdeas(project.id)}>
+                  Ideas
+                </button>
+              )}
+              <ReviewButton discussion={discussion} repositories={workspace.repositories} implementation={implementation} disabled={coreStopped} />
+              {!implementation && (
+                <button className="primary" disabled={coreStopped} onClick={() => setPanel({ type: "handoff" })}>
+                  Handoff
+                </button>
+              )}
             </>
           }
           tools={(message) => (
-            <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)}>
-              <StudioButton discussion={discussion} control={studio} message={message} />
-            </ConversationTools>
+            <>
+              {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={isUnderway} />}
+              <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)}>
+                <StudioButton discussion={discussion} control={studio} message={message} />
+              </ConversationTools>
+            </>
           )}
           afterReply={(entry) => <ReplyDesigns entry={entry} discussion={discussion} workspace={workspace} control={studio} disabled={coreStopped} />}
           afterRun={(runId) => <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />}
@@ -318,9 +365,25 @@ export function App() {
                 close();
                 void ideas.goTo({ discussionId: discussion.id, entryId, quote: "", start: null });
               }}
+              onImplement={(revision) => {
+                setProblem("");
+                setPanel({ type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } });
+              }}
+              onOpen={openDiscussion}
               onClose={close}
             />
           )}
+          {workspace && panel.type === "launch" && (
+            <LaunchDialog
+              intent={panel.intent}
+              agent={launchAgent(workspace, panel.intent)}
+              workspace={workspace}
+              disabled={coreStopped}
+              onLaunched={openDiscussion}
+              onClose={close}
+            />
+          )}
+          {implementation && panel.type === "scope" && <ScopeDialog implementation={implementation} onClose={close} />}
           {panel.type === "decision" && (
             <DecisionDialog
               draft={panel.decision}
@@ -337,10 +400,16 @@ export function App() {
   );
 }
 
+/** The agent of the discussion where the work comes from, or that of its project. */
+function launchAgent({ defaultAgent, projects, discussions }: WorkspaceSnapshot, intent: LaunchIntent) {
+  const originId = intent.type === "brief" ? intent.revision.discussionId : intent.discussionId;
+  return resolveAgent(defaultAgent, projects.find(({ id }) => id === intent.projectIds[0])!, discussions.find(({ id }) => id === originId) ?? { agent: null });
+}
+
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-function findUnused({ discussions, runs, drafts, codeComments, ideas, designs }: WorkspaceSnapshot, projectId: string) {
+function findUnused({ discussions, runs, drafts, codeComments, ideas, designs, implementations }: WorkspaceSnapshot, projectId: string) {
   return discussions.find(
-    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !drafts[id] && !codeComments.some(({ discussionId }) => discussionId === id) && !ideas.links.some(({ discussionId }) => discussionId === id) && !designs.revisions.some(({ discussionId }) => discussionId === id) && !runs.some(({ discussionId }) => discussionId === id),
+    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !implementations.some(({ discussionId }) => discussionId === id) && !drafts[id] && !codeComments.some(({ discussionId }) => discussionId === id) && !ideas.links.some(({ discussionId }) => discussionId === id) && !designs.revisions.some(({ discussionId }) => discussionId === id) && !runs.some(({ discussionId }) => discussionId === id),
   );
 }
 
