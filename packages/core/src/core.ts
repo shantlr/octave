@@ -130,6 +130,7 @@ export class Core {
     );
     this.#briefs = new Briefs({
       store: this.#store,
+      designs: this.#designs,
       agent: options.agent,
       record: options.record,
       change: (work) => this.#change(work),
@@ -237,6 +238,7 @@ export class Core {
       case "brief.cancel-draft":
       case "brief.choose":
       case "brief.approve":
+      case "brief.bundle":
         return this.#briefs.handle(command);
       case "design.add":
       case "design.branch":

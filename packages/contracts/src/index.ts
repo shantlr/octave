@@ -1,14 +1,16 @@
 export * from "./agents.ts";
 export * from "./brief.ts";
 export * from "./comments.ts";
+export * from "./design-request.ts";
 export * from "./designs.ts";
+export * from "./fenced-html.ts";
 export * from "./ideas.ts";
 export * from "./quota.ts";
 export * from "./review.ts";
 export * from "./steering.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
-import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefResults, type BriefWork } from "./brief.ts";
+import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefExportCommand, type BriefResults, type BriefWork } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
@@ -204,7 +206,7 @@ export type CoreCommand =
   | DesignsCommand
   | ReviewCommand;
 
-export type Command = CoreCommand | ReviewReadCommand | ReviewWindowCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string };
+export type Command = CoreCommand | ReviewReadCommand | ReviewWindowCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults {
   "workspace.get": WorkspaceSnapshot;

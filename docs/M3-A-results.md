@@ -50,7 +50,7 @@ More: [what the agent reads](previews/m3/brief-what-the-agent-reads.png), [sugge
 | Failure, stop, restart | The brief and older suggestions stay. Nothing is sent a second time, and no other agent takes over |
 | Usage | Belongs to the draft, with model and tokens beside the button. It counts in the totals of the discussion |
 | Mark ready | Needs a goal. Stores the text on screen, the sources and the decisions. The database refuses changes to it |
-| Artifacts | A brief has a list for references to them, and prints them. Nothing creates one yet |
+| Artifacts | A brief has a list for references to them, and prints them. The approved design can be one since [M3-D](M3-D-results.md) |
 
 ## Which agents can draft
 

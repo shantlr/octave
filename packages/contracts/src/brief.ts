@@ -1,4 +1,5 @@
 import type { AgentSelection, RunFailure, RunUsage, SelectionProblem } from "./agents.ts";
+import { maxExportLength, parseMarkup, type DesignDocument, type DesignRevision } from "./designs.ts";
 import type { CommandReader } from "./ideas.ts";
 import type { DecisionRecord, Discussion, Project } from "./index.ts";
 
@@ -19,7 +20,7 @@ export interface BriefEvidence {
   references: BriefReference[];
 }
 
-/** A design or another product of the work. Nothing creates one yet, and nothing here depends on what does. */
+/** A design or another product of the work. */
 export interface ArtifactReference {
   id: string;
   /** Such as `design`. The module that owns the artifact names it. */
@@ -27,6 +28,15 @@ export interface ArtifactReference {
   label: string;
   revision: string | null;
 }
+
+/** Names one exact revision of a design. Its direction is what stays the same from one revision to the next. The label, such as A1, never changes either. */
+export const designReference = ({ id, directionId }: Pick<DesignRevision, "id" | "directionId">, label: string): ArtifactReference => ({ id: directionId, kind: "design", label, revision: id });
+
+/** A brief has one design at most. */
+export const briefDesign = ({ artifacts }: Pick<Brief, "artifacts">) => artifacts.find(({ kind }) => kind === "design");
+
+/** Takes the place of the design that was there. Other artifacts stay. */
+export const withDesign = ({ artifacts }: Pick<Brief, "artifacts">, design: ArtifactReference | null): ArtifactReference[] => [...artifacts.filter(({ kind }) => kind !== "design"), ...(design ? [design] : [])];
 
 /** The parts of a handoff that the user writes. Decisions join by their own status, except the excluded ones. */
 export interface Brief {
@@ -155,17 +165,38 @@ export type BriefCommand =
   /** Saves the brief that the choice led to together with the choice. `null` takes the choice back. */
   | { type: "brief.choose"; draftId: string; section: BriefSection; choice: SuggestionChoice | null; brief: Brief }
   /** `markdown` is what the user sees. It is refused when it is not what the core would write. */
-  | { type: "brief.approve"; discussionId: string; revisionId: string; brief: Brief; markdown: string };
+  | { type: "brief.approve"; discussionId: string; revisionId: string; brief: Brief; markdown: string }
+  /** An approved brief with the design that it names, whatever was approved since. */
+  | { type: "brief.bundle"; revisionId: string };
+
+/** `design.html` is the page that the Studio exports, never the markup as it was written. The rest comes from the records of the core. */
+export interface BriefExportCommand {
+  type: "brief.export-folder";
+  revisionId: string;
+  design: { revisionId: string; html: string } | null;
+}
+
+export interface BriefBundle {
+  brief: BriefRevision;
+  design: DesignDocument | null;
+}
+
+/** `missing-design`: the brief names a design that cannot be read, or that is not of its discussion. */
+type BundleProblem = { status: "rejected"; reason: "unknown-brief" | "missing-design" };
 
 type Result<Reason extends string> = { status: "accepted" } | { status: "rejected"; reason: Reason };
 
 export interface BriefResults {
-  "brief.save": Result<"unknown-discussion">;
+  /** `unknown-design`: a design of another discussion, one that was never approved, or none at all. */
+  "brief.save": Result<"unknown-discussion" | "unknown-design">;
   "brief.inspect": { status: "loaded"; input: DraftInput; problem: DraftProblem | null } | { status: "rejected"; reason: "unknown-discussion" };
-  "brief.draft": { status: "accepted"; duplicate: boolean } | { status: "rejected"; problem: DraftProblem | { reason: "unknown-discussion" | "draft-active" | "id-conflict" } };
+  "brief.draft": { status: "accepted"; duplicate: boolean } | { status: "rejected"; problem: DraftProblem | { reason: "unknown-discussion" | "unknown-design" | "draft-active" | "id-conflict" } };
   "brief.cancel-draft": Result<"unknown-draft" | "already-finished">;
-  "brief.choose": Result<"unknown-draft" | "not-offered">;
-  "brief.approve": Result<"unknown-discussion" | "goal-missing" | "out-of-date" | "id-conflict">;
+  "brief.choose": Result<"unknown-draft" | "not-offered" | "unknown-design">;
+  "brief.approve": Result<"unknown-discussion" | "goal-missing" | "out-of-date" | "unknown-design" | "id-conflict">;
+  "brief.bundle": { status: "loaded"; bundle: BriefBundle } | BundleProblem;
+  /** `folder` is the name of the new folder. `incomplete`: it could not be written, and what is there could not be removed. */
+  "brief.export-folder": { status: "saved" | "incomplete"; folder: string } | { status: "cancelled" | "failed" } | BundleProblem;
 }
 
 export interface BriefBridge {
@@ -174,6 +205,9 @@ export interface BriefBridge {
   cancelDraft(draftId: string): Promise<BriefResults["brief.cancel-draft"]>;
   choose(draftId: string, section: BriefSection, choice: SuggestionChoice | null, brief: Brief): Promise<BriefResults["brief.choose"]>;
   approve(discussionId: string, revisionId: string, brief: Brief, markdown: string): Promise<BriefResults["brief.approve"]>;
+  bundle(revisionId: string): Promise<BriefResults["brief.bundle"]>;
+  /** The person picks where the new folder goes in a system dialog. */
+  exportFolder(revisionId: string, design: BriefExportCommand["design"]): Promise<BriefResults["brief.export-folder"]>;
 }
 
 export interface BriefSource {
@@ -249,7 +283,7 @@ const maxReferences = 200;
 export const maxBriefLength = 2_000_000;
 
 /** Undefined when the command belongs to another part of Octave. */
-export function parseBriefCommand(input: Record<string, unknown>, read: CommandReader, readSelection: (value: unknown) => AgentSelection): BriefCommand | undefined {
+export function parseBriefCommand(input: Record<string, unknown>, read: CommandReader, readSelection: (value: unknown) => AgentSelection): BriefCommand | BriefExportCommand | undefined {
   const id = (name: string) => read.id(input[name], name);
   switch (input["type"]) {
     case "brief.save":
@@ -279,6 +313,15 @@ export function parseBriefCommand(input: Record<string, unknown>, read: CommandR
     case "brief.approve": {
       read.fields("discussionId", "revisionId", "brief", "markdown");
       return { type: "brief.approve", discussionId: id("discussionId"), revisionId: id("revisionId"), brief: parseBrief(input["brief"], read), markdown: parseMarkdown(input["markdown"], read) };
+    }
+    case "brief.bundle":
+      read.fields("revisionId");
+      return { type: "brief.bundle", revisionId: id("revisionId") };
+    case "brief.export-folder": {
+      read.fields("revisionId", "design");
+      if (input["design"] === null) return { type: "brief.export-folder", revisionId: id("revisionId"), design: null };
+      const design = read.object(input["design"], "revisionId", "html");
+      return { type: "brief.export-folder", revisionId: id("revisionId"), design: { revisionId: read.id(design["revisionId"], "revisionId"), html: parseMarkup(design["html"], maxExportLength) ?? read.refuse("Invalid html") } };
     }
     default:
       return undefined;

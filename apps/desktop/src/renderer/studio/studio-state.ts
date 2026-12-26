@@ -1,6 +1,5 @@
-import { currentApproval, directionLetter, type DesignRevision, type DesignsChange, type DesignsSnapshot, type WorkspaceSnapshot } from "@octave/contracts";
+import { currentApproval, directionLetter, fencedHtml, type DesignRevision, type DesignsChange, type DesignsSnapshot, type WorkspaceSnapshot } from "@octave/contracts";
 import { upsert } from "../workspace-state.ts";
-import { fencedHtml } from "./fenced-html.ts";
 
 export function applyDesignsChange(designs: DesignsSnapshot, change: DesignsChange): DesignsSnapshot {
   switch (change.type) {

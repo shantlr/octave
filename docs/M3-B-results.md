@@ -77,13 +77,13 @@ Both give `id`, `label`, `title`, `html`, `parentId`, `source` and `isApproved`.
 ## Limits
 
 - An approval cannot be taken back. Approving another revision replaces it.
-- An approval is not told to the agent, and is not in the Handoff yet.
+- An approval is not told to the agent. It can join the Handoff since [M3-D](M3-D-results.md).
 - A design with scripts shows only what its HTML and CSS do. Web fonts and pictures from the web are left out.
 - A page without a `<!doctype>` gets one, so an old page can look slightly different.
 - Only the first HTML block of a pasted reply is used. Separate CSS blocks are not joined.
 - A direction cannot be renamed or removed.
 - Which pane was open and which revision was on screen lasts until the window reloads.
-- The request was not tried with a real agent. Tested on macOS only.
+- Both real agents answered the request as asked in the [live check of M3-D](M3-D-results.md#live-check), with one idea and small models. Tested on macOS only.
 
 ## For other branches
 

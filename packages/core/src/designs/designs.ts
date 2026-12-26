@@ -1,4 +1,4 @@
-import { directionLetter, isLive, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type WorkspaceChange } from "@octave/contracts";
+import { directionLetter, isLive, type ArtifactReference, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type WorkspaceChange } from "@octave/contracts";
 import type { Store } from "../store.ts";
 import type { DesignStore } from "./store.ts";
 
@@ -46,8 +46,18 @@ export class Designs {
   find(revisionId: string): DesignDocument | undefined {
     const revision = this.#designs.find(revisionId);
     if (!revision) return undefined;
-    const { position } = this.#designs.directions(revision.discussionId).find(({ id }) => id === revision.directionId)!;
-    return { ...revision, label: `${directionLetter(position)}${revision.number}`, html: this.#designs.html(revisionId)!, isApproved: this.#designs.lastApproval(revision.discussionId)?.revisionId === revisionId };
+    return { ...revision, label: this.#label(revision), html: this.#designs.html(revisionId)!, isApproved: this.#designs.lastApproval(revision.discussionId)?.revisionId === revisionId };
+  }
+
+  /** Whether a brief of this discussion may name it. It has to be of the same discussion and approved at some time, because a later approval does not take a design out of a brief. */
+  mayJoin(discussionId: string, { id, label, revision: revisionId }: ArtifactReference) {
+    const revision = revisionId === null ? undefined : this.#designs.find(revisionId);
+    return revision !== undefined && revision.discussionId === discussionId && revision.directionId === id && this.#label(revision) === label && this.#designs.wasApproved(revision.id);
+  }
+
+  #label({ discussionId, directionId, number }: DesignRevision) {
+    const { position } = this.#designs.directions(discussionId).find(({ id }) => id === directionId)!;
+    return `${directionLetter(position)}${number}`;
   }
 
   #add({ revisionId, discussionId, title, html, source, place }: Extract<DesignsCommand, { type: "design.add" }>): DesignsResults["design.add"] {

@@ -71,6 +71,8 @@ export type DesignPlace =
 
 export const studioWidths = { min: 280, max: 1600, initial: 620 } as const;
 export const maxDesignLength = 1_000_000;
+/** For every page that Octave shows or exports. Markup can add policies but never lift this one. */
+export const designPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'";
 /** Writing a page out again makes it longer, at worst when each character has to be escaped. */
 export const maxExportLength = 8 * maxDesignLength;
 export const maxDesignTitleLength = 120;
@@ -137,6 +139,13 @@ export function parseMarkup(value: unknown, limit = maxDesignLength) {
   // SQLite returns text only up to the first NUL character.
   const html = value.replaceAll("\0", "");
   return html.trim() === "" ? undefined : html;
+}
+
+/** Whether the policy stands before everything else, as in each page that the Studio writes. Markup as it was written has no way past this by accident. */
+export function hasDesignPolicy(html: string) {
+  const attributes = `(?: [^\\s=>]+="[^"]*")*`;
+  const [start] = new RegExp(`^<!doctype html>\n<html${attributes}><head${attributes}><meta charset="utf-8">`).exec(html) ?? [];
+  return start !== undefined && html.startsWith(`<meta http-equiv="Content-Security-Policy" content="${designPolicy}">`, start.length);
 }
 
 /** Undefined when the command belongs to another part of Octave. */

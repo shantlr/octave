@@ -1,4 +1,4 @@
-import type { DecisionRecord, DraftInput, DraftSource, Entry, Idea, RunStatus } from "@octave/contracts";
+import { withoutDesignRequest, withoutHtml, type DecisionRecord, type DraftInput, type DraftSource, type Entry, type Idea, type RunStatus } from "@octave/contracts";
 import { buildDiscussionHandoff, type HandoffLimits } from "../discussion-handoff.ts";
 
 /** More than a handoff to a new session, because a draft is about the whole discussion and is asked for on purpose. */
@@ -22,6 +22,7 @@ export interface BuiltInput {
 
 /**
  * Chooses what an agent reads for a draft. Drafts, comments, waiting messages and withdrawn decisions have no way in.
+ * Mockups are in messages as whole pages. Those stay out as well, and leave a mark. So does what the Studio wrote around the words of the person, which would look like a wish.
  * An excluded decision takes the message it came from with it, because its words are in there too.
  */
 export function buildDraftInput({ discussionId, decisions, messages, notes, excludedDecisionIds, limits = draftLimits }: DraftInputSource): BuiltInput {
@@ -31,7 +32,7 @@ export function buildDraftInput({ discussionId, decisions, messages, notes, excl
   const withheld = new Set(decisions.filter(isExcluded).map(({ sourceEntryId }) => sourceEntryId).filter((id) => id !== null && !needed.has(id)));
 
   const completed = messages.filter(({ runStatus }) => runStatus === "completed");
-  const readable = completed.filter(({ id }) => !withheld.has(id));
+  const readable = completed.filter(({ id }) => !withheld.has(id)).map((message) => ({ ...message, text: message.role === "user" ? withoutDesignRequest(withoutHtml(message.text)) : withoutHtml(message.text) }));
   const written = notes.filter(({ text }) => text.trim() !== "");
   const noteCharacters = written.reduce((sum, { text }) => sum + text.length, 0);
   const omitted = { messages: 0, characters: 0, unfinishedMessages: messages.length - completed.length, withheldMessages: completed.length - readable.length };

@@ -1,5 +1,7 @@
-import { briefSections, currentEvidence, findSelectionProblem, includedDecisions, renderBrief, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
+import { isDeepStrictEqual } from "node:util";
+import { briefDesign, briefSections, currentEvidence, findSelectionProblem, includedDecisions, renderBrief, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage } from "../agent.ts";
+import type { Designs } from "../designs/designs.ts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
 import type { RunRates } from "../pricing/rates.ts";
 import type { Store } from "../store.ts";
@@ -9,6 +11,7 @@ import type { BriefStore } from "./store.ts";
 
 interface BriefsOptions {
   store: Store;
+  designs: Designs;
   agent: AgentConnector;
   record: RecordDiagnostic;
   /** Saves everything `work` does together, and then tells the windows. */
@@ -57,6 +60,7 @@ export class Briefs {
     switch (command.type) {
       case "brief.save":
         if (!store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        if (!this.#mayKeepDesign(command.discussionId, command.brief)) return { status: "rejected", reason: "unknown-design" };
         this.#briefs.save(command.discussionId, command.brief);
         return { status: "accepted" };
       case "brief.inspect": {
@@ -74,6 +78,7 @@ export class Briefs {
         const draft = this.#briefs.findDraft(draftId);
         if (!draft) return { status: "rejected", reason: "unknown-draft" };
         if (!draft.proposal?.[section].length) return { status: "rejected", reason: "not-offered" };
+        if (!this.#mayKeepDesign(draft.discussionId, brief)) return { status: "rejected", reason: "unknown-design" };
         this.#options.change(() => {
           const { [section]: _, ...others } = draft.choices;
           this.#briefs.save(draft.discussionId, brief);
@@ -84,6 +89,8 @@ export class Briefs {
       }
       case "brief.approve":
         return this.#approve(command);
+      case "brief.bundle":
+        return this.#bundle(command.revisionId);
     }
   }
 
@@ -93,6 +100,28 @@ export class Briefs {
 
   close() {
     for (const live of [...this.#live.values()]) this.#close(live);
+  }
+
+  /** Without a design as well. A window only names one, so whether it belongs here is decided here. */
+  #hasOwnDesign(discussionId: string, { artifacts }: Pick<Brief, "artifacts">) {
+    const designs = artifacts.filter(({ kind }) => kind === "design");
+    return designs.length <= 1 && designs.every((design) => this.#options.designs.mayJoin(discussionId, design));
+  }
+
+  /** A design that was lost after it joined must not hold up the words around it. Only an approval needs it. */
+  #mayKeepDesign(discussionId: string, brief: Brief) {
+    if (this.#hasOwnDesign(discussionId, brief)) return true;
+    const saved = this.#briefs.find(discussionId)?.artifacts.filter(({ kind }) => kind === "design") ?? [];
+    return saved.length > 0 && isDeepStrictEqual(saved, brief.artifacts.filter(({ kind }) => kind === "design"));
+  }
+
+  #bundle(revisionId: string): BriefResults["brief.bundle"] {
+    const brief = this.#briefs.findRevision(revisionId);
+    if (!brief) return { status: "rejected", reason: "unknown-brief" };
+    const reference = briefDesign(brief);
+    if (!reference) return { status: "loaded", bundle: { brief, design: null } };
+    const design = this.#hasOwnDesign(brief.discussionId, brief) ? this.#options.designs.find(reference.revision!) : undefined;
+    return design ? { status: "loaded", bundle: { brief, design } } : { status: "rejected", reason: "missing-design" };
   }
 
   #read(discussionId: string, { excludedDecisionIds, includedNoteIds }: Pick<Brief, "excludedDecisionIds" | "includedNoteIds">) {
@@ -117,6 +146,7 @@ export class Briefs {
     if (!store.hasDiscussion(discussionId)) return { status: "rejected", problem: { reason: "unknown-discussion" } };
     const existing = this.#briefs.findDraft(draftId);
     if (existing) return existing.discussionId === discussionId ? { status: "accepted", duplicate: true } : { status: "rejected", problem: { reason: "id-conflict" } };
+    if (!this.#mayKeepDesign(discussionId, brief)) return { status: "rejected", problem: { reason: "unknown-design" } };
     if (this.isDrafting(discussionId)) return { status: "rejected", problem: { reason: "draft-active" } };
     const built = this.#read(discussionId, brief);
     const problem = this.#problemWith(selection, built);
@@ -252,6 +282,7 @@ export class Briefs {
     const existing = this.#briefs.findRevision(revisionId);
     if (existing) return existing.discussionId === discussionId && existing.markdown === markdown ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
     if (brief.goal.trim() === "") return { status: "rejected", reason: "goal-missing" };
+    if (!this.#hasOwnDesign(discussionId, brief)) return { status: "rejected", reason: "unknown-design" };
     const { decisions } = store.handoffRecords(discussionId);
     // The user approves what is on screen. A window that is behind would approve something else.
     if (renderBrief({ discussion, projects: store.projects(), decisions, brief }) !== markdown) return { status: "rejected", reason: "out-of-date" };

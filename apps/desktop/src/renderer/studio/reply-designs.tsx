@@ -1,7 +1,6 @@
-import type { Discussion, Entry, WorkspaceSnapshot } from "@octave/contracts";
+import { fencedHtml, type Discussion, type Entry, type WorkspaceSnapshot } from "@octave/contracts";
 import { useMemo } from "react";
 import { Icon } from "../controls.tsx";
-import { fencedHtml } from "./fenced-html.ts";
 import { designTitle } from "./preview-document.ts";
 import { designsOf } from "./studio-state.ts";
 import type { StudioControl } from "./use-studio.ts";

@@ -45,6 +45,8 @@ const bridge: OctaveBridge = {
     cancelDraft: (draftId) => send({ type: "brief.cancel-draft", draftId }),
     choose: (draftId, section, choice, brief) => send({ type: "brief.choose", draftId, section, choice, brief }),
     approve: (discussionId, revisionId, brief, markdown) => send({ type: "brief.approve", discussionId, revisionId, brief, markdown }),
+    bundle: (revisionId) => send({ type: "brief.bundle", revisionId }),
+    exportFolder: (revisionId, design) => send({ type: "brief.export-folder", revisionId, design }),
   },
   ideas: {
     save: (ideaId, projectId, text, source) => send({ type: "idea.save", ideaId, projectId, text, source }),

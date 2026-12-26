@@ -1,8 +1,8 @@
 import type { DesignRevision, DesignsSnapshot, Entry, Run } from "@octave/contracts";
-import { directionLetter } from "@octave/contracts";
+import { directionLetter, fencedHtml, omittedHtml, withoutDesignRequest, withoutHtml } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { askInDraft } from "../src/renderer/studio/ask.ts";
-import { fencedHtml, pastedHtml } from "../src/renderer/studio/fenced-html.ts";
+import { pastedHtml } from "../src/renderer/studio/fenced-html.ts";
 import { applyDesignsChange, designsOf, isKnownToAgent } from "../src/renderer/studio/studio-state.ts";
 
 test.each<[string, string, string[]]>([
@@ -94,4 +94,13 @@ test("the agent gets the markup unless the design is the last one it wrote", () 
   // Another agent, now or in between, starts with a shortened history.
   expect(isKnown(written, [reply("r1")], undefined, "codex")).toBe(false);
   expect(isKnown(written, [reply("r1")], [run("r1"), run("r2", "codex")])).toBe(false);
+});
+
+test("only the words of the person are left of a request, for whoever drafts a brief", () => {
+  const read = (text: string) => withoutDesignRequest(withoutHtml(text));
+  expect(read(askInDraft("A screen for runs.\n\nNo charts.", { type: "directions" }).text)).toBe("A screen for runs.\n\nNo charts.");
+  expect(read(askInDraft("A screen for runs.", { type: "mockup" }).text)).toBe("A screen for runs.");
+  const { text, cursor } = askInDraft("", { type: "changes", title: "Runs", label: "A1", html: "<p>1</p>" });
+  expect(read(`${text.slice(0, cursor)}darker${text.slice(cursor)}`)).toBe(`Change the mockup “Runs” (A1): darker\n\nThis is the mockup I mean:\n\n${omittedHtml}`);
+  expect(read("Reply with one short sentence.")).toBe("Reply with one short sentence.");
 });

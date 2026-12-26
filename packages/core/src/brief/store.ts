@@ -18,6 +18,11 @@ export class BriefStore {
     this.#run(`INSERT INTO briefs (discussion_id, content) VALUES (?, ?) ON CONFLICT (discussion_id) DO UPDATE SET content = excluded.content`, discussionId, JSON.stringify(brief));
   }
 
+  find(discussionId: string): Brief | undefined {
+    const [row] = this.#all(`SELECT content FROM briefs WHERE discussion_id = ?`, discussionId) as { content: string }[];
+    return row && { ...emptyBrief, ...(JSON.parse(row.content) as Partial<Brief>) };
+  }
+
   addDraft({ id, discussionId, status, agent, input, base, startedAt }: BriefDraft) {
     this.#run(
       `INSERT INTO brief_drafts (id, discussion_id, status, agent, input, base, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,

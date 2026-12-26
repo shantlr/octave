@@ -71,6 +71,10 @@ export class DesignStore {
     return this.#all(`${approvals} WHERE discussion_id = ? ORDER BY approval.rowid DESC LIMIT 1`, discussionId)[0] as DesignApproval | undefined;
   }
 
+  wasApproved(revisionId: string) {
+    return this.#all(`SELECT 1 FROM design_approvals WHERE revision_id = ? LIMIT 1`, revisionId).length > 0;
+  }
+
   lastRunId(discussionId: string) {
     return (this.#all(`SELECT id FROM runs WHERE discussion_id = ? ORDER BY rowid DESC LIMIT 1`, discussionId)[0] as { id: string } | undefined)?.id ?? null;
   }

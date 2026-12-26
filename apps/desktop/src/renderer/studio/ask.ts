@@ -1,11 +1,10 @@
-const rules = "Use a <style> element for all CSS. No scripts, external files or web fonts.";
-const one = `Reply with one complete HTML document in a single \`\`\`html block. ${rules}`;
+import { designRequest } from "@octave/contracts";
+
+const { one, three, keep } = designRequest;
 
 /** What a request adds to the draft. The words of the person come first, because the first line names a new discussion. */
 export type Ask = { type: "mockup" } | { type: "directions" } | { type: "changes"; title: string; label: string; /** Without it, the agent knows which page is meant. */ html?: string };
 
-const three = `Show three clearly different directions. Reply with three complete HTML documents, each in its own \`\`\`html block and with its own <title>. ${rules}`;
-const keep = " Keep what I did not mention as it is.";
 const meant = "\n\nThis is the mockup I mean:\n\n";
 
 const parts: { [Type in Ask["type"]]: (ask: Extract<Ask, { type: Type }>) => { start: string; end: string } } = {

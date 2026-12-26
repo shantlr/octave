@@ -1,10 +1,11 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, clipboard, dialog, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
-import { channels, InvalidCommandError, isLive, parseCommand, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
+import { channels, hasDesignPolicy, InvalidCommandError, isLive, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
+import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch } from "./launch.ts";
 import { prepareProfile, type ProfilePaths } from "./profile.ts";
 import { ReviewWindows } from "./review-windows.ts";
@@ -97,7 +98,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     reviews.send(event);
   };
 
-  /** The only write outside the profile. The person picks the file in a system dialog. */
+  /** This and the folder below are the only writes outside the profile. The person picks the file in a system dialog. */
   const exportText = async (fileName: string, text: string, filter = { name: "Markdown", extensions: ["md"] }) => {
     const options = { defaultPath: fileName, filters: [filter] };
     const { canceled, filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
@@ -108,7 +109,24 @@ function run(launch: Launch, paths: ProfilePaths) {
     );
   };
 
-  /** The only way a folder gets into Octave: the person picks it in a system dialog. */
+  /** The window only makes the page of the design. Which design it is, and the text of the brief, come from the core. */
+  const exportHandoff = async ({ revisionId, design }: BriefExportCommand): Promise<BriefResults["brief.export-folder"]> => {
+    if (!core) throw new Error("The core has not started");
+    const read = await core.handle({ type: "brief.bundle", revisionId });
+    if (read.status === "rejected") return read;
+    const { bundle } = read;
+    if (bundle.design?.id !== design?.revisionId) return { status: "rejected", reason: "missing-design" };
+    if (design && !hasDesignPolicy(design.html)) throw new InvalidCommandError("Not a page of the Studio");
+    const options = { properties: ["openDirectory" as const, "createDirectory" as const], buttonLabel: "Export here", message: "Octave makes a new folder for the brief here" };
+    const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    const parent = filePaths[0];
+    if (canceled || parent === undefined) return { status: "cancelled" };
+    const result = await writeHandoffFolder(parent, bundle, design && design.html);
+    record("brief.folder-exported", { discussionId: bundle.brief.discussionId, reason: result.status });
+    return result;
+  };
+
+  /** The only way a folder of code gets into Octave: the person picks it in a system dialog. */
   const chooseRepository = async () => {
     const options = { properties: ["openDirectory" as const], buttonLabel: "Add", message: "Choose the folder of a Git repository" };
     const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
@@ -181,6 +199,7 @@ function run(launch: Launch, paths: ProfilePaths) {
       );
     }
     if (command.type === "brief.export") return exportText(command.fileName, command.text);
+    if (command.type === "brief.export-folder") return exportHandoff(command);
     if (command.type === "design.export") return exportText(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
     if (command.type === "repository.choose") return chooseRepository();
     if (command.type === "review.open") {

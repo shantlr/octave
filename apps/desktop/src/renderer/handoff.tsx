@@ -1,10 +1,12 @@
-import { briefFileName, briefSections, maxMessageLength, renderBrief, type AgentSelection, type Brief, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice, type WorkspaceSnapshot } from "@octave/contracts";
-import { useState } from "react";
+import { briefDesign, briefFileName, briefSections, maxMessageLength, renderBrief, withDesign, type AgentSelection, type Brief, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice, type WorkspaceSnapshot } from "@octave/contracts";
+import { useMemo, useState } from "react";
 import { Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
 import { briefWorkOf } from "./handoff/brief-state.ts";
+import { DesignChoice, designState } from "./handoff/design-choice.tsx";
 import { DraftBar } from "./handoff/draft-bar.tsx";
 import { DraftNotes } from "./handoff/draft-notes.tsx";
+import { exportFolder } from "./handoff/export-folder.ts";
 import "./handoff/handoff.css";
 import { addItems, openSections } from "./handoff/merge.ts";
 import { ReadyPanel } from "./handoff/ready-panel.tsx";
@@ -13,6 +15,7 @@ import { SuggestionsPanel, type Before } from "./handoff/suggestions-panel.tsx";
 import { useDraft } from "./handoff/use-draft.ts";
 import { sectionNames } from "./handoff/words.ts";
 import { HandoffNotes } from "./ideas/handoff-notes.tsx";
+import { designsOf } from "./studio/studio-state.ts";
 
 const hints: Record<BriefSection, string> = {
   goal: "What should change, and for whom?",
@@ -42,6 +45,7 @@ interface HandoffProps {
 export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide, onShow, onClose }: HandoffProps) {
   const [status, setStatus] = useState("");
   const [tab, setTab] = useState<Tab>("preview");
+  const [isExporting, setIsExporting] = useState(false);
   const [revisionId, setRevisionId] = useState<string>();
   const { latest, suggested, revisions } = briefWorkOf(workspace.briefWork, discussion.id);
   const drafting = useDraft({ discussionId: discussion.id, workspace, brief, agent, draft: latest });
@@ -49,6 +53,14 @@ export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide
   const markdown = renderBrief({ discussion, projects: workspace.projects, decisions, brief });
   const lastRevision = revisions.at(-1);
   const isApproved = lastRevision?.markdown === markdown;
+  const designs = useMemo(() => designsOf(workspace.designs, discussion.id), [workspace.designs, discussion.id]);
+  const { approved: approvedDesign, isBehind } = designState(brief, designs);
+  const readyState =
+    brief.goal.trim() === "" ? "Write a goal to mark this ready."
+    : isBehind ? `${designs.label(approvedDesign!)} is approved now, and this brief still has ${briefDesign(brief)!.label}.`
+    : !lastRevision ? "Not marked ready yet."
+    : isApproved ? `Same as Ready ${lastRevision.number}.`
+    : `Changed since Ready ${lastRevision.number}, which stays as it was.`;
   const openCount = suggested ? openSections(brief, suggested).length : 0;
 
   const report = (work: Promise<{ status: string }>, failed: string) =>
@@ -88,7 +100,7 @@ export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide
       setStatus("");
       setRevisionId(id);
       setTab("ready");
-    } else setStatus(result?.reason === "out-of-date" ? "Something changed just now. Look at the preview again." : "The brief was not marked ready. Try again.");
+    } else setStatus(result?.reason === "out-of-date" ? "Something changed just now. Look at the preview again." : result?.reason === "unknown-design" ? "This design cannot be part of the brief. Untick it and try again." : "The brief was not marked ready. Try again.");
   };
   const copy = (text: string) =>
     void window.octave.copyText(text).then(
@@ -100,6 +112,12 @@ export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide
       (result) => setStatus({ saved: "Saved", cancelled: "", failed: "Could not write the file. Choose another folder." }[result.status]),
       () => setStatus("Could not save the brief."),
     );
+  const saveFolder = async (id: string) => {
+    setStatus("Exporting…");
+    setIsExporting(true);
+    setStatus(await exportFolder(id));
+    setIsExporting(false);
+  };
   const show = (next: Tab) => {
     setStatus("");
     setTab(next);
@@ -129,6 +147,7 @@ export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide
               <textarea id={`brief-${section}`} rows={section === "ruledOut" || section === "parked" ? 2 : 3} placeholder={hints[section]} maxLength={maxMessageLength} value={brief[section]} onChange={({ target }) => change({ [section]: target.value })} />
             </div>
           ))}
+          <DesignChoice brief={brief} designs={designs} onChoose={(design) => change({ artifacts: withDesign(brief, design) })} />
           <HandoffNotes discussion={discussion} workspace={workspace} goal={brief.goal} onGoal={(goal) => change({ goal })} />
           <DraftNotes discussion={discussion} workspace={workspace} includedNoteIds={brief.includedNoteIds} onInclude={(includedNoteIds) => change({ includedNoteIds })} />
           <fieldset>
@@ -177,7 +196,7 @@ export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide
         </div>
         {shown === "suggestions" && <SuggestionsPanel brief={brief} draft={suggested!} before={undoable.get(suggested!.id) ?? {}} onChoose={(section, choice, next) => void choose(section, choice, next)} onUndo={undo} onAddAll={addAll} onShow={onShow} />}
         {shown === "sources" && <SourcesPanel input={drafting.inspected?.input} brief={brief} workspace={workspace} onShow={onShow} />}
-        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onShow={onShow} onCopy={copy} onSave={save} />}
+        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onShow={onShow} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={(id) => void saveFolder(id)} />}
         {shown === "preview" && (
           <>
             <pre tabIndex={0} aria-label="Brief preview">
@@ -185,7 +204,7 @@ export function Handoff({ discussion, workspace, brief, agent, onBrief, onDecide
             </pre>
             {/* An answer to a button takes the place of the state for a moment, so nothing below moves. */}
             <p className="brief-ready-state" role="status">
-              {status || (brief.goal.trim() === "" ? "Write a goal to mark this ready." : !lastRevision ? "Not marked ready yet." : isApproved ? `Same as Ready ${lastRevision.number}.` : `Changed since Ready ${lastRevision.number}, which stays as it was.`)}
+              {status || readyState}
             </p>
             <footer>
               <button className="outline" onClick={() => save(briefFileName(discussion.title), markdown)}>

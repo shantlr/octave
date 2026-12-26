@@ -1,7 +1,4 @@
-import { maxDesignTitleLength } from "@octave/contracts";
-
-/** For every page that Octave shows or exports. Markup can add policies but never lift this one. */
-const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'";
+import { designPolicy, maxDesignTitleLength } from "@octave/contracts";
 
 /** Things that load, run or lead elsewhere. A template could carry any of them past this check. */
 const unwanted = "link, base, meta[http-equiv], iframe, frame, object, embed, template";
@@ -71,6 +68,8 @@ export function prepareDesign(html: string): PreparedDesign {
     else element.setAttribute("target", "_blank");
   }
 
+  // A comment can stand there. The policy has to come before everything else.
+  while (page.head.previousSibling) page.head.previousSibling.remove();
   const add = (name: string, attributes: Record<string, string>) => {
     const element = page.createElement(name);
     for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
@@ -79,7 +78,7 @@ export function prepareDesign(html: string): PreparedDesign {
   };
   const write = () => `<!doctype html>\n${page.documentElement.outerHTML}`;
   add("meta", { "http-equiv": "x-dns-prefetch-control", content: "off" });
-  add("meta", { "http-equiv": "Content-Security-Policy", content: policy });
+  add("meta", { "http-equiv": "Content-Security-Policy", content: designPolicy });
   add("meta", { charset: "utf-8" });
   const file = write();
   // Keeps links to a part of the page inside it. A relative address leads nowhere, instead of to a file of Octave.

@@ -34,6 +34,7 @@ export type DiagnosticName =
   | "window.load-failed"
   | "command.rejected"
   | "handoff.refused"
+  | "brief.folder-exported"
   | "run.started"
   | "run.completed"
   | "run.cancelled"
