@@ -1,3 +1,4 @@
+import { cleanupProfiles, markCheckout } from "./profile-cleanup.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +20,8 @@ const launchId = newId();
 const agents = parseAgents(values.agents);
 
 if (values.reset) resetProfile();
+markCheckout(profile);
+cleanupProfiles();
 
 // Each launch has its own output and cache, so two of them in one checkout cannot disturb each other.
 const outDir = join(desktopRoot, "out", "dev", `${profile.id}-${launchId}`);

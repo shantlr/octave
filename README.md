@@ -12,7 +12,7 @@ Open `/Applications/Octave.app` or run `open /Applications/Octave.app`. The app 
 - Before an existing database moves to a newer schema, Octave writes an SQLite snapshot alongside it as `octave.db.v<version>-<timestamp>.bak`. This covers the database only. Keep an independent backup of the personal folder.
 - Existing development profiles, including any named `personal`, stay separate. There is no automatic import.
 
-For a local build or update on the current Mac, run `pnpm install --frozen-lockfile` and `pnpm package:mac`. Quit Octave and use Finder to replace the application in Applications with `out/Octave.app`. The bundle is ad hoc signed for local use. Updating a checkout does not update the installed copy.
+From the main checkout, run `pnpm update:app` after merging. It uses local main, installs locked dependencies, builds and verifies the app, requests a normal Quit, replaces the bundle in Applications and waits for the new window. Choose Stay open if agents need to keep working. If Octave stays open for 60 seconds, installation stops. Settings shows the installed Git revision. The bundle is ad hoc signed for local use. `pnpm package:mac` builds without installing.
 
 ## Develop
 
@@ -37,7 +37,9 @@ Scenarios send their sample request once per profile. Add `--reset` to watch one
 
 Development profiles are in `~/Library/Application Support/Octave Development/profiles` on macOS. `OCTAVE_DEV_PROFILES` selects another folder.
 
-Run `pnpm profiles` for a read-only inventory of marked development profiles and their sizes. Git merges and worktree removal leave profiles behind. Unmatched means no currently registered checkout here has that path hash. A moved checkout or another clone can also account for an unmatched profile. Review any data you want to keep before considering removal.
+Run `pnpm profiles` for a read-only inventory. On macOS, `pnpm dev`, `pnpm start` and successful `pnpm update:app` runs check the default development folder. Profiles unmatched by this repository’s registered worktrees qualify for Trash after 14 days without file changes. Merging alone never removes a profile. No permanent deletion or background service runs.
+
+New development profiles remember their checkout, which also protects another clone while its folder exists. Old profiles lack this information. To keep an unmatched profile indefinitely, put an empty file named `.keep` in its root. Personal profiles, custom profile roots, Chromium locks and nonempty implementation folders are protected. Restore a trashed folder with Finder’s Put Back before emptying Trash.
 
 Hidden windows on macOS use a changed copy of Electron, `background-electron-<version>` in `~/Library/Application Support/Octave Development`. All worktrees share it, because macOS shows a "Verifying" window at the first start of every new copy. You can delete it. The next hidden start makes a new one, and macOS checks that one again.
 

@@ -5,6 +5,7 @@ import { buildDesktop } from "./build.ts";
 import { electronPath, repositoryRoot } from "./launch.ts";
 
 if (process.platform !== "darwin") throw new Error("Build the macOS app on a Mac.");
+const revision = execFileSync("git", ["rev-parse", "--short=10", "HEAD"], { encoding: "utf8" }).trim();
 const out = join(repositoryRoot, "out");
 mkdirSync(out, { recursive: true });
 const staging = mkdtempSync(join(out, "package-"));
@@ -31,7 +32,7 @@ try {
   }
   run("iconutil", "-c", "icns", icons, "-o", join(resources, "electron.icns"));
   await buildDesktop(payload);
-  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "Octave", main: "main.js", type: "module", version: "0.0.0" }));
+  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "Octave", main: "main.js", type: "module", version: "0.0.0+" + revision }));
   // The ACP adapters and native terminal helper resolve their dependencies at runtime.
   const deploy = join(staging, "runtime");
   run("pnpm", "--filter", "@octave/desktop", "deploy", "--legacy", "--prod", "--offline", deploy);

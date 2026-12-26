@@ -301,6 +301,7 @@ export function App() {
         <DialogPresence key={id} isLeaving={isLeaving} onGone={() => setOpened((current) => current.filter((entry) => entry.id !== id))}>
           {workspace && panel.type === "settings" && (
             <Settings
+              revision={instance?.buildRevision}
               page={panel.page}
               workspace={workspace}
               problem={problem}

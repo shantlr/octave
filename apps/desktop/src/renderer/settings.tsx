@@ -5,6 +5,7 @@ import { Dialog, Icon, Tile } from "./controls.tsx";
 export type SettingsPage = { section: "agents" } | { section: "projects"; projectId?: string };
 
 interface SettingsProps {
+  revision: string | undefined;
   page: SettingsPage;
   workspace: WorkspaceSnapshot;
   problem: string;
@@ -33,6 +34,7 @@ export function Settings(props: SettingsProps) {
         <button aria-current={page.section === "projects"} onClick={() => onPage({ section: "projects" })}>
           <Icon name="projects" /> Projects
         </button>
+        {props.revision && <small className="build-revision">Build {props.revision}</small>}
       </nav>
       <div className="settings-page" key={`${page.section} ${project?.id}`}>
         {page.section === "agents" && (

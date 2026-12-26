@@ -177,6 +177,7 @@ function run(launch: Launch, paths: ProfilePaths) {
       return {
         profileId: profile.id,
         profileKind: profile.kind,
+        ...(app.isPackaged && { buildRevision: app.getVersion().split("+").at(-1)! }),
         branch: launch.branch,
         launchId,
         scenario: launch.scenario,

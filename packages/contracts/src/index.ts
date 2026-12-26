@@ -149,6 +149,7 @@ export type WorkspaceEvent = WorkspaceChange & { sequence: number };
 export interface InstanceSummary {
   profileId: string;
   profileKind: ProfileKind;
+  buildRevision?: string;
   branch: string;
   launchId: string;
   scenario: ScenarioName;
