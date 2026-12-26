@@ -1,6 +1,8 @@
+import { realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
-  client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, RequestPermissionSubject, SessionConfigOption, SessionUpdate, StateUpdate,
+  BackgroundWork, client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, RequestPermissionSubject, SessionConfigOption, SessionUpdate, StateUpdate,
   type ClientContext, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { Decision, RunFailure } from "@octave/contracts";
@@ -40,6 +42,7 @@ export interface SessionOptions {
   submissionId: string;
   selection: Selection;
   providerSessionId?: string;
+  approvedCommands?: Set<string>;
   /** Resolves when the last program that used this session is gone. Codex refuses to open a session twice. */
   released?: Promise<void>;
   handoff?: string;
@@ -114,6 +117,7 @@ export class Session {
   #agent: ClientContext | undefined;
   #connection: ClientConnection | undefined;
   #sessionId: string | undefined;
+  readonly #children = new Set<string>();
   #selection: Selection | undefined;
   #costUsd: number | null = null;
   #nextKey = 0;
@@ -300,7 +304,16 @@ export class Session {
     if (this.#isOver) return;
     this.#updates.counts.received += 1;
     this.#sawProgress();
-    // A subagent has a session of its own. The parent reports that it exists.
+    // Record announced descendants for manual approvals, keeping their output out of the parent reply.
+    const root = this.#sessionId ?? this.#options.providerSessionId;
+    if (sessionId === root || this.#children.has(sessionId)) {
+      if (SessionUpdate.isSubagentUpdate(update)) this.#children.add(update.sessionId);
+      if (SessionUpdate.isStateUpdate(update) && StateUpdate.isIdle(update)) {
+        for (const work of update.background ?? []) {
+          if (BackgroundWork.isSubagent(work)) this.#children.add(work.sessionId);
+        }
+      }
+    }
     if (sessionId !== this.#sessionId) {
       this.#updates.counts.ignored += 1;
       return;
@@ -334,23 +347,42 @@ export class Session {
     const allow = request.options.find(({ kind }) => kind === "allow_once");
     const deny = request.options.find(({ kind }) => kind === "reject_once");
     const turn = this.#turn;
-    if (this.#isOver || !turn || this.#stopping()) return { outcome: { outcome: "cancelled" as const } };
+    const parent = request.sessionId === this.#sessionId;
+    if (this.#isOver || !turn || this.#stopping() || withdrawn.aborted || (!parent && !this.#children.has(request.sessionId))) {
+      return { outcome: { outcome: "cancelled" as const } };
+    }
 
-    const key = String(++this.#nextKey);
+    const { approvedCommands, provider, cwd } = this.#options;
+    const command = parent && allow && approvedCommands ? repeatableCommand(request, provider.backendId, cwd) : undefined;
+    // Even an immediate answer can restart an idle agent. Keep the turn open in both cases.
     turn.requestOpened();
-    const decision = await new Promise<Decision | undefined>((resolve) => {
-      this.#open.set(key, resolve);
-      withdrawn.addEventListener("abort", () => this.#expire(key), { once: true });
-      clearTimeout(this.#progressTimer);
-      this.#emit({ type: "permission", key, ...this.#describe(request) });
-    });
+    const decision = command && approvedCommands?.has(command.key)
+      ? "allow"
+      : await this.#promptPermission(request, withdrawn, command);
     turn.requestClosed();
     this.#sawProgress();
     // The adapter has to get the decision first. It handles one message after the other.
     setTimeout(() => this.#deliver(), 0);
-    // Never a lasting permission: Octave only asked about this one time.
-    const option = decision === "allow" ? allow : decision === "deny" ? deny : undefined;
+    // Never select an adapter's persistent rule, even when remembering a command locally.
+    const remember = decision === "allow-session" && !withdrawn.aborted && !this.#stopping() && !this.#isOver && command;
+    if (remember) approvedCommands?.add(remember.key);
+    const option = decision === "allow" || remember ? allow : decision === "deny" ? deny : undefined;
     return { outcome: option ? { outcome: "selected" as const, optionId: option.optionId } : { outcome: "cancelled" as const } };
+  }
+
+  #promptPermission(request: RequestPermissionRequest, withdrawn: AbortSignal, command: ReturnType<typeof repeatableCommand>) {
+    const key = String(++this.#nextKey);
+    return new Promise<Decision | undefined>((resolve) => {
+      this.#open.set(key, resolve);
+      withdrawn.addEventListener("abort", () => this.#expire(key), { once: true });
+      clearTimeout(this.#progressTimer);
+      const description = this.#describe(request);
+      if (command) {
+        description.title = command.text;
+        description.detail = [description.detail, command.directory].filter(Boolean).join("\n");
+      }
+      this.#emit({ type: "permission", key, ...description, ...(command && { canAllowSession: true }) });
+    });
   }
 
   #receiveQuota(type: "answer" | "update", pools: QuotaPool[]) {
@@ -523,6 +555,43 @@ export function listValues(option: SessionConfigOption) {
 
 export function currentValue(option: SessionConfigOption | undefined) {
   return option && SessionConfigOption.isSelect(option) ? option.currentValue : null;
+}
+
+// Display titles can omit arguments. Only the structured input can authorize a retry.
+function repeatableCommand({ subject, sessionId, title }: RequestPermissionRequest, backend: string, cwd: string) {
+  if (!subject) return;
+  let text: unknown;
+  let directory: unknown;
+  if (RequestPermissionSubject.isCommand(subject)) {
+    text = subject.command;
+    directory = subject.cwd;
+  } else if (RequestPermissionSubject.isToolCall(subject)) {
+    const { kind, name, rawInput } = subject.toolCall;
+    if (kind !== "execute" || !rawInput || typeof rawInput !== "object" || !("command" in rawInput)) return;
+    const codex = backend === "codex";
+    if (codex ? title !== "Run command?" : name !== "Bash") return;
+    const fields = codex ? ["command", "cwd"] : ["command", "description"];
+    if (Object.keys(rawInput).some((key) => !fields.includes(key))) return;
+    text = rawInput.command;
+    directory = "cwd" in rawInput ? rawInput.cwd : codex ? undefined : cwd;
+  }
+  if (typeof text !== "string" || typeof directory !== "string" || !isAbsolute(directory) || directory.includes("\0")) return;
+  // Recognize simple development invocations only. Keep the wrapper and every argument in the key.
+  const invocation = /^\/(?:usr\/)?bin\/(?:ba|z)?sh -l?c (['"])([^'"]+)\1$/.exec(text)?.[2] ?? text;
+  if (!/^[\w./:@=+ -]+$/.test(invocation)) return;
+  if (!/^(?:pnpm|npm|yarn) (?:run )?(?:test(?::[\w-]+)?|build|lint|typecheck|install)(?: |$)/.test(invocation)
+    && !/^(?:\/[\w./-]+\/)?node tools\/e2e\.ts(?: |$)/.test(invocation)) return;
+  // Resolve again on every retry. A symlink can change even when the command and cwd are identical.
+  try {
+    const root = realpathSync.native(cwd);
+    const target = realpathSync.native(directory);
+    const path = relative(root, target);
+    if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path) || !statSync(target).isDirectory()) return;
+    return { text, directory, key: JSON.stringify([sessionId, subject.type, text, directory, root, target]) };
+  } catch {
+    // When the directory cannot be verified, only offer a one-time decision.
+    return;
+  }
 }
 
 function describe({ title, description, subject }: RequestPermissionRequest) {

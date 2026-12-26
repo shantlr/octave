@@ -194,3 +194,19 @@ test.each([["before", false], ["after", true]])("a connection lost %s Codex acce
   expect(told().slice(0, 2).sort()).toEqual(["B uncertain", "C returned"]);
   expect(texts(agent)).toEqual(["B"]);
 });
+
+test("session approval answers only exact retries through the Codex adapter", async () => {
+  const { agent, turnId, connection, messages, told, until } = await working();
+  const command = "/bin/zsh -lc '/Users/me/.volta/tools/image/node/22.23.2/bin/node tools/e2e.ts --scenario conversation --grep attachments'";
+  const first = agent.asks(turnId, "command-1", command);
+  await until("asks");
+  expect(messages.find(({ type }) => type === "permission")).toMatchObject({ canAllowSession: true, title: command });
+  connection.answer(keyOf(messages), "allow-session");
+  expect(await first).toEqual({ decision: "accept" });
+  expect(await agent.asks(turnId, "command-2", command)).toEqual({ decision: "accept" });
+  expect(told()).toEqual(["asks"]);
+  const changed = agent.asks(turnId, "command-3", command.replace("attachments", "clipboard"));
+  await expect.poll(told).toEqual(["asks", "asks"]);
+  connection.answer(keyOf(messages), "deny");
+  expect(await changed).toEqual({ decision: "cancel" });
+});

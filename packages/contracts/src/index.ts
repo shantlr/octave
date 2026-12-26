@@ -67,7 +67,7 @@ export interface Entry {
   text: string;
 }
 
-export type Decision = "allow" | "deny";
+export type Decision = "allow" | "allow-session" | "deny";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
 
 export interface PermissionRequest {
@@ -77,6 +77,7 @@ export interface PermissionRequest {
   title: string;
   detail: string;
   status: RequestStatus;
+  sessionApproval?: "available" | "granted" | null;
 }
 
 export const sidebarWidths = { min: 200, max: 420, initial: 246 } as const;
@@ -169,7 +170,7 @@ export type CancelResult = { status: "accepted" } | { status: "rejected"; reason
 
 export type AnswerResult =
   | { status: "accepted" }
-  | { status: "rejected"; reason: "unknown-request" | "already-answered" | "expired" };
+  | { status: "rejected"; reason: "unknown-request" | "unsupported-decision" | "already-answered" | "expired" };
 
 export type ChangeResult<Reason extends string = never> = { status: "accepted" } | { status: "rejected"; reason: Reason };
 
@@ -458,7 +459,7 @@ export function parseCommand(value: unknown): Command {
     case "request.answer": {
       fields("runId", "requestId", "decision");
       const decision = input["decision"];
-      if (decision !== "allow" && decision !== "deny") throw new InvalidCommandError("Invalid decision");
+      if (decision !== "allow" && decision !== "allow-session" && decision !== "deny") throw new InvalidCommandError("Invalid decision");
       return { type: "request.answer", runId: id("runId"), requestId: id("requestId"), decision };
     }
     case "sidebar.resize": {

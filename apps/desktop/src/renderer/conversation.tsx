@@ -291,6 +291,7 @@ const answers = { allowed: "Allowed once", denied: "Denied", expired: "Expired. 
 
 function Permission({ request, disabled }: { request: PermissionRequest; disabled: boolean }) {
   const [isSending, setIsSending] = useState(false);
+  const canRemember = request.status === "pending" && request.sessionApproval === "available";
   const answer = async (decision: Decision) => {
     setIsSending(true);
     // The outcome arrives as a workspace event, also when the answer came too late.
@@ -302,18 +303,26 @@ function Permission({ request, disabled }: { request: PermissionRequest; disable
     <section className="permission" aria-label="Permission request">
       <strong>{request.title}</strong>
       <code>{request.detail}</code>
+      {canRemember && (
+        <small>Allow this exact command in this workspace until the agent session ends or Octave quits. Scripts may change between runs.</small>
+      )}
       <div className="answers">
         {request.status === "pending" ? (
           <>
-            <button className="primary" disabled={disabled || isSending} onClick={() => void answer("allow")}>
+            <button className={canRemember ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow")}>
               Allow once
             </button>
+            {canRemember && (
+              <button className="primary" disabled={disabled || isSending} onClick={() => void answer("allow-session")}>
+                Allow for session
+              </button>
+            )}
             <button disabled={disabled || isSending} onClick={() => void answer("deny")}>
               Deny
             </button>
           </>
         ) : (
-          <span>{answers[request.status]}</span>
+          <span>{request.sessionApproval === "granted" ? "Allowed for session" : answers[request.status]}</span>
         )}
       </div>
     </section>

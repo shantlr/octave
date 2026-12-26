@@ -609,9 +609,10 @@ export class Core {
       return { status: "rejected", reason };
     }
 
-    const status = decision === "allow" ? "allowed" : "denied";
+    if (decision === "allow-session" && request.sessionApproval !== "available") return { status: "rejected", reason: "unsupported-decision" };
+    const status = decision === "deny" ? "denied" : "allowed";
     this.#change(() => {
-      const change = this.#setRequestStatus(request, status);
+      const change = this.#setRequestStatus(request, status, decision === "allow-session");
       return this.#store.pendingRequests(runId).length > 0 ? [change] : [change, this.#setRunStatus(runId, "streaming")];
     });
     this.#options.record("request.answered", { discussionId: request.discussionId, agentRunId: runId });
@@ -695,7 +696,7 @@ export class Core {
         case "permission": {
           // An agent that is stopping gets no more answers.
           const status = run.status === "stopping" ? "expired" : "pending";
-          const request: PermissionRequest = { id: message.requestId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), status };
+          const request: PermissionRequest = { id: message.requestId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), sessionApproval: message.canAllowSession ? "available" : null, status };
           this.#store.addRequest(request);
           return [{ type: "request.changed", request }, ...(status === "pending" ? [this.#setRunStatus(runId, "waiting")] : [])];
         }
@@ -791,9 +792,10 @@ export class Core {
     return { type: "run.changed", run: { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage } };
   }
 
-  #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"]): WorkspaceChange {
-    this.#store.setRequestStatus(request.id, status);
-    return { type: "request.changed", request: { ...request, status } };
+  #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {
+    const sessionApproval = granted ? "granted" : null;
+    this.#store.setRequestStatus(request.id, status, sessionApproval);
+    return { type: "request.changed", request: { ...request, status, sessionApproval } };
   }
 
   #change(work: () => WorkspaceChange[]) {

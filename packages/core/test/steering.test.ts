@@ -563,3 +563,13 @@ test("only a message that the agent read can become a suggestion, also when it a
   expect(suggested()).toEqual(["Should I also add a printable ticket?", "Cache the fares"]);
   core.close();
 });
+
+test("session approval is offered on eligible requests and recorded in history", () => {
+  const { core, submit, handle, workspace } = start();
+  const agent = submit("one");
+  agent.tell({ type: "permission", requestId: "p", title: "pnpm test", detail: "", canAllowSession: true });
+  expect(workspace().requests).toMatchObject([{ status: "pending", sessionApproval: "available" }]);
+  expect(handle({ type: "request.answer", runId: "run-one", requestId: "p", decision: "allow-session" })).toEqual({ status: "accepted" });
+  expect(workspace().requests).toMatchObject([{ status: "allowed", sessionApproval: "granted" }]);
+  core.close();
+});

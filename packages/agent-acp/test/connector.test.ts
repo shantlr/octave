@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -395,4 +395,121 @@ test("sample data never reaches a real agent, whatever its selection says", () =
   expect(() => live.connect(run({ origin: "scenario" }), () => {})).toThrow("Only a message of a person");
   routed.connect(run(), () => {}).close();
   expect(start).toHaveBeenCalledTimes(1);
+});
+
+test("only the same command and directory in a resumed session inherit approval", async () => {
+  const root = join(folder, "workspace");
+  mkdirSync(root);
+  let cwd = root;
+  let command = "pnpm test";
+  const outcomes: unknown[] = [];
+  const connector = new AcpConnector({
+    folder,
+    start: () => fakeAdapter({
+      ...subscription,
+      onPrompt: async ({ client }) => {
+        outcomes.push(await client.request(methods.client.session.requestPermission, {
+          sessionId: "session-1", title: "Run command?",
+          subject: { type: "command", command, cwd },
+          options: [
+            { optionId: "always", name: "Always", kind: "allow_always" },
+            { optionId: "once", name: "Once", kind: "allow_once" },
+          ],
+        }));
+      },
+    }).adapter,
+  });
+  const turn = async (id: string, providerSessionId: string | null) => {
+    const prompts: boolean[] = [];
+    const messages: AgentMessage[] = [];
+    const connection = connector.connect(run({ session: { id, providerSessionId }, workspace: { path: root, gitFolders: [] } }), (message) => {
+      messages.push(message);
+      if (message.type === "permission") {
+        prompts.push(!!message.canAllowSession);
+        connection.answer(message.requestId, message.canAllowSession ? "allow-session" : "allow");
+      }
+    });
+    await vi.waitFor(() => expect(messages.at(-1)?.type).toBe("completed"));
+    connection.close();
+    await connection.ended;
+    expect(outcomes.at(-1)).toEqual({ outcome: { outcome: "selected", optionId: "once" } });
+    return prompts;
+  };
+  expect(await turn("a", null)).toEqual([true]);
+  expect(await turn("a", "session-1")).toEqual([]);
+  cwd = join(root, "other");
+  mkdirSync(cwd);
+  expect(await turn("a", "session-1")).toEqual([true]);
+  expect(await turn("b", null)).toEqual([true]);
+  cwd = join(root, "alias");
+  symlinkSync(root, cwd);
+  expect(await turn("b", "session-1")).toEqual([true]);
+  expect(await turn("b", "session-1")).toEqual([]);
+  unlinkSync(cwd);
+  symlinkSync(join(root, "other"), cwd);
+  expect(await turn("b", "session-1")).toEqual([true]);
+  unlinkSync(cwd);
+  symlinkSync(folder, cwd);
+  expect(await turn("b", "session-1")).toEqual([false]);
+  cwd = folder;
+  expect(await turn("b", "session-1")).toEqual([false]);
+  cwd = join(root, "missing");
+  expect(await turn("b", "session-1")).toEqual([false]);
+  cwd = root;
+  command = "pnpm test && git push";
+  expect(await turn("b", "session-1")).toEqual([false]);
+  await connector.closeAll();
+});
+
+function askTest(client: FakeTurn["client"], cwd: string, sessionId = "session-1") {
+  return client.request(methods.client.session.requestPermission, {
+    sessionId, title: "Run command?", subject: { type: "command", command: "pnpm test", cwd },
+    options: [{ optionId: "once", name: "Once", kind: "allow_once" }],
+  });
+}
+
+test("a remembered answer while idle keeps the turn open for the resumed reply", async () => {
+  const { connection, seen, ended, messages } = connect({
+    ...subscription,
+    onPrompt: async ({ client, end, update, say }) => {
+      await askTest(client, folder);
+      await end();
+      await askTest(client, folder);
+      await wait(60);
+      await update({ sessionUpdate: "state_update", state: "running" });
+      await say("resumed");
+    },
+  }, { workspace: { path: folder, gitFolders: [] } });
+  await seen("permission");
+  connection.answer("run-1-permission-1", "allow-session");
+  await ended();
+  expect(typesOf(messages)).toEqual(["session", "permission", "text", "completed"]);
+  expect(textOf(messages)).toBe("resumed");
+});
+
+test("announced children ask manually even for a parent-approved command, and unknown sessions cannot ask", async () => {
+  const outcomes: unknown[] = [];
+  const { connection, seen, ended, messages } = connect({
+    ...subscription,
+    onPrompt: async ({ client, update, end }) => {
+      await askTest(client, folder);
+      await update({ sessionUpdate: "subagent_update", sessionId: "child" });
+      outcomes.push(await askTest(client, folder, "child"));
+      await end("end_turn", { background: [{ type: "subagent", sessionId: "background" }] });
+      outcomes.push(await askTest(client, folder, "background"));
+      outcomes.push(await askTest(client, folder, "unknown"));
+      await update({ sessionUpdate: "state_update", state: "running" });
+    },
+  }, { workspace: { path: folder, gitFolders: [] } });
+  await seen("permission");
+  connection.answer("run-1-permission-1", "allow-session");
+  for (const n of [2, 3]) {
+    const id = "run-1-permission-" + n;
+    const prompt = await vi.waitFor(() => messages.find((m) => m.type === "permission" && m.requestId === id) ?? expect.fail("no child request"));
+    expect(prompt).not.toHaveProperty("canAllowSession");
+    connection.answer(id, "allow");
+  }
+  await ended();
+  const once = { outcome: { outcome: "selected", optionId: "once" } };
+  expect(outcomes).toEqual([once, once, { outcome: { outcome: "cancelled" } }]);
 });

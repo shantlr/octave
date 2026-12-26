@@ -123,6 +123,7 @@ test("an answer continues the run once", () => {
   expect(run()?.status).toBe("waiting");
   const answer = { type: "request.answer", runId: checkoutRun, requestId: request()!.id, decision: "deny" } as const;
   expect(core.handle({ ...answer, runId: "another-run" })).toEqual({ status: "rejected", reason: "unknown-request" });
+  expect(core.handle({ ...answer, decision: "allow-session" })).toEqual({ status: "rejected", reason: "unsupported-decision" });
   expect(core.handle(answer)).toEqual({ status: "accepted" });
   expect(core.handle({ ...answer, decision: "allow" })).toEqual({ status: "rejected", reason: "already-answered" });
   expect(agent.stats.answers).toBe(1);

@@ -165,7 +165,7 @@ export class FakeCodex {
 
   asks(turnId: string, itemId: string, command = "curl https://example.com") {
     const id = `ask-${++this.#asked}`;
-    this.#program.send({ id, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId, startedAtMs: 1, reason: "network", command, cwd: "/", commandActions: [], availableDecisions: ["accept", "cancel"] } });
+    this.#program.send({ id, method: "item/commandExecution/requestApproval", params: { threadId, turnId, itemId, startedAtMs: 1, reason: "network", command, cwd: this.thread["cwd"], commandActions: [], availableDecisions: ["accept", "cancel"] } });
     return new Promise<Frame>((resolve) => this.#answers.set(id, resolve));
   }
 

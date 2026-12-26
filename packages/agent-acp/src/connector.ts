@@ -40,6 +40,8 @@ export class AcpConnector implements AgentConnector {
   readonly #options: AcpConnectorOptions;
   #backends: AgentBackend[] = backendIds.map((id) => ({ id, name: names[id], kind: "live", availability: { status: "unchecked" }, models: [], thinkingLevels: [], defaults: { modelId: null, thinkingId: null } }));
   #onCatalogChange: (catalog: AgentCatalog) => void = () => {};
+  // A new adapter process resumes the same discussion on each turn.
+  readonly #approvals = new Map<string, { scope: string; commands: Set<string> }>();
   readonly #sessions = new Set<Session>();
   /** By discussion, while its last program is still ending. */
   readonly #closing = new Map<string, Promise<void>>();
@@ -149,7 +151,14 @@ export class AcpConnector implements AgentConnector {
     this.stats.prompts += 1;
     const adapter = this.#options.start(provider, cwd, run);
     const { promise: ended, resolve: reportEnd } = Promise.withResolvers<void>();
+    const scope = JSON.stringify([run.session.id, backendId, cwd, run.workspace?.gitFolders]);
+    let approvals = this.#approvals.get(run.discussionId);
+    if (!provider.isIsolated && (!run.session.providerSessionId || approvals?.scope !== scope)) {
+      approvals = { scope, commands: new Set() };
+      this.#approvals.set(run.discussionId, approvals);
+    }
     const session = new Session({
+      ...(!provider.isIsolated && approvals && { approvedCommands: approvals.commands }),
       provider,
       adapter,
       cwd,
@@ -203,6 +212,7 @@ export class AcpConnector implements AgentConnector {
 
   /** Resolves when no program is left. */
   async closeAll() {
+    this.#approvals.clear();
     await Promise.all([...this.#sessions].map((session) => session.close()));
   }
 
@@ -299,7 +309,7 @@ class TextBatch {
 function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (key: string) => string): Unnumbered<SteerableMessage> | { type: "disconnected" } {
   switch (event.type) {
     case "permission":
-      return { type: "permission", requestId: requestId(event.key), title: event.title, detail: event.detail };
+      return { type: "permission", requestId: requestId(event.key), ...(event.canAllowSession && { canAllowSession: true }), title: event.title, detail: event.detail };
     case "permission-expired":
       return { type: "request-expired", requestId: requestId(event.key) };
     case "session":

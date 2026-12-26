@@ -15,7 +15,7 @@ export type AgentMessage =
   | { type: "usage"; sequence: number; usage: RunUsage }
   /** Something only this backend has, such as a plan or a subagent, in the backend's own form. Bounded, but not checked for private text. */
   | { type: "native"; sequence: number; name: string; payload: unknown }
-  | { type: "permission"; sequence: number; requestId: string; title: string; detail: string }
+  | { type: "permission"; canAllowSession?: boolean; sequence: number; requestId: string; title: string; detail: string }
   /** The agent no longer waits for this answer. */
   | { type: "request-expired"; sequence: number; requestId: string }
   | { type: "completed"; sequence: number }

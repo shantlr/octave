@@ -33,7 +33,7 @@ export interface StoredSession {
 
 const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage`;
 const liveStatuses = `('streaming', 'waiting', 'stopping')`;
-const requestColumns = `id, run_id AS runId, discussion_id AS discussionId, title, detail, status`;
+const requestColumns = `id, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval`;
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
   text || coalesce((SELECT group_concat(chunk.text, '' ORDER BY chunk.position) FROM entry_chunks AS chunk WHERE chunk.entry_id = entries.id), '') AS text`;
 
@@ -420,13 +420,14 @@ export class Store {
 
   addRequest(request: PermissionRequest) {
     this.#run(
-      `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status) VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status, session_approval) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       request.id,
       request.runId,
       request.discussionId,
       request.title,
       request.detail,
       request.status,
+      request.sessionApproval ?? null,
     );
   }
 
@@ -438,8 +439,8 @@ export class Store {
     return this.#all(`SELECT ${requestColumns} FROM permission_requests WHERE run_id = ? AND status = 'pending'`, runId) as PermissionRequest[];
   }
 
-  setRequestStatus(id: string, status: RequestStatus) {
-    this.#run(`UPDATE permission_requests SET status = ? WHERE id = ?`, status, id);
+  setRequestStatus(id: string, status: RequestStatus, sessionApproval: PermissionRequest["sessionApproval"]) {
+    this.#run(`UPDATE permission_requests SET status = ?, session_approval = ? WHERE id = ?`, status, sessionApproval ?? null, id);
   }
 
   saveSidebarWidth(width: number) {

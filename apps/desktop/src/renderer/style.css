@@ -127,8 +127,9 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .markdown hr { margin: 24px 0; border: 0; border-top: 1px solid var(--line); }
 .markdown a { color: var(--accent); text-underline-offset: 2px; }
 .permission { display: grid; gap: 10px; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 14px #20213908; }
+.permission strong, .permission code { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .permission code { padding: 8px 10px; border-radius: 6px; background: var(--side); font-size: 13px; overflow-wrap: anywhere; }
-.answers { min-height: 34px; display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 14px; }
+.answers { flex-wrap: wrap; min-height: 34px; display: flex; align-items: center; gap: 8px; color: var(--sub); font-size: 14px; }
 .answers button { height: 34px; padding: 0 14px; font-weight: 550; color: var(--ink); }
 .answers button:hover:enabled { background: var(--bubble); }
 .answers .primary, .answers .primary:hover:enabled { background: var(--ink); color: white; }

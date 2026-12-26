@@ -326,3 +326,19 @@ test("closing gives every open message a verdict, and nothing else", async () =>
   connection.steer("D", "D");
   expect(told()).toEqual(["asks", "C returned", "B uncertain", "D returned"]);
 });
+
+test("Claude Bash retries use one-time answers without creating a provider rule", async () => {
+  const { agent, connection, messages, told, until } = await working();
+  const bash = { name: "Bash", input: { command: "pnpm install --frozen-lockfile --ignore-scripts" } };
+  agent.toolEnds("tool-1");
+  agent.usesTool("tool-2", bash);
+  const first = agent.asks("tool-2", bash);
+  await until("asks");
+  expect(messages.find(({ type }) => type === "permission")).toMatchObject({ canAllowSession: true, title: bash.input.command });
+  connection.answer(keyOf(messages), "allow-session");
+  expect(await first).toMatchObject({ behavior: "allow" });
+  agent.toolEnds("tool-2");
+  agent.usesTool("tool-3", bash);
+  expect(await agent.asks("tool-3", bash)).toMatchObject({ behavior: "allow" });
+  expect(told()).toEqual(["asks"]);
+});

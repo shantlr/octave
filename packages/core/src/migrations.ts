@@ -224,6 +224,7 @@ export const migrations: readonly string[] = [
   briefsMigration,
   reviewMigration,
   implementationsMigration,
+  `ALTER TABLE permission_requests ADD COLUMN session_approval TEXT CHECK (session_approval IN ('available', 'granted'));`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {
