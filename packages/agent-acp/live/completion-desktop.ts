@@ -216,12 +216,25 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
     console.log(`     it says: ${JSON.stringify(await bar().innerText())}`);
     throw error;
   });
-  const source = head(branch!);
+  const beforeMerge = head(branch!);
+  const note = `${word}-notes.txt`;
+  write(checkout, { [note]: "Reviewed locally\n" });
+  git(checkout, "add", "--", note);
+  rmSync(join(checkout, note));
+  await says("would discard staged changes");
+  check(`${backendId}: the staged note is protected`, await button("Merge into main").isDisabled() && git(checkout, "show", `:${note}`) === "Reviewed locally\n");
+  write(checkout, { [note]: "Reviewed locally\n" });
+  await says("One file has changes that are not committed.");
   await page.getByRole("checkbox", { name: "Remove worktree after merge" }).check();
   await shoot(`${backendId}-ready`);
   await button("Merge into main").click();
-  await until("the cleanup", async () => /The worktree was removed|Cleanup pending/.test(await bar().innerText()), 60_000);
-  const outcome = await bar().innerText();
+  await button("Commit and merge").click();
+  // The discussion can show the outcome before the review removes its controls.
+  const result = page.getByRole("main").getByRole("region", { name: "Completion" });
+  await until("the cleanup", async () => /The worktree was removed|Cleanup pending/.test(await result.innerText()), 60_000);
+  const source = head(branch!);
+  check(`${backendId}: confirmation added one commit with the new file`, head(`${branch}^`) === beforeMerge && contentOf(branch!, note) === "Reviewed locally\n");
+  const outcome = await result.innerText();
   await shoot(`${backendId}-merged`);
   console.log(`     ${JSON.stringify(outcome)}`);
   check(`${backendId}: it is merged, and main has the shown result`, head("main") === source && git(shop, "status", "--porcelain") === "" && readFileSync(join(shop, file), "utf8") === resolved);

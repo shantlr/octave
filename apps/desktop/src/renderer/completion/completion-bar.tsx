@@ -1,5 +1,6 @@
 import { branchNameOf, type CompletionResults, type MergePreview } from "@octave/contracts";
 import { useRef, useState } from "react";
+import { Dialog } from "../controls.tsx";
 import { Select } from "../select.tsx";
 import { Names } from "./outcome.tsx";
 
@@ -46,7 +47,9 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
   };
   const unlessRefused = (text: string) => (answer: { status: string } | undefined) => (answer?.status === "accepted" ? "" : text);
   const bridge = window.octave.completion;
-  const merge = () => token !== null && void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, token, { removesCheckout, ignoredVersion: removesCheckout && ignored ? ignored.version : null }), explainMerge);
+  const commitToken = uncommitted?.commitToken;
+  const [confirmation, setConfirmation] = useState<string>();
+  const merge = (approval: string) => void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, { removesCheckout, ignoredVersion: removesCheckout && ignored ? ignored.version : null }), explainMerge);
   const chooseMode = (mode: "local" | "manual") => void send(() => bridge.chooseMode(discussionId, mode), unlessRefused("That was not saved. Try again."));
   const resolve = async () => {
     const answer = await send(() => bridge.draftResolution(discussionId), unlessRefused("The branches have changed. Look at them again."));
@@ -82,11 +85,42 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
           </div>
         )}
         {delivery?.mode !== "manual" && (
-          <button type="button" className="primary" disabled={isOff || token === null} onClick={merge}>
+          <button type="button" className="primary" disabled={isOff || (!token && !commitToken)} onClick={() => token ? merge(token) : setConfirmation(commitToken ?? undefined)}>
             Merge into {name}
           </button>
         )}
       </div>
+      {confirmation && (
+        <Dialog label="Commit and merge" className="editor commit-merge" onClose={() => setConfirmation(undefined)}>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            if (isOff || confirmation !== commitToken) return;
+            setConfirmation(undefined);
+            merge(confirmation);
+          }}>
+            <h2>Commit and merge into {name}?</h2>
+            {confirmation === commitToken && uncommitted ? (
+              <>
+                <p className="lead">Octave will commit the current contents of {count(uncommitted.count, "file")} on <code>{branch}</code>, including staged, unstaged and new files. Ignored files stay out of the commit.</p>
+                {uncommitted.hasMixedEdits && (
+                  <label className="loss">
+                    <input type="checkbox" required /> Use the working copies for files with both staged and unstaged edits. This replaces their staged versions.
+                  </label>
+                )}
+                <ul>{uncommitted.files.map((file, index) => <li key={index}><code>{file}</code></li>)}
+                  {uncommitted.count > uncommitted.files.length && <li>And {uncommitted.count - uncommitted.files.length} more</li>}
+                </ul>
+                <p>If the merge fails, the commit stays on this branch.</p>
+                {removesCheckout && <p>After a successful merge, Octave will remove the worktree and its ignored files.</p>}
+              </>
+            ) : <p role="alert">The review changed. Cancel and check it again.</p>}
+            <footer>
+              <button type="button" className="quiet" autoFocus onClick={() => setConfirmation(undefined)}>Cancel</button>
+              <button className="primary" disabled={isOff || confirmation !== commitToken}>Commit and merge</button>
+            </footer>
+          </form>
+        </Dialog>
+      )}
       {blocked && (
         <div className="completion-row blocked">
           <p>
@@ -98,10 +132,13 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
                 <Names files={blocked.files} count={blocked.count} />
               </>
             )}
-            {blocked.code === "uncommitted" && checkout && (
+            {blocked.code === "undecided" && uncommitted && (
+              <> {uncommitted.count === 1 ? "One file has" : `${uncommitted.count} files have`} changes that are not committed. <Names files={uncommitted.files} count={uncommitted.count} /></>
+            )}
+            {(blocked.code === "uncommitted" || blocked.code === "staged-only") && checkout && (
               <small>
                 {/* A click marks the whole path. */}
-                Or commit by hand in <code title={checkout}>{checkout}</code>
+                Commit by hand in <code title={checkout}>{checkout}</code>
               </small>
             )}
           </p>
@@ -115,7 +152,7 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
               </button>
             </>
           )}
-          {blocked.code === "uncommitted" && uncommitted && (
+          {(blocked.code === "uncommitted" || blocked.code === "undecided") && uncommitted && (
             <button
               type="button"
               className="outline"
@@ -137,7 +174,7 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
           )}
         </div>
       )}
-      {!blocked && (
+      {(!blocked || commitToken) && (
         <div className="completion-row cleanup">
           <label>
             <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish({ version, removesCheckout: box.checked })} /> Remove worktree after merge
@@ -170,7 +207,7 @@ function explainMerge(answer: CompletionResults["completion.merge"] | undefined)
     case "stale":
       return "Something has changed since you looked. Nothing was merged. Look at it again.";
     case "not-merged":
-      return `Git refused, and nothing was merged. ${answer.message ?? ""}`;
+      return `Nothing was merged. ${answer.message ?? ""}`;
     // The bar says so itself.
     case "already-started":
     case "uncertain":

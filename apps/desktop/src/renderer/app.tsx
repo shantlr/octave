@@ -171,6 +171,7 @@ export function App() {
     close();
     return true;
   };
+  const [reviewWidth, setReviewWidth] = useState<number>();
   const [reviewTarget, setReviewTarget] = useState<{ discussionId: string; id: string }>();
   const panes = useDiscussionPanes();
   const knowledge = useKnowledge(panes);
@@ -359,6 +360,8 @@ export function App() {
           <ReviewPane
             key={`review-${discussion.id}`}
             discussionId={discussion.id}
+            initialWidth={reviewWidth ?? Math.round(window.innerWidth * 0.56)}
+            onWidth={setReviewWidth}
             wantedId={reviewTarget?.discussionId === discussion.id ? reviewTarget.id : undefined}
             onHandled={() => setReviewTarget(undefined)}
             onClose={() => panes.toggle(discussion.id, "review")}

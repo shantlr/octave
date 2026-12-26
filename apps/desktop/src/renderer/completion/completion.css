@@ -44,3 +44,9 @@
   .completion .route > code { flex: 1 1 100px; }
   .outcome { padding-inline: 14px; }
 }
+
+.commit-merge { overflow-wrap: anywhere; }
+.commit-merge h2 { margin-right: 32px; }
+.commit-merge ul { max-height: 28vh; overflow: auto; margin: 12px 0; padding: 10px 12px; list-style: none; background: var(--side); border-radius: 8px; }
+.commit-merge li { white-space: pre-wrap; }
+.completion .blocked + .cleanup { padding-top: 8px; }

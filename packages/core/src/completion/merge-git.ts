@@ -47,11 +47,11 @@ export async function findIdentity(folder: string) {
   return code === 0 && found ? { name: found[1]!, email: found[2]! } : undefined;
 }
 
-/** Makes the commit that the destination will get. Until it is there, nothing points to it. */
-export async function makeMergeCommit(folder: string, { tree, target, source, message }: { tree: string; target: string; source: string; message: string }) {
+/** Makes a commit without moving a branch. */
+export async function makeCommit(folder: string, tree: string, parents: string[], message: string) {
   const identity = await findIdentity(folder);
   if (!identity) return undefined;
-  const { output } = await changeGit(folder, ["commit-tree", tree, "-p", target, "-p", source, "-F", "-"], {
+  const { output } = await changeGit(folder, ["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-F", "-"], {
     input: message,
     variables: { GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email, GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email },
   });

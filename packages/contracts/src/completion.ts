@@ -51,6 +51,7 @@ export const mergeBlocks = [
   "checkout-unavailable",
   "checkout-busy",
   "uncommitted",
+  "staged-only",
   "hidden-edits",
   "no-commits",
   "manual",
@@ -101,7 +102,7 @@ export interface MergePreview {
   blocked: { code: MergeBlock; message: string; files: string[]; count: number } | null;
   /** Only a merge that is possible has one. */
   token: string | null;
-  uncommitted: { files: string[]; count: number; version: string } | null;
+  uncommitted: { files: string[]; count: number; version: string; hasMixedEdits: boolean; commitToken: string | null } | null;
   ignored: IgnoredFiles | null;
   /** The checkout of the implementation, for a person who wants to commit there. */
   checkout: string | null;

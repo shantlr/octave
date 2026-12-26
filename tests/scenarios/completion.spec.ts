@@ -95,6 +95,54 @@ async function openReview({ page }: Instance) {
   return page;
 }
 
+test("resize the review, cancel, then commit and merge the first edits", async ({ lab, agents }) => {
+  const root = createShop(lab);
+  const start = head(root);
+  const octave = await open(lab, agents, root);
+  await openQuickFix(octave, "Raise the price");
+  await button(octave.page, "Start").click();
+  const { folder } = await work(agents, "Raise the price", (checkout) => write(checkout, { "src/price.ts": "export const price = 2;\n" }));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const page = await openReview(octave);
+  const divider = page.getByRole("separator", { name: "Resize review" });
+  const pane = page.locator(".review-pane");
+  const width = (await pane.boundingBox())!.width;
+  const { x, y } = (await divider.boundingBox())!;
+  await page.mouse.move(x, y + 100);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 100);
+  await page.mouse.up();
+  await expect.poll(async () => (await pane.boundingBox())!.width).toBeLessThan(width - 40);
+  const smaller = (await pane.boundingBox())!.width;
+  await divider.press("ArrowLeft");
+  await expect.poll(async () => (await pane.boundingBox())!.width).toBe(smaller + 16);
+  await button(page, "Direct local merge").click();
+  const merge = button(page, "Merge into main");
+  await merge.click();
+  const dialog = page.getByRole("dialog", { name: "Commit and merge" });
+  await expect(dialog).toContainText("src/price.ts");
+  await button(page, "Cancel").click();
+  expect(head(folder)).toBe(start);
+  expect(head(root)).toBe(start);
+  expect(git(folder, "diff", "--cached", "--name-only")).toBe("");
+
+  git(folder, "add", "src/price.ts");
+  write(folder, { "src/price.ts": "export const price = 1;\n" });
+  await expect(completion(page)).toContainText("would discard staged changes");
+  await expect(merge).toBeDisabled();
+  expect(git(folder, "show", ":src/price.ts")).toContain("price = 2");
+  write(folder, { "src/price.ts": "export const price = 3;\n" });
+  await merge.click();
+  await button(page, "Commit and merge").click();
+  await expect(dialog).toBeVisible();
+  expect(head(folder)).toBe(start);
+  await dialog.getByRole("checkbox", { name: /Use the working copies/ }).check();
+  await button(page, "Commit and merge").click();
+  await expect(completion(page)).toContainText("Merged into main");
+  expect(git(root, "show", "HEAD:src/price.ts")).toContain("price = 3");
+  await octave.quit();
+});
+
 test("from the settings of the repository to a merge, a clean folder and the next implementation", async ({ lab, agents }) => {
   test.setTimeout(300_000);
   const root = createShop(lab);
@@ -129,14 +177,14 @@ test("from the settings of the repository to a merge, a clean folder and the nex
 
   const review = await openReview(octave);
   const mergeButton = button(review, "Merge into develop");
-  await test.step("only commits can be merged, and the agent is asked for exactly the edits on screen", async () => {
+  await test.step("the agent can still be asked for exactly the edits on screen", async () => {
     await expect(completion(review)).toContainText("1 commit · 1 file");
     await expect(mergeButton).toBeEnabled();
     await expect(review.getByRole("checkbox", { name: "Remove worktree after merge" })).toBeChecked();
     await shot(review, "03-ready");
     write(folder, { "src/price.ts": "export const price = 2;\n" });
     await expect(completion(review)).toContainText("One file has changes that are not committed.");
-    await expect(mergeButton).toBeDisabled();
+    await expect(mergeButton).toBeEnabled();
     await shot(review, "04-uncommitted");
     await review.locator(".completion small code").click();
     expect(await review.evaluate<string>("String(getSelection())")).toBe(folder);

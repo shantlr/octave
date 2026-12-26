@@ -27,9 +27,10 @@ import { commitOf, git } from "../worktrees/git.ts";
 import { WorktreeError, type CleanupBlockerCode, type WorktreeBinding, type WorktreeInspection } from "../worktrees/index.ts";
 import { inodeOf } from "../worktrees/paths.ts";
 import { isInArguments } from "../worktrees/processes.ts";
+import { commitEdits, pendingEdits } from "./commit-edits.ts";
 import { lookAtDestination, type Block, type Destination } from "./destination.ts";
 import { listIgnored } from "./ignored.ts";
-import { combine, countCommits, findIdentity, isAncestor, makeMergeCommit, markOf, mergeBase, moveDestination, treeOf, type Combined } from "./merge-git.ts";
+import { combine, countCommits, findIdentity, isAncestor, makeCommit, markOf, mergeBase, moveDestination, treeOf, type Combined } from "./merge-git.ts";
 import { askForCommit, askForResolution } from "./messages.ts";
 import type { MergeIntent, StoredCompletion } from "./store.ts";
 import { bringsLargeFiles, compareTrees, listTreeChanges, readTreeChange } from "./tree-changes.ts";
@@ -235,7 +236,7 @@ export class Completions {
 
     preview.ignored = await listIgnored(binding.path);
     await this.#examineCheckout(binding, preview, block);
-    if (head === binding.base) block({ code: "no-commits", message: "There is no commit yet, so there is nothing to merge." });
+    if (!preview.uncommitted && head === binding.base) block({ code: "no-commits", message: "There is no commit yet, so there is nothing to merge." });
     if (delivery?.mode === "manual") block({ code: "manual", message: `This repository is merged by hand, for example with a pull request. Octave changes nothing in ${targetName}.` });
     if (own.has(targetRef)) block({ code: "target-is-implementation", message: `${targetName} belongs to another implementation. Choose another destination.` });
     if (target === undefined) {
@@ -245,8 +246,10 @@ export class Completions {
 
     const base = await mergeBase(commonDir, target, head);
     if (base === undefined) block({ code: "unrelated-history", message: `${targetName} and this branch have no commit in common, so Octave does not join them.` });
-    else if (base === head) block({ code: "already-contained", message: `${targetName} already has every commit of this branch. Octave did not merge it, so it does not count it as merged here.` });
-    else {
+    else if (base === head && !preview.uncommitted) block({ code: "already-contained", message: `${targetName} already has every commit of this branch. Octave did not merge it, so it does not count it as merged here.` });
+    // Pending edits can resolve conflicts between the current tips. Compare
+    // the actual commits on the second examination, after confirmation.
+    else if (!preview.uncommitted) {
       const kind = base === target ? "fast-forward" : "merge";
       const combined = kind === "fast-forward" ? { tree: await treeOf(commonDir, head) } : await this.#combine(binding.path, target, head);
       if ("isUnsupported" in combined) block({ code: "git-unsupported", message: `${targetName} has moved on, and this version of Git cannot show the result before a merge. Update Git to 2.38 or later.` });
@@ -267,21 +270,33 @@ export class Completions {
       if (outcome && destination.path !== null && (await bringsLargeFiles(commonDir, target, outcome.tree))) block({ code: "large-files", message: `This changes files in Git LFS, which Octave cannot write into ${destination.path}. Merge ${binding.branch} there by hand.` });
     }
     if (!delivery?.mode) block({ code: "undecided", message: `Nobody has decided yet how work in this repository gets into ${targetName}.` });
+    if (preview.uncommitted) {
+      const edits = preview.uncommitted;
+      if (!preview.blocked && destination) {
+        if (!(await findIdentity(binding.path))) block({ code: "identity-missing", message: "Set your Git name and email before committing." });
+        else edits.commitToken = tokenOf(["commit", id, binding.path, inodeOf(binding.path), binding.branch, head, targetRef, target, destination, edits.version, preview.ignored.version]);
+      }
+      block({ code: "uncommitted", message: edits.count === 1 ? "One file has changes that are not committed." : `${edits.count} files have changes that are not committed.`, files: edits.files, count: edits.count });
+    }
     if (!preview.blocked && outcome && destination) preview.token = tokenOf([id, binding.path, inodeOf(binding.path), binding.branch, targetRef, outcome, destination]);
     return { preview, outcome, destination };
   }
 
   async #examineCheckout({ path }: WorktreeBinding, preview: MergePreview, block: (found: Block) => void) {
-    const [status, folder] = await Promise.all([git(path, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none"]), git(path, ["rev-parse", "--absolute-git-dir"])]);
+    const [{ entries, version, stagedOnly, hasMixedEdits }, folder] = await Promise.all([pendingEdits(path), git(path, ["rev-parse", "--absolute-git-dir"])]);
     const work = await findUnsavedWork(path, folder.output.trim());
     const has = (code: CleanupBlockerCode) => work.some((blocker) => blocker.code === code);
     if (has("git-operation-unfinished")) block({ code: "checkout-busy", message: "A merge, rebase or other Git operation is not finished in this checkout. Finish or abort it first." });
     // "XY path"
-    const entries = status.output.split("\0").filter((entry) => entry !== "");
     if (entries.length > 0) {
       const files = entries.slice(0, maxNames).map((entry) => entry.slice(3));
-      preview.uncommitted = { files, count: entries.length, version: tokenOf(entries) };
-      block({ code: "uncommitted", message: `${entries.length === 1 ? "One file has" : `${entries.length} files have`} changes that are not committed. Only commits can be merged.`, files, count: entries.length });
+      preview.uncommitted = { files, count: entries.length, version, hasMixedEdits, commitToken: null };
+      if (stagedOnly.length) block({
+        code: "staged-only",
+        message: "Committing the working files would discard staged changes. Commit those changes separately or update the staging area first.",
+        files: stagedOnly.slice(0, maxNames),
+        count: stagedOnly.length,
+      });
     }
     if (has("hidden-edits-possible")) block({ code: "hidden-edits", message: "Some files are marked assume-unchanged or skip-worktree, so nobody can tell whether they have changes. Remove the marks first." });
   }
@@ -348,12 +363,28 @@ export class Completions {
       const answer = await access.worktrees.exclusively(access.key, async (inspection): Promise<CompletionResults["completion.merge"]> => {
         this.#requireOpen();
         if (this.#current(id)) return { status: "rejected", reason: "already-started" };
-        const { preview, outcome, destination } = await this.#examine(implementations.find(discussionId)!, inspection);
-        if (preview.token !== token || !outcome || !destination) return stale;
+        let examined = await this.#examine(implementations.find(discussionId)!, inspection);
+        const before = examined.preview;
+        if (before.uncommitted?.commitToken === token && before.source) {
+          const canCommit = () => {
+            this.#requireOpen();
+            return !isBusy(discussionId) && !implementations.isBusy(discussionId) && !this.#current(id);
+          };
+          const committed = await commitEdits(inspection.binding.path, before.branch, before.source, before.uncommitted.version, scope.title, canCommit);
+          if (!committed) return stale;
+          const fresh = await access.worktrees.inspect(access.key);
+          const next = await this.#examine(implementations.find(discussionId)!, fresh);
+          if (!next.preview.token || next.preview.source !== committed || next.preview.target.ref !== before.target.ref || next.preview.target.commit !== before.target.commit || tokenOf(next.destination) !== tokenOf(examined.destination)) {
+            return { status: "rejected", reason: "not-merged", message: `Changes committed on ${before.branch}. ${next.preview.blocked?.message ?? "Review the updated branches."}` };
+          }
+          examined = next;
+        } else if (before.token !== token) return stale;
+        const { preview, outcome, destination } = examined;
+        if (!outcome || !destination) return stale;
         const { commonDir } = inspection.binding.repository;
         const { kind, source, target, tree } = outcome;
         const targetRef = preview.target.ref;
-        const result = kind === "fast-forward" ? source : await makeMergeCommit(commonDir, { tree, target, source, message: `Merge branch '${preview.branch}' into ${branchNameOf(targetRef)}\n\n${scope.title}\n` });
+        const result = kind === "fast-forward" ? source : await makeCommit(commonDir, tree, [target, source], `Merge branch '${preview.branch}' into ${branchNameOf(targetRef)}\n\n${scope.title}\n`);
         if (result === undefined) return stale;
         this.#requireOpen();
         // Nothing can come between this look and the next save. From there on, the discussion takes no message.

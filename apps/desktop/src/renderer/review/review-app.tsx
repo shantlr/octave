@@ -15,6 +15,8 @@ import { explainContent, notices, repositoryProblems, statuses, viewNames } from
 import { useCommentStates, useLook, useReviewState, useShownFile, type CodeSource, type ShownFile } from "./use-review.ts";
 
 interface PaneProps {
+  initialWidth: number;
+  onWidth: (width: number) => void;
   discussionId: string;
   wantedId: string | undefined;
   onHandled: () => void;
@@ -24,6 +26,14 @@ interface PaneProps {
 export function ReviewPane(props: PaneProps) {
   const { review, reload, isStopped } = useReviewState(props.discussionId);
   const pane = useRef<HTMLElement>(null);
+  const { width, dividerProps } = useResizableWidth({
+    label: "Resize review",
+    initial: props.initialWidth,
+    limits: { min: 360, max: 4096 },
+    side: "right",
+    save: async (next) => props.onWidth(next),
+    room: () => pane.current!.offsetWidth + pane.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - 320,
+  });
   const [narrow, setNarrow] = useState<boolean>();
   useLayoutEffect(() => {
     const element = pane.current!;
@@ -46,12 +56,15 @@ export function ReviewPane(props: PaneProps) {
   }, [props.onClose]);
 
   return (
-    <aside ref={pane} className="review-pane" aria-label="Code review">
-      <button className="quiet close-review" aria-label="Close review" title="Close review" onClick={props.onClose}><Icon name="close" /></button>
-      {review && narrow !== undefined ? (
-        <Review {...props} review={review} reload={reload} isStopped={isStopped} narrow={narrow} />
-      ) : isStopped ? <Message title="Octave stopped working">Quit and start Octave again. Your work is saved.</Message> : null}
-    </aside>
+    <>
+      <div className="divider" {...dividerProps} />
+      <aside ref={pane} style={{ width }} className="review-pane" aria-label="Code review">
+        <button className="quiet close-review" aria-label="Close review" title="Close review" onClick={props.onClose}><Icon name="close" /></button>
+        {review && narrow !== undefined ? (
+          <Review {...props} review={review} reload={reload} isStopped={isStopped} narrow={narrow} />
+        ) : isStopped ? <Message title="Octave stopped working">Quit and start Octave again. Your work is saved.</Message> : null}
+      </aside>
+    </>
   );
 }
 
