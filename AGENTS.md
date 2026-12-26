@@ -20,3 +20,14 @@ Limits that stay:
 - Delete the sessions of the test afterwards.
 
 More about this is in [docs/agent-testing.md](docs/agent-testing.md).
+
+## Keep real projects unrecognizable
+
+This repository is public. That covers code, tests, sample data, documents, screenshots, recordings and commit messages.
+
+- Invent sample content. Never copy code, text, tickets, data or decisions from a real project, and do not open one to make a sample more realistic.
+- Keep samples generic, so that they would fit any company in the field. Leave out how a real project is built, how its parts work together, its rules and its plans.
+- The project names already in the samples may stay. Add no details to them. Use made-up names for new projects, repositories, people and companies.
+- Never include company or customer names, internal addresses, ticket numbers, email addresses, personal paths or keys.
+- Take screenshots only from a disposable profile with sample data, and look at each one before you commit it.
+- When a real case is needed to explain a bug, describe it in general terms. If unsure, leave it out and ask Patrick.
