@@ -290,12 +290,15 @@ test("a setup command runs once before the agent, and a failed one waits for the
   expect((await octave.look(octave.found(id).repositoryId)).setupCommand).toContain("installing");
 });
 
-test("a setup can be stopped and skipped, and its programs end before the agent starts", async () => {
+test("a setup can be stopped and skipped, and its programs end before the agent starts", async ({ onTestFinished }) => {
+  // This fixture reads $! to track the background process, which requires a POSIX shell.
+  vi.stubEnv("SHELL", "/bin/sh");
+  onTestFinished(() => { vi.unstubAllEnvs(); });
   const { octave, request, crew } = await prepared();
   const pids = join(folder, "pids");
-  const id = idOf(octave.launch(request({ setupCommand: `sleep 100 & echo $! >> '${pids}'; perl -e 'use POSIX; if (!fork) { POSIX::setsid(); exec "sleep", "101" } sleep 3'; echo on; sleep 100` })));
+  const id = idOf(octave.launch(request({ setupCommand: `sleep 100 & echo $! >> '${pids}'; perl -e 'use POSIX; if (!fork) { POSIX::setsid(); exec "sleep", "101" } sleep 3'; echo setup-ready; sleep 100` })));
   const { id: implementationId } = octave.found(id);
-  await until(() => expect(octave.found(id).setup.output).toContain("on"));
+  await until(() => expect(octave.found(id).setup.output.split("\n")).toContain("setup-ready"));
   const pid = Number(readFileSync(pids, "utf8"));
   octave.handle({ type: "implementation.decide", implementationId, choice: "stop-setup" });
   await reaches(octave, id, "setup-failed");
