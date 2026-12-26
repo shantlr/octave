@@ -9,7 +9,7 @@ export type { SteerUpdate };
 
 export type SessionEvent =
   | SteerUpdate
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; startsMessage?: boolean }
   | { type: "permission"; canAllowSession?: boolean; key: string; title: string; detail: string }
   /** Nobody can answer this request any more. */
   | { type: "permission-expired"; key: string }

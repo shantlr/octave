@@ -73,6 +73,8 @@ export type Decision = "allow" | "allow-session" | "deny";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
 
 export interface PermissionRequest {
+  /** The entry immediately before the request. Older histories lack this position. */
+  afterEntryId?: string | null;
   id: string;
   runId: string;
   discussionId: string;

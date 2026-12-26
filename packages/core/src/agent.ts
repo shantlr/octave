@@ -10,7 +10,7 @@ export type AgentMessage =
    * Can repeat within a run. `effective` is what the backend really uses, as far as it says.
    */
   | { type: "session"; sequence: number; providerSessionId: string; effective: { modelId: string | null; thinkingId: string | null } | null }
-  | { type: "text"; sequence: number; text: string }
+  | { type: "text"; sequence: number; text: string; startsMessage?: boolean }
   | { type: "activity"; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed" }
   | { type: "usage"; sequence: number; usage: RunUsage }
   /** Something only this backend has, such as a plan or a subagent, in the backend's own form. Bounded, but not checked for private text. */

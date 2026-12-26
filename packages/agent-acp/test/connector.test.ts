@@ -56,11 +56,29 @@ test("a reply arrives as numbered messages, with text collected and in order", a
     },
   });
   expect(await ended()).toMatchObject({ type: "completed" });
+  expect(messages[4]).toMatchObject({ type: "text", startsMessage: true });
   expect(textOf(messages)).toBe("One two two three.\n\nDone.");
   expect(typesOf(messages)).toEqual(["session", "text", "activity", "activity", "text", "completed"]);
   expect(messages.map((message) => "sequence" in message && message.sequence)).toEqual(messages.map((_, index) => index + 1));
   expect(messages[0]).toMatchObject({ providerSessionId: "session-1", effective: { modelId: "small", thinkingId: "low" } });
   expect(calls.find(({ method }) => method === "prompt")?.params).toMatchObject({ idempotencyKey: "submission-1" });
+});
+
+test("returning to an earlier message starts another entry without replaying its prefix", async () => {
+  const { messages, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ say, update }) => {
+      await say("Checking.", "a");
+      await say("Working.", "b");
+      await update({ sessionUpdate: "agent_message", messageId: "a", content: [{ type: "text", text: "Checking.Finished." }] });
+    },
+  });
+  await ended();
+  expect(messages.filter(({ type }) => type === "text")).toMatchObject([
+    { text: "Checking." },
+    { text: "\n\nWorking.", startsMessage: true },
+    { text: "\n\nFinished.", startsMessage: true },
+  ]);
 });
 
 test("a session never starts in the mode of the person's own settings, and has a title before the first message", async () => {

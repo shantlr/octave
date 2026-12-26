@@ -156,12 +156,12 @@ test("a reply has details only once it is finished, and the line above it stays 
   await octave.permission.getByRole("button", { name: "Allow once" }).click();
   await octave.deliver(3);
   await expect(open).toHaveCount(1);
-  expect((await run.locator(".byline").boundingBox())!.height).toBe(before!.height);
+  expect((await run.locator(".byline").first().boundingBox())!.height).toBe(before!.height);
   // Invisible until the pointer or the keyboard gets there.
   await octave.message.hover();
   await expect(open).toHaveCSS("opacity", "0");
   await octave.screenshot("usage-at-rest");
-  await run.getByTestId("reply-text").hover();
+  await run.getByTestId("reply-text").last().hover();
   await expect(open).toHaveCSS("opacity", "1");
   await octave.screenshot("usage-hover");
   await open.click();

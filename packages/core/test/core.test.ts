@@ -118,7 +118,7 @@ test("repeated agent events change nothing", () => {
 });
 
 test("an answer continues the run once", () => {
-  const { core, agent, deliverUntilRequest, request, run, reply } = start();
+  const { core, agent, deliverUntilRequest, request, run, workspace } = start();
   deliverUntilRequest();
   expect(run()?.status).toBe("waiting");
   const answer = { type: "request.answer", runId: checkoutRun, requestId: request()!.id, decision: "deny" } as const;
@@ -130,7 +130,10 @@ test("an answer continues the run once", () => {
   agent.deliver(checkoutRun);
   agent.deliver(checkoutRun);
   expect(run()?.status).toBe("completed");
-  expect(reply()).toContain("leave the fixtures alone");
+  const replies = workspace().entries.filter((entry) => entry.runId === checkoutRun && entry.role === "agent");
+  expect(replies).toHaveLength(2);
+  expect(request()).toMatchObject({ status: "denied", afterEntryId: replies[0]!.id });
+  expect(replies[1]!.text).toContain("leave the fixtures alone");
   core.close();
 });
 
@@ -168,6 +171,17 @@ test("a missing event interrupts the run instead of showing a reply with a hole"
   send({ type: "text", sequence: 3, text: "Three" });
   expect(run()?.status).toBe("interrupted");
   expect(reply()).toBe("One");
+  core.close();
+});
+
+test("a new agent message starts a separate entry while streamed paragraphs stay together", () => {
+  let send: (message: AgentMessage) => void = () => {};
+  const { core, workspace } = start({ connector: manual((onMessage) => (send = onMessage)) });
+  send({ type: "text", sequence: 1, text: "Checking." });
+  send({ type: "text", sequence: 2, text: "\n\nDone", startsMessage: true });
+  send({ type: "text", sequence: 3, text: ".\n\nTests passed." });
+  send({ type: "completed", sequence: 4 });
+  expect(workspace().entries.filter(({ role }) => role === "agent").map(({ text }) => text)).toEqual(["Checking.", "Done.\n\nTests passed."]);
   core.close();
 });
 

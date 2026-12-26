@@ -33,7 +33,7 @@ export interface StoredSession {
 
 const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage`;
 const liveStatuses = `('streaming', 'waiting', 'stopping')`;
-const requestColumns = `id, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval`;
+const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval`;
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
   text || coalesce((SELECT group_concat(chunk.text, '' ORDER BY chunk.position) FROM entry_chunks AS chunk WHERE chunk.entry_id = entries.id), '') AS text`;
 
@@ -414,9 +414,13 @@ export class Store {
     return (this.#all(`SELECT id FROM entries WHERE run_id = ? AND role = 'agent' ORDER BY position`, runId) as { id: string }[]).map(({ id }) => id);
   }
 
+  lastEntryId(runId: string) {
+    return (this.#get(`SELECT id FROM entries WHERE run_id = ? ORDER BY position DESC LIMIT 1`, runId) as { id: string }).id;
+  }
+
   addRequest(request: PermissionRequest) {
     this.#run(
-      `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status, session_approval) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status, session_approval, after_entry_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       request.id,
       request.runId,
       request.discussionId,
@@ -424,6 +428,7 @@ export class Store {
       request.detail,
       request.status,
       request.sessionApproval ?? null,
+      request.afterEntryId ?? null,
     );
   }
 

@@ -63,12 +63,17 @@ async function send(purpose: string, text: string, selection: AgentSelection, wh
     const { runs, entries } = await workspace();
     const run = runs.find((candidate) => !known.includes(candidate.id));
     if (!run) continue;
-    const reply = entries.find((entry) => entry.runId === run.id && entry.role === "agent")?.text ?? "";
+    const transcript = entries.filter((entry) => entry.runId === run.id);
+    const reply = transcript.findLast((entry) => entry.role === "agent")?.text ?? "";
     if (["streaming", "waiting", "stopping"].includes(run.status)) {
       await whileRunning?.(run, reply);
       continue;
     }
     settle(ledger, attempt, { end: run.failure ?? run.status, elapsedMs: Date.now() - startedAt, tokens: reportedTokens([run.usage]), costUsd: run.usage?.costUsd ?? null });
+    const rows = page.locator(`article[data-run="${run.id}"] [data-message]`);
+    await rows.nth(transcript.length - 1).waitFor();
+    const ids = await rows.evaluateAll((elements) => elements.map((element) => element.getAttribute("data-message")));
+    expect(`${purpose} displays every message in transcript order`, ids.length === transcript.length && transcript.every((entry, i) => entry.id === ids[i]));
     console.log(`${purpose}: ${run.status}${run.failure ? ` (${run.failure})` : ""}, ${Date.now() - startedAt} ms, ${run.usage?.totalTokens ?? "unknown"} tokens, ${JSON.stringify(run.effectiveAgent)}\n  ${JSON.stringify(reply.slice(0, 120))}`);
     return { run, reply };
   }

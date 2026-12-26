@@ -65,6 +65,13 @@ export function createLink(discussionId: string, runId: string, origin: AgentRun
   return { id: randomUUID(), discussionId, origin, runId, part: 1, connection: undefined, state: "open", isStopped: false, timer: undefined };
 }
 
+export function splitReply(store: Store, link: Link) {
+  const id = replyIdOf(link);
+  if (!store.findEntry(id)) return;
+  store.finishEntry(id);
+  link.part += 1;
+}
+
 export const replyIdOf = ({ runId, part }: Link) => (part === 1 ? `${runId}-reply` : `${runId}-reply-${part}`);
 
 export function pendingOf({ connection }: Link) {
@@ -204,10 +211,7 @@ export class Steers {
   /** The reply so far ends here, so that the discussion reads in the order in which it happened. */
   #addToRun(link: Link, { id, discussionId, text }: StoredSteer): WorkspaceChange[] {
     const { store } = this.#host;
-    if (store.findEntry(replyIdOf(link))) {
-      store.finishEntry(replyIdOf(link));
-      link.part += 1;
-    }
+    splitReply(store, link);
     const entry: Entry = { id: `${id}-message`, discussionId, runId: link.runId, role: "user", text };
     store.addEntry(entry);
     store.setSteerRead(id, link.runId);

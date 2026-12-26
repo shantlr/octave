@@ -60,6 +60,18 @@ test("both agents answer in one discussion, ask once and can be stopped", async 
   await octave.permission.getByRole("button", { name: "Allow once" }).click();
   await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");
   await expect(octave.reply.last()).toContainText("Example Domain");
+  await expect(octave.permission.locator("summary")).toContainText("Allowed once");
+  await expect(octave.permission.locator("code")).toBeHidden();
+  await expect(octave.page.locator(".permission ~ .reply")).toContainText(["Example Domain"]);
+  const summary = octave.permission.locator("summary");
+  // Simulate a multi-screen command without changing the recorded agent response.
+  await octave.permission.locator("code").evaluate((code) => { code.style.minHeight = "200vh"; });
+  const before = await summary.boundingBox();
+  await summary.click();
+  await expect(octave.permission.locator("code")).toBeVisible();
+  await summary.evaluate((element) => new Promise<void>((resolve) => element.ownerDocument.defaultView!.requestAnimationFrame(() => setTimeout(resolve))));
+  expect((await summary.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  await summary.click();
 
   await submit(octave, "s2", "Read the note", codex);
   await expect.poll(async () => (await lastRun(octave))?.status, { timeout: 15_000 }).toBe("completed");

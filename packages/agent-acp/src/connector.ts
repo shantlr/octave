@@ -170,10 +170,11 @@ export class AcpConnector implements AgentConnector {
       ...(run.handoff && { handoff: describeHandoff(run.handoff) }),
       ...(limits && { limits }),
       onEvent: (event) => {
-        if (event.type === "text") return batch.add(event.text);
+        if (event.type === "text" && !event.startsMessage) return batch.add(event.text);
         if (event.type === "ended" && event.end.type === "failed" && event.end.reason === "signed-out") this.#forgetQuota(backendId);
         // Everything else keeps its place after the text that came before it.
         batch.flush();
+        if (event.type === "text") return send(event);
         if (event.type === "permission") openKeys.set(requestId(event.key), event.key);
         send(toMessage(event, requestId));
       },

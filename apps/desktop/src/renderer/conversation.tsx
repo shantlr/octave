@@ -78,7 +78,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
   const { id } = discussion;
   const runs = useMemo(() => workspace.runs.filter(({ discussionId }) => discussionId === id), [workspace.runs, id]);
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
-  const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.requests, id]);
+  const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), (request) => request.afterEntryId ?? entries.get(request.runId)?.[0]?.id), [workspace.requests, id, entries]);
   const live = runs.find(({ status }) => isLive(status));
   const steers = useMemo(() => workspace.steers.filter(({ discussionId }) => discussionId === id), [workspace.steers, id]);
   const pending = steers.filter(({ status }) => status === "pending");
@@ -131,10 +131,10 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
                   <Fragment key={entry.id}>
                     <EntryView entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
                     {entry.role === "agent" && !isLive(run.status) && afterReply(entry)}
+                    {requests.get(entry.id)?.map((request) => (
+                      <Permission key={request.id} request={request} disabled={coreStopped} onToggle={thread.preservePosition} />
+                    ))}
                   </Fragment>
-                ))}
-                {requests.get(run.id)?.map((request) => (
-                  <Permission key={request.id} request={request} disabled={coreStopped} />
                 ))}
                 {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
                 <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped || blocked !== undefined} />
@@ -312,7 +312,7 @@ function RunState({ run, isSettling, text, agent, coreStopped }: { run: Run; isS
 
 const answers = { allowed: "Allowed once", denied: "Denied", expired: "Expired. The agent that asked is gone." };
 
-function Permission({ request, disabled }: { request: PermissionRequest; disabled: boolean }) {
+function Permission({ request, disabled, onToggle }: { request: PermissionRequest; disabled: boolean; onToggle: () => void }) {
   const [isSending, setIsSending] = useState(false);
   const canRemember = request.status === "pending" && request.sessionApproval === "available";
   const answer = async (decision: Decision) => {
@@ -322,31 +322,44 @@ function Permission({ request, disabled }: { request: PermissionRequest; disable
     setIsSending(false);
   };
 
-  return (
-    <section className="permission" aria-label="Permission request">
+  const description = (
+    <>
       <strong>{request.title}</strong>
       <code>{request.detail}</code>
+    </>
+  );
+  if (request.status !== "pending") {
+    return (
+      <section className="permission resolved" aria-label="Permission request">
+        <details>
+          <summary onClick={onToggle}>
+            {request.sessionApproval === "granted" ? "Allowed for session" : answers[request.status]}
+            <span>{request.title}</span>
+          </summary>
+          {description}
+        </details>
+      </section>
+    );
+  }
+
+  return (
+    <section className="permission" aria-label="Permission request">
+      {description}
       {canRemember && (
         <small>Allow this exact command in this workspace until the agent session ends or Octave quits. Scripts may change between runs.</small>
       )}
       <div className="answers">
-        {request.status === "pending" ? (
-          <>
-            <button className={canRemember ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow")}>
-              Allow once
-            </button>
-            {canRemember && (
-              <button className="primary" disabled={disabled || isSending} onClick={() => void answer("allow-session")}>
-                Allow for session
-              </button>
-            )}
-            <button disabled={disabled || isSending} onClick={() => void answer("deny")}>
-              Deny
-            </button>
-          </>
-        ) : (
-          <span>{request.sessionApproval === "granted" ? "Allowed for session" : answers[request.status]}</span>
+        <button className={canRemember ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow")}>
+          Allow once
+        </button>
+        {canRemember && (
+          <button className="primary" disabled={disabled || isSending} onClick={() => void answer("allow-session")}>
+            Allow for session
+          </button>
         )}
+        <button disabled={disabled || isSending} onClick={() => void answer("deny")}>
+          Deny
+        </button>
       </div>
     </section>
   );
@@ -633,6 +646,16 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
     older,
     loadOlder,
     hold,
+    preservePosition: () => {
+      // The native summary click changes the layout before the next resize observation.
+      hold(true, "permission");
+      requestAnimationFrame(() => {
+        if (!ref.current) return;
+        // This height change was requested by the reader, so count it as seen.
+        seenHeight.current = ref.current.scrollHeight;
+        hold(false, "permission");
+      });
+    },
     scrollTo: (top: number) => {
       ref.current!.scrollTop = top;
       measure();

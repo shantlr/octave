@@ -56,11 +56,11 @@ export class Updates {
   #addText(messageId: string, text: string) {
     if (text === "") return;
     const known = this.#messages.get(messageId);
-    // The reply is one text in Octave. Without a gap, two messages around a tool call would run into each other.
-    const gap = known === undefined && this.#lastMessageId !== undefined ? "\n\n" : "";
+    // Keep the paragraph gap for consumers that collect a single document.
+    const gap = this.#lastMessageId !== undefined && messageId !== this.#lastMessageId ? "\n\n" : "";
     this.#messages.set(messageId, (known ?? "") + text);
     this.#lastMessageId = messageId;
-    this.#emit({ type: "text", text: gap + text });
+    this.#emit({ type: "text", text: gap + text, ...(gap && { startsMessage: true }) });
   }
 
   #updateCall(update: ToolCallUpdate) {

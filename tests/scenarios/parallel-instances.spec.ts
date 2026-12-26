@@ -106,7 +106,9 @@ test("a crash of B during a reply leaves A streaming, and B recovers without sen
   await a.permission.getByRole("button", { name: "Deny" }).click();
   await expect(a.permission).toContainText("Denied");
   await a.deliver(2);
-  await expect(a.reply).toContainText("leave the fixtures alone");
+  await expect(a.reply.last()).toContainText("leave the fixtures alone");
+  await a.page.reload();
+  await expect(a.page.locator(".reply + .permission.resolved + .reply")).toContainText("leave the fixtures alone");
   await Promise.all([a.quit(), recovered.quit()]);
 });
 

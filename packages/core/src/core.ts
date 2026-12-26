@@ -45,7 +45,7 @@ import { describeReply, sumReplies } from "./pricing/usage.ts";
 import { Review } from "./review/review.ts";
 import type { Scenario } from "./scenarios.ts";
 import { sampleSelection } from "./sample-catalog.ts";
-import { createLink, isSteerMessage, pendingOf, replyIdOf, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
+import { createLink, isSteerMessage, pendingOf, replyIdOf, splitReply, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
 import { Store, type StoredRun, type StoredSteer } from "./store.ts";
 
 export interface CoreOptions {
@@ -700,12 +700,15 @@ export class Core {
             tally.bytesWritten += Buffer.byteLength(text);
             tally.firstTextMs ??= Date.now() - tally.startedAt;
           }
+          if (message.startsMessage) splitReply(this.#store, link);
           return this.#addReplyText(link, text);
         }
         case "permission": {
           // An agent that is stopping gets no more answers.
           const status = run.status === "stopping" ? "expired" : "pending";
-          const request: PermissionRequest = { id: message.requestId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), sessionApproval: message.canAllowSession ? "available" : null, status };
+          splitReply(this.#store, link);
+          const afterEntryId = this.#store.lastEntryId(runId);
+          const request: PermissionRequest = { id: message.requestId, afterEntryId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), sessionApproval: message.canAllowSession ? "available" : null, status };
           this.#store.addRequest(request);
           return [{ type: "request.changed", request }, ...(status === "pending" ? [this.#setRunStatus(runId, "waiting")] : [])];
         }
@@ -784,7 +787,7 @@ export class Core {
       this.#store.appendToEntry(id, text);
       return [{ type: "entry.appended", entryId: id, discussionId, text }];
     }
-    // The gap to the text before a message that was read in between.
+    // Drop the adapter’s paragraph gap when starting a separate entry.
     const start = part === 1 ? text : text.replace(/^\n+/, "");
     if (start === "") return [];
     const entry = { id, discussionId, runId, role: "agent" as const, text: start };
