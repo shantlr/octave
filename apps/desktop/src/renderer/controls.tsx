@@ -16,6 +16,7 @@ const paths = {
   sparkle: "M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z",
   list: "M3 4h10M3 8h10M3 12h10",
   studio: "M2.5 3h11v10h-11zM2.5 6h11M6.5 6v7",
+  canvas: "M5.5 2h5v3.5h-5zM1.5 10.5h5V14h-5zM9.5 10.5h5V14h-5zM8 5.5V8M4 10.5V8h8v2.5",
   settings: "M2 5h6M12 5h2M2 11h2M8 11h6M10 3.2v3.6M6 9.2v3.6",
   implementation: "M8 2.5 13.5 8 8 13.5 2.5 8z",
   agents: "M8 2 13.5 5v6L8 14l-5.5-3V5zM2.5 5 8 8l5.5-3M8 8v6",

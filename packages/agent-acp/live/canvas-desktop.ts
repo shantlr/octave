@@ -1,0 +1,233 @@
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as wait } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { _electron, type ElectronApplication, type Page } from "@playwright/test";
+import { fencedHtml, type AgentSelection, type OctaveBridge } from "@octave/contracts";
+import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
+import { isAlive, processTree } from "../../../tests/support/processes.ts";
+import { choose } from "../../../tests/support/select.ts";
+import { buildDesktop } from "../../../tools/build.ts";
+import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import type { BackendId } from "../src/events.ts";
+import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
+import { forget, settle } from "./agents.ts";
+
+/**
+ * The canvas of the Studio with pages of real agents, in a hidden, disposable Octave. Three requests for each agent, each counted before it goes out:
+ * three directions, a change to A1 while someone uses the canvas, and a change to a branch that was made there.
+ * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
+ */
+const { values } = parseArgs({ options: { save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const tokenLimit = 150_000;
+const agents: Record<string, AgentSelection> = values.rehearse
+  ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
+  : { claude: { backendId: "claude-code", modelId: "haiku", thinkingId: null }, codex: { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" } };
+const chosen = Object.entries(agents).filter(([name]) => values.only === undefined || values.only === name);
+if (chosen.length === 0) throw new Error(`Unknown agent: ${values.only}`);
+type Global = { octave: OctaveBridge };
+const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-canvas-")));
+const build = join(desktopRoot, "out", "live", newId());
+const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: "development" };
+const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);
+const seen = new Set<number>();
+let app: ElectronApplication | undefined;
+let page!: Page;
+
+function check(what: string, isTrue: boolean) {
+  console.log(`${isTrue ? "ok  " : "FAIL"} ${what}`);
+  if (!isTrue) process.exitCode = 1;
+}
+const workspace = () => page.evaluate(() => (globalThis as unknown as Global).octave.getWorkspace());
+const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
+const studio = () => page.getByRole("complementary", { name: "Design Studio" });
+const inStudio = (name: string | RegExp) => studio().getByRole("button", { name, exact: true });
+const message = () => page.getByLabel("Message", { exact: true });
+const card = (label: string) => studio().getByRole("listitem", { name: label, exact: true });
+const camera = () => page.evaluate<number[]>("(() => { const { a, e, f } = new DOMMatrix(getComputedStyle(document.querySelector('.canvas-tree')).transform); return [a, e, f]; })()");
+const collect = () => processTree(app!.process().pid!).forEach((pid) => seen.add(pid));
+async function shoot(name: string) {
+  await wait(500);
+  if (values.save) await page.screenshot({ path: join(values.save, `${name}.png`), animations: "disabled" });
+}
+
+async function open() {
+  const launch: Launch = { profile, launchId: newId(), branch: "live", scenario: "busy-workspace", hidden: true, askBeforeQuit: false, ...(values.rehearse ? { stepDelay: 400 } : { agents: { mode: "live" as const } }) };
+  app = await _electron.launch({ executablePath: electronPath({ hidden: true }), args: [join(build, "main.js")], env: launchEnvironment(launch) });
+  page = await app.firstWindow();
+  await page.getByTestId("profile").waitFor();
+}
+
+async function until(what: string, isDone: () => Promise<boolean>, time = 240_000) {
+  for (const deadline = Date.now() + time; !(await isDone()); await wait(150)) {
+    collect();
+    if (Date.now() > deadline) throw new Error(`Too long: ${what}`);
+  }
+}
+
+/** Sends the draft that the Studio wrote. A permission request means that the agent does more than answer, so it is stopped. */
+async function send(who: string, purpose: string, { backendId }: AgentSelection, meanwhile?: () => Promise<void>) {
+  const known = new Set((await workspace()).runs.map(({ id }) => id));
+  const attempt = ledger?.reserve(backendId as BackendId, `canvas in the app: ${purpose}`, tokenLimit);
+  const startedAt = Date.now();
+  const newest = async () => (await workspace()).runs.find(({ id }) => !known.has(id));
+  let hasAsked = false;
+  try {
+    await message().press("ControlOrMeta+Enter");
+    await until("the start", async () => (await newest()) !== undefined, 30_000);
+    await meanwhile?.();
+    await until(purpose, async () => {
+      const run = await newest();
+      if (run?.status === "waiting" && !hasAsked) {
+        hasAsked = true;
+        await page.evaluate((id) => (globalThis as unknown as Global).octave.cancelRun(id), run.id);
+      }
+      return run !== undefined && !["streaming", "waiting", "stopping"].includes(run.status);
+    });
+  } finally {
+    const run = await newest().catch(() => undefined);
+    const tokens = reportedTokens([run?.usage]);
+    if (ledger && attempt !== undefined) settle(ledger, attempt, { end: run?.failure ?? run?.status ?? "error", elapsedMs: Date.now() - startedAt, tokens, costUsd: run?.usage?.costUsd ?? null });
+    console.log(`     ${purpose}: ${run?.status}${run?.failure ? ` (${run.failure})` : ""}, ${JSON.stringify(run?.effectiveAgent)}, ${tokens ?? "unknown"} tokens, ${((Date.now() - startedAt) / 1000).toFixed(1)} s`);
+  }
+  const run = (await newest())!;
+  const reply = (await workspace()).entries.filter(({ runId, role }) => runId === run.id && role === "agent").map(({ text }) => text).join("\n");
+  if (values.save) writeFileSync(join(values.save, `${who}-${purpose.replaceAll(" ", "-")}.md`), reply);
+  check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
+  return { run, pages: fencedHtml(reply) };
+}
+
+/** What each picture on the canvas shows, read by the test driver. */
+async function pictures() {
+  const texts: Record<string, string> = {};
+  for (const item of await studio().locator(".canvas-card").all()) {
+    const label = (await item.getAttribute("aria-label"))!;
+    const body = item.frameLocator("iframe").locator("body");
+    await body.waitFor({ state: "attached", timeout: 10_000 });
+    texts[label] = ((await body.textContent()) ?? "").replace(/\s+/g, " ").trim();
+  }
+  return texts;
+}
+
+const idea = "A screen that shows what the agents did in the last week. Each run has a name, an agent, a result and a time. Failed runs must be easy to spot. No charts.";
+
+async function run(who: string, selection: AgentSelection) {
+  console.log(`--- ${who}`);
+  await button("New discussion").first().click();
+  if (!values.rehearse) {
+    await button("Agent for this discussion").click();
+    await choose(page, "Agent", { value: `agent:${selection.backendId}` });
+    if (selection.modelId) await choose(page, "Model", { value: selection.modelId }, 30_000);
+    if (selection.thinkingId) await choose(page, "Thinking level", { value: selection.thinkingId });
+    await page.keyboard.press("Escape");
+  }
+  await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await message().fill(idea);
+  await inStudio("Ask for three directions").click();
+  const first = await send(who, "three directions", selection);
+  const { discussionId } = first.run;
+  const designs = async () => {
+    const all = (await workspace()).designs;
+    const own = <Item extends { discussionId: string }>(items: Item[]) => items.filter((item) => item.discussionId === discussionId);
+    return { directions: own(all.directions), revisions: own(all.revisions), approvals: own(all.approvals) };
+  };
+  check(`three pages, got ${first.pages.length}`, first.pages.length === 3);
+  if (first.pages.length !== 3) return;
+  await button("Open 3 as directions").click();
+  await card("C1").waitFor();
+  const shown = await pictures();
+  console.log(`     pages of ${first.pages.map(({ length }) => length).join(", ")} characters`);
+  check("the canvas shows all three, and each looks different", Object.keys(shown).join() === "A1,B1,C1" && Object.values(shown).every((text) => text !== "") && (values.rehearse || new Set(Object.values(shown)).size === 3));
+  await shoot(`${who}-1-canvas`);
+
+  await inStudio(/^Open A1,/).click();
+  await inStudio("Approve A1").click();
+  await inStudio("Ask for changes").click();
+  await page.keyboard.type("use a dark background and put failed runs first");
+  const second = await send(who, "a change to A1", selection, async () => {
+    // The composer has the focus after sending, and a V there would be text.
+    await message().fill("Written while the agent works");
+    await inStudio("Canvas").click();
+    const before = await camera();
+    const { x, y, width, height } = (await card("B1").locator(".thumbnail").boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + 40, y + height / 2 + 30, { steps: 8 });
+    await page.mouse.up();
+    const after = await camera();
+    const isWorking = (await workspace()).runs.some((one) => one.discussionId === discussionId && one.status === "streaming");
+    check(`the canvas moves while the agent works${isWorking ? "" : " (it had already ended)"}`, Math.abs(after[1]! - before[1]! - 40) < 1 && Math.abs(after[2]! - before[2]! - 30) < 1);
+    await shoot(`${who}-2-while-working`);
+  });
+  check("nothing opened by itself, and the draft stayed", (await studio().getByRole("group", { name: "Canvas" }).isVisible()) && (await message().inputValue()) === "Written while the agent works");
+  check(`one page, got ${second.pages.length}`, second.pages.length === 1);
+  if (second.pages.length !== 1) return;
+  await button("Open as A2").click();
+  await inStudio("Canvas").click();
+  const both = await pictures();
+  check("A1 and A2 stand side by side", Object.keys(both).join() === "A1,A2,B1,C1" && both["A1"] === shown["A1"] && (values.rehearse || both["A2"] !== both["A1"]));
+  await inStudio("Branch A1").click();
+  await card("D1").waitFor();
+  check("D1 is a copy of A1", (await pictures())["D1"] === shown["A1"] && (await card("D1").textContent())!.includes("From A1"));
+  await shoot(`${who}-3-branch`);
+
+  // The agent wrote A2 last, so it has to be told which page is meant.
+  await inStudio(/^Open D1,/).click();
+  await message().fill("");
+  await inStudio("Ask for changes").click();
+  check("the copy goes along with the request", (await message().inputValue()).includes("This is the mockup I mean") && fencedHtml(await message().inputValue()).length === 1);
+  await page.keyboard.type("keep the light background, and add a column for the duration");
+  const third = await send(who, "a change to the branch", selection);
+  check(`one page, got ${third.pages.length}`, third.pages.length === 1);
+  if (third.pages.length !== 1) return;
+  await button("Open as D2").click();
+  await inStudio("Canvas").click();
+  const last = await pictures();
+  console.log(`     D2 has a duration: ${/duration/i.test(last["D2"]!)}`);
+  check("D2 stands beside D1, which still comes from A1", Object.keys(last).join() === "A1,A2,D1,D2,B1,C1" && last["D1"] === shown["A1"] && (await card("D1").textContent())!.includes("From A1") && (values.rehearse || last["D2"] !== last["D1"]));
+  await inStudio("Current").click();
+  await inStudio(/^Fit all/).click();
+  await shoot(`${who}-4-changed-branch`);
+
+  const { directions, revisions, approvals } = await designs();
+  const of = (position: number) => revisions.filter(({ directionId }) => directionId === directions.find((one) => one.position === position)!.id);
+  check("four directions, A and D with two revisions, and only A1 approved", directions.length === 4 && [0, 1, 2, 3].map((position) => of(position).length).join() === "2,1,1,2" && approvals.length === 1 && approvals[0]!.revisionId === of(0)[0]!.id && of(3)[0]!.parentId === of(0)[0]!.id);
+  // Both agents get the same idea, so both discussions would have the same name.
+  const title = `Canvas with ${who}`;
+  await page.evaluate(([id, name]) => (globalThis as unknown as Global).octave.renameDiscussion(id!, name!), [discussionId, title]);
+  await app!.close();
+  await open();
+  check("after a restart, all of it is the same", JSON.stringify(await designs()) === JSON.stringify({ directions, revisions, approvals }));
+  await page.locator(".sidebar").getByRole("button", { name: title }).click();
+  await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  check("and the canvas shows it", JSON.stringify(await pictures()) === JSON.stringify(last));
+}
+
+try {
+  if (values.save) mkdirSync(values.save, { recursive: true });
+  if (ledger) console.log("before", ledger.today());
+  mkdirSync(build, { recursive: true });
+  await buildDesktop(build);
+  for (const [who, selection] of chosen) {
+    await open();
+    await run(who, selection);
+    await app!.close().catch(() => {});
+  }
+  await wait(1000);
+  check(`none of ${seen.size} processes is left`, ![...seen].some(isAlive));
+} finally {
+  await app?.close().catch(() => {});
+  const file = join(profile.root, "data", "octave.db");
+  if (ledger && existsSync(file)) {
+    const database = new DatabaseSync(file, { readOnly: true });
+    const found = database.prepare("SELECT backend_id AS backendId, provider_session_id AS id FROM agent_sessions WHERE provider_session_id IS NOT NULL").all() as { backendId: BackendId; id: string }[];
+    database.close();
+    for (const { backendId, id } of found) await forget(backendId, root, id);
+  }
+  if (ledger) console.log("after", ledger.today());
+  ledger?.close();
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(build, { recursive: true, force: true });
+}

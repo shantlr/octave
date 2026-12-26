@@ -2,6 +2,7 @@ import { isLive, maxMessageLength, resolveAgent, type DesignPlace, type DesignRe
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
 import type { Action } from "../workspace-state.ts";
 import { askInDraft, type Ask } from "./ask.ts";
+import type { CanvasMemory } from "./canvas-layout.ts";
 import type { DiscussionPanes } from "./panes.ts";
 import { designFileName, designTitle, prepareDesign } from "./preview-document.ts";
 import { designsOf, isKnownToAgent } from "./studio-state.ts";
@@ -11,7 +12,7 @@ export type Viewport = "pane" | "desktop" | "phone";
 interface View {
   /** The next revision continues from here. Without a choice, that is the newest one. */
   revisionId?: string;
-  screen?: "directions" | "revision" | "paste" | undefined;
+  screen?: "canvas" | "revision" | "paste" | undefined;
   /** Kept while another pane or discussion is open. */
   pasted?: string;
   /** What just happened, or did not. */
@@ -57,6 +58,8 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   const [paneWidth, setPaneWidth] = useState<number>();
   /** Where writing goes on after a request was put into the draft. The composer takes it once. */
   const [cursor, setCursor] = useState<{ discussionId: string; at: number }>();
+  /** Changes with every move of the pointer, so it is not part of the state. */
+  const [canvases] = useState(() => new Map<string, CanvasMemory>());
   const isBusy = useRef(false);
   const latest = useRef(workspace);
   useLayoutEffect(() => {
@@ -90,7 +93,10 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     toggle: (discussionId: string) => panes.toggle(discussionId, "studio"),
     /** Shows a revision as it was, whatever came after it. */
     open: (revision: DesignRevision) => show(revision.discussionId, { revisionId: revision.id, screen: "revision" }),
-    showDirections: (discussionId: string) => change(discussionId, { screen: "directions" }),
+    showCanvas: (discussionId: string) => change(discussionId, { screen: "canvas" }),
+    showRevision: (discussionId: string) => change(discussionId, { screen: "revision" }),
+    /** What each discussion looked at in its canvas, until the window reloads. */
+    canvases,
     startPaste: (discussionId: string) => change(discussionId, { screen: "paste" }),
     setPasted: (discussionId: string, pasted: string) => change(discussionId, { pasted }),
     leavePaste: (discussionId: string) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], screen: undefined, notice: undefined } })),
@@ -115,13 +121,23 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
           revisionId = await add(discussionId, html, { kind: "reply", entryId, block }, place);
           if (revisionId === undefined) return show(discussionId, { notice: { text: "The design could not be opened. Try again.", isProblem: true } });
         }
-        show(discussionId, { ...(revisionId !== undefined && { revisionId }), screen: blocks.length > 1 ? "directions" : "revision" });
+        show(discussionId, { ...(revisionId !== undefined && { revisionId }), screen: blocks.length > 1 ? "canvas" : "revision" });
       }),
-    branch: (from: DesignRevision) =>
+    /** The copy becomes the current revision. The canvas stays open and shows it there. */
+    branch: (from: DesignRevision, isOnCanvas = false) =>
       once(async () => {
+        const selectedId = views[from.discussionId]?.revisionId;
         const result = await window.octave.designs.branch(`design-${crypto.randomUUID()}`, from.id).catch(() => undefined);
         if (result?.status !== "accepted") return problem(from.discussionId, "The new direction was not saved. Try again.");
-        change(from.discussionId, { revisionId: result.revisionId, screen: "revision" });
+        const { revisionId } = result;
+        if (!isOnCanvas) change(from.discussionId, { revisionId, screen: "revision" });
+        // Someone may have opened a card while the copy was saved. Then that stays, and the copy waits on the canvas.
+        else setViews((current) => {
+          const now = current[from.discussionId];
+          const hasStayed = now?.screen !== "revision" && now?.screen !== "paste" && now?.revisionId === selectedId;
+          return hasStayed ? { ...current, [from.discussionId]: { ...now, notice: undefined, revisionId } } : current;
+        });
+        return revisionId;
       }),
     approve: (revision: DesignRevision) =>
       once(async () => {

@@ -43,8 +43,13 @@ async function leaveHandoff(octave: Instance) {
 async function approveNew(octave: Instance, label: string, html: string) {
   if ((await studio(octave).count()) === 0) await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
   const start = studio(octave).getByRole("button", { name: "Paste HTML", exact: true });
-  if ((await start.count()) === 0) await studio(octave).getByRole("button", { name: "All directions" }).click();
-  await start.click();
+  if ((await start.count()) > 0) await start.click();
+  else {
+    const toCanvas = studio(octave).getByRole("button", { name: "Canvas", exact: true });
+    if ((await toCanvas.count()) > 0) await toCanvas.click();
+    await studio(octave).getByRole("button", { name: "Add a design" }).click();
+    await studio(octave).getByRole("button", { name: "Paste HTML…" }).click();
+  }
   await studio(octave).getByRole("textbox", { name: "HTML" }).fill(html);
   const separate = studio(octave).getByRole("radio", { name: "New direction on its own" });
   if ((await separate.count()) > 0) await separate.check();

@@ -22,6 +22,7 @@
     "live": "node packages/agent-acp/live/run.ts",
     "live:brief": "node packages/agent-acp/live/brief.ts",
     "live:brief-desktop": "node packages/agent-acp/live/brief-desktop.ts",
+    "live:canvas": "node packages/agent-acp/live/canvas-desktop.ts",
     "live:desktop": "node packages/agent-acp/live/desktop.ts",
     "live:handoff": "node packages/agent-acp/live/handoff-desktop.ts",
     "live:implementation": "node packages/agent-acp/live/implementation-desktop.ts",

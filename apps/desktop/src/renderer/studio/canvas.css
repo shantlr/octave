@@ -1,0 +1,50 @@
+.studio .canvas-toggle { height: 30px; padding: 0 8px; }
+.canvas-count { flex: none; font-size: 12px; color: var(--sub); }
+
+/* `clip` and not `hidden`: the focus would scroll a hidden overflow, and the camera would not know. */
+.canvas { flex: 1; min-height: 0; position: relative; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; border-block: 1px solid var(--line); background: var(--side) radial-gradient(#d9dbea 1px, transparent 1.5px) 0 0 / 20px 20px; }
+.canvas[data-panning], .canvas[data-panning] * { cursor: grabbing !important; }
+.canvas-tree { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.canvas-tree[data-gliding] { transition: transform 220ms var(--ease-out); }
+.canvas-lines { position: absolute; top: 0; left: 0; overflow: visible; }
+.canvas-lines path { fill: none; stroke: #a7a1d3; stroke-width: 2; stroke-linejoin: round; }
+
+/* The size is in canvas-layout.ts as well. */
+.canvas-card { position: absolute; width: 240px; height: 240px; border-radius: 12px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 2px 8px #20213912; }
+.canvas-card:hover { box-shadow: 0 0 0 1px #b9bad3, 0 2px 8px #20213912; }
+.canvas-card[data-current] { box-shadow: 0 0 0 2px var(--accent), 0 2px 8px #20213912; }
+.canvas-card .card-open { width: 100%; height: 202px; padding: 8px 8px 0; display: grid; grid-template: 146px 1fr / minmax(0, 1fr); gap: 5px; text-align: left; border-radius: 12px; }
+.canvas-card .thumbnail { height: auto; margin: 0; }
+.canvas-card .no-thumbnail { flex: 1; display: grid; place-items: center; border-radius: 6px; font-size: 44px; font-weight: 650; color: #a7a1d3; background: var(--bubble); }
+.canvas-card .card-title { max-height: 40px; padding: 0 3px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.canvas-card .card-title strong { margin-right: 3px; }
+.canvas-card .card-origin { position: absolute; z-index: 1; top: -11px; left: 14px; padding: 1px 9px; border: 1px solid #c9c5e6; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--accent); background: var(--paper); pointer-events: none; }
+.canvas-card .card-actions { height: 38px; padding: 0 5px 0 8px; display: flex; align-items: center; font-size: 12px; }
+.canvas-card .card-approved { height: 22px; padding: 0 8px 0 4px; display: flex; align-items: center; gap: 3px; border-radius: 11px; font-weight: 600; color: #fff; background: var(--accent); }
+.canvas-card .card-approved svg { width: 14px; height: 14px; }
+.canvas-card .card-branch { margin-left: auto; font-weight: 600; color: var(--accent); }
+.studio [aria-disabled="true"] { opacity: 0.35; cursor: default; }
+
+.studio .canvas-controls { gap: 4px; flex-wrap: nowrap; padding-block: 8px; font-size: 13px; }
+.canvas-controls small { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--sub); }
+.canvas-controls .quiet { flex: none; white-space: nowrap; font-weight: 550; }
+.canvas-controls output { min-width: 40px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--sub); }
+/* Over the canvas, so its size does not change with a message. */
+.canvas-controls + .studio-notice { position: absolute; z-index: 2; inset: auto 12px 60px; padding: 8px 12px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 4px 16px #20213924; }
+
+.studio { container: studio / inline-size; position: relative; }
+@container studio (max-width: 540px) {
+  .canvas-toggle span, .canvas-count { display: none; }
+}
+@container studio (max-width: 470px) {
+  .canvas-controls small { display: none; }
+  .studio .canvas-controls { justify-content: center; }
+  .viewports + .canvas-toggle kbd { display: none; }
+}
+@container studio (max-width: 380px) {
+  /* The widths get a line of their own. All of it in one line would push the window sideways. */
+  .studio > header:has(.viewports) { height: auto; min-height: 48px; padding-block: 9px 10px; flex-wrap: wrap; }
+  .studio header > .viewports { order: 1; flex: 1 0 100%; }
+  .studio .viewports button { flex: 1; }
+  .canvas-controls kbd { display: none; }
+}

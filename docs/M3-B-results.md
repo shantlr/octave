@@ -1,6 +1,6 @@
 # M3-B results
 
-A discussion can have mockups beside it. They come from a reply or from the clipboard, and no repository is involved. No live agent was used.
+A discussion can have mockups beside it. They come from a reply or from the clipboard, and no repository is involved. No live agent was used. Since [V2-A](Studio-V2-A-results.md), a canvas takes the place of the grid of directions.
 
     ask ── draft ── you send it ── reply with ```html ── "Open in Studio" ─┐
     paste, also without an agent ─────────────────────────────────────────┤

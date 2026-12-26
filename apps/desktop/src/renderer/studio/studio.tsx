@@ -1,10 +1,13 @@
 import { maxDesignLength, studioWidths, type DesignPlace, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Icon, Menu } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
+import { useCanvasKeys } from "./canvas-keys.ts";
+import { Canvas } from "./canvas.tsx";
 import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
-import { designsOf, type Designs } from "./studio-state.ts";
+import { CanvasButton, CloseButton, type ScreenProps } from "./studio-parts.tsx";
+import { designsOf } from "./studio-state.ts";
 import type { StudioControl, Viewport } from "./use-studio.ts";
 
 /** The conversation stays wide enough to read and write in. The styles keep to the same number. */
@@ -15,15 +18,6 @@ interface StudioProps {
   workspace: WorkspaceSnapshot;
   control: StudioControl;
   coreStopped: boolean;
-}
-
-interface ScreenProps {
-  discussionId: string;
-  designs: Designs;
-  /** What the next revision continues from. */
-  base: DesignRevision | undefined;
-  control: StudioControl;
-  disabled: boolean;
 }
 
 /** Mockups beside their discussion. */
@@ -40,14 +34,32 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const view = control.view(id);
   const base = designs.find(view.revisionId) ?? designs.newest;
-  const screen = view.screen === "paste" || !base ? view.screen : (view.screen ?? (designs.directions.length > 1 ? "directions" : "revision"));
+  const screen = view.screen === "paste" || !base ? view.screen : (view.screen ?? (designs.directions.length > 1 ? "canvas" : "revision"));
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
+  const toggleCanvas = () => {
+    if (!base || screen === "paste") return false;
+    if (screen === "canvas") control.showRevision(id);
+    else control.showCanvas(id);
+    return true;
+  };
+  useCanvasKeys((command) => command === "toggle" && toggleCanvas());
+
+  // The button that had the focus goes away with its screen. Without this, the keyboard would start again at the top of the window.
+  const lastScreen = useRef(screen);
+  /** The canvas takes the focus itself, once its cards are in place. */
+  const canvasWantsFocus = useRef(false);
+  useLayoutEffect(() => {
+    const [from, isChanged] = [lastScreen.current, lastScreen.current !== screen];
+    lastScreen.current = screen;
+    canvasWantsFocus.current = isChanged && screen === "canvas";
+    if (isChanged && from === "canvas" && document.activeElement === document.body) pane.current!.querySelector<HTMLElement>(".canvas-toggle")?.focus();
+  }, [screen]);
 
   return (
     <>
       <div className="divider studio-divider" {...dividerProps} />
-      <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }}>
-        {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "directions" ? <Directions {...shared} /> : <Revision {...shared} revision={base} />}
+      <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
+        {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} onCanvas={toggleCanvas} />}
         {view.notice && (
           <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
             {view.notice.text}
@@ -58,12 +70,9 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   );
 }
 
-function CloseButton({ discussionId, control }: Pick<ScreenProps, "discussionId" | "control">) {
-  return (
-    <button type="button" className="quiet" aria-label="Close Design Studio" title="Close" onClick={() => control.toggle(discussionId)}>
-      <Icon name="close" />
-    </button>
-  );
+/** A held Enter clicks again and again. The focus moves on with the canvas, so the next click would land on something else. */
+function ignoreHeldEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && event.target instanceof HTMLButtonElement) event.preventDefault();
 }
 
 function Start({ discussionId, control, disabled }: ScreenProps) {
@@ -90,57 +99,13 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
   );
 }
 
-function Directions({ discussionId, designs, base, control, disabled }: ScreenProps) {
-  return (
-    <>
-      <header>
-        <h2>Directions</h2>
-        <CloseButton discussionId={discussionId} control={control} />
-      </header>
-      <ul className="directions" aria-label="Directions">
-        {designs.directions.map((direction) => {
-          // The one that is being worked on stays where it was left. Others show their newest.
-          const shown = base?.directionId === direction.id ? base : direction.revisions.at(-1)!;
-          const approved = direction.revisions.find(({ id }) => id === designs.approvedId);
-          const count = direction.revisions.length;
-          return (
-            <li key={direction.id}>
-              <button type="button" aria-label={`Open ${designs.label(shown)}, ${shown.title}`} aria-current={shown === base} onClick={() => control.open(shown)}>
-                <span className="thumbnail" inert>
-                  <Preview revisionId={shown.id} title="" viewport="desktop" isThumbnail />
-                </span>
-                <span className="direction-name">
-                  <strong>{designs.label(shown)}</strong> <span>{shown.title}</span>
-                </span>
-                <small>
-                  {count === 1 ? "1 revision" : `${count} revisions`}
-                  {direction.origin && ` · from ${designs.label(direction.origin)}`}
-                  {approved && <b> · {designs.label(approved)} approved</b>}
-                </small>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <footer>
-        <button type="button" className="outline" disabled={disabled} onClick={() => void control.ask(discussionId, { type: "directions" })}>
-          Ask for three directions
-        </button>
-        <button type="button" className="outline" disabled={disabled} onClick={() => control.startPaste(discussionId)}>
-          Paste HTML
-        </button>
-      </footer>
-    </>
-  );
-}
-
 const viewportNames: Record<Viewport, { name: string; title: string }> = {
   pane: { name: "Pane", title: "As wide as this pane" },
   desktop: { name: "Desktop", title: "1280 pixels wide, made smaller to fit" },
   phone: { name: "Phone", title: "390 pixels wide" },
 };
 
-function Revision({ discussionId, designs, revision, control, disabled }: ScreenProps & { revision: DesignRevision }) {
+function Revision({ discussionId, designs, revision, control, disabled, onCanvas }: ScreenProps & { revision: DesignRevision; onCanvas: () => void }) {
   const label = designs.label(revision);
   const direction = designs.directionOf(revision);
   const newest = direction.revisions.at(-1)!;
@@ -152,9 +117,6 @@ function Revision({ discussionId, designs, revision, control, disabled }: Screen
   return (
     <>
       <header>
-        <button type="button" className="quiet" aria-label="All directions" title="All directions" onClick={() => control.showDirections(discussionId)}>
-          <Icon name="projects" />
-        </button>
         <Menu
           label={`${label}, revisions of direction ${direction.letter}`}
           className="outline revision-button"
@@ -182,6 +144,7 @@ function Revision({ discussionId, designs, revision, control, disabled }: Screen
             </button>
           ))}
         </div>
+        <CanvasButton onClick={onCanvas} />
         <CloseButton discussionId={discussionId} control={control} />
       </header>
       <Preview revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport}>
