@@ -1,10 +1,14 @@
 # Working on Octave
 
+## Prefer deterministic fixes
+
+When possible, prevent recurring problems in code through automation, validation or safeguards. Avoid relying on people or agents to remember a manual step. Use written instructions for decisions that need judgment or steps that cannot be automated.
+
 ## Always finish with live tests
 
 Before you report that work is ready, run it with the real Claude Code and Codex. Patrick has approved this for good, so do not ask first. Work that no agent run can reach, such as documents or pure styling, needs none. Say so in the report.
 
-1. Pass `pnpm typecheck`, `pnpm test` and the end-to-end scenarios of the change first. They cost nothing.
+1. Pass `pnpm typecheck`, `pnpm test` and the end-to-end scenarios of the change first. They cost nothing. On macOS, run the full suite with process inspection allowed (`/bin/ps` and `lsof`).
 2. Run the live tests that touch the change. The list is in the [README](README.md#check). `pnpm live:desktop` belongs to every change in how messages are sent, sessions continue or agents are switched.
 3. If none covers the new behavior, add one beside the others in `packages/agent-acp/live`. Give it `--rehearse`, which plays the agents, and rehearse before the real run.
 4. When one fails, find the cause before you run it again. After two fixes that did not help, add logs first.

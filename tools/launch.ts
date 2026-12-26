@@ -75,7 +75,7 @@ function slugify(text: string) {
 }
 
 /** Separate from any folder a daily Octave uses. */
-function developmentFolder() {
+export function developmentFolder() {
   const base = process.platform === "darwin" ? join(homedir(), "Library", "Application Support") : (process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"));
   return join(base, "Octave Development");
 }

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { testRunVariable, type TestRun } from "../tests/support/test-run.ts";
+import { acquireTestLock } from "./test-lock.ts";
 import { buildDesktop } from "./build.ts";
 import { desktopRoot, electronPath, fail, newId, repositoryRoot } from "./launch.ts";
 
@@ -16,6 +17,7 @@ if (values.scenario !== undefined && !existsSync(join(folder, `${values.scenario
   fail(`Unknown scenario: ${values.scenario}. Choose one of ${readdirSync(folder).map((name) => name.replace(".spec.ts", "")).join(", ")}.`);
 }
 
+const release = await acquireTestLock("e2e");
 const id = newId();
 const run: TestRun = {
   id,
@@ -37,6 +39,7 @@ try {
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => signal === "SIGTERM" && child.kill(signal));
   code = await new Promise((resolve) => child.once("exit", (status) => resolve(status ?? 1)));
 } finally {
+  release();
   rmSync(run.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   rmSync(run.build, { recursive: true, force: true });
 }

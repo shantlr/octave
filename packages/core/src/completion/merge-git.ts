@@ -40,10 +40,10 @@ async function canCombine(folder: string) {
   return major > 2 || (major === 2 && minor >= 38);
 }
 
-/** The person whose merge this is, as Git knows them. Undefined when nobody has told it, so Git would have to make up an address. */
+/** The person whose merge this is, as Git knows them. Git rejects an unset email with useConfigOnly, but accepts an explicitly empty one. */
 export async function findIdentity(folder: string) {
   const { code, output } = await git(folder, ["-c", "user.useConfigOnly=true", "var", "GIT_AUTHOR_IDENT"], { accepts: [128] });
-  const found = /^(.+) <(.+)> \d+ [+-]\d{4}$/.exec(output.trim());
+  const found = /^(.+) <(.*)> \d+ [+-]\d{4}$/.exec(output.trim());
   return code === 0 && found ? { name: found[1]!, email: found[2]! } : undefined;
 }
 

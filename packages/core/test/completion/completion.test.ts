@@ -291,6 +291,11 @@ test("names every other reason", async () => {
     process.env["HOME"] = folder;
     delete process.env["XDG_CONFIG_HOME"];
     expect(await blockOf(octave, discussionId)).toBe("identity-missing");
+    git(root, "config", "user.name", "Person");
+    expect((await octave.preview(discussionId)).blocked).toMatchObject({
+      code: "identity-missing",
+      message: expect.stringContaining('git config user.email ""'),
+    });
   } finally {
     process.env["HOME"] = HOME;
     if (XDG_CONFIG_HOME !== undefined) process.env["XDG_CONFIG_HOME"] = XDG_CONFIG_HOME;
@@ -334,6 +339,20 @@ test("while an agent works, nothing is merged, and after the merge no agent gets
   expect(say("two")).toEqual({ status: "rejected", reason: "workspace-unavailable" });
   expect(octave.handle({ type: "implementation.decide", implementationId: octave.found(discussionId).id, choice: "recreate" })).toEqual({ status: "rejected", reason: "not-applicable" });
   expect(head(root, "main")).toBe(source);
+});
+
+test("an explicitly empty email is preserved on both the edits and the merge commit", async () => {
+  const { octave, root, checkout, discussionId, branch } = await prepared({ change: null });
+  commit(root, { "other.txt": "one\n" });
+  git(root, "config", "user.email", "");
+  write(checkout, { "price.txt": "12\n" });
+  const token = (await octave.preview(discussionId)).uncommitted!.commitToken!;
+  expect(token).toBeTruthy();
+  expect(await merge(octave, discussionId, { token })).toMatchObject({ status: "merged" });
+  expect(head(root, "HEAD^2")).toBe(head(root, branch));
+  for (const ref of [branch, "HEAD"]) {
+    expect(git(root, "log", "-1", "--format=%an <%ae> %cn <%ce>", ref).trim()).toBe("Person <> Person <>");
+  }
 });
 
 test("commit and merge requires current consent and includes worktree contents without ignored files", async () => {

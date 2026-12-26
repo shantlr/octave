@@ -61,6 +61,10 @@ interface Examined {
 }
 
 const maxNames = 100;
+const missingIdentity: Block = {
+  code: "identity-missing",
+  message: 'Git could not identify the author. Check user.name and user.email in Git settings. To commit without an email, run git config user.email "" in this repository.',
+};
 const maxCombined = 50;
 /** For a Git that outlived the Octave that had started it. */
 const gitWait = 10_000;
@@ -259,7 +263,7 @@ export class Completions {
         outcome = { source: head, target, tree, kind };
         const [commits, advanced, changes] = await Promise.all([countCommits(commonDir, target, head), countCommits(commonDir, head, target), compareTrees(commonDir, target, tree)]);
         preview.result = { kind, commits, advanced, files: changes.length };
-        if (kind === "merge" && !(await findIdentity(commonDir))) block({ code: "identity-missing", message: "Git does not know your name and address, and a merge commit needs both. Set them with git config --global user.name and user.email." });
+        if (kind === "merge" && !(await findIdentity(commonDir))) block(missingIdentity);
       }
     }
 
@@ -273,7 +277,7 @@ export class Completions {
     if (preview.uncommitted) {
       const edits = preview.uncommitted;
       if (!preview.blocked && destination) {
-        if (!(await findIdentity(binding.path))) block({ code: "identity-missing", message: "Set your Git name and email before committing." });
+        if (!(await findIdentity(binding.path))) block(missingIdentity);
         else edits.commitToken = tokenOf(["commit", id, binding.path, inodeOf(binding.path), binding.branch, head, targetRef, target, destination, edits.version, preview.ignored.version]);
       }
       block({ code: "uncommitted", message: edits.count === 1 ? "One file has changes that are not committed." : `${edits.count} files have changes that are not committed.`, files: edits.files, count: edits.count });

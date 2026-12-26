@@ -83,18 +83,24 @@ test("different thoughts stay apart", () => {
   expect(quotes("Voice commands would help. We should not add this now, maybe later.")).toEqual(["Voice commands would help. We should not add this now, maybe later."]);
 });
 
+// These calls are synchronous. Count CPU work even when other workers compete for time.
+function cpuMilliseconds(start: NodeJS.CpuUsage) {
+  const { user, system } = process.cpuUsage(start);
+  return (user + system) / 1000;
+}
+
 test.each(["[", " _a", "*a ", "[a](", "**a", "`a ", "__a"])("a long line of %j takes no time that grows with its square", (part) => {
   const time = (length: number) => {
-    const started = performance.now();
+    const started = process.cpuUsage();
     texts(part.repeat(length / part.length), "agent");
-    return performance.now() - started;
+    return cpuMilliseconds(started);
   };
   expect(time(300_000)).toBeLessThan(1500);
 });
 
 test("a very long message is read quickly", () => {
-  const started = performance.now();
+  const started = process.cpuUsage();
   expect(texts(`${"leave this and keep that ".repeat(4000)}\nVoice commands, maybe later`)).toEqual(["Voice commands"]);
   texts("we could save this ".repeat(20).concat("\n").repeat(250));
-  expect(performance.now() - started).toBeLessThan(2000);
+  expect(cpuMilliseconds(started)).toBeLessThan(2000);
 });

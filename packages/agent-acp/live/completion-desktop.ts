@@ -217,6 +217,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
     throw error;
   });
   const beforeMerge = head(branch!);
+  git(shop, "config", "user.email", "");
   const note = `${word}-notes.txt`;
   write(checkout, { [note]: "Reviewed locally\n" });
   git(checkout, "add", "--", note);
@@ -233,6 +234,8 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   const result = page.getByRole("main").getByRole("region", { name: "Completion" });
   await until("the cleanup", async () => /The worktree was removed|Cleanup pending/.test(await result.innerText()), 60_000);
   const source = head(branch!);
+  check(`${backendId}: Octave kept the empty email`, git(shop, "log", "-1", "--format=%an <%ae> %cn <%ce>", source).trim() === "Test <> Test <>");
+  git(shop, "config", "user.email", "test@example.invalid");
   check(`${backendId}: confirmation added one commit with the new file`, head(`${branch}^`) === beforeMerge && contentOf(branch!, note) === "Reviewed locally\n");
   const outcome = await result.innerText();
   await shoot(`${backendId}-merged`);
