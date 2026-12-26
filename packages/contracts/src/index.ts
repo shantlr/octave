@@ -40,6 +40,8 @@ export const projectColors = ["#6d5bd0", "#2f9482", "#c96f4a", "#9460ab", "#4f79
 export interface Discussion {
   id: string;
   title: string;
+  /** The first message will replace this title. */
+  isTitleProvisional: boolean;
   homeProjectId: string;
   linkedProjectIds: string[];
   /** ISO time. A closed discussion keeps everything and only leaves the sidebar. */
@@ -198,7 +200,7 @@ export type CoreCommand =
   /** New IDs come from the window, so a repeated command cannot create a second record. */
   | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
-  | { type: "discussion.create"; discussionId: string; projectId: string }
+  | { type: "discussion.create"; discussionId: string; projectId: string; title?: string }
   | { type: "discussion.rename"; discussionId: string; title: string }
   | { type: "discussion.close"; discussionId: string }
   | { type: "discussion.reopen"; discussionId: string }
@@ -250,7 +252,14 @@ export interface CommandResults extends IdeasResults, BriefResults, DesignsResul
 }
 
 /** The only object the renderer receives from the preload script. */
+export interface NotificationSettings {
+  completed: boolean;
+  attention: boolean;
+}
+
 export interface OctaveBridge {
+  notifications(settings?: NotificationSettings): Promise<NotificationSettings | null>;
+  onNotification(listener: (discussionId: string) => void): () => void;
   getInstance(): Promise<InstanceSummary>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
@@ -267,7 +276,7 @@ export interface OctaveBridge {
   getUsage(runId: string): Promise<UsageResult>;
   createProject(project: Project, discussionId: string): Promise<CommandResults["project.create"]>;
   updateProject(project: Project): Promise<CommandResults["project.update"]>;
-  createDiscussion(discussionId: string, projectId: string): Promise<CommandResults["discussion.create"]>;
+  createDiscussion(discussionId: string, projectId: string, title?: string): Promise<CommandResults["discussion.create"]>;
   renameDiscussion(discussionId: string, title: string): Promise<CommandResults["discussion.rename"]>;
   closeDiscussion(discussionId: string): Promise<CommandResults["discussion.close"]>;
   reopenDiscussion(discussionId: string): Promise<CommandResults["discussion.reopen"]>;
@@ -293,6 +302,8 @@ export interface OctaveBridge {
 }
 
 export const channels = {
+  notifications: "octave:notifications",
+  notificationClicked: "octave:notification-clicked",
   command: "octave:command",
   workspaceEvent: "octave:workspace-event",
   coreStopped: "octave:core-stopped",
@@ -481,8 +492,8 @@ export function parseCommand(value: unknown): Command {
       fields("projectId", "name", "color", "agentOverride");
       return { type: "project.update", ...project() };
     case "discussion.create":
-      fields("discussionId", "projectId");
-      return { type: "discussion.create", discussionId: id("discussionId"), projectId: id("projectId") };
+      fields("discussionId", "projectId", "title");
+      return { type: "discussion.create", discussionId: id("discussionId"), projectId: id("projectId"), ...("title" in input && { title: parseTitle(input["title"], "title") }) };
     case "discussion.rename":
       fields("discussionId", "title");
       return { type: "discussion.rename", discussionId: id("discussionId"), title: parseTitle(input["title"], "title") };

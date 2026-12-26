@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { channels } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance } from "../support/lab.ts";
 import { choose, field } from "../support/select.ts";
 
@@ -568,4 +570,58 @@ test("a double click opens or closes a dialog only once", async ({ lab }) => {
   await page.waitForTimeout(400);
   await onlyDialog(octave, "Handoff");
   await octave.quit();
+});
+
+test("new discussion waits for confirmation from the sidebar or shortcut", async ({ lab }) => {
+  const octave = await lab.open("new-discussion");
+  const { page } = octave;
+  const before = await page.locator(".discussion").count();
+  await page.locator(".new-discussion").click();
+  await onlyDialog(octave, "New discussion");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator(".discussion")).toHaveCount(before);
+  await page.keyboard.press("ControlOrMeta+n");
+  await onlyDialog(octave, "New discussion");
+  await page.getByRole("textbox", { name: "Title" }).fill("Ticket refunds");
+  await choose(page, "Project", "OES");
+  await page.getByRole("button", { name: "Create discussion" }).click();
+  await expect(octave.row("OES", "Ticket refunds")).toHaveAttribute("aria-current", "true");
+});
+
+test("an explicit default title stays distinct from a reusable placeholder", async ({ lab }) => {
+  const octave = await lab.open("explicit-title");
+  const { page } = octave;
+  await octave.row("OES", "Passenger types").click();
+  const create = async (title: string) => {
+    await page.locator(".new-discussion").click();
+    await page.locator("#discussion-title").fill(title);
+    await page.getByRole("button", { name: "Create discussion" }).click();
+    await expect(page.locator("dialog")).toHaveCount(0);
+  };
+  await create("New discussion");
+  await expect(page.locator(".first-thought")).toHaveCount(0);
+  await create("");
+  await expect(page.locator(".first-thought")).toBeVisible();
+  await create("");
+  await expect(octave.row("OES", "New discussion")).toHaveCount(2);
+  await create("Separate topic");
+  await expect(octave.row("OES", "New discussion")).toHaveCount(2);
+  await expect(octave.row("OES", "Separate topic")).toHaveAttribute("aria-current", "true");
+});
+
+test("notification clicks wait for the user to finish with a dialog", async ({ lab }) => {
+  const octave = await lab.open("notification-dialog");
+  const { page } = octave;
+  const original = octave.row("OES", "Passenger types");
+  await original.click();
+  await page.locator(".new-discussion").click();
+  await page.locator("#discussion-title").fill("Unsaved work");
+  await octave.app.evaluate(({ BrowserWindow }, { channel, id }) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.send(channel, id);
+  }, { channel: channels.notificationClicked, id: fixtureIds.diagnostics });
+  await expect(page.locator("#discussion-title")).toHaveValue("Unsaved work");
+  await expect(original).toHaveAttribute("aria-current", "true");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(octave.row("Octave", "Agent diagnostics")).toHaveAttribute("aria-current", "true");
 });

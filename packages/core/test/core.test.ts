@@ -68,7 +68,7 @@ test("the empty scenario starts without projects", () => {
 test("a shared discussion exists once, with its home and linked project", () => {
   const { core, workspace } = start();
   expect(workspace().discussions.filter(({ id }) => id === fixtureIds.checkout)).toEqual([
-    { id: fixtureIds.checkout, title: "Passenger types", homeProjectId: fixtureIds.oes, linkedProjectIds: [fixtureIds.octave], closedAt: null, agent: null },
+    { id: fixtureIds.checkout, title: "Passenger types", isTitleProvisional: false, homeProjectId: fixtureIds.oes, linkedProjectIds: [fixtureIds.octave], closedAt: null, agent: null },
   ]);
   core.close();
 });
@@ -271,6 +271,20 @@ test("an agent that ignores a stop is disconnected", () => {
   expect(closed).toBe(1);
   connected[1]!.send({ type: "text", sequence: 2, text: "Too late" });
   expect(core.handle({ type: "workspace.get" }).requests).toMatchObject([{ id: "q", status: "expired" }]);
+  core.close();
+});
+
+test("recent activity updates in place and leaves no history after a run", () => {
+  const { core, connected, submit, runOf } = startManual();
+  submit("s");
+  const { send } = connected[1]!;
+  const call = { type: "activity", activityId: "a", tool: "read", title: "Read a file" } as const;
+  send({ ...call, sequence: 1, status: "running" });
+  expect(runOf("s")?.activity).toEqual([{ id: "a", title: call.title, status: "running" }]);
+  send({ ...call, sequence: 2, status: "completed" });
+  expect(runOf("s")?.activity).toEqual([{ id: "a", title: call.title, status: "completed" }]);
+  send({ type: "completed", sequence: 3 });
+  expect(runOf("s")?.activity).toBeUndefined();
   core.close();
 });
 

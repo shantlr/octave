@@ -122,7 +122,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
               Show earlier messages
             </button>
           )}
-          {runs.length === 0 && !introduction && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
+          {runs.length === 0 && !introduction && discussion.isTitleProvisional && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
           {older === null && afterRun(null)}
           {runs.map((run) => (
             <Fragment key={run.id}>
@@ -252,8 +252,30 @@ const EntryView = memo(function EntryView({ entry, run, isLast, onHold, comments
   );
 });
 
+function Working({ activity }: { activity: Run["activity"] }) {
+  const current = activity?.find(({ status }) => status === "running");
+  const label = <span className="working-label" role="status">{current?.title ?? "Working…"}</span>;
+  if (!activity?.length) return <p className="status working">{label}</p>;
+
+  return (
+    <details className="run-activity">
+      <summary className="status working">
+        {label}
+        <span className="activity-toggle">Activity</span>
+      </summary>
+      <ul aria-label="Recent tool activity">
+        {activity.map(({ id, title, status }) => (
+          <li key={id} data-state={status}>
+            <span>{status === "running" ? "Running" : status === "completed" ? "Done" : "Failed"}</span>
+            <bdi>{title}</bdi>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 const outcomes = {
-  streaming: "Working…",
   waiting: "Waiting for your answer",
   stopping: "Stopping…",
   cancelled: "Stopped. What arrived until then is kept.",
@@ -266,6 +288,7 @@ function RunState({ run, isSettling, text, agent, coreStopped }: { run: Run; isS
   const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
   const [problem, setProblem] = useState("");
   if (run.status === "completed") return null;
+  if (run.status === "streaming") return <Working activity={run.activity} />;
   const isProblem = run.status === "failed" || run.status === "interrupted";
   const canRepeat = !isLive(run.status) && text !== undefined;
 

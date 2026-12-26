@@ -249,7 +249,7 @@ export class Implementations {
 
     const planningDiscussionId = source.type === "brief" ? store.briefs.findRevision(source.revisionId)!.discussionId : source.discussionId;
     const id = `${slug(scope.title)}-${randomUUID().slice(0, 8)}`;
-    const discussion: Discussion = { id: `discussion-${randomUUID()}`, title: scope.title, homeProjectId: repository.projectId, linkedProjectIds: [], closedAt: null, agent: selection };
+    const discussion: Discussion = { id: `discussion-${randomUUID()}`, title: scope.title, isTitleProvisional: false, homeProjectId: repository.projectId, linkedProjectIds: [], closedAt: null, agent: selection };
     change(() => {
       store.addDiscussion(discussion);
       store.setDiscussionAgent(discussion.id, selection);

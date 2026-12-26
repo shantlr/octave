@@ -1,5 +1,6 @@
 import { emptyBrief, isPreparing, resolveAgent, sidebarWidths, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useState } from "react";
+import { NewDiscussionDialog } from "./new-discussion.tsx";
 import { Conversation } from "./conversation.tsx";
 import { DialogPresence, Icon } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
@@ -31,6 +32,7 @@ import { useWorkspace } from "./workspace.ts";
 
 /** One dialog at a time. */
 type Panel =
+  | { type: "discussion"; projectId: string; returnTo?: SettingsPage }
   | { type: "settings"; page: SettingsPage }
   /** Without a project, a new one is created. */
   | { type: "project"; project?: Project; returnTo?: SettingsPage }
@@ -122,12 +124,16 @@ export function App() {
     close();
   };
 
-  const newDiscussion = async (projectId: string) => {
+  const openNewDiscussion = (projectId: string) => {
+    setProblem("");
+    setPanel({ type: "discussion", projectId, ...(panel?.type === "settings" && { returnTo: panel.page }) });
+  };
+  const newDiscussion = async (projectId: string, title?: string) => {
+    const unused = title === undefined && workspace ? findUnused(workspace, projectId) : undefined;
+    const discussionId = unused?.id ?? `discussion-${crypto.randomUUID()}`;
+    if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId, title)))) return;
     ideas.clearJump();
-    const unused = workspace && findUnused(workspace, projectId);
-    if (unused) return showNew(unused.id);
-    const discussionId = `discussion-${crypto.randomUUID()}`;
-    if (await attempt(() => window.octave.createDiscussion(discussionId, projectId))) showNew(discussionId);
+    showNew(discussionId);
   };
   const reopen = async (discussionId: string) => {
     if (!(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return false;
@@ -161,6 +167,17 @@ export function App() {
     if (!hasRepositories) setProblem("The repositories were not saved. Add them again in the settings of the project.");
     return true;
   };
+
+  // Keep the latest click while a dialog owns the screen, including transitions between dialogs.
+  const [pendingDiscussion, setPendingDiscussion] = useState<string>();
+  useEffect(() => window.octave.onNotification(setPendingDiscussion), []);
+  useEffect(() => {
+    if (!pendingDiscussion || panel || !workspace) return;
+    setPendingDiscussion(undefined);
+    if (!workspace.discussions.some((item) => item.id === pendingDiscussion && item.closedAt === null)) return;
+    ideas.clearJump();
+    select(pendingDiscussion);
+  }, [pendingDiscussion, panel, workspace, ideas, select]);
 
   if (!isReady) return null;
 
@@ -197,7 +214,7 @@ export function App() {
           select(discussionId);
         }}
         onNewProject={() => setPanel({ type: "project" })}
-        onNewDiscussion={(projectId) => void newDiscussion(projectId)}
+        onNewDiscussion={openNewDiscussion}
         onSettings={(page) => setPanel({ type: "settings", page })}
         onEditProject={(edited) => setPanel({ type: "project", project: edited })}
         onIdeas={openIdeas}
@@ -310,7 +327,7 @@ export function App() {
               onDefaultAgent={(agent) => void attempt(() => window.octave.saveDefaultAgent(agent))}
               onNewProject={() => setPanel({ type: "project" })}
               onEditProject={(edited) => setPanel({ type: "project", project: edited, returnTo: panel.page })}
-              onNewDiscussion={(projectId) => void newDiscussion(projectId)}
+              onNewDiscussion={openNewDiscussion}
               onOpen={(discussionId) => {
                 ideas.clearJump();
                 select(discussionId);
@@ -328,6 +345,16 @@ export function App() {
               coreStopped={coreStopped}
               onIdeas={() => openIdeas(panel.projectId)}
               onClose={close}
+            />
+          )}
+          {workspace && panel.type === "discussion" && (
+            <NewDiscussionDialog
+              projects={workspace.projects}
+              initialProjectId={panel.projectId}
+              problem={problem}
+              coreStopped={coreStopped}
+              onStart={newDiscussion}
+              onClose={() => setPanel(panel.returnTo && { type: "settings", page: panel.returnTo })}
             />
           )}
           {workspace && panel.type === "project" && (
@@ -408,10 +435,13 @@ function launchAgent({ defaultAgent, projects, discussions }: WorkspaceSnapshot,
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-function findUnused({ discussions, runs, drafts, codeComments, ideas, designs, implementations }: WorkspaceSnapshot, projectId: string) {
-  return discussions.find(
-    ({ id, homeProjectId, closedAt, title }) => homeProjectId === projectId && closedAt === null && title === "New discussion" && !implementations.some(({ discussionId }) => discussionId === id) && !drafts[id] && !codeComments.some(({ discussionId }) => discussionId === id) && !ideas.links.some(({ discussionId }) => discussionId === id) && !designs.revisions.some(({ discussionId }) => discussionId === id) && !runs.some(({ discussionId }) => discussionId === id),
-  );
+function findUnused({ discussions, runs, drafts, codeComments, ideas, designs, implementations, briefs, briefWork, decisions }: WorkspaceSnapshot, projectId: string) {
+  return discussions.find(({ id, homeProjectId, closedAt, isTitleProvisional, agent, linkedProjectIds }) => {
+    if (homeProjectId !== projectId || closedAt !== null || !isTitleProvisional || agent || linkedProjectIds.length) return false;
+    if (drafts[id] || briefs[id]) return false;
+    const belongsToDiscussion = (item: { discussionId: string }) => item.discussionId === id;
+    return ![runs, codeComments, decisions, ideas.links, designs.revisions, implementations, briefWork.drafts, briefWork.revisions].some((items) => items.some(belongsToDiscussion));
+  });
 }
 
 function Blank({ workspace, coreStopped, onNewProject, onProjects }: { workspace: WorkspaceSnapshot | undefined; coreStopped: boolean; onNewProject: () => void; onProjects: () => void }) {

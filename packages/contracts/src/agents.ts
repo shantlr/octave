@@ -123,6 +123,8 @@ export interface RunUsage {
 }
 
 export interface Run {
+  /** Recent tool updates, newest first. Only available while the run is live. */
+  activity?: readonly { id: string; title: string; status: "running" | "completed" | "failed" }[];
   id: string;
   discussionId: string;
   submissionId: string;

@@ -311,6 +311,7 @@ test("without an agent the notes wait as a draft, also after a restart", async (
   await test.step("a new discussion does not take the place of the waiting one", async () => {
     await octave.message.fill("");
     await button(octave, "New discussion").first().click();
+    await octave.page.getByRole("button", { name: "Create discussion", exact: true }).click();
     expect((await workspace(octave)).discussions.filter(({ title }) => title === "New discussion")).toHaveLength(2);
     await octave.row("Octave", "New discussion").first().click();
     await octave.message.fill(text);

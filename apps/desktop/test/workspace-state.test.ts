@@ -2,7 +2,7 @@ import type { Discussion, HistoryPage, WorkspaceChange, WorkspaceSnapshot } from
 import { expect, test } from "vitest";
 import { initialState, reduce, type Action, type WorkspaceState } from "../src/renderer/workspace-state.ts";
 
-const discussion = (id: string, more: Partial<Discussion> = {}): Discussion => ({ id, title: id, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null, ...more });
+const discussion = (id: string, more: Partial<Discussion> = {}): Discussion => ({ id, title: id, isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null, ...more });
 const workspace: WorkspaceSnapshot = {
   sequence: 0,
   projects: [{ id: "p", name: "P", color: "#000000", agentOverride: null }],

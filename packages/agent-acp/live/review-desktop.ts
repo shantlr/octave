@@ -80,6 +80,7 @@ async function write(text: string) {
 async function openDiscussion({ backendId, modelId, thinkingId }: AgentSelection) {
   const known = (await workspace()).discussions.map(({ id }) => id);
   await page.getByRole("button", { name: "New discussion" }).first().click();
+  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await until("the new discussion", async () => (await workspace()).discussions.length > known.length, 5000);
   const discussion = (await workspace()).discussions.find(({ id }) => !known.includes(id))!;
   await page.getByRole("button", { name: "Agent for this discussion" }).click();

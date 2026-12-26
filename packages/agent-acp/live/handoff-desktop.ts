@@ -63,6 +63,7 @@ async function until(what: string, isDone: () => Promise<boolean>, time = 240_00
 
 async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelection) {
   await button("New discussion").first().click();
+  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await button("Agent for this discussion").click();
   await choose(page, "Agent", { value: `agent:${backendId}` });
   if (modelId) await choose(page, "Model", { value: modelId }, 30_000);

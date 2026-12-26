@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { Notification } from "electron";
+import { notificationFor, parseSettings, readSettings } from "./notifications.ts";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, clipboard, dialog, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
@@ -83,7 +86,37 @@ function run(launch: Launch, paths: ProfilePaths) {
     });
   };
 
+  const settingsPath = join(paths.data, "notifications.json");
+  let notifications = readSettings(settingsPath);
+  let pendingDiscussion: string | undefined;
+
+  ipcMain.handle(channels.notifications, (event, input: unknown) => {
+    if (!isTrustedSender(event, window, pageAddress(launch))) throw new Error("Untrusted sender");
+    if (!Notification.isSupported()) return null;
+    if (input !== undefined) {
+      const next = parseSettings(input);
+      writeFileSync(settingsPath, JSON.stringify(next));
+      notifications = next;
+    }
+    return notifications;
+  });
+
   const receive = (event: WorkspaceEvent) => {
+    const alert = notificationFor(event, notifications, liveRuns);
+    if (alert && !isStopping && Notification.isSupported()) {
+      try {
+        const notice = new Notification({ title: "Octave", body: alert.body });
+        notice.once("click", () => {
+          if (isStopping) return;
+          openWindow();
+          if (isShown) window?.webContents.send(channels.notificationClicked, alert.discussionId);
+          else pendingDiscussion = alert.discussionId;
+        });
+        notice.show();
+      } catch {
+        console.warn("Octave could not show a notification.");
+      }
+    }
     if (event.type === "run.changed") {
       if (isLive(event.run.status)) liveRuns.set(event.run.id, event.run.status);
       else liveRuns.delete(event.run.id);
@@ -190,6 +223,10 @@ function run(launch: Launch, paths: ProfilePaths) {
       if (window && !isShown) {
         if (launch.keepFocus && !launch.hidden && !hasBeenReady) window.showInactive();
         else focusWindow(window, launch);
+      }
+      if (pendingDiscussion) {
+        window?.webContents.send(channels.notificationClicked, pendingDiscussion);
+        pendingDiscussion = undefined;
       }
       isShown = true;
       hasBeenReady = true;

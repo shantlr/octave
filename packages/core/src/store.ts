@@ -37,7 +37,7 @@ const requestColumns = `id, run_id AS runId, discussion_id AS discussionId, titl
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
   text || coalesce((SELECT group_concat(chunk.text, '' ORDER BY chunk.position) FROM entry_chunks AS chunk WHERE chunk.entry_id = entries.id), '') AS text`;
 
-const discussionColumns = `id, title, home_project_id AS homeProjectId, closed_at AS closedAt, agent`;
+const discussionColumns = `id, title, title_is_provisional AS isTitleProvisional, home_project_id AS homeProjectId, closed_at AS closedAt, agent`;
 const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS sourceEntryId, text, rationale, status`;
 
 const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text`;
@@ -117,13 +117,13 @@ export class Store {
   }
 
   /** Returns false when the discussion already exists. */
-  addDiscussion(discussion: Discussion, { position, isTitleProvisional = false }: { position?: number; isTitleProvisional?: boolean } = {}) {
+  addDiscussion(discussion: Discussion, { position }: { position?: number } = {}) {
     const added = this.#run(
       `INSERT INTO discussions (id, title, home_project_id, title_is_provisional, position) VALUES (?, ?, ?, ?, coalesce(?, (SELECT coalesce(max(position), -1) + 1 FROM discussions))) ON CONFLICT (id) DO NOTHING`,
       discussion.id,
       discussion.title,
       discussion.homeProjectId,
-      Number(isTitleProvisional),
+      Number(discussion.isTitleProvisional),
       position ?? null,
     );
     if (added === 0) return false;
@@ -146,10 +146,6 @@ export class Store {
 
   renameDiscussion(id: string, title: string) {
     this.#run(`UPDATE discussions SET title = ?, title_is_provisional = 0 WHERE id = ?`, title, id);
-  }
-
-  hasProvisionalTitle(id: string) {
-    return this.#get(`SELECT 1 FROM discussions WHERE id = ? AND title_is_provisional = 1`, id) !== undefined;
   }
 
   setClosedAt(id: string, closedAt: string | null) {
@@ -533,9 +529,9 @@ export class Store {
   }
 
   #discussions(where = "", ...values: SQLInputValue[]) {
-    const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as (Omit<Discussion, "agent" | "linkedProjectIds"> & { agent: string | null })[];
+    const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as (Omit<Discussion, "agent" | "linkedProjectIds" | "isTitleProvisional"> & { agent: string | null; isTitleProvisional: number })[];
     const links = Map.groupBy(this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId FROM discussion_links ORDER BY rowid`) as { discussionId: string; projectId: string }[], ({ discussionId }) => discussionId);
-    return rows.map((row): Discussion => ({ ...row, agent: parseJson<AgentSelection>(row.agent), linkedProjectIds: (links.get(row.id) ?? []).map(({ projectId }) => projectId) }));
+    return rows.map((row): Discussion => ({ ...row, isTitleProvisional: Boolean(row.isTitleProvisional), agent: parseJson<AgentSelection>(row.agent), linkedProjectIds: (links.get(row.id) ?? []).map(({ projectId }) => projectId) }));
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {

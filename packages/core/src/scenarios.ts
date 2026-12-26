@@ -58,10 +58,11 @@ function workspace(checkoutScript: Step[]): Scenario {
       { id: fixtureIds.octave, name: "Octave", color: "#6d5bd0", agentOverride: null },
     ],
     discussions: [
-      { id: fixtureIds.checkout, title: "Passenger types", homeProjectId: fixtureIds.oes, linkedProjectIds: [fixtureIds.octave], closedAt: null, agent: null },
+      { id: fixtureIds.checkout, title: "Passenger types", isTitleProvisional: false, homeProjectId: fixtureIds.oes, linkedProjectIds: [fixtureIds.octave], closedAt: null, agent: null },
       {
         id: fixtureIds.diagnostics,
         title: "Agent diagnostics",
+        isTitleProvisional: false,
         homeProjectId: fixtureIds.octave,
         linkedProjectIds: [],
         closedAt: null,

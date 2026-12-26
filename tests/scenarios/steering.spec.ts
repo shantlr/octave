@@ -455,6 +455,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await expect(stop(octave)).toBeHidden({ timeout: 15_000 });
 
   await button(octave, "New discussion").first().click();
+  await octave.page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await chooseAgent("Claude Code");
   await write(octave, "Please ask first");
   await expect(octave.permission).toBeVisible({ timeout: 15_000 });

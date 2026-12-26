@@ -6,7 +6,7 @@ const projects = [
   { id: "q", name: "Reginald", color: "#000000", agentOverride: null },
   { id: "x", name: "Unrelated", color: "#000000", agentOverride: null },
 ];
-const discussion = { id: "d", title: "Passenger types", homeProjectId: "p", linkedProjectIds: ["q"], closedAt: null, agent: null };
+const discussion = { id: "d", title: "Passenger types", isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: ["q"], closedAt: null, agent: null };
 const decision = (id: string, more: Partial<DecisionRecord> = {}): DecisionRecord => ({ id, discussionId: "d", sourceEntryId: "e", text: `Decision ${id}`, rationale: "", status: "active", ...more });
 
 test("a brief contains what was chosen and nothing else", () => {

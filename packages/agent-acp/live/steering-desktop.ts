@@ -67,6 +67,7 @@ async function write(text: string) {
 /** Opens a discussion for the agent, ready to write in. */
 async function openDiscussion(selection: AgentSelection) {
   await page.getByRole("button", { name: "New discussion" }).first().click();
+  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await page.getByRole("button", { name: "Agent for this discussion" }).click();
   await choose(page, "Agent", { value: `agent:${selection.backendId}` });
   if (selection.modelId) await choose(page, "Model", { value: selection.modelId }, 30_000);

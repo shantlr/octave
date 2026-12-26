@@ -1,8 +1,9 @@
-import { resolveAgent, type AgentDefault, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { useEffect, useState } from "react";
+import { resolveAgent, type NotificationSettings, type AgentDefault, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Icon, Tile } from "./controls.tsx";
 
-export type SettingsPage = { section: "agents" } | { section: "projects"; projectId?: string };
+export type SettingsPage = { section: "notifications" } | { section: "agents" } | { section: "projects"; projectId?: string };
 
 interface SettingsProps {
   revision: string | undefined;
@@ -34,9 +35,13 @@ export function Settings(props: SettingsProps) {
         <button aria-current={page.section === "projects"} onClick={() => onPage({ section: "projects" })}>
           <Icon name="projects" /> Projects
         </button>
+        <button aria-current={page.section === "notifications"} onClick={() => onPage({ section: "notifications" })}>
+          <Icon name="bell" /> Notifications
+        </button>
         {props.revision && <small className="build-revision">Build {props.revision}</small>}
       </nav>
       <div className="settings-page" key={`${page.section} ${project?.id}`}>
+        {page.section === "notifications" && <Notifications />}
         {page.section === "agents" && (
           <>
             <h2>Agents</h2>
@@ -54,6 +59,47 @@ export function Settings(props: SettingsProps) {
         <p role="alert">{problem}</p>
       </div>
     </Dialog>
+  );
+}
+
+function Notifications() {
+  const [settings, setSettings] = useState<NotificationSettings | null>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void window.octave.notifications().then(setSettings).catch(() => setError("Could not load notification settings."));
+  }, []);
+
+  const change = async (next: NotificationSettings) => {
+    setSaving(true);
+    setError("");
+    try {
+      setSettings(await window.octave.notifications(next));
+    } catch {
+      setError("Could not save your notification settings. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>Notifications</h2>
+      <p className="lead">{settings === null ? "Desktop notifications are unavailable on this device." : "Choose when Octave sends desktop notifications for this profile. Allow notifications for Octave in your system settings."}</p>
+      {settings && (
+        <>
+          <label className="notification-option">
+            <input type="checkbox" disabled={saving} checked={settings.completed} onChange={(event) => void change({ ...settings, completed: event.target.checked })} />
+            <span>Work completed<small>An agent finishes a reply or drafts a brief.</small></span>
+          </label>
+          <label className="notification-option">
+            <input type="checkbox" disabled={saving} checked={settings.attention} onChange={(event) => void change({ ...settings, attention: event.target.checked })} />
+            <span>Needs attention<small>An agent asks for permission, work fails, or setup needs a decision.</small></span>
+          </label>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
   );
 }
 

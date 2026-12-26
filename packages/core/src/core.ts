@@ -100,6 +100,7 @@ export class Core {
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
   /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
+  readonly #activity = new Map<string, NonNullable<Run["activity"]>>();
   readonly #links = new Map<string, Link>();
   readonly #steers: Steers;
   readonly #tallies = new Map<string, Tally>();
@@ -164,8 +165,10 @@ export class Core {
   handle(command: CoreCommand): CommandResults[CoreCommand["type"]] {
     if (isReviewCommand(command)) return this.review.handle(command);
     switch (command.type) {
-      case "workspace.get":
-        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...this.#store.snapshot() };
+      case "workspace.get": {
+        const snapshot = this.#store.snapshot();
+        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, runs: snapshot.runs.map((run) => this.#withActivity(run)) };
+      }
       case "draft.save":
         return this.#saveDraft(command.discussionId, command.text);
       case "message.submit":
@@ -210,7 +213,7 @@ export class Core {
         const existing = this.#store.findDiscussion(command.discussionId);
         if (existing) return existing.homeProjectId === command.projectId ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
         if (!this.#store.findProject(command.projectId)) return { status: "rejected", reason: "unknown-project" };
-        return this.#accept(() => [this.#addDiscussion(command.discussionId, command.projectId)]);
+        return this.#accept(() => [this.#addDiscussion(command.discussionId, command.projectId, command.title)]);
       }
       case "discussion.rename":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
@@ -341,9 +344,9 @@ export class Core {
     });
   }
 
-  #addDiscussion(id: string, homeProjectId: string): WorkspaceChange {
-    const discussion: Discussion = { id, title: "New discussion", homeProjectId, linkedProjectIds: [], closedAt: null, agent: null };
-    this.#store.addDiscussion(discussion, { isTitleProvisional: true });
+  #addDiscussion(id: string, homeProjectId: string, title?: string): WorkspaceChange {
+    const discussion: Discussion = { id, title: title ?? "New discussion", isTitleProvisional: title === undefined, homeProjectId, linkedProjectIds: [], closedAt: null, agent: null };
+    this.#store.addDiscussion(discussion);
     return { type: "discussion.changed", discussion };
   }
 
@@ -457,7 +460,7 @@ export class Core {
       this.#store.addEntry(request);
       if (!replaces) this.#store.clearSubmittedDraft(discussionId, draft.text);
       const commentIds = this.#store.markCommentsSent(discussionId, taken.commentIds, runId);
-      const isFirst = this.#store.hasProvisionalTitle(discussionId);
+      const isFirst = discussion.isTitleProvisional;
       if (isFirst) this.#store.renameDiscussion(discussionId, titleFrom(this.#thoughtOf(draft) || text));
       return [
         ...taken.changes,
@@ -679,7 +682,13 @@ export class Core {
           if (!message.effective) return [];
           this.#store.setEffectiveAgent(runId, { backendId: run.agent.backendId, ...message.effective });
           return [this.#runChanged(runId)];
-        case "activity":
+        case "activity": {
+          const recent = this.#activity.get(runId) ?? [];
+          const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
+          const item = { id: message.activityId, title, status: message.status };
+          this.#activity.set(runId, [item, ...recent.filter(({ id }) => id !== item.id)].slice(0, 5));
+          return [this.#runChanged(runId)];
+        }
         case "native":
           return [];
         case "usage":
@@ -728,6 +737,7 @@ export class Core {
   /** The only way a run ends. Whatever is still open around it ends with it. */
   #finish(run: Run, status: FinalStatus, { reason, failure, sequence }: { reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
     const link = this.#links.get(run.discussionId);
+    this.#activity.delete(run.id);
     // Not the agent's own end, so nothing more is expected. Text that was on its way still counts, and so do verdicts.
     if (link && sequence === undefined) this.#closeLink(link);
     this.#change(() => {
@@ -787,9 +797,14 @@ export class Core {
     return this.#runChanged(runId);
   }
 
+  #withActivity(run: Run): Run {
+    const activity = this.#activity.get(run.id);
+    return activity ? { ...run, activity } : run;
+  }
+
   #runChanged(runId: string): WorkspaceChange {
     const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage } };
+    return { type: "run.changed", run: this.#withActivity({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

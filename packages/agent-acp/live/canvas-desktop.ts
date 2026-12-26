@@ -116,6 +116,7 @@ const idea = "A screen that shows what the agents did in the last week. Each run
 async function run(who: string, selection: AgentSelection) {
   console.log(`--- ${who}`);
   await button("New discussion").first().click();
+  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   if (!values.rehearse) {
     await button("Agent for this discussion").click();
     await choose(page, "Agent", { value: `agent:${selection.backendId}` });

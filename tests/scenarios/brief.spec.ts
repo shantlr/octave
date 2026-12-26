@@ -168,6 +168,23 @@ test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => 
   await button(octave, "Mark ready").click();
   expect((await saveTo(octave, join(lab.root, "ready.md"))).toString("utf8")).toBe(expected);
   expect((await octave.controlAgent({ type: "stats" })).connections).toBe(0);
+  await test.step("a discussion with an approved brief is never an unused placeholder", async () => {
+    await octave.page.keyboard.press("Escape");
+    for (const title of ["Second project", ""]) {
+      await octave.page.locator(".new-discussion").click();
+      await octave.page.locator("#discussion-title").fill(title);
+      await button(octave, "Create discussion").click();
+      await expect(octave.page.locator("dialog")).toHaveCount(0);
+    }
+    const snapshot = await workspace(octave);
+    expect(snapshot.discussions).toMatchObject([
+      { id: "d", title: "New discussion" },
+      { title: "Second project" },
+      { title: "New discussion" },
+    ]);
+    expect(snapshot.briefs["d"]?.goal).toBe("Show why an agent stopped.");
+    expect(snapshot.briefWork.revisions).toMatchObject([{ discussionId: "d" }]);
+  });
   await octave.quit();
 });
 

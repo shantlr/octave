@@ -13,6 +13,8 @@ function listen<Value>(channel: string, listener: (value: Value) => void) {
 }
 
 const bridge: OctaveBridge = {
+  notifications: (settings) => ipcRenderer.invoke(channels.notifications, settings),
+  onNotification: (listener) => listen<string>(channels.notificationClicked, listener),
   getInstance: () => send({ type: "instance.summary" }),
   getWorkspace: () => send({ type: "workspace.get" }),
   saveDraft: (discussionId, text) => send({ type: "draft.save", discussionId, text }),
@@ -28,7 +30,7 @@ const bridge: OctaveBridge = {
   getUsage: (runId) => send({ type: "usage.get", runId }),
   createProject: ({ id: projectId, name, color, agentOverride }, discussionId) => send({ type: "project.create", projectId, discussionId, name, color, agentOverride }),
   updateProject: ({ id: projectId, name, color, agentOverride }) => send({ type: "project.update", projectId, name, color, agentOverride }),
-  createDiscussion: (discussionId, projectId) => send({ type: "discussion.create", discussionId, projectId }),
+  createDiscussion: (discussionId, projectId, title) => send({ type: "discussion.create", discussionId, projectId, ...(title !== undefined && { title }) }),
   renameDiscussion: (discussionId, title) => send({ type: "discussion.rename", discussionId, title }),
   closeDiscussion: (discussionId) => send({ type: "discussion.close", discussionId }),
   reopenDiscussion: (discussionId) => send({ type: "discussion.reopen", discussionId }),

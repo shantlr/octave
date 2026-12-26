@@ -1,4 +1,6 @@
 import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { useEffect, useRef } from "react";
+import { isMac } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
 import { useResizableWidth } from "./resize.ts";
@@ -34,6 +36,18 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
   // Closed work waits for nobody.
   const waiting = [...requests.filter(({ status }) => status === "pending"), ...implementations.filter(needsPerson)].filter(({ discussionId }) => discussions.some(({ id }) => id === discussionId));
 
+  const newButton = useRef<HTMLButtonElement>(null);
+  const shortcut = isMac ? "⌘N" : "Ctrl+N";
+  useEffect(() => {
+    const start = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "n" || event.metaKey !== isMac || event.ctrlKey === isMac || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      if (!event.repeat && !document.querySelector("dialog[open]")) newButton.current?.click();
+    };
+    window.addEventListener("keydown", start);
+    return () => window.removeEventListener("keydown", start);
+  }, []);
+
   const row = (discussion: Discussion, home?: string) => (
     <li key={discussion.id}>
       <button className="discussion" aria-current={discussion.id === selectedId} onClick={() => onSelect(discussion.id)}>
@@ -54,8 +68,8 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
           <img src={mark} alt="" width="27" height="27" />
           Octave
         </div>
-        <button className="new-discussion" title={target && `In ${target.name}`} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
-          <Icon name="plus" /> New discussion
+        <button ref={newButton} className="new-discussion" aria-keyshortcuts={isMac ? "Meta+N" : "Control+N"} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
+          <Icon name="plus" /> New discussion <small aria-hidden="true">{shortcut}</small>
         </button>
         <button className="needs-you" disabled={waiting.length === 0} onClick={() => waiting[0] && onSelect(waiting[0].discussionId)}>
           Needs you

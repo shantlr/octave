@@ -68,6 +68,7 @@ try {
   await buildDesktop(build);
   await open();
   await button("New discussion").first().click();
+  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await button("Agent for this discussion").click();
   await choose(page, "Agent", { value: "agent:claude-code" });
   await choose(page, "Model", { value: "haiku" }, 30_000);

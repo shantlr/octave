@@ -171,7 +171,7 @@ test("a discussion that starts with a comment on code is named after the person'
 test("a message that was not read gives its comments back to the draft", () => {
   const store = new Store(join(folder, "octave.db"));
   store.addProject({ id: "p", name: "P", color: "#000000", agentOverride: null });
-  store.addDiscussion({ id: "d", title: "D", homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null });
+  store.addDiscussion({ id: "d", title: "D", isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null });
   store.addRun({ id: "r", discussionId: "d", submissionId: "s", status: "streaming", failure: null, agent: sampleSelection, effectiveAgent: null, usage: null }, { connectionId: "c", sessionId: null, origin: "user" });
   store.review.setRepositories("p", ["/app"]);
   const added = comment(store.review.repositories("p")[0]!.id, { discussionId: "d" });

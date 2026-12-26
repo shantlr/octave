@@ -17,7 +17,7 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true }));
 
 const project = { id: "p", name: "Project", color: "#000", agentOverride: null };
-const discussion = { id: "d", title: "Discussion", homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null };
+const discussion = { id: "d", title: "Discussion", isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null };
 
 function createStore() {
   const store = new Store(path);

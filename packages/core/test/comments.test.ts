@@ -121,7 +121,7 @@ test("a profile from the version before keeps its data and can have comments", (
   const path = join(folder, "old.db");
   const old = new Store(path, migrations.slice(0, 5));
   old.addProject({ id: "p", name: "P", color: "#000000", agentOverride: null });
-  old.addDiscussion({ id: "d", title: "D", homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null });
+  old.addDiscussion({ id: "d", title: "D", isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null });
   old.saveDraft("d", "kept");
   old.close();
   const store = new Store(path);

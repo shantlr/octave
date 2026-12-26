@@ -124,6 +124,7 @@ test("the walkthrough: from an empty profile to both agents, by hand", async ({ 
   await expect(octave.reply.last()).toContainText("newest first", { timeout: 15_000 });
 
   await page.getByRole("button", { name: "New discussion" }).click();
+  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await chooseAgent("Claude Code", "haiku");
   await send("Write something long");
   await expect(octave.reply.last()).toContainText("sidebar", { ignoreCase: true, timeout: 10_000 });
