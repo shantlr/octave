@@ -552,6 +552,8 @@ function returnTo(thread: Element, { runId, index, top }: ReadingPlace) {
   if (Math.abs(moved) >= 0.5) thread.scrollTop += moved;
 }
 
+const sizeOf = ({ clientWidth, clientHeight }: Element) => `${clientWidth} ${clientHeight}`;
+
 /** Follows new text at the end, stays put for someone reading further up, and adds older messages above without moving the text. */
 function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadScrollOptions) {
   const ref = useRef<HTMLDivElement>(null);
@@ -561,12 +563,16 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
   const lastTop = useRef(0);
   /** The height the reader has seen. Text that arrived since then is not part of it. */
   const seenHeight = useRef(0);
+  /** The size of the pane that `settle` has dealt with. */
+  const settledSize = useRef("");
   const losesFocus = useRef(false);
   /** While someone writes a comment or reads the details of a reply, the end is not followed. One can open before the other has closed. */
   const holders = useRef(new Set<string>());
 
   const measure = () => {
     const { scrollHeight, scrollTop, clientHeight } = ref.current!;
+    // The browser moves the text itself when the pane changes its size, and says so before `settle` runs. Nobody has scrolled then.
+    if (sizeOf(ref.current!) !== settledSize.current) return;
     const distance = Math.min(scrollHeight, seenHeight.current) - scrollTop - clientHeight;
     // Text can arrive between a scroll and its event. Only moving up means that someone wants to leave the end.
     isAtEnd.current = scrollTop < lastTop.current ? distance < 2 : isAtEnd.current || distance < 24;
@@ -623,6 +629,7 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
       else if (place.current) returnTo(thread, place.current);
       lastTop.current = thread.scrollTop;
       seenHeight.current = thread.scrollHeight;
+      settledSize.current = sizeOf(thread);
     };
     settle();
     const observer = new ResizeObserver(settle);

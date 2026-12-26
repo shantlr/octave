@@ -1,4 +1,4 @@
-import { emptyBrief, isPreparing, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { emptyBrief, isPreparing, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { forgetSubmission, submissionFor } from "./submissions.ts";
@@ -17,7 +17,7 @@ import { Suggestions } from "./ideas/suggestions.tsx";
 import { useIdeas } from "./ideas/use-ideas.ts";
 import { ImplementationIntroduction, ImplementationState, ScopeDialog } from "./implementation/implementation-view.tsx";
 import { LaunchDialog, type LaunchIntent } from "./implementation/launch-dialog.tsx";
-import { scopeName } from "./implementation/words.ts";
+import { explainSilence, scopeName } from "./implementation/words.ts";
 import { Approvals } from "./studio/approvals.tsx";
 import { useDiscussionPanes } from "./studio/panes.ts";
 import { ReplyDesigns } from "./studio/reply-designs.tsx";
@@ -121,7 +121,7 @@ export function App() {
   const attempt = async (work: () => Promise<{ status: string; reason?: string }>) => {
     const result = await work().catch(() => ({ status: "failed", reason: undefined }));
     const isDone = result.status === "accepted";
-    setProblem(isDone ? "" : result.reason === "run-active" ? "The agent is still working. Stop it before you close the discussion." : result.reason === "draft-active" ? "A brief is still being drafted. Stop it in Handoff before you close the discussion." : "That change was not saved. Try again.");
+    setProblem(isDone ? "" : result.reason === "run-active" ? (workspace?.implementations.some(({ discussionId, completion }) => discussionId === selectedId && completion) ? "The work is being merged or cleaned up. Wait a moment, then close the discussion." : "The agent is still working. Stop it before you close the discussion.") : result.reason === "draft-active" ? "A brief is still being drafted. Stop it in Handoff before you close the discussion." : result.reason === "unknown-branch" ? "The branch for merges is not there any more. Choose another one." : "That change was not saved. Try again.");
     return isDone;
   };
 
@@ -182,9 +182,10 @@ export function App() {
     const saved = workspace?.repositories.filter((repository) => repository.projectId === projectId).map(({ path }) => path) ?? [];
     return JSON.stringify(saved) === JSON.stringify(paths) || (await attempt(() => window.octave.review.saveRepositories(projectId, paths)));
   };
-  const saveProject = async (project: Project, repositoryPaths: string[]) => {
+  const saveProject = async (project: Project, repositoryPaths: string[], deliveries: ReadonlyMap<string, RepositoryDelivery>) => {
     if (panel?.type === "project" && panel.project) {
       if (!(await attempt(() => window.octave.updateProject(project))) || !(await saveRepositories(project.id, repositoryPaths))) return false;
+      for (const [repositoryId, delivery] of deliveries) if (!(await attempt(() => window.octave.completion.saveDelivery(repositoryId, delivery)))) return false;
       setPanel(panel.returnTo && { type: "settings", page: panel.returnTo });
       return true;
     }
@@ -285,7 +286,7 @@ export function App() {
             )
           }
           introduction={implementation && <ImplementationIntroduction isUnderway={isUnderway} implementation={implementation} workspace={workspace} disabled={coreStopped} onScope={() => setPanel({ type: "scope" })} onPlanning={openDiscussion} />}
-          blocked={implementation && (implementation.status !== "started" ? "You can write to the agent after it has started." : implementation.issue ? "The agent gets nothing until the checkout is ready." : undefined)}
+          blocked={implementation && explainSilence(implementation)}
           isPreparing={implementation !== undefined && isPreparing(implementation)}
           headerActions={
             <>
@@ -331,7 +332,7 @@ export function App() {
           }
           tools={(message) => (
             <>
-              {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={isUnderway} />}
+              {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={isUnderway} onContinue={() => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id)} />}
               <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)}>
                 <StudioButton discussion={discussion} control={studio} message={message} />
               </ConversationTools>

@@ -87,7 +87,8 @@ export class Implementations {
   readonly #releasing = new Map<string, Promise<void>>();
   /** By implementation: programs that outlived their agent. The checkout stays taken until they are gone. */
   readonly #left = new Map<string, OwnedProcesses>();
-  readonly #recovered: Promise<void>;
+  /** Every checkout was looked at after the start. */
+  readonly recovered: Promise<void>;
   #isClosed = false;
 
   constructor(host: Host) {
@@ -105,7 +106,7 @@ export class Implementations {
       }
     }
     this.#settleInterrupted();
-    this.#recovered = this.#worktrees ? this.#recoverAll(this.#worktrees).catch((error: unknown) => void (error instanceof Closed || host.record("worktree.failed", { reason: "unexpected" }))) : Promise.resolve();
+    this.recovered = this.#worktrees ? this.#recoverAll(this.#worktrees).catch((error: unknown) => void (error instanceof Closed || host.record("worktree.failed", { reason: "unexpected" }))) : Promise.resolve();
   }
 
   handle(command: ImplementationCommand): ImplementationResults[ImplementationCommand["type"]] {
@@ -139,7 +140,7 @@ export class Implementations {
       if (this.#jobs.has(implementation.id)) return { status: "unavailable", reason: "not-prepared" };
       // The person sees it in the discussion, also when it was found somewhere else.
       // An agent at work can be in the middle of something, so it counts only when it is still there afterwards.
-      if (implementation.status === "started" && inspection.writer !== "active") this.#setIssue(implementation.id, issue);
+      if (implementation.status === "started" && inspection.writer !== "active" && !implementation.completion) this.#setIssue(implementation.id, issue);
       return blocked(issue);
     } catch (error) {
       if (error instanceof WorktreeError) return blocked(issueOf(error));
@@ -155,7 +156,21 @@ export class Implementations {
   refuses(discussionId: string, submissionId: string) {
     const implementation = this.find(discussionId);
     if (!implementation || submissionId === submissionIdOf(implementation)) return false;
+    // Merged work is over, and an agent would write into a checkout that may be going away.
+    if (implementation.completion) return true;
     return implementation.status !== "started" || implementation.issue !== null || this.#jobs.has(implementation.id);
+  }
+
+  /** For the merge and the cleanup, which both need the records of the checkouts. Undefined before there is a checkout. */
+  accessTo(implementation: StoredImplementation) {
+    const key = keyOf(implementation);
+    return this.#worktrees && key && { worktrees: this.#worktrees, key };
+  }
+
+  /** Resolves when the last agent has left the checkout, or when that is not going to happen by itself. */
+  async free(id: string) {
+    await this.recovered;
+    await this.#releasing.get(id);
   }
 
   /** What a new session has to know first. */
@@ -177,11 +192,12 @@ export class Implementations {
       this.#setIssue(id, issue);
       return new Blocked(issue);
     };
-    await this.#recovered;
+    await this.recovered;
     // The last agent of this discussion can be of another provider, and still be ending.
     await this.#releasing.get(id);
     this.#requireOpen();
     if (this.#left.has(id)) throw refuse(processesLeft);
+    if (this.find(discussionId)!.completion) throw new Blocked(finished);
     const key = keyOf(this.find(discussionId)!);
     if (!this.#worktrees || !key) throw refuse(this.#storageIssue ?? noStorage);
     let writer: WorktreeWriter;
@@ -253,7 +269,7 @@ export class Implementations {
     change(() => {
       store.addDiscussion(discussion);
       store.setDiscussionAgent(discussion.id, selection);
-      store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: request.setupCommand, base: request.base });
+      store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: request.setupCommand, base: request.base, targetRef: request.targetRef ?? null });
       return [{ type: "discussion.changed", discussion }, this.#changed(id)];
     });
     record("implementation.launched", { implementationId: id, discussionId: discussion.id, backendId: selection.backendId });
@@ -315,7 +331,7 @@ export class Implementations {
     const needsSetup = resolution === "recreate" && setup.state === "done";
     const hasStarted = status === "started" && !needsSetup;
     if (!hasStarted) this.#save(id, { status: "preparing", issue: null, ...(needsSetup && { setupState: "waiting", setupExitCode: null, setupOutput: "" }) });
-    await this.#recovered;
+    await this.recovered;
     const binding = await this.#checkOut(id, resolution, () => needsSetup && this.#save(id, { setupState: "done", setupExitCode: setup.exitCode, setupOutput: setup.output }));
     if (hasStarted) return this.#setIssue(id, null);
     if (await this.#setUp(id, binding)) this.#start(id);
@@ -526,7 +542,7 @@ export class Implementations {
       this.#requireOpen();
       inspection = await worktrees.recover({ repositoryId: inspection.binding.repository.id, implementationId: id });
     }
-    if (status === "started") this.#setIssue(id, problemOf(inspection) ?? null);
+    if (status === "started" && !this.#find(id).completion) this.#setIssue(id, problemOf(inspection) ?? null);
   }
 
   // Saving
@@ -560,6 +576,7 @@ export class Implementations {
 }
 
 const noStorage: ImplementationIssue = { code: "storage-unavailable", message: "This Octave has no place for checkouts." };
+const finished: ImplementationIssue = { code: "finished", message: "This work was merged. Start a new implementation to go on." };
 const unexpected: ImplementationIssue = { code: "unexpected", message: "Something went wrong that Octave does not know. Nothing was sent. Try again." };
 const processesLeft: ImplementationIssue = { code: "processes-left", message: "The agent has ended, but a program that it started still runs and could change files. Octave goes on as soon as it is gone." };
 

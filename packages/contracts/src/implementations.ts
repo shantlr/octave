@@ -1,3 +1,4 @@
+import { isBranchRef, type Completion } from "./completion.ts";
 import type { AgentSelection, SelectionProblem } from "./agents.ts";
 import type { CommandReader } from "./ideas.ts";
 import type { RepositoryProblem } from "./review.ts";
@@ -39,6 +40,8 @@ export interface Implementation {
   baseRef: string;
   /** The commit that the person agreed to. */
   base: string;
+  /** The full name of the local branch that it is meant for. `null` for one from before Octave could merge. */
+  targetRef: string | null;
   /** Its own branch. `null` until the checkout is there. */
   branch: string | null;
   /** The choice at the launch. The discussion can have another one by now. */
@@ -47,6 +50,8 @@ export interface Implementation {
   setup: { state: SetupState; exitCode: number | null; /** The end of what it printed. */ output: string };
   status: ImplementationStatus;
   issue: ImplementationIssue | null;
+  /** Set as soon as a merge was started. From there on, nothing works in the checkout any more. */
+  completion: Completion | null;
 }
 
 /** Everything that a person can decide about a launch or a checkout. `continue` looks again and goes on. */
@@ -64,7 +69,9 @@ const choicesByIssue: Record<string, ImplementationChoice[]> = {
 };
 
 /** The first one is the likely one. Empty while Octave works by itself, and when nothing is wrong. */
-export function choicesFor({ status, issue }: Pick<Implementation, "status" | "issue">): ImplementationChoice[] {
+export function choicesFor({ status, issue, completion }: Pick<Implementation, "status" | "issue"> & Partial<Pick<Implementation, "completion">>): ImplementationChoice[] {
+  // Merged work is over. Its checkout may be gone, and nobody needs it back.
+  if (completion) return [];
   switch (status) {
     case "preparing":
     case "starting":
@@ -121,6 +128,8 @@ export interface LaunchRequest {
   baseRef: string;
   /** The commit that was on screen. When the branch has moved since then, the person is asked again. */
   base: string;
+  /** Where the result is meant to go. Nothing goes there by itself. */
+  targetRef?: string;
   selection: AgentSelection;
   setupCommand: string | null;
 }
@@ -171,12 +180,12 @@ export function parseImplementationCommand(input: Record<string, unknown>, read:
       return { type: "implementation.decide", implementationId: id("implementationId"), choice };
     }
     case "implementation.launch": {
-      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "selection", "setupCommand");
-      const baseRef = read.text(input["baseRef"], "baseRef");
-      const base = input["base"];
-      if (!/^refs\/heads\/[^\u0000-\u0020\u007f]{1,240}$/.test(baseRef)) read.refuse("Invalid baseRef");
+      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "targetRef", "selection", "setupCommand");
+      const { baseRef, base, targetRef } = input;
+      if (!isBranchRef(baseRef)) return read.refuse("Invalid baseRef");
+      if (targetRef !== undefined && !isBranchRef(targetRef)) return read.refuse("Invalid targetRef");
       if (typeof base !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base)) return read.refuse("Invalid base");
-      return { type: "implementation.launch", launchId: id("launchId"), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read) };
+      return { type: "implementation.launch", launchId: id("launchId"), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, ...(targetRef !== undefined && { targetRef }), selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read) };
     }
     default:
       return undefined;

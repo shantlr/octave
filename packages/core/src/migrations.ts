@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { completionMigration } from "./completion/migration.ts";
 import { designsMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
 import { briefsMigration } from "./brief/migration.ts";
@@ -228,6 +229,7 @@ export const migrations: readonly string[] = [
   `ALTER TABLE permission_requests ADD COLUMN session_approval TEXT CHECK (session_approval IN ('available', 'granted'));`,
   `ALTER TABLE permission_requests ADD COLUMN after_entry_id TEXT REFERENCES entries(id);`,
   memoryMigration,
+  completionMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

@@ -57,7 +57,11 @@ export type CleanupBlockerCode =
   | "git-operation-unfinished"
   | "checkout-locked"
   | "process-inside"
-  | "use-unknown";
+  | "use-unknown"
+  // Only after a merge
+  | "branch-advanced"
+  | "not-integrated"
+  | "ignored-files";
 
 /** Has no file names, because those can be private too. */
 export interface CleanupBlocker {

@@ -1,5 +1,7 @@
 import { maxExcerptLength, reviewTreeWidths, reviewViews, type CodeComment, type ReviewBase, type ReviewFile, type ReviewState, type ReviewView } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { CompletionBar, type ReviewSource } from "../completion/completion-bar.tsx";
+import { useCompletion } from "../completion/use-completion.ts";
 import { Icon } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
 import { Select } from "../select.tsx";
@@ -10,7 +12,7 @@ import { compareFiles, FileTree, type TreeFile } from "./file-tree.tsx";
 import { ImagePreview } from "./image-view.tsx";
 import { useNotes } from "./notes.tsx";
 import { explainContent, notices, repositoryProblems, statuses, viewNames } from "./review-text.ts";
-import { useCommentStates, useLook, useReviewState, useShownFile, type ShownFile } from "./use-review.ts";
+import { useCommentStates, useLook, useReviewState, useShownFile, type CodeSource, type ShownFile } from "./use-review.ts";
 
 interface PaneProps {
   discussionId: string;
@@ -69,8 +71,26 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
 
   const repository = review.repositories.find(({ id }) => id === place.repositoryId);
   const repositoryId = repository?.id ?? null;
-  const { look, lookNow } = useLook(discussionId, repositoryId);
-  const comments = useMemo(() => review.comments.filter((comment) => comment.repositoryId === repositoryId), [review.comments, repositoryId]);
+  const completion = useCompletion(discussionId, review.isImplementation && !isStopped);
+  // The checkout of merged work can be gone. What its destination got is still there.
+  const isStarted = completion.look?.status === "started";
+  const [chosenSource, setChosenSource] = useState<ReviewSource>("launch");
+  const hasResult = completion.look?.status === "open" && completion.look.preview.result !== null;
+  // A conflict takes the result away.
+  const source = isStarted ? "result" : hasResult ? chosenSource : "launch";
+  const isResult = source === "result";
+  // Until it is clear which one is right, nothing is shown.
+  const isKnown = !review.isImplementation || completion.look !== undefined || completion.isUnavailable;
+  const code = useMemo((): CodeSource | null => {
+    if (repositoryId === null || !isKnown) return null;
+    const { review: launch, completion: result } = window.octave;
+    return source === "result"
+      ? { key: `result ${repositoryId}`, getFiles: () => result.getFiles(discussionId), getFile: (path) => result.getFile(discussionId, path) }
+      : { key: `launch ${repositoryId}`, getFiles: () => launch.getFiles(discussionId, repositoryId), getFile: (path) => launch.getFile(discussionId, repositoryId, path) };
+  }, [discussionId, repositoryId, source, isKnown]);
+  const { look, lookNow } = useLook(code);
+  // A result has other lines than the checkout, so the comments do not fit to it.
+  const comments = useMemo(() => (isResult ? [] : review.comments.filter((comment) => comment.repositoryId === repositoryId)), [review.comments, repositoryId, isResult]);
   const states = useCommentStates(discussionId, look?.changes, review.comments);
 
   const files = useMemo((): TreeFile[] => {
@@ -89,7 +109,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
   useEffect(() => {
     if (openedPath === undefined && path !== undefined) setOpenedPath(path);
   }, [openedPath, path]);
-  const { shown, show, markShown } = useShownFile(discussionId, repositoryId, path);
+  const { shown, show, markShown } = useShownFile(code, path);
 
   const notes = useNotes({ reload, onReport: setReport, onAdded: () => {
     setReport(`Added to the draft of “${review.discussion.title}”. Nothing was sent.`);
@@ -114,6 +134,12 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
     if (!(await notes.keep())) return;
     setOpenedPath(undefined);
     go({ repositoryId: next, path: null });
+  };
+  const chooseSource = async (next: ReviewSource) => {
+    setReport("");
+    if (next === source || !(await notes.keep())) return;
+    setOpenedPath(undefined);
+    setChosenSource(next);
   };
   const showView = (view: ReviewView) => go({ view });
 
@@ -155,6 +181,12 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
       }
       return;
     }
+    if (isResult) {
+      if (!isStarted) return setChosenSource("launch");
+      setReport("This work was merged. Its comments belong to the checkout from before.");
+      onHandled();
+      return;
+    }
     if (!isLoaded) return;
     const target = files.find((file) => file.path === wanted.path || (wanted.side === "original" && file.change?.oldPath === wanted.path))?.path ?? wanted.path;
     if (path !== target) return void openFile(target);
@@ -164,7 +196,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
     if (wanted.side === "original" && place.view === "current") showView("unified");
     onHandled();
     void notes.start(wanted);
-  }, [wantedId, review, repositoryId, isLoaded, files, path, shown, narrow]);
+  }, [wantedId, review, repositoryId, isLoaded, files, path, shown, narrow, isResult, isStarted]);
 
   const viewedCount = files.filter(({ change }) => change?.viewed === "yes").length;
   const changeCount = look?.changes?.files.length ?? 0;
@@ -180,7 +212,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
     <div ref={root} className="review">
       <header>
         <div className="origin-discussion">
-          <small>Review for{review.discussion.isClosed && " the closed discussion"}</small>
+          <small>{review.isImplementation ? "Implementation · Review code" : "Review for"}{review.discussion.isClosed && (review.isImplementation ? " · Closed" : " the closed discussion")}</small>
           <strong title={review.discussion.title}>{review.discussion.title}</strong>
         </div>
         {review.repositories.length > 0 && (
@@ -191,11 +223,12 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
             onChange={(id) => void chooseRepository(id)}
           />
         )}
-        {look?.changes && <span className="head">{describeHead(look.changes.branch, look.changes.head)}{look.changes.base && ` · since ${nameBase(look.changes.base)}`}</span>}
+        {look?.changes && <span className="head">{describeHead(look.changes.branch, look.changes.head)}{look.changes.base && ` · ${isStarted ? "compared with" : isResult ? "into" : "since"} ${nameBase(look.changes.base)}`}</span>}
         <span className="report" role="status">
           {isStopped ? "Octave stopped working. Quit and start it again." : report || (draftCount > 0 ? `${draftCount} ${draftCount === 1 ? "comment" : "comments"} in the draft` : "")}
         </span>
       </header>
+      {completion.look?.status === "open" && <CompletionBar discussionId={discussionId} preview={completion.look.preview} source={source} disabled={isStopped} onSource={(next) => void chooseSource(next)} onReport={setReport} onChanged={completion.lookNow} />}
       {!repository ? (
         review.repositories.length === 0 ? (
           <Message title="No repository in this project">Add one in the settings of the project. Discussions work without it.</Message>
@@ -212,7 +245,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
       ) : !look ? (
         <div className="message" />
       ) : files.length === 0 && !shown?.file ? (
-        <Message title="No changes">The working tree is like {look.changes?.base ? nameBase(look.changes.base) : look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</Message>
+        <Message title="No changes">{isResult ? "The files of the destination stay" : "The working tree is"} like {look.changes?.base ? nameBase(look.changes.base) : look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</Message>
       ) : (
         <>
           <div className="toolbar">
@@ -229,8 +262,8 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
             <kbd aria-hidden title="D for the next view, Shift+D for the one before">
               D
             </kbd>
-            <span className="progress" role="status" title={`${viewedCount}/${changeCount} viewed`}>
-              {viewedCount}/{changeCount}<span> viewed</span>
+            <span className="progress" role="status" title={isResult ? undefined : `${viewedCount}/${changeCount} viewed`}>
+              {!isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
             </span>
             <button className="quiet" aria-label="Previous file" title="Previous file" disabled={index === 0 || files.length === 0} onClick={() => step(-1)}>
               <Icon name="back" />
@@ -250,7 +283,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
             </div>
             {shown && (
               <OpenFile
-                key={`${repositoryId} ${shown.path}`}
+                key={`${shown.key} ${shown.path}`}
                 shown={shown}
                 view={place.view}
                 base={look.changes?.base ?? null}
@@ -264,13 +297,14 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
                   if (outdated === "gone" && files.length > 0 && files.every((file) => file.path !== shown.path)) step(1);
                   else if (await notes.keep()) await show();
                 }}
-                onViewed={async (file, isViewed) => {
+                onViewed={isResult ? undefined : async (file, isViewed) => {
                   const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed).catch(() => undefined);
                   if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
                   markShown(isViewed);
                   lookNow();
                 }}
                 onSelect={(file, { side, start, end }, excerpt) => {
+                  if (isResult) return setReport(isStarted ? "This work was merged, so it takes no comments any more." : "Comments belong to the changes since launch. Switch to them first.");
                   if (excerpt.length > maxExcerptLength) return setReport("Too many lines for one comment. Mark fewer.");
                   setReport("");
                   const existing = comments.find((comment) => comment.side === side && comment.start === start && comment.end === end && comment.revision.version === file[side].version && comment.path === pathOn(file, side));
@@ -313,7 +347,8 @@ interface OpenFileProps {
   states: ReturnType<typeof useCommentStates>;
   notes: ReturnType<typeof useNotes>;
   onRefresh: () => Promise<void>;
-  onViewed: (file: ReviewFile, isViewed: boolean) => Promise<void>;
+  /** Missing when nothing can be marked. */
+  onViewed: ((file: ReviewFile, isViewed: boolean) => Promise<void>) | undefined;
   onSelect: (file: ReviewFile, range: LineRange, excerpt: string) => Promise<void> | void;
 }
 
@@ -348,7 +383,7 @@ function OpenFile({ shown, base, view, problem, outdated, comments, states, note
             <ins>+{counts.added}</ins> <del>−{counts.removed}</del>
           </span>
         )}
-        {file && (
+        {file && onViewed && (
           <button className="mark-viewed" aria-pressed={file.isViewed} onClick={() => void onViewed(file, !file.isViewed)}>
             {file.isViewed && <Icon name="check" />} {file.isViewed ? "Viewed" : "Mark viewed"}
           </button>

@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { CompletionStore } from "../completion/store.ts";
 import type { AgentSelection, Implementation, ImplementationIssue, ImplementationScope, ImplementationStatus, LaunchRequest, SetupState } from "@octave/contracts";
 
 /** What a window does not get. */
@@ -22,6 +23,7 @@ export interface Progress {
   setupExitCode: number | null;
   setupOutput: string;
   issue: ImplementationIssue | null;
+  targetRef: string;
 }
 
 const columnOf: Record<keyof Progress, string> = {
@@ -34,15 +36,16 @@ const columnOf: Record<keyof Progress, string> = {
   setupExitCode: "setup_exit_code",
   setupOutput: "setup_output",
   issue: "issue",
+  targetRef: "target_ref",
 };
 
 const select = `
   SELECT i.id, i.request, i.discussion_id AS discussionId, i.planning_discussion_id AS planningDiscussionId, i.repository_id AS repositoryId, r.path AS repositoryPath,
     i.scope, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
-    i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue
+    i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue, i.target_ref AS targetRef
   FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id`;
 
-interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" | "setup" | "issue" | "repositoryName"> {
+interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" | "setup" | "issue" | "repositoryName" | "completion"> {
   request: string;
   scope: string;
   agent: string;
@@ -55,16 +58,18 @@ interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" |
 /** The implementations of a profile. The connection belongs to the store of the core. */
 export class ImplementationStore {
   readonly #database: DatabaseSync;
+  readonly #completions: CompletionStore;
 
-  constructor(database: DatabaseSync) {
+  constructor(database: DatabaseSync, completions: CompletionStore) {
     this.#database = database;
+    this.#completions = completions;
   }
 
-  add({ id, request, discussionId, planningDiscussionId, repositoryId, scope, baseRef, agent, setupCommand, base }: Pick<StoredImplementation, "id" | "request" | "discussionId" | "planningDiscussionId" | "repositoryId" | "scope" | "baseRef" | "agent" | "setupCommand" | "base">) {
+  add({ id, request, discussionId, planningDiscussionId, repositoryId, scope, baseRef, agent, setupCommand, base, targetRef }: Pick<StoredImplementation, "id" | "request" | "discussionId" | "planningDiscussionId" | "repositoryId" | "scope" | "baseRef" | "agent" | "setupCommand" | "base" | "targetRef">) {
     this.#database
       .prepare(
-        `INSERT INTO implementations (id, launch_id, request, discussion_id, planning_discussion_id, repository_id, revision_id, scope, base_ref, agent, setup_command, created_at, base, status, setup_state)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'preparing', ?)`,
+        `INSERT INTO implementations (id, launch_id, request, discussion_id, planning_discussion_id, repository_id, revision_id, scope, base_ref, agent, setup_command, created_at, base, target_ref, status, setup_state)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'preparing', ?)`,
       )
       .run(
         id,
@@ -80,6 +85,7 @@ export class ImplementationStore {
         setupCommand,
         new Date().toISOString(),
         base,
+        targetRef,
         setupCommand === null ? "none" : "waiting",
       );
   }
@@ -126,11 +132,12 @@ export class ImplementationStore {
       agent: JSON.parse(agent) as AgentSelection,
       setup: { state: setupState, exitCode: setupExitCode, output: setupOutput },
       issue: issue === null ? null : (JSON.parse(issue) as ImplementationIssue),
+      completion: this.#completions.view(row.id),
     }));
   }
 }
 
 /** Picked one by one, because a window gets no path of a checkout that it could send back. */
-export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue }: StoredImplementation): Implementation {
-  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue };
+export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue, targetRef, completion }: StoredImplementation): Implementation {
+  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue, targetRef, completion };
 }

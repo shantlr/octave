@@ -24,14 +24,26 @@ export function implementAlone(agent: FakeClaude | FakeCodex, step = 3000) {
   void (agent instanceof FakeClaude ? implementWithClaude(agent, step) : implementWithCodex(agent, step));
 }
 
+/** What a review asks for before a merge. Undefined for any other message. */
+function prepareMerge(folder: string, text: string) {
+  if (text.includes("These are the files that I saw")) {
+    commit(folder, "Change one more line");
+    return "I committed the files that you named, and left nothing out.";
+  }
+  const target = /Merge commit ([0-9a-f]{40,64}) into/.exec(text)?.[1];
+  if (!target) return undefined;
+  git(folder, "merge", "--quiet", "--strategy-option", "ours", "--message", "Merge the destination", target);
+  return "I merged it. Where both had changed the same line, the line of this branch stays.";
+}
+
 /** One change to a file, and a second one for each later message. */
 function edit(folder: string, count: number) {
   const path = join(folder, "src/price.ts");
   writeFileSync(path, `${readFileSync(path, "utf8")}export const ${count === 1 ? 'currency = "EUR"' : `change${newId()} = true`};\n`);
 }
-const commit = (folder: string) => {
+const commit = (folder: string, message = "Add the currency") => {
   git(folder, "add", "--all");
-  git(folder, "commit", "--quiet", "--message", "Add the currency");
+  git(folder, "commit", "--quiet", "--message", message);
 };
 
 async function implementWithClaude(claude: FakeClaude, step: number) {
@@ -46,7 +58,9 @@ async function implementWithClaude(claude: FakeClaude, step: number) {
   claude.toolEnds("look");
   claude.says("I am changing `src/price.ts`.");
   await Promise.race([wait(step), stopped(claude)]);
-  if (claude.interrupts.length === 0) {
+  const prepared = claude.interrupts.length === 0 ? prepareMerge(claude.folder, first!.text) : undefined;
+  if (prepared) claude.says(prepared);
+  else if (claude.interrupts.length === 0) {
     edit(claude.folder, isFirst ? 1 : 2);
     if (isFirst) {
       const command = { name: "Bash", input: { command: "git commit --all --message 'Add the currency'" } };
@@ -72,8 +86,9 @@ async function implementWithCodex(codex: FakeCodex, step: number) {
   codex.says(turnId, "I am changing `src/price.ts`.");
   await Promise.race([wait(step), stopped(codex)]);
   if (codex.interrupts.length > 0) return codex.completes(turnId, "interrupted");
-  edit(folder, 2);
-  codex.says(turnId, "I changed one line, and did not commit it.");
+  const prepared = prepareMerge(folder, first!.text);
+  if (!prepared) edit(folder, 2);
+  codex.says(turnId, prepared ?? "I changed one line, and did not commit it.");
   codex.uses(turnId, 700);
   codex.completes(turnId);
 }

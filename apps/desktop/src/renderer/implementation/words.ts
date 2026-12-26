@@ -1,4 +1,4 @@
-import { choicesFor, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult } from "@octave/contracts";
+import { branchNameOf, choicesFor, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult, type WorkspaceSnapshot } from "@octave/contracts";
 import { describeAgent, problems } from "../agent-choice.tsx";
 
 /** For the row in the list. After the start, the runs of the discussion say more. */
@@ -14,17 +14,32 @@ const statusWords: Record<Exclude<ImplementationStatus, "started">, string> = {
 };
 
 /** Undefined when nothing is left to say about its checkout. */
-export function describeStatus({ status, issue }: Implementation) {
+export function describeStatus({ status, issue, completion }: Implementation) {
+  if (completion?.status === "merging") return "Merging";
+  if (completion?.status === "uncertain") return "Check merge";
+  if (completion) return completion.cleanup.state === "pending" && completion.cleanup.issue ? "Cleanup pending" : "Merged";
   if (status !== "started") return statusWords[status];
   return issue ? "Blocked" : undefined;
 }
 
 /** It does not go on by itself. */
 export function needsPerson(implementation: Implementation) {
+  const { completion } = implementation;
+  if (completion) return completion.status === "uncertain" || (completion.cleanup.state === "pending" && completion.cleanup.issue !== null);
   return implementation.status !== "setting-up" && choicesFor(implementation).length > 0;
 }
 
+/** Why its agent gets nothing now. Undefined when it does. */
+export function explainSilence({ status, issue, completion }: Implementation) {
+  if (completion?.status === "merged") return `Merged into ${branchNameOf(completion.targetRef)}. Start a new implementation to go on.`;
+  if (completion) return "The agent gets nothing until the merge is settled.";
+  if (status !== "started") return "You can write to the agent after it has started.";
+  return issue ? "The agent gets nothing until the checkout is ready." : undefined;
+}
+
 export const shortCommit = (commit: string) => commit.slice(0, 7);
+/** The full names of the branches of all implementations. None of them can be a destination. */
+export const ownBranchesOf = ({ implementations }: Pick<WorkspaceSnapshot, "implementations">) => new Set(implementations.flatMap(({ branch }) => (branch === null ? [] : [`refs/heads/${branch}`])));
 export const scopeName = ({ scope }: Pick<Implementation, "scope">) => (scope.type === "brief" ? "Approved brief" : "Goal");
 
 const titles: Record<string, string> = {
@@ -51,7 +66,7 @@ const buttonWords: [string, string][] = [
 const inButtons = (message: string) => buttonWords.reduce((text, [from, to]) => text.replaceAll(from, to), message);
 
 /** What happened, and what that means. Undefined while everything goes well. */
-export function explain({ status, issue, setup }: Implementation): { title: string; text: string } | undefined {
+export function explain({ status, issue, setup, completion }: Implementation): { title: string; text: string } | undefined {
   switch (status) {
     case "interrupted":
       return { title: "Octave ended while it prepared the checkout", text: "The agent got nothing. Octave looks at the checkout again before it goes on." };
@@ -62,7 +77,7 @@ export function explain({ status, issue, setup }: Implementation): { title: stri
     case "agent-refused":
       return { title: "The agent did not get this", text: issue?.code === "no-agent" ? "Choose an agent below." : `${problems[issue?.code as keyof typeof problems] ?? "It was not accepted."} You can change the agent below.` };
     default:
-      return issue ? { title: titles[issue.code] ?? "The checkout cannot be used", text: inButtons(issue.message) } : undefined;
+      return issue && !completion ? { title: titles[issue.code] ?? "The checkout cannot be used", text: inButtons(issue.message) } : undefined;
   }
 }
 

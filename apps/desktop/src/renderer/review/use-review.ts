@@ -1,14 +1,12 @@
 import type { CodeCommentState, RepositoryChanges, ReviewFile, ReviewResults, ReviewState } from "@octave/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
-
-/** After each look at the disk, at least this long, and ten times as long as the look took. */
-const pause = 2000;
+import { useRepeatedLook } from "../looking.ts";
 
 type Rejection = Extract<ReviewResults["review.files"], { status: "rejected" }>["reason"];
 
 /** What the disk said last. `at` is when the question was asked, so it is never taken for newer than it is. */
 export interface Look {
-  repositoryId: string;
+  key: string;
   at: number;
   changes: RepositoryChanges | undefined;
   problem: Rejection | undefined;
@@ -16,7 +14,7 @@ export interface Look {
 
 /** What is on the screen. It stays the same until the person asks for the latest version. */
 export interface ShownFile {
-  repositoryId: string;
+  key: string;
   path: string;
   at: number;
   file: ReviewFile | undefined;
@@ -45,71 +43,43 @@ export function useReviewState(discussionId: string) {
   return { review, reload, isStopped };
 }
 
-/** Looks at the disk again and again, but not while nobody can see it. */
-export function useLook(discussionId: string, repositoryId: string | null) {
+/** Where a review gets its files from. The key changes whenever the same path can mean something else. */
+export interface CodeSource {
+  key: string;
+  getFiles: () => Promise<ReviewResults["review.files"]>;
+  getFile: (path: string) => Promise<ReviewResults["review.file"]>;
+}
+
+export function useLook(source: CodeSource | null) {
   const [look, setLook] = useState<Look>();
-  const lookNow = useRef(() => {});
-
-  useEffect(() => {
-    if (repositoryId === null) return;
-    let isCurrent = true;
-    let isLooking = false;
-    let isWanted = false;
-    let timer: number | undefined;
-    const check = async () => {
-      if (isLooking) {
-        isWanted = true;
-        return;
-      }
-      clearTimeout(timer);
-      isLooking = true;
-      const at = performance.now();
-      if (!document.hidden) {
-        const result = await window.octave.review.getFiles(discussionId, repositoryId).catch(() => undefined);
-        if (!isCurrent) return;
-        const [changes, problem] = result?.status === "loaded" ? [result.changes, undefined] : [undefined, result?.reason ?? "failed"];
-        // An equal list keeps its identity, so nothing is drawn again for it.
-        setLook((last) => ({ repositoryId, at, problem, changes: last?.repositoryId === repositoryId && JSON.stringify(changes) === JSON.stringify(last.changes) ? last.changes : changes }));
-      }
-      isLooking = false;
-      if (isWanted) {
-        isWanted = false;
-        void check();
-      } else timer = window.setTimeout(check, Math.max(pause, 10 * (performance.now() - at)));
-    };
-    lookNow.current = () => void check();
-    const onFocus = () => void check();
-    window.addEventListener("focus", onFocus);
-    void check();
-    return () => {
-      isCurrent = false;
-      clearTimeout(timer);
-      window.removeEventListener("focus", onFocus);
-      lookNow.current = () => {};
-    };
-  }, [discussionId, repositoryId]);
-
-  // Right after a switch, the last answer is still that of the other repository.
-  return { look: look?.repositoryId === repositoryId ? look : undefined, lookNow: useCallback(() => lookNow.current(), []) };
+  const key = source?.key ?? null;
+  const lookNow = useRepeatedLook(key, async () => {
+    const at = performance.now();
+    const result = await source!.getFiles().catch(() => undefined);
+    const [changes, problem] = result?.status === "loaded" ? [result.changes, undefined] : [undefined, result?.reason ?? "failed"];
+    // An equal list keeps its identity, so nothing is drawn again for it.
+    return () => setLook((last) => ({ key: key!, at, problem, changes: last?.key === key && JSON.stringify(changes) === JSON.stringify(last.changes) ? last.changes : changes }));
+  });
+  // Right after a switch, the last answer is still that of the other source.
+  return { look: look?.key === key ? look : undefined, lookNow };
 }
 
 /** Reads the file at a path once. The last one stays on the screen until the next one is there. */
-export function useShownFile(discussionId: string, repositoryId: string | null, path: string | undefined) {
+export function useShownFile(source: CodeSource | null, path: string | undefined) {
   const [shown, setShown] = useState<ShownFile>();
   const latest = useRef(0);
 
   const show = useCallback(async () => {
     const request = ++latest.current;
-    if (repositoryId === null || path === undefined) return setShown(undefined);
-    const result = await window.octave.review.getFile(discussionId, repositoryId, path).catch(() => undefined);
+    if (source === null || path === undefined) return setShown(undefined);
+    const result = await source.getFile(path).catch(() => undefined);
     // Another file was opened in the meantime.
     if (request !== latest.current) return;
-    setShown({ repositoryId, path, at: performance.now(), file: result?.status === "loaded" ? result.file : undefined, problem: result?.status === "loaded" ? undefined : (result?.reason ?? "failed") });
-  }, [discussionId, repositoryId, path]);
+    setShown({ key: source.key, path, at: performance.now(), file: result?.status === "loaded" ? result.file : undefined, problem: result?.status === "loaded" ? undefined : (result?.reason ?? "failed") });
+  }, [source, path]);
 
   useEffect(() => void show(), [show]);
-  // A path means something else in another repository.
-  return { shown: shown?.repositoryId === repositoryId ? shown : undefined, show, markShown: (isViewed: boolean) => setShown((current) => current && { ...current, file: current.file && { ...current.file, isViewed } }) };
+  return { shown: shown?.key === source?.key ? shown : undefined, show, markShown: (isViewed: boolean) => setShown((current) => current && { ...current, file: current.file && { ...current.file, isViewed } }) };
 }
 
 /** Compares the comments with the disk whenever one of these values changes. Asks one question at a time, however slow the disk is. */

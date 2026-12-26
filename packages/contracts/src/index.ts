@@ -1,6 +1,7 @@
 export * from "./agents.ts";
 export * from "./brief.ts";
 export * from "./comments.ts";
+export * from "./completion.ts";
 export * from "./design-request.ts";
 export * from "./designs.ts";
 export * from "./fenced-html.ts";
@@ -14,6 +15,7 @@ export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefExportCommand, type BriefResults, type BriefWork } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
+import { parseCompletionCommand, type CompletionBridge, type CompletionCommand, type CompletionResults } from "./completion.ts";
 import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import { parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
@@ -222,9 +224,9 @@ export type CoreCommand =
   | MemoryCommand
   | ImplementationCommand;
 
-export type Command = CoreCommand | ImplementationReadCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type Command = CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
-export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults {
+export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults, CompletionResults {
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -299,6 +301,7 @@ export interface OctaveBridge {
   review: ReviewBridge;
   memory: MemoryBridge;
   implementations: ImplementationBridge;
+  completion: CompletionBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
   openLink(address: string): Promise<CommandResults["link.open"]>;
@@ -551,7 +554,7 @@ export function parseCommand(value: unknown): Command {
     }
     default: {
       const read: CommandReader = { fields, id: parseId, text: parseText, object, count: parseCount, refuse };
-      return parseBriefCommand(input, read, parseSelection) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? refuse("Unknown command");
+      return parseBriefCommand(input, read, parseSelection) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? refuse("Unknown command");
     }
   }
 }

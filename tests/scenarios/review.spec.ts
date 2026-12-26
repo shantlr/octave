@@ -129,7 +129,7 @@ test("a repository is optional, joins a project in its settings, and is never wr
     // A folder inside leads to its checkout.
     await pick(octave, join(root, "src/lib"));
     await add.click();
-    await expect(list.getByRole("listitem")).toHaveText([`app${root}`]);
+    await expect(list.getByRole("listitem")).toHaveText([`app${root}Save first. Then you can choose here how finished work is merged.`]);
     await add.click();
     await expect(list.getByRole("alert")).toHaveText("This repository is in the list already.");
     await pick(octave, second);

@@ -36,7 +36,7 @@ export function git(folder: string, args: string[], { input, accepts = [], isRaw
     GIT_TERMINAL_PROMPT: "0",
     GIT_OPTIONAL_LOCKS: "0",
     GIT_NO_LAZY_FETCH: "1",
-    // Only for reflogs. Nothing here makes a commit.
+    // For reflogs. Who makes a commit says so with its variables.
     GIT_COMMITTER_NAME: "Octave",
     GIT_COMMITTER_EMAIL: "octave@localhost",
     ...variables,
@@ -61,7 +61,7 @@ export async function changeGit(folder: string, args: string[], options: GitOpti
   const { output } = await git(folder, ["config", "--name-only", "-z", "--get-regexp", "^hook\\..+\\."], { accepts: [1] });
   const hooks = [...new Set(output.split("\0").filter((name) => name !== "").map((name) => name.slice(0, name.lastIndexOf("."))))];
   const off = hooks.flatMap((hook, index) => [[`GIT_CONFIG_KEY_${index}`, `${hook}.enabled`], [`GIT_CONFIG_VALUE_${index}`, "false"]]);
-  return git(folder, args, { ...options, variables: { GIT_CONFIG_COUNT: String(hooks.length), ...Object.fromEntries(off) } });
+  return git(folder, args, { ...options, variables: { ...options.variables, GIT_CONFIG_COUNT: String(hooks.length), ...Object.fromEntries(off) } });
 }
 
 export async function hasRef(folder: string, ref: string) {

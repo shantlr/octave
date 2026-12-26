@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { CompletionStore } from "../completion/store.ts";
 import { reviewTreeWidths, type CodeComment, type ProjectRepository, type ReviewView } from "@octave/contracts";
 
 const commentColumns = `id, discussion_id AS discussionId, repository_id AS repositoryId, repository_name AS repositoryName, path, side,
@@ -14,14 +15,19 @@ const readComment = ({ head, base, version, isAdded, ...row }: CommentRow): Code
 /** The review tables of a profile. The connection belongs to the store of the core. */
 export class ReviewStore {
   readonly #database: DatabaseSync;
+  readonly #completions: CompletionStore;
 
-  constructor(database: DatabaseSync) {
+  constructor(database: DatabaseSync, completions: CompletionStore) {
     this.#database = database;
+    this.#completions = completions;
   }
 
   repositories(projectId?: string): ProjectRepository[] {
     const rows = this.#all(`SELECT id, project_id AS projectId, path FROM project_repositories WHERE removed_at IS NULL AND project_id = coalesce(?, project_id) ORDER BY position, rowid`, projectId ?? null) as Omit<ProjectRepository, "name">[];
-    return rows.map((row) => ({ ...row, name: basename(row.path) || row.path }));
+    return rows.map((row) => {
+      const delivery = this.#completions.delivery(row.id);
+      return { ...row, name: basename(row.path) || row.path, ...(delivery && { delivery }) };
+    });
   }
 
   /** Also one that left its project. */

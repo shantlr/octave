@@ -4,6 +4,7 @@ import { BriefStore } from "./brief/store.ts";
 import { DesignStore } from "./designs/store.ts";
 import { StartupError } from "./errors.ts";
 import { IdeaStore } from "./ideas/store.ts";
+import { CompletionStore } from "./completion/store.ts";
 import { ImplementationStore } from "./implementations/store.ts";
 import { MemoryStore } from "./memory/capture/store.ts";
 import { migrate, migrations as schema, transaction } from "./migrations.ts";
@@ -59,6 +60,7 @@ export class Store {
   readonly review: ReviewStore;
   readonly implementations: ImplementationStore;
   readonly memory: MemoryStore;
+  readonly completions: CompletionStore;
 
   constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false) {
     this.#database = open(path);
@@ -82,8 +84,9 @@ export class Store {
     this.briefs = new BriefStore(this.#database);
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
-    this.review = new ReviewStore(this.#database);
-    this.implementations = new ImplementationStore(this.#database);
+    this.completions = new CompletionStore(this.#database);
+    this.review = new ReviewStore(this.#database, this.completions);
+    this.implementations = new ImplementationStore(this.#database, this.completions);
     this.memory = new MemoryStore(this.#database);
   }
 

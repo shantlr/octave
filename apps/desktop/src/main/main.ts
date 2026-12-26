@@ -128,7 +128,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     // A command that is cut off has to be decided about later.
     if (event.type === "implementation.changed") {
       const { id } = event.implementation;
-      if (isPreparing(event.implementation)) liveRuns.set(id, "streaming");
+      if (isPreparing(event.implementation) || event.implementation.completion?.status === "merging") liveRuns.set(id, "streaming");
       else liveRuns.delete(id);
     }
     window?.webContents.send(channels.workspaceEvent, event);

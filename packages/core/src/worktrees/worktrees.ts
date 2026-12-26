@@ -64,7 +64,7 @@ export type WorktreeStep = "recorded" | "branch-created" | "checkout-linked" | "
 
 /** Only IDs, fixed words and numbers. No path, branch, file name or Git output. */
 export interface WorktreeEvent extends Partial<ImplementationKey> {
-  operation: "prepare" | "recover" | "cleanup" | "open-writer";
+  operation: "prepare" | "recover" | "cleanup" | "open-writer" | "complete";
   outcome: "step" | "done" | "refused" | "failed";
   step?: WorktreeStep;
   reason?: string;
@@ -195,8 +195,19 @@ export class Worktrees {
     });
   }
 
-  /** Call this only when the person asked for it. Deletes the checkout with its ignored files, and keeps the branch with its commits. */
-  cleanup(key: ImplementationKey): Promise<WorktreeInspection> {
+  /**
+   * Runs `work` while nothing else happens to this repository: no preparation, no cleanup, and no agent can start. An agent that
+   * is already there shows in the inspection.
+   */
+  exclusively<Result>(key: ImplementationKey, work: (inspection: WorktreeInspection) => Promise<Result>): Promise<Result> {
+    return this.#operate("complete", key, async () => work(await this.#inspect(this.#find(key))));
+  }
+
+  /**
+   * Call this only when the person asked for it. Deletes the checkout with its ignored files, and keeps the branch with its commits.
+   * `check` can refuse for reasons of the caller, by throwing. It runs last, while nothing else happens to this repository.
+   */
+  cleanup(key: ImplementationKey, check?: (binding: WorktreeBinding) => Promise<void>): Promise<WorktreeInspection> {
     return this.#operate("cleanup", key, async (report) => {
       let record = this.#find(key);
       if (record.state === "removing") record = await this.#reconcile(record, report);
@@ -220,6 +231,7 @@ export class Worktrees {
 
       const blockers = await this.#findBlockers(record, admin);
       if (blockers.length > 0) throw refuseCleanup(blockers);
+      await check?.(bindingOf(record));
       return this.#inspect(await this.#remove(record, admin, report));
     });
   }

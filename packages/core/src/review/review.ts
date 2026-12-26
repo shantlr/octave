@@ -157,6 +157,7 @@ export class Review {
     const isThere = repositories.some(({ id }) => id === place?.repositoryId);
     return {
       discussion: { title: discussion.title, isClosed: discussion.closedAt !== null },
+      isImplementation: this.#store.implementations.findByDiscussion(discussionId) !== undefined,
       repositories,
       // With only one there is nothing to choose.
       repositoryId: isThere ? place!.repositoryId : repositories.length === 1 ? repositories[0]!.id : null,

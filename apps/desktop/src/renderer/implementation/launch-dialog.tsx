@@ -1,4 +1,4 @@
-import { findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type ImplementationResults, type LaunchSource, type ProjectRepository, type WorkspaceSnapshot } from "@octave/contracts";
+import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type ImplementationResults, type LaunchSource, type ProjectRepository, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { AgentFields, describeAgent, problems } from "../agent-choice.tsx";
 import { Dialog, Icon } from "../controls.tsx";
@@ -7,7 +7,7 @@ import { Select } from "../select.tsx";
 import { isSendShortcut } from "../shortcuts.ts";
 import "./implementation.css";
 import { StartedFrom } from "./started-from.tsx";
-import { explainLaunch, shortCommit } from "./words.ts";
+import { explainLaunch, ownBranchesOf, shortCommit } from "./words.ts";
 
 /** What is about to be implemented, and the projects whose repositories can be meant. */
 export type LaunchIntent = { type: "brief"; revision: BriefRevision; projectIds: string[] } | { type: "goal"; discussionId: string | null; projectIds: string[] };
@@ -37,7 +37,16 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
   const look = useBase(repository?.id);
   const base = look?.status === "found" ? look.base : undefined;
   const [chosenRef, setChosenRef] = useState<{ repositoryId: string; ref: string }>();
-  const branch = base?.branches.find(({ ref }) => ref === (chosenRef?.repositoryId === repository?.id ? chosenRef?.ref : undefined)) ?? base?.branches.find(({ isCurrent }) => isCurrent);
+  // The branch of the settings comes first. When it is gone, the person chooses, and no other one takes its place.
+  const configuredRef = repository?.delivery?.targetRef ?? null;
+  const isConfiguredMissing = base !== undefined && configuredRef !== null && !base.branches.some(({ ref }) => ref === configuredRef);
+  const chosen = chosenRef?.repositoryId === repository?.id ? chosenRef?.ref : undefined;
+  const branch = base?.branches.find(({ ref }) => ref === chosen) ?? base?.branches.find(({ ref, isCurrent }) => (configuredRef === null ? isCurrent : ref === configuredRef));
+  const ownBranches = ownBranchesOf(workspace);
+  const targets = base?.branches.filter(({ ref }) => !ownBranches.has(ref)) ?? [];
+  const [chosenTarget, setChosenTarget] = useState<{ repositoryId: string; ref: string }>();
+  const wantedTarget = (chosenTarget?.repositoryId === repository?.id ? chosenTarget?.ref : undefined) ?? configuredRef ?? branch?.ref;
+  const target = targets.find(({ ref }) => ref === wantedTarget);
   const [selection, setSelection] = useState(agent);
   const agentProblem = selection ? findSelectionProblem(workspace.catalog, selection) : undefined;
   const [isAgentOpen, setIsAgentOpen] = useState(!agent || findSelectionProblem(workspace.catalog, agent) !== undefined);
@@ -46,14 +55,14 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
   const [isSetupOpen, setIsSetupOpen] = useState(false);
   const [problem, setProblem] = useState("");
   const [isStarting, setIsStarting] = useState(false);
-  const canStart = !disabled && !isStarting && repository !== undefined && branch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
+  const canStart = !disabled && !isStarting && repository !== undefined && branch !== undefined && target !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
   const earlier = intent.type === "brief" ? workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === intent.revision.id) : [];
 
   const start = async () => {
     if (!canStart) return;
     setIsStarting(true);
     const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), discussionId: intent.discussionId };
-    const result = await window.octave.implementations.launch({ launchId, source, repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, selection, setupCommand: setup.trim() || null }).catch(() => undefined);
+    const result = await window.octave.implementations.launch({ launchId, source, repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, targetRef: target.ref, selection, setupCommand: setup.trim() || null }).catch(() => undefined);
     if (result?.status === "accepted") return onLaunched(result.discussionId);
     setProblem(explainLaunch(result));
     setIsStarting(false);
@@ -63,6 +72,7 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
     if (problem) return problem;
     if (repositories.length > 0 && !repository) return "Choose a repository.";
     if (base && !branch) return "Choose a branch to start from.";
+    if (base && !target) return "Choose a branch to merge into.";
     if (!selection) return "Choose an agent.";
     return agentProblem ? problems[agentProblem] : "";
   };
@@ -116,6 +126,7 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
               )}
               <div className="launch-base">
                 {look?.status === "rejected" && <p role="alert">{repositoryProblems[look.reason]}</p>}
+                {isConfiguredMissing && !branch && base.branches.length > 0 && <p role="alert">The settings of the project name {branchNameOf(configuredRef)}, but there is no such local branch. Choose where to start.</p>}
                 {base?.branches.length === 0 && <p role="alert">This repository has no commit on a local branch yet. Commit something first.</p>}
                 {branch && (
                   <>
@@ -127,6 +138,14 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
                 )}
               </div>
             </div>
+          )}
+          {repository && base && base.branches.length > 0 && (
+            <Select
+              label="Merge into"
+              value={target?.ref ?? ""}
+              options={[...(target ? [] : [{ value: "", label: "Choose…", disabled: true }]), ...targets.map(({ ref, name }) => ({ value: ref, label: name }))]}
+              onChange={(ref) => setChosenTarget({ repositoryId: repository.id, ref })}
+            />
           )}
           {isAgentOpen ? (
             <AgentFields catalog={workspace.catalog} value={selection ?? "none"} others={selection ? [] : [{ value: "none", label: "Choose…" }]} onChange={(value) => setSelection(typeof value === "string" ? null : value)} />

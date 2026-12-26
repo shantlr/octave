@@ -1,7 +1,8 @@
-import { maxTitleLength, projectColors, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { maxTitleLength, projectColors, type Discussion, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Tile } from "./controls.tsx";
+import { ownBranchesOf } from "./implementation/words.ts";
 import { RepositoriesField, type RepositoryChoice } from "./review/repositories-field.tsx";
 
 const colorNames = ["Purple", "Teal", "Orange", "Plum", "Blue", "Pink"];
@@ -13,7 +14,7 @@ interface ProjectEditorProps {
   workspace: WorkspaceSnapshot;
   problem: string;
   /** Resolves to false when the project was not saved. */
-  onSave: (project: Project, repositoryPaths: string[]) => Promise<boolean>;
+  onSave: (project: Project, repositoryPaths: string[], /** Only the changed ones, by repository. */ deliveries: ReadonlyMap<string, RepositoryDelivery>) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
   const [repositories, setRepositories] = useState(originalRepositories);
   const [isSaving, setIsSaving] = useState(false);
   const { name, color, agentOverride } = edited;
+  const deliveries = new Map(repositories.flatMap(({ id, delivery }) => (id !== undefined && delivery && JSON.stringify(delivery) !== JSON.stringify(originalRepositories.find((known) => known.id === id)?.delivery) ? [[id, delivery] as const] : [])));
   const canSave = name.trim() !== "" && !isSaving;
 
   return (
@@ -33,7 +35,7 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
           event.preventDefault();
           if (!canSave) return;
           setIsSaving(true);
-          if (!(await onSave(edited, repositories.map(({ path }) => path)))) setIsSaving(false);
+          if (!(await onSave(edited, repositories.map(({ path }) => path), deliveries))) setIsSaving(false);
         }}
       >
         <h2>{project ? "Project settings" : "New project"}</h2>
@@ -59,7 +61,7 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
           value={agentOverride ? (agentOverride.selection ?? "ask") : "inherit"}
           onChange={(value) => setEdited({ ...edited, agentOverride: value === "inherit" ? null : { selection: typeof value === "string" ? null : value } })}
         />
-        <RepositoriesField repositories={repositories} onChange={setRepositories} />
+        <RepositoriesField repositories={repositories} ownBranches={ownBranchesOf(workspace)} onChange={setRepositories} />
         <footer>
           <span role="alert">{problem}</span>
           <button type="button" className="quiet" onClick={onClose}>

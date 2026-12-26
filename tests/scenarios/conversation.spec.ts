@@ -336,6 +336,15 @@ test("a narrow pane scrolls code and tables inside the reply", async ({ lab }) =
   for (let step = 0; step < 11; step += 1) await page.keyboard.press("ArrowRight");
   await expect.poll(async () => (await page.getByRole("navigation", { name: "Workspace" }).boundingBox())!.width).toBe(420);
   await expect.poll(() => fromEnd(octave)).toBeLessThan(2);
+  await test.step("a scroll that the browser makes while the pane changes its size does not leave the end", async () => {
+    await thread(octave).evaluate(async (element) => {
+      element.style.cssText = "flex: none; height: 200px";
+      element.scrollTop -= 40;
+      await new Promise((done) => setTimeout(done, 100));
+      element.style.cssText = "";
+    });
+    await expect.poll(() => fromEnd(octave)).toBeLessThan(2);
+  });
   const hint = page.locator(".composer [role=status]");
   await octave.message.fill("Wait");
   await expect(hint).toHaveText("");

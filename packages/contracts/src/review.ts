@@ -1,3 +1,4 @@
+import type { RepositoryDelivery } from "./completion.ts";
 import type { CommandReader } from "./ideas.ts";
 
 /** A local checkout that belongs to a project. Octave only reads it. An implementation works in a checkout of its own. */
@@ -8,6 +9,8 @@ export interface ProjectRepository {
   path: string;
   /** The last part of the path. */
   name: string;
+  /** Missing until the person has chosen something. */
+  delivery?: RepositoryDelivery;
 }
 
 export const reviewViews = ["unified", "split", "current"] as const;
@@ -110,6 +113,8 @@ export interface ReviewFile extends Omit<ChangedFile, "viewed"> {
 /** The part of a review that Octave keeps. */
 export interface ReviewState {
   discussion: { title: string; isClosed: boolean };
+  /** Its work can be merged from here. */
+  isImplementation: boolean;
   /** Of the home project first, then of the projects it is linked to. */
   repositories: (ProjectRepository & { projectName: string })[];
   /** `null` until one was chosen, and after the chosen one left the project. */

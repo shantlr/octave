@@ -9,6 +9,7 @@ import {
   type AnswerResult,
   type CancelResult,
   type ChangeResult,
+  type CompletionCommand,
   type CommandResults,
   type CoreCommand,
   type Decision,
@@ -33,6 +34,7 @@ import {
 } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
+import { Completions, type CompletionStep } from "./completion/completions.ts";
 import { Briefs } from "./brief/briefs.ts";
 import { Designs } from "./designs/designs.ts";
 import { connectInWorkspace } from "./implementations/connection.ts";
@@ -68,6 +70,8 @@ export interface CoreOptions {
   memory?: MemoryOptions;
   /** Takes the place of the storage of project knowledge in a test. */
   memoryPort?: (store: Store) => MemoryPort;
+  /** Runs when a step of a merge is on disk. Tests use it to stop there. */
+  afterCompletionStep?: (step: CompletionStep) => void | Promise<void>;
 }
 
 interface Submission {
@@ -122,6 +126,7 @@ export class Core {
   /** For whoever answers a command about the memory. An edit here is a change like any other, so every window hears of it. */
   readonly knowledge: MemoryPort;
   readonly #recall: Recall;
+  readonly #completions: Completions;
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
   /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
@@ -218,6 +223,15 @@ export class Core {
       countEdits: (path) => this.review.countChanges(path),
       folder: options.implementationFolder,
     });
+    this.#completions = new Completions({
+      store: this.#store,
+      record: options.record,
+      implementations: this.#implementations,
+      change: (work) => this.#change(work),
+      submit: (message) => this.#submit({ ...message, origin: "user" }),
+      isBusy: (discussionId) => this.#isBusy(discussionId),
+      afterStep: options.afterCompletionStep,
+    });
     this.#memory.start();
   }
 
@@ -279,7 +293,7 @@ export class Core {
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
       case "discussion.close":
         // Work nobody can see would keep running, so it has to be stopped first.
-        if (this.#isBusy(command.discussionId) || this.#implementations.isBusy(command.discussionId)) return { status: "rejected", reason: "run-active" };
+        if (this.#isBusy(command.discussionId) || this.#implementations.isBusy(command.discussionId) || this.#completions.isBusy(command.discussionId)) return { status: "rejected", reason: "run-active" };
         if (this.#briefs.isDrafting(command.discussionId)) return { status: "rejected", reason: "draft-active" };
         return this.#changeDiscussion(command.discussionId, ({ id, closedAt }) => this.#store.setClosedAt(id, closedAt ?? new Date().toISOString()));
       case "discussion.reopen":
@@ -358,6 +372,11 @@ export class Core {
     return this.#implementations.read(command);
   }
 
+  /** Merges finished work, and tidies up after it. */
+  complete(command: CompletionCommand) {
+    return this.#completions.handle(command);
+  }
+
   /** The details of one reply, or of one draft of a brief. */
   usageOf(runId: string): ReplyUsage | undefined {
     const [record] = [...this.#store.usageRecords({ runId }), ...this.#store.briefs.usageRecords({ draftId: runId })];
@@ -395,13 +414,16 @@ export class Core {
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     for (const link of [...this.#links.values()]) this.#closeLink(link);
     this.#briefs.close();
+    this.#completions.close();
     this.#implementations.close();
     this.#store.close();
   }
 
   /** After `close`: waits for agents that worked in a checkout, but not for longer than this. */
-  settle(time: number) {
-    return this.#implementations.settle(time);
+  async settle(time: number) {
+    const end = Date.now() + time;
+    await Promise.race([this.#completions.settle(), new Promise((resolve) => setTimeout(resolve, time).unref())]);
+    return this.#implementations.settle(Math.max(0, end - Date.now()));
   }
 
   /** Every new project starts with an empty discussion, so the first thought needs no second form. */

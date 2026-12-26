@@ -1,0 +1,46 @@
+/* In the review, and above the message field of merged work. */
+.completion { flex: none; border-bottom: 1px solid var(--line); font-size: 13px; }
+.completion-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 20px; }
+.completion .route { flex: 1 1 280px; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; }
+.completion .route > code { min-width: 60px; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.completion code, .outcome code { font: 12px ui-monospace, Menlo, monospace; }
+.completion .route .field { flex: 0 0 150px; }
+.completion .select { height: 32px; }
+.completion .amount { color: var(--sub); font-variant-numeric: tabular-nums; }
+.completion .completion-row > .primary { margin-left: auto; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.completion .completion-row > .outline { height: 32px; }
+.completion .blocked { padding-block: 7px; color: var(--warning); background: #fff6ec; border-top: 1px solid #f3dfc9; }
+.completion .blocked .outline { color: var(--ink); }
+.completion .blocked p { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.completion small { font-size: 12px; color: var(--sub); overflow-wrap: anywhere; }
+.completion .blocked small { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.completion .blocked small code { min-width: 0; overflow: hidden; text-overflow: ellipsis; user-select: all; }
+.completion .cleanup { padding-top: 0; gap: 4px 12px; }
+.completion .cleanup label { display: flex; align-items: center; gap: 7px; font-weight: 550; }
+.completion .cleanup small { flex: 1 1 240px; }
+.completion input[type="checkbox"], .delivery input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.completion .loss { color: var(--warning); }
+
+.outcome { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.outcome > div:first-child { flex: 1 1 300px; min-width: 0; display: grid; gap: 2px; }
+.outcome strong { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+.outcome strong svg { flex: none; color: #1c7a4b; }
+.outcome p { color: var(--sub); overflow-wrap: anywhere; }
+.outcome [role="alert"] { color: var(--warning); }
+.outcome-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.outcome[data-state="pending"], .outcome[data-state="uncertain"] { box-shadow: inset 3px 0 var(--warning); }
+.conversation > .outcome { width: min(810px, 100% - 48px); margin: 0 auto 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+
+.delivery { flex: 1 0 100%; padding: 0 0 10px; font-size: 13px; }
+.delivery summary { width: fit-content; font-size: 12px; color: var(--sub); cursor: pointer; }
+.delivery[open] summary { margin-bottom: 8px; }
+.delivery > div { display: grid; gap: 8px; }
+.delivery label { display: flex; align-items: center; gap: 8px; }
+
+@container (max-width: 700px) {
+  .completion-row { padding-inline: 14px; gap: 6px 10px; }
+  .completion .route { flex: 1 1 100%; }
+  .completion .route .field { flex: 1 1 130px; }
+  .completion .route > code { flex: 1 1 100px; }
+  .outcome { padding-inline: 14px; }
+}

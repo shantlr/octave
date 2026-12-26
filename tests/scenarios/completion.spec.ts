@@ -1,0 +1,355 @@
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import type { AgentSelection, Implementation, OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { createRepository, git, write } from "../../packages/core/test/support/repository.ts";
+import { expect as baseExpect, test as base, type Instance, type Lab } from "../support/lab.ts";
+import { createShop as createDemoShop, implementAlone } from "../support/implementers.ts";
+import { choose, field } from "../support/select.ts";
+import { StandInAgents } from "../support/stand-ins.ts";
+
+/** A review looks at Git less often when that is slow, so on a busy computer it takes a while to notice something. */
+const expect = baseExpect.configure({ timeout: 40_000 });
+
+/** Real repositories that the test makes itself, and agents that the test plays. No model, network or credential. */
+const test = base.extend<{ agents: StandInAgents }>({
+  agents: async ({}, use) => {
+    const agents = await new StandInAgents().open();
+    try {
+      await use(agents);
+    } finally {
+      await agents.close();
+    }
+  },
+});
+
+const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
+type Window = { octave: OctaveBridge };
+
+const implementationOf = async (octave: Instance): Promise<Implementation> => (await octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace())).implementations.at(-1)!;
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const completion = (page: Page) => page.getByRole("region", { name: "Completion" });
+const tree = (page: Page) => page.getByRole("navigation", { name: "Changed files" });
+const shot = async (page: Page, name: string) => {
+  if (process.env["OCTAVE_SCREENSHOTS"]) await page.screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], `${name}.png`), animations: "disabled" });
+};
+const head = (root: string, ref = "HEAD") => git(root, "rev-parse", ref).trim();
+const worktrees = (root: string) => git(root, "worktree", "list", "--porcelain").match(/^worktree /gm)!.length;
+
+function createShop(lab: Lab) {
+  const root = createRepository(join(lab.root, "shop"), { "src/price.ts": "export const price = 1;\n", "src/name.ts": "export const name = \"Shop\";\n", ".gitignore": ".env\nnode_modules/\n" });
+  git(root, "config", "user.name", "Person");
+  git(root, "config", "user.email", "person@example.com");
+  return root;
+}
+
+function commit(folder: string, files: Record<string, string>, message = "Change") {
+  write(folder, files);
+  git(folder, "add", "--all");
+  git(folder, "commit", "--quiet", "--message", message);
+  return head(folder);
+}
+
+async function open(lab: Lab, agents: StandInAgents, repository?: string) {
+  const octave = await lab.open("completion", { agents: agents.access });
+  const stop = button(octave.page, "Stop");
+  if (await stop.isVisible()) await stop.click();
+  if (repository) await octave.app.evaluate(({ dialog }, folder) => void (dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] })), repository);
+  await octave.page.evaluate(async ([projectId, agent, path]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.refreshCatalog();
+    await bridge.saveDefaultAgent(agent);
+    if (!path) return;
+    await bridge.review.chooseRepository();
+    await bridge.review.saveRepositories(projectId, [path]);
+  }, [fixtureIds.octave, claudeCode, repository ?? null] as const);
+  await expect.poll(() => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace().then(({ catalog }) => catalog.backends.filter(({ kind, availability }) => kind === "live" && availability.status === "available").length)), { timeout: 15_000 }).toBe(2);
+  return octave;
+}
+
+/** Plays the agent for one message. */
+async function work(agents: StandInAgents, end: string, edit: (folder: string) => void) {
+  const claude = await agents.claude(end);
+  const message = await claude.message(1);
+  claude.takes(message);
+  claude.init();
+  edit(claude.folder);
+  claude.says("Done.");
+  claude.result([message], 200);
+  claude.idle();
+  return { text: message.text, folder: claude.folder };
+}
+
+async function openQuickFix({ page }: Instance, goal: string) {
+  await button(page, "Octave menu").click();
+  await button(page, "Quick fix…").click();
+  await page.getByRole("dialog", { name: "Quick fix" }).getByRole("textbox", { name: "Goal" }).fill(goal);
+}
+
+/** It stands beside the discussion, in the same window. */
+async function openReview({ page }: Instance) {
+  await button(page, "Review code").click();
+  await completion(page).waitFor();
+  return page;
+}
+
+test("from the settings of the repository to a merge, a clean folder and the next implementation", async ({ lab, agents }) => {
+  test.setTimeout(300_000);
+  const root = createShop(lab);
+  git(root, "switch", "--quiet", "--create", "develop");
+  const main = head(root, "main");
+  const octave = await open(lab, agents, root);
+  const { page } = octave;
+
+  await test.step("the settings say where finished work goes", async () => {
+    await button(page, "Octave menu").click();
+    await button(page, "Project settings").click();
+    await page.getByText("Choose how finished work is merged").click();
+    await choose(page, "Merging", "Direct local merge");
+    await choose(page, "Local branch", "develop");
+    await page.getByRole("checkbox", { name: "Remove the worktree after a merge" }).check();
+    await page.getByRole("checkbox", { name: "Remove the worktree after a merge" }).scrollIntoViewIfNeeded();
+    await octave.screenshot("01-settings");
+    await button(page, "Save changes").click();
+    await expect(page.getByRole("dialog", { name: "Project settings" })).toBeHidden();
+  });
+
+  await test.step("a new implementation starts there, and shows its destination before it starts", async () => {
+    await openQuickFix(octave, "Add a currency");
+    await expect(field(page, "Start from")).toContainText("develop · ");
+    await expect(field(page, "Merge into")).toHaveText("develop");
+    await octave.screenshot("02-launch");
+    await button(page, "Start").click();
+  });
+  const { folder } = await work(agents, "Add a currency", (checkout) => void commit(checkout, { "src/currency.ts": "export const currency = \"EUR\";\n" }));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const { branch } = await implementationOf(octave);
+
+  const review = await openReview(octave);
+  const mergeButton = button(review, "Merge into develop");
+  await test.step("only commits can be merged, and the agent is asked for exactly the edits on screen", async () => {
+    await expect(completion(review)).toContainText("1 commit · 1 file");
+    await expect(mergeButton).toBeEnabled();
+    await expect(review.getByRole("checkbox", { name: "Remove worktree after merge" })).toBeChecked();
+    await shot(review, "03-ready");
+    write(folder, { "src/price.ts": "export const price = 2;\n" });
+    await expect(completion(review)).toContainText("One file has changes that are not committed.");
+    await expect(mergeButton).toBeDisabled();
+    await shot(review, "04-uncommitted");
+    await review.locator(".completion small code").click();
+    expect(await review.evaluate<string>("String(getSelection())")).toBe(folder);
+    await button(review, "Ask agent to commit").click();
+    const { text } = await work(agents, "Do not push, merge or switch branches.", (checkout) => void commit(checkout, { "src/price.ts": "export const price = 2;\n" }));
+    expect(text).toContain('- "src/price.ts"');
+    await expect(completion(review)).toContainText("2 commits · 2 files");
+    await expect(mergeButton).toBeEnabled();
+  });
+
+  commit(root, { "src/other.ts": "export {};\n" });
+  const target = commit(root, { "src/more.ts": "export {};\n" });
+  await test.step("the result is another comparison than the work since the launch", async () => {
+    await expect(completion(review)).toContainText("develop advanced by 2 commits");
+    await button(review, "Merge result").click();
+    await expect(review.locator(".head")).toContainText(`into develop ${target.slice(0, 7)}`);
+    await expect(tree(review).getByRole("button", { name: /^(currency|price)\.ts/ })).toHaveCount(2);
+    await expect(tree(review).getByRole("button", { name: /other|more/ })).toHaveCount(0);
+    await tree(review).getByRole("button", { name: /^price/ }).click();
+    await expect(review.getByText("export const price = 2;")).toBeVisible();
+    await expect(button(review, "Mark viewed")).toHaveCount(0);
+    await shot(review, "05-merge-result");
+  });
+
+  await test.step("edits of the person in the destination stop it, and stay", async () => {
+    write(root, { "notes.txt": "mine\n" });
+    await expect(completion(review)).toContainText("has a file with changes that are not committed");
+    await expect(mergeButton).toBeDisabled();
+    await shot(review, "06-destination-dirty");
+    expect(readFileSync(join(root, "notes.txt"), "utf8")).toBe("mine\n");
+    expect(head(root)).toBe(target);
+    rmSync(join(root, "notes.txt"));
+    await expect(mergeButton).toBeEnabled();
+  });
+
+  await test.step("everything is in reach in the smallest window", async () => {
+    await resize(octave, 760, 480);
+    await expect(mergeButton).toBeInViewport({ ratio: 1 });
+    expect(await review.evaluate<number>("document.documentElement.scrollWidth - innerWidth")).toBeLessThanOrEqual(0);
+    await shot(review, "07-smallest-window");
+    await resize(octave, 1340, 808);
+  });
+
+  await test.step("a double click merges once, and the worktree goes afterwards", async () => {
+    const source = head(folder);
+    await mergeButton.dblclick();
+    await expect(completion(review)).toContainText("The worktree was removed.");
+    await expect(completion(review)).toContainText(`Merged into develop · ${head(root).slice(0, 7)}`);
+    expect(git(root, "rev-list", "--parents", "-1", "develop").trim().split(" ").slice(1)).toEqual([target, source]);
+    expect(git(root, "rev-list", "--count", "--merges", "develop").trim()).toBe("1");
+    expect(git(root, "status", "--porcelain")).toBe("");
+    expect(readFileSync(join(root, "src/price.ts"), "utf8")).toBe("export const price = 2;\n");
+    expect(existsSync(folder)).toBe(false);
+    expect(worktrees(root)).toBe(1);
+    expect(head(root, branch!)).toBe(source);
+    expect(head(root, "main")).toBe(main);
+    // What was merged stays readable without the worktree.
+    await expect(tree(review).getByRole("button", { name: /^currency/ })).toBeVisible();
+    await shot(review, "08-merged");
+  });
+
+  await test.step("the discussion says so, takes no more messages, and leads to the next implementation", async () => {
+    await button(page, "Close review").click();
+    await expect(completion(page)).toContainText("Merged into develop");
+    await expect(octave.row("Octave", "Add a currency")).toContainText("Merged");
+    await expect(page.locator(".composer")).toContainText("Start a new implementation to go on.");
+    await octave.screenshot("09-discussion");
+    await button(page, "New implementation…").click();
+    await expect(field(page, "Start from")).toContainText(`develop · ${head(root).slice(0, 7)}`);
+    await page.keyboard.press("Escape");
+  });
+  await octave.quit();
+});
+
+test("a conflict goes back to the agent, and a cleanup that cannot finish waits without touching the merge", async ({ lab, agents }) => {
+  test.setTimeout(300_000);
+  const root = createShop(lab);
+  let octave = await open(lab, agents, root);
+  await openQuickFix(octave, "Raise the price");
+  await expect(field(octave.page, "Merge into")).toHaveText("main");
+  await button(octave.page, "Start").click();
+  const { folder } = await work(agents, "Raise the price", (checkout) => {
+    commit(checkout, { "src/price.ts": "export const price = 2;\n" });
+    write(checkout, { ".env": "secret\n", "node_modules/a.js": "" });
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const target = commit(root, { "src/price.ts": "export const price = 9;\n" });
+  let review = await openReview(octave);
+
+  await test.step("a conflict becomes a draft that the person sends", async () => {
+    await expect(completion(review)).toContainText("main and this branch changed the same places. Nothing was merged. src/price.ts");
+    await expect(button(review, "Merge into main")).toBeDisabled();
+    await shot(review, "10-conflict");
+    await button(review, "Resolve in discussion").click();
+    await expect(octave.message).toHaveValue(new RegExp(`Merge commit ${target}`));
+    await expect(octave.message).toBeFocused();
+    await octave.screenshot("11-resolution-draft");
+    await octave.message.press("ControlOrMeta+Enter");
+    await work(agents, "before anything is merged.", (checkout) => {
+      expect(() => git(checkout, "merge", target)).toThrow();
+      commit(checkout, { "src/price.ts": "export const price = 10;\n" }, "Merge main");
+    });
+    expect(head(root, "main")).toBe(target);
+  });
+
+  await test.step("the first merge in a repository asks how it is merged", async () => {
+    await expect(completion(review)).toContainText("Nobody has decided yet how work in this repository gets into main.");
+    await shot(review, "12-first-choice");
+    await button(review, "Manual").click();
+    await expect(completion(review)).toContainText("This repository is merged by hand");
+    await expect(button(review, "Merge into main")).toHaveCount(0);
+    await octave.page.evaluate(async () => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      const { repositories } = await bridge.getWorkspace();
+      await bridge.completion.saveDelivery(repositories[0]!.id, { mode: null, targetRef: null, removesCheckout: true });
+    });
+    await button(review, "Direct local merge").click();
+    await expect(button(review, "Merge into main")).toBeEnabled();
+  });
+
+  // As a terminal would, that nobody has closed.
+  const terminal = spawn("/bin/sleep", ["120"], { cwd: folder, stdio: "ignore" });
+  try {
+    await test.step("files that exist only once are named, and their loss is a choice", async () => {
+      const removal = review.getByRole("checkbox", { name: "Remove worktree after merge" });
+      await expect(removal).not.toBeChecked();
+      await expect(completion(review)).toContainText("Removing it would delete .env, which Git cannot bring back.");
+      await removal.check();
+      await expect(completion(review)).toContainText("This also deletes .env");
+      await shot(review, "13-personal-files");
+    });
+
+    await test.step("the merge counts, although the cleanup cannot finish", async () => {
+      await button(review, "Merge into main").click();
+      await expect(completion(review)).toContainText("Cleanup pending");
+      expect(head(root, "main")).toBe(head(folder));
+      await shot(review, "14-cleanup-pending");
+      await button(review, "Close review").click();
+      await expect(octave.row("Octave", "Raise the price")).toContainText("Cleanup pending");
+      await expect(octave.needsYou).toHaveText("1");
+      await expect(button(octave.page, "Retry cleanup")).toBeEnabled();
+      await octave.screenshot("15-cleanup-pending-discussion");
+      await resize(octave, 760, 480);
+      await expect(button(octave.page, "Retry cleanup")).toBeInViewport({ ratio: 1 });
+      await expect(octave.message).toBeInViewport();
+      await octave.screenshot("16-smallest-discussion");
+      await button(octave.page, "Retry cleanup").click();
+      await expect.poll(() => octave.diagnostics().filter(({ name }) => name === "completion.cleaned").length).toBe(2);
+      await expect(completion(octave.page)).toContainText("A program works in this checkout");
+    });
+  } finally {
+    await octave.crash();
+    terminal.kill();
+  }
+
+  const merged = head(root, "main");
+  octave = await open(lab, agents);
+  await test.step("after a crash it is still in reach, and trying again never merges again", async () => {
+    await octave.row("Octave", "Raise the price").click();
+    await expect(completion(octave.page)).toContainText("Cleanup pending");
+    expect(readFileSync(join(folder, ".env"), "utf8")).toBe("secret\n");
+    await button(octave.page, "Keep worktree").click();
+    await expect(completion(octave.page)).toContainText("The worktree is kept.");
+    await button(octave.page, "Delete these files and the worktree").click();
+    await expect(completion(octave.page)).toContainText("The worktree was removed.");
+    expect(existsSync(folder)).toBe(false);
+    expect(head(root, "main")).toBe(merged);
+    expect(git(root, "status", "--porcelain")).toBe("");
+    expect(git(root, "stash", "list")).toBe("");
+    review = await openReview(octave);
+    await tree(review).getByRole("button", { name: /^price/ }).click();
+    await expect(review.getByText("export const price = 10;")).toBeVisible();
+  });
+  await octave.quit();
+});
+
+test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
+  test.setTimeout(300_000);
+  agents.onAgent = (agent) => implementAlone(agent, 1000);
+  const shop = createDemoShop(join(lab.root, "shop"));
+  git(shop, "config", "user.name", "Person");
+  git(shop, "config", "user.email", "person@example.com");
+  const octave = await open(lab, agents, shop);
+  const { page } = octave;
+  await openQuickFix(octave, "Add a currency");
+  await button(page, "Start").click();
+  await octave.permission.getByRole("button", { name: "Allow once" }).click({ timeout: 20_000 });
+  await expect(octave.reply.last()).toContainText("It is committed.");
+
+  const review = await openReview(octave);
+  await expect(completion(review)).toContainText("has 2 files with changes that are not committed. Commit or move them first.");
+  git(shop, "add", "--all");
+  git(shop, "commit", "--quiet", "--message", "My own work");
+  await expect(completion(review)).toContainText("main advanced by 1 commit");
+  await button(review, "Direct local merge").click();
+  await expect(button(review, "Merge into main")).toBeEnabled();
+
+  await octave.message.fill("One more line, please");
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(completion(review)).toContainText("One file has changes that are not committed.");
+  await button(review, "Ask agent to commit").click();
+  await expect(completion(review)).toContainText("2 commits · 1 file");
+  await button(review, "Merge result").click();
+  await review.getByRole("checkbox", { name: "Remove worktree after merge" }).check();
+  await button(review, "Merge into main").click();
+  await expect(completion(review)).toContainText("The worktree was removed.");
+  await expect(completion(page)).toContainText("Merged into main");
+  expect(git(shop, "status", "--short")).toBe("");
+  expect(git(shop, "log", "--oneline", "--merges").trim().split("\n")).toHaveLength(1);
+  expect(worktrees(shop)).toBe(1);
+  await octave.quit();
+});
+
+async function resize(octave: Instance, width: number, height: number) {
+  await octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(...size), [width, height] as [number, number]);
+}

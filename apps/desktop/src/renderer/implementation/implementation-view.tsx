@@ -1,5 +1,7 @@
-import { branchNameOf, choicesFor, isPreparing, type Implementation, type ImplementationChoice, type WorkspaceSnapshot } from "@octave/contracts";
+import { branchNameOf, choicesFor, isPreparing, type Completion, type Implementation, type ImplementationChoice, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
+import { Outcome } from "../completion/outcome.tsx";
+import { useCompletion } from "../completion/use-completion.ts";
 import { Dialog, Icon } from "../controls.tsx";
 import "./implementation.css";
 import { choiceHints, describeWorker, explain, nameChoice, scopeName, shortCommit } from "./words.ts";
@@ -16,7 +18,7 @@ interface IntroductionProps {
 
 /** Stands at the beginning of the discussion: what is done, where, and how far the preparation is. */
 export function ImplementationIntroduction({ implementation, workspace, disabled, isUnderway, onScope, onPlanning }: IntroductionProps) {
-  const { scope, planningDiscussionId, repositoryName, branch, baseRef, base, status, setup } = implementation;
+  const { scope, planningDiscussionId, repositoryName, branch, baseRef, base, targetRef, status, setup } = implementation;
   const planning = workspace.discussions.find(({ id }) => id === planningDiscussionId);
   return (
     <section className="implementation" aria-label="Implementation">
@@ -33,6 +35,7 @@ export function ImplementationIntroduction({ implementation, workspace, disabled
           </>
         )}{" "}
         · from {branchNameOf(baseRef)} <code>{shortCommit(base)}</code>
+        {targetRef && ` · goes to ${branchNameOf(targetRef)}`}
       </p>
       <ul className="origin">
         <li>
@@ -72,9 +75,25 @@ export function ImplementationIntroduction({ implementation, workspace, disabled
 type StepState = "done" | "current" | "waiting" | "problem";
 
 /** Above the message field, where a long discussion ends. */
-export function ImplementationState({ implementation, disabled, isUnderway }: { implementation: Implementation; disabled: boolean; isUnderway: boolean }) {
+export function ImplementationState({ implementation, disabled, isUnderway, onContinue }: { implementation: Implementation; disabled: boolean; isUnderway: boolean; onContinue: () => void }) {
+  if (implementation.completion) return <Completed implementation={implementation} completion={implementation.completion} disabled={disabled} onContinue={onContinue} />;
   if (implementation.status === "started") return <ImplementationIssue implementation={implementation} disabled={disabled} />;
   return isUnderway && <Preparation implementation={implementation} disabled={disabled} />;
+}
+
+/** The discussion stays readable. More work gets a checkout and an agent of its own. */
+function Completed({ implementation, completion, disabled, onContinue }: { implementation: Implementation; completion: Completion; disabled: boolean; onContinue: () => void }) {
+  const canRemove = completion.status === "merged" && completion.cleanup.state !== "removed";
+  const { look } = useCompletion(implementation.discussionId, canRemove && !disabled);
+  return (
+    <Outcome discussionId={implementation.discussionId} completion={completion} ignored={look?.status === "started" ? look.ignored : null} disabled={disabled || (canRemove && !look)}>
+      {completion.status === "merged" && (
+        <button type="button" className="outline" disabled={disabled} onClick={onContinue}>
+          New implementation…
+        </button>
+      )}
+    </Outcome>
+  );
 }
 
 function Preparation({ implementation, disabled }: { implementation: Implementation; disabled: boolean }) {

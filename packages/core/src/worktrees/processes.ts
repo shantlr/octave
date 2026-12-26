@@ -18,40 +18,55 @@ export async function isInArguments(text: string): Promise<boolean> {
   });
 }
 
+interface Process {
+  folder: string;
+  parent: number;
+  command: string;
+}
+
 /** Own processes that work from inside the folder, such as a terminal or an agent that outlived Octave. Undefined when that cannot be known. */
 export async function countProcessesInside(folder: string): Promise<number | undefined> {
-  const folders = process.platform === "linux" ? readProc() : await runLsof();
+  const processes = process.platform === "linux" ? readProc() : await runLsof();
   // This process is always in a complete answer.
-  if (!folders?.has(process.pid)) return undefined;
-  return [...folders.values()].filter((path) => isInside(folder, path) || isInside(folder, realOrSame(unescape(path)))).length;
+  if (!processes?.has(process.pid)) return undefined;
+  // An open review keeps reading the checkout with Git. That is short, changes nothing, and must not look like somebody's work.
+  const isOwnGit = ({ command, parent }: Process): boolean => {
+    const starter = processes.get(parent);
+    return command === "git" && (parent === process.pid || (starter !== undefined && isOwnGit(starter)));
+  };
+  return [...processes.values()].filter((one) => (isInside(folder, one.folder) || isInside(folder, realOrSame(unescape(one.folder)))) && !isOwnGit(one)).length;
 }
 
 function readProc() {
-  const folders = new Map<number, string>();
+  const processes = new Map<number, Process>();
   for (const name of readdirSync("/proc").filter((entry) => /^\d+$/.test(entry))) {
     try {
-      folders.set(Number(name), readlinkSync(`/proc/${name}/cwd`));
+      // "12 (name) S 1": the name can contain spaces and brackets.
+      const [, command = "", parent] = /^\d+ \((.*)\) \S (\d+)/s.exec(readFileSync(`/proc/${name}/stat`, "utf8")) ?? [];
+      processes.set(Number(name), { folder: readlinkSync(`/proc/${name}/cwd`), parent: Number(parent), command });
     } catch {
       // It ended, or it belongs to somebody else.
     }
   }
-  return folders;
+  return processes;
 }
 
-function runLsof(): Promise<Map<number, string> | undefined> {
+function runLsof(): Promise<Map<number, Process> | undefined> {
   return new Promise((done) => {
     // Its exit code is 1 as soon as one process could not be read. An app that was not started from a terminal can lack /usr/sbin in PATH.
     const command = existsSync("/usr/sbin/lsof") ? "/usr/sbin/lsof" : "lsof";
-    execFile(command, ["-w", "-n", "-P", "-a", "-d", "cwd", "-u", String(process.getuid?.()), "-Fpn"], { env: { ...process.env, LC_ALL: "C" }, maxBuffer: 64 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL" }, (error, output) => {
+    execFile(command, ["-w", "-R", "-n", "-P", "-a", "-d", "cwd", "-u", String(process.getuid?.()), "-FpRcn"], { env: { ...process.env, LC_ALL: "C" }, maxBuffer: 64 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL" }, (error, output) => {
       // It can hang on a network volume that is gone.
       if (error?.killed) return done(undefined);
-      const folders = new Map<number, string>();
-      let pid = 0;
+      const processes = new Map<number, Process>();
+      let [pid, parent, command] = [0, 0, ""];
       for (const line of output.split("\n")) {
         if (line.startsWith("p")) pid = Number(line.slice(1));
-        if (line.startsWith("n")) folders.set(pid, line.slice(1));
+        if (line.startsWith("R")) parent = Number(line.slice(1));
+        if (line.startsWith("c")) command = line.slice(1);
+        if (line.startsWith("n")) processes.set(pid, { folder: line.slice(1), parent, command });
       }
-      done(folders.size === 0 ? undefined : folders);
+      done(processes.size === 0 ? undefined : processes);
     });
   });
 }

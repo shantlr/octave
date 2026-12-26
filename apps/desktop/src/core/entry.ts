@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { isImplementationRead, isReviewRead } from "@octave/contracts";
+import { isCompletionCommand, isImplementationRead, isReviewRead } from "@octave/contracts";
 import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios, type CoreOptions, type MemoryOptions } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { MemoryAccess } from "../main/launch.ts";
@@ -68,9 +68,9 @@ function control(action: AgentControl): AgentStats {
 }
 
 function answer(id: number, command: CoreQuestion) {
-  if (!isReviewRead(command) && !isImplementationRead(command)) return respond(id, () => getRunning().core.handle(command));
-  // Reads a repository, and must not hold up anything else.
-  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(
+  if (!isReviewRead(command) && !isImplementationRead(command) && !isCompletionCommand(command)) return respond(id, () => getRunning().core.handle(command));
+  // Asks Git, and must not hold up anything else.
+  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCompletionCommand(command) ? getRunning().core.complete(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(
     (result) => send({ type: "result", id, result }),
     (error: unknown) => send({ type: "error", id, message: error instanceof Error ? error.message : "Unknown error" }),
   );

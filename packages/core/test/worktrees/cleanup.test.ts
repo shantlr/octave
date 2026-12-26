@@ -252,6 +252,29 @@ test("a program that works inside stops it", async () => {
   expect(await blockersOf()).toEqual([]);
 });
 
+test("a Git that Octave itself started is not somebody at work, but any other Git is", async () => {
+  // Both wait for input, like a slow read of an open review.
+  const reads = ["-C", binding.path, "cat-file", "--batch"];
+  const programs = [spawn("/bin/sh", ["-c", 'git "$@"; true', "sh", ...reads]), spawn("git", reads)];
+  const [foreign, own] = programs.map((program) => ({
+    isInside: new Promise((done) => program.stdout.once("data", done)),
+    end: () => new Promise((done) => program.once("exit", done).stdin.end()),
+  }));
+  for (const program of programs) program.stdin.write("HEAD\n");
+  await Promise.all([foreign!.isInside, own!.isInside]);
+  try {
+    expect(await blockersOf()).toEqual(["process-inside"]);
+  } finally {
+    await foreign!.end();
+  }
+  try {
+    // Without blockers, this also removes the checkout.
+    expect(await blockersOf()).toEqual([]);
+  } finally {
+    await own!.end();
+  }
+});
+
 test("a cleanup that was killed before Git ran keeps the checkout", async () => {
   const { root, request } = fixture;
   await runWorker({ root, request, action: "cleanup", killAt: "removal-recorded" });
