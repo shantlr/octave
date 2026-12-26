@@ -123,6 +123,8 @@ export type LaunchSource = { type: "brief"; revisionId: string } | { type: "goal
 export interface LaunchRequest {
   /** Made once by the window for each launch that a person means, so a repeated command never starts a second one. */
   launchId: string;
+  /** A change to the repository project's default, saved only on a successful launch. */
+  autoPermissions?: boolean;
   source: LaunchSource;
   repositoryId: string;
   baseRef: string;
@@ -180,12 +182,14 @@ export function parseImplementationCommand(input: Record<string, unknown>, read:
       return { type: "implementation.decide", implementationId: id("implementationId"), choice };
     }
     case "implementation.launch": {
-      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "targetRef", "selection", "setupCommand");
+      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "targetRef", "selection", "setupCommand", "autoPermissions");
+      const autoPermissions = input["autoPermissions"];
+      if (autoPermissions !== undefined && typeof autoPermissions !== "boolean") return read.refuse("Invalid autoPermissions");
       const { baseRef, base, targetRef } = input;
       if (!isBranchRef(baseRef)) return read.refuse("Invalid baseRef");
       if (targetRef !== undefined && !isBranchRef(targetRef)) return read.refuse("Invalid targetRef");
       if (typeof base !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base)) return read.refuse("Invalid base");
-      return { type: "implementation.launch", launchId: id("launchId"), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, ...(targetRef !== undefined && { targetRef }), selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read) };
+      return { type: "implementation.launch", launchId: id("launchId"), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, ...(targetRef !== undefined && { targetRef }), selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read), ...(autoPermissions !== undefined && { autoPermissions }) };
     }
     default:
       return undefined;

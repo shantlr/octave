@@ -230,6 +230,7 @@ export const migrations: readonly string[] = [
   `ALTER TABLE permission_requests ADD COLUMN after_entry_id TEXT REFERENCES entries(id);`,
   memoryMigration,
   completionMigration,
+  `ALTER TABLE projects ADD COLUMN auto_permissions INTEGER NOT NULL DEFAULT 0 CHECK (auto_permissions IN (0, 1));`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

@@ -46,6 +46,7 @@ export function isSteerMessage<Message extends { type: string }>(message: Messag
  * and can then go on with another run.
  */
 export interface Link {
+  readonly autoPermissions?: boolean;
   /** Every run that the connection worked on has it. */
   readonly id: string;
   readonly discussionId: string;
@@ -61,8 +62,8 @@ export interface Link {
   timer: NodeJS.Timeout | undefined;
 }
 
-export function createLink(discussionId: string, runId: string, origin: AgentRun["origin"]): Link {
-  return { id: randomUUID(), discussionId, origin, runId, part: 1, connection: undefined, state: "open", isStopped: false, timer: undefined };
+export function createLink(discussionId: string, runId: string, origin: AgentRun["origin"], autoPermissions?: boolean): Link {
+  return { id: randomUUID(), discussionId, origin, ...(autoPermissions !== undefined && { autoPermissions }), runId, part: 1, connection: undefined, state: "open", isStopped: false, timer: undefined };
 }
 
 export function splitReply(store: Store, link: Link) {

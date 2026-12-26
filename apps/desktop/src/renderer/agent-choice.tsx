@@ -46,7 +46,7 @@ export const failures: Record<RunFailure, string> = {
   "start-timeout": "The agent did not start in time.",
   "signed-out": "The agent is signed out.",
   "billing-unclear": "Octave could not tell how this would be billed, so nothing was sent.",
-  "option-unavailable": "The agent no longer offers this model or thinking level.",
+  "option-unavailable": "The agent could not use this model, thinking level or permission mode. If Auto is selected, try Ask.",
   "session-lost": "The agent lost its session. The next message starts a new one with a summary of this discussion.",
   "usage-limit": "The agent's usage limit is reached.",
   "token-limit": "The token limit for this reply is reached.",

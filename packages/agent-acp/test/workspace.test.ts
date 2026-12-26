@@ -35,6 +35,14 @@ async function start(change: Partial<AgentRun>) {
 
 const codexConfig = (provider: Provider) => JSON.parse(provider.env["CODEX_CONFIG"]!) as Record<string, unknown>;
 
+test.each([["claude-code", "auto"], ["codex", "agent"]] as const)("%s delegates Auto to native review without relaxing workspace settings", async (backendId, mode) => {
+  const selection = { backendId, modelId: "small", thinkingId: null };
+  const ask = await start({ workspace, selection });
+  const auto = await start({ workspace: { ...workspace, autoPermissions: true }, selection });
+  expect(auto.provider).toEqual({ ...ask.provider, mode });
+  expect(auto.session.configOptions).toContainEqual({ configId: "mode", type: "id", value: mode });
+});
+
 test("Claude Code works in the checkout: it may edit files there, and commands still ask", async () => {
   const { cwd, session } = await start({ workspace });
   expect(cwd).toBe(workspace.path);

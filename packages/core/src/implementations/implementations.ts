@@ -270,7 +270,12 @@ export class Implementations {
       store.addDiscussion(discussion);
       store.setDiscussionAgent(discussion.id, selection);
       store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: request.setupCommand, base: request.base, targetRef: request.targetRef ?? null });
-      return [{ type: "discussion.changed", discussion }, this.#changed(id)];
+      const changes: WorkspaceChange[] = [{ type: "discussion.changed", discussion }, this.#changed(id)];
+      if (request.autoPermissions !== undefined) {
+        store.setProjectPermissions(repository.projectId, request.autoPermissions);
+        changes.push({ type: "project.changed", project: store.findProject(repository.projectId)! });
+      }
+      return changes;
     });
     record("implementation.launched", { implementationId: id, discussionId: discussion.id, backendId: selection.backendId });
     this.#work(id);

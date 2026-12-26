@@ -14,6 +14,12 @@ Open `/Applications/Octave.app` or run `open /Applications/Octave.app`. The app 
 
 From the main checkout, run `pnpm update:app` after merging. It uses local main, installs locked dependencies, builds and verifies the app, requests a normal Quit, replaces the bundle in Applications and waits for the new window. Choose Stay open if agents need to keep working. If Octave stays open for 60 seconds, installation stops. Settings shows the installed Git revision. The bundle is ad hoc signed for local use. `pnpm package:mac` builds without installing.
 
+### Implementation permissions
+
+Choose **Ask** (the default) or **Auto** at launch or beside the message box between runs. Starting an implementation saves the choice for the repository’s project. Cancelling leaves it unchanged. The composer shows the active run’s mode and saves changes immediately between runs. It applies to future implementation runs, including resumed sessions. Discussions stay read-only.
+
+Ask shows requests the agent sends to Octave. Auto lets Claude Code or Codex review actions and approve or deny them without asking you. You still answer any requests they forward. Use Auto only for projects you trust. If the agent cannot confirm the selected mode, Octave stops before sending the prompt. Switch to Ask or choose a supported model.
+
 ## Develop
 
 You need Node 22.18 or newer and pnpm 11.
@@ -70,6 +76,7 @@ Finished work is always tried with real agents too, as [AGENTS.md](AGENTS.md) sa
     pnpm live:memory                                           # project knowledge with both agents, `--rehearse` uses nothing
     pnpm live:new-discussion                                   # the first prompt from the dialog to both agents, `--rehearse` uses nothing
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
+    pnpm live:implementation --auto                           # start in Auto and resume in Ask with both agents
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing
     node packages/agent-acp/live/terminal.ts --live            # a terminal beside each agent, `--rehearse` uses nothing
     pnpm live usage                                            # today's count

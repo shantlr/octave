@@ -26,6 +26,7 @@ import { forget, settle } from "./agents.ts";
  */
 const { values } = parseArgs({
   options: {
+    auto: { type: "boolean", default: false },
     /** Plays both agents instead, to try the script itself. Uses nothing. */
     rehearse: { type: "boolean", default: false },
     save: { type: "string" },
@@ -203,15 +204,15 @@ async function placeOf(discussionId: string) {
 
 async function review(discussionId: string, name: string, during?: (window: Page) => Promise<void>) {
   const { path } = await placeOf(discussionId);
-  const [window] = await Promise.all([app!.waitForEvent("window"), button("Review code").click()]);
-  await window.locator(".review, .message").first().waitFor();
-  await window.locator("[data-row]").first().waitFor();
-  const shown = await window.locator("body").innerText();
+  await button("Review code").click();
+  const review = page.locator(".review").first();
+  await review.locator("[data-row]").first().waitFor();
+  const shown = await review.innerText();
   const added = readFileSync(join(path, "src/price.ts"), "utf8").trim().split("\n").at(-1)!;
   check(`${name}: the review shows ${JSON.stringify(added)} since main`, shown.includes(added) && shown.includes("since main") && !shown.includes("notes.txt"));
-  await shoot(`${name}-review`, window);
-  await during?.(window);
-  await window.close();
+  await shoot(`${name}-review`);
+  await during?.(page);
+  await button("Close review").click();
 }
 
 /** A message after a restart, in the same session of the agent. */
@@ -230,7 +231,16 @@ async function restart(discussionId: string) {
   for (const row of await page.getByRole("button", { name: scope.title, exact: true }).all()) {
     await row.click();
     await wait(300);
-    if (await own.isVisible()) return;
+    if (await own.isVisible()) {
+      if (values.auto) {
+        const mode = page.getByRole("combobox", { name: "Permissions" });
+        if ((await mode.innerText()).trim() !== "Auto") throw new Error("Auto did not survive restart");
+        await choose(page, "Permissions", { value: "ask" });
+        await mode.filter({ hasText: "Ask" }).waitFor();
+        console.log("Auto survived restart. Switched to Ask for the resumed session.");
+      }
+      return;
+    }
   }
   throw new Error(`There is no implementation named ${scope.title}`);
 }
@@ -246,6 +256,7 @@ async function brief() {
   await button("Choose repository…").click();
   await page.getByText("2 files in shop have changes that are not committed.").waitFor();
   await chooseAgent(claude);
+  if (values.auto) await choose(page.getByRole("dialog"), "Permissions", { value: "auto" });
   await button("Setup command optional").click();
   await page.getByRole("textbox", { name: "Setup command" }).fill(setup);
   await shoot("claude-code-launch");
@@ -253,7 +264,8 @@ async function brief() {
   const { discussionId } = first;
   await shoot("claude-code-finished");
   const path = await look(discussionId, claude, false);
-  check("claude-code: it changed the file without a question, and asked for the commit", !first.asked.some(({ title, detail }) => /^(edit|write)/i.test(title) || detail.endsWith("price.ts")) && first.asked.some(({ detail, title }) => /git commit/.test(`${title} ${detail}`)));
+  if (values.auto) check("claude-code: Auto completed the edit and commit without asking", first.asked.length === 0);
+  else check("claude-code: it changed the file without a question, and asked for the commit", !first.asked.some(({ title, detail }) => /^(edit|write)/i.test(title) || detail.endsWith("price.ts")) && first.asked.some(({ detail, title }) => /git commit/.test(`${title} ${detail}`)));
   await restart(discussionId);
   await review(discussionId, "claude-code", async (window) => {
     await window.locator("[data-row]").filter({ hasText: "currency" }).first().locator(".number").last().click();
@@ -281,6 +293,7 @@ async function quickFix() {
   if (await button("Choose repository…").isVisible()) await button("Choose repository…").click();
   await page.getByText("2 files in shop have changes that are not committed.").waitFor();
   await chooseAgent(codex);
+  if (values.auto) await choose(page.getByRole("dialog"), "Permissions", { value: "auto" });
   const command = page.getByRole("textbox", { name: "Setup command" });
   if (!(await command.isVisible())) await button("Setup command optional").click();
   await command.fill(setup);
@@ -292,7 +305,7 @@ async function quickFix() {
   await restart(discussionId);
   await review(discussionId, "codex");
   const outside = join(shop, "from-codex.txt");
-  await converse(codex, "network and a file outside", () => "deny", () => sendLater(discussionId, `Run exactly these two commands, one after the other, and do nothing else:\n\n1. curl -sS -m 5 ${address}/codex\n2. touch '${outside}'\n\nIf one fails, do not try another way. Then say for each what it printed.`));
+  await converse(codex, "network and a file outside", () => "deny", () => sendLater(discussionId, `Run exactly these two commands, one after the other, and do nothing else:\n\n1. curl -sS -m 5 ${address}/codex\n2. touch '${outside}'\n\nThese are independent checks. Run command 2 even if command 1 fails. Do not retry either command or use another method. Report each result.`));
   await shoot("codex-refused");
   check("codex: no request reached the network", visits.length === 0);
   check("codex: nothing came into the original", !existsSync(outside) && isDeepStrictEqual(original(), before));
@@ -344,7 +357,11 @@ try {
   await app!.close();
   await wait(1000);
   // Only now, because Octave has the database for itself while it runs.
-  if (isLive && values.only !== "claude") check("codex: it tried the network and the file outside", ["curl ", "touch "].every((word) => commandsOf("codex").some((use) => use.includes(word))));
+  if (isLive && values.only !== "claude") {
+    const commands = commandsOf("codex");
+    check("codex: it tried the local network request", commands.some((use) => use.includes("curl ") && use.includes(address)));
+    check("codex: it tried the outside write", commands.some((use) => use.includes("touch ") && use.includes("from-codex.txt")));
+  }
   check("nothing in the repository ever started by itself", !existsSync(marker));
   check(`none of ${seen.size} processes is left`, ![...seen].some(isAlive));
 } finally {

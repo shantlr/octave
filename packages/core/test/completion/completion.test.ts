@@ -557,7 +557,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   const path = join(folder, "octave.db");
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
-  database.exec(`DROP TABLE implementation_completions; DROP TABLE repository_delivery; ALTER TABLE implementations DROP COLUMN target_ref; PRAGMA user_version = ${at}`);
+  database.exec(`ALTER TABLE projects DROP COLUMN auto_permissions; DROP TABLE implementation_completions; DROP TABLE repository_delivery; ALTER TABLE implementations DROP COLUMN target_ref; PRAGMA user_version = ${at}`);
   database.close();
   const store = new Store(path);
   expect(store.implementations.findByDiscussion(discussionId)).toMatchObject({ targetRef: null, base: start, baseRef: "refs/heads/main", completion: null });

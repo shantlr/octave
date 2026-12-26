@@ -509,6 +509,34 @@ test("without its checkout or on another base, nothing is sent until the person 
   await octave.quit();
 });
 
+test("cancel leaves Ask intact and a project change cannot relabel a running Auto session", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "permissions", createApp(lab));
+  const { page } = octave;
+  const mode = field(page, "Permissions");
+  await openQuickFix(octave, "Check prices");
+  await choose(page, "Permissions", { value: "auto" });
+  await dialog(octave, "Quick fix").getByRole("button", { name: "Cancel" }).click();
+  await openQuickFix(octave, "Check prices");
+  await expect(mode).toHaveText("Ask");
+  await choose(page, "Permissions", { value: "auto" });
+  await start(octave);
+  const claude = await agents.claude("Check prices");
+  const first = await claude.message(1);
+  expect(claude.mode).toBe("auto");
+  expect(await page.evaluate((id) => (globalThis as unknown as Window).octave.setProjectPermissions(id, false), fixtureIds.octave)).toEqual({ status: "accepted" });
+  claude.takes(first);
+  claude.init();
+  claude.says("Checking prices.");
+  await expect(octave.reply.last()).toContainText("Checking prices.");
+  await expect(mode).toBeDisabled();
+  await expect(mode).toHaveText("Auto");
+  claude.result([first], 300);
+  claude.idle();
+  await expect(mode).toBeEnabled();
+  await expect(mode).toHaveText("Ask");
+  await octave.quit();
+});
+
 test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   test.setTimeout(120_000);
   agents.onAgent = (agent) => implementAlone(agent, 1500);
@@ -527,13 +555,13 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await expect(dialog(octave, "Implement now")).toContainText("2 files in shop have changes that are not committed.");
   await button(octave, "Change agent").click();
   await choose(page, "Agent", "Claude Code");
+  await choose(page, "Permissions", { value: "auto" });
   await setUp(octave, "echo hello; exit 7");
   await start(octave);
   await expect(issue(octave)).toContainText("The setup failed with exit code 7", { timeout: 15_000 });
   await button(octave, "Continue without setup").click();
-  await expect(octave.permission).toContainText("git commit", { timeout: 20_000 });
-  await octave.permission.getByRole("button", { name: "Allow once" }).click();
-  await expect(octave.reply.last()).toContainText("It is committed.");
+  await expect(octave.reply.last()).toContainText("It is committed.", { timeout: 20_000 });
+  await expect(octave.permission).toHaveCount(0);
   await expect(button(octave, "Stop")).toBeHidden();
 
   const review = await openReview(octave);
@@ -541,6 +569,8 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await expect(review.locator(".head")).toContainText("since main");
   await expect(tree(review).getByRole("button", { name: /README|notes/ })).toHaveCount(0);
   await review.getByRole("button", { name: "Close review" }).click();
+  await expect(field(page, "Permissions")).toHaveText("Auto");
+  await choose(page, "Permissions", { value: "ask" });
   await octave.message.fill("One more line, please");
   await octave.message.press("ControlOrMeta+Enter");
   await expect(octave.reply.last()).toContainText("did not commit it", { timeout: 15_000 });
@@ -550,6 +580,8 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await dialog(octave, "Quick fix").getByRole("textbox", { name: "Goal" }).fill("Tidy the price");
   await button(octave, "Change agent").click();
   await choose(page, "Agent", "Codex");
+  await expect(field(dialog(octave, "Quick fix"), "Permissions")).toHaveText("Ask");
+  await choose(dialog(octave, "Quick fix"), "Permissions", { value: "auto" });
   await octave.page.getByRole("textbox", { name: "Setup command" }).fill("");
   await button(octave, "Start").dblclick();
   await expect(octave.reply.last()).toContainText("I changed one line", { timeout: 20_000 });
@@ -560,6 +592,9 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
 
   const again = await lab.open("walkthrough", { agents: agents.access });
   await row(again, "Tidy the price").click();
+  await expect(field(again.page, "Permissions")).toHaveText("Auto");
+  await choose(again.page, "Permissions", { value: "ask" });
+  await expect(field(again.page, "Permissions")).toHaveText("Ask");
   await expect(again.page.getByRole("region", { name: "Implementation", exact: true })).toBeVisible();
   await expect(issue(again)).toHaveCount(0);
   await again.quit();

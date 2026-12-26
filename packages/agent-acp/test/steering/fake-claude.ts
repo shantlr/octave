@@ -49,6 +49,7 @@ export class FakeClaude {
     this.argv = argv;
     this.folder = program.cwd;
     const valueOf = (name: string) => argv.find((argument) => argument.startsWith(`${name}=`))?.split("=")[1] ?? (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+    this.mode = valueOf("--permission-mode");
     this.resumed = valueOf("--resume");
     this.sessionId = this.resumed ?? valueOf("--session-id") ?? randomUUID();
   }
@@ -81,7 +82,7 @@ export class FakeClaude {
           // The SDK ends the session when Claude Code does not confirm what the request carried.
           ...Object.fromEntries(Object.entries(applied).flatMap(([name, answer]) => (request[name] === undefined ? [] : [[answer, true]]))),
           commands: [],
-          models: [{ value: "default", resolvedModel: model, displayName: "Default", description: "" }, { value: "haiku", resolvedModel: model, displayName: "Haiku", description: "" }],
+          models: [{ value: "default", resolvedModel: model, displayName: "Default", description: "", supportsAutoMode: true }, { value: "haiku", resolvedModel: model, displayName: "Haiku", description: "", supportsAutoMode: true }],
           account: { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" },
           output_style: "default",
           available_output_styles: ["default"],

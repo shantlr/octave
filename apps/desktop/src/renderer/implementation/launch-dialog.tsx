@@ -6,6 +6,7 @@ import { repositoryProblems } from "../review/review-text.ts";
 import { Select } from "../select.tsx";
 import { isSendShortcut } from "../shortcuts.ts";
 import "./implementation.css";
+import { Permissions } from "./permissions.tsx";
 import { StartedFrom } from "./started-from.tsx";
 import { explainLaunch, ownBranchesOf, shortCommit } from "./words.ts";
 
@@ -34,6 +35,9 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
   const repositories = workspace.repositories.filter(({ projectId }) => intent.projectIds.includes(projectId));
   const [chosenId, setChosenId] = useState(() => workspace.implementations.findLast(({ repositoryId }) => repositories.some(({ id }) => id === repositoryId))?.repositoryId);
   const repository = repositories.length === 1 ? repositories[0] : repositories.find(({ id }) => id === chosenId);
+  const project = workspace.projects.find(({ id }) => id === repository?.projectId);
+  const [permissions, setPermissions] = useState<{ projectId: string; auto: boolean }>();
+  const autoPermissions = permissions && permissions.projectId === project?.id ? permissions.auto : undefined;
   const look = useBase(repository?.id);
   const base = look?.status === "found" ? look.base : undefined;
   const [chosenRef, setChosenRef] = useState<{ repositoryId: string; ref: string }>();
@@ -62,7 +66,7 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
     if (!canStart) return;
     setIsStarting(true);
     const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), discussionId: intent.discussionId };
-    const result = await window.octave.implementations.launch({ launchId, source, repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, targetRef: target.ref, selection, setupCommand: setup.trim() || null }).catch(() => undefined);
+    const result = await window.octave.implementations.launch({ launchId, source, repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, targetRef: target.ref, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: setup.trim() || null }).catch(() => undefined);
     if (result?.status === "accepted") return onLaunched(result.discussionId);
     setProblem(explainLaunch(result));
     setIsStarting(false);
@@ -147,6 +151,7 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
               onChange={(ref) => setChosenTarget({ repositoryId: repository.id, ref })}
             />
           )}
+          {project && <Permissions key={project.id} project={project} draft={autoPermissions} onDraft={(auto) => setPermissions({ projectId: project.id, auto })} disabled={disabled || isStarting} />}
           {isAgentOpen ? (
             <AgentFields catalog={workspace.catalog} value={selection ?? "none"} others={selection ? [] : [{ value: "none", label: "Choose…" }]} onChange={(value) => setSelection(typeof value === "string" ? null : value)} />
           ) : (

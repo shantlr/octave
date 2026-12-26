@@ -241,7 +241,7 @@ export class Core {
     switch (command.type) {
       case "workspace.get": {
         const snapshot = this.#store.snapshot();
-        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, runs: snapshot.runs.map((run) => this.#withActivity(run)) };
+        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, runs: snapshot.runs.map((run) => this.#withLiveDetails(run)) };
       }
       case "draft.save":
         return this.#saveDraft(command.discussionId, command.text);
@@ -274,13 +274,21 @@ export class Core {
       }
       case "project.create":
         return this.#createProject(command);
+      case "project.permissions": {
+        const { projectId, auto } = command;
+        if (!this.#store.findProject(projectId)) return { status: "rejected", reason: "unknown-project" };
+        return this.#accept(() => {
+          this.#store.setProjectPermissions(projectId, auto);
+          return [{ type: "project.changed", project: this.#store.findProject(projectId)! }];
+        });
+      }
       case "project.update": {
         const { projectId: id, name, color, agentOverride } = command;
         if (!this.#store.findProject(id)) return { status: "rejected", reason: "unknown-project" };
         const project = { id, name, color, agentOverride };
         return this.#accept(() => {
           this.#store.updateProject(project);
-          return [{ type: "project.changed", project }];
+          return [{ type: "project.changed", project: this.#store.findProject(id)! }];
         });
       }
       case "discussion.create": {
@@ -551,8 +559,11 @@ export class Core {
   #start({ discussionId, submissionId, text, selection, origin, draft, replaces }: Submission & { draft: SubmittedDraft }, runId: string, context: Context) {
     const { previous, prompt } = context;
     const session = previous ? { id: previous.id, providerSessionId: previous.providerSessionId } : { id: randomUUID(), providerSessionId: null };
+    const implementation = this.#implementations?.find(discussionId);
+    const discussion = this.#store.findDiscussion(discussionId)!;
+    const auto = implementation ? this.#store.findProject(discussion.homeProjectId)?.autoPermissions === true : undefined;
     const run: Run = { id: runId, discussionId, submissionId, status: "streaming", failure: null, agent: selection, effectiveAgent: null, usage: null };
-    const link = createLink(discussionId, runId, origin);
+    const link = createLink(discussionId, runId, origin, auto);
     this.#change(() => {
       const taken = this.#steers.takeOver(replaces, draft);
       if (!previous) this.#store.addSession(session.id, discussionId, selection.backendId);
@@ -562,12 +573,12 @@ export class Core {
       this.#store.addEntry(request);
       if (!replaces) this.#store.clearSubmittedDraft(discussionId, draft.text);
       const commentIds = this.#store.markCommentsSent(discussionId, taken.commentIds, runId);
-      const isFirst = this.#store.findDiscussion(discussionId)!.isTitleProvisional;
+      const isFirst = discussion.isTitleProvisional;
       if (isFirst) this.#store.renameDiscussion(discussionId, titleFrom(this.#thoughtOf(draft) || text));
       return [
         ...taken.changes,
         ...(isFirst ? [{ type: "discussion.changed" as const, discussion: this.#store.findDiscussion(discussionId)! }] : []),
-        { type: "run.changed", run },
+        { type: "run.changed", run: this.#withLiveDetails(run, link) },
         { type: "entry.added", entry: request },
         ...(commentIds.length > 0 ? [{ type: "comments.removed" as const, commentIds }] : []),
       ];
@@ -579,10 +590,10 @@ export class Core {
     try {
       const request: AgentRun = { runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
       const receive = (message: SteerableMessage) => this.#receive(link, message);
-      if (this.#implementations?.find(discussionId)) {
+      if (implementation) {
         link.connection = connectInWorkspace({
           open: () => this.#implementations.open(discussionId, runId),
-          connect: (workspace, onMessage) => this.#connect({ ...request, workspace }, onMessage),
+          connect: (workspace, onMessage) => this.#connect({ ...request, workspace: auto ? { ...workspace, autoPermissions: true } : workspace }, onMessage),
           onConnected: (connection) => this.#noteSource(runId, connection),
           onMessage: receive,
         });
@@ -658,7 +669,7 @@ export class Core {
       const entry = { id: `${id}-request`, discussionId, runId: id, role: "user" as const, text };
       this.#store.addEntry(entry);
       this.#store.setSteerRead(submissionId, id);
-      return [{ type: "run.changed", run }, { type: "steer.removed", steerId: submissionId }, { type: "entry.added", entry }];
+      return [{ type: "run.changed", run: this.#withLiveDetails(run, link) }, { type: "steer.removed", steerId: submissionId }, { type: "entry.added", entry }];
     });
     link.runId = id;
     link.part = 1;
@@ -917,14 +928,16 @@ export class Core {
     return this.#runChanged(runId);
   }
 
-  #withActivity(run: Run): Run {
+  #withLiveDetails(run: Run, connection = this.#links.get(run.discussionId)): Run {
+    if (!isLive(run.status)) return run;
     const activity = this.#activity.get(run.id);
-    return activity ? { ...run, activity } : run;
+    const autoPermissions = connection?.autoPermissions;
+    return { ...run, ...(activity && { activity }), ...(autoPermissions !== undefined && { autoPermissions }) };
   }
 
   #runChanged(runId: string): WorkspaceChange {
     const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withActivity({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage }) };
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

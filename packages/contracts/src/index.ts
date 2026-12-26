@@ -37,6 +37,7 @@ export interface Project {
   name: string;
   color: string;
   agentOverride: ProjectAgentOverride;
+  autoPermissions?: boolean;
 }
 
 export const projectColors = ["#6d5bd0", "#2f9482", "#c96f4a", "#9460ab", "#4f79bd", "#cb5f85"] as const;
@@ -206,6 +207,7 @@ export type CoreCommand =
   | { type: "usage.get"; runId: string }
   /** New IDs come from the window, so a repeated command cannot create a second record. */
   | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
+  | { type: "project.permissions"; projectId: string; auto: boolean }
   | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "discussion.create"; discussionId: string; projectId: string; title?: string }
   | { type: "discussion.rename"; discussionId: string; title: string }
@@ -240,6 +242,7 @@ export interface CommandResults extends IdeasResults, BriefResults, DesignsResul
   "history.get": HistoryResult;
   "usage.get": UsageResult;
   "project.create": ChangeResult<"id-conflict">;
+  "project.permissions": ChangeResult<"unknown-project">;
   "project.update": ChangeResult<"unknown-project">;
   "discussion.create": ChangeResult<"unknown-project" | "id-conflict">;
   "discussion.rename": ChangeResult<"unknown-discussion">;
@@ -283,6 +286,7 @@ export interface OctaveBridge {
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
   getUsage(runId: string): Promise<UsageResult>;
   createProject(project: Project, discussionId: string): Promise<CommandResults["project.create"]>;
+  setProjectPermissions(projectId: string, auto: boolean): Promise<CommandResults["project.permissions"]>;
   updateProject(project: Project): Promise<CommandResults["project.update"]>;
   createDiscussion(discussionId: string, projectId: string, title?: string): Promise<CommandResults["discussion.create"]>;
   renameDiscussion(discussionId: string, title: string): Promise<CommandResults["discussion.rename"]>;
@@ -497,6 +501,10 @@ export function parseCommand(value: unknown): Command {
     case "project.create":
       fields("projectId", "discussionId", "name", "color", "agentOverride");
       return { type: "project.create", discussionId: id("discussionId"), ...project() };
+    case "project.permissions":
+      fields("projectId", "auto");
+      if (typeof input["auto"] !== "boolean") throw new InvalidCommandError("Invalid permission mode");
+      return { type: "project.permissions", projectId: id("projectId"), auto: input["auto"] };
     case "project.update":
       fields("projectId", "name", "color", "agentOverride");
       return { type: "project.update", ...project() };

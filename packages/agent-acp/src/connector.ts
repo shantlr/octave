@@ -156,7 +156,7 @@ export class AcpConnector implements AgentConnector {
     this.stats.prompts += 1;
     const adapter = this.#options.start(provider, cwd, run);
     const { promise: ended, resolve: reportEnd } = Promise.withResolvers<void>();
-    const scope = JSON.stringify([run.session.id, backendId, cwd, run.workspace?.gitFolders]);
+    const scope = JSON.stringify([run.session.id, backendId, provider.mode, cwd, run.workspace?.gitFolders]);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
     const role = provider.isIsolated || this.#options.source === "replay" ? undefined : run.workspace ? "implementation" : "discussion";
     const canRemember = role === "implementation" || (!provider.isIsolated && this.#options.source === "replay");

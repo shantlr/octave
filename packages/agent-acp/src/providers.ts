@@ -80,15 +80,14 @@ const codex: Provider = {
 export const providers: Record<BackendId, Provider> = { "claude-code": claudeCode, codex };
 
 /**
- * The same agent for a checkout that was made for its work. It may change files in there, and everything beyond that asks as before.
+ * The same agent for a checkout that was made for its work. Auto delegates review to the adapter. Octave still asks about any request the adapter forwards.
  * Settings of the person stay out, and so do servers and hooks of the repository, because those run without a question.
  */
-export function writing(provider: Provider, { path, gitFolders }: { path: string; gitFolders: string[] }): Provider {
+export function writing(provider: Provider, { path, gitFolders, autoPermissions }: { path: string; gitFolders: string[]; autoPermissions?: boolean }): Provider {
   if (provider.backendId === "claude-code") {
     return {
       ...provider,
-      // Only covers files below the working folder. A command still asks.
-      mode: "acceptEdits",
+      mode: autoPermissions ? "auto" : "acceptEdits",
       sessionMeta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [...readingTools, "Edit", "Write", "Bash"] } } },
     };
   }
@@ -100,7 +99,7 @@ export function writing(provider: Provider, { path, gitFolders }: { path: string
     // Otherwise the adapter trusts the checkout, and Codex starts the servers that a `.codex/config.toml` in it names.
     projects: { [path]: { trust_level: "untrusted" } },
   };
-  return { ...provider, mode: "workspace-write", env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, ...inCheckout }) } };
+  return { ...provider, mode: autoPermissions ? "agent" : "workspace-write", env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, ...inCheckout }) } };
 }
 
 /** The name under which agents see the server that Octave offers itself. */

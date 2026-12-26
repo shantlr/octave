@@ -43,6 +43,7 @@ export interface AgentWorkspace {
   path: string;
   /** What Git writes outside of the checkout for a commit. A sandbox has to allow it. */
   gitFolders: string[];
+  autoPermissions?: boolean;
 }
 
 /**

@@ -212,6 +212,28 @@ test("an approved brief goes to an agent in a checkout of its own, and the origi
   expect(octave.workspace().runs.filter((run) => run.discussionId === diagnostics)).toEqual([]);
 });
 
+test("project permissions are captured for each implementation run, including a resumed one", async () => {
+  const { octave, request, crew } = await prepared();
+  const setAuto = (auto: boolean) => octave.handle({ type: "project.permissions", projectId: octaveProject, auto });
+  expect(octave.launch(request({ autoPermissions: true, repositoryId: "missing" }))).toMatchObject({ status: "rejected" });
+  expect(octave.workspace().projects.some((project) => project.autoPermissions)).toBe(false);
+  const launch = request({ autoPermissions: true });
+  const discussionId = idOf(octave.launch(launch));
+  expect(octave.workspace().projects.filter((project) => project.autoPermissions).map(({ id }) => id)).toEqual([octaveProject]);
+  await until(() => expect(crew.workers).toHaveLength(1));
+  expect(setAuto(false)).toMatchObject({ status: "accepted" });
+  expect(octave.launch(launch)).toMatchObject({ duplicate: true });
+  expect(octave.workspace().projects.some((project) => project.autoPermissions)).toBe(false);
+  expect(octave.workspace().runs.find((run) => run.discussionId === discussionId)?.autoPermissions).toBe(true);
+  expect(crew.workers[0]!.run.workspace?.autoPermissions).toBe(true);
+  crew.workers[0]!.reply();
+  await until(() => expect(octave.submit(discussionId, "later", "Check the change")).toMatchObject({ status: "accepted" }));
+  await until(() => expect(crew.workers).toHaveLength(2));
+  expect(crew.workers[1]!.run.workspace?.autoPermissions).toBeFalsy();
+  expect(octave.workspace().runs.find((run) => run.submissionId === "later")?.autoPermissions).toBe(false);
+  crew.workers[1]!.reply();
+});
+
 test("a launch settles nothing new for the memory, and what the person says there later can", async () => {
   const { octave, request, crew } = await prepared({ memory: { capture: true } });
   const discussionId = idOf(octave.launch(request()));

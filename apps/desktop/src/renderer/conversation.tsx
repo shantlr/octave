@@ -1,3 +1,4 @@
+import { Permissions } from "./implementation/permissions.tsx";
 import {
   findSelectionProblem,
   isLive,
@@ -154,7 +155,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
         {codeComments.length > 0 && <CodeCommentChips onOpen={onReviewComment} discussionId={id} comments={codeComments} disabled={coreStopped} />}
       </CommentChips>
       {tools(message)}
-      <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} codeComments={codeComments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} blocked={blocked} placeholder={introduction ? "Write to the agent…" : "Capture a thought or decision…"} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />
+      <Composer permissions={introduction ? workspace.projects.find(({ id }) => id === discussion.homeProjectId) : undefined} discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} codeComments={codeComments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} blocked={blocked} placeholder={introduction ? "Write to the agent…" : "Capture a thought or decision…"} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />
     </main>
   );
 }
@@ -362,6 +363,7 @@ function Permission({ request, disabled, onToggle }: { request: PermissionReques
 }
 
 interface ComposerProps {
+  permissions: WorkspaceSnapshot["projects"][number] | undefined;
   discussion: Discussion;
   agent: AgentDefault;
   projectAgent: AgentDefault;
@@ -385,7 +387,7 @@ interface ComposerProps {
   onDraftSent: (text: string) => void;
 }
 
-function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, comments, codeComments, message, live, pending, workerName, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, comments, codeComments, message, live, pending, workerName, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
   const discussionId = discussion.id;
   const [problem, setProblem] = useState("");
   const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
@@ -462,6 +464,7 @@ function Composer({ discussion, agent, projectAgent, catalog, quotas, draft, com
       />
       <div className="actions">
         <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} quotas={quotas} workerName={live && workerName} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
+        {permissions && <Permissions project={permissions} active={live?.autoPermissions} disabled={coreStopped || live !== undefined || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
         <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void window.octave.cancelRun(stoppable).catch(() => {})}>
           Stop

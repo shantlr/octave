@@ -11,6 +11,7 @@ export interface SelectOption {
 interface SelectProps {
   label: string;
   options: SelectOption[];
+  showDescriptions?: boolean;
   value: string;
   disabled?: boolean;
   onChange: (value: string) => void;
@@ -24,7 +25,7 @@ const pageSize = 10;
  * A labelled field that offers one choice from a list, after the "select-only combobox" pattern of the ARIA practices.
  * Focus never leaves the button. `aria-activedescendant` tells assistive technology which option the keys are on.
  */
-export function Select({ label, options, value, disabled = false, onChange }: SelectProps) {
+export function Select({ label, options, showDescriptions, value, disabled = false, onChange }: SelectProps) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -180,7 +181,7 @@ export function Select({ label, options, value, disabled = false, onChange }: Se
             onPointerMove={() => !option.disabled && setActive(option.value)}
             onClick={() => choose(option)}
           >
-            <span>{option.label}</span>
+            <span>{option.label}{showDescriptions && option.description && <small>{option.description}</small>}</span>
             {option.value === value && <Icon name="check" />}
           </div>
         ))}

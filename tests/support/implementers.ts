@@ -17,8 +17,8 @@ export function createShop(root: string) {
 }
 
 /**
- * Stand-ins that really edit and commit in the checkout of an implementation, by themselves. Claude Code asks before it commits
- * its first change. Everywhere else, they only talk.
+ * Stand-ins that really edit and commit in the checkout of an implementation, by themselves. In Ask mode Claude Code asks before
+ * committing its first change. Everywhere else, they only talk.
  */
 export function implementAlone(agent: FakeClaude | FakeCodex, step = 3000) {
   void (agent instanceof FakeClaude ? implementWithClaude(agent, step) : implementWithCodex(agent, step));
@@ -65,7 +65,7 @@ async function implementWithClaude(claude: FakeClaude, step: number) {
     if (isFirst) {
       const command = { name: "Bash", input: { command: "git commit --all --message 'Add the currency'" } };
       claude.usesTool("commit", command);
-      const answer = await Promise.race([claude.asks("commit", command), stopped(claude)]);
+      const answer = claude.mode === "auto" ? { behavior: "allow" } : await Promise.race([claude.asks("commit", command), stopped(claude)]);
       if (answer?.["behavior"] === "allow") commit(claude.folder);
       claude.toolEnds("commit");
       claude.says(answer?.["behavior"] === "allow" ? "It is committed." : "Then it stays uncommitted.");
