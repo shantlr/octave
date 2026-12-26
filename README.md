@@ -68,6 +68,7 @@ Finished work is always tried with real agents too, as [AGENTS.md](AGENTS.md) sa
     pnpm live:canvas                                           # mockups on the canvas by both agents, `--rehearse` uses nothing
     pnpm live:capture                                          # what both agents report to the memory, `--rehearse` uses nothing
     pnpm live:memory                                           # project knowledge with both agents, `--rehearse` uses nothing
+    pnpm live:new-discussion                                   # the first prompt from the dialog to both agents, `--rehearse` uses nothing
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing
     node packages/agent-acp/live/terminal.ts --live            # a terminal beside each agent, `--rehearse` uses nothing

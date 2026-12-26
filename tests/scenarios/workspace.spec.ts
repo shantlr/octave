@@ -593,6 +593,83 @@ test("new discussion waits for confirmation from the sidebar or shortcut", async
   await expect(octave.row("OES", "Ticket refunds")).toHaveAttribute("aria-current", "true");
 });
 
+test("new discussion sends the initial prompt once and keeps the chosen title", async ({ lab }) => {
+  const octave = await lab.open("initial-prompt");
+  const { page } = octave;
+  await page.locator(".new-discussion").click();
+  const prompt = page.getByLabel("Initial prompt");
+  await expect(prompt).toBeFocused();
+  await prompt.fill("Review the draft.\nList three questions.");
+  await page.locator("#discussion-title").fill("Draft review");
+  await choose(page, "Project", "OES");
+  await page.getByRole("button", { name: "Create and send" }).click();
+  await expect(octave.row("OES", "Draft review")).toHaveAttribute("aria-current", "true");
+  await expect(page.getByText("Review the draft. List three questions.", { exact: true })).toHaveCount(1);
+  await expect(page.getByLabel("Message", { exact: true })).toHaveValue("");
+});
+
+test("new discussion keeps the initial prompt as a draft when the agent is unavailable", async ({ lab }) => {
+  const octave = await lab.open("initial-draft");
+  const { page } = octave;
+  await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
+  await page.keyboard.press("ControlOrMeta+n");
+  const prompt = page.getByLabel("Initial prompt");
+  await prompt.fill("What should we check first?");
+  await page.locator("#discussion-title").fill("Pending question");
+  await expect(page.getByRole("button", { name: "Create with draft" })).toBeVisible();
+  await prompt.press("ControlOrMeta+Enter");
+  await expect(octave.message).toHaveValue("What should we check first?");
+  await page.reload();
+  await page.getByRole("button", { name: /^Pending question/ }).first().click();
+  await expect(octave.message).toHaveValue("What should we check first?");
+});
+
+/** Stands between the window and the core for the next message only. "refuse" never asks the core, "lose" keeps its answer. */
+const disturbNextSubmit = ({ app }: Instance, how: "refuse" | "lose") =>
+  app.evaluate(({ ipcMain }, [channel, disturbance]) => {
+    type Handler = (event: unknown, command: { type: string }) => unknown;
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+    const original = handlers.get(channel!)!;
+    handlers.set(channel!, async (event, command) => {
+      if (command.type !== "message.submit") return original(event, command);
+      handlers.set(channel!, original);
+      if (disturbance === "refuse") return { status: "rejected", reason: "knowledge-changed" };
+      await original(event, command);
+      throw new Error("The answer got lost");
+    });
+  }, [channels.command, how]);
+
+for (const { how, warning } of [
+  { how: "refuse", warning: "Project knowledge changed at that moment, so nothing was sent. Send it again." },
+  { how: "lose", warning: "Could not confirm sending. Check the discussion before retrying." },
+] as const) {
+  test(`an initial prompt can be sent again after the core did "${how}" it, and arrives once`, async ({ lab }) => {
+    const octave = await lab.open(`initial-${how}`);
+    const { page } = octave;
+    const text = "Which option is simpler?";
+    await disturbNextSubmit(octave, how);
+    await page.locator(".new-discussion").click();
+    await page.getByLabel("Initial prompt").fill(text);
+    await page.locator("#discussion-title").fill("Second try");
+    await page.getByRole("button", { name: "Create and send" }).click();
+    const alert = page.locator(".conversation > header [role=alert]");
+    await expect(alert).toHaveText(warning);
+    await expect(octave.message).toHaveValue(text);
+
+    await octave.message.press("ControlOrMeta+Enter");
+    await expect(octave.message).toHaveValue("");
+    await expect(alert).toHaveCount(0);
+    const sent = page.locator(".request").filter({ hasText: text });
+    await expect(sent).toHaveCount(1);
+    // Nothing that was sent comes back as a draft.
+    await page.reload();
+    await page.getByRole("button", { name: /^Second try/ }).first().click();
+    await expect(sent).toHaveCount(1);
+    await expect(octave.message).toHaveValue("");
+    await octave.quit();
+  });
+}
+
 test("an explicit default title stays distinct from a reusable placeholder", async ({ lab }) => {
   const octave = await lab.open("explicit-title");
   const { page } = octave;

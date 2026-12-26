@@ -49,6 +49,18 @@ test("opening, reloading and looking at history contact no agent", async ({ lab 
   await again.quit();
 });
 
+test("a new discussion asks again about an agent that was not available", async ({ lab }) => {
+  const octave = await lab.open("asks-again", { agents });
+  await octave.page.evaluate((agent) => (globalThis as unknown as Page).octave.saveDefaultAgent(agent), claude);
+  await octave.page.locator(".new-discussion").click();
+  await octave.page.getByLabel("Initial prompt").fill("Read the note");
+  await expect(octave.page.getByRole("button", { name: "Create and send" })).toBeVisible({ timeout: 10_000 });
+  await octave.page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");
+  expect(await octave.controlAgent({ type: "stats" })).toMatchObject({ prompts: 1, refreshes: 2 });
+  await octave.quit();
+});
+
 test("both agents answer in one discussion, ask once and can be stopped", async ({ lab }) => {
   const octave = await lab.open("recorded", { agents });
   await octave.row("Octave", "Agent diagnostics").click();

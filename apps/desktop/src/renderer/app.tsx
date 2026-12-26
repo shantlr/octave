@@ -1,5 +1,7 @@
-import { emptyBrief, isPreparing, resolveAgent, sidebarWidths, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { emptyBrief, isPreparing, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useState } from "react";
+import { explainRejection } from "./agent-choice.tsx";
+import { forgetSubmission, submissionFor } from "./submissions.ts";
 import { NewDiscussionDialog } from "./new-discussion.tsx";
 import { Conversation } from "./conversation.tsx";
 import { DialogPresence, Icon } from "./controls.tsx";
@@ -71,6 +73,8 @@ export function App() {
   const panel = opened.find(({ isLeaving }) => !isLeaving)?.panel;
   const [createdId, setCreatedId] = useState<string>();
   const [problem, setProblem] = useState("");
+  /** Why the first prompt of a discussion is still a draft. */
+  const [unsentPrompts, setUnsentPrompts] = useState<ReadonlyMap<string, { prompt: string; warning: string }>>(new Map());
   /** Only matters in a small window with the Studio open. */
   const [isListShown, setIsListShown] = useState(false);
   const { workspace, selectedId, ideasAt, unread, coreStopped } = state;
@@ -131,12 +135,29 @@ export function App() {
     setProblem("");
     setPanel({ type: "discussion", projectId, ...(panel?.type === "settings" && { returnTo: panel.page }) });
   };
-  const newDiscussion = async (projectId: string, title?: string) => {
+  const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, title?: string) => {
     const unused = title === undefined && workspace ? findUnused(workspace, projectId) : undefined;
     const discussionId = unused?.id ?? `discussion-${crypto.randomUUID()}`;
     if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId, title)))) return;
+    if (prompt) {
+      // Saved first, because the core removes the draft together with accepting the message. Afterwards, a sent prompt could come back as a draft.
+      const isSaved = await window.octave.saveDraft(discussionId, prompt).then(({ status }) => status === "saved", () => false);
+      const result = agent && (await window.octave.submitMessage(discussionId, submissionFor(discussionId, prompt), prompt, agent, { text: prompt, commentIds: [] }).catch(() => undefined));
+      if (result && (result.status === "accepted" || result.reason === "submission-conflict")) forgetSubmission(discussionId);
+      if (result?.status !== "accepted") {
+        dispatch({ type: "draft", discussionId, text: prompt });
+        const reason = result ? explainRejection(result) : agent ? "Could not confirm sending. Check the discussion before retrying." : "";
+        const warning = isSaved ? reason : "Your prompt is only available in this window. Copy it before closing.";
+        setUnsentPrompts((current) => new Map(current).set(discussionId, { prompt, warning }));
+      }
+    }
     ideas.clearJump();
     showNew(discussionId);
+  };
+  /** Only as long as the draft is that prompt. Sending or changing it settles the matter. */
+  const promptProblem = (discussionId: string) => {
+    const unsent = unsentPrompts.get(discussionId);
+    return unsent && workspace?.drafts[discussionId] === unsent.prompt ? unsent.warning : "";
   };
   const reopen = async (discussionId: string) => {
     if (!(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return false;
@@ -246,7 +267,7 @@ export function App() {
           workspace={workspace}
           coreStopped={coreStopped}
           isNew={discussion.id === createdId}
-          problem={problem || ideas.unsentProblem(discussion.id)}
+          problem={problem || promptProblem(discussion.id) || ideas.unsentProblem(discussion.id)}
           onDraft={(text) => dispatch({ type: "draft", discussionId: discussion.id, text })}
           onDraftSent={(text) => dispatch({ type: "draft-sent", discussionId: discussion.id, text })}
           onHistory={(page) => dispatch({ type: "history", discussionId: discussion.id, page })}
@@ -372,7 +393,7 @@ export function App() {
           )}
           {workspace && panel.type === "discussion" && (
             <NewDiscussionDialog
-              projects={workspace.projects}
+              workspace={workspace}
               initialProjectId={panel.projectId}
               problem={problem}
               coreStopped={coreStopped}
