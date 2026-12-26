@@ -19,7 +19,7 @@ import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChan
 import { parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults } from "./memory.ts";
 import type { AgentQuota } from "./quota.ts";
-import { parseReviewCommand, type CodeComment, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewWindowCommand } from "./review.ts";
+import { parseReviewCommand, type CodeComment, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ChooseRepositoryCommand } from "./review.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
 import type { ReplyUsage } from "./usage.ts";
 
@@ -222,7 +222,7 @@ export type CoreCommand =
   | MemoryCommand
   | ImplementationCommand;
 
-export type Command = CoreCommand | ImplementationReadCommand | ReviewReadCommand | ReviewWindowCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type Command = CoreCommand | ImplementationReadCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults {
   "workspace.get": WorkspaceSnapshot;
@@ -314,7 +314,6 @@ export const channels = {
   command: "octave:command",
   workspaceEvent: "octave:workspace-event",
   coreStopped: "octave:core-stopped",
-  showComment: "octave:show-comment",
 } as const;
 
 export const maxMessageLength = 100_000;

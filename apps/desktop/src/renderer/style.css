@@ -86,6 +86,13 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .home { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
 .rename { flex: 0 1 420px; min-width: 60px; height: 32px; margin-left: -9px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; outline: 0; background: var(--paper); font-weight: 600; }
 .also { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 12px; }
+/* Keep all discussion actions within the conversation when another pane is open. */
+@container (max-width: 430px) {
+  .conversation > header { gap: 4px; padding-inline: 10px; }
+  .conversation > header > .home, .conversation > header > .home + span, .conversation > header > .also:empty { display: none; }
+  .conversation > header > strong { flex-grow: 1; min-width: 40px; }
+  .conversation > header > :is(.outline, .primary) { padding-inline: 6px; }
+}
 /* The page keeps its own place when older messages are added, so the browser must not correct it as well. */
 .thread { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; }
 .thread:focus-visible { outline-offset: -2px; }

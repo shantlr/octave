@@ -72,10 +72,11 @@ interface ConversationProps {
   afterRun: (runId: string | null) => ReactNode;
   onSaveIdea: (passage: PassageComment, words: string) => Promise<boolean>;
   jump: SourceJump | undefined;
+  onReviewComment: (id: string) => void;
   onJumped: () => void;
 }
 
-export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, headerActions, menuItems, introduction, blocked, isPreparing = false, tools, afterReply, afterRun, onSaveIdea, jump, onJumped }: ConversationProps) {
+export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, headerActions, menuItems, introduction, blocked, isPreparing = false, tools, afterReply, afterRun, onSaveIdea, jump, onJumped, onReviewComment }: ConversationProps) {
   const { id } = discussion;
   const runs = useMemo(() => workspace.runs.filter(({ discussionId }) => discussionId === id), [workspace.runs, id]);
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
@@ -150,7 +151,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
         </div>
       </div>
       <CommentChips comments={comments} disabled={coreStopped} onOpen={commenting.reveal} onRemove={removeComment}>
-        {codeComments.length > 0 && <CodeCommentChips discussionId={id} comments={codeComments} disabled={coreStopped} />}
+        {codeComments.length > 0 && <CodeCommentChips onOpen={onReviewComment} discussionId={id} comments={codeComments} disabled={coreStopped} />}
       </CommentChips>
       {tools(message)}
       <Composer discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={workspace.catalog} quotas={workspace.quotas} draft={workspace.drafts[id] ?? ""} comments={comments} codeComments={codeComments} message={message} live={live} pending={pending} workerName={backendName(live ?? runs.at(-1))} isEditing={isEditing} blocked={blocked} placeholder={introduction ? "Write to the agent…" : "Capture a thought or decision…"} coreStopped={coreStopped} isNew={isNew} onDraft={onDraft} onDraftSent={onDraftSent} />

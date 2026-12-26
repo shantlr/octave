@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 /** What can stand beside a discussion. One at a time, so the conversation keeps its room. */
-export type PaneName = "ideas" | "studio" | "knowledge";
+export type PaneName = "ideas" | "studio" | "review" | "knowledge";
 
 /** Every discussion remembers its own until the window reloads. */
 export function useDiscussionPanes() {

@@ -88,8 +88,9 @@ async function setUp(octave: Instance, command: string) {
 const start = (octave: Instance) => button(octave, "Start").click();
 
 async function openReview(octave: Instance) {
-  const [page] = await Promise.all([octave.app.waitForEvent("window"), button(octave, "Review code").click()]);
-  await page.locator(".review, .message").first().waitFor();
+  await button(octave, "Review code").click();
+  const { page } = octave;
+  await page.locator(".review").first().waitFor();
   return page;
 }
 const tree = (page: Page) => page.getByRole("navigation", { name: "Changed files" });
@@ -202,7 +203,7 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await shot(review, "07-comment");
     await note.press("ControlOrMeta+Enter");
     await expect(review.getByText(/Added to the draft/)).toBeVisible();
-    await review.close();
+    await review.getByRole("button", { name: "Close review" }).click();
     await expect(octave.page.getByRole("button", { name: "Open comment on price.ts, line 1: Keep the old price." })).toBeVisible();
     await octave.row("Octave", "Agent diagnostics").first().click();
     await octave.page.getByRole("button", { name: /^Agent diagnostics/ }).last().click();
@@ -288,7 +289,7 @@ test("two agents implement in one repository at the same time, and a double clic
     const review = await openReview(octave);
     await expect(file(review, changed)).toBeVisible();
     await expect(file(review, other)).toHaveCount(0);
-    await review.close();
+    await review.getByRole("button", { name: "Close review" }).click();
   }
   claude.result([one], 100);
   claude.idle();
@@ -485,7 +486,7 @@ test("without its checkout or on another base, nothing is sent until the person 
   await octave.screenshot("16-checkout-missing");
   const review = await openReview(octave);
   await expect(review.getByText("This repository cannot be read")).toBeVisible();
-  await review.close();
+  await review.getByRole("button", { name: "Close review" }).click();
 
   // The new checkout has nothing that the setup made, so it runs again.
   writeFileSync(broken, "");
@@ -539,7 +540,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await expect(review.getByText('export const currency = "EUR";')).toBeVisible();
   await expect(review.locator(".head")).toContainText("since main");
   await expect(tree(review).getByRole("button", { name: /README|notes/ })).toHaveCount(0);
-  await review.close();
+  await review.getByRole("button", { name: "Close review" }).click();
   await octave.message.fill("One more line, please");
   await octave.message.press("ControlOrMeta+Enter");
   await expect(octave.reply.last()).toContainText("did not commit it", { timeout: 15_000 });

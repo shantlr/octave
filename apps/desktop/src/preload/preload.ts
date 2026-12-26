@@ -71,7 +71,6 @@ const bridge: OctaveBridge = {
   review: {
     chooseRepository: () => send({ type: "repository.choose" }),
     saveRepositories: (projectId, paths) => send({ type: "repositories.save", projectId, paths }),
-    open: (discussionId, commentId) => send({ type: "review.open", discussionId, commentId }),
     get: (discussionId) => send({ type: "review.get", discussionId }),
     choose: (discussionId, repositoryId, view, path) => send({ type: "review.choose", discussionId, repositoryId, view, path }),
     getFiles: (discussionId, repositoryId) => send({ type: "review.files", discussionId, repositoryId }),
@@ -79,9 +78,8 @@ const bridge: OctaveBridge = {
     checkComments: (discussionId) => send({ type: "review.check", discussionId }),
     markViewed: (discussionId, repositoryId, path, version, isViewed) => send({ type: "review.mark-viewed", discussionId, repositoryId, path, version, isViewed }),
     saveTreeWidth: (width) => send({ type: "review.resize", width }),
-    saveComment: (comment) => send({ type: "code-comment.save", comment }),
+    saveComment: (comment, recoveryId) => send({ type: "code-comment.save", comment, ...(recoveryId !== undefined && { recoveryId }) }),
     removeComment: (discussionId, commentId) => send({ type: "code-comment.remove", discussionId, commentId }),
-    onShowComment: (listener) => listen<string>(channels.showComment, listener),
   },
   memory: {
     preview: (discussionId, text, agent) => send({ type: "memory.preview", discussionId, text, agent }),

@@ -138,13 +138,13 @@ async function review({ selection, busy, asksFirst }: Case) {
     await octave.review.chooseRepository();
     await octave.review.saveRepositories(project!, [path!]);
   }, [homeProjectId, repository]);
-  const [window] = await Promise.all([app!.waitForEvent("window"), page.getByRole("button", { name: "Review code" }).click()]);
-  await window.getByRole("navigation", { name: "Changed files" }).getByRole("button", { name: /^ApprovalCard\.tsx/ }).click();
-  await window.getByRole("group", { name: "View" }).getByRole("button", { name: "Unified" }).click();
+  await page.getByRole("button", { name: "Review code" }).click();
+  await page.getByRole("navigation", { name: "Changed files" }).getByRole("button", { name: /^ApprovalCard\.tsx/ }).click();
+  await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Unified" }).click();
 
-  await comment(window, "  const expired = isExpired(request.expiresAt);", "Which function is called here?", 1);
-  await comment(window, "      <Action request={request} onReply={onReply} />", "Which two props does this line pass?", 2);
-  await shoot(window, `live-review-${backendId}-1-comments`);
+  await comment(page, "  const expired = isExpired(request.expiresAt);", "Which function is called here?", 1);
+  await comment(page, "      <Action request={request} onReply={onReply} />", "Which two props does this line pass?", 2);
+  await shoot(page, `live-review-${backendId}-1-comments`);
   const first = await converse(id, backendId, "two comments with a message", "Answer both comments on code. One line for each, in this form: file name | line number | original or current | answer. Nothing else, and do not use a tool.");
   await shoot(page, `live-review-${backendId}-2-reply`);
   check(`${backendId} answered`, first.end === "completed" && first.reply !== "");
@@ -159,7 +159,7 @@ async function review({ selection, busy, asksFirst }: Case) {
   const second = await converse(id, backendId, "a comment while it works", busy, async () => {
     const allow = page.getByRole("button", { name: "Allow once" }).last();
     if (isLive && asksFirst) await allow.waitFor({ timeout: 60_000 });
-    await comment(window, "      <ProjectName id={request.projectId} />", "End your answer with the name of this component.", 1);
+    await comment(page, "      <ProjectName id={request.projectId} />", "End your answer with the name of this component.", 1);
     check(`${backendId} was still at work`, await stop().isVisible());
     await write(steer);
     await until("the message to leave", async () => (await chips().count()) === 0, 10_000);
@@ -172,7 +172,7 @@ async function review({ selection, busy, asksFirst }: Case) {
   check(`${backendId} read the comment once, with its place`, received.length === 1 && /ApprovalCard\.tsx`, line 10 of the current version/.test(received[0]!.text));
   check("nothing is left over", !(await workspace()).steers.some(({ discussionId }) => discussionId === id) && (await workspace()).codeComments.length === 0);
   if (isLive) check(`${backendId} followed it`, second.end === "completed" && /ProjectName/.test(second.reply));
-  await window.close();
+  await page.getByRole("button", { name: "Close review" }).click();
 }
 
 function sessions() {

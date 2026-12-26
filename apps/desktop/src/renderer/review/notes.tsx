@@ -20,6 +20,7 @@ export function useNotes({ reload, onAdded, onReport }: NotesOptions) {
   const [problem, setProblem] = useState("");
   const current = useRef<CodeComment>(undefined);
   const words = useRef("");
+  const recoveryId = useRef<string>(undefined);
   const timer = useRef<number>(undefined);
   /** The new note that has not opened its space between the lines yet. */
   const fresh = useRef<string>(undefined);
@@ -27,23 +28,20 @@ export function useNotes({ reload, onAdded, onReport }: NotesOptions) {
   const show = (comment: CodeComment | undefined) => {
     clearTimeout(timer.current);
     current.current = comment;
+    recoveryId.current = comment?.isAdded ? `code-comment-${crypto.randomUUID()}` : undefined;
     words.current = comment?.text ?? "";
     setProblem("");
     setOpen(comment);
   };
 
   const save = async (comment: CodeComment) => {
-    const result = await window.octave.review.saveComment(comment).catch(() => undefined);
+    const result = await window.octave.review.saveComment(comment, recoveryId.current).catch(() => undefined);
     if (result?.status === "accepted") return true;
-    if (result?.reason === "already-sent") {
-      // The message cannot change any more, and trying again would never help. The new words go into a note of their own.
-      const copy = await window.octave.review.saveComment({ ...comment, id: `code-comment-${crypto.randomUUID()}`, isAdded: false }).catch(() => undefined);
-      if (copy?.status === "accepted") {
-        if (current.current?.id === comment.id) show(undefined);
-        await reload();
-        onReport("This comment was sent already. Your change is a new note, not in the draft yet.");
-        return false;
-      }
+    if (result?.status === "recovered") {
+      if (current.current?.id === comment.id) show(undefined);
+      await reload();
+      onReport("This comment was sent already. Your change is a new note, not in the draft yet.");
+      return false;
     }
     setProblem(result?.reason === "already-sent" ? "Already sent. Your change was not saved." : result?.reason === "unknown-repository" ? "Not saved. This repository does not belong to the project any more." : "Not saved. Try again.");
     return false;
@@ -72,12 +70,16 @@ export function useNotes({ reload, onAdded, onReport }: NotesOptions) {
 
   const leavePage = useEffectEvent(() => {
     const text = words.current.trim();
-    if (current.current && text !== "" && text !== current.current.text) void window.octave.review.saveComment({ ...current.current, text }).catch(() => {});
+    if (current.current && text !== "" && text !== current.current.text) void window.octave.review.saveComment({ ...current.current, text }, recoveryId.current).catch(() => {});
   });
   useEffect(() => {
     const leave = () => leavePage();
     window.addEventListener("pagehide", leave);
-    return () => window.removeEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      clearTimeout(timer.current);
+      leave();
+    };
   }, []);
 
   return {

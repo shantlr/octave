@@ -132,7 +132,7 @@ export type ReviewCommand =
   | { type: "review.choose"; discussionId: string; repositoryId: string; view: ReviewView; path: string | null }
   | { type: "review.mark-viewed"; discussionId: string; repositoryId: string; path: string; version: string; isViewed: boolean }
   | { type: "review.resize"; width: number }
-  | { type: "code-comment.save"; comment: CodeComment }
+  | { type: "code-comment.save"; comment: CodeComment; recoveryId?: string }
   | { type: "code-comment.remove"; discussionId: string; commentId: string };
 
 /** These read a repository, so their answers take a moment. */
@@ -145,7 +145,7 @@ export type ReviewReadCommand =
 export type InspectCommand = { type: "repository.inspect"; path: string };
 
 /** Answered by the main process. */
-export type ReviewWindowCommand = { type: "repository.choose" } | { type: "review.open"; discussionId: string; commentId: string | null };
+export type ChooseRepositoryCommand = { type: "repository.choose" };
 
 type Accepted<Reason extends string> = { status: "accepted" } | { status: "rejected"; reason: Reason };
 export type InspectResult = { status: "found"; path: string; name: string } | { status: "rejected"; reason: RepositoryProblem };
@@ -156,7 +156,7 @@ export interface ReviewResults {
   "review.choose": Accepted<"unknown-repository">;
   "review.mark-viewed": Accepted<"unknown-repository">;
   "review.resize": null;
-  "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent">;
+  "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent"> | { status: "recovered" };
   "code-comment.remove": Accepted<"unknown-discussion">;
   "review.files": { status: "loaded"; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
   /** `not-changed`: it is like the original, or not there at all. */
@@ -164,7 +164,6 @@ export interface ReviewResults {
   "review.check": Record<string, CodeCommentState>;
   "repository.inspect": InspectResult;
   "repository.choose": InspectResult | { status: "cancelled" };
-  "review.open": null;
 }
 
 export interface ReviewBridge {
@@ -172,8 +171,6 @@ export interface ReviewBridge {
   chooseRepository(): Promise<ReviewResults["repository.choose"]>;
   /** The whole list of a project. A path has to be in it already, or come from `chooseRepository`. */
   saveRepositories(projectId: string, paths: string[]): Promise<ReviewResults["repositories.save"]>;
-  /** Each discussion has one review window. With a comment, it goes there. */
-  open(discussionId: string, commentId: string | null): Promise<null>;
   get(discussionId: string): Promise<ReviewResults["review.get"]>;
   choose(discussionId: string, repositoryId: string, view: ReviewView, path: string | null): Promise<ReviewResults["review.choose"]>;
   getFiles(discussionId: string, repositoryId: string): Promise<ReviewResults["review.files"]>;
@@ -182,9 +179,9 @@ export interface ReviewBridge {
   checkComments(discussionId: string): Promise<ReviewResults["review.check"]>;
   markViewed(discussionId: string, repositoryId: string, path: string, version: string, isViewed: boolean): Promise<ReviewResults["review.mark-viewed"]>;
   saveTreeWidth(width: number): Promise<null>;
-  saveComment(comment: CodeComment): Promise<ReviewResults["code-comment.save"]>;
+  /** If the message was sent during editing, keep the change as a private note with this ID. */
+  saveComment(comment: CodeComment, recoveryId?: string): Promise<ReviewResults["code-comment.save"]>;
   removeComment(discussionId: string, commentId: string): Promise<ReviewResults["code-comment.remove"]>;
-  onShowComment(listener: (commentId: string) => void): () => void;
 }
 
 export const maxExcerptLength = 20_000;
@@ -283,7 +280,7 @@ function readName(quoted: string) {
 }
 
 /** Undefined when the command belongs to another part of Octave. */
-export function parseReviewCommand(input: Record<string, unknown>, read: CommandReader): ReviewCommand | ReviewReadCommand | ReviewWindowCommand | undefined {
+export function parseReviewCommand(input: Record<string, unknown>, read: CommandReader): ReviewCommand | ReviewReadCommand | ChooseRepositoryCommand | undefined {
   const id = (name: string) => read.id(input[name], name);
   const flag = (value: unknown, name: string) => (typeof value === "boolean" ? value : read.refuse(`Invalid ${name}`));
   const repository = () => ({ discussionId: id("discussionId"), repositoryId: id("repositoryId") });
@@ -297,9 +294,6 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
       if (!Array.isArray(paths) || paths.length > maxRepositories || !paths.every((path): path is string => typeof path === "string" && path !== "" && path.length <= maxPathLength && !path.includes("\0"))) return read.refuse("Invalid paths");
       return { type: "repositories.save", projectId: id("projectId"), paths: [...new Set(paths)] };
     }
-    case "review.open":
-      read.fields("discussionId", "commentId");
-      return { type: "review.open", discussionId: id("discussionId"), commentId: input["commentId"] === null ? null : id("commentId") };
     case "review.get":
     case "review.check":
       read.fields("discussionId");
@@ -325,8 +319,8 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
       return { type: "review.resize", width };
     }
     case "code-comment.save":
-      read.fields("comment");
-      return { type: "code-comment.save", comment: parseCodeComment(input["comment"], read, flag) };
+      read.fields("comment", "recoveryId");
+      return { type: "code-comment.save", comment: parseCodeComment(input["comment"], read, flag), ...("recoveryId" in input && { recoveryId: id("recoveryId") }) };
     case "code-comment.remove":
       read.fields("discussionId", "commentId");
       return { type: "code-comment.remove", discussionId: id("discussionId"), commentId: id("commentId") };

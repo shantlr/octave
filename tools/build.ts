@@ -67,7 +67,7 @@ function prepare(outDir: string) {
 export async function buildDesktop(outDir: string) {
   prepare(outDir);
   try {
-    await Promise.all([build({ ...rendererConfig(), build: { outDir: join(outDir, "renderer"), emptyOutDir: false, rolldownOptions: { input: ["index", "review"].map((page) => join(source, "renderer", `${page}.html`)) } } }), ...processConfigs(outDir, false).map((config) => build(config))]);
+    await Promise.all([build({ ...rendererConfig(), build: { outDir: join(outDir, "renderer"), emptyOutDir: false, rolldownOptions: { input: join(source, "renderer", "index.html") } } }), ...processConfigs(outDir, false).map((config) => build(config))]);
   } catch (error) {
     // Half a build would start without a window.
     rmSync(outDir, { recursive: true, force: true });

@@ -115,7 +115,8 @@ function sessions() {
 }
 const countOf = ({ backendId }: AgentSelection) => sessions().filter((session) => session.backendId === backendId).length;
 
-const twoQuestions = "Two questions about the sidebar, one short line each. 1. Where does History go? 2. What was settled about the order of discussions? Write only the word unknown for anything that you were not told. Do not use any tool.";
+// Ask for current decisions only. Comparing with a superseded decision would mention both positions.
+const twoQuestions = "Give only the current sidebar decisions, one short line each. Omit past decisions, sources and explanations. 1. Where does History go relative to the main navigation? 2. What was settled about the order of discussions? Write only the word unknown for anything that you were not told. Do not use any tool.";
 
 async function converse() {
   await page.getByRole("button", { name: /^Agent diagnostics/ }).first().click();

@@ -52,7 +52,7 @@ export class Review {
         this.#review.saveTreeWidth(command.width);
         return null;
       case "code-comment.save":
-        return this.#saveComment(command.comment);
+        return this.#saveComment(command.comment, command.recoveryId);
       case "code-comment.remove": {
         const { discussionId, commentId } = command;
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
@@ -111,11 +111,21 @@ export class Review {
     });
   }
 
-  #saveComment(comment: CodeComment): ReviewResults["code-comment.save"] {
+  #saveComment(comment: CodeComment, recoveryId?: string): ReviewResults["code-comment.save"] {
     const { id, discussionId, repositoryId } = comment;
     const existing = this.#review.findComment(id);
-    // The message has the comment as it was, so a later change would only pretend to change it.
-    if (existing?.isSent) return { status: "rejected", reason: "already-sent" };
+    // The pane may already be closing, so recovery cannot depend on a second request.
+    if (existing?.isSent) {
+      if (!recoveryId || existing.comment.text === comment.text) return { status: "rejected", reason: "already-sent" };
+      if (!isSamePlace(existing.comment, comment)) return { status: "rejected", reason: "unknown-source" };
+      // Closing while a save is in flight can submit the same edit twice.
+      if (this.#review.findComment(recoveryId)) return { status: "rejected", reason: "already-sent" };
+      this.#accept(() => {
+        this.#review.saveComment({ ...existing.comment, id: recoveryId, text: comment.text, isAdded: false });
+        return [];
+      });
+      return { status: "recovered" };
+    }
     // A comment outlives the place of its repository in the project. Only a new one needs it.
     const repository = existing ? undefined : this.#find(discussionId, repositoryId);
     if (!existing && !repository) return { status: "rejected", reason: "unknown-repository" };

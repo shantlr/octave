@@ -148,6 +148,15 @@ test("a comment leaves the draft with its message, and an unfinished one stays",
   expect(octave.workspace().entries.find(({ id }) => id === `${runIdFor("one")}-request`)!.text).toBe(text);
   expect(octave.review().comments.map(({ id }) => id)).toEqual(["c2"]);
   expect(octave.handle({ type: "code-comment.save", comment: added })).toEqual({ status: "rejected", reason: "already-sent" });
+  const edit = { type: "code-comment.save", comment: { ...added, text: "Later change" }, recoveryId: "c3" } as const;
+  expect(parseCommand(edit)).toEqual(edit);
+  expect(octave.handle({ ...edit, recoveryId: "c2" })).toEqual({ status: "rejected", reason: "already-sent" });
+  expect(octave.handle({ ...edit, comment: { ...edit.comment, path: "other.ts" } })).toEqual({ status: "rejected", reason: "unknown-source" });
+  expect(octave.handle(edit)).toEqual({ status: "recovered" });
+  expect(octave.handle(edit)).toEqual({ status: "rejected", reason: "already-sent" });
+  expect(octave.review().comments).toMatchObject([{ id: "c2", text: added.text }, { id: "c3", text: "Later change", isAdded: false }]);
+  expect(octave.workspace().codeComments).toEqual([]);
+  expect(octave.workspace().entries.find(({ id }) => id === `${runIdFor("one")}-request`)!.text).toBe(text);
   octave.handle({ type: "code-comment.remove", discussionId: diagnostics, commentId: "c1" });
   octave.core.close();
 });

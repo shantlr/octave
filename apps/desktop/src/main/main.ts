@@ -11,7 +11,6 @@ import { CoreProcess } from "./core-process.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch } from "./launch.ts";
 import { personalLaunch, prepareProfile, type ProfilePaths } from "./profile.ts";
-import { ReviewWindows } from "./review-windows.ts";
 import { createWindow, focusWindow, isTrustedSender, pageAddress } from "./window.ts";
 
 /** A page that crashes again this soon would only keep crashing. */
@@ -44,7 +43,6 @@ function start() {
 function run(launch: Launch, paths: ProfilePaths) {
   const { profile, launchId } = launch;
   const record = createDiagnostics(join(paths.logs, "main.jsonl"), { profileId: profile.id, launchId });
-  const reviews = new ReviewWindows(launch);
   let window: BrowserWindow | undefined;
   let core: CoreProcess | undefined;
   /** Known here as well, so quitting can ask without waiting for the core. */
@@ -134,7 +132,6 @@ function run(launch: Launch, paths: ProfilePaths) {
       else liveRuns.delete(id);
     }
     window?.webContents.send(channels.workspaceEvent, event);
-    reviews.send(event);
   };
 
   /** This and the folder below are the only writes outside the profile. The person picks the file in a system dialog. */
@@ -200,7 +197,19 @@ function run(launch: Launch, paths: ProfilePaths) {
 
   const stopCore = async () => {
     isStopping = true;
-    await reviews.closeAll();
+    // Give pagehide a chance to save the last edit before the core stops.
+    // A renderer that hangs must not block quitting.
+    const opened = window;
+    if (opened && !opened.isDestroyed()) {
+      await new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, 1000);
+        opened.once("closed", () => {
+          clearTimeout(timeout);
+          resolve();
+        });
+        opened.close();
+      });
+    }
     await core?.stop();
     hasStopped = true;
   };
@@ -246,27 +255,17 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (command.type === "brief.export-folder") return exportHandoff(command);
     if (command.type === "design.export") return exportText(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
     if (command.type === "repository.choose") return chooseRepository();
-    if (command.type === "review.open") {
-      reviews.open(command.discussionId, command.commentId);
-      return null;
-    }
     if (!core) throw new Error("The core has not started");
     return core.handle(command);
   };
 
   ipcMain.handle(channels.command, (event, input: unknown) => {
-    const review = reviews.senderOf(event);
-    if (!review && !isTrustedSender(event, window, pageAddress(launch))) {
+    if (!isTrustedSender(event, window, pageAddress(launch))) {
       record("command.rejected", { reason: "sender" });
       throw new Error("This page may not send commands");
     }
     try {
-      const command = parseCommand(input);
-      if (!review) return handle(command);
-      if (!reviews.mayAsk(review, command)) throw new InvalidCommandError("A review may not send this command");
-      if (command.type !== "window.ready") return handle(command);
-      reviews.show(review);
-      return null;
+      return handle(parseCommand(input));
     } catch (error) {
       if (error instanceof InvalidCommandError) record("command.rejected", { reason: "payload" });
       throw error;
@@ -330,7 +329,6 @@ function run(launch: Launch, paths: ProfilePaths) {
           liveRuns.clear();
           if (isStopping) return;
           window?.webContents.send(channels.coreStopped);
-          reviews.coreStopped();
         },
       },
     );

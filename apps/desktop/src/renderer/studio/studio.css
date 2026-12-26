@@ -65,13 +65,13 @@
 .paste footer .primary { margin-left: 0; }
 
 /* The Studio gives way first. The same number is in studio.tsx. */
-.app:has(> .studio, > .knowledge) > .conversation { min-width: 320px; }
+.app:has(> :is(.studio, .review-pane, .knowledge)) > .conversation { min-width: 320px; }
 .app .show-discussions, .app .hide-discussions { display: none; }
 @media (max-width: 1000px) {
-  .app:has(> .studio, > .knowledge) > .sidebar, .app:has(> .studio, > .knowledge) > .sidebar + .divider { display: none; }
-  .app:has(> .studio, > .knowledge) .show-discussions { display: inline-flex; order: -1; margin-left: -8px; }
-  .app[data-list]:has(> .studio, > .knowledge) > .sidebar { position: fixed; z-index: 6; inset: 0 auto 0 0; display: flex; box-shadow: 0 0 40px #21194c30; }
-  .app[data-list]:has(> .studio, > .knowledge) > .hide-discussions { position: fixed; z-index: 5; inset: 0; display: block; border-radius: 0; background: #21194c14; }
+  .app:has(> :is(.studio, .review-pane, .knowledge)) > .sidebar, .app:has(> :is(.studio, .review-pane, .knowledge)) > .sidebar + .divider { display: none; }
+  .app:has(> :is(.studio, .review-pane, .knowledge)) .show-discussions { display: inline-flex; order: -1; margin-left: -8px; }
+  .app[data-list]:has(> :is(.studio, .review-pane, .knowledge)) > .sidebar { position: fixed; z-index: 6; inset: 0 auto 0 0; display: flex; box-shadow: 0 0 40px #21194c30; }
+  .app[data-list]:has(> :is(.studio, .review-pane, .knowledge)) > .hide-discussions { position: fixed; z-index: 5; inset: 0; display: block; border-radius: 0; background: #21194c14; }
 }
 @media (max-height: 600px) {
   .studio > header, .paste > header { height: 48px; }
@@ -81,7 +81,4 @@
 /* `.conversation` is the container here, and the queries of the ideas use it as well. */
 @container (max-width: 430px) {
   .pane-switcher span { display: none; }
-  .conversation > header { gap: 8px; padding-inline: 14px; }
-  .conversation > header > .home, .conversation > header > .home + span, .conversation > header > .also:empty { display: none; }
-  .conversation > header > strong { flex-grow: 1; }
 }

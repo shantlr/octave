@@ -34,7 +34,9 @@ export function useReviewState(discussionId: string) {
   }, [discussionId]);
 
   useEffect(() => {
-    const stops = [window.octave.onWorkspaceEvent(() => void reload()), window.octave.onCoreStopped(() => setIsStopped(true))];
+    const stops = [window.octave.onWorkspaceEvent((event) => {
+      if (["repositories.changed", "code-comment.changed", "comments.removed", "discussion.changed", "project.changed"].includes(event.type)) void reload();
+    }), window.octave.onCoreStopped(() => setIsStopped(true))];
     void reload();
     return () => {
       for (const stop of stops) stop();

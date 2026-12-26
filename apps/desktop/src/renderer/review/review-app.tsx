@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { Icon } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
 import { Select } from "../select.tsx";
+import { isMac } from "../shortcuts.ts";
 import { CodeView, linesOfFile } from "./code-view.tsx";
 import { buildRows, countChanges, type LineRange } from "./diff.ts";
 import { compareFiles, FileTree, type TreeFile } from "./file-tree.tsx";
@@ -11,20 +12,45 @@ import { useNotes } from "./notes.tsx";
 import { explainContent, notices, repositoryProblems, statuses, viewNames } from "./review-text.ts";
 import { useCommentStates, useLook, useReviewState, useShownFile, type ShownFile } from "./use-review.ts";
 
-/** Below this, the tree lies over the code instead of standing beside it. */
-const narrow = matchMedia("(max-width: 700px)");
+interface PaneProps {
+  discussionId: string;
+  wantedId: string | undefined;
+  onHandled: () => void;
+  onClose: () => void;
+}
 
-export function ReviewApp({ discussionId, commentId }: { discussionId: string; commentId: string | undefined }) {
-  const { review, reload, isStopped } = useReviewState(discussionId);
+export function ReviewPane(props: PaneProps) {
+  const { review, reload, isStopped } = useReviewState(props.discussionId);
+  const pane = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState<boolean>();
+  useLayoutEffect(() => {
+    const element = pane.current!;
+    const measure = () => setNarrow(element.clientWidth <= 700);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
 
-  // The window appears only after its first complete screen has been drawn.
-  const isReady = review !== undefined || isStopped;
   useEffect(() => {
-    if (isReady) void window.octave.reportReady();
-  }, [isReady]);
+    const close = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.key.toLowerCase() !== "w") return;
+      if (event.metaKey !== isMac || event.ctrlKey === isMac || event.altKey || event.shiftKey || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      props.onClose();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [props.onClose]);
 
-  if (!review) return isStopped ? <Message title="Octave stopped working">Quit and start Octave again. Your work is saved.</Message> : null;
-  return <Review discussionId={discussionId} review={review} reload={reload} isStopped={isStopped} commentId={commentId} />;
+  return (
+    <aside ref={pane} className="review-pane" aria-label="Code review">
+      <button className="quiet close-review" aria-label="Close review" title="Close review" onClick={props.onClose}><Icon name="close" /></button>
+      {review && narrow !== undefined ? (
+        <Review {...props} review={review} reload={reload} isStopped={isStopped} narrow={narrow} />
+      ) : isStopped ? <Message title="Octave stopped working">Quit and start Octave again. Your work is saved.</Message> : null}
+    </aside>
+  );
 }
 
 interface Place {
@@ -33,12 +59,13 @@ interface Place {
   path: string | null;
 }
 
-function Review({ discussionId, review, reload, isStopped, commentId }: { discussionId: string; review: ReviewState; reload: () => Promise<void>; isStopped: boolean; commentId: string | undefined }) {
+function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, narrow }: PaneProps & { narrow: boolean; review: ReviewState; reload: () => Promise<void>; isStopped: boolean }) {
   const [place, setPlace] = useState<Place>(() => ({ repositoryId: review.repositoryId, view: review.view, path: review.path }));
-  const [isTreeOpen, setIsTreeOpen] = useState(!narrow.matches);
+  const [isTreeOpen, setIsTreeOpen] = useState(!narrow);
+  useEffect(() => setIsTreeOpen(!narrow), [narrow]);
+  const root = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState("");
-  const [wantedId, setWantedId] = useState(commentId);
-  const { width, dividerProps } = useResizableWidth({ label: "Resize files", initial: review.treeWidth, limits: reviewTreeWidths, side: "left", save: (next) => window.octave.review.saveTreeWidth(next) });
+  const { width, dividerProps } = useResizableWidth({ label: "Resize files", initial: review.treeWidth, limits: reviewTreeWidths, side: "left", leftOffset: () => root.current!.getBoundingClientRect().left, save: (next) => window.octave.review.saveTreeWidth(next) });
 
   const repository = review.repositories.find(({ id }) => id === place.repositoryId);
   const repositoryId = repository?.id ?? null;
@@ -75,7 +102,7 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
     if (target.repositoryId !== null) void window.octave.review.choose(discussionId, target.repositoryId, target.view, target.path).catch(() => {});
   };
   const openFile = async (next: string) => {
-    if (narrow.matches) setIsTreeOpen(false);
+    if (narrow) setIsTreeOpen(false);
     if (next === path) return show();
     setReport("");
     if (!(await notes.keep())) return;
@@ -102,6 +129,7 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
   });
   useEffect(() => {
     const press = (event: globalThis.KeyboardEvent) => {
+      if (!(event.target instanceof Node) || !root.current?.contains(event.target)) return;
       const isWriting = event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]") !== null;
       if (event.key.toLowerCase() !== "d" || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented || event.repeat || isWriting) return;
       event.preventDefault();
@@ -116,7 +144,6 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
   }, []);
 
   /** A comment was opened from the discussion. Its repository and its file come first. */
-  useEffect(() => window.octave.review.onShowComment((id) => void reload().then(() => setWantedId(id))), [reload]);
   useEffect(() => {
     const wanted = review.comments.find(({ id }) => id === wantedId);
     if (!wanted) return;
@@ -124,7 +151,7 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
       if (review.repositories.some(({ id }) => id === wanted.repositoryId)) void chooseRepository(wanted.repositoryId);
       else {
         setReport("The repository of this comment does not belong to the project any more.");
-        setWantedId(undefined);
+        onHandled();
       }
       return;
     }
@@ -132,11 +159,12 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
     const target = files.find((file) => file.path === wanted.path || (wanted.side === "original" && file.change?.oldPath === wanted.path))?.path ?? wanted.path;
     if (path !== target) return void openFile(target);
     if (shown?.path !== target) return;
+    if (narrow) setIsTreeOpen(false);
     // The original is not part of the current file, and a comment there would stand without its lines.
     if (wanted.side === "original" && place.view === "current") showView("unified");
-    setWantedId(undefined);
+    onHandled();
     void notes.start(wanted);
-  }, [wantedId, review, repositoryId, isLoaded, files, path, shown]);
+  }, [wantedId, review, repositoryId, isLoaded, files, path, shown, narrow]);
 
   const viewedCount = files.filter(({ change }) => change?.viewed === "yes").length;
   const changeCount = look?.changes?.files.length ?? 0;
@@ -149,7 +177,7 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
   const outdated = isNewer && !isUnknown && change?.version !== shown.file!.version ? (change ? "changed" : "gone") : undefined;
 
   return (
-    <div className="review">
+    <div ref={root} className="review">
       <header>
         <div className="origin-discussion">
           <small>Review for{review.discussion.isClosed && " the closed discussion"}</small>
@@ -201,8 +229,8 @@ function Review({ discussionId, review, reload, isStopped, commentId }: { discus
             <kbd aria-hidden title="D for the next view, Shift+D for the one before">
               D
             </kbd>
-            <span className="progress" role="status">
-              {viewedCount}/{changeCount} viewed
+            <span className="progress" role="status" title={`${viewedCount}/${changeCount} viewed`}>
+              {viewedCount}/{changeCount}<span> viewed</span>
             </span>
             <button className="quiet" aria-label="Previous file" title="Previous file" disabled={index === 0 || files.length === 0} onClick={() => step(-1)}>
               <Icon name="back" />

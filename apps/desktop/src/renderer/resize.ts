@@ -8,16 +8,17 @@ interface ResizableWidthOptions {
   side: "left" | "right";
   save: (width: number) => Promise<unknown>;
   /** What the window has for it now. Without it, only the limits count. */
+  leftOffset?: () => number;
   room?: () => number;
 }
 
 /** The width of a pane, and what its divider needs for the pointer and the keyboard. */
-export function useResizableWidth({ label, initial, limits, side, save, room }: ResizableWidthOptions) {
+export function useResizableWidth({ label, initial, limits, side, save, room, leftOffset }: ResizableWidthOptions) {
   const [width, setWidth] = useState(initial);
   const clamp = (next: number) => Math.max(limits.min, Math.min(limits.max, room?.() ?? limits.max, Math.round(next)));
   // Not localStorage: it belongs to the page's address, which changes with each development server.
   /** The divider itself is one pixel wide. */
-  const widthAt = (x: number) => clamp(side === "left" ? x : window.innerWidth - x - 1);
+  const widthAt = (x: number) => clamp(side === "left" ? x - (leftOffset?.() ?? 0) : window.innerWidth - x - 1);
   const keep = (next: number) => void save(next).catch(() => {});
 
   const dividerProps = {

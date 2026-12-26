@@ -8,12 +8,12 @@ import { useCommentStates } from "./use-review.ts";
 const pause = 5000;
 
 /** Only where there is something to review, so a project without a repository looks as it always did. */
-export function ReviewButton({ discussion, repositories, implementation, disabled }: { discussion: Discussion; repositories: ProjectRepository[]; implementation: Implementation | undefined; disabled: boolean }) {
+export function ReviewButton({ discussion, repositories, implementation, disabled, onOpen, isOpen }: { discussion: Discussion; repositories: ProjectRepository[]; implementation: Implementation | undefined; disabled: boolean; onOpen: () => void; isOpen: boolean }) {
   const projectIds = [discussion.homeProjectId, ...discussion.linkedProjectIds];
   // An implementation has only its own checkout, whatever the project names by now.
   if (implementation ? implementation.branch === null : !repositories.some(({ projectId }) => projectIds.includes(projectId))) return null;
   return (
-    <button className="outline review-button" aria-label="Review code" disabled={disabled} title="Review code: look at local changes, in a window of their own" onClick={() => void window.octave.review.open(discussion.id, null).catch(() => {})}>
+    <button className="outline review-button" aria-label="Review code" disabled={disabled} aria-expanded={isOpen} title="Review code" onClick={onOpen}>
       <Icon name="code" />
       <span>Review code</span>
     </button>
@@ -26,7 +26,7 @@ export function useDraftCodeComments(discussionId: string, all: CodeComment[]) {
 }
 
 /** Stand in one row with the comments on replies. */
-export function CodeCommentChips({ discussionId, comments, disabled }: { discussionId: string; comments: CodeComment[]; disabled: boolean }) {
+export function CodeCommentChips({ discussionId, comments, disabled, onOpen }: { discussionId: string; comments: CodeComment[]; disabled: boolean; onOpen: (id: string) => void }) {
   const [look, setLook] = useState(0);
   const states = useCommentStates(discussionId, comments, look);
   useEffect(() => {
@@ -50,7 +50,7 @@ export function CodeCommentChips({ discussionId, comments, disabled }: { discuss
           aria-label={`Open comment on ${place}: ${comment.text}`}
           title={[`${comment.path}, ${describeLines(comment)}`, ...(state === "current" ? [] : [commentStates[state]]), comment.excerpt.slice(0, 300)].join("\n")}
           disabled={disabled}
-          onClick={() => void window.octave.review.open(discussionId, comment.id).catch(() => {})}
+          onClick={() => onOpen(comment.id)}
         >
           <Icon name="comment" />
           {state !== "current" && <b className="changed">Outdated</b>}

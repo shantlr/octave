@@ -48,19 +48,15 @@ async function saveProject({ page }: Instance) {
 const reviewButton = (octave: Instance) => octave.page.getByRole("button", { name: "Review code" });
 
 async function openReview(octave: Instance, open = () => reviewButton(octave).click()) {
-  const [page] = await Promise.all([octave.app.waitForEvent("window"), open()]);
-  page.on("pageerror", (error) => console.error(`Review page: ${error.stack}`));
-  page.on("console", (message) => message.type() === "error" && console.error(`Review console: ${message.text()}`));
-  await page.locator(".review, .message").first().waitFor();
+  await open();
+  const { page } = octave;
+  await page.locator(".review").waitFor();
+  expect(octave.app.windows()).toHaveLength(1);
+  const discussion = (await page.locator(".conversation").boundingBox())!;
+  const pane = (await page.locator(".review-pane").boundingBox())!;
+  expect(pane.x).toBeGreaterThanOrEqual(discussion.x + discussion.width);
   return page;
 }
-
-/** Through Electron: a key press of Playwright goes straight to the page and passes by the window. */
-const pressClose = ({ app }: Instance) =>
-  app.evaluate(({ BrowserWindow }) => {
-    const review = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes("review.html"))!;
-    review.webContents.sendInputEvent({ type: "keyDown", keyCode: "W", modifiers: [process.platform === "darwin" ? "meta" : "control"] });
-  });
 
 async function start(lab: Lab, profile = "review", root = createApp(join(lab.root, "app"))) {
   const octave = await lab.open(profile);
@@ -90,7 +86,7 @@ async function openFile(page: Page, name: string) {
 async function lineBox(page: Page, text: string, part = "code", within = "[data-row]") {
   const row = page.locator(within).filter({ has: page.getByText(text, { exact: true }) }).first();
   // A note that opens or closes moves the lines below it.
-  await expect.poll(() => page.evaluate("document.getAnimations().filter(({ playState }) => playState === 'running').length")).toBe(0);
+  await expect.poll(() => page.evaluate("document.querySelector('.review').getAnimations({ subtree: true }).filter(({ playState }) => playState === 'running').length")).toBe(0);
   await row.scrollIntoViewIfNeeded();
   return (await row.locator(part).last().boundingBox())!;
 }
@@ -220,12 +216,14 @@ test("three views show the same file, with a click or with D", async ({ lab }) =
     const box = (await divider.boundingBox())!;
     await page.mouse.move(box.x, 300);
     await page.mouse.down();
-    await page.mouse.move(330, 300, { steps: 4 });
+    await page.mouse.move((await page.locator(".review").boundingBox())!.x + 330, 300, { steps: 4 });
     await page.mouse.up();
     await expect(divider).toHaveAttribute("aria-valuenow", "330");
     await divider.press("ArrowLeft");
     await expect(divider).toHaveAttribute("aria-valuenow", "314");
     await page.reload();
+    await octave.row("Octave", "Agent diagnostics").click();
+    await openReview(octave);
     await expect(divider).toHaveAttribute("aria-valuenow", "314");
     await expect(view(page, "Unified")).toHaveAttribute("aria-pressed", "true");
     await expect(fileRow(page, "long.txt")).toHaveAttribute("aria-current", "true");
@@ -265,7 +263,7 @@ test("marked lines become feedback beside the draft, which stays as it is and is
     await page.mouse.move(start.x + 10, start.y + 8);
     await page.mouse.down();
     // Over to the other side, which must not change the side of the comment.
-    await page.mouse.move(120 + 260, end.y + 8, { steps: 5 });
+    await page.mouse.move((await codePane(page).boundingBox())!.x + 80, end.y + 8, { steps: 5 });
     await expect(page.locator('.half.marked[data-side="original"]')).toHaveCount(0);
     await page.mouse.up();
     await expect(page.getByRole("form", { name: "Comment on Current, lines 6–11" })).toBeVisible();
@@ -298,6 +296,10 @@ test("marked lines become feedback beside the draft, which stays as it is and is
     await expect(page.getByRole("form", { name: "Comment on Original, line 9" })).toBeVisible();
     await expect(editor(page)).toHaveValue("Why not keep this?");
     await expect(view(page, "Unified")).toHaveAttribute("aria-pressed", "true");
+    await keyboard.press("Escape");
+    await page.getByRole("button", { name: "Close review" }).click();
+    await openReview(octave, () => chips(octave).filter({ hasText: "Why not keep this?" }).getByRole("button", { name: /^Open/ }).click());
+    await expect(editor(page)).toHaveValue("Why not keep this?");
     await editor(page).fill("Why not keep this line?");
     await keyboard.press("ControlOrMeta+Enter");
     await expect(chips(octave).filter({ hasText: "Why not keep this line?" })).toHaveCount(1);
@@ -354,6 +356,27 @@ ${draft}`);
     await expect(page.getByRole("region", { name: "Comment on Current, lines 2–3" })).toContainText("Said too late");
     await expect(chips(octave)).toHaveCount(0);
   });
+  await octave.quit();
+});
+
+test("closing Review after Send keeps a later edit as a separate note", async ({ lab }) => {
+  const { octave, page } = await start(lab, "late-edit");
+  await openFile(page, "ApprovalCard.tsx");
+  const line = 'import { ProjectName } from "./ProjectName";';
+  await dragLines(page, line, line);
+  await editor(page).fill("Original comment");
+  await editor(page).press("ControlOrMeta+Enter");
+  await expect(chips(octave)).toHaveCount(1);
+  await page.locator(".code-comment").getByRole("button", { name: "Edit" }).click();
+  await editor(page).fill("Unsent change");
+  await octave.message.fill("Check the imports");
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(chips(octave)).toHaveCount(0);
+  await page.getByRole("button", { name: "Close review" }).click();
+  await openReview(octave);
+  await expect(page.locator(".code-comment.unfinished")).toContainText("Unsent change");
+  await expect(chips(octave)).toHaveCount(0);
+  await expect(page.locator(".sent-comment")).toContainText("Original comment");
   await octave.quit();
 });
 
@@ -449,10 +472,15 @@ test("a restart keeps the place, the marks, the draft and unfinished words", asy
   await next.keyboard.press("ControlOrMeta+Enter");
   await expect(chips(again)).toHaveCount(2);
 
-  // ⌘W is only for this window, and its words are kept when it closes.
+  // Only the platform's close shortcut should dismiss Review.
+  await again.message.press(process.platform === "darwin" ? "Control+w" : "Meta+w");
+  await expect(next.locator(".review-pane")).toBeVisible();
+
+  // Closing the pane keeps its unfinished words.
   await dragLines(next, "line 205", "line 205", "code", '.half[data-side="current"]');
   await next.keyboard.type("Closed too early");
-  await Promise.all([next.waitForEvent("close"), pressClose(again)]);
+  await next.keyboard.press("ControlOrMeta+w");
+  await expect(next.locator(".review-pane")).toHaveCount(0);
   await expect(again.message).toBeVisible();
   const reopened = await openReview(again);
   await expect(reopened.getByRole("region", { name: "Comment on Current, line 205" })).toContainText("Closed too early");
@@ -493,18 +521,17 @@ test("two projects keep their repositories, reviews and feedback apart", async (
   await expect(chips(octave)).toHaveCount(0);
   await expect(diagnostics.locator(".code-comment")).toHaveCount(0);
 
-  await test.step("a review window cannot leave its discussion or do anything else", async () => {
-    const attempt = (page: Page, work: string) => page.evaluate(`(${work})(window.octave).then(() => "done", () => "refused")`);
-    expect(await attempt(diagnostics, `(octave) => octave.review.get("${fixtureIds.diagnostics}")`)).toBe("done");
-    for (const work of [`octave.review.get("${fixtureIds.checkout}")`, "octave.getWorkspace()", "octave.review.chooseRepository()", `octave.saveDraft("${fixtureIds.diagnostics}", "x")`, `octave.review.saveRepositories("${fixtureIds.octave}", ["/"])`, `octave.review.getFile("${fixtureIds.diagnostics}", "r", "../x")`]) expect(await attempt(diagnostics, `(octave) => ${work}`)).toBe("refused");
+  await test.step("the pane follows the discussion and rejects foreign repositories", async () => {
+    await expect(diagnostics.getByRole("combobox", { name: "Repository" })).toHaveText("app");
     const ids = await octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace().then(({ repositories }) => repositories.map(({ id, projectId }) => ({ id, projectId }))));
     const foreign = ids.find(({ projectId }) => projectId === fixtureIds.oes)!.id;
     expect(await diagnostics.evaluate(([discussion, id]) => (globalThis as unknown as Window).octave.review.getFiles(discussion!, id!), [fixtureIds.diagnostics, foreign])).toEqual({ status: "rejected", reason: "unknown-repository" });
   });
 
-  await test.step("a second click on the same review brings its window back", async () => {
+  await test.step("a second click closes the pane", async () => {
     await reviewButton(octave).click();
-    await expect.poll(() => octave.app.windows().length).toBe(3);
+    await expect(octave.page.locator(".review-pane")).toHaveCount(0);
+    expect(octave.app.windows()).toHaveLength(1);
   });
   await octave.quit();
 });
@@ -624,7 +651,7 @@ const watch = (page: Page, button: string, measure: string) =>
 test("the file list and its folders slide instead of jumping", async ({ lab }) => {
   const { octave, page } = await start(lab, "motion");
   await openFile(page, "ApprovalCard.tsx");
-  const edge = "document.querySelector('.file-pane').getBoundingClientRect().left";
+  const edge = "document.querySelector('.file-pane').getBoundingClientRect().left - document.querySelector('.review').getBoundingClientRect().left";
   const isSmooth = (values: number[], from: number, to: number) => {
     expect(values.at(-1)).toBe(to);
     const direction = Math.sign(to - from);
@@ -656,10 +683,9 @@ test("the file list and its folders slide instead of jumping", async ({ lab }) =
 
 test("a narrow window has everything within reach", async ({ lab }) => {
   const { octave, page } = await start(lab, "narrow");
-  const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes("review.html"))!.setContentSize(size[0]!, size[1]!), [width, height]);
+  const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
   await openFile(page, "ApprovalCard.tsx");
-  await resize(480, 460);
-  await page.reload();
+  await resize(760, 480);
   await expect(tree(page)).toHaveCount(0);
   await expect(code(page)).toContainText("isExpired");
   const fits = async () => expect(await page.evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.toolbar > *, .file-heading > *, .review header > *')].every((element) => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 0.5 && box.bottom <= innerHeight; })")).toBe(true);
@@ -684,8 +710,25 @@ test("a narrow window has everything within reach", async ({ lab }) => {
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(chips(octave)).toHaveCount(1);
 
+  // The file is already selected, but the overlay still has to get out of the way.
+  await page.getByRole("button", { name: /^Files/ }).click();
+  await expect(tree(page)).toBeVisible();
+  await chips(octave).getByRole("button", { name: /^Open/ }).click();
+  await expect(tree(page)).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+  await expect(editor(page)).toHaveValue("Fine");
+  await editor(page).press("Escape");
+
+  const knowledge = page.getByRole("complementary", { name: "Knowledge" });
+  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await expect(knowledge).toBeVisible();
+  await expect(page.locator(".review-pane")).toHaveCount(0);
+  await openReview(octave);
+  await expect(knowledge).toHaveCount(0);
+  await expect(page.locator(".file-heading")).toContainText("src/lib/expiry.ts");
+
   // The Design Studio leaves the discussion its smallest width, and would cover whatever does not fit.
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.getURL().includes("review.html"))!.setSize(760, 480));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 480));
   await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
   const studio = octave.page.getByRole("complementary", { name: "Design Studio" });
   await expect(studio).toBeVisible();

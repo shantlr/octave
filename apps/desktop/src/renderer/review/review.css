@@ -1,4 +1,6 @@
-/* Only for the review window. */
+.review-pane { position: relative; flex: 0 1 56vw; min-width: 0; container-type: inline-size; border-left: 1px solid var(--line); background: var(--paper); }
+.review-pane .close-review { position: absolute; top: 12px; right: 8px; z-index: 1; }
+.review-pane .review header { padding-right: 48px; }
 .review { --added: #e2f7ea; --removed: #ffe9ec; --marked: #e6e2ff; --code: 12.5px/20px ui-monospace, Menlo, Consolas, monospace; height: 100%; display: flex; flex-direction: column; }
 .review header { flex: none; min-height: 60px; display: flex; align-items: center; gap: 16px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
 .review .origin-discussion { min-width: 60px; flex: 0 1 auto; display: grid; line-height: 1.3; }
@@ -120,13 +122,13 @@
 .review .code-comment footer button { height: 28px; padding: 0 9px; font-size: 12px; font-weight: 550; white-space: nowrap; }
 .review .detached { padding: 4px 0; border-bottom: 1px solid var(--line); background: var(--side); }
 
-.message { flex: 1; display: grid; place-content: center; justify-items: center; padding: 24px; text-align: center; color: var(--sub); }
-.message h1 { font-size: 21px; letter-spacing: -0.5px; margin-bottom: 6px; color: var(--ink); }
-.message p { max-width: 460px; overflow-wrap: anywhere; }
-.message code { display: block; margin-top: 8px; font: 12px ui-monospace, Menlo, monospace; }
-.message .outline { margin-top: 16px; }
+.review-pane .message { flex: 1; display: grid; place-content: center; justify-items: center; padding: 24px; text-align: center; color: var(--sub); }
+.review-pane .message h1 { font-size: 21px; letter-spacing: -0.5px; margin-bottom: 6px; color: var(--ink); }
+.review-pane .message p { max-width: 460px; overflow-wrap: anywhere; }
+.review-pane .message code { display: block; margin-top: 8px; font: 12px ui-monospace, Menlo, monospace; }
+.review-pane .message .outline { margin-top: 16px; }
 
-@media (max-width: 700px) {
+@container (max-width: 700px) {
   .review header { flex-wrap: wrap; gap: 6px 12px; padding: 8px 14px; }
   .review .report { flex: 1 0 100%; text-align: left; -webkit-line-clamp: 1; }
   .review .report:empty { display: none; }
@@ -145,4 +147,12 @@
   .review .number { padding-right: 6px; font-size: 10px; }
   .review .code { font-size: 11.5px; }
   .review .code-comment { margin-inline: 8px; }
+}
+
+@container (max-width: 500px) {
+  .review .toolbar { flex-wrap: wrap; gap: 3px; }
+  .review .files-button, .review .views button { padding-inline: 5px; }
+  .review .progress span { display: none; }
+  .review .field { flex: 1 1 130px; }
+  .review .head { max-width: 100%; }
 }
