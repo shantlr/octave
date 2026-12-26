@@ -1,4 +1,7 @@
 packages:
   - packages/*
   - apps/*
+# Has a build for macOS inside. Only elsewhere does its script compile one.
+allowBuilds:
+  node-pty: true
 savePrefix: ""

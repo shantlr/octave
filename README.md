@@ -34,12 +34,12 @@ Hidden windows on macOS use a changed copy of Electron, `background-electron-<ve
     pnpm typecheck
     pnpm test                                     # core and profile rules, without Electron
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, comments, ideas, studio, brief, review, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, comments, ideas, studio, brief, review, terminal, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances
 
-`pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Runs can overlap, because each one has its own build and temporary folder. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace` and `review` scenarios.
+`pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Runs can overlap, because each one has its own build and temporary folder. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
 
 `pnpm live` and `pnpm live:desktop` use your subscription. Together they may use 5 million tokens in 24 hours, in any number of tests, and they delete their sessions afterwards. A test that cannot say all that it used counts as its whole token limit, and fails if it completed:
 
@@ -49,6 +49,7 @@ Hidden windows on macOS use a changed copy of Electron, `background-electron-<ve
     pnpm live:brief <scenario>                                 # one draft of a brief, `settled --save` records it
     pnpm live:brief-desktop                                    # a draft beside a reply in a hidden Octave
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
+    node packages/agent-acp/live/terminal.ts --live            # a terminal beside each agent, `--rehearse` uses nothing
     pnpm live usage                                            # today's count
 
 ## Where things are
