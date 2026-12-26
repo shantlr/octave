@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { findUnsavedWork } from "./cleanup-checks.ts";
 import { WorktreeError, type CleanupBlocker, type WorktreeCode } from "./errors.ts";
 import { changeGit, commitOf, git, hasRef, listAdminFolders, listWorktrees, readIfPresent, writeToken, type AdminFolder } from "./git.ts";
-import { canonicalPath, checkAbsolute, checkId, inodeOf, isInside, isSamePath, nameFor, openRoot, privateFolder, repositoryNameFor } from "./paths.ts";
+import { canonicalPath, checkAbsolute, checkId, inodeOf, isInside, isSamePath, nameFor, openRoot, privateFolder, proposeRepositoryId, repositoryNameFor } from "./paths.ts";
 import { countProcessesInside, isInArguments } from "./processes.ts";
 import { Locks, Records, replacedRepository, type ImplementationKey, type WorktreeRecord } from "./records.ts";
 
@@ -99,6 +99,16 @@ export class Worktrees {
     const folder = privateFolder(this.#root, "worktree-records");
     this.#records = new Records(folder);
     this.#locks = new Locks(folder);
+  }
+
+  /**
+   * The repository ID to prepare with. The same repository can be known to its caller under several names, such as once in each
+   * project, but its records have one ID. Changes nothing, and always gives the same answer for the same repository.
+   */
+  async repositoryIdFor(path: string): Promise<string> {
+    const { commonDir } = await this.#openRepository(path);
+    const inode = inodeOf(commonDir);
+    return this.#records.repositoryIdOf(commonDir, inode) ?? proposeRepositoryId(commonDir, inode);
   }
 
   /** Repeating a request returns the same binding, also when an earlier attempt was interrupted. */

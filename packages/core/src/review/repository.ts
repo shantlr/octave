@@ -1,4 +1,4 @@
-import { splitLines, type ChangedFile, type ChangedFileStatus, type CodeComment, type CodeCommentState, type FileContent, type RepositoryChanges, type ReviewFile, type ReviewNotice } from "@octave/contracts";
+import { splitLines, type ChangedFile, type ChangedFileStatus, type CodeComment, type CodeCommentState, type FileContent, type RepositoryChanges, type ReviewBase, type ReviewFile, type ReviewNotice } from "@octave/contracts";
 import { join } from "node:path";
 import { describeContent, maxImageBytes, maxTextBytes, WorkingTree, type KnownVersions, type WorkingFile } from "./files.ts";
 import { blobId, git, gitPaths, gitText, inspectRepository, lineConversion, readBlobs, readSettings, splitNul, verifyRepository, type GitOptions, type RepositorySettings } from "./git.ts";
@@ -10,14 +10,15 @@ const parallelReads = 16;
 /** Of deleted or new files whose lines are compared to find renames. Beyond it, only files with the same content are recognized. */
 const maxRenameBytes = 32 * 1024 * 1024;
 
-interface HeadFile {
+interface TreeFile {
   mode: string;
   id: string;
 }
 
-interface Head {
+/** A commit and its files. */
+interface Tree {
   commit: string | null;
-  files: ReadonlyMap<string, HeadFile>;
+  files: ReadonlyMap<string, TreeFile>;
 }
 
 interface Change {
@@ -25,14 +26,14 @@ interface Change {
   oldPath: string | null;
   status: ChangedFileStatus;
   version: string;
-  before: HeadFile | undefined;
+  before: TreeFile | undefined;
   /** The staged version differs from the one in the working tree. */
   isPartlyStaged: boolean;
   /** Git gives this file its own line endings, so other ones on the disk are no change. */
   convertsLines: boolean;
 }
 
-const isGitlink = (file: HeadFile | undefined) => file?.mode === "160000";
+const isGitlink = (file: TreeFile | undefined) => file?.mode === "160000";
 
 /** One checkout. Everything here only reads, and it looks at the disk again for each question. */
 export class Repository {
@@ -45,19 +46,22 @@ export class Repository {
   /** Finding renames is slow, and mostly nothing has changed since the last look. */
   #renames: { key: string; found: Promise<Map<string, string>> } | undefined;
   /** A commit never changes, so its list of files is read once. */
-  #head: Head | undefined;
+  #original: Tree | undefined;
+  /** What the files are compared with. Without it, that is HEAD. */
+  readonly #base: ReviewBase | undefined;
 
-  constructor(root: string, signal: AbortSignal) {
+  constructor(root: string, signal: AbortSignal, base?: ReviewBase) {
     this.root = root;
+    this.#base = base;
     this.#signal = signal;
   }
 
   async changes(limit = maxFiles): Promise<Omit<RepositoryChanges, "files"> & { files: Omit<ChangedFile, "viewed">[] }> {
     const { head, files, omitted, branch } = await this.#look(limit);
-    return { head: head.commit, branch, omitted, files: files.map(({ path, oldPath, status, version }) => ({ path, oldPath, status, version })) };
+    return { head, base: this.#base ?? null, branch, omitted, files: files.map(({ path, oldPath, status, version }) => ({ path, oldPath, status, version })) };
   }
 
-  /** Undefined when the file is like it is in HEAD. */
+  /** Undefined when the file is like the original. */
   async file(path: string): Promise<Omit<ReviewFile, "isViewed"> | undefined> {
     const { head, files, tree, options, twins } = await this.#look(maxFiles, path);
     const change = files.find((file) => file.path === path);
@@ -72,7 +76,8 @@ export class Repository {
       oldPath: change.oldPath,
       status: change.status,
       version,
-      head: head.commit,
+      head,
+      base: this.#base?.commit ?? null,
       original: { ...before.content, version: change.before?.id ?? null },
       current: { ...after.content, version: work.type === "file" ? work.version : null },
       notices: noticesOf(change, before, after, work),
@@ -82,15 +87,15 @@ export class Repository {
   /** Compares comments with what is on disk now. In the order of the comments. */
   async check(comments: readonly CodeComment[]): Promise<CodeCommentState[]> {
     const options = await this.#prepare();
-    const head = comments.some(({ side }) => side === "original") ? await this.#readHead(options) : undefined;
-    return eachOf(comments, (comment) => this.#checkOne(comment, head, options));
+    const original = comments.some(({ side }) => side === "original") ? await this.#readTree(this.#base?.commit ?? (await this.#readHead(options)), options) : undefined;
+    return eachOf(comments, (comment) => this.#checkOne(comment, original, options));
   }
 
-  async #checkOne({ path, side, start, end, excerpt, revision }: CodeComment, head: Head | undefined, options: GitOptions): Promise<CodeCommentState> {
+  async #checkOne({ path, side, start, end, excerpt, revision }: CodeComment, original: Tree | undefined, options: GitOptions): Promise<CodeCommentState> {
     let version: string;
     let content: FileContent;
     if (side === "original") {
-      const file = head?.files.get(path);
+      const file = original?.files.get(path);
       if (!file || isGitlink(file)) return "unavailable";
       version = file.id;
       if (version === revision.version) return "current";
@@ -113,22 +118,27 @@ export class Repository {
   }
 
   /**
-   * Compares the working tree with HEAD. Git only names the files that could differ, from its index and without reading them.
+   * Compares the working tree with HEAD, or with the commit that an implementation started from. Git only names the files that could differ, from its index and without reading them.
    * Their content is compared here, because Git would run the filters of the repository for that.
    * `wanted` is looked at even when the list is too long to have it.
    */
   async #look(limit = maxFiles, wanted?: string) {
     const options = await this.#prepare();
     const head = await this.#readHead(options);
-    const [branch, staged, touched, conflicted, untracked] = await Promise.all([
+    const original = await this.#readTree(this.#base?.commit ?? head, options);
+    const stagedSince = (commit: string) => gitPaths(this.root, ["diff-index", "--cached", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", commit], options);
+    const [branch, staged, touched, conflicted, untracked, stagedSinceHead] = await Promise.all([
       gitText(this.root, ["symbolic-ref", "--quiet", "--short", "HEAD"], options),
       // Without a commit, everything in the index is new.
-      head.commit === null ? gitPaths(this.root, ["ls-files", "--cached", "-z"], options) : gitPaths(this.root, ["diff-index", "--cached", "--name-only", "--no-renames", "--ignore-submodules=dirty", "-z", head.commit], options),
+      original.commit === null ? gitPaths(this.root, ["ls-files", "--cached", "-z"], options) : stagedSince(original.commit),
       gitPaths(this.root, ["diff-files", "--name-only", "--ignore-submodules=dirty", "-z"], options),
       gitPaths(this.root, ["diff-files", "--name-only", "--diff-filter=U", "--ignore-submodules=dirty", "-z"], options),
       gitPaths(this.root, ["ls-files", "--others", "--exclude-standard", "-z"], options),
+      // What was committed since the base is in the index as well, but nobody staged it.
+      original.commit !== null && head !== null && original.commit !== head ? stagedSince(head) : undefined,
     ]);
     const inIndex = new Set(staged);
+    const isStaged = new Set(stagedSinceHead ?? staged);
     const inWork = new Set(touched);
     const conflicts = new Set(conflicted);
     // Another repository inside of this one ends with a slash.
@@ -142,15 +152,15 @@ export class Repository {
     const listed = new Set(paths);
     for (const path of this.#versions.keys()) if (!listed.has(path)) this.#versions.delete(path);
 
-    const idLength = this.#idLength(head);
+    const idLength = original.commit?.length ?? 40;
     const tree = new WorkingTree(this.root, idLength, this.#versions);
-    const works = await eachOf(paths, (path) => this.#readWork(tree, path, head.files.get(path), options, { hasTwin: twins.has(path) }));
-    const conversions = await this.#conversionsOf(paths, works, head, options);
+    const works = await eachOf(paths, (path) => this.#readWork(tree, path, original.files.get(path), options, { hasTwin: twins.has(path) }));
+    const conversions = await this.#conversionsOf(paths, works, original, options);
 
     const found = paths.flatMap((path, index): Change[] => {
       const work = works[index]!;
-      const before = head.files.get(path);
-      const change = { path, oldPath: null, before, version: versionOf(before, work), isPartlyStaged: inIndex.has(path) && inWork.has(path), convertsLines: conversions.has(path) };
+      const before = original.files.get(path);
+      const change = { path, oldPath: null, before, version: versionOf(before, work), isPartlyStaged: isStaged.has(path) && inWork.has(path), convertsLines: conversions.has(path) };
       if (conflicts.has(path)) return [{ ...change, status: "conflicted", isPartlyStaged: false }];
       if (work.type === "unavailable") return [{ ...change, status: "unavailable" }];
       const isSame = work.type === "absent" ? before === undefined : before !== undefined && before.mode === work.mode && (before.id === work.version || (change.convertsLines && before.id === work.converted?.version));
@@ -160,7 +170,7 @@ export class Repository {
     return { head, branch: branch ?? null, tree, options, twins, omitted: Math.max(0, all.length - limit), files: await this.#joinRenames(found, tree, idLength, options) };
   }
 
-  async #readWork(tree: WorkingTree, path: string, before: HeadFile | undefined, options: RepositorySettings, { withBytes = false, maxBytes = maxTextBytes, hasTwin = false } = {}): Promise<WorkingFile> {
+  async #readWork(tree: WorkingTree, path: string, before: TreeFile | undefined, options: RepositorySettings, { withBytes = false, maxBytes = maxTextBytes, hasTwin = false } = {}): Promise<WorkingFile> {
     const work = await tree.read(path, { withBytes, maxBytes, hasTwin, sizeBefore: async () => before && (await this.#size(before, options)) });
     if (work.type === "file" && work.mode !== "120000" && !options.tracksMode) return { ...work, mode: before?.mode === "100755" ? "100755" : "100644" };
     if (work.type !== "unavailable" || work.reason !== "repository") return work;
@@ -178,10 +188,10 @@ export class Repository {
   }
 
   /** Files whose line endings Git replaces by its own. Only those with CRLF are asked for. */
-  async #conversionsOf(paths: readonly string[], works: readonly WorkingFile[], head: Head, options: RepositorySettings) {
+  async #conversionsOf(paths: readonly string[], works: readonly WorkingFile[], original: Tree, options: RepositorySettings) {
     const candidates = new Map(paths.flatMap((path, index) => {
       const work = works[index]!;
-      return work.type === "file" && work.converted && head.files.has(path) ? [[path, work.converted] as const] : [];
+      return work.type === "file" && work.converted && original.files.has(path) ? [[path, work.converted] as const] : [];
     }));
     const rules = await lineConversion(this.root, [...candidates.keys()], options);
     return new Set([...candidates].flatMap(([path, { looksLikeText }]) => (rules.get(path) === "always" || (rules.get(path) === "auto" && looksLikeText) ? [path] : [])));
@@ -198,7 +208,7 @@ export class Repository {
     if (this.#renames?.key !== key) {
       const found = findRenames(from, to, blobId(new Uint8Array(), idLength), (sides, isDeleted) => {
         const files = sides.map(({ path }) => byPath.get(path)!);
-        return isDeleted ? this.#textsInHead(files, options) : this.#textsInWork(files, tree);
+        return isDeleted ? this.#textsInOriginal(files, options) : this.#textsInWork(files, tree);
       });
       this.#renames = { key, found };
       // The next look tries again.
@@ -215,7 +225,7 @@ export class Repository {
     });
   }
 
-  async #textsInHead(files: readonly Change[], options: GitOptions) {
+  async #textsInOriginal(files: readonly Change[], options: GitOptions) {
     const blobs = await readBlobs(this.root, files.map(({ before }) => before!.id), maxTextBytes, maxRenameBytes, options);
     return files.map(({ before }) => {
       const bytes = blobs.get(before!.id);
@@ -234,10 +244,13 @@ export class Repository {
     return texts;
   }
 
-  async #readHead(options: GitOptions): Promise<Head> {
-    const commit = (await gitText(this.root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], options)) ?? null;
-    if (this.#head?.commit === commit) return this.#head;
-    const files = new Map<string, HeadFile>();
+  async #readHead(options: GitOptions) {
+    return (await gitText(this.root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], options)) ?? null;
+  }
+
+  async #readTree(commit: string | null, options: GitOptions): Promise<Tree> {
+    if (this.#original?.commit === commit) return this.#original;
+    const files = new Map<string, TreeFile>();
     if (commit !== null) {
       for (const line of splitNul(await git(this.root, ["ls-tree", "-r", "-z", "--full-tree", commit], options))) {
         const tab = line.indexOf("\t");
@@ -245,14 +258,10 @@ export class Repository {
         files.set(line.slice(tab + 1), { mode: mode!, id: id! });
       }
     }
-    return (this.#head = { commit, files });
+    return (this.#original = { commit, files });
   }
 
-  #idLength({ commit }: Head) {
-    return commit?.length ?? 40;
-  }
-
-  async #size({ id }: HeadFile, options: GitOptions) {
+  async #size({ id }: TreeFile, options: GitOptions) {
     const known = this.#sizes.get(id);
     if (known !== undefined) return known;
     const size = Number(await gitText(this.root, ["cat-file", "-s", id], options).catch(() => undefined));
@@ -260,7 +269,7 @@ export class Repository {
     return Number.isSafeInteger(size) ? size : undefined;
   }
 
-  async #blob(file: HeadFile | undefined, options: GitOptions, maxBytes = maxTextBytes): Promise<{ content: FileContent; isUtf8: boolean }> {
+  async #blob(file: TreeFile | undefined, options: GitOptions, maxBytes = maxTextBytes): Promise<{ content: FileContent; isUtf8: boolean }> {
     if (!file) return { content: { type: "absent" }, isUtf8: true };
     if (isGitlink(file)) return { content: { type: "unavailable", reason: "repository" }, isUtf8: true };
     const missing = { content: { type: "unavailable", reason: "missing-object" }, isUtf8: true } as const;
@@ -282,7 +291,7 @@ const isImageName = (path: string) => /\.(png|apng|jpe?g|gif|webp|avif|ico|bmp)$
 
 const textOf = (content: FileContent) => (content.type === "text" ? content.text : undefined);
 
-function versionOf(before: HeadFile | undefined, work: WorkingFile) {
+function versionOf(before: TreeFile | undefined, work: WorkingFile) {
   const after = work.type === "file" ? `${work.mode}-${work.version}` : work.type === "absent" ? "absent" : `${work.reason}${work.commit ? `-${work.commit}` : ""}`;
   return `${before ? `${before.mode}-${before.id}` : "absent"}..${after}`;
 }

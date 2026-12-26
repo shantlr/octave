@@ -19,6 +19,7 @@ export const repositoryProblems: Record<RepositoryProblem | "unknown-repository"
   "git-missing": "Git was not found on this computer.",
   "not-trusted": "Git does not trust this folder, because it belongs to another user of this computer.",
   failed: "Git could not read this repository.",
+  "workspace-unavailable": "The checkout of this implementation cannot be used now. Its discussion says why.",
   "unknown-repository": "This repository does not belong to the project any more.",
 };
 
@@ -39,7 +40,7 @@ export const notices: Record<ReviewNotice, string> = {
   "line-endings": "The line endings changed. That is not marked in the lines.",
   "final-newline": "The line break at the end of the file changed.",
   encoding: "This file is not UTF-8, so some characters may look wrong.",
-  "lfs-pointer": "HEAD only has the Git LFS pointer of this file.",
+  "lfs-pointer": "The committed version is only the Git LFS pointer of this file.",
 };
 
 export const commentStates: Record<Exclude<CodeCommentState, "current">, string> = {

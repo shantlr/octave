@@ -1,4 +1,5 @@
-import { splitLines, type CodeComment, type InspectCommand, type ProjectRepository, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
+import { branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
+import type { ImplementationWorkspace } from "../implementations/implementations.ts";
 import type { Store } from "../store.ts";
 import { inspectRepository, RepositoryError } from "./git.ts";
 import { Repository } from "./repository.ts";
@@ -13,14 +14,17 @@ export class Review {
   readonly #review: ReviewStore;
   /** Saves everything `work` does together, and then tells the windows. */
   readonly #accept: (work: () => WorkspaceChange[]) => { status: "accepted" };
+  /** Finds and checks the checkout of an implementation. */
+  readonly #resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>;
   readonly #open = new Map<string, Repository>();
   /** Folders that a person has picked since the start. Only these can join a project. */
   readonly #picked = new Set<string>();
   readonly #stop = new AbortController();
 
-  constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }) {
+  constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }, resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>) {
     this.#store = store;
     this.#review = store.review;
+    this.#resolveWorkspace = resolveWorkspace;
     this.#accept = accept;
   }
 
@@ -69,7 +73,7 @@ export class Review {
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
     try {
       if (command.type === "review.files") {
-        const changes = await this.#repository(repository).changes();
+        const changes = await (await this.#repository(discussionId, repository.path)).changes();
         const viewed = this.#review.viewed(discussionId, repositoryId);
         const files = changes.files.map((file) => {
           const versions = viewed.get(file.path);
@@ -77,7 +81,7 @@ export class Review {
         });
         return { status: "loaded", changes: { ...changes, files } };
       }
-      const file = await this.#repository(repository).file(command.path);
+      const file = await (await this.#repository(discussionId, repository.path)).file(command.path);
       if (!file) return { status: "rejected", reason: "not-changed" };
       const isViewed = this.#review.viewed(discussionId, repositoryId).get(file.path)?.has(file.version) === true;
       return { status: "loaded", file: { ...file, isViewed } };
@@ -85,6 +89,12 @@ export class Review {
       if (error instanceof RepositoryError) return { status: "rejected", reason: error.reason };
       throw error;
     }
+  }
+
+  /** How many files of a checkout differ from its last commit. Undefined when that cannot be read. */
+  async countChanges(path: string) {
+    const changes = await this.#at(path, undefined).changes().catch(() => undefined);
+    return changes && changes.files.length + changes.omitted;
   }
 
   close() {
@@ -123,7 +133,7 @@ export class Review {
     const groups = Map.groupBy(this.#review.unsentComments(discussionId), ({ repositoryId }) => repositoryId);
     const states = await Promise.all([...groups].map(async ([repositoryId, comments]) => {
       const repository = repositories.get(repositoryId);
-      const found = repository && (await this.#repository(repository).check(comments).catch(() => undefined));
+      const found = repository && (await this.#repository(discussionId, repository.path).then((checkout) => checkout.check(comments)).catch(() => undefined));
       return comments.map(({ id }, index) => [id, found?.[index] ?? "unavailable"] as const);
     }));
     return Object.fromEntries(states.flat());
@@ -147,10 +157,16 @@ export class Review {
     };
   }
 
-  /** A discussion reaches the repositories of its own projects and no others. */
-  #repositoriesOf(discussionId: string) {
+  /** A discussion reaches the repositories of its own projects and no others. An implementation only reaches its own checkout. */
+  #repositoriesOf(discussionId: string): ReviewState["repositories"] {
     const discussion = this.#store.findDiscussion(discussionId);
     if (!discussion) return [];
+    const implementation = this.#store.implementations.findByDiscussion(discussionId);
+    if (implementation) {
+      const { repositoryId: id, repositoryName: name, path } = implementation;
+      // The place is only for the person to read. Each look asks for it again.
+      return path === null ? [] : [{ id, projectId: discussion.homeProjectId, path, name, projectName: this.#store.findProject(discussion.homeProjectId)!.name }];
+    }
     return [discussion.homeProjectId, ...discussion.linkedProjectIds].flatMap((projectId) => {
       const projectName = this.#store.findProject(projectId)!.name;
       return this.#review.repositories(projectId).map((repository) => ({ ...repository, projectName }));
@@ -161,11 +177,21 @@ export class Review {
     return this.#repositoriesOf(discussionId).find(({ id }) => id === repositoryId);
   }
 
-  #repository({ path }: ProjectRepository) {
-    const repository = this.#open.get(path) ?? new Repository(path, this.#stop.signal);
+  /** `path` counts only for a project. Where an implementation is, and what it started from, comes from the records of its checkout. */
+  async #repository(discussionId: string, path: string) {
+    if (!this.#store.implementations.findByDiscussion(discussionId)) return this.#at(path, undefined);
+    const workspace = await this.#resolveWorkspace(discussionId);
+    if (workspace.status !== "ready") throw new RepositoryError("workspace-unavailable");
+    const { binding } = workspace;
+    return this.#at(binding.path, { name: branchNameOf(binding.baseRef), commit: binding.base });
+  }
+
+  #at(path: string, base: ReviewBase | undefined) {
+    const key = JSON.stringify([path, base?.commit]);
+    const repository = this.#open.get(key) ?? new Repository(path, this.#stop.signal, base);
     // The one that was used last goes to the end, and the first one is dropped.
-    this.#open.delete(path);
-    this.#open.set(path, repository);
+    this.#open.delete(key);
+    this.#open.set(key, repository);
     if (this.#open.size > maxOpen) this.#open.delete(this.#open.keys().next().value!);
     return repository;
   }
@@ -180,6 +206,7 @@ function isSamePlace(one: CodeComment, other: CodeComment) {
     one.start === other.start &&
     one.end === other.end &&
     one.excerpt === other.excerpt &&
-    one.revision.version === other.revision.version
+    one.revision.version === other.revision.version &&
+    one.revision.base === other.revision.base
   );
 }

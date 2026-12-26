@@ -28,6 +28,8 @@ export interface Provider {
   hidesFailedQuota: boolean;
 }
 
+const readingTools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"];
+
 const claudeCode: Provider = {
   backendId: "claude-code",
   packageName: "@agentclientprotocol/claude-agent-acp",
@@ -45,7 +47,7 @@ const claudeCode: Provider = {
         settingSources: [],
         strictMcpConfig: true,
         // Enough to think and to look something up. There is no tool that changes a file or runs a command.
-        tools: ["Read", "Glob", "Grep", "WebSearch", "WebFetch"],
+        tools: readingTools,
       },
     },
   },
@@ -76,6 +78,30 @@ const codex: Provider = {
 };
 
 export const providers: Record<BackendId, Provider> = { "claude-code": claudeCode, codex };
+
+/**
+ * The same agent for a checkout that was made for its work. It may change files in there, and everything beyond that asks as before.
+ * Settings of the person stay out, and so do servers and hooks of the repository, because those run without a question.
+ */
+export function writing(provider: Provider, { path, gitFolders }: { path: string; gitFolders: string[] }): Provider {
+  if (provider.backendId === "claude-code") {
+    return {
+      ...provider,
+      // Only covers files below the working folder. A command still asks.
+      mode: "acceptEdits",
+      sessionMeta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [...readingTools, "Edit", "Write", "Bash"] } } },
+    };
+  }
+  const config = JSON.parse(provider.env["CODEX_CONFIG"]!) as Record<string, unknown>;
+  const inCheckout = {
+    // The adapter reads each of these from the settings of the person and of the repository unless it is set here.
+    // The sandbox covers the checkout. A commit also writes to these folders of the person's repository.
+    sandbox_workspace_write: { writable_roots: gitFolders, network_access: false, exclude_tmpdir_env_var: false, exclude_slash_tmp: false },
+    // Otherwise the adapter trusts the checkout, and Codex starts the servers that a `.codex/config.toml` in it names.
+    projects: { [path]: { trust_level: "untrusted" } },
+  };
+  return { ...provider, mode: "workspace-write", env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, ...inCheckout }) } };
+}
 
 /** The same agent without tools. Undefined when it cannot work like that. */
 export function isolated({ isolatedMeta, ...provider }: Provider): Provider | undefined {

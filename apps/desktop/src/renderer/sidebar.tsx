@@ -2,6 +2,7 @@ import { sidebarWidths, type Discussion, type InstanceSummary, type Project, typ
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
 import { useResizableWidth } from "./resize.ts";
+import { describeStatus, needsPerson } from "./implementation/words.ts";
 import type { SettingsPage } from "./settings.tsx";
 
 interface SidebarProps {
@@ -19,21 +20,24 @@ interface SidebarProps {
   onSettings: (page: SettingsPage) => void;
   onEditProject: (project: Project) => void;
   onIdeas: (projectId: string) => void;
+  onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas, onQuickFix }: SidebarProps) {
   const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
-  const { projects = [], requests = [] } = workspace ?? {};
+  const { projects = [], requests = [], implementations = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
   const current = discussions.find(({ id }) => id === selectedId);
   // Projects without open work are in the settings. The order never changes by itself.
   const active = projects.filter(({ id }) => discussions.some(({ homeProjectId, linkedProjectIds }) => homeProjectId === id || linkedProjectIds.includes(id)));
   const target = projects.find(({ id }) => id === (projectId ?? current?.homeProjectId)) ?? projects[0];
-  const pending = requests.filter(({ status }) => status === "pending");
+  // Closed work waits for nobody.
+  const waiting = [...requests.filter(({ status }) => status === "pending"), ...implementations.filter(needsPerson)].filter(({ discussionId }) => discussions.some(({ id }) => id === discussionId));
 
   const row = (discussion: Discussion, home?: string) => (
     <li key={discussion.id}>
       <button className="discussion" aria-current={discussion.id === selectedId} onClick={() => onSelect(discussion.id)}>
+        {implementations.some(({ discussionId }) => discussionId === discussion.id) && <Icon name="implementation" />}
         <span className="title" title={discussion.title}>
           {discussion.title}
         </span>
@@ -53,10 +57,10 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
         <button className="new-discussion" title={target && `In ${target.name}`} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
           <Icon name="plus" /> New discussion
         </button>
-        <button className="needs-you" disabled={pending.length === 0} onClick={() => pending[0] && onSelect(pending[0].discussionId)}>
+        <button className="needs-you" disabled={waiting.length === 0} onClick={() => waiting[0] && onSelect(waiting[0].discussionId)}>
           Needs you
           <span className="count" data-testid="needs-you-count">
-            {pending.length}
+            {waiting.length}
           </span>
         </button>
         <div className="projects-heading">
@@ -76,6 +80,9 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
                 <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />}>
                   <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
                     New discussion
+                  </button>
+                  <button disabled={coreStopped} onClick={() => onQuickFix(project.id)}>
+                    Quick fix…
                   </button>
                   <button onClick={() => onIdeas(project.id)}>Ideas</button>
                   <button onClick={() => onSettings({ section: "projects", projectId: project.id })}>History</button>
@@ -110,8 +117,11 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
   );
 }
 
-function statusOf(discussionId: string, { runs, requests }: WorkspaceSnapshot, unread: ReadonlySet<string>) {
+function statusOf(discussionId: string, { runs, requests, implementations }: WorkspaceSnapshot, unread: ReadonlySet<string>) {
   if (requests.some((request) => request.discussionId === discussionId && request.status === "pending")) return "Needs you";
+  const implementation = implementations.find((candidate) => candidate.discussionId === discussionId);
+  const preparation = implementation && describeStatus(implementation);
+  if (preparation) return preparation;
   const latest = runs.findLast((run) => run.discussionId === discussionId);
   if (latest?.status === "streaming" || latest?.status === "stopping") return "Working";
   if (unread.has(discussionId)) return "New";

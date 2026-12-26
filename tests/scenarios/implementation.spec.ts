@@ -1,0 +1,565 @@
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import type { AgentSelection, Implementation, OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
+import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
+import { createShop, implementAlone } from "../support/implementers.ts";
+import { choose, field } from "../support/select.ts";
+import { StandInAgents } from "../support/stand-ins.ts";
+
+/** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
+const test = base.extend<{ agents: StandInAgents }>({
+  agents: async ({}, use) => {
+    const agents = await new StandInAgents().open();
+    try {
+      await use(agents);
+    } finally {
+      await agents.close();
+    }
+  },
+});
+
+const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
+const codexAgent: AgentSelection = { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" };
+type Window = { octave: OctaveBridge };
+
+const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+const implementationOf = async (octave: Instance, title: string): Promise<Implementation> => (await workspace(octave)).implementations.find(({ scope }) => scope.title === title)!;
+const button = ({ page }: { page: Page }, name: string) => page.getByRole("button", { name, exact: true });
+const dialog = (octave: Instance, name: string) => octave.page.getByRole("dialog", { name });
+const issue = (octave: Instance) => octave.page.getByRole("region", { name: "Implementation needs you" });
+const hint = (octave: Instance) => octave.page.locator(".composer [role=status]");
+/** The row of an implementation, with the status in it. */
+const row = (octave: Instance, title: string) => octave.row("Octave", title);
+
+/** What belongs to the person. Git keeps its records of the other checkouts below `.git`, so those are looked at one by one. */
+function original(root: string) {
+  const files = Object.fromEntries(Object.entries(fingerprint(root)).filter(([path]) => path !== ".git" && !path.startsWith(".git/")));
+  return { files, status: git(root, "status", "--porcelain"), head: git(root, "rev-parse", "HEAD"), branch: git(root, "branch", "--show-current"), staged: git(root, "diff", "--cached"), stash: git(root, "stash", "list"), main: git(root, "rev-parse", "main") };
+}
+
+/** Committed files, and edits of the person that no agent may ever see. */
+function createApp(lab: Lab, name = "shop") {
+  const root = createRepository(join(lab.root, name), { "src/price.ts": "export const price = 1;\n", "src/legacy.ts": "export const legacy = true;\n", "README.md": "# Shop\n" });
+  write(root, { "README.md": "# Shop, being rewritten\n", "notes.txt": "private\n", "src/staged.ts": "export {};\n" });
+  git(root, "add", "src/staged.ts");
+  return root;
+}
+
+/** The person picks this folder in the system dialog. */
+const pick = (octave: Instance, path: string) =>
+  octave.app.evaluate(({ dialog: system }, folder) => {
+    system.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+  }, path);
+
+async function open(lab: Lab, agents: StandInAgents, profile: string, repository?: string) {
+  const octave = await lab.open(profile, { agents: agents.access });
+  if (await button(octave, "Stop").isVisible()) await button(octave, "Stop").click();
+  if (repository) await pick(octave, repository);
+  const saved = await octave.page.evaluate(async ([projectId, discussionId, agent, path]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.refreshCatalog();
+    await bridge.chooseAgent(discussionId, agent);
+    // Only a folder that the person has picked can become a repository.
+    if (path) await bridge.review.chooseRepository();
+    return path ? await bridge.review.saveRepositories(projectId, [path]) : null;
+  }, [fixtureIds.octave, fixtureIds.diagnostics, claudeCode, repository ?? null] as const);
+  if (repository) expect(saved).toEqual({ status: "accepted" });
+  await expect.poll(async () => (await workspace(octave)).catalog.backends.filter(({ kind }) => kind === "live").map(({ availability }) => availability.status), { timeout: 15_000 }).toEqual(["available", "available"]);
+  await octave.row("Octave", "Agent diagnostics").click();
+  return octave;
+}
+
+/** From the menu of the discussion on screen. */
+async function openQuickFix(octave: Instance, goal: string) {
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Quick fix…").click();
+  await dialog(octave, "Quick fix").getByRole("textbox", { name: "Goal" }).fill(goal);
+  await expect(field(octave.page, "Start from")).toContainText("main · ");
+}
+
+async function setUp(octave: Instance, command: string) {
+  await button(octave, "Setup command optional").click();
+  await octave.page.getByRole("textbox", { name: "Setup command" }).fill(command);
+}
+
+const start = (octave: Instance) => button(octave, "Start").click();
+
+async function openReview(octave: Instance) {
+  const [page] = await Promise.all([octave.app.waitForEvent("window"), button(octave, "Review code").click()]);
+  await page.locator(".review, .message").first().waitFor();
+  return page;
+}
+const tree = (page: Page) => page.getByRole("navigation", { name: "Changed files" });
+const file = (page: Page, name: string) => tree(page).getByRole("button", { name: new RegExp(`^${name.replaceAll(".", "\\.")}`) });
+const shot = async (page: Page, name: string) => {
+  if (process.env["OCTAVE_SCREENSHOTS"]) await page.screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], `${name}.png`), animations: "disabled" });
+};
+
+test("an approved brief becomes commits in a checkout of its own, and a review leads back to its agent", async ({ lab, agents }) => {
+  test.setTimeout(120_000);
+  const root = createApp(lab);
+  const before = original(root);
+  const octave = await open(lab, agents, "brief");
+  const { page } = octave;
+  const title = "Agent diagnostics";
+
+  await test.step("the approved brief starts it, and only what is missing is asked", async () => {
+    await button(octave, "Handoff").click();
+    await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
+    await page.getByRole("textbox", { name: "Acceptance checks" }).fill("The price is in euros");
+    await button(octave, "Mark ready").click();
+    await expect(page.getByLabel("Approved Markdown")).toContainText("Prices have a currency.");
+    await octave.screenshot("01-ready");
+    // Approval starts nothing.
+    expect((await workspace(octave)).implementations).toEqual([]);
+    await button(octave, "Implement now").click();
+    await expect(dialog(octave, "Implement now")).toContainText("Ready 1");
+    await expect(button(octave, "Start")).toBeDisabled();
+    await pick(octave, root);
+    await button(octave, "Choose repository…").click();
+    await expect(field(page, "Start from")).toContainText(`main · ${before.head.slice(0, 7)}`);
+    await expect(dialog(octave, "Implement now")).toContainText("3 files in shop have changes that are not committed. They stay there");
+    await expect(dialog(octave, "Implement now")).toContainText("Claude Code · Haiku");
+    await setUp(octave, "echo \"in $(basename \"$PWD\")\"; echo generated > setup.log; echo setup.log >> \"$(git rev-parse --git-path info/exclude)\"");
+    await octave.screenshot("02-implement-now");
+    await start(octave);
+  });
+
+  const text = `Implement the approved brief “${title}” (Ready 1).`;
+  const claude = await agents.claude(text);
+  const first = await claude.message(1);
+  const implementation = await implementationOf(octave, title);
+  const checkout = claude.folder;
+  const branch = implementation.branch!;
+
+  await test.step("the agent gets the whole brief, in the checkout, after the setup", async () => {
+    expect(checkout).not.toContain(root);
+    expect(git(checkout, "branch", "--show-current").trim()).toBe(branch);
+    expect(first.text).toContain("Prices have a currency.");
+    expect(first.text).toContain("- [ ] The price is in euros");
+    expect(claude.mode).toBe("acceptEdits");
+    expect(existsSync(join(checkout, "setup.log"))).toBe(true);
+    expect(existsSync(join(checkout, "notes.txt"))).toBe(false);
+    expect(readFileSync(join(checkout, "README.md"), "utf8")).toBe("# Shop\n");
+    await expect(octave.page.getByRole("region", { name: "Implementation", exact: true })).toContainText(`octave/`);
+    await expect(row(octave, title).filter({ hasText: "Working" })).toHaveCount(1);
+  });
+
+  await test.step("it commits, with a permission for the command", async () => {
+    claude.takes(first);
+    claude.init();
+    claude.says("I add the currency.");
+    write(checkout, { "src/price.ts": "export const price = 1;\nexport const currency = \"EUR\";\n", "src/currency.ts": "export type Currency = \"EUR\";\n" });
+    const commit = { name: "Bash", input: { command: "git commit -am 'Add the currency'" } };
+    claude.usesTool("commit", commit);
+    const asked = claude.asks("commit", commit);
+    await expect(octave.permission).toContainText("git commit");
+    await expect(octave.needsYou).toHaveText("1");
+    await octave.screenshot("03-permission");
+    await octave.permission.getByRole("button", { name: "Allow once" }).click();
+    expect(await asked).toMatchObject({ behavior: "allow" });
+    git(checkout, "add", "--all");
+    git(checkout, "commit", "--quiet", "--message", "Add the currency");
+    claude.toolEnds("commit");
+    claude.says("Prices have a currency now, and it is committed.");
+    claude.result([first], 900);
+    claude.idle();
+    await expect(octave.reply.last()).toContainText("it is committed");
+    await octave.screenshot("04-finished");
+  });
+
+  const review = await openReview(octave);
+  await test.step("a clean working tree still shows what was committed", async () => {
+    expect(git(checkout, "status", "--porcelain")).toBe("");
+    await expect(review.locator(".head")).toHaveText(`${branch} · ${git(checkout, "rev-parse", "HEAD").slice(0, 7)} · since main ${before.head.slice(0, 7)}`);
+    await expect(file(review, "price.ts")).toBeVisible();
+    await expect(file(review, "currency.ts")).toBeVisible();
+    await expect(tree(review).getByRole("button", { name: /README|notes|staged/ })).toHaveCount(0);
+    await shot(review, "05-review-of-commits");
+  });
+
+  await test.step("edits by hand on top of the commit join it: staged, unstaged and untracked", async () => {
+    write(checkout, { "src/legacy.ts": "export const legacy = false;\n", "src/by-hand.ts": "export const byHand = true;\n", "src/price.ts": "export const price = 2;\nexport const currency = \"EUR\";\n" });
+    git(checkout, "add", "src/legacy.ts");
+    for (const name of ["legacy.ts", "by-hand.ts", "price.ts", "currency.ts"]) await expect(file(review, name)).toBeVisible();
+    await file(review, "legacy.ts").click();
+    await file(review, "price.ts").click();
+    await expect(review.getByText("export const price = 2;")).toBeVisible();
+    await shot(review, "06-commits-and-edits");
+  });
+
+  await test.step("a comment goes to the draft of the implementation, with both revisions", async () => {
+    const line = (await review.getByText("export const price = 2;", { exact: true }).boundingBox())!;
+    await review.mouse.move(line.x + 12, line.y + line.height / 2);
+    await review.mouse.down();
+    await review.mouse.move(line.x + 40, line.y + line.height / 2, { steps: 4 });
+    await review.mouse.up();
+    const note = review.getByRole("textbox", { name: "Comment", exact: true });
+    await note.fill("Keep the old price.");
+    await shot(review, "07-comment");
+    await note.press("ControlOrMeta+Enter");
+    await expect(review.getByText(/Added to the draft/)).toBeVisible();
+    await review.close();
+    await expect(octave.page.getByRole("button", { name: "Open comment on price.ts, line 1: Keep the old price." })).toBeVisible();
+    await octave.row("Octave", "Agent diagnostics").first().click();
+    await octave.page.getByRole("button", { name: /^Agent diagnostics/ }).last().click();
+    await octave.message.fill("One thing.");
+    await octave.message.press("ControlOrMeta+Enter");
+    const next = await agents.claude("One thing.");
+    const message = await next.message(1);
+    expect(next.folder).toBe(checkout);
+    expect(next.resumed).toBe(claude.sessionId);
+    expect(message.text).toContain("Keep the old price.");
+    expect(message.text).toContain(`base ${before.head.slice(0, 10)}`);
+    expect(message.text).toContain(git(checkout, "rev-parse", "HEAD").slice(0, 10));
+    next.takes(message);
+    next.init();
+    next.says("The old price is back.");
+    next.result([message], 200);
+    next.idle();
+    await expect(octave.reply.last()).toHaveText("The old price is back.");
+  });
+
+  await test.step("the approved brief stays in reach, and so does the plan", async () => {
+    await button(octave, "Approved brief").click();
+    await expect(dialog(octave, "Approved brief").locator("pre")).toContainText("Prices have a currency.");
+    await octave.screenshot("08-approved-brief");
+    await page.keyboard.press("Escape");
+    await octave.page.getByRole("region", { name: "Implementation", exact: true }).getByRole("button", { name: "Open" }).click();
+    await button(octave, "Handoff").click();
+    await button(octave, "Ready").click();
+    await expect(page.getByRole("region", { name: "Started from this brief" })).toContainText("Claude Code · Haiku 5.5 · shop");
+    await page.keyboard.press("Escape");
+  });
+
+  expect(original(root)).toEqual(before);
+  await octave.quit();
+  expect(original(root)).toEqual(before);
+});
+
+test("two agents implement in one repository at the same time, and a double click starts one", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const before = original(root);
+  const octave = await open(lab, agents, "two", root);
+
+  await openQuickFix(octave, "Add a currency");
+  await octave.screenshot("09-quick-fix");
+  await button(octave, "Start").dblclick();
+  const claude = await agents.claude("Add a currency");
+  const one = await claude.message(1);
+  expect((await workspace(octave)).implementations).toHaveLength(1);
+
+  await test.step("the same command again names the same one, and a changed one is refused", async () => {
+    const answers = await octave.page.evaluate(async ([repositoryId, base_, selection]) => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      const request = { launchId: "launch-again", source: { type: "goal", goal: "Remove what is old", discussionId: null }, repositoryId, baseRef: "refs/heads/main", base: base_, selection, setupCommand: null } as const;
+      const results = await Promise.all([bridge.implementations.launch(request), bridge.implementations.launch(request)]);
+      return [...results, await bridge.implementations.launch({ ...request, setupCommand: "true" })];
+    }, [(await workspace(octave)).repositories[0]!.id, before.head.trim(), codexAgent] as const);
+    expect(answers[1]).toEqual({ ...answers[0], duplicate: true });
+    expect(answers[2]).toEqual({ status: "rejected", reason: "launch-conflict" });
+    expect((await workspace(octave)).implementations).toHaveLength(2);
+  });
+  const codex = await agents.codex("Remove what is old");
+  const two = await codex.started(1);
+  const folder = codex.thread["cwd"] as string;
+
+  expect(folder).not.toBe(claude.folder);
+  expect(git(folder, "branch", "--show-current")).not.toBe(git(claude.folder, "branch", "--show-current"));
+  expect(JSON.stringify([codex.thread, codex.turn])).toMatch(/workspace-?[wW]rite/);
+  claude.takes(one);
+  claude.init();
+  codex.records(two);
+  write(claude.folder, { "src/price.ts": "export const price = 1; // EUR\n" });
+  write(folder, { "src/legacy.ts": "export const legacy = false;\n" });
+  git(claude.folder, "commit", "--quiet", "--all", "--message", "One");
+  git(folder, "commit", "--quiet", "--all", "--message", "Two");
+  claude.says("One is done.");
+  codex.says(two.turnId, "Two is done.");
+  await expect(row(octave, "Add a currency")).toContainText("Working");
+  await expect(row(octave, "Remove what is old")).toContainText("Working");
+  await octave.screenshot("10-two-at-once");
+
+  for (const [title, changed, other] of [["Add a currency", "price.ts", "legacy.ts"], ["Remove what is old", "legacy.ts", "price.ts"]] as const) {
+    await row(octave, title).click();
+    const review = await openReview(octave);
+    await expect(file(review, changed)).toBeVisible();
+    await expect(file(review, other)).toHaveCount(0);
+    await review.close();
+  }
+  claude.result([one], 100);
+  claude.idle();
+  codex.uses(two.turnId, 100);
+  codex.completes(two.turnId);
+  await expect(row(octave, "Remove what is old")).not.toContainText("Working");
+  expect(original(root)).toEqual(before);
+  await octave.quit();
+});
+
+test("a failed setup waits for the person, and the agent starts only after that", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const before = original(root);
+  const octave = await open(lab, agents, "setup", root);
+  await openQuickFix(octave, "Fix the setup");
+  await setUp(octave, "echo run >> runs.txt; echo 'cannot find module shop'; exit 7");
+  await start(octave);
+
+  await expect(issue(octave)).toContainText("The setup failed with exit code 7");
+  await expect(octave.page.getByLabel("Output of the setup")).toContainText("cannot find module shop");
+  await expect(row(octave, "Fix the setup")).toContainText("Setup failed");
+  await expect(octave.needsYou).toHaveText("1");
+  await octave.message.fill("Are you there?");
+  await expect(hint(octave)).toHaveText("You can write to the agent after it has started.");
+  await expect(button(octave, "Send")).toBeDisabled();
+  await octave.screenshot("11-setup-failed");
+  await test.step("the smallest window has everything in reach", async () => {
+    const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
+    await resize(720, 480);
+    for (const name of ["Goal", "Review code"]) await expect(button(octave, name)).toBeInViewport({ ratio: 1 });
+    await button(octave, "Continue without setup").scrollIntoViewIfNeeded();
+    await expect(button(octave, "Continue without setup")).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("17-small-window");
+    await resize(1340, 808);
+  });
+  expect(agents.claudes.filter(({ received }) => received.length > 0)).toEqual([]);
+
+  const runs = () => {
+    const worktrees = git(root, "worktree", "list", "--porcelain").match(/^worktree .+$/gm)!.map((line) => line.slice(9));
+    return readFileSync(join(worktrees.find((path) => path !== root)!, "runs.txt"), "utf8").trim().split("\n").length;
+  };
+  expect(runs()).toBe(1);
+  await button(octave, "Run setup again").click();
+  await expect.poll(runs).toBe(2);
+  await expect(issue(octave)).toContainText("exit code 7");
+  await button(octave, "Continue without setup").click();
+  const claude = await agents.claude("Fix the setup");
+  await claude.message(1);
+  expect(runs()).toBe(2);
+  await expect(issue(octave)).toHaveCount(0);
+  await expect(octave.message).toHaveValue("Are you there?");
+  await expect(octave.page.getByText("The setup was left out")).toBeVisible();
+  expect(original(root)).toEqual(before);
+  await octave.quit();
+});
+
+test("a denied command stays undone, and the work survives Stop, another discussion and another provider", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const before = original(root);
+  const octave = await open(lab, agents, "switch", root);
+  await openQuickFix(octave, "Clean up the shop");
+  await start(octave);
+  const claude = await agents.claude("Clean up the shop");
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  write(claude.folder, { "src/legacy.ts": "export const legacy = false;\n" });
+
+  const push = { name: "Bash", input: { command: "git push origin HEAD" } };
+  claude.usesTool("push", push);
+  const asked = claude.asks("push", push);
+  await octave.permission.getByRole("button", { name: "Deny" }).click();
+  expect(await asked).toMatchObject({ behavior: "deny" });
+  claude.toolEnds("push");
+  claude.says("Then I do not push.");
+  await expect(octave.reply.last()).toHaveText("Then I do not push.");
+
+  await octave.row("OES", "Passenger types").click();
+  await row(octave, "Clean up the shop").click();
+  await button(octave, "Stop").click();
+  await claude.interrupted();
+  claude.aborted([first], 50);
+  claude.idle();
+  await expect(octave.page.getByText("Stopped. What arrived until then is kept.")).toBeVisible();
+  expect(readFileSync(join(claude.folder, "src/legacy.ts"), "utf8")).toContain("false");
+
+  await test.step("Codex goes on in the same checkout, and gets the goal again", async () => {
+    await button(octave, "Agent for this discussion").click();
+    await choose(octave.page, "Agent", "Codex");
+    await octave.page.keyboard.press("Escape");
+    await expect.poll(async () => (await workspace(octave)).discussions.find(({ title }) => title === "Clean up the shop")!.agent?.backendId).toBe("codex");
+    await octave.message.fill("Finish it.");
+    await octave.message.press("ControlOrMeta+Enter");
+    const codex = await agents.codex("Finish it.");
+    const next = await codex.started(1);
+    expect(codex.thread["cwd"]).toBe(claude.folder);
+    expect(next.text).toContain("<scope>\nClean up the shop\n</scope>");
+    expect(readFileSync(join(claude.folder, "src/legacy.ts"), "utf8")).toContain("false");
+    codex.records(next);
+    codex.says(next.turnId, "It is finished.");
+    codex.uses(next.turnId, 100);
+    codex.completes(next.turnId);
+    await expect(octave.reply.last()).toHaveText("It is finished.");
+    await octave.screenshot("12-another-provider");
+  });
+  expect(original(root)).toEqual(before);
+  await octave.quit();
+});
+
+test("a crash repeats neither the setup nor the message", async ({ lab, agents }) => {
+  test.setTimeout(120_000);
+  const root = createApp(lab);
+  const before = original(root);
+  let octave = await open(lab, agents, "crash", root);
+  const counter = join(lab.root, "setups.txt");
+
+  await openQuickFix(octave, "Slow setup");
+  await setUp(octave, `echo run >> '${counter}'; echo half; sleep 60`);
+  await start(octave);
+  await expect(octave.page.getByLabel("Output of the setup")).toContainText("half");
+  await octave.screenshot("13-setup-runs");
+  await octave.crash();
+
+  octave = await open(lab, agents, "crash");
+  await row(octave, "Slow setup").click();
+  await expect(issue(octave)).toContainText("Octave ended while the setup ran");
+  await octave.screenshot("14-setup-unclear");
+  expect(readFileSync(counter, "utf8")).toBe("run\n");
+  await button(octave, "Continue without setup").click();
+  const claude = await agents.claude("Slow setup");
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  claude.says("I started.");
+  write(claude.folder, { "src/half.ts": "export const half = 1;\n" });
+  await expect(octave.reply.last()).toHaveText("I started.");
+  await octave.crash();
+
+  const messages = agents.claudes.flatMap(({ received }) => received).length;
+  octave = await open(lab, agents, "crash");
+  await row(octave, "Slow setup").click();
+  await expect(octave.page.getByText("Interrupted before the reply was finished. Nothing was sent again.")).toBeVisible();
+  expect(agents.claudes.flatMap(({ received }) => received)).toHaveLength(messages);
+  expect(readFileSync(join(claude.folder, "src/half.ts"), "utf8")).toContain("half");
+  await expect(issue(octave)).toHaveCount(0, { timeout: 20_000 });
+  await octave.message.fill("Go on.");
+  await octave.message.press("ControlOrMeta+Enter");
+  const next = await agents.claude("Go on.");
+  expect(next.folder).toBe(claude.folder);
+  expect(readFileSync(counter, "utf8")).toBe("run\n");
+  expect(original(root)).toEqual(before);
+  await octave.quit();
+});
+
+test("without its checkout or on another base, nothing is sent until the person decides", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const octave = await open(lab, agents, "missing", root);
+  const broken = `${root}-broken`;
+  await openQuickFix(octave, "Lose the checkout");
+  await setUp(octave, `test ! -e '${broken}'`);
+
+  await test.step("the branch moves while the dialog is open", async () => {
+    write(root, { "src/new.ts": "export {};\n" });
+    git(root, "stash", "push", "--quiet", "--staged");
+    git(root, "add", "src/new.ts");
+    git(root, "commit", "--quiet", "--message", "Meanwhile");
+    await start(octave);
+    await expect(issue(octave)).toContainText("The branch has moved");
+    await octave.screenshot("15-base-moved");
+    await issue(octave).getByRole("button", { name: `Start from ${git(root, "rev-parse", "main").slice(0, 7)}` }).click();
+  });
+  const claude = await agents.claude("Lose the checkout");
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  write(claude.folder, { "src/kept.ts": "export const kept = true;\n" });
+  git(claude.folder, "add", "--all");
+  git(claude.folder, "commit", "--quiet", "--message", "Keep this");
+  claude.says("Done.");
+  claude.result([first], 100);
+  claude.idle();
+  await expect(octave.reply.last()).toHaveText("Done.");
+  await expect(button(octave, "Stop")).toBeHidden();
+  const before = original(root);
+
+  const away = `${claude.folder}-away`;
+  await expect.poll(() => octave.diagnostics().filter(({ name }) => name === "workspace.released").length).toBe(2);
+  renameSync(claude.folder, away);
+  await octave.message.fill("One more.");
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(issue(octave)).toContainText("The checkout is not there any more");
+  await expect(row(octave, "Lose the checkout")).toContainText("Blocked");
+  expect(agents.claudes.some(({ received }) => received.some(({ text }) => text.endsWith("One more.")))).toBe(false);
+  await octave.screenshot("16-checkout-missing");
+  const review = await openReview(octave);
+  await expect(review.getByText("This repository cannot be read")).toBeVisible();
+  await review.close();
+
+  // The new checkout has nothing that the setup made, so it runs again.
+  writeFileSync(broken, "");
+  await button(octave, "Make the checkout again").click();
+  await expect(issue(octave)).toContainText("The setup failed with exit code 1");
+  await expect(issue(octave)).toBeInViewport({ ratio: 1 });
+  await expect(button(octave, "Send")).toBeDisabled();
+  await octave.screenshot("18-setup-again");
+  rmSync(broken);
+  await button(octave, "Run setup again").click();
+  await expect(issue(octave)).toHaveCount(0);
+  await expect(octave.page.getByText("Done.", { exact: true })).toBeVisible();
+  expect(readFileSync(join(claude.folder, "src/kept.ts"), "utf8")).toContain("kept");
+  await octave.message.fill("Are you back?");
+  await expect(button(octave, "Send")).toBeEnabled();
+  await octave.message.press("ControlOrMeta+Enter");
+  const next = await agents.claude("Are you back?");
+  expect(next.folder).toBe(claude.folder);
+  expect(original(root)).toEqual(before);
+  await octave.quit();
+});
+
+test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
+  test.setTimeout(120_000);
+  agents.onAgent = (agent) => implementAlone(agent, 1500);
+  const shop = createShop(join(lab.root, "shop"));
+  const before = original(shop);
+  const octave = await lab.open("walkthrough", { agents: agents.access });
+  const { page } = octave;
+  await octave.row("Octave", "Agent diagnostics").click();
+
+  await button(octave, "Handoff").click();
+  await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
+  await button(octave, "Mark ready").click();
+  await button(octave, "Implement now").click();
+  await pick(octave, shop);
+  await button(octave, "Choose repository…").click();
+  await expect(dialog(octave, "Implement now")).toContainText("2 files in shop have changes that are not committed.");
+  await button(octave, "Change agent").click();
+  await choose(page, "Agent", "Claude Code");
+  await setUp(octave, "echo hello; exit 7");
+  await start(octave);
+  await expect(issue(octave)).toContainText("The setup failed with exit code 7", { timeout: 15_000 });
+  await button(octave, "Continue without setup").click();
+  await expect(octave.permission).toContainText("git commit", { timeout: 20_000 });
+  await octave.permission.getByRole("button", { name: "Allow once" }).click();
+  await expect(octave.reply.last()).toContainText("It is committed.");
+  await expect(button(octave, "Stop")).toBeHidden();
+
+  const review = await openReview(octave);
+  await expect(review.getByText('export const currency = "EUR";')).toBeVisible();
+  await expect(review.locator(".head")).toContainText("since main");
+  await expect(tree(review).getByRole("button", { name: /README|notes/ })).toHaveCount(0);
+  await review.close();
+  await octave.message.fill("One more line, please");
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(octave.reply.last()).toContainText("did not commit it", { timeout: 15_000 });
+
+  await page.getByRole("button", { name: "Octave menu" }).click();
+  await button(octave, "Quick fix…").click();
+  await dialog(octave, "Quick fix").getByRole("textbox", { name: "Goal" }).fill("Tidy the price");
+  await button(octave, "Change agent").click();
+  await choose(page, "Agent", "Codex");
+  await octave.page.getByRole("textbox", { name: "Setup command" }).fill("");
+  await button(octave, "Start").dblclick();
+  await expect(octave.reply.last()).toContainText("I changed one line", { timeout: 20_000 });
+  expect((await workspace(octave)).implementations).toHaveLength(2);
+  await expect(button(octave, "Stop")).toBeHidden();
+  expect(original(shop)).toEqual(before);
+  await octave.quit();
+
+  const again = await lab.open("walkthrough", { agents: agents.access });
+  await row(again, "Tidy the price").click();
+  await expect(again.page.getByRole("region", { name: "Implementation", exact: true })).toBeVisible();
+  await expect(issue(again)).toHaveCount(0);
+  await again.quit();
+});

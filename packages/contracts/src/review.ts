@@ -1,6 +1,6 @@
 import type { CommandReader } from "./ideas.ts";
 
-/** A local checkout that belongs to a project. Octave only reads it, and agents never get to know it. */
+/** A local checkout that belongs to a project. Octave only reads it. An implementation works in a checkout of its own. */
 export interface ProjectRepository {
   id: string;
   projectId: string;
@@ -15,7 +15,7 @@ export type ReviewView = (typeof reviewViews)[number];
 
 export const reviewTreeWidths = { min: 160, max: 480, initial: 240 } as const;
 
-/** `original` is the file in HEAD, `current` the one in the working tree. */
+/** `original` is the file in HEAD, or in the commit that an implementation started from. `current` is the one in the working tree. */
 export type ReviewSide = "original" | "current";
 
 /** What exactly was on screen when a comment was written. */
@@ -24,6 +24,8 @@ export interface CodeRevision {
   head: string | null;
   /** The Git object ID of the commented side, also when Git does not have it as an object. */
   version: string;
+  /** The commit of the original side, when that is not HEAD. */
+  base?: string;
 }
 
 /** A note on lines of a file. It waits next to the draft of its discussion, like a comment on a reply. */
@@ -49,7 +51,7 @@ export interface CodeComment {
 /** Whether a comment still fits what is on disk. `lines-changed` also covers lines that moved. */
 export type CodeCommentState = "current" | "file-changed" | "lines-changed" | "unavailable";
 
-/** `index-only`: the working tree is like HEAD, but something else is staged. */
+/** `index-only`: the working tree is like the original, but something else is staged, or committed since then. */
 export type ChangedFileStatus = "new" | "changed" | "deleted" | "renamed" | "conflicted" | "index-only" | "unavailable";
 
 export interface ChangedFile {
@@ -62,8 +64,18 @@ export interface ChangedFile {
   viewed: "yes" | "no" | "changed";
 }
 
+/** What an implementation is compared with, instead of HEAD. */
+export interface ReviewBase {
+  /** The branch it was taken from. */
+  name: string;
+  commit: string;
+}
+
 export interface RepositoryChanges {
+  /** What is checked out, also when the files are compared with something else. */
   head: string | null;
+  /** `null` when the files are compared with HEAD. */
+  base: ReviewBase | null;
   /** `null` without a branch. */
   branch: string | null;
   files: ChangedFile[];
@@ -88,6 +100,7 @@ export type ReviewNotice = "partly-staged" | "mode" | "line-endings" | "final-ne
 
 export interface ReviewFile extends Omit<ChangedFile, "viewed"> {
   head: string | null;
+  base: string | null;
   isViewed: boolean;
   original: FileContent & { version: string | null };
   current: FileContent & { version: string | null };
@@ -108,7 +121,7 @@ export interface ReviewState {
   comments: CodeComment[];
 }
 
-export type RepositoryProblem = "missing" | "not-a-repository" | "git-missing" | "not-trusted" | "failed";
+export type RepositoryProblem = "missing" | "not-a-repository" | "git-missing" | "not-trusted" | "failed" | "workspace-unavailable";
 
 export type ReviewChange = { type: "repositories.changed"; projectId: string; repositories: ProjectRepository[] } | { type: "code-comment.changed"; comment: CodeComment };
 
@@ -146,7 +159,7 @@ export interface ReviewResults {
   "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent">;
   "code-comment.remove": Accepted<"unknown-discussion">;
   "review.files": { status: "loaded"; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
-  /** `not-changed`: it is like HEAD, or not there at all. */
+  /** `not-changed`: it is like the original, or not there at all. */
   "review.file": { status: "loaded"; file: ReviewFile } | { status: "rejected"; reason: "unknown-repository" | "not-changed" | RepositoryProblem };
   "review.check": Record<string, CodeCommentState>;
   "repository.inspect": InspectResult;
@@ -210,10 +223,11 @@ export const describeLines = ({ start, end }: Pick<CodeComment, "start" | "end">
 export function renderCodeComment({ path, side, repositoryName, revision, excerpt, text, ...range }: CodeComment) {
   const name = /[`\r\n]/.test(path) ? JSON.stringify(path) : `\`${path}\``;
   const head = revision.head === null ? "no commit yet" : `HEAD ${revision.head.slice(0, 10)}`;
+  const base = revision.base === undefined ? "" : `, base ${revision.base.slice(0, 10)}`;
   const where = side === "original" ? "original version" : "current version in the working tree";
   // Longer than every fence inside, so the excerpt cannot end it.
   const fence = "`".repeat(Math.max(3, ...[...excerpt.matchAll(/`+/g)].map(([run]) => run.length + 1)));
-  return `${name}, ${describeLines(range)} of the ${where} (repository ${repositoryName}, ${head}, blob ${revision.version.slice(0, 10)}):\n\n${fence}\n${excerpt}\n${fence}\n\n${text}`;
+  return `${name}, ${describeLines(range)} of the ${where} (repository ${repositoryName}, ${head}${base}, blob ${revision.version.slice(0, 10)}):\n\n${fence}\n${excerpt}\n${fence}\n\n${text}`;
 }
 
 /** What a sent message still says about a comment on code. */
@@ -222,7 +236,7 @@ export interface SentCodeComment extends Pick<CodeComment, "path" | "side" | "st
   revision: CodeRevision;
 }
 
-const sentComment = String.raw`(?:\x60([^\x60\r\n]+)\x60|("(?:[^"\\\r\n]|\\.)+")), lines? (\d+)(?:–(\d+))? of the (original version|current version in the working tree) \(repository ([^\r\n]+), (?:no commit yet|HEAD ([0-9a-f]{1,10})), blob ([^\s(),]{1,10})\):\n\n(\x60{3,})\n([\s\S]*?)\n\9\n\n`;
+const sentComment = String.raw`(?:\x60([^\x60\r\n]+)\x60|("(?:[^"\\\r\n]|\\.)+")), lines? (\d+)(?:–(\d+))? of the (original version|current version in the working tree) \(repository ([^\r\n]+), (?:no commit yet|HEAD ([0-9a-f]{1,10}))(?:, base ([0-9a-f]{1,10}))?, blob ([^\s(),]{1,10})\):\n\n(\x60{3,})\n([\s\S]*?)\n\10\n\n`;
 
 /**
  * Reads the comments on code back out of a message from `renderMessage`, only to show them. `before` has the comments on replies, `text` what was typed.
@@ -236,7 +250,7 @@ export function readCodeComments(message: string): { before: string; comments: S
   const before = message.slice(0, match.index).replace(/\n\n$/, "");
   const comments: SentCodeComment[] = [];
   while (match) {
-    const [, plain, quoted, start, end, side, repositoryName, head, version, , excerpt] = match;
+    const [, plain, quoted, start, end, side, repositoryName, head, base, version, , excerpt] = match;
     const from = next.lastIndex;
     const following = next.exec(message);
     const typed = message.indexOf(rule, from);
@@ -250,7 +264,7 @@ export function readCodeComments(message: string): { before: string; comments: S
       end: Number(end ?? start),
       repositoryName: repositoryName!,
       excerpt: excerpt!,
-      revision: { head: head ?? null, version: version! },
+      revision: { head: head ?? null, version: version!, ...(base !== undefined && { base }) },
       text: message.slice(from, until),
     });
     if (isLast) return { before, comments, text: typed === -1 ? "" : message.slice(typed + rule.length) };
@@ -333,7 +347,7 @@ function parsePath(value: unknown, read: CommandReader) {
 
 function parseCodeComment(value: unknown, read: CommandReader, flag: (value: unknown, name: string) => boolean): CodeComment {
   const input = read.object(value, "id", "discussionId", "repositoryId", "repositoryName", "path", "side", "start", "end", "excerpt", "revision", "text", "isAdded");
-  const revision = read.object(input["revision"], "head", "version");
+  const revision = read.object(input["revision"], "head", "version", "base");
   const { side } = input;
   const start = read.count(input["start"], "start", 1);
   const excerpt = read.text(input["excerpt"], "excerpt");
@@ -349,7 +363,7 @@ function parseCodeComment(value: unknown, read: CommandReader, flag: (value: unk
     start,
     end: read.count(input["end"], "end", start),
     excerpt,
-    revision: { head: revision["head"] === null ? null : read.id(revision["head"], "head"), version: read.id(revision["version"], "version") },
+    revision: { head: revision["head"] === null ? null : read.id(revision["head"], "head"), version: read.id(revision["version"], "version"), ...(revision["base"] !== undefined && { base: read.id(revision["base"], "base") }) },
     text,
     isAdded: flag(input["isAdded"], "isAdded"),
   };

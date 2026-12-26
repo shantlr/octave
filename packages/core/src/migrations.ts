@@ -3,6 +3,7 @@ import { designsMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
 import { briefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
+import { implementationsMigration } from "./implementations/migration.ts";
 import { reviewMigration } from "./review/migration.ts";
 
 /** Append only. The position in this list is the schema version. */
@@ -222,6 +223,7 @@ export const migrations: readonly string[] = [
   designsMigration,
   briefsMigration,
   reviewMigration,
+  implementationsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

@@ -1,0 +1,71 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentMessage, AgentRun } from "@octave/core";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AcpConnector } from "../src/connector.ts";
+import { providers, type Provider } from "../src/providers.ts";
+import { fakeAdapter, run } from "./support.ts";
+
+let folder: string;
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "octave-acp-"));
+});
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+const workspace = { path: "/checkouts/one", gitFolders: ["/project/.git/objects", "/project/.git/worktrees/one"] };
+
+/** What a program is started with, and what its session is told. */
+async function start(change: Partial<AgentRun>) {
+  const fake = fakeAdapter({ identity: "account" });
+  const messages: AgentMessage[] = [];
+  let started: { provider: Provider; cwd: string } | undefined;
+  const connector = new AcpConnector({
+    folder,
+    start: (provider, cwd) => {
+      started = { provider, cwd };
+      return fake.adapter;
+    },
+    batchTime: 1,
+  });
+  const connection = connector.connect(run(change), (message) => messages.push(message));
+  await vi.waitFor(() => expect(messages.some(({ type }) => ["completed", "failed"].includes(type))).toBe(true));
+  return { connector, connection, ...started!, session: fake.calls.find(({ method }) => method === "new")?.params as { cwd: string; configOptions: unknown[]; _meta: unknown } };
+}
+
+const codexConfig = (provider: Provider) => JSON.parse(provider.env["CODEX_CONFIG"]!) as Record<string, unknown>;
+
+test("Claude Code works in the checkout: it may edit files there, and commands still ask", async () => {
+  const { cwd, session } = await start({ workspace });
+  expect(cwd).toBe(workspace.path);
+  expect(session.cwd).toBe(workspace.path);
+  expect(session.configOptions).toContainEqual({ configId: "mode", type: "id", value: "acceptEdits" });
+  // Nothing of the person or of the repository can approve anything, or start a server.
+  expect(session._meta).toMatchObject({ claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Edit", "Write", "Bash"] } } });
+});
+
+test("Codex works in the checkout, and its sandbox covers only that and what a commit needs", async () => {
+  const { cwd, provider } = await start({ workspace, selection: { backendId: "codex", modelId: "small", thinkingId: null } });
+  expect(cwd).toBe(workspace.path);
+  expect(provider.mode).toBe("workspace-write");
+  expect(codexConfig(provider)).toEqual({ ...codexConfig(providers.codex), sandbox_workspace_write: { writable_roots: workspace.gitFolders, network_access: false, exclude_tmpdir_env_var: false, exclude_slash_tmp: false },
+    projects: { [workspace.path]: { trust_level: "untrusted" } },
+  });
+});
+
+test.each(["claude-code", "codex"] as const)("%s keeps to its private folder and its reading tools without a checkout", async (backendId) => {
+  const { cwd, provider } = await start({ selection: { backendId, modelId: "small", thinkingId: null } });
+  expect(cwd.startsWith(folder)).toBe(true);
+  expect(provider).toBe(providers[backendId]);
+  expect(JSON.stringify(provider)).not.toMatch(/Bash|Write|writable_roots|acceptEdits|workspace-write/);
+});
+
+test("the owner of a checkout hears when the agent is really gone", async () => {
+  const { connection } = await start({ workspace });
+  let isGone = false;
+  void connection.ended!.then(() => (isGone = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(isGone).toBe(false);
+  connection.close();
+  await vi.waitFor(() => expect(isGone).toBe(true));
+});

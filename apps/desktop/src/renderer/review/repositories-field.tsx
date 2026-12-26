@@ -24,7 +24,7 @@ export function RepositoriesField({ repositories, onChange }: { repositories: Re
       <span className="field-label">
         Repositories <small>optional</small>
       </span>
-      <p>For reviews of local changes. Octave only reads them, and agents keep working in their own folder.</p>
+      <p>For reviews and implementations. Your checkout is only read. Agents work in a checkout of their own.</p>
       {repositories.length > 0 && (
         <ul>
           {repositories.map(({ path, name }) => (

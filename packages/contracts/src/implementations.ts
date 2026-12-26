@@ -1,0 +1,200 @@
+import type { AgentSelection, SelectionProblem } from "./agents.ts";
+import type { CommandReader } from "./ideas.ts";
+import type { RepositoryProblem } from "./review.ts";
+
+/** What an implementation is about. It never changes after the launch. */
+export type ImplementationScope =
+  /** An approved brief, word for word as it was approved. */
+  | { type: "brief"; revisionId: string; number: number; title: string; markdown: string }
+  /** A quick fix. The goal is all there is. */
+  | { type: "goal"; title: string; markdown: string };
+
+/**
+ * The first three work by themselves, and the next five wait for the person.
+ * `interrupted`: Octave ended before the agent got anything. `started`: the agent got the scope. From there on, the runs of the discussion tell the rest.
+ */
+export const implementationStatuses = ["preparing", "setting-up", "starting", "interrupted", "blocked", "setup-failed", "setup-uncertain", "agent-refused", "started"] as const;
+export type ImplementationStatus = (typeof implementationStatuses)[number];
+
+/** `uncertain`: Octave ended while the command ran, and nobody knows how far it got. */
+export type SetupState = "none" | "waiting" | "running" | "done" | "failed" | "uncertain" | "skipped";
+
+/** Why the checkout cannot be used, or why nothing was sent. `message` is for the person and can have a path in it. */
+export interface ImplementationIssue {
+  code: string;
+  message: string;
+  /** Only for `base-moved`: where the branch is now. */
+  base?: string;
+}
+
+/** Work on one repository, in a checkout and a discussion of its own. */
+export interface Implementation {
+  id: string;
+  discussionId: string;
+  planningDiscussionId: string | null;
+  repositoryId: string;
+  repositoryName: string;
+  scope: ImplementationScope;
+  /** The full name of the local branch that it starts from. */
+  baseRef: string;
+  /** The commit that the person agreed to. */
+  base: string;
+  /** Its own branch. `null` until the checkout is there. */
+  branch: string | null;
+  /** The choice at the launch. The discussion can have another one by now. */
+  agent: AgentSelection;
+  setupCommand: string | null;
+  setup: { state: SetupState; exitCode: number | null; /** The end of what it printed. */ output: string };
+  status: ImplementationStatus;
+  issue: ImplementationIssue | null;
+}
+
+/** Everything that a person can decide about a launch or a checkout. `continue` looks again and goes on. */
+export const implementationChoices = ["continue", "stop-setup", "retry-setup", "skip-setup", "accept-base", "end-processes", "recreate", "accept-checkout", "accept-repository", "writer-stopped"] as const;
+export type ImplementationChoice = (typeof implementationChoices)[number];
+
+const choicesByIssue: Record<string, ImplementationChoice[]> = {
+  "base-moved": ["accept-base"],
+  "processes-left": ["end-processes", "continue"],
+  "checkout-missing": ["recreate", "continue"],
+  removed: ["recreate", "continue"],
+  "checkout-unconfirmed": ["accept-checkout", "continue"],
+  "repository-replaced": ["accept-repository", "continue"],
+  "writer-unconfirmed": ["continue", "writer-stopped"],
+};
+
+/** The first one is the likely one. Empty while Octave works by itself, and when nothing is wrong. */
+export function choicesFor({ status, issue }: Pick<Implementation, "status" | "issue">): ImplementationChoice[] {
+  switch (status) {
+    case "preparing":
+    case "starting":
+      return [];
+    case "setting-up":
+      return ["stop-setup"];
+    case "setup-failed":
+    case "setup-uncertain":
+      return ["retry-setup", "skip-setup"];
+    case "interrupted":
+    case "agent-refused":
+      return ["continue"];
+    case "blocked":
+      return choicesByIssue[issue?.code ?? ""] ?? ["continue"];
+    case "started":
+      return issue ? (choicesByIssue[issue.code] ?? ["continue"]) : [];
+  }
+}
+
+/** Octave does something for it right now, apart from a run. */
+export function isPreparing({ status }: Pick<Implementation, "status">) {
+  return status === "preparing" || status === "setting-up" || status === "starting";
+}
+
+export interface BaseBranch {
+  /** The full name, such as `refs/heads/main`. */
+  ref: string;
+  name: string;
+  commit: string;
+  subject: string;
+  /** ISO time. */
+  committedAt: string;
+  /** Checked out in the person's own checkout. */
+  isCurrent: boolean;
+}
+
+/** What a person has to see before a launch. */
+export interface LaunchBase {
+  /** The latest first. */
+  branches: BaseBranch[];
+  /** Files in the person's checkout that differ from its last commit. They stay out. `null` when that is not known. */
+  editedFiles: number | null;
+  /** What was used for this repository last time. */
+  setupCommand: string | null;
+}
+
+export type LaunchSource = { type: "brief"; revisionId: string } | { type: "goal"; goal: string; /** Where the wish came from. */ discussionId: string | null };
+
+export interface LaunchRequest {
+  /** Made once by the window for each launch that a person means, so a repeated command never starts a second one. */
+  launchId: string;
+  source: LaunchSource;
+  repositoryId: string;
+  baseRef: string;
+  /** The commit that was on screen. When the branch has moved since then, the person is asked again. */
+  base: string;
+  selection: AgentSelection;
+  setupCommand: string | null;
+}
+
+export type ImplementationCommand = ({ type: "implementation.launch" } & LaunchRequest) | { type: "implementation.decide"; implementationId: string; choice: ImplementationChoice };
+
+/** Reads the repository, so its answer takes a moment. */
+export type ImplementationReadCommand = { type: "implementation.look"; repositoryId: string };
+
+export type LaunchResult =
+  | { status: "accepted"; discussionId: string; duplicate: boolean }
+  | { status: "rejected"; reason: "unknown-brief" | "unknown-discussion" | "unknown-repository" | "launch-conflict" | "storage-unavailable" | SelectionProblem };
+
+export interface ImplementationResults {
+  "implementation.launch": LaunchResult;
+  /** `not-applicable`: something changed since the window was drawn. */
+  "implementation.decide": { status: "accepted" } | { status: "rejected"; reason: "unknown-implementation" | "not-applicable" };
+  "implementation.look": { status: "found"; base: LaunchBase } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
+}
+
+export type ImplementationEvent = { type: "implementation.changed"; implementation: Implementation };
+
+export interface ImplementationBridge {
+  look(repositoryId: string): Promise<ImplementationResults["implementation.look"]>;
+  launch(request: LaunchRequest): Promise<LaunchResult>;
+  decide(implementationId: string, choice: ImplementationChoice): Promise<ImplementationResults["implementation.decide"]>;
+}
+
+export const maxGoalLength = 4000;
+export const maxSetupLength = 2000;
+
+export function isImplementationRead<Command extends { type: string }>(command: Command): command is Extract<Command, ImplementationReadCommand> {
+  return command.type === "implementation.look";
+}
+
+export const branchNameOf = (ref: string) => ref.replace(/^refs\/heads\//, "");
+
+/** Undefined when the command belongs to another part of Octave. */
+export function parseImplementationCommand(input: Record<string, unknown>, read: CommandReader, parseSelection: (value: unknown) => AgentSelection): ImplementationCommand | ImplementationReadCommand | undefined {
+  const id = (name: string) => read.id(input[name], name);
+  switch (input["type"]) {
+    case "implementation.look":
+      read.fields("repositoryId");
+      return { type: "implementation.look", repositoryId: id("repositoryId") };
+    case "implementation.decide": {
+      read.fields("implementationId", "choice");
+      const choice = implementationChoices.find((option) => option === input["choice"]) ?? read.refuse("Invalid choice");
+      return { type: "implementation.decide", implementationId: id("implementationId"), choice };
+    }
+    case "implementation.launch": {
+      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "selection", "setupCommand");
+      const baseRef = read.text(input["baseRef"], "baseRef");
+      const base = input["base"];
+      if (!/^refs\/heads\/[^\u0000-\u0020\u007f]{1,240}$/.test(baseRef)) read.refuse("Invalid baseRef");
+      if (typeof base !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base)) return read.refuse("Invalid base");
+      return { type: "implementation.launch", launchId: id("launchId"), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read) };
+    }
+    default:
+      return undefined;
+  }
+}
+
+function parseSource(value: unknown, read: CommandReader): LaunchSource {
+  const { type, revisionId, goal, discussionId } = read.object(value, "type", "revisionId", "goal", "discussionId");
+  if (type === "brief" && goal === undefined && discussionId === undefined) return { type, revisionId: read.id(revisionId, "revisionId") };
+  const text = read.text(goal, "goal").trim();
+  if (type !== "goal" || revisionId !== undefined || text === "" || text.length > maxGoalLength) return read.refuse("Invalid source");
+  return { type, goal: text, discussionId: discussionId === null ? null : read.id(discussionId, "discussionId") };
+}
+
+/** One command line. */
+function parseSetup(value: unknown, read: CommandReader) {
+  if (value === null) return null;
+  const command = read.text(value, "setupCommand").trim();
+  if (command.length > maxSetupLength || /[\r\n]/.test(command)) return read.refuse("Invalid setupCommand");
+  return command === "" ? null : command;
+}

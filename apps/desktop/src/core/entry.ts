@@ -1,4 +1,4 @@
-import { isReviewRead } from "@octave/contracts";
+import { isImplementationRead, isReviewRead } from "@octave/contracts";
 import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { createAgents } from "./agents.ts";
@@ -23,7 +23,7 @@ function start(settings: CoreSettings) {
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
     const agents = createAgents(agent, settings, record, (quota) => core.observeQuota(quota));
-    const core: Core = new Core({ databasePath: settings.databasePath, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
+    const core: Core = new Core({ databasePath: settings.databasePath, implementationFolder: settings.implementationFolder, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
     agents.restoreQuotas(core.quotas);
     running = { core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");
@@ -35,10 +35,16 @@ function start(settings: CoreSettings) {
   }
 }
 
+/** Shorter than the time after which the main process ends this one. */
+const settleTime = 2000;
+
 function stop() {
-  running?.core.close();
-  running?.record("core.closed");
-  process.exit(0);
+  if (!running) process.exit(0);
+  const { core, record } = running;
+  running = undefined;
+  core.close();
+  record("core.closed");
+  void core.settle(settleTime).finally(() => process.exit(0));
 }
 
 function control(action: AgentControl): AgentStats {
@@ -53,9 +59,9 @@ function control(action: AgentControl): AgentStats {
 }
 
 function answer(id: number, command: CoreQuestion) {
-  if (!isReviewRead(command)) return respond(id, () => getRunning().core.handle(command));
+  if (!isReviewRead(command) && !isImplementationRead(command)) return respond(id, () => getRunning().core.handle(command));
   // Reads a repository, and must not hold up anything else.
-  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(getRunning().core.review.read(command))).then(
+  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(
     (result) => send({ type: "result", id, result }),
     (error: unknown) => send({ type: "error", id, message: error instanceof Error ? error.message : "Unknown error" }),
   );

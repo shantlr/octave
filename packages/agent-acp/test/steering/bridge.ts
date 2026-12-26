@@ -4,7 +4,7 @@
 import { connect } from "node:net";
 
 const socket = connect(process.env["OCTAVE_STEERING_SOCKET"]!);
-socket.write(`${JSON.stringify({ argv: process.argv.slice(2) })}\n`);
+socket.write(`${JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() })}\n`);
 process.stdin.pipe(socket);
 socket.pipe(process.stdout);
 socket.on("error", () => process.exit(1));

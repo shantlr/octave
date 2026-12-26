@@ -5,6 +5,8 @@ export type Frame = Record<string, unknown>;
 /** One program that the adapter started, played by the test. */
 export interface Program {
   argv: string[];
+  /** Where it works. */
+  cwd: string;
   send(frame: Frame): void;
   /** Ends the program, as a crash would. */
   end(output?: string): void;
@@ -33,7 +35,7 @@ export async function listen(path: string, play: () => Agent) {
         const frame = JSON.parse(line) as Frame;
         if (program) agent.receive(frame, program);
         else {
-          program = { argv: frame["argv"] as string[], send: (message) => void (socket.writable && socket.write(`${JSON.stringify(message)}\n`)), end: (output = "") => void socket.end(output) };
+          program = { argv: frame["argv"] as string[], cwd: frame["cwd"] as string, send: (message) => void (socket.writable && socket.write(`${JSON.stringify(message)}\n`)), end: (output = "") => void socket.end(output) };
           agent.start(program);
         }
       }
