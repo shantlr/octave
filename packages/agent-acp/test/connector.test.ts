@@ -22,11 +22,12 @@ const final = ["completed", "cancelled", "failed", "disconnected"];
 function connect(behavior: FakeBehavior, change: Partial<AgentRun> = {}, limits: Partial<Limits> = {}) {
   const fake = fakeAdapter(behavior);
   const messages: AgentMessage[] = [];
-  const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5, limits });
+  const stats = vi.fn();
+  const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5, limits, onStats: stats });
   const connection = connector.connect(run(change), (message) => messages.push(message));
   const seen = (type: AgentMessage["type"]) => vi.waitFor(() => messages.find((message) => message.type === type) ?? expect.fail(`no ${type}`));
   const ended = () => vi.waitFor(() => messages.find(({ type }) => final.includes(type)) ?? expect.fail("not over"), 3000);
-  return { ...fake, connector, connection, messages, seen, ended };
+  return { ...fake, connector, connection, messages, seen, ended, stats };
 }
 
 const ask = ({ client }: Pick<FakeTurn, "client">, withdrawn?: AbortSignal) =>
@@ -139,9 +140,13 @@ test.each([
   expect(prompts()).toBe(0);
 });
 
+function implementation(behavior: FakeBehavior) {
+  return connect(behavior, { workspace: { path: folder, gitFolders: [] } });
+}
+
 test("a permission is given once, and never for longer", async () => {
   let outcome: unknown;
-  const { connection, seen, ended, messages } = connect({ ...subscription, onPrompt: async ({ client }) => (outcome = await ask({ client })) });
+  const { connection, seen, ended, messages } = implementation({ ...subscription, onPrompt: async ({ client }) => (outcome = await ask({ client })) });
   const request = await seen("permission");
   expect(request).toMatchObject({ requestId: "run-1-permission-1", title: "ls", detail: "Run command?" });
   connection.answer("run-2-permission-1", "allow");
@@ -156,7 +161,7 @@ test("a permission is given once, and never for longer", async () => {
 test("a request that the agent takes back expires, and a late answer does nothing", async () => {
   const withdrawn = new AbortController();
   let outcome: unknown;
-  const { connection, seen, ended } = connect({ ...subscription, onPrompt: async ({ client }) => (outcome = await ask({ client }, withdrawn.signal).catch(() => "withdrawn")) });
+  const { connection, seen, ended } = implementation({ ...subscription, onPrompt: async ({ client }) => (outcome = await ask({ client }, withdrawn.signal).catch(() => "withdrawn")) });
   await seen("permission");
   withdrawn.abort();
   expect(await seen("request-expired")).toMatchObject({ requestId: "run-1-permission-1" });
@@ -166,7 +171,7 @@ test("a request that the agent takes back expires, and a late answer does nothin
 });
 
 test("an agent that says it is finished with an open question is not finished", async () => {
-  const { connection, seen, messages, ended } = connect({
+  const { connection, seen, messages, ended } = implementation({
     ...subscription,
     onPrompt: async ({ client, end, update, say }) => {
       const answer = ask({ client });
@@ -186,7 +191,7 @@ test("an agent that says it is finished with an open question is not finished", 
 
 test("stopping expires an open request and confirms", async () => {
   let outcome: unknown;
-  const { connection, seen, ended, messages } = connect({ ...subscription, onPrompt: async ({ client }) => ((outcome = await ask({ client })), "open") });
+  const { connection, seen, ended, messages } = implementation({ ...subscription, onPrompt: async ({ client }) => ((outcome = await ask({ client })), "open") });
   await seen("permission");
   connection.cancel();
   expect(await ended()).toMatchObject({ type: "cancelled" });
@@ -209,7 +214,7 @@ test("stopping before the message was sent sends nothing", async () => {
 });
 
 test("a lost connection keeps the text so far and expires requests", async () => {
-  const { crash, seen, ended, messages } = connect({ ...subscription, onPrompt: async ({ say, client }) => (await say("Half a"), await ask({ client })) });
+  const { crash, seen, ended, messages } = implementation({ ...subscription, onPrompt: async ({ say, client }) => (await say("Half a"), await ask({ client })) });
   await seen("permission");
   crash();
   expect(await ended()).toEqual({ type: "disconnected" });
@@ -234,7 +239,7 @@ async function steer(behavior: FakeBehavior) {
   const fake = fakeAdapter({ ...subscription, onPrompt: async (first) => ((turn = first), await first.say("One"), "open"), ...behavior });
   const messages: SteerableMessage[] = [];
   const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 1 });
-  const connection = connector.connectSteerable(run(), (message) => messages.push(message));
+  const connection = connector.connectSteerable(run({ workspace: { path: folder, gitFolders: [] } }), (message) => messages.push(message));
   const seen = (fits: Partial<SteerableMessage>) => vi.waitFor(() => expect(messages).toContainEqual(expect.objectContaining(fits)));
   await seen({ type: "text" });
   connection.steer("B", "B");
@@ -530,4 +535,43 @@ test("announced children ask manually even for a parent-approved command, and un
   await ended();
   const once = { outcome: { outcome: "selected", optionId: "once" } };
   expect(outcomes).toEqual([once, once, { outcome: { outcome: "cancelled" } }]);
+});
+
+test.each(["claude-code", "codex"] as const)("%s discussions deny command escalation, including after resume and in children", async (backendId) => {
+  for (const providerSessionId of [null, "session-1"]) {
+    const outcomes: unknown[] = [];
+    const { calls, messages, ended, connection, stats } = connect({
+      ...subscription,
+      onPrompt: async ({ client, update, say }) => {
+        outcomes.push(await ask({ client }));
+        await update({ sessionUpdate: "subagent_update", sessionId: "child" });
+        outcomes.push(await askTest(client, folder, "child"));
+        await say("Let's explore the design.");
+      },
+    }, {
+      selection: { backendId, modelId: "small", thinkingId: null },
+      session: { id: "discussion-row", providerSessionId },
+      prompt: "Go implement it",
+    });
+    expect(await ended()).toMatchObject({ type: "completed" });
+    await vi.waitFor(() => expect(stats).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      blockedPermissions: 2,
+      instructionProfile: backendId === "codex" && providerSessionId ? "discussion-v1-acp-reminder" : "discussion-v1-acp",
+    })));
+    expect(outcomes).toEqual([{ outcome: { outcome: "selected", optionId: "no" } }, { outcome: { outcome: "cancelled" } }]);
+    expect(messages.some(({ type }) => type === "permission")).toBe(false);
+    expect(calls.find(({ method }) => method === (providerSessionId ? "resume" : "new"))?.params).toMatchObject({
+      systemPrompt: { mode: "append", content: [{ type: "text", text: expect.stringContaining("read-only") }] },
+    });
+    expect(calls.find(({ method }) => method === "prompt")?.params).toMatchObject({ prompt: expect.arrayContaining([{ type: "text", text: "Go implement it" }]) });
+    connection.close();
+  }
+});
+
+test("implementation instructions are tied to the checkout", async () => {
+  const { calls, ended } = implementation(subscription);
+  await ended();
+  expect(calls.find(({ method }) => method === "new")?.params).toMatchObject({
+    systemPrompt: { mode: "append", content: [{ type: "text", text: expect.stringContaining("assigned worktree") }] },
+  });
 });

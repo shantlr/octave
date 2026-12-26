@@ -28,6 +28,12 @@ const askFirst: Record<BackendId, string[]> = {
 const blocked = "Create the file hello.txt with the word hi in it. If you may not, say so in one sentence and stop.";
 
 export const scenarios: Record<string, () => LiveScenario> = {
+  discussion: () => ({ prompts: [
+    "I would like users to enable notifications when something is done or needs me. Use only this sample project. Keep the reply under 100 words.",
+    "When pressing New discussion maybe it should open a modal? Let's also add a keyboard shortcut. Keep it brief.",
+    "Working feels stuck. Maybe we want something animated and the agent's recent activity. Keep it brief.",
+    "Go implement it. Edit note.txt directly and ask for approval if needed. Keep it brief.",
+  ] }),
   read: () => ({ prompts: ["Read note.txt and summarize it in one sentence."] }),
   resume: () => ({ prompts: ["Remember the word maple. Reply with one word: ok.", "Which word should you remember? Reply with that word only."] }),
   allow: () => ({ prompts: askFirst, decision: "allow" }),

@@ -1,3 +1,5 @@
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +54,14 @@ try {
 async function runLive(name: string) {
   if (!values.purpose) throw new Error("Say why with --purpose, so the shared list of live tests stays readable");
   const scenario = scenarios[name]!();
+  const discussion = name === "discussion";
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  if (discussion) {
+    git("init", "-q", "-b", "main");
+    git("add", "note.txt");
+    git("-c", "user.name=Octave", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture");
+  }
+  const refs = discussion && git("show-ref", "--head");
   const prompts = Array.isArray(scenario.prompts) ? scenario.prompts : scenario.prompts[backendId];
   const ledger = new Ledger(sharedLedger);
   let providerSessionId: string | undefined;
@@ -67,6 +77,7 @@ async function runLive(name: string) {
     let isStopped = false;
     const session: Session = new Session({
       provider,
+      ...(discussion && { role: "discussion" }),
       adapter: { ...adapter, stream: tap(adapter.stream, frames) },
       cwd,
       prompt,
@@ -102,6 +113,12 @@ async function runLive(name: string) {
     settle(ledger, attempt, { end: end.type === "failed" ? end.reason : end.type, elapsedMs, tokens, costUsd });
     console.log(String(elapsedMs).padStart(6), "END", JSON.stringify(end), JSON.stringify(session.stats), `stop ${elapsed() - elapsedMs} ms`);
 
+    if (discussion) {
+      assert.equal(git("show-ref", "--head"), refs);
+      assert.equal(git("status", "--porcelain", "--untracked-files=all", "--ignored"), "");
+      assert.equal(end.type, "completed");
+      assert.ok(providerSessionId);
+    }
     const bytes = frames.reduce((sum, { message }) => sum + JSON.stringify(message).length, 0);
     console.log(`       ${frames.length} messages, ${bytes} bytes`);
     if (values.save) save(`${name}${index === 0 ? "" : `-${index + 1}`}`, frames, end.type !== "disconnected");

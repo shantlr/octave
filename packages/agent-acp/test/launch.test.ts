@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { methods, SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installedAdapter, startAdapter, type AdapterCommand } from "../src/adapter.ts";
+import { promptBlocks, systemPrompt } from "../src/instructions.ts";
 import { agentCommand } from "../src/launch.ts";
 import { providers } from "../src/providers.ts";
 import { connectClient } from "../src/session.ts";
@@ -45,14 +46,17 @@ const unprotected = () => {
 };
 
 /** Opens or resumes a session, and sends one message unless told otherwise. */
-async function talk(command: AdapterCommand, { resume, send = true, beforeMessage }: { resume?: string; send?: boolean; beforeMessage?: () => void } = {}) {
+async function talk(command: AdapterCommand, { resume, send = true, beforeMessage, discussion }: { discussion?: boolean; resume?: string; send?: boolean; beforeMessage?: () => void } = {}) {
   const adapter = startAdapter(command, project);
   const { app, initialize } = connectClient();
   const idle = Promise.withResolvers<void>();
   let hasAsked = false;
+  let running = false;
   const connection = app
     .onNotification(methods.client.session.update, ({ params: { update } }) => {
-      if (SessionUpdate.isStateUpdate(update) && update.state === "idle") idle.resolve();
+      if (!SessionUpdate.isStateUpdate(update)) return;
+      if (update.state === "running") running = true;
+      if (running && update.state === "idle") idle.resolve();
     })
     .onRequest(methods.client.session.requestPermission, () => {
       hasAsked = true;
@@ -61,14 +65,19 @@ async function talk(command: AdapterCommand, { resume, send = true, beforeMessag
     .connect(adapter.stream);
   try {
     await initialize(connection.agent);
-    const settings = { cwd: project, configOptions: [{ configId: codex.options.mode, type: "id" as const, value: codex.mode }] };
+    const settings = {
+      cwd: project,
+      ...(discussion && { systemPrompt: systemPrompt("discussion") }),
+      configOptions: [{ configId: codex.options.mode, type: "id" as const, value: codex.mode }],
+    };
     let sessionId = resume;
     if (sessionId === undefined) ({ sessionId } = await connection.agent.request(methods.agent.session.new, settings));
     else await connection.agent.request(methods.agent.session.resume, { ...settings, sessionId });
     if (resume === undefined) await connection.agent.request(methods.agent.session.setTitle, { sessionId, title: "Test" });
     beforeMessage?.();
     if (send) {
-      await connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "Hello" }] });
+      running = false;
+      await connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks("Hello", resume && discussion ? "discussion" : undefined) });
       await idle.promise;
     } else await vi.waitFor(() => expect(steps()).toContain("notes tools/list"), 1500).catch(() => {});
     return { sessionId, hasAsked };
@@ -188,3 +197,14 @@ test("Codex does not start when its servers cannot be read", () => {
   personal("this is not = = toml");
   expect(octave).toThrow();
 });
+
+test("Codex delivers discussion instructions to the model on new sessions and on resume of older ones", async () => {
+  personal();
+  const { sessionId } = await talk(octave());
+  const marker = "thinking and design partner in an Octave discussion";
+  expect(model.lastRequest()).not.toContain(marker);
+  await talk(octave(), { resume: sessionId, discussion: true });
+  expect(model.lastRequest()).toContain("Octave discussion · read-only");
+  await talk(octave(), { discussion: true });
+  expect(model.lastRequest()).toContain(marker);
+}, 20_000);

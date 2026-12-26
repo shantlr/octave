@@ -8,7 +8,8 @@ import {
 import type { Decision, RunFailure } from "@octave/contracts";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
-import { isPlanUsedUp, type Provider } from "./providers.ts";
+import { promptBlocks, systemPrompt, type SessionRole } from "./instructions.ts";
+import { isPlanUsedUp, readingTools, type Provider } from "./providers.ts";
 import { announcesSteering, Steering } from "./steering.ts";
 import { Turn } from "./turn.ts";
 import { shortenPaths, Updates } from "./updates.ts";
@@ -34,6 +35,7 @@ export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, ide
 export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { type: "failed" };
 
 export interface SessionOptions {
+  role?: SessionRole;
   provider: Provider;
   adapter: Adapter;
   cwd: string;
@@ -58,6 +60,8 @@ export interface SessionStats {
   received: number;
   duplicates: number;
   ignored: number;
+  blockedPermissions: number;
+  instructionProfile?: string;
 }
 
 const clientInfo = { name: "octave", version: "0.0.0" };
@@ -103,7 +107,7 @@ export class Session {
   readonly #end = Promise.withResolvers<SessionEnd>();
   readonly #startedAt = performance.now();
   readonly ended = this.#end.promise;
-  readonly stats: SessionStats = { startMs: null, firstTextMs: null, received: 0, duplicates: 0, ignored: 0 };
+  readonly stats: SessionStats = { startMs: null, firstTextMs: null, received: 0, duplicates: 0, ignored: 0, blockedPermissions: 0 };
   #isOver = false;
   #isCancelled = false;
   #isPrompted = false;
@@ -127,6 +131,10 @@ export class Session {
 
   constructor(options: SessionOptions) {
     this.#options = options;
+    if (options.role) {
+      const reminder = options.provider.backendId === "codex" && options.providerSessionId !== undefined;
+      this.stats.instructionProfile = `${options.role}-v1-acp${reminder ? "-reminder" : ""}`;
+    }
     this.#limits = { ...defaultLimits, ...options.limits };
     this.#updates = new Updates((event) => {
       if (event.type === "text") this.stats.firstTextMs ??= this.#elapsed();
@@ -224,7 +232,8 @@ export class Session {
       this.#sawProgress();
       const { prompt, handoff, submissionId, providerSessionId } = this.#options;
       const text = handoff !== undefined && providerSessionId === undefined ? `${handoff}\n\n${prompt}` : prompt;
-      await agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text }], idempotencyKey: submissionId });
+      const resumedCodex = providerSessionId !== undefined && this.#options.provider.backendId === "codex";
+      await agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, resumedCodex ? this.#options.role : undefined), idempotencyKey: submissionId });
       this.#isInserted = true;
       this.#follow();
       this.#deliver();
@@ -250,8 +259,10 @@ export class Session {
     const { provider, cwd, selection, providerSessionId, released } = this.#options;
     await released;
     const chosen = { [provider.options.mode]: provider.mode, ...(selection.modelId !== null && { [provider.options.model]: selection.modelId }), ...(selection.thinkingId !== null && { [provider.options.thinking]: selection.thinkingId }) };
+    const { role } = this.#options;
     const settings = {
       cwd,
+      ...(role && { systemPrompt: systemPrompt(role) }),
       configOptions: Object.entries(chosen).map(([configId, value]) => ({ configId, type: "id" as const, value })),
       ...(provider.sessionMeta && { _meta: provider.sessionMeta }),
     };
@@ -353,6 +364,17 @@ export class Session {
     }
 
     const { approvedCommands, provider, cwd } = this.#options;
+    // A read-only Codex command can ask to run outside its sandbox. Never offer
+    // that decision, even for a resumed session, child or remembered command.
+    if (this.#options.role === "discussion") {
+      const { subject } = request;
+      const reading = provider.backendId === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject)
+        && readingTools.includes(subject.toolCall.name ?? "");
+      if (!reading) {
+        this.stats.blockedPermissions++;
+        return { outcome: deny ? { outcome: "selected" as const, optionId: deny.optionId } : { outcome: "cancelled" as const } };
+      }
+    }
     const command = parent && allow && approvedCommands ? repeatableCommand(request, provider.backendId, cwd) : undefined;
     // Even an immediate answer can restart an idle agent. Keep the turn open in both cases.
     turn.requestOpened();

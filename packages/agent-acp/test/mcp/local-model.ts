@@ -33,6 +33,7 @@ export async function startLocalModel() {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
     /** Names of all tools the model was offered. Codex also asks for a title, without tools. */
+    lastRequest: () => JSON.stringify(requests.at(-1)),
     offered: () => new Set(requests.flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))),
     /** What came back for the calls. */
     results: () => JSON.stringify(requests.flatMap(({ input }) => input.filter(({ type }) => type === "function_call_output").map(({ output }) => output))),

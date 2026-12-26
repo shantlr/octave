@@ -13,13 +13,15 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
   const options: Omit<AcpConnectorOptions, "start" | "source"> = {
     folder,
     onQuota: (observation) => onQuota(toAgentQuota(observation)),
-    onStats: ({ discussionId, runId, selection }, { startMs, firstTextMs, received, duplicates }) =>
+    onStats: ({ discussionId, runId, selection }, { startMs, firstTextMs, received, duplicates, blockedPermissions, instructionProfile }) =>
       record("adapter.finished", {
         discussionId,
         agentRunId: runId,
         backendId: selection.backendId,
         eventCount: received,
         duplicateCount: duplicates,
+        blockedPermissions,
+        ...(instructionProfile && { instructionProfile }),
         ...(startMs !== null && { startMs }),
         ...(firstTextMs !== null && { firstTextMs }),
       }),

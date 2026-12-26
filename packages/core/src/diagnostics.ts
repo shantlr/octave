@@ -12,6 +12,8 @@ export interface DiagnosticDetails {
   firstTextMs?: number;
   eventCount?: number;
   duplicateCount?: number;
+  blockedPermissions?: number;
+  instructionProfile?: string;
   /** Reply text as UTF-8, before SQLite adds its own overhead. */
   bytesWritten?: number;
   backendId?: string;
@@ -97,8 +99,8 @@ export function createDiagnostics(file: string, { profileId, launchId }: { profi
 
   return (name, details = {}) => {
     // Fields are picked one by one, because a caller's object can carry more than its type says, such as a path.
-    const { discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, bytesWritten, backendId, startMs } = details;
-    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, bytesWritten, backendId, startMs };
+    const { discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, blockedPermissions, instructionProfile, bytesWritten, backendId, startMs } = details;
+    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, blockedPermissions, instructionProfile, bytesWritten, backendId, startMs };
     const line = `${JSON.stringify(event)}\n`;
     try {
       if (size + line.length > maxSize) {

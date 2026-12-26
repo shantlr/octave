@@ -32,7 +32,7 @@ function open(...behaviors: FakeBehavior[]) {
   const connector = new AcpConnector({ folder, start: () => fakes[started++]!.adapter, batchTime: 1, onQuota: (observation) => seen.push(observation) });
   const send = (onMessage: (message: SteerableMessage) => void = () => {}) => {
     const messages: SteerableMessage[] = [];
-    const connection = connector.connectSteerable(run({ discussionId: `discussion-${started}` }), (message) => (messages.push(message), onMessage(message)));
+    const connection = connector.connectSteerable(run({ discussionId: `discussion-${started}`, workspace: { path: folder, gitFolders: [] } }), (message) => (messages.push(message), onMessage(message)));
     const end = () => vi.waitFor(() => messages.find(({ type }) => ["completed", "failed", "cancelled", "disconnected"].includes(type)) ?? expect.fail("not over"));
     return { connection, messages, end };
   };
