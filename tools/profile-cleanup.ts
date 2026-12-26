@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, realpathSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Launch } from "../apps/desktop/src/main/launch.ts";
 import { prepareProfile, readProfileMarker } from "../apps/desktop/src/main/profile.ts";
@@ -16,7 +16,9 @@ export function markCheckout(profile: Launch["profile"]) {
   }
 }
 
-const grace = 14 * 24 * 60 * 60 * 1000;
+const day = 24 * 60 * 60 * 1000;
+const grace = 14 * day;
+const caches = ["Cache", "Code Cache", "GPUCache", "GraphiteDawnCache", "DawnGraphiteCache", "DawnWebGPUCache"];
 
 function registeredProfiles() {
   const paths = execFileSync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: repositoryRoot, encoding: "utf8" })
@@ -26,10 +28,17 @@ function registeredProfiles() {
   return paths.map((path) => developmentProfileId(path));
 }
 
-function recent(root: string, cutoff: number): boolean {
+// Stop at the first recent write. For idle profiles keep the actual last write time.
+function lastWrite(root: string, cutoff: number): number {
   const info = lstatSync(root);
-  if (info.mtimeMs >= cutoff) return true;
-  return info.isDirectory() && readdirSync(root).some((name) => recent(join(root, name), cutoff));
+  let latest = info.mtimeMs;
+  if (latest < cutoff && info.isDirectory()) {
+    for (const name of readdirSync(root)) {
+      latest = Math.max(latest, lastWrite(join(root, name), cutoff));
+      if (latest >= cutoff) break;
+    }
+  }
+  return latest;
 }
 
 export function profileStatus(root: string, id: string, registered: string[], now = Date.now()) {
@@ -37,35 +46,66 @@ export function profileStatus(root: string, id: string, registered: string[], no
   if (!lstatSync(root).isDirectory() || !stat("octave-profile.json")?.isFile()) return;
   const marker = readProfileMarker(root);
   if (marker?.kind !== "development" || marker.id !== id || !/^[a-z0-9-]+-[a-f0-9]{10}(-[a-z0-9-]{1,28})?$/.test(id)) return;
-  if (registered.some((base) => id === base || id.startsWith(base + "-"))) return "Registered";
-  const checkout = stat(".checkout");
-  if (checkout && (!checkout.isFile() || existsSync(readFileSync(join(root, ".checkout"), "utf8")))) return "Checkout";
   if (id.endsWith("-personal") || stat(".keep")) return "Protected";
   if (!stat("data")?.isDirectory() || !stat("user-data")?.isDirectory()) return "Unknown";
   if (stat("user-data/SingletonLock")) return "Locked";
   // A checkout may contain uncommitted changes even if the controlling app is long gone.
   const implementations = stat("data/implementations");
   if (implementations && (!implementations.isDirectory() || readdirSync(join(root, "data/implementations")).length)) return "Implementations";
-  return recent(root, now - grace) ? "Recent" : "Eligible";
+  if (registered.some((base) => id === base || id.startsWith(base + "-"))) return "Registered";
+  const checkout = stat(".checkout");
+  if (checkout && (!checkout.isFile() || existsSync(readFileSync(join(root, ".checkout"), "utf8")))) return "Checkout";
+  return lastWrite(root, now - grace) >= now - grace ? "Recent" : "Eligible";
 }
 
-export function inventory() {
+type Status = ReturnType<typeof profileStatus>;
+
+function cachePlan(root: string, status: Status, now: number) {
+  if (status !== "Recent" && status !== "Registered" && status !== "Checkout") return;
+  const session = join(root, "session");
+  if (!lstatSync(session, { throwIfNoEntry: false })?.isDirectory()) return;
+  const paths = caches.map((name) => join(session, name)).filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+  if (!paths.length) return;
+  const latest = lastWrite(root, now - day);
+  if (latest < now - day) return { paths, latest, session };
+}
+
+export function clearIdleCaches(root: string, id: string, registered: string[], now = Date.now()) {
+  const plan = cachePlan(root, profileStatus(root, id, registered, now), now);
+  if (!plan) return 0;
+  const { paths, latest, session } = plan;
+  const { atime } = lstatSync(session);
+  for (const path of paths) {
+    if (lstatSync(join(root, "user-data/SingletonLock"), { throwIfNoEntry: false })) return 0;
+    rmSync(path, { recursive: true, force: true });
+  }
+  // Removing directories changes session's mtime. Keep the 14-day clock tied to actual use.
+  utimesSync(session, atime, latest / 1000);
+  return paths.length;
+}
+
+export function inventory(registered = registeredProfiles()) {
   const folder = developmentProfilesFolder();
   if (!existsSync(folder)) return [];
   if (realpathSync(folder) !== folder) throw new Error("Refusing to scan a linked profile folder");
-  const registered = registeredProfiles();
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     if (!entry.isDirectory()) return [];
     const root = join(folder, entry.name);
-    const status = profileStatus(root, entry.name, registered);
-    return status ? [{ root, id: entry.name, status }] : [];
+    const now = Date.now();
+    const status = profileStatus(root, entry.name, registered, now);
+    const cachePaths = cachePlan(root, status, now)?.paths ?? [];
+    return status ? [{ root, id: entry.name, status, cachePaths }] : [];
   });
 }
 
 export function cleanupProfiles() {
   if (process.platform !== "darwin" || process.env["OCTAVE_DEV_PROFILES"] !== undefined) return;
   try {
-    for (const { id, root, status } of inventory()) {
+    const registered = registeredProfiles();
+    for (const { id, root, status, cachePaths } of inventory(registered)) {
+      if (cachePaths.length && clearIdleCaches(root, id, registered)) {
+        console.log("Cleared inactive development caches", id);
+      }
       if (status !== "Eligible" || profileStatus(root, id, registeredProfiles()) !== "Eligible") continue;
       execFileSync("/usr/bin/osascript", ["-l", "JavaScript", "-e", `
         ObjC.import('Foundation')

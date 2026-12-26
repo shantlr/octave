@@ -1,8 +1,8 @@
-import { mkdtempSync, mkdirSync, readdirSync, utimesSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, utimesSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { profileStatus } from "../../../tools/profile-cleanup.ts";
+import { clearIdleCaches, profileStatus } from "../../../tools/profile-cleanup.ts";
 import { prepareProfile } from "../src/main/profile.ts";
 
 const base = "old-branch-0123456789";
@@ -59,4 +59,67 @@ test("recent writes below an old root extend the grace period", () => {
   for (const name of readdirSync(root)) utimesSync(join(root, name), cutoff, cutoff);
   utimesSync(root, cutoff, cutoff);
   expect(profileStatus(root, id, [])).toBe("Recent");
+});
+
+function cacheFixture(name = "Cache") {
+  const path = join(root, "session", name);
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, "entry"), "cached");
+  return path;
+}
+
+test("idle cleanup clears only rebuildable Chromium caches and keeps the original retirement date", () => {
+  const disposable = ["Cache", "Code Cache", "GraphiteDawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GPUCache"].map(cacheFixture);
+  const retained = ["Local Storage", "IndexedDB", "Cookies", "Service Worker", "SomeOtherCache"].map(cacheFixture);
+  for (const file of ["data/octave.db", "data/octave.db-wal", "logs/main.jsonl"]) {
+    writeFileSync(join(root, file), "keep");
+    retained.push(join(root, file));
+  }
+  const now = Date.now();
+  expect(clearIdleCaches(root, id, [], now + day - 1000)).toBe(0);
+  expect(clearIdleCaches(root, id, [], now + day + 1000)).toBe(6);
+  expect(disposable.some((path) => existsSync(path))).toBe(false);
+  expect(retained.every((path) => existsSync(path))).toBe(true);
+  expect(clearIdleCaches(root, id, [], now + 2 * day)).toBe(0);
+  expect(profileStatus(root, id, [], now + 14 * day + 1000)).toBe("Eligible");
+});
+
+test("registered worktrees retain their data and their idle caches can be rebuilt", () => {
+  const cache = cacheFixture();
+  const now = Date.now() + 2 * day;
+  utimesSync(join(cache, "entry"), new Date(now), new Date(now));
+  expect(clearIdleCaches(root, id, [base], now)).toBe(0);
+  expect(clearIdleCaches(root, id, [base], now + 2 * day)).toBe(1);
+  expect(profileStatus(root, id, [base], now + 30 * day)).toBe("Registered");
+});
+
+test("a profile waiting for Trash retains its caches, as do protected, locked and personal profiles", () => {
+  cacheFixture();
+  expect(clearIdleCaches(root, id, [], later())).toBe(0);
+  const now = Date.now() + 2 * day;
+  const lock = join(root, "user-data/SingletonLock");
+  symlinkSync("host-123", lock);
+  expect(clearIdleCaches(root, id, [base], now)).toBe(0);
+  rmSync(lock);
+  writeFileSync(join(root, ".keep"), "");
+  expect(clearIdleCaches(root, id, [base], now)).toBe(0);
+  rmSync(join(root, ".keep"));
+  writeFileSync(join(root, "octave-profile.json"), JSON.stringify({ format: 1, id, kind: "personal" }));
+  expect(clearIdleCaches(root, id, [base], now)).toBe(0);
+});
+
+test("cache cleanup never follows a linked session, cache folder or entry", () => {
+  const outside = join(folder, "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "file"), "keep");
+  symlinkSync(outside, join(root, "session/GPUCache"));
+  symlinkSync(outside, join(cacheFixture(), "link"));
+  const now = Date.now() + 2 * day;
+  expect(clearIdleCaches(root, id, [], now)).toBe(1);
+  expect(existsSync(join(outside, "file"))).toBe(true);
+  renameSync(join(root, "session"), join(root, "original"));
+  symlinkSync(outside, join(root, "session"));
+  mkdirSync(join(outside, "Cache"));
+  expect(clearIdleCaches(root, id, [], now)).toBe(0);
+  expect(existsSync(join(outside, "Cache"))).toBe(true);
 });

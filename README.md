@@ -37,7 +37,10 @@ Scenarios send their sample request once per profile. Add `--reset` to watch one
 
 Development profiles are in `~/Library/Application Support/Octave Development/profiles` on macOS. `OCTAVE_DEV_PROFILES` selects another folder.
 
-Run `pnpm profiles` for a read-only inventory. On macOS, `pnpm dev`, `pnpm start` and successful `pnpm update:app` runs check the default development folder. Profiles unmatched by this repository’s registered worktrees qualify for Trash after 14 days without file changes. Merging alone never removes a profile. No permanent deletion or background service runs.
+Run `pnpm profiles` for a read-only inventory. On macOS, `pnpm dev`, `pnpm start` and successful `pnpm update:app` runs check the default development folder. Cleanup runs only at those times.
+
+- After 24 hours without writes, Octave deletes Chromium’s HTTP, JavaScript and graphics caches from closed development profiles, including idle registered worktrees. Chromium rebuilds these on demand. Databases, local storage, cookies and logs stay in place.
+- After 14 days without writes, profiles unmatched by this repository’s registered worktrees qualify for Trash. Cache cleanup does not restart this timer. Merging alone never removes a profile.
 
 New development profiles remember their checkout, which also protects another clone while its folder exists. Old profiles lack this information. To keep an unmatched profile indefinitely, put an empty file named `.keep` in its root. Personal profiles, custom profile roots, Chromium locks and nonempty implementation folders are protected. Restore a trashed folder with Finder’s Put Back before emptying Trash.
 
