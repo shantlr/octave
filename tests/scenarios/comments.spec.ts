@@ -221,6 +221,10 @@ test("selected text opens a note at once, and nothing around it moves", async ({
   });
 
   await test.step("a click elsewhere keeps the words, and an empty note just goes away", async () => {
+    await note(octave, "Saved bookings", { to: "not an error" });
+    await thread(octave).click({ position: { x: 8, y: 40 } });
+    await expect(card(octave)).toBeHidden();
+    await expect(chips(octave)).toHaveCount(1);
     await note(octave, "one", { nth: 0 });
     await click(octave, "Fallback for old");
     await expect(card(octave)).toBeHidden();

@@ -148,11 +148,14 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
   useEffect(() => {
     let timer: number | undefined;
     const isOutside = (target: EventTarget | null) => target instanceof Element && !target.closest(".note");
-    const press = ({ target }: globalThis.MouseEvent) => {
+    const press = ({ target, offsetX }: globalThis.MouseEvent) => {
       hasSelected.current = false;
       clearTimeout(timer);
-      // The thread itself is only hit at its scroll bar and its margins.
-      if (current.current && isOutside(target) && target !== thread.ref.current) void latest.current.keep();
+      if (!current.current || !isOutside(target)) return;
+      // The thread's margins dismiss the note, but dragging its scrollbar should not.
+      const pane = thread.ref.current;
+      if (pane && target === pane && offsetX >= pane.clientWidth) return;
+      void latest.current.keep();
     };
     const release = ({ button, detail }: globalThis.MouseEvent) => {
       if (button !== 0) return;
