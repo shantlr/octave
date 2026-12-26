@@ -371,3 +371,22 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .brief-preview footer { margin-top: 16px; padding: 0; border: 0; }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { transition: none !important; } }
+
+.file-link { display: inline; padding: 0; color: var(--accent); text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.file-link:hover { background: var(--bubble); }
+.file-thumbnail { display: block; max-width: 100%; margin: 10px 0; padding: 0; overflow: hidden; border-radius: 12px; background: var(--side); box-shadow: 0 0 0 1px var(--line); }
+.file-thumbnail:enabled { cursor: zoom-in; }
+.file-thumbnail:hover { box-shadow: 0 0 0 2px var(--accent); }
+.file-thumbnail img { display: block; max-width: 100%; max-height: 220px; object-fit: contain; }
+.generated-images h2 { width: 100%; font-size: 14px; color: var(--sub); }
+.generated-images { display: flex; flex-wrap: wrap; gap: 12px; }
+.file-picture > div { display: flex; align-items: center; gap: 20px; padding: 16px 60px 16px 20px; min-height: 60px; }
+.file-picture strong, .reference-pane strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-picture button { flex: none; }
+.file-picture img { display: block; width: min(90vw, 1600px); height: min(80vh, calc(100vh - 112px)); object-fit: contain; background: var(--side); }
+.reference-pane { min-width: 0; display: flex; flex-direction: column; background: var(--paper); }
+.reference-pane header { display: flex; align-items: center; gap: 8px; height: 60px; flex: none; padding: 0 14px; background: var(--side); border-bottom: 1px solid var(--line); }
+.reference-pane strong { direction: rtl; text-align: left; }
+.reference-pane p { margin: 20px; color: var(--sub); }
+.reference-pane pre { flex: 1; margin: 0; overflow: auto; padding: 16px; font: 13px/1.65 ui-monospace, Menlo, monospace; tab-size: 2; }
+.reference-pane mark { background: var(--selected); color: var(--ink); }

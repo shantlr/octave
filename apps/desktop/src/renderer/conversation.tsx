@@ -1,3 +1,4 @@
+import { MessageColumn, GeneratedImages, useGeneratedImages } from "./file-preview.tsx";
 import { Permissions } from "./implementation/permissions.tsx";
 import {
   findSelectionProblem,
@@ -73,15 +74,17 @@ interface ConversationProps {
   afterRun: (runId: string | null) => ReactNode;
   onSaveIdea: (passage: PassageComment, words: string) => Promise<boolean>;
   jump: SourceJump | undefined;
+  onOpenFile: (target: string) => void;
   onReviewComment: (id: string) => void;
   onJumped: () => void;
 }
 
-export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, headerActions, menuItems, introduction, blocked, isPreparing = false, tools, afterReply, afterRun, onSaveIdea, jump, onJumped, onReviewComment }: ConversationProps) {
+export function Conversation({ discussion, agent, projectAgent, workspace, coreStopped, isNew, problem, onDraft, onDraftSent, onHistory, onRename, onClose, onLinks, headerActions, menuItems, introduction, blocked, isPreparing = false, tools, afterReply, afterRun, onSaveIdea, jump, onJumped, onOpenFile, onReviewComment }: ConversationProps) {
   const { id } = discussion;
   const runs = useMemo(() => workspace.runs.filter(({ discussionId }) => discussionId === id), [workspace.runs, id]);
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
   const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), (request) => request.afterEntryId ?? entries.get(request.runId)?.[0]?.id), [workspace.requests, id, entries]);
+  const pictures = useGeneratedImages(id, runs.findLast((run) => run.agent.backendId === "codex" && !isLive(run.status))?.id, entries);
   const live = runs.find(({ status }) => isLive(status));
   const steers = useMemo(() => workspace.steers.filter(({ discussionId }) => discussionId === id), [workspace.steers, id]);
   const pending = steers.filter(({ status }) => status === "pending");
@@ -111,7 +114,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
     <main className="conversation">
       <Header discussion={discussion} workspace={workspace} isWorking={live !== undefined || isSettling || isPreparing} coreStopped={coreStopped} problem={problem} onRename={onRename} onClose={onClose} onLinks={onLinks} headerActions={headerActions} menuItems={menuItems} />
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
-        <div className="column">
+        <MessageColumn discussionId={id} open={onOpenFile}>
           {older === null ? (
             (introduction ?? <h1>{discussion.title}</h1>)
           ) : (
@@ -120,6 +123,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
             </button>
           )}
           {runs.length === 0 && !introduction && discussion.isTitleProvisional && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
+          <GeneratedImages paths={pictures.get(null)} unassigned />
           {older === null && afterRun(null)}
           {runs.map((run) => (
             <Fragment key={run.id}>
@@ -133,6 +137,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
                     ))}
                   </Fragment>
                 ))}
+                <GeneratedImages paths={pictures.get(run.id)} />
                 {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
                 <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped || blocked !== undefined} />
               </article>
@@ -149,7 +154,7 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
             onEdited={() => message.current?.focus()}
           />
           {commenting.note}
-        </div>
+        </MessageColumn>
       </div>
       <CommentChips comments={comments} disabled={coreStopped} onOpen={commenting.reveal} onRemove={removeComment}>
         {codeComments.length > 0 && <CodeCommentChips onOpen={onReviewComment} discussionId={id} comments={codeComments} disabled={coreStopped} />}

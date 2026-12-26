@@ -233,6 +233,8 @@ export const migrations: readonly string[] = [
   completionMigration,
   `ALTER TABLE projects ADD COLUMN auto_permissions INTEGER NOT NULL DEFAULT 0 CHECK (auto_permissions IN (0, 1));`,
   lifecycleMigration,
+  `ALTER TABLE runs ADD COLUMN started_ms INTEGER;
+   ALTER TABLE runs ADD COLUMN finished_ms INTEGER;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

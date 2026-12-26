@@ -1,4 +1,5 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { generatedImages, previewFile } from "../src/review/preview.ts";
+import { mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -266,4 +267,47 @@ test("a profile from before reviews keeps everything", () => {
   const store = new Store(path);
   expect(store.snapshot()).toMatchObject({ projects: [{ id: "p" }], drafts: { d: "half a thought" }, codeComments: [], repositories: [] });
   store.close();
+});
+
+test("previews resolve unchanged files within the discussion and refuse ambiguous paths", async () => {
+  const octave = start();
+  try {
+    const one = app();
+    const two = createRepository(join(folder, "site"), { "a.ts": "other" });
+    await octave.add(octaveProject, one, two);
+    const preview = (path: string) => octave.core.review.read({ type: "review.preview", discussionId: diagnostics, path });
+    expect(await preview("a.ts")).toEqual({ type: "ambiguous" });
+    expect(await preview("app/a.ts")).toEqual({ type: "text", text: "a\n" });
+    expect(await preview(join(two, "a.ts"))).toEqual({ type: "text", text: "other" });
+    for (const path of ["../site/a.ts", ".git/config", join(folder, "octave.db"), one + "/../site/a.ts"]) expect(await preview(path)).toEqual({ type: "absent" });
+    const other = createRepository(join(folder, "other"), { "b.ts": "unrelated" });
+    await octave.add(oes, other);
+    expect(await preview(join(other, "b.ts"))).toEqual({ type: "absent" });
+    write(one, { "app/a.ts": "nested" });
+    for (const path of ["./app/a.ts", "app/a.ts", join(one, "app/a.ts")]) {
+      expect(await preview(path)).toEqual({ type: "text", text: "nested" });
+    }
+    renameSync(one, join(folder, "previous"));
+    symlinkSync(other, one);
+    expect(await preview(join(one, "b.ts"))).toEqual({ type: "absent" });
+    expect(await preview("b.ts")).toEqual({ type: "absent" });
+  } finally {
+    octave.core.close();
+  }
+});
+
+test("generated pictures are restricted to the discussion's Codex sessions and verified by content", async () => {
+  const id = "11111111-2222-3333-4444-555555555555";
+  const path = join(folder, ".codex/generated_images", id, "sample.png");
+  write(folder, { [path.slice(folder.length + 1)]: Buffer.from("89504e470d0a1a0a", "hex") });
+  const legacy = { sessionId: id, runId: "first", started: null, finished: null };
+  expect(await generatedImages([legacy], folder)).toEqual([{ path, runId: "first" }]);
+  const later = { ...legacy, runId: "later", started: Date.now() + 1000, finished: Date.now() + 2000 };
+  expect(await generatedImages([legacy, later], folder)).toEqual([{ path, runId: "first" }]);
+  expect(await generatedImages([legacy, { ...legacy, runId: "second" }], folder)).toEqual([{ path, runId: null }]);
+  expect(await generatedImages([{ ...legacy, sessionId: "../" }], folder)).toEqual([]);
+  expect(await previewFile(path, [], [], folder)).toEqual({ type: "absent" });
+  expect(await previewFile(path, [], [id], folder)).toMatchObject({ type: "image", mediaType: "image/png" });
+  write(folder, { [path.slice(folder.length + 1)]: "plain text" });
+  expect(await previewFile(path, [], [id], folder)).toEqual({ type: "absent" });
 });

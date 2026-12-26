@@ -4,7 +4,8 @@ import { notificationFor, parseSettings, readSettings } from "./notifications.ts
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, clipboard, dialog, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
-import { channels, hasDesignPolicy, InvalidCommandError, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
+import { channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
+import { imageTypeOf } from "@octave/core/image";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
@@ -135,11 +136,11 @@ function run(launch: Launch, paths: ProfilePaths) {
   };
 
   /** This and the folder below are the only writes outside the profile. The person picks the file in a system dialog. */
-  const exportText = async (fileName: string, text: string, filter = { name: "Markdown", extensions: ["md"] }) => {
+  const exportFile = async (fileName: string, data: string | Buffer, filter = { name: "Markdown", extensions: ["md"] }) => {
     const options = { defaultPath: fileName, filters: [filter] };
     const { canceled, filePath } = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
     if (canceled || !filePath) return { status: "cancelled" } as const;
-    return writeFile(filePath, text).then(
+    return writeFile(filePath, data).then(
       () => ({ status: "saved" }) as const,
       () => ({ status: "failed" }) as const,
     );
@@ -251,11 +252,20 @@ function run(launch: Launch, paths: ProfilePaths) {
         () => ({ status: "failed" as const }),
       );
     }
-    if (command.type === "brief.export") return exportText(command.fileName, command.text);
+    if (command.type === "brief.export") return exportFile(command.fileName, command.text);
     if (command.type === "brief.export-folder") return exportHandoff(command);
-    if (command.type === "design.export") return exportText(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
+    if (command.type === "design.export") return exportFile(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
     if (command.type === "repository.choose") return chooseRepository();
     if (!core) throw new Error("The core has not started");
+    if (command.type === "image.export") {
+      // Save the bytes being displayed, even if the agent has replaced the file.
+      const bytes = Buffer.from(command.data, "base64");
+      const mediaType = imageTypeOf(bytes);
+      if (!mediaType || bytes.length > maxImageBytes || bytes.toString("base64") !== command.data) return { status: "failed" as const };
+      const extension = mediaType === "image/x-icon" ? "ico" : mediaType.slice(6);
+      const stem = command.fileName.replace(/\.[^.]*$/, "").replace(/[^\p{L}\p{N}_-]/gu, "-").slice(0, 80);
+      return exportFile(`${stem || "image"}.${extension}`, bytes, { name: "Image", extensions: [extension] });
+    }
     return core.handle(command);
   };
 

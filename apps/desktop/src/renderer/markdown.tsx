@@ -1,6 +1,7 @@
+import { FileLink, localTarget } from "./file-preview.tsx";
 import { webAddress, type PassageComment } from "@octave/contracts";
 import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { usePassageHighlights } from "./comments.tsx";
 
@@ -14,6 +15,8 @@ const components: Components = {
   h4: "h5",
   h5: "h6",
   a: ({ href, children }) => {
+    const target = href && localTarget(href);
+    if (target) return <FileLink target={target}><IsInLink value={true}>{children}</IsInLink></FileLink>;
     const address = href === undefined ? undefined : webAddress(href);
     return (
       <IsInLink value={address !== undefined}>
@@ -27,9 +30,11 @@ const components: Components = {
       </IsInLink>
     );
   },
-  // Loading an image would tell its server that the reply was read, so there is only a link to it.
+  // Loading a remote image would tell its server that the reply was read, so there is only a link to it.
   img: function Image({ src, alt }) {
     const isInLink = useContext(IsInLink);
+    const target = typeof src === "string" && localTarget(src);
+    if (target && !isInLink) return <FileLink target={target} image>{alt || target}</FileLink>;
     const address = typeof src === "string" ? webAddress(src) : undefined;
     const label = `Image: ${alt || "no description"}`;
     if (address === undefined || isInLink) return <span>{label}</span>;
@@ -49,6 +54,7 @@ const components: Components = {
 interface Block {
   type: string;
   value?: string;
+  url?: string;
   spread?: boolean | null;
   children?: Block[];
 }
@@ -69,7 +75,33 @@ function separate(block: Block, depth = 0) {
   for (const child of block.children) separate(child, depth + 1);
 }
 const separateLines = (text: string) => text.split("\n").flatMap((value, index): Block[] => [...(index > 0 ? [{ type: "break" }] : []), { type: "text", value }]);
-const separateBlocks = () => (root: Block) => separate(root);
+// Recognise file references in prose and inline code, leaving examples and existing links alone.
+const pathPattern = /(?<![\w/.:])(?:\.?\/)?(?:[\w@.-]+\/)*[\w-]+\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|swift|kt|cpp|h|c|css|scss|html|vue|svelte|mdx?|txt|json|ya?ml|toml|xml|sh|sql|log|csv|pdf|png|jpe?g|gif|webp|svg|avif|ico|bmp)(?:(?:#L|:)\d+(?:C\d+|:\d+|[-–]L?\d+)?)?(?![\w/-])/gi;
+function linkPaths(node: Block) {
+  if (!node.children || ["link", "linkReference", "image", "code"].includes(node.type)) return;
+  node.children = node.children.flatMap((child): Block[] => {
+    if (child.type === "inlineCode" && child.value && !/\s/.test(child.value) && localTarget(child.value) && (child.value.includes("/") || child.value.match(pathPattern)?.[0] === child.value)) {
+      return [{ type: "link", url: child.value, children: [child] }];
+    }
+    if (child.type !== "text" || !child.value) {
+      linkPaths(child);
+      return [child];
+    }
+    const parts: Block[] = [];
+    let start = 0;
+    for (const match of child.value.matchAll(pathPattern)) {
+      if (match.index > start) parts.push({ type: "text", value: child.value.slice(start, match.index) });
+      parts.push({ type: "link", url: match[0], children: [{ type: "text", value: match[0] }] });
+      start = match.index + match[0].length;
+    }
+    if (start < child.value.length) parts.push({ type: "text", value: child.value.slice(start) });
+    return parts;
+  });
+}
+const separateBlocks = () => (root: Block) => {
+  separate(root);
+  linkPaths(root);
+};
 const plugins = [remarkGfm, separateBlocks];
 
 /** Shows the plain text of a part that cannot be drawn, such as thousands of nested quotes. Otherwise it would take the window with it. */
@@ -87,7 +119,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { ha
 const Rendered = memo(function Rendered({ text }: { text: string }) {
   return (
     <PlainOnError text={text}>
-      <ReactMarkdown remarkPlugins={plugins} components={components}>
+      <ReactMarkdown urlTransform={(url) => localTarget(url) ? url : defaultUrlTransform(url)} remarkPlugins={plugins} components={components}>
         {text}
       </ReactMarkdown>
     </PlainOnError>

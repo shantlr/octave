@@ -4,7 +4,7 @@ import { sideNames } from "./review-text.ts";
 import { describeSize } from "./review-text.ts";
 
 /** As an address that needs no file and no network. A picture in an `img` runs no script and loads nothing, also when it is an SVG. */
-function addressOf(content: FileContent, path: string) {
+export function addressOf(content: FileContent, path: string) {
   if (content.type === "image") return `data:${content.mediaType};base64,${content.data}`;
   // Its text is compared below as well.
   if (content.type === "text" && content.text !== "" && /\.svg$/i.test(path)) return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content.text)}`;

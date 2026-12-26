@@ -1,3 +1,4 @@
+import { imageTypeOf } from "./image.ts";
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, readdir, readlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,8 +8,7 @@ import { blobHash, blobId } from "./git.ts";
 /** Beyond either limit, a file is only named with its size. */
 export const maxTextBytes = 1024 * 1024;
 export const maxTextLines = 20_000;
-/** Of a picture that is shown. */
-export const maxImageBytes = 10 * 1024 * 1024;
+export { maxImageBytes } from "@octave/contracts";
 /** Reading more than this only to know whether it is the same would hold up every look. */
 const maxHashedBytes = 100 * 1024 * 1024;
 
@@ -160,19 +160,6 @@ export class WorkingTree {
     }
     return { version: hash.digest("hex") };
   }
-}
-
-/** The kinds of pictures that Chromium shows, by how their content starts. A name can say anything. */
-function imageTypeOf(bytes: Buffer) {
-  const starts = (text: string, at = 0) => bytes.subarray(at, at + text.length).toString("latin1") === text;
-  if (starts("\x89PNG\r\n\x1a\n")) return "image/png";
-  if (starts("\xff\xd8\xff")) return "image/jpeg";
-  if (starts("GIF87a") || starts("GIF89a")) return "image/gif";
-  if (starts("RIFF") && starts("WEBP", 8)) return "image/webp";
-  if (starts("ftypavif", 4) || starts("ftypavis", 4)) return "image/avif";
-  if (starts("\0\0\x01\0")) return "image/x-icon";
-  if (starts("BM") && starts("\0\0\0\0", 6)) return "image/bmp";
-  return undefined;
 }
 
 /** What can be shown of some bytes. Without them, the file was too large to read. */

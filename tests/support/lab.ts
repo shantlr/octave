@@ -18,6 +18,7 @@ export const checkoutRequest = `${checkoutRun}-permission-6`;
 const startTimeout = 20_000;
 
 interface LaunchOptions {
+  home?: string;
   scenario?: ScenarioName;
   build?: string;
   kind?: ProfileKind;
@@ -146,7 +147,7 @@ export class Lab {
 
   async open(profileId: string, options: LaunchOptions = {}) {
     const launch = this.settings(profileId, options);
-    const app = await _electron.launch({ timeout: startTimeout, executablePath: electronPath({ hidden: !this.run.headed }), args: [join(options.build ?? this.run.build, "main.js")], env: launchEnvironment(launch) }).catch((error: unknown) => {
+    const app = await _electron.launch({ timeout: startTimeout, executablePath: electronPath({ hidden: !this.run.headed }), args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.home && { HOME: options.home }) } }).catch((error: unknown) => {
       // Playwright has ended the process by now. The report still needs what it logged.
       const { profile, launchId, scenario } = launch;
       this.observed.push({ profileId: profile.id, launchId, scenario, isRunning: () => false, diagnostics: () => readDiagnostics(join(profile.root, "logs")) });

@@ -142,6 +142,8 @@ export type ReviewCommand =
 
 /** These read a repository, so their answers take a moment. */
 export type ReviewReadCommand =
+  | { type: "review.preview"; discussionId: string; path: string }
+  | { type: "review.generated"; discussionId: string }
   | { type: "review.files"; discussionId: string; repositoryId: string }
   | { type: "review.file"; discussionId: string; repositoryId: string; path: string }
   | { type: "review.check"; discussionId: string };
@@ -163,6 +165,8 @@ export interface ReviewResults {
   "review.resize": null;
   "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent"> | { status: "recovered" };
   "code-comment.remove": Accepted<"unknown-discussion">;
+  "review.preview": FileContent | { type: "ambiguous" };
+  "review.generated": { path: string; runId: string | null }[];
   "review.files": { status: "loaded"; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
   /** `not-changed`: it is like the original, or not there at all. */
   "review.file": { status: "loaded"; file: ReviewFile } | { status: "rejected"; reason: "unknown-repository" | "not-changed" | RepositoryProblem };
@@ -178,6 +182,8 @@ export interface ReviewBridge {
   saveRepositories(projectId: string, paths: string[]): Promise<ReviewResults["repositories.save"]>;
   get(discussionId: string): Promise<ReviewResults["review.get"]>;
   choose(discussionId: string, repositoryId: string, view: ReviewView, path: string | null): Promise<ReviewResults["review.choose"]>;
+  preview(discussionId: string, path: string): Promise<ReviewResults["review.preview"]>;
+  generated(discussionId: string): Promise<ReviewResults["review.generated"]>;
   getFiles(discussionId: string, repositoryId: string): Promise<ReviewResults["review.files"]>;
   getFile(discussionId: string, repositoryId: string, path: string): Promise<ReviewResults["review.file"]>;
   /** By the ID of each unsent comment. */
@@ -194,7 +200,7 @@ const maxPathLength = 4096;
 const maxRepositories = 100;
 
 const storedCommands: readonly string[] = ["repositories.save", "review.get", "review.choose", "review.mark-viewed", "review.resize", "code-comment.save", "code-comment.remove"] satisfies ReviewCommand["type"][];
-const readCommands: readonly string[] = ["review.files", "review.file", "review.check", "repository.inspect"] satisfies (ReviewReadCommand | InspectCommand)["type"][];
+const readCommands: readonly string[] = ["review.generated", "review.preview", "review.files", "review.file", "review.check", "repository.inspect"] satisfies (ReviewReadCommand | InspectCommand)["type"][];
 
 export function isReviewCommand<Command extends { type: string }>(command: Command): command is Extract<Command, ReviewCommand> {
   return storedCommands.includes(command.type);
@@ -299,6 +305,13 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
       if (!Array.isArray(paths) || paths.length > maxRepositories || !paths.every((path): path is string => typeof path === "string" && path !== "" && path.length <= maxPathLength && !path.includes("\0"))) return read.refuse("Invalid paths");
       return { type: "repositories.save", projectId: id("projectId"), paths: [...new Set(paths)] };
     }
+    case "review.preview": {
+      read.fields("discussionId", "path");
+      const path = input["path"];
+      if (typeof path !== "string" || !path || path.length > maxPathLength || path.includes("\0")) return read.refuse("Invalid path");
+      return { type: "review.preview", discussionId: id("discussionId"), path };
+    }
+    case "review.generated":
     case "review.get":
     case "review.check":
       read.fields("discussionId");

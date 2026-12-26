@@ -11,18 +11,18 @@ const hours = (count: number) => Math.floor(Date.now() / 1000) + count * 3600;
  * Stand-ins that work by themselves, for trying things by hand. They take three steps, and read what was written between two of them.
  * "ask" in the first message brings a permission request, and "lose" ends the agent in the middle.
  */
-export function playAlone(agent: FakeClaude | FakeCodex, step = 6000) {
-  void (agent instanceof FakeClaude ? playClaude(agent, step) : playCodex(agent, step));
+export function playAlone(agent: FakeClaude | FakeCodex, step = 6000, greeting = "I am on it. You can write to me while I work.") {
+  void (agent instanceof FakeClaude ? playClaude(agent, step, greeting) : playCodex(agent, step, greeting));
 }
 
-async function playClaude(claude: FakeClaude, step: number) {
+async function playClaude(claude: FakeClaude, step: number, greeting: string) {
   while (claude.received.length === 0) await wait(50);
   const [first] = claude.received;
   const read = [first!];
   claude.takes(first!);
   claude.init();
   claude.limits({ five_hour: { utilization: 0.38, resetsAt: hours(2), status: "allowed" }, seven_day: { utilization: 0.71, resetsAt: hours(70), status: "allowed" } });
-  claude.says("I am on it. You can write to me while I work.");
+  claude.says(greeting);
   for (let count = 1; count <= 3; count += 1) {
     claude.usesTool(`tool-${count}`);
     if (count === 1 && lookingFor(first!.text, "ask")) {
@@ -48,14 +48,14 @@ async function playClaude(claude: FakeClaude, step: number) {
   claude.idle();
 }
 
-async function playCodex(codex: FakeCodex, step: number) {
+async function playCodex(codex: FakeCodex, step: number, greeting: string) {
   codex.rateLimits = { ...codex.rateLimits, primary: { usedPercent: 9, windowDurationMins: 300, resetsAt: hours(1) }, secondary: { usedPercent: 12, windowDurationMins: 10_080, resetsAt: hours(100) } };
   while (codex.starts.length === 0) await wait(50);
   const [first] = codex.starts as [Input];
   const { turnId } = first;
   let read = 0;
   codex.records(first);
-  codex.says(turnId, "I am on it. You can write to me while I work.");
+  codex.says(turnId, greeting);
   for (let count = 1; count <= 3; count += 1) {
     codex.runsCommand(turnId, `command-${count}`);
     if (count === 1 && lookingFor(first.text, "ask")) {

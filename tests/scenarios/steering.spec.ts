@@ -1,3 +1,6 @@
+import { threadId } from "../../packages/agent-acp/test/steering/fake-codex.ts";
+import { write as writeFiles } from "../../packages/core/test/support/repository.ts";
+import { picture } from "../support/review-demo.ts";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
@@ -488,4 +491,34 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await octave.screenshot("10-small-window");
   expect(await page.evaluate(() => { const { documentElement } = (globalThis as any).document; return documentElement.scrollHeight <= documentElement.clientHeight; })).toBe(true);
   await octave.quit();
+});
+
+test("Codex pictures without Markdown survive reopening their discussion", async ({ lab, agents }) => {
+  const octave = await lab.open("generated", { agents: agents.access, home: lab.root });
+  await prepare(octave);
+  await toCodex(octave);
+  const { codex, first } = await startCodex(octave, agents, "Show me a mockup.");
+  const path = `.codex/generated_images/${threadId}/sample.png`;
+  writeFiles(lab.root, { [path]: picture(80, [53, 142, 135]) });
+  codex.says(first.turnId, "Here is the mockup.");
+  codex.completes(first.turnId);
+  const preview = button(octave, "Enlarge sample.png");
+  const original = octave.page.locator("article").filter({ hasText: "Here is the mockup." });
+  await expect(original.getByRole("button", { name: "Enlarge sample.png" })).toBeVisible();
+  const next = await startCodex(octave, agents, "One more question.");
+  await expect(preview).toBeVisible();
+  const secondPath = `.codex/generated_images/${threadId}/other.png`;
+  writeFiles(lab.root, { [secondPath]: picture(90, [101, 55, 80]) });
+  next.codex.says(next.first.turnId, "Here is another one.");
+  next.codex.completes(next.first.turnId);
+  const second = octave.page.locator("article").filter({ hasText: "Here is another one." });
+  await expect(second.getByRole("button", { name: "Enlarge other.png" })).toBeVisible();
+  await expect(original.getByRole("button", { name: "Enlarge sample.png" })).toBeVisible();
+  await toClaude(octave);
+  await expect(preview).toHaveCount(0);
+  await toCodex(octave);
+  await expect(original.getByRole("button", { name: "Enlarge sample.png" })).toBeVisible();
+  await expect(second.getByRole("button", { name: "Enlarge other.png" })).toBeVisible();
+  await preview.click();
+  await expect(octave.page.getByRole("dialog", { name: "Image preview" }).locator("img")).toHaveJSProperty("naturalWidth", 80);
 });

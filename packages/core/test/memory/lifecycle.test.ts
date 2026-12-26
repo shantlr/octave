@@ -627,7 +627,11 @@ test("a profile from before gets its approvals and launches, and its knowledge s
   old.exec(`ATTACH '${path}.new' AS new; DELETE FROM memory_clock`);
   const tables = old.prepare("SELECT name FROM main.sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'memory_index%'").all().map(({ name }) => name as string);
   const evidence = "SELECT item_id FROM new.memory_lifecycle_items";
-  for (const table of tables) old.exec(`INSERT INTO main.${table} SELECT * FROM new.${table}${table === "memory_items" ? ` WHERE id NOT IN (${evidence})` : ["memory_revisions", "memory_sources", "memory_item_projects"].includes(table) ? ` WHERE item_id NOT IN (${evidence})` : ""}`);
+  for (const table of tables) {
+    // Copy only the columns the older schema knows, even when a later migration extended the table.
+    const columns = old.prepare(`PRAGMA main.table_info(${table})`).all().map(({ name }) => `"${name}"`).join(", ");
+    old.exec(`INSERT INTO main.${table} SELECT ${columns} FROM new.${table}${table === "memory_items" ? ` WHERE id NOT IN (${evidence})` : ["memory_revisions", "memory_sources", "memory_item_projects"].includes(table) ? ` WHERE item_id NOT IN (${evidence})` : ""}`);
+  }
   const revisions = old.prepare("SELECT * FROM memory_revisions ORDER BY rowid").all();
   expect(revisions).toHaveLength(1);
   old.close();

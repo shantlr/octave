@@ -597,7 +597,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
   // What came after it goes too, so the upgrade can do all of it again.
-  database.exec(`ALTER TABLE projects DROP COLUMN auto_permissions; DROP TABLE memory_lifecycle_items; DROP TABLE memory_lifecycle_events; DROP TABLE implementation_completions; DROP TABLE repository_delivery; ALTER TABLE implementations DROP COLUMN target_ref; PRAGMA user_version = ${at}`);
+  database.exec(`ALTER TABLE runs DROP COLUMN finished_ms; ALTER TABLE runs DROP COLUMN started_ms; ALTER TABLE projects DROP COLUMN auto_permissions; DROP TABLE memory_lifecycle_items; DROP TABLE memory_lifecycle_events; DROP TABLE implementation_completions; DROP TABLE repository_delivery; ALTER TABLE implementations DROP COLUMN target_ref; PRAGMA user_version = ${at}`);
   database.close();
   const store = new Store(path);
   expect(store.implementations.findByDiscussion(discussionId)).toMatchObject({ targetRef: null, base: start, baseRef: "refs/heads/main", completion: null });

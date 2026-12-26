@@ -13,7 +13,7 @@ export interface Input {
 }
 
 const model = "gpt-6-luna";
-const threadId = "01a2ae0b-0000-7000-8000-000000000001";
+export const threadId = "01a2ae0b-0000-7000-8000-000000000001";
 
 /**
  * Plays the app-server of Codex 0.179.0 below its adapter, one message at a time. The order of messages is that

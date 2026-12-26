@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./diagnostics": "./src/diagnostics.ts",
+    "./image": "./src/review/image.ts",
     "./ids": "./src/ids.ts",
     "./scenarios": "./src/scenarios.ts"
   },

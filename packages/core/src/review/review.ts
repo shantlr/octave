@@ -1,3 +1,4 @@
+import { generatedImages, previewFile } from "./preview.ts";
 import { branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
 import type { Store } from "../store.ts";
@@ -66,6 +67,16 @@ export class Review {
       const result = await inspectRepository(command.path, this.#stop.signal);
       if (result.status === "found") this.#picked.add(result.path);
       return result;
+    }
+    if (command.type === "review.generated") return generatedImages(this.#store.codexRuns(command.discussionId));
+    if (command.type === "review.preview") {
+      const { discussionId, path } = command;
+      let repositories = this.#repositoriesOf(discussionId);
+      if (this.#store.implementations.findByDiscussion(discussionId)) {
+        const workspace = await this.#resolveWorkspace(discussionId);
+        repositories = workspace.status === "ready" ? repositories.filter((repo) => repo.path === workspace.binding.path) : [];
+      }
+      return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal);
     }
     if (command.type === "review.check") return this.#check(command.discussionId);
     const { discussionId, repositoryId } = command;

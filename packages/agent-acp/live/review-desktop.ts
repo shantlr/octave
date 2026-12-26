@@ -48,7 +48,7 @@ const repository = createApp(join(root, "shop"));
 const before = fingerprint(repository);
 const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
-if (standIns) standIns.onAgent = (agent) => playAlone(agent, 5000);
+if (standIns) standIns.onAgent = (agent) => playAlone(agent, 5000, "src/components/ApprovalCard.tsx and ![Logo](logo.png)");
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: isLive ? "development" : "test" };
 const agents: AgentAccess = standIns?.access ?? { mode: "live" };
 const seen = new Set<number>();
@@ -145,7 +145,7 @@ async function review({ selection, busy, asksFirst }: Case) {
   await comment(page, "  const expired = isExpired(request.expiresAt);", "Which function is called here?", 1);
   await comment(page, "      <Action request={request} onReply={onReply} />", "Which two props does this line pass?", 2);
   await shoot(page, `live-review-${backendId}-1-comments`);
-  const first = await converse(id, backendId, "two comments with a message", "Answer both comments on code. One line for each, in this form: file name | line number | original or current | answer. Nothing else, and do not use a tool.");
+  const first = await converse(id, backendId, "two comments with a message", "Answer both comments on code. One line for each, in this form: src/components/ApprovalCard.tsx | line number | original or current | answer. Then append ![Logo](logo.png) exactly. Do not use a tool.");
   await shoot(page, `live-review-${backendId}-2-reply`);
   check(`${backendId} answered`, first.end === "completed" && first.reply !== "");
   check("the comments went out once and left the draft", (await chips().count()) === 0 && (await workspace()).codeComments.length === 0);
@@ -155,6 +155,16 @@ async function review({ selection, busy, asksFirst }: Case) {
     check(`${backendId} knew that the deleted line is the original`, answer([/ApprovalCard\.tsx/, /\b9\b/, /original/i, /request/, /onReply/]));
   }
 
+  const reply = page.getByTestId("reply-text");
+  await reply.getByRole("button", { name: "Enlarge logo.png" }).first().click({ timeout: 5000 });
+  const image = page.getByRole("dialog", { name: "Image preview" }).locator("img");
+  await until("the enlarged logo", async () => image.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth === 160), 5000);
+  await page.keyboard.press("Escape");
+  await reply.getByRole("button", { name: /ApprovalCard\.tsx/ }).first().click({ timeout: 5000 });
+  const pane = page.getByRole("complementary", { name: "File preview" });
+  await pane.getByText(/const expired = isExpired/).first().waitFor({ timeout: 5000 });
+  check(`${backendId} linked the file and picture`, true);
+  await page.getByRole("button", { name: "Review code" }).click();
   const steer = "Also do what the comment on code says.";
   const second = await converse(id, backendId, "a comment while it works", busy, async () => {
     const allow = page.getByRole("button", { name: "Allow once" }).last();

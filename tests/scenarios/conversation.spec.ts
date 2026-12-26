@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { createApp, picture } from "../support/review-demo.ts";
 import { join } from "node:path";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
@@ -368,4 +370,49 @@ test("a narrow pane scrolls code and tables inside the reply", async ({ lab }) =
   expect(card.x + card.width).toBeLessThanOrEqual(760);
   await octave.screenshot("26-narrow-link");
   await octave.quit();
+});
+
+test("local file references open a side pane and image thumbnails enlarge", async ({ lab }) => {
+  const root = createApp(join(lab.root, "shop"));
+  const octave = await openReplay(lab, "previews", [
+    "See [the card](src/components/ApprovalCard.tsx#L6), README.md and `src/lib/types.ts:1`.",
+    "![Logo](sandbox:" + root + "/logo.png)",
+    "Outside: [private](../other.txt)",
+    "```\nREADME.md\n```",
+  ].join("\n\n"));
+  const { page, reply } = octave;
+  await octave.app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+  }, root);
+  await page.evaluate(async ([id, path]) => {
+    const { review } = (globalThis as unknown as Window).octave;
+    await review.chooseRepository();
+    await review.saveRepositories(id, [path]);
+  }, [fixtureIds.octave, root] as const);
+  await ask(octave, "Show me the card");
+  const pane = page.getByRole("complementary", { name: "File preview" });
+  await reply.getByRole("button", { name: "the card" }).click();
+  await expect(pane.locator("mark")).toContainText("isExpired");
+  await reply.getByRole("button", { name: "README.md" }).click();
+  await expect(pane.locator("pre")).toContainText("# App");
+  await reply.getByRole("button", { name: "src/lib/types.ts:1" }).click();
+  await expect(pane.locator("mark")).toContainText("interface Props");
+  await reply.getByRole("button", { name: "private" }).click();
+  await expect(pane).toContainText("File not found");
+  await pane.getByRole("button", { name: "Close file preview" }).click();
+  await expect(pane).toHaveCount(0);
+  await reply.getByRole("button", { name: "Enlarge logo.png" }).click();
+  const dialog = page.getByRole("dialog", { name: "Image preview" });
+  await expect(dialog.locator("img")).toHaveJSProperty("naturalWidth", 160);
+  const displayed = readFileSync(join(root, "logo.png"));
+  writeFileSync(join(root, "logo.png"), picture(48, [123, 51, 176]));
+  const saved = join(lab.root, "saved.png");
+  await octave.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
+  }, saved);
+  await dialog.getByRole("button", { name: "Save image" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Saved");
+  expect(readFileSync(saved)).toEqual(displayed);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 });

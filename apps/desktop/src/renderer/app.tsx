@@ -1,3 +1,4 @@
+import { FilePane } from "./file-preview.tsx";
 import { emptyBrief, isPreparing, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
@@ -174,6 +175,7 @@ export function App() {
   const [reviewWidth, setReviewWidth] = useState<number>();
   const [reviewTarget, setReviewTarget] = useState<{ discussionId: string; id: string }>();
   const panes = useDiscussionPanes();
+  const [fileTargets, setFileTargets] = useState<Record<string, string>>({});
   const knowledge = useKnowledge(panes);
   const studio = useStudio({ workspace, dispatch, panes });
   const ideas = useIdeas({ workspace, dispatch, panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
@@ -347,6 +349,10 @@ export function App() {
           afterRun={(runId) => <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />}
           onSaveIdea={({ id, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${id}`, words || quote, { discussionId: discussion.id, entryId, quote, start })}
           jump={ideas.jump?.source.discussionId === discussion.id ? ideas.jump : undefined}
+          onOpenFile={(target) => {
+            setFileTargets((current) => ({ ...current, [discussion.id]: target }));
+            panes.show(discussion.id, "file");
+          }}
           onReviewComment={(id) => {
             setReviewTarget({ discussionId: discussion.id, id });
             panes.show(discussion.id, "review");
@@ -358,6 +364,12 @@ export function App() {
       )}
       {workspace && discussion && project && !ideasProject && ideas.isPaneOpen(discussion.id) && (
         <LinkedNotes key={`notes-${discussion.id}`} discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)} />
+      )}
+      {workspace && discussion && project && !ideasProject && panes.isOpen(discussion.id, "file") && (
+        <>
+          <FilePane key={discussion.id} discussionId={discussion.id} target={fileTargets[discussion.id]!} onClose={() => panes.toggle(discussion.id, "file")} />
+          <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
+        </>
       )}
       {workspace && discussion && project && !ideasProject && panes.isOpen(discussion.id, "review") && (
         <>

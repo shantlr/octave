@@ -226,7 +226,9 @@ export type CoreCommand =
   | MemoryCommand
   | ImplementationCommand;
 
-export type Command = CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export const maxImageBytes = 10 * 1024 * 1024;
+
+export type Command = CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults, CompletionResults {
   "workspace.get": WorkspaceSnapshot;
@@ -258,6 +260,7 @@ export interface CommandResults extends IdeasResults, BriefResults, DesignsResul
   "window.ready": null;
   "text.copy": null;
   "link.open": { status: "opened" | "failed" };
+  "image.export": { status: "saved" | "cancelled" | "failed" };
   "brief.export": { status: "saved" | "cancelled" | "failed" };
   "design.export": { status: "saved" | "cancelled" | "failed" };
 }
@@ -309,6 +312,7 @@ export interface OctaveBridge {
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
   openLink(address: string): Promise<CommandResults["link.open"]>;
+  exportImage(fileName: string, data: string): Promise<CommandResults["image.export"]>;
   exportBrief(fileName: string, text: string): Promise<CommandResults["brief.export"]>;
   reportReady(): Promise<null>;
   onWorkspaceEvent(listener: (event: WorkspaceEvent) => void): () => void;
@@ -544,6 +548,14 @@ export function parseCommand(value: unknown): Command {
       const address = typeof input["address"] === "string" && input["address"].length <= maxAddressLength ? webAddress(input["address"]) : undefined;
       if (address === undefined) throw new InvalidCommandError("Invalid address");
       return { type: "link.open", address };
+    }
+    case "image.export": {
+      fields("fileName", "data");
+      const fileName = input["fileName"];
+      const data = input["data"];
+      if (typeof fileName !== "string" || !fileName || fileName.length > 4096 || fileName.includes("/")) throw new InvalidCommandError("Invalid image name");
+      if (typeof data !== "string" || !data || data.length > Math.ceil(maxImageBytes / 3) * 4 || data.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(data)) throw new InvalidCommandError("Invalid image data");
+      return { type: "image.export", fileName, data };
     }
     case "brief.export": {
       fields("fileName", "text");

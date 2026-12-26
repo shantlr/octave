@@ -276,7 +276,7 @@ export class Store {
 
   addRun(run: Run, details: { connectionId: string; sessionId: string | null; origin: "user" | "scenario" }) {
     this.#run(
-      `INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, origin, session_id, agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, origin, session_id, agent, started_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       run.id,
       run.discussionId,
       run.submissionId,
@@ -285,6 +285,7 @@ export class Store {
       details.origin,
       details.sessionId,
       JSON.stringify(run.agent),
+      Date.now(),
     );
   }
 
@@ -307,7 +308,7 @@ export class Store {
   }
 
   setRunStatus(id: string, status: RunStatus, failure: RunFailure | null = null) {
-    this.#run(`UPDATE runs SET status = ?, failure = ? WHERE id = ?`, status, failure, id);
+    this.#run(`UPDATE runs SET status = ?, failure = ?, finished_ms = ? WHERE id = ?`, status, failure, isLive(status) ? null : Date.now(), id);
   }
 
   setEffectiveAgent(id: string, agent: AgentSelection) {
@@ -362,6 +363,15 @@ export class Store {
 
   setLastSequence(id: string, sequence: number) {
     this.#run(`UPDATE runs SET last_sequence = ? WHERE id = ?`, sequence, id);
+  }
+
+  codexRuns(discussionId: string) {
+    return this.#all(
+      `SELECT s.provider_session_id AS sessionId, r.id AS runId, r.started_ms AS started, r.finished_ms AS finished
+       FROM runs r JOIN agent_sessions s ON r.session_id = s.id
+       WHERE r.discussion_id = ? AND s.backend_id = 'codex' AND s.provider_session_id IS NOT NULL`,
+      discussionId,
+    ) as { sessionId: string; runId: string; started: number | null; finished: number | null }[];
   }
 
   /** The session of the latest run, whichever backend it used. */
