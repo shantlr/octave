@@ -7,7 +7,7 @@ import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch } from "./launch.ts";
-import { prepareProfile, type ProfilePaths } from "./profile.ts";
+import { personalLaunch, prepareProfile, type ProfilePaths } from "./profile.ts";
 import { ReviewWindows } from "./review-windows.ts";
 import { createWindow, focusWindow, isTrustedSender, pageAddress } from "./window.ts";
 
@@ -17,7 +17,7 @@ const crashPause = 10_000;
 // No top-level await in this file. Electron only becomes ready after the file has finished, so it would wait forever under Playwright.
 
 function start() {
-  const launch = parseLaunch(process.env[launchVariable]);
+  const launch = app.isPackaged ? personalLaunch(app.getPath("appData")) : parseLaunch(process.env[launchVariable]);
   const paths = prepareProfile(launch.profile);
 
   app.setName("Octave");
@@ -28,7 +28,7 @@ function start() {
   app.setPath("downloads", paths.downloads);
   app.setPath("crashDumps", paths.crashes);
   // The real keychain is shared by every Electron app on this computer.
-  app.commandLine.appendSwitch("use-mock-keychain");
+  if (launch.profile.kind !== "personal") app.commandLine.appendSwitch("use-mock-keychain");
 
   if (!app.requestSingleInstanceLock()) {
     console.error(`Octave is already open for profile ${launch.profile.id}. Its window has the focus now.`);
@@ -267,6 +267,7 @@ function run(launch: Launch, paths: ProfilePaths) {
         profileId: profile.id,
         launchId,
         scenario: launch.scenario,
+        backupBeforeMigration: profile.kind === "personal",
         databasePath: join(paths.data, "octave.db"),
         logPath: join(paths.logs, "core.jsonl"),
         ...(launch.stepDelay !== undefined && { stepDelay: launch.stepDelay }),

@@ -47,7 +47,7 @@ export function parseLaunch(json: string | undefined): Launch {
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
-  if (!profileKinds.includes(kind as ProfileKind)) throw new LaunchError("The profile kind is not valid");
+  if (kind === "personal" || !profileKinds.includes(kind as ProfileKind)) throw new LaunchError("The profile kind is not valid");
   if (typeof launchId !== "string" || !idPattern.test(launchId)) throw new LaunchError("The launch ID is not valid");
   if (typeof branch !== "string" || branch.length > 200) throw new LaunchError("The branch is not valid");
   if (!isScenarioName(scenario)) throw new LaunchError("The scenario does not exist");

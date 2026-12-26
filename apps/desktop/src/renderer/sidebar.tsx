@@ -96,14 +96,16 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
         <button className="open-settings" aria-keyshortcuts="Meta+, Control+," disabled={!workspace} onClick={() => onSettings({ section: "agents" })}>
           <Icon name="settings" /> Settings <kbd>⌘ ,</kbd>
         </button>
-        <footer className="instance">
-          <strong data-testid="profile" title={instance.profileId}>
-            {instance.profileId}
-          </strong>
-          <span title={instance.branch}>
-            {instance.scenario} · {instance.branch}
-          </span>
-        </footer>
+        {instance.profileKind !== "personal" && (
+          <footer className="instance">
+            <strong data-testid="profile" title={instance.profileId}>
+              {instance.profileId}
+            </strong>
+            <span title={instance.branch}>
+              {instance.scenario} · {instance.branch}
+            </span>
+          </footer>
+        )}
       </nav>
       <div className="divider" {...dividerProps} />
     </>

@@ -17,7 +17,7 @@ export function createWindow(launch: Launch, onLoadFailed: () => void, { address
   const window = new BrowserWindow({
     ...size,
     show: false,
-    title: `Octave · ${launch.profile.id}`,
+    title: launch.profile.kind === "personal" ? "Octave" : `Octave · ${launch.profile.id}`,
     backgroundColor: "#ffffff",
     webPreferences: {
       preload: join(import.meta.dirname, "preload.cjs"),

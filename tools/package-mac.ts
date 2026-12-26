@@ -1,0 +1,49 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { buildDesktop } from "./build.ts";
+import { electronPath, repositoryRoot } from "./launch.ts";
+
+if (process.platform !== "darwin") throw new Error("Build the macOS app on a Mac.");
+const out = join(repositoryRoot, "out");
+mkdirSync(out, { recursive: true });
+const staging = mkdtempSync(join(out, "package-"));
+const app = join(staging, "Octave.app");
+const contents = join(app, "Contents");
+const resources = join(contents, "Resources");
+const payload = join(resources, "app");
+const run = (tool: string, ...args: string[]) => execFileSync(tool, args, { stdio: "inherit" });
+try {
+  run("cp", "-Rc", resolve(dirname(electronPath()), "../.."), app);
+  renameSync(join(contents, "MacOS/Electron"), join(contents, "MacOS/Octave"));
+  for (const [key, value] of Object.entries({
+    CFBundleExecutable: "Octave", CFBundleName: "Octave", CFBundleDisplayName: "Octave",
+    CFBundleIdentifier: "local.octave.desktop",
+  })) run("plutil", "-replace", key, "-string", value, join(contents, "Info.plist"));
+  rmSync(join(resources, "default_app.asar"));
+  const icons = join(staging, "Octave.iconset");
+  mkdirSync(icons);
+  for (const size of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      run("sips", "-Z", String(size * scale), join(repositoryRoot, "docs/brand/octave-app-icon.png"), "--out",
+        join(icons, `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`));
+    }
+  }
+  run("iconutil", "-c", "icns", icons, "-o", join(resources, "electron.icns"));
+  await buildDesktop(payload);
+  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "Octave", main: "main.js", type: "module", version: "0.0.0" }));
+  // The ACP adapters and native terminal helper resolve their dependencies at runtime.
+  const deploy = join(staging, "runtime");
+  run("pnpm", "--filter", "@octave/desktop", "deploy", "--legacy", "--prod", "--offline", deploy);
+  const modules = join(payload, "node_modules");
+  run("cp", "-Rc", join(deploy, "node_modules"), modules);
+  chmodSync(join(modules, "node-pty/prebuilds", "darwin-" + process.arch, "spawn-helper"), 0o755);
+  run("codesign", "--force", "--sign", "-", app);
+  run("codesign", "--verify", app);
+  const destination = join(out, "Octave.app");
+  rmSync(destination, { recursive: true, force: true });
+  renameSync(app, destination);
+  console.log("Built", destination);
+} finally {
+  rmSync(staging, { recursive: true, force: true });
+}

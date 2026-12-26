@@ -8,6 +8,8 @@
   },
   "scripts": {
     "postinstall": "pnpm --filter @octave/desktop exec install-electron --no",
+    "package:mac": "node tools/package-mac.ts",
+    "profiles": "node tools/profiles.ts",
     "dev": "node tools/dev.ts",
     "build": "node tools/build.ts",
     "start": "node tools/start.ts",

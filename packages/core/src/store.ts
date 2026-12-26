@@ -4,7 +4,7 @@ import { BriefStore } from "./brief/store.ts";
 import { DesignStore } from "./designs/store.ts";
 import { StartupError } from "./errors.ts";
 import { IdeaStore } from "./ideas/store.ts";
-import { migrate, transaction } from "./migrations.ts";
+import { migrate, migrations as schema, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
 import type { UsageRecord } from "./pricing/usage.ts";
 import { ReviewStore } from "./review/store.ts";
@@ -56,9 +56,20 @@ export class Store {
   readonly designs: DesignStore;
   readonly review: ReviewStore;
 
-  constructor(path: string, migrations?: readonly string[]) {
+  constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false) {
     this.#database = open(path);
     try {
+      if (backupBeforeMigration) {
+        const version = Number(this.#database.prepare("PRAGMA user_version").get()?.["user_version"]);
+        if (version > 0 && version < migrations.length) {
+          // Snapshot through SQLite under our exclusive lock so committed WAL pages are included.
+          try {
+            this.#database.prepare("VACUUM INTO ?").run(path + ".v" + version + "-" + Date.now() + ".bak");
+          } catch (error) {
+            throw new StartupError("migration-failed", error);
+          }
+        }
+      }
       migrate(this.#database, migrations);
     } catch (error) {
       this.#database.close();

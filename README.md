@@ -2,7 +2,17 @@
 
 A desktop workspace for brainstorming, design and parallel agent sessions.
 
-[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), but only when Octave starts with `--agents live`. Usage is kept for each model and compared with API prices ([results](docs/M1.5-A-results.md)), and each finished reply can show it ([results](docs/M1.6-B-results.md)). Passages of a reply can have comments that go out with the next message ([results](docs/M1.5-B3-results.md)). A message can also reach an agent while it works, and the agent choice shows what is left of each subscription ([results](docs/M1.7-results.md)). Each project keeps notes and suggestions in Ideas ([results](docs/M2-A-results.md)). An agent can draft the brief of a discussion, and an approved brief stays as it is ([results](docs/M3-A-results.md)). A discussion can hold HTML mockups beside the chat, in the Design Studio ([results](docs/M3-B-results.md)). A brief can carry the approved one, and leaves Octave as a folder that opens anywhere ([results](docs/M3-D-results.md)). A project can also name local repositories, whose changes a separate window shows for review without writing to them ([results](docs/M3-C-results.md)). By default, replies come from a scripted agent, and no credential or subscription is involved.
+[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), in the installed app or when a development launcher uses `--agents live`. Usage is kept for each model and compared with API prices ([results](docs/M1.5-A-results.md)), and each finished reply can show it ([results](docs/M1.6-B-results.md)). Passages of a reply can have comments that go out with the next message ([results](docs/M1.5-B3-results.md)). A message can also reach an agent while it works, and the agent choice shows what is left of each subscription ([results](docs/M1.7-results.md)). Each project keeps notes and suggestions in Ideas ([results](docs/M2-A-results.md)). An agent can draft the brief of a discussion, and an approved brief stays as it is ([results](docs/M3-A-results.md)). A discussion can hold HTML mockups beside the chat, in the Design Studio ([results](docs/M3-B-results.md)). A brief can carry the approved one, and leaves Octave as a folder that opens anywhere ([results](docs/M3-D-results.md)). A project can also name local repositories, whose changes a separate window shows for review without writing to them ([results](docs/M3-C-results.md)). In development, replies default to a scripted agent, and no credential or subscription is involved.
+
+## Daily use on macOS
+
+Open `/Applications/Octave.app` or run `open /Applications/Octave.app`. The app starts with live agents available and an empty workspace on first launch. Choose your agent before sending. The app always opens the same profile, independent of checkouts and development flags.
+
+- The database is `~/Library/Application Support/Octave/personal/data/octave.db`.
+- Before an existing database moves to a newer schema, Octave writes an SQLite snapshot alongside it as `octave.db.v<version>-<timestamp>.bak`. This covers the database only. Keep an independent backup of the personal folder.
+- Existing development profiles, including any named `personal`, stay separate. There is no automatic import.
+
+For a local build or update on the current Mac, run `pnpm install --frozen-lockfile` and `pnpm package:mac`. Quit Octave and use Finder to replace the application in Applications with `out/Octave.app`. The bundle is ad hoc signed for local use. Updating a checkout does not update the installed copy.
 
 ## Develop
 
@@ -26,6 +36,8 @@ Each worktree has its own profile, so its data survives a restart. The window sh
 Scenarios send their sample request once per profile. Add `--reset` to watch one again from the start, or to see `empty` without the data of an earlier scenario.
 
 Development profiles are in `~/Library/Application Support/Octave Development/profiles` on macOS. `OCTAVE_DEV_PROFILES` selects another folder.
+
+Run `pnpm profiles` for a read-only inventory of marked development profiles and their sizes. Git merges and worktree removal leave profiles behind. Unmatched means no currently registered checkout here has that path hash. A moved checkout or another clone can also account for an unmatched profile. Review any data you want to keep before considering removal.
 
 Hidden windows on macOS use a changed copy of Electron, `background-electron-<version>` in `~/Library/Application Support/Octave Development`. All worktrees share it, because macOS shows a "Verifying" window at the first start of every new copy. You can delete it. The next hidden start makes a new one, and macOS checks that one again.
 

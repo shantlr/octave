@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -128,4 +128,21 @@ test("decisions marked on a message keep that message and their order after the 
     { id: "a", discussionId: "d", sourceEntryId: "e", text: "Second", rationale: "", status: "withdrawn" },
   ]);
   store.close();
+});
+
+test("personal upgrades snapshot the previous schema and WAL data once", () => {
+  const first = ["CREATE TABLE example(value TEXT); INSERT INTO example VALUES ('original')"];
+  const next = [...first, "UPDATE example SET value = 'updated'"];
+  new Store(path, first, true).close();
+  new Store(path, next, true).close();
+  new Store(path, next, true).close();
+  const backups = readdirSync(folder).filter((name) => name.endsWith(".bak"));
+  expect(backups).toHaveLength(1);
+  const old = new DatabaseSync(join(folder, backups[0]!), { readOnly: true });
+  try {
+    expect(old.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(1);
+    expect(old.prepare("SELECT value FROM example").get()?.["value"]).toBe("original");
+  } finally {
+    old.close();
+  }
 });

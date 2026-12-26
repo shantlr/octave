@@ -80,9 +80,13 @@ function developmentFolder() {
   return join(base, "Octave Development");
 }
 
+export function developmentProfilesFolder() {
+  return process.env["OCTAVE_DEV_PROFILES"] ?? join(developmentFolder(), "profiles");
+}
+
 export function developmentProfile(name?: string): Launch["profile"] {
   if (name !== undefined && !isProfileName(name)) fail("A profile name has at most 28 lowercase letters, digits and hyphens, and does not start with a hyphen.");
-  const folder = process.env["OCTAVE_DEV_PROFILES"] ?? join(developmentFolder(), "profiles");
+  const folder = developmentProfilesFolder();
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const id = developmentProfileId(repositoryRoot, name);
   return { id, root: join(realpathSync(folder), id), kind: "development" };

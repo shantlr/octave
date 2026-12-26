@@ -8,6 +8,7 @@ export interface CoreSettings {
   launchId: string;
   scenario: ScenarioName;
   databasePath: string;
+  backupBeforeMigration?: boolean;
   logPath: string;
   stepDelay?: number;
   /** Lets a test drive the scripted agent. */

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { LaunchError, parseLaunch } from "../src/main/launch.ts";
 import { developmentProfileId, isProfileName } from "../../../tools/launch.ts";
-import { prepareProfile } from "../src/main/profile.ts";
+import { personalLaunch, prepareProfile } from "../src/main/profile.ts";
 
 let parent: string;
 beforeEach(() => {
@@ -75,4 +75,14 @@ test("a launch needs complete and valid settings", () => {
     ].map((value) => JSON.stringify(value)),
   ];
   for (const json of invalid) expect(() => parseLaunch(json)).toThrow(LaunchError);
+});
+
+test("the installed app has one persistent profile that development launchers cannot select", () => {
+  const daily = personalLaunch(parent);
+  expect(daily).toMatchObject({ agents: { mode: "live" }, scenario: "empty", hidden: false });
+  expect(daily.profile.root).toBe(join(parent, "Octave", "personal"));
+  const paths = prepareProfile(daily.profile);
+  expect(prepareProfile(personalLaunch(parent).profile)).toEqual(paths);
+  expect(() => prepareProfile({ ...daily.profile, kind: "development" })).toThrow(LaunchError);
+  expect(() => parseLaunch(JSON.stringify({ ...daily, agents: undefined }))).toThrow(LaunchError);
 });

@@ -150,7 +150,7 @@ export interface InstanceSummary {
   electronVersion: string;
 }
 
-export const profileKinds = ["development", "test"] as const;
+export const profileKinds = ["development", "test", "personal"] as const;
 export type ProfileKind = (typeof profileKinds)[number];
 
 export type SubmitResult =

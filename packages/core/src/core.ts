@@ -47,6 +47,7 @@ import { Store, type StoredRun, type StoredSteer } from "./store.ts";
 
 export interface CoreOptions {
   databasePath: string;
+  backupBeforeMigration?: boolean;
   scenario: Scenario;
   agent: AgentConnector;
   record: RecordDiagnostic;
@@ -105,7 +106,7 @@ export class Core {
 
   constructor(options: CoreOptions) {
     this.#options = options;
-    this.#store = new Store(options.databasePath);
+    this.#store = new Store(options.databasePath, undefined, options.backupBeforeMigration);
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
     this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
     this.review = new Review(this.#store, (work) => this.#accept(work));

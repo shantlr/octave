@@ -1,7 +1,19 @@
+import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize } from "node:path";
 import type { ProfileKind } from "@octave/contracts";
 import { LaunchError, type Launch } from "./launch.ts";
+
+/** Only the installed desktop app selects this profile. Development overrides never enter here. */
+export function personalLaunch(appData: string): Launch {
+  mkdirSync(appData, { recursive: true, mode: 0o700 });
+  const parent = join(realpathSync(appData), "Octave");
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  return {
+    profile: { id: "personal", kind: "personal", root: join(parent, "personal") },
+    launchId: randomUUID(), branch: "", scenario: "empty", hidden: false, agents: { mode: "live" },
+  };
+}
 
 const markerName = "octave-profile.json";
 const folders = ["user-data", "session", "data", "logs", "tmp", "downloads", "crashes"] as const;
