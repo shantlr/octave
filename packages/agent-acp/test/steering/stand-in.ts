@@ -69,7 +69,7 @@ export async function connect<Played extends Agent>(backendId: BackendId, agent:
   const { adapter, folder, close: closeAdapter } = await start(backendId, agent);
   const messages: SteerableMessage[] = [];
   const gate = gated(adapter.stream);
-  const connector = new AcpConnector({ folder, start: () => ({ ...adapter, stream: gate.stream }), batchTime: 1, limits });
+  const connector = new AcpConnector({ folder, source: "replay", start: () => ({ ...adapter, stream: gate.stream }), batchTime: 1, limits });
   const connection = connector.connectSteerable(
     run({ submissionId: "A", prompt: "A", selection: { backendId, modelId: null, thinkingId: null } }),
     (message) => messages.push(message),

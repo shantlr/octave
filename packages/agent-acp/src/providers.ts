@@ -28,7 +28,7 @@ export interface Provider {
   hidesFailedQuota: boolean;
 }
 
-const readingTools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"];
+export const readingTools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"];
 
 const claudeCode: Provider = {
   backendId: "claude-code",

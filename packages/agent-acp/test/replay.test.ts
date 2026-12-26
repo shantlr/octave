@@ -28,7 +28,7 @@ async function play(name: string, options: ReplayOptions = {}) {
   const backendId = recorded.manifest.backendId as keyof typeof choice;
   const mismatches: string[] = [];
   const messages: AgentMessage[] = [];
-  const connector = new AcpConnector({ folder, batchTime: 1, start: (_, cwd) => replay(recorded, cwd, { onMismatch: (reason) => mismatches.push(reason), ...options }) });
+  const connector = new AcpConnector({ folder, source: "replay", batchTime: 1, start: (_, cwd) => replay(recorded, cwd, { onMismatch: (reason) => mismatches.push(reason), ...options }) });
   const isResumed = name.endsWith("-2");
   const stops = recorded.manifest.scenario === "cancel";
   const connection = connector.connect(run({ selection: { backendId, ...choice[backendId] }, session: { id: "row", providerSessionId: isResumed ? "session-1" : null } }), (message) => {

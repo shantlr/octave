@@ -25,7 +25,7 @@ async function putOff() {
   const agent = new FakeClaude();
   const { adapter, folder, close: closeAdapter } = await start("claude-code", agent);
   const gate = gated(adapter.stream);
-  const connector = new AcpConnector({ folder, start: () => ({ ...adapter, stream: gate.stream }), batchTime: 1 });
+  const connector = new AcpConnector({ folder, source: "replay", start: () => ({ ...adapter, stream: gate.stream }), batchTime: 1 });
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
   const core = new Core({
     databasePath: join(folder, "octave.db"),
