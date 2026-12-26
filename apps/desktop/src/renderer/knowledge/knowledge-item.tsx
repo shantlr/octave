@@ -32,20 +32,23 @@ export function KnowledgeEntry({ item, status, note, isExcluded = false, place =
     <li ref={card} className="knowledge-entry" aria-label={item.text}>
       <div className="line">
         <small>
-          {kinds[item.kind]} · {label} · {item.topic}
+          {item.isEvidence ? "On record" : kinds[item.kind]} · {label} · {item.topic}
         </small>
         <Menu label={`Actions for ${item.topic}`} className="quiet entry-menu" icon={<Icon name="more" />}>
           <button disabled={disabled} onClick={() => void save(item, { action: isExcluded ? "include" : "exclude" })}>
             {isExcluded ? "Use here again" : "Exclude here"}
           </button>
-          {!isExcluded && (
+          {!isExcluded && !item.isEvidence && (
             <button disabled={disabled} onClick={() => onCorrection({ place, id: item.id, revision: item.revision, text: item.text })}>
               Correct for {target}…
             </button>
           )}
-          <button disabled={disabled} onClick={() => void save(item, { action: "undo" })}>
-            Undo last change for {target}
-          </button>
+          {/* Approvals and Git say this, so there is nothing to correct in words. */}
+          {!item.isEvidence && (
+            <button disabled={disabled} onClick={() => void save(item, { action: "undo" })}>
+              Undo last change for {target}
+            </button>
+          )}
         </Menu>
       </div>
       {isCorrecting ? <CorrectionForm item={item} correction={correction} actions={actions} onLeave={leave} /> : <p>{item.text}</p>}

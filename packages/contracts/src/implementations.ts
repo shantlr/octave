@@ -50,6 +50,8 @@ export interface Implementation {
   setup: { state: SetupState; exitCode: number | null; /** The end of what it printed. */ output: string };
   status: ImplementationStatus;
   issue: ImplementationIssue | null;
+  /** The person gave it up. The checkout, the branch and the discussion stay. */
+  isDropped: boolean;
   /** Set as soon as a merge was started. From there on, nothing works in the checkout any more. */
   completion: Completion | null;
 }
@@ -136,7 +138,11 @@ export interface LaunchRequest {
   setupCommand: string | null;
 }
 
-export type ImplementationCommand = ({ type: "implementation.launch" } & LaunchRequest) | { type: "implementation.decide"; implementationId: string; choice: ImplementationChoice };
+export type ImplementationCommand =
+  | ({ type: "implementation.launch" } & LaunchRequest)
+  | { type: "implementation.decide"; implementationId: string; choice: ImplementationChoice }
+  /** Says that the work is given up, or not after all. Changes no file and no branch. */
+  | { type: "implementation.drop"; implementationId: string; isDropped: boolean };
 
 /** Reads the repository, so its answer takes a moment. */
 export type ImplementationReadCommand = { type: "implementation.look"; repositoryId: string };
@@ -149,6 +155,7 @@ export interface ImplementationResults {
   "implementation.launch": LaunchResult;
   /** `not-applicable`: something changed since the window was drawn. */
   "implementation.decide": { status: "accepted" } | { status: "rejected"; reason: "unknown-implementation" | "not-applicable" };
+  "implementation.drop": { status: "accepted" } | { status: "rejected"; reason: "unknown-implementation" | "run-active" };
   "implementation.look": { status: "found"; base: LaunchBase } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
 }
 
@@ -158,6 +165,7 @@ export interface ImplementationBridge {
   look(repositoryId: string): Promise<ImplementationResults["implementation.look"]>;
   launch(request: LaunchRequest): Promise<LaunchResult>;
   decide(implementationId: string, choice: ImplementationChoice): Promise<ImplementationResults["implementation.decide"]>;
+  drop(implementationId: string, isDropped: boolean): Promise<ImplementationResults["implementation.drop"]>;
 }
 
 export const maxGoalLength = 4000;
@@ -180,6 +188,11 @@ export function parseImplementationCommand(input: Record<string, unknown>, read:
       read.fields("implementationId", "choice");
       const choice = implementationChoices.find((option) => option === input["choice"]) ?? read.refuse("Invalid choice");
       return { type: "implementation.decide", implementationId: id("implementationId"), choice };
+    }
+    case "implementation.drop": {
+      read.fields("implementationId", "isDropped");
+      const isDropped = input["isDropped"];
+      return { type: "implementation.drop", implementationId: id("implementationId"), isDropped: typeof isDropped === "boolean" ? isDropped : read.refuse("Invalid isDropped") };
     }
     case "implementation.launch": {
       read.fields("launchId", "source", "repositoryId", "baseRef", "base", "targetRef", "selection", "setupCommand", "autoPermissions");

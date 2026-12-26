@@ -195,9 +195,9 @@ export class Recall {
   }
 
   /** Fields are picked one by one, so nothing else that a record carries can reach a window. */
-  #view(discussionId: string, { id, revision, scope, topic, kind, state, text }: MemoryItem): KnowledgeItem {
+  #view(discussionId: string, { id, revision, scope, topic, kind, state, text, isEvidence }: MemoryItem): KnowledgeItem {
     const shown = scope.kind === "project" ? { kind: scope.kind, projectId: scope.projectId } : { kind: scope.kind };
-    return { id, revision, scope: shown, topic, kind, state, text, hasSource: this.#host.port.source(discussionId, { id, revision }) !== null };
+    return { id, revision, scope: shown, topic, kind, state, text, hasSource: this.#host.port.source(discussionId, { id, revision }) !== null, ...(isEvidence && { isEvidence }) };
   }
 
   /** Nothing can be taken out of the history that a provider keeps. The only way is a session that never had it. */

@@ -7,6 +7,7 @@ import { IdeaStore } from "./ideas/store.ts";
 import { CompletionStore } from "./completion/store.ts";
 import { ImplementationStore } from "./implementations/store.ts";
 import { MemoryStore } from "./memory/capture/store.ts";
+import { LifecycleStore } from "./memory/lifecycle/store.ts";
 import { migrate, migrations as schema, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
 import type { UsageRecord } from "./pricing/usage.ts";
@@ -60,6 +61,7 @@ export class Store {
   readonly review: ReviewStore;
   readonly implementations: ImplementationStore;
   readonly memory: MemoryStore;
+  readonly lifecycle: LifecycleStore;
   readonly completions: CompletionStore;
 
   constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false) {
@@ -88,6 +90,7 @@ export class Store {
     this.review = new ReviewStore(this.#database, this.completions);
     this.implementations = new ImplementationStore(this.#database, this.completions);
     this.memory = new MemoryStore(this.#database);
+    this.lifecycle = new LifecycleStore(this.memory);
   }
 
   close() {

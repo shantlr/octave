@@ -58,6 +58,11 @@ async function merge(octave: Octave, discussionId: string, more: { token?: strin
 }
 const blockOf = async (octave: Octave, discussionId: string) => (await octave.preview(discussionId)).blocked?.code;
 const cleaned = (octave: Octave, discussionId: string) => eventually(() => { const { state, issue } = octave.found(discussionId).completion!.cleanup; return state !== "pending" || issue !== null; }, "the cleanup");
+/** What agents in another discussion hear about the work. */
+const known = (octave: Octave, discussionId: string) => {
+  const other = octave.workspace().discussions.find(({ id, homeProjectId }) => id !== discussionId && homeProjectId === projectId)!;
+  return octave.core.knowledge.read(other.id, null).candidates.find(({ isEvidence, text }) => isEvidence && text.startsWith("Implementation"))!.text;
+};
 const parentsOf = (root: string, ref: string) => git(root, "rev-list", "--parents", "-1", ref).trim().split(" ").slice(1);
 
 test("a clean fast-forward moves the branch, the index and the files of the person together", async () => {
@@ -159,6 +164,19 @@ test("a double click merges once, and so do two clicks with different IDs", asyn
   expect(answers).toEqual([{ status: "merged", duplicate: false }, { status: "merged", duplicate: true }, { status: "rejected", reason: "already-started" }]);
   expect(await octave.complete(command)).toEqual({ status: "merged", duplicate: true });
   expect(git(root, "rev-list", "--count", "--merges", `${start}..main`).trim()).toBe("1");
+});
+
+test("the memory knows a merge right away, also of a commit that no look has seen, and into another branch", async () => {
+  const { octave, root, discussionId, source } = await prepared();
+  git(root, "branch", "develop");
+  expect(await octave.complete({ type: "completion.choose-target", discussionId, targetRef: "refs/heads/develop" })).toEqual({ status: "accepted" });
+  expect((await octave.preview(discussionId)).target).toMatchObject({ ref: "refs/heads/develop" });
+  expect(known(octave, discussionId)).not.toContain("merged");
+  expect(await merge(octave, discussionId)).toMatchObject({ status: "merged" });
+  await eventually(() => known(octave, discussionId).includes(`it is merged into develop. Git shows commit ${source.slice(0, 7)} there.`), "the evidence");
+  git(root, "branch", "--force", "develop", "main");
+  await octave.core.lookAtImplementations();
+  expect(known(octave, discussionId)).toContain("develop does not have commit");
 });
 
 test("two implementations for one branch: the second one has to be looked at again", async () => {
@@ -515,6 +533,8 @@ test.each(["recorded", "moved", "settled"] as const)("killed after “%s”, the
     expect(await again.complete(command)).toEqual({ status: "merged", duplicate: true });
     expect(head(root, "main")).toBe(after);
   }
+  // Also when Octave was gone before it could write it down.
+  await eventually(() => known(again, discussionId).includes(`it is merged into main. Git shows commit ${source.slice(0, 7)} there.`), "the evidence");
   expect(parentsOf(root, "main")).toEqual([target, source]);
   expect(git(root, "rev-list", "--count", "--merges", `${start}..main`).trim()).toBe("1");
   expect(git(root, "status", "--porcelain")).toBe("");
@@ -557,7 +577,8 @@ test("an implementation from before the upgrade suggests where it started, and k
   const path = join(folder, "octave.db");
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
-  database.exec(`ALTER TABLE projects DROP COLUMN auto_permissions; DROP TABLE implementation_completions; DROP TABLE repository_delivery; ALTER TABLE implementations DROP COLUMN target_ref; PRAGMA user_version = ${at}`);
+  // What came after it goes too, so the upgrade can do all of it again.
+  database.exec(`ALTER TABLE projects DROP COLUMN auto_permissions; DROP TABLE memory_lifecycle_items; DROP TABLE memory_lifecycle_events; DROP TABLE implementation_completions; DROP TABLE repository_delivery; ALTER TABLE implementations DROP COLUMN target_ref; PRAGMA user_version = ${at}`);
   database.close();
   const store = new Store(path);
   expect(store.implementations.findByDiscussion(discussionId)).toMatchObject({ targetRef: null, base: start, baseRef: "refs/heads/main", completion: null });

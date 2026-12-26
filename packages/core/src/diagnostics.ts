@@ -75,6 +75,8 @@ export type DiagnosticName =
   | "memory.job-started"
   | "memory.job-skipped"
   | "memory.job-ended"
+  | "lifecycle.observed"
+  | "lifecycle.look-failed"
   | "adapter.finished"
   | "adapter.checked"
   | "implementation.launched"

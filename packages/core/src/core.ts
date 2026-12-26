@@ -43,6 +43,7 @@ import { Ideas } from "./ideas/ideas.ts";
 import { runIdFor } from "./ids.ts";
 import type { MemoryPort } from "./memory/contract.ts";
 import { Capture, type MemoryOptions } from "./memory/capture/capture.ts";
+import { Lifecycle, type MergeClaim } from "./memory/lifecycle/lifecycle.ts";
 import { Recall, StaleKnowledge, type Context } from "./memory/recall/recall.ts";
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
@@ -123,6 +124,7 @@ export class Core {
   readonly #designs: Designs;
   readonly #implementations: Implementations;
   readonly #memory: Capture;
+  readonly #lifecycle: Lifecycle;
   /** For whoever answers a command about the memory. An edit here is a change like any other, so every window hears of it. */
   readonly knowledge: MemoryPort;
   readonly #recall: Recall;
@@ -166,6 +168,16 @@ export class Core {
       onLive: () => void this.#refreshRates(),
       cancelTimeout: options.cancelTimeout ?? 5000,
       options: options.memory ?? {},
+    });
+    this.#lifecycle = new Lifecycle({
+      store: this.#store,
+      record: options.record,
+      change: (work) => this.#change(work),
+      isBusy: (discussionId) => this.#isBusy(discussionId) || this.#implementations.isBusy(discussionId),
+      readFiles: async (discussionId, repositoryId) => {
+        const result = await this.review.read({ type: "review.files", discussionId, repositoryId });
+        return "changes" in result && typeof result.changes === "object" ? result.changes : undefined;
+      },
     });
     const { memory } = this.#store;
     this.knowledge = {
@@ -233,11 +245,16 @@ export class Core {
       afterStep: options.afterCompletionStep,
     });
     this.#memory.start();
+    this.#lifecycle.start();
   }
 
   handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): CommandResults[Type];
   handle(command: CoreCommand): CommandResults[CoreCommand["type"]] {
-    if (isReviewCommand(command)) return this.review.handle(command);
+    if (isReviewCommand(command)) {
+      const result = this.review.handle(command);
+      if (command.type === "review.mark-viewed" && command.isViewed) this.#lifecycle.noteViewed(command.discussionId);
+      return result;
+    }
     switch (command.type) {
       case "workspace.get": {
         const snapshot = this.#store.snapshot();
@@ -336,6 +353,8 @@ export class Core {
         return this.#accept(() => (this.#store.removeComment(discussionId, commentId) ? [{ type: "comments.removed", commentIds: [commentId] }] : []));
       }
       case "memory.preview":
+        this.#lifecycle.noteInterest();
+        return this.#recall.handle(command);
       case "memory.source":
       case "memory.edit":
       case "memory.past":
@@ -343,6 +362,8 @@ export class Core {
       case "implementation.launch":
       case "implementation.decide":
         return this.#implementations.handle(command);
+      case "implementation.drop":
+        return this.#lifecycle.drop(command.implementationId, command.isDropped);
       case "brief.save":
       case "brief.inspect":
       case "brief.draft":
@@ -378,6 +399,16 @@ export class Core {
   /** What a repository offers for a launch. */
   readImplementation(command: ImplementationReadCommand) {
     return this.#implementations.read(command);
+  }
+
+  /** For whatever merges the work of an implementation. Nothing counts as merged before Git confirms it. */
+  confirmMerge(claim: MergeClaim) {
+    return this.#lifecycle.confirmMerge(claim);
+  }
+
+  /** Looks at the branches of all implementations now, instead of within a minute. */
+  lookAtImplementations() {
+    return this.#lifecycle.look();
   }
 
   /** Merges finished work, and tidies up after it. */
@@ -418,6 +449,7 @@ export class Core {
   close() {
     this.#isClosed = true;
     this.#memory.close();
+    this.#lifecycle.close();
     this.review.close();
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     for (const link of [...this.#links.values()]) this.#closeLink(link);
@@ -430,7 +462,7 @@ export class Core {
   /** After `close`: waits for agents that worked in a checkout, but not for longer than this. */
   async settle(time: number) {
     const end = Date.now() + time;
-    await Promise.race([this.#completions.settle(), new Promise((resolve) => setTimeout(resolve, time).unref())]);
+    await Promise.race([Promise.all([this.#completions.settle(), this.#lifecycle.settle()]), new Promise((resolve) => setTimeout(resolve, time).unref())]);
     return this.#implementations.settle(Math.max(0, end - Date.now()));
   }
 
@@ -952,7 +984,8 @@ export class Core {
       this.#store.memory.takeChanges();
       const changes = work();
       this.#memory.observe(changes);
-      return [...changes, ...this.#ideas.observe(changes), ...this.#store.memory.takeChanges()];
+      const more = this.#lifecycle.observe(changes);
+      return [...changes, ...more, ...this.#ideas.observe(changes), ...this.#store.memory.takeChanges()];
     };
     for (const change of this.#store.transaction(save)) this.#options.onEvent({ ...change, sequence: ++this.#sequence });
   }

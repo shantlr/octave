@@ -5,6 +5,7 @@ import { StartupError } from "./errors.ts";
 import { briefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
 import { implementationsMigration } from "./implementations/migration.ts";
+import { lifecycleMigration } from "./memory/lifecycle/migration.ts";
 import { memoryMigration } from "./memory/capture/migration.ts";
 import { reviewMigration } from "./review/migration.ts";
 
@@ -231,6 +232,7 @@ export const migrations: readonly string[] = [
   memoryMigration,
   completionMigration,
   `ALTER TABLE projects ADD COLUMN auto_permissions INTEGER NOT NULL DEFAULT 0 CHECK (auto_permissions IN (0, 1));`,
+  lifecycleMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

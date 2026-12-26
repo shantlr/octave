@@ -14,10 +14,11 @@ const statusWords: Record<Exclude<ImplementationStatus, "started">, string> = {
 };
 
 /** Undefined when nothing is left to say about its checkout. */
-export function describeStatus({ status, issue, completion }: Implementation) {
+export function describeStatus({ status, issue, isDropped, completion }: Implementation) {
   if (completion?.status === "merging") return "Merging";
   if (completion?.status === "uncertain") return "Check merge";
   if (completion) return completion.cleanup.state === "pending" && completion.cleanup.issue ? "Cleanup pending" : "Merged";
+  if (isDropped) return "Dropped";
   if (status !== "started") return statusWords[status];
   return issue ? "Blocked" : undefined;
 }
@@ -26,7 +27,7 @@ export function describeStatus({ status, issue, completion }: Implementation) {
 export function needsPerson(implementation: Implementation) {
   const { completion } = implementation;
   if (completion) return completion.status === "uncertain" || (completion.cleanup.state === "pending" && completion.cleanup.issue !== null);
-  return implementation.status !== "setting-up" && choicesFor(implementation).length > 0;
+  return !implementation.isDropped && implementation.status !== "setting-up" && choicesFor(implementation).length > 0;
 }
 
 /** Why its agent gets nothing now. Undefined when it does. */

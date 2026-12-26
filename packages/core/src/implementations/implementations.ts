@@ -109,7 +109,7 @@ export class Implementations {
     this.recovered = this.#worktrees ? this.#recoverAll(this.#worktrees).catch((error: unknown) => void (error instanceof Closed || host.record("worktree.failed", { reason: "unexpected" }))) : Promise.resolve();
   }
 
-  handle(command: ImplementationCommand): ImplementationResults[ImplementationCommand["type"]] {
+  handle(command: Exclude<ImplementationCommand, { type: "implementation.drop" }>): ImplementationResults["implementation.launch" | "implementation.decide"] {
     return command.type === "implementation.launch" ? this.#launch(command) : this.#decide(command.implementationId, command.choice);
   }
 

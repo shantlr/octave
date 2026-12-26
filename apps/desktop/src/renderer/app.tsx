@@ -121,7 +121,7 @@ export function App() {
   const attempt = async (work: () => Promise<{ status: string; reason?: string }>) => {
     const result = await work().catch(() => ({ status: "failed", reason: undefined }));
     const isDone = result.status === "accepted";
-    setProblem(isDone ? "" : result.reason === "run-active" ? (workspace?.implementations.some(({ discussionId, completion }) => discussionId === selectedId && completion) ? "The work is being merged or cleaned up. Wait a moment, then close the discussion." : "The agent is still working. Stop it before you close the discussion.") : result.reason === "draft-active" ? "A brief is still being drafted. Stop it in Handoff before you close the discussion." : result.reason === "unknown-branch" ? "The branch for merges is not there any more. Choose another one." : "That change was not saved. Try again.");
+    setProblem(isDone ? "" : result.reason === "run-active" ? (workspace?.implementations.some(({ discussionId, completion }) => discussionId === selectedId && completion) ? "The work is being merged or cleaned up. Wait a moment, then try again." : "The agent is still working. Stop it first.") : result.reason === "draft-active" ? "A brief is still being drafted. Stop it in Handoff before you close the discussion." : result.reason === "unknown-branch" ? "The branch for merges is not there any more. Choose another one." : "That change was not saved. Try again.");
     return isDone;
   };
 
@@ -280,7 +280,11 @@ export function App() {
           onClose={() => void attempt(() => window.octave.closeDiscussion(discussion.id))}
           onLinks={() => setPanel({ type: "links" })}
           menuItems={
-            !implementation && (
+            implementation ? (
+              <button disabled={coreStopped} title="Changes no file and no branch" onClick={() => void attempt(() => window.octave.implementations.drop(implementation.id, !implementation.isDropped))}>
+                {implementation.isDropped ? "Take this work up again" : "Drop this work"}
+              </button>
+            ) : (
               <button disabled={coreStopped} onClick={() => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id)}>
                 Quick fix…
               </button>

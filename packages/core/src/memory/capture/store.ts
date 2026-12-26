@@ -7,7 +7,7 @@ import { Sql } from "./sql.ts";
 import { isAboutWork, wordsOf } from "./words.ts";
 
 type State = MemoryItem["state"];
-type Cause = "captured" | "superseded" | "written" | "corrected" | "withdrawn" | "undone" | "restored";
+type Cause = "captured" | "superseded" | "written" | "corrected" | "withdrawn" | "undone" | "restored" | "observed";
 
 interface CurrentRow {
   id: string;
@@ -23,6 +23,7 @@ interface CurrentRow {
   sourceId: string;
   cause: Cause;
   position: number;
+  isEvidence: number;
 }
 
 /** With what a report has to respect. */
@@ -59,11 +60,15 @@ export interface NewItem {
 export const readLimits = { matches: 40, standing: 80, others: 40, words: 32 } as const;
 
 const currentColumns = `item.id, item.revision, item.scope, item.discussion_id AS discussionId, item.topic, item.kind, item.decision_id AS decisionId, item.state, item.text, item.source_id AS sourceId, item.cause, item.position,
+  EXISTS (SELECT 1 FROM memory_lifecycle_items WHERE item_id = item.id) AS isEvidence,
   (SELECT json_group_array(project_id) FROM (SELECT project_id FROM memory_item_projects WHERE item_id = item.id ORDER BY project_id)) AS projectIds`;
 
-/** `?1` is the discussion. Linked projects give nothing: a shared discussion is no permission to read the memory of both. */
-const visible = `(item.scope = 'personal' OR (item.scope = 'discussion' AND item.discussion_id = ?1) OR (item.scope IN ('project', 'shared')
-  AND EXISTS (SELECT 1 FROM memory_item_projects WHERE item_id = item.id AND project_id = (SELECT home_project_id FROM discussions WHERE id = ?1))))`;
+/**
+ * `?1` is the discussion. Linked projects give nothing: a shared discussion is no permission to read the memory of both. An
+ * implementation has its scope in front of every session, so it does not hear about itself.
+ */
+const visible = `(NOT EXISTS (SELECT 1 FROM memory_lifecycle_items AS own JOIN implementations AS work ON work.id = own.implementation_id OR work.revision_id = own.revision_id WHERE own.item_id = item.id AND work.discussion_id = ?1) AND (item.scope = 'personal' OR (item.scope = 'discussion' AND item.discussion_id = ?1) OR (item.scope IN ('project', 'shared')
+  AND EXISTS (SELECT 1 FROM memory_item_projects WHERE item_id = item.id AND project_id = (SELECT home_project_id FROM discussions WHERE id = ?1)))))`;
 
 const byPerson = new Set<Cause>(["written", "corrected", "withdrawn", "undone", "restored"]);
 
@@ -180,9 +185,9 @@ export class MemoryStore implements MemoryPort {
     if (this.#sql.run(`UPDATE memory_manifests SET delivered_at = ? WHERE run_id = ? AND delivered_at IS NULL`, this.#sql.tick(), runId) > 0) this.#isChanged = true;
   }
 
-  /** Everything that a report of this discussion can repeat, contradict or replace. */
+  /** Everything that a report of this discussion can repeat, contradict or replace. Evidence is not among it, because no words can change that. */
   known(discussionId: string): KnownItem[] {
-    const rows = this.#sql.all<CurrentRow>(`SELECT ${currentColumns} FROM memory_current AS item WHERE ${visible} ORDER BY item.position`, discussionId);
+    const rows = this.#sql.all<CurrentRow>(`SELECT ${currentColumns} FROM memory_current AS item WHERE item.id NOT IN (SELECT item_id FROM memory_lifecycle_items) AND ${visible} ORDER BY item.position`, discussionId);
     const replacedAt = new Map(
       this.#sql
         .all<{ id: string; position: number }>(`SELECT item.id, max(source.position) AS position FROM memory_current AS item JOIN memory_sources AS source ON source.item_id = item.replaced_by GROUP BY item.id`)
@@ -229,6 +234,26 @@ export class MemoryStore implements MemoryPort {
     const sourceId = existing?.text === text ? existing.sourceId : this.#addSource(id, discussionId, { excerpt: text, entryId: sourceEntryId, position: this.#sql.tick() });
     const cause: Cause = !existing ? "written" : existing.state === status ? "corrected" : status === "withdrawn" ? "withdrawn" : "restored";
     this.#append({ id, revision: existing?.revision ?? 0, topic: "Decision" }, { state: status, text, sourceId, cause });
+  }
+
+  /** Says what evidence shows about an approved brief or an implementation. A new revision only when the words or the state change. */
+  observe(
+    subject: { revisionId: string } | { implementationId: string },
+    { projectId, discussionId, topic, state, text, excerpt, replacedBy }: { projectId: string; discussionId: string; topic: string; state: State; text: string; excerpt: string; replacedBy?: { id: string } | undefined },
+  ) {
+    const [column, value] = "revisionId" in subject ? (["revision_id", subject.revisionId] as const) : (["implementation_id", subject.implementationId] as const);
+    const itemOf = (id: string) => this.#sql.get<{ id: string }>(`SELECT item_id AS id FROM memory_lifecycle_items WHERE ${column} = ?`, id)?.id;
+    const known = itemOf(value);
+    const existing = known === undefined ? undefined : this.#byId(known);
+    if (existing?.text === text && existing.state === state) return;
+    const id = existing?.id ?? randomUUID();
+    if (!existing) {
+      this.#addItem(id, { scope: { kind: "project", projectId }, topic, kind: "observation", decisionId: null });
+      this.#sql.run(`INSERT INTO memory_lifecycle_items (item_id, ${column}) VALUES (?, ?)`, id, value);
+    }
+    const sourceId = this.#addSource(id, discussionId, { excerpt, entryId: null, position: this.#sql.tick() });
+    const successor = replacedBy && itemOf(replacedBy.id);
+    this.#append({ id, revision: existing?.revision ?? 0, topic: existing?.topic ?? topic }, { state, text, sourceId, cause: "observed", ...(successor !== undefined && { replacedBy: successor }) });
   }
 
   /** Makes the index again from the statements. */
@@ -305,6 +330,7 @@ export class MemoryStore implements MemoryPort {
   }
 
   #nextRevision(discussionId: string, item: CurrentRow, edit: MemoryEdit) {
+    if (item.isEvidence === 1) return undefined;
     if (item.scope === "shared" && !this.isFromProjectOf(discussionId, item.id)) return undefined;
     if (edit.action === "correct") {
       const text = storableText(edit.text).trim();
@@ -396,9 +422,9 @@ export class MemoryStore implements MemoryPort {
   }
 }
 
-function toItem({ id, revision, scope, discussionId, projectIds, topic, kind, decisionId, state, text, sourceId }: CurrentRow): MemoryItem {
+function toItem({ id, revision, scope, discussionId, projectIds, topic, kind, decisionId, state, text, sourceId, isEvidence }: CurrentRow): MemoryItem {
   const projects = JSON.parse(projectIds ?? "[]") as string[];
-  return { id, revision, scope: scopeOf(scope, discussionId, projects), topic, kind, state, text, sourceId, ...(decisionId !== null && { decisionId }) };
+  return { id, revision, scope: scopeOf(scope, discussionId, projects), topic, kind, state, text, sourceId, ...(decisionId !== null && { decisionId }), ...(isEvidence === 1 && { isEvidence: true as const }) };
 }
 
 function scopeOf(kind: MemoryScope["kind"], discussionId: string | null, projectIds: string[]): MemoryScope {

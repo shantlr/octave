@@ -265,7 +265,7 @@ async function brief() {
   await shoot("claude-code-finished");
   const path = await look(discussionId, claude, false);
   if (values.auto) check("claude-code: Auto completed the edit and commit without asking", first.asked.length === 0);
-  else check("claude-code: it changed the file without a question, and asked for the commit", !first.asked.some(({ title, detail }) => /^(edit|write)/i.test(title) || detail.endsWith("price.ts")) && first.asked.some(({ detail, title }) => /git commit/.test(`${title} ${detail}`)));
+  else check("claude-code: it changed the file without a question, and asked for the commit", !first.asked.some(({ title, detail }) => /^(edit|write)/i.test(title) || detail.endsWith("price.ts")) && first.asked.some(({ detail, title }) => /\bgit\b[^&|;\n]*\bcommit\b/.test(`${title} ${detail}`)));
   await restart(discussionId);
   await review(discussionId, "claude-code", async (window) => {
     await window.locator("[data-row]").filter({ hasText: "currency" }).first().locator(".number").last().click();

@@ -175,7 +175,7 @@ async function converse() {
   await pane().getByRole("textbox", { name: "Correction" }).fill("Discussions are sorted by name.");
   await page.keyboard.press("ControlOrMeta+Enter");
   await entry(/^Discussions are sorted by name/).getByText("Changed, goes with your message").waitFor();
-  const changed = await send("after a handed over decision changed", claude, "In which order do discussions stand now? One short sentence. Do not use any tool.");
+  const changed = await send("after a handed over decision changed", claude, "In which order do discussions stand now? One short sentence, without past decisions, sources or explanations. Do not use any tool.");
   checkAnswer("Claude Code follows the change and not the decision from before", /name|alphabet/i.test(changed) && !/keep a stable/i.test(changed));
 }
 

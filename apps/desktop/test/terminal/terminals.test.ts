@@ -168,7 +168,8 @@ describe("what a review found", () => {
     await until(() => existsSync(join(bindings[0]!.path, "finished-2")));
     expect(one.received()).toBeLessThan(1000);
     terminals.setVisible(one.viewId, true);
-    await until(() => one.events.at(-1)!.type !== "output" && one.text().includes("all-2"));
+    // The shell writes the file before its last line, so that line is in the screen or right behind it.
+    await until(() => one.text().includes("all-2"));
     expect(one.events.filter(({ type }) => type === "screen")).toHaveLength(2);
   });
 

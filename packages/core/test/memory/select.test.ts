@@ -116,3 +116,14 @@ test("corrected records go first, and one without room is reported", () => {
   expect(ids(selection)).toEqual(expect.arrayContaining(["a", "fact"]));
   expect(selection.untold.map(({ id }) => id)).toEqual(["b", "c"]);
 });
+
+test("the outcomes of many implementations leave room for the rules", () => {
+  const outcome = (id: string, topic: string) => item(id, `Implementation of the quick fix “${topic}” in the repository shop: it has commits that main does not have, so Octave knows of no merge. A squash or a rebase would look the same. This is what Octave last saw.`, { kind: "observation", isEvidence: true, topic });
+  const rule = item("rule", "Amounts are whole numbers", { topic: "Rounding" });
+  const outcomes = (topic: string) => Array.from({ length: 10 }, (_, index) => outcome(`o${index}`, `${topic} ${index}`));
+  // Its fixed sentences are no topic.
+  expect(ids(select([...outcomes("Colors"), rule], { topic: "Add the export and commit it" }))).toEqual(["rule"]);
+  const selected = ids(select([...outcomes("Export"), rule], { topic: "Add the export and commit it" }));
+  expect(selected.slice(0, 3)).toEqual(["o0", "o1", "rule"]);
+  expect(selected.length).toBeGreaterThan(3);
+});

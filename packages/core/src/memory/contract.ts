@@ -16,6 +16,7 @@ export interface MemoryItem extends MemoryRef {
   text: string;
   sourceId: string; // Opaque. Resolve only after a fresh visibility check.
   decisionId?: string; // Existing manual decision, for deduplication.
+  isEvidence?: true; // Made by Octave from approvals and Git. No report or edit can change what it says.
 }
 
 export interface MemoryFrame {

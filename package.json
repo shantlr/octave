@@ -27,6 +27,7 @@
     "live:capture": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/capture.ts",
     "live:completion": "node packages/agent-acp/live/completion-desktop.ts",
     "live:desktop": "node packages/agent-acp/live/desktop.ts",
+    "live:evidence": "node packages/agent-acp/live/evidence-desktop.ts",
     "live:handoff": "node packages/agent-acp/live/handoff-desktop.ts",
     "live:implementation": "node packages/agent-acp/live/implementation-desktop.ts",
     "live:memory": "node packages/agent-acp/live/memory-desktop.ts",

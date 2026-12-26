@@ -7,6 +7,8 @@ import { termsOf } from "./terms.ts";
 export const knowledgeLimit = 2000;
 /** More records than this are a dump and no selection. */
 const maxItems = 12;
+/** The outcomes of a project grow in number, and must not take the room of its rules. More of them only get what is left. */
+const maxEvidenceFirst = 2;
 
 export interface SelectionSource {
   candidates: readonly MemoryItem[];
@@ -62,7 +64,8 @@ export const decisionOf = (item: MemoryItem, decisions: readonly DecisionRecord[
 export function selectKnowledge({ candidates, excludedIds, sent, decisions, handedOver, topic, corrected = new Set(), homeProjectId, limit }: SelectionSource): Selection {
   const wanted = termsOf(topic);
   const overlap = (text: string) => [...termsOf(text)].filter((term) => wanted.has(term)).length;
-  const relevance = (item: MemoryItem) => 3 * overlap(item.topic) + overlap(item.text);
+  // The sentences of evidence are always the same, so only its topic says what it is about.
+  const relevance = (item: MemoryItem) => 3 * overlap(item.topic) + (item.isEvidence ? 0 : overlap(item.text));
   const withdrawnDecisions = new Set(decisions.filter(({ status }) => status === "withdrawn").map(({ id }) => id));
 
   const used: Selected[] = [];
@@ -112,7 +115,8 @@ export function selectKnowledge({ candidates, excludedIds, sent, decisions, hand
     }
     return isTaken;
   };
-  for (const item of pool) {
+  const later = new Set(pool.filter(({ id, isEvidence }) => isEvidence && !corrected.has(id)).slice(maxEvidenceFirst));
+  for (const item of [...pool.filter((item) => !later.has(item)), ...later]) {
     // Rules can matter without sharing a word with the message. A problem or a fact elsewhere in the project does not.
     if (corrected.has(item.id) || isGuidance(item) || item.scope.kind === "discussion" || relevance(item) > 0) take(item);
     else related.push({ item, reason: "unrelated" });

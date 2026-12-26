@@ -18,6 +18,8 @@ export interface KnowledgeItem extends KnowledgeRef {
   text: string;
   /** The words it came from can be shown here. */
   hasSource: boolean;
+  /** Octave made it from approvals and Git. It can be left out of a discussion, and nothing else. */
+  isEvidence?: true;
 }
 
 /**

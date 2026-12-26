@@ -42,10 +42,11 @@ const columnOf: Record<keyof Progress, string> = {
 const select = `
   SELECT i.id, i.request, i.discussion_id AS discussionId, i.planning_discussion_id AS planningDiscussionId, i.repository_id AS repositoryId, r.path AS repositoryPath,
     i.scope, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
-    i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue, i.target_ref AS targetRef
+    i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue, i.target_ref AS targetRef,
+    (SELECT kind FROM memory_lifecycle_events WHERE implementation_id = i.id AND kind IN ('dropped', 'resumed') ORDER BY id DESC LIMIT 1) IS 'dropped' AS isDropped
   FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id`;
 
-interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" | "setup" | "issue" | "repositoryName" | "completion"> {
+interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" | "setup" | "issue" | "repositoryName" | "isDropped" | "completion"> {
   request: string;
   scope: string;
   agent: string;
@@ -53,6 +54,7 @@ interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" |
   setupExitCode: number | null;
   setupOutput: string;
   issue: string | null;
+  isDropped: number;
 }
 
 /** The implementations of a profile. The connection belongs to the store of the core. */
@@ -124,7 +126,7 @@ export class ImplementationStore {
   }
 
   #read(sql: string, ...values: SQLInputValue[]): StoredImplementation[] {
-    return (this.#database.prepare(sql).all(...values) as unknown as Row[]).map(({ request, scope, agent, setupState, setupExitCode, setupOutput, issue, ...row }) => ({
+    return (this.#database.prepare(sql).all(...values) as unknown as Row[]).map(({ request, scope, agent, setupState, setupExitCode, setupOutput, issue, isDropped, ...row }) => ({
       ...row,
       repositoryName: basename(row.repositoryPath) || row.repositoryPath,
       request: JSON.parse(request) as LaunchRequest,
@@ -132,12 +134,13 @@ export class ImplementationStore {
       agent: JSON.parse(agent) as AgentSelection,
       setup: { state: setupState, exitCode: setupExitCode, output: setupOutput },
       issue: issue === null ? null : (JSON.parse(issue) as ImplementationIssue),
+      isDropped: isDropped === 1,
       completion: this.#completions.view(row.id),
     }));
   }
 }
 
 /** Picked one by one, because a window gets no path of a checkout that it could send back. */
-export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue, targetRef, completion }: StoredImplementation): Implementation {
-  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue, targetRef, completion };
+export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue, isDropped, targetRef, completion }: StoredImplementation): Implementation {
+  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue, isDropped, targetRef, completion };
 }

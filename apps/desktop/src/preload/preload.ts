@@ -92,6 +92,7 @@ const bridge: OctaveBridge = {
     look: (repositoryId) => send({ type: "implementation.look", repositoryId }),
     launch: (request) => send({ type: "implementation.launch", ...request }),
     decide: (implementationId, choice) => send({ type: "implementation.decide", implementationId, choice }),
+    drop: (implementationId, isDropped) => send({ type: "implementation.drop", implementationId, isDropped }),
   },
   completion: {
     saveDelivery: (repositoryId, delivery) => send({ type: "delivery.save", repositoryId, delivery }),

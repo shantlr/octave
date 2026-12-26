@@ -251,7 +251,7 @@ test("a launch settles nothing new for the memory, and what the person says ther
   const [, message] = /has the reference (m-[0-9a-f]+)/.exec(later.run.prompt)!;
   later.run.tool!.call({ items: [{ message, quote: "Prices are always whole numbers", kind: "decision", status: "settled", topic: "Prices", statement: "Prices are whole numbers" }] });
   later.reply();
-  expect(octave.core.knowledge.read(diagnostics, null).candidates).toMatchObject([{ text: "Prices are whole numbers", scope: { kind: "project" } }]);
+  expect(octave.core.knowledge.read(diagnostics, null).candidates.filter(({ isEvidence }) => !isEvidence)).toMatchObject([{ text: "Prices are whole numbers", scope: { kind: "project" } }]);
 });
 
 test("the same launch twice is one implementation, and another one with its ID is refused", async () => {

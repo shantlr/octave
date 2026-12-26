@@ -108,7 +108,7 @@ Ran on 26 December 2026, in a hidden Octave with a made-up repository. The last 
 - Two profiles of Octave do not share a lock. Git still refuses to move a branch from another commit than the expected one.
 - Changed files in Git LFS block a merge into a folder that is checked out. Submodules get their new commit, but their folders are not updated.
 - An `.env` inside an ignored folder like `dist` is not named, because the whole folder counts as something that can be made again.
-- A merge that you make yourself outside of Octave is not detected.
+- A merge that you make yourself outside of Octave does not complete the work here. The project memory does see it ([Memory D](Memory-D-results.md)).
 
 ## Bringing it into the installed app
 
@@ -118,4 +118,4 @@ Merging is not in the installed app before this branch is in main and the app wa
     git merge jean-claude/finish-merge-cleanup-recovery-flow-7RzN    # after a commit on that branch
     pnpm update:app
 
-The database gets migration 17, after the one of Memory A. Memory D also adds one. Whichever comes second into main goes to the end of the list and becomes 18.
+The database gets migration 17, after the one of Memory A. The one of Memory D comes later in the list.

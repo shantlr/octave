@@ -51,3 +51,9 @@ test("a sent comment names the base next to HEAD, and older ones without it are 
   expect(newer).toContain(`base ${"c".repeat(10)}`);
   for (const text of [older, newer]) expect(readCodeComments(text)?.comments).toMatchObject([{ path: "a.ts" }]);
 });
+
+test("only a clear yes or no drops work", () => {
+  const command = { type: "implementation.drop", implementationId: "i", isDropped: true };
+  expect(parseCommand(command)).toEqual(command);
+  for (const wrong of [{ ...command, isDropped: "yes" }, { type: command.type, implementationId: "i" }, { ...command, reason: "merged" }]) expect(() => parseCommand(wrong)).toThrow(InvalidCommandError);
+});
