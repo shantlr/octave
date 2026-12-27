@@ -102,6 +102,27 @@ const shot = async (page: Page, name: string) => {
   if (process.env["OCTAVE_SCREENSHOTS"]) await page.screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], `${name}.png`), animations: "disabled" });
 };
 
+test("new discussion reviews the starting branch before launching an implementation", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  git(root, "branch", "develop");
+  const octave = await open(lab, agents, "discussion-launch", root);
+  const { page } = octave;
+  await page.evaluate((agent) => (globalThis as unknown as Window).octave.saveDefaultAgent(agent), claudeCode);
+  await page.keyboard.press("ControlOrMeta+n");
+  await page.keyboard.press("ControlOrMeta+i");
+  await page.getByLabel("Implementation goal").fill("Review the draft.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const branch = page.getByLabel("Starting branch");
+  await expect(branch).toBeFocused();
+  await expect(branch).toHaveValue("refs/heads/main");
+  expect((await workspace(octave)).implementations).toHaveLength(0);
+  await octave.screenshot("discussion-branch");
+  await branch.selectOption({ label: "develop" });
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(button(octave, "Goal")).toBeVisible();
+  expect((await workspace(octave)).implementations).toMatchObject([{ baseRef: "refs/heads/develop" }]);
+});
+
 test("the transcript expands the system prompt for the current session", async ({ lab, agents }) => {
   const octave = await open(lab, agents, "prompts", createApp(lab));
   const checkPrompt = async (expected: string) => {

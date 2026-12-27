@@ -53,7 +53,7 @@ test("a new discussion asks again about an agent that was not available", async 
   const octave = await lab.open("asks-again", { agents });
   await octave.page.evaluate((agent) => (globalThis as unknown as Page).octave.saveDefaultAgent(agent), claude);
   await octave.page.locator(".new-discussion").click();
-  await octave.page.getByLabel("Initial prompt").fill("Read the note");
+  await octave.page.getByLabel("First message").fill("Read the note");
   await expect(octave.page.getByRole("button", { name: "Create and send" })).toBeVisible({ timeout: 10_000 });
   await octave.page.keyboard.press("ControlOrMeta+Enter");
   await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");

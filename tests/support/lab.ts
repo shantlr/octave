@@ -48,7 +48,7 @@ export class Instance {
   get launchId() { return this.launch.launchId; }
   get scenario() { return this.launch.scenario; }
 
-  get message() { return this.page.getByRole("textbox", { name: "Message" }); }
+  get message() { return this.page.getByRole("textbox", { name: "Message", exact: true }); }
   get reply() { return this.page.getByTestId("reply-text"); }
   get permission() { return this.page.getByRole("region", { name: "Permission request" }); }
 

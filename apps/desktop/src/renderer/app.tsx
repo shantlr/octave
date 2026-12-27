@@ -127,10 +127,11 @@ export function App() {
     setProblem("");
     setPanel({ type: "discussion", projectId, ...(panel?.type === "settings" && { returnTo: panel.page }) });
   };
-  const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, title?: string) => {
-    const unused = title === undefined && workspace ? findUnused(workspace, projectId) : undefined;
+  const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean) => {
+    const unused = workspace ? findUnused(workspace, projectId) : undefined;
     const discussionId = unused?.id ?? `discussion-${crypto.randomUUID()}`;
-    if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId, title)))) return;
+    if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId)))) return;
+    if (explicit && agent && !(await attempt(() => window.octave.chooseAgent(discussionId, agent)))) return;
     if (prompt) {
       // Saved first, because the core removes the draft together with accepting the message. Afterwards, a sent prompt could come back as a draft.
       const isSaved = await window.octave.saveDraft(discussionId, prompt).then(({ status }) => status === "saved", () => false);
@@ -344,6 +345,7 @@ export function App() {
               problem={problem}
               coreStopped={coreStopped}
               onStart={newDiscussion}
+              onLaunched={openDiscussion}
               onClose={() => setPanel(panel.returnTo && { type: "settings", page: panel.returnTo })}
             />
           )}

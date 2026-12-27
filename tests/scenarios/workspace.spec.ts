@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { channels } from "@octave/contracts";
+import { channels, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance } from "../support/lab.ts";
 import { choose, field } from "../support/select.ts";
@@ -605,23 +605,74 @@ test("new discussion waits for confirmation from the sidebar or shortcut", async
   await expect(page.locator(".discussion")).toHaveCount(before);
   await page.keyboard.press("ControlOrMeta+n");
   await onlyDialog(octave, "New discussion");
-  await page.getByRole("textbox", { name: "Title" }).fill("Ticket refunds");
-  await choose(page, "Project", "OES");
+  await page.getByRole("navigation", { name: "Project" }).getByRole("button", { name: "OES" }).click();
+  await page.getByLabel("Model", { exact: true }).selectOption({ label: "Brief" });
+  await expect(page.getByLabel("Thinking level")).toHaveCount(0);
   await page.getByRole("button", { name: "Create discussion" }).click();
-  await expect(octave.row("OES", "Ticket refunds")).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("button", { name: "Agent for this discussion" })).toContainText("Sample agent · Brief");
+  await expect(octave.row("OES", "New discussion")).toHaveAttribute("aria-current", "true");
 });
 
-test("new discussion sends the initial prompt once and keeps the chosen title", async ({ lab }) => {
+test("new discussion keeps the draft across project shortcuts, resizing and implementation review", async ({ lab }) => {
+  const octave = await lab.open("discussion-keys");
+  const { page } = octave;
+  await page.keyboard.press("ControlOrMeta+n");
+  const prompt = page.getByLabel("First message");
+  await expect(prompt).toBeFocused();
+  await octave.screenshot("discussion-empty");
+  const picks = page.locator("dialog nav button");
+  await prompt.fill("Review the draft.");
+  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("ControlOrMeta+ArrowUp");
+  await expect(picks.last()).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ControlOrMeta+ArrowDown");
+  await expect(picks.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(prompt).toBeFocused();
+  const divider = page.getByRole("separator", { name: "Project sidebar width" });
+  await divider.press("ArrowRight");
+  await expect(divider).toHaveAttribute("aria-valuenow", "184");
+  const box = (await divider.boundingBox())!;
+  await page.mouse.move(box.x + 6, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 65, box.y + 40);
+  await page.mouse.up();
+  await expect(divider).toHaveAttribute("aria-valuenow", "243");
+  await page.mouse.move(10, 10);
+  await prompt.focus();
+  await octave.screenshot("discussion-resized");
+  await divider.dblclick();
+  await expect(divider).toHaveAttribute("aria-valuenow", "176");
+  await page.keyboard.press("ControlOrMeta+i");
+  await expect(page.getByLabel("Implementation goal")).toHaveValue("Review the draft.");
+  await octave.screenshot("discussion-implementation");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByRole("button", { name: "Edit goal" })).toBeVisible();
+  await octave.screenshot("discussion-review");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+i");
+  await expect(prompt).toHaveValue("Review the draft.");
+  await expect(picks.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(prompt).toBeFocused();
+});
+
+test("new discussion sends the initial prompt once with the chosen model", async ({ lab }) => {
   const octave = await lab.open("initial-prompt");
   const { page } = octave;
   await page.locator(".new-discussion").click();
-  const prompt = page.getByLabel("Initial prompt");
+  const prompt = page.getByLabel("First message");
   await expect(prompt).toBeFocused();
   await prompt.fill("Review the draft.\nList three questions.");
-  await page.locator("#discussion-title").fill("Draft review");
-  await choose(page, "Project", "OES");
-  await page.getByRole("button", { name: "Create and send" }).click();
-  await expect(octave.row("OES", "Draft review")).toHaveAttribute("aria-current", "true");
+
+  await page.getByRole("navigation", { name: "Project" }).getByRole("button", { name: "OES" }).click();
+  await page.getByLabel("Model", { exact: true }).selectOption({ label: "Detailed" });
+  await page.getByLabel("Thinking level").selectOption({ label: "High" });
+  await expect(prompt).toBeFocused();
+  await expect(page.locator("dialog .primary kbd")).toHaveText(process.platform === "darwin" ? "⌘↵" : "Ctrl+↵");
+  await octave.screenshot("discussion-send");
+  await prompt.press("ControlOrMeta+Enter");
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agent for this discussion" })).toContainText("Detailed · High");
+  await expect(octave.row("OES", "Review the draft.")).toHaveAttribute("aria-current", "true");
   await expect(page.getByText("Review the draft. List three questions.", { exact: true })).toHaveCount(1);
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("");
 });
@@ -631,14 +682,14 @@ test("new discussion keeps the initial prompt as a draft when the agent is unava
   const { page } = octave;
   await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
   await page.keyboard.press("ControlOrMeta+n");
-  const prompt = page.getByLabel("Initial prompt");
+  const prompt = page.getByLabel("First message");
   await prompt.fill("What should we check first?");
-  await page.locator("#discussion-title").fill("Pending question");
   await expect(page.getByRole("button", { name: "Create with draft" })).toBeVisible();
   await prompt.press("ControlOrMeta+Enter");
+  await expect(page.locator("dialog")).toHaveCount(0);
   await expect(octave.message).toHaveValue("What should we check first?");
   await page.reload();
-  await page.getByRole("button", { name: /^Pending question/ }).first().click();
+  await page.locator(".discussion").filter({ hasText: "New discussion" }).first().click();
   await expect(octave.message).toHaveValue("What should we check first?");
 });
 
@@ -667,15 +718,15 @@ for (const { how, warning } of [
     const text = "Which option is simpler?";
     await disturbNextSubmit(octave, how);
     await page.locator(".new-discussion").click();
-    await page.getByLabel("Initial prompt").fill(text);
-    await page.locator("#discussion-title").fill("Second try");
+    await page.getByLabel("First message").fill(text);
     await page.getByRole("button", { name: "Create and send" }).click();
+    await expect(page.locator("dialog")).toHaveCount(0);
     const alert = page.locator(".conversation > header [role=alert]");
     await expect(alert).toHaveText(warning);
     await expect(octave.message).toHaveValue(text);
     // A lost acknowledgement must survive the composer being unmounted.
     await octave.row("Octave", "Agent diagnostics").click();
-    await page.getByRole("button", { name: /^Second try/ }).first().click();
+    await page.locator(".discussion").filter({ hasText: /New discussion|Which option is simpler/ }).first().click();
     await expect(octave.message).toHaveValue(text);
 
     await octave.message.press("ControlOrMeta+Enter");
@@ -685,7 +736,7 @@ for (const { how, warning } of [
     await expect(sent).toHaveCount(1);
     // Nothing that was sent comes back as a draft.
     await page.reload();
-    await page.getByRole("button", { name: /^Second try/ }).first().click();
+    await page.locator(".discussion").filter({ hasText: /New discussion|Which option is simpler/ }).first().click();
     await expect(sent).toHaveCount(1);
     await expect(octave.message).toHaveValue("");
     await octave.quit();
@@ -697,8 +748,12 @@ test("an explicit default title stays distinct from a reusable placeholder", asy
   const { page } = octave;
   await octave.row("OES", "Passenger types").click();
   const create = async (title: string) => {
+    if (title) {
+      await page.evaluate(([projectId, name]) => (globalThis as unknown as { octave: OctaveBridge }).octave.createDiscussion(crypto.randomUUID(), projectId, name), [fixtureIds.oes, title] as const);
+      await octave.row("OES", title).click();
+      return;
+    }
     await page.locator(".new-discussion").click();
-    await page.locator("#discussion-title").fill(title);
     await page.getByRole("button", { name: "Create discussion" }).click();
     await expect(page.locator("dialog")).toHaveCount(0);
   };
@@ -719,13 +774,13 @@ test("notification clicks wait for the user to finish with a dialog", async ({ l
   const original = octave.row("OES", "Passenger types");
   await original.click();
   await page.locator(".new-discussion").click();
-  await page.locator("#discussion-title").fill("Unsaved work");
+  await page.locator("#discussion-prompt").fill("Unsaved work");
   await octave.app.evaluate(({ BrowserWindow }, { channel, id }) => {
     BrowserWindow.getAllWindows()[0]!.webContents.send(channel, id);
   }, { channel: channels.notificationClicked, id: fixtureIds.diagnostics });
-  await expect(page.locator("#discussion-title")).toHaveValue("Unsaved work");
+  await expect(page.locator("#discussion-prompt")).toHaveValue("Unsaved work");
   await expect(original).toHaveAttribute("aria-current", "true");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(octave.row("Octave", "Agent diagnostics")).toHaveAttribute("aria-current", "true");
 });
 

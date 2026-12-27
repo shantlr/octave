@@ -59,7 +59,7 @@ async function start(selection: AgentSelection) {
   const previous = (await workspace()).discussions.map(({ id }) => id);
   await page.evaluate((agent) => (globalThis as unknown as Global).octave.saveDefaultAgent(agent), selection);
   await page.locator(".new-discussion").click();
-  await page.getByLabel("Initial prompt").fill(prompt);
+  await page.getByLabel("First message").fill(prompt);
   // Nobody asked the agents yet, so the dialog has to do it.
   const send = page.getByRole("button", { name: "Create and send" });
   await send.waitFor({ timeout: 30_000 });
