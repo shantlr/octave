@@ -452,7 +452,8 @@ test("a handoff takes a linked note on request, and the file has nothing else", 
   await page.keyboard.type("Tangent for another day");
   await page.keyboard.press("ControlOrMeta+Enter");
 
-  await button(octave, "Handoff").click();
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Decisions & brief history").click();
   const preview = page.getByLabel("Brief preview");
   await octave.page.getByRole("button", { name: "Edit brief" }).click();
   const goal = page.getByRole("textbox", { name: "Goal" });
@@ -480,7 +481,8 @@ test("a handoff takes a linked note on request, and the file has nothing else", 
 
   const again = await lab.open("export");
   await again.row("Octave", "Phone approvals").click();
-  await button(again, "Handoff").click();
+  await button(again, "Discussion menu").click();
+  await button(again, "Decisions & brief history").click();
   await again.page.getByRole("button", { name: "Edit brief" }).click();
   await expect(again.page.getByRole("textbox", { name: "Goal" })).toHaveValue("My own goal, typed before.\n\nVoice commands\n\nHands are busy.");
   await again.quit();
@@ -662,7 +664,8 @@ test("a note that does not fit into the goal cannot break the handoff", async ({
   await write(octave, `Long note\n${"x".repeat(50_000)}`);
   await button(octave, "Start discussion").click();
   await expect(bubbles(octave)).toHaveCount(1);
-  await button(octave, "Handoff").click();
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Decisions & brief history").click();
   await octave.page.getByRole("button", { name: "Edit brief" }).click();
   const goal = page.getByRole("textbox", { name: "Goal" });
   await expect(button(octave, "Add to goal: Long note")).toBeEnabled();

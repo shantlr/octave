@@ -1,5 +1,6 @@
 import { emptyBrief, maxMessageLength, type Brief, type BriefDraft } from "@octave/contracts";
 import { expect, test } from "vitest";
+import { documentText, readDocument } from "../src/renderer/handoff/document.ts";
 import { applyBriefChange, briefWorkOf } from "../src/renderer/handoff/brief-state.ts";
 import { addItems, openSections, replaceItems } from "../src/renderer/handoff/merge.ts";
 
@@ -32,4 +33,15 @@ test("suggestions stay while a later request runs or fails", () => {
   const proposal = { goal: [], openQuestions: [], acceptanceChecks: [], ruledOut: [], parked: [] };
   const work = [draft("one", { status: "completed", proposal }), draft("two", { status: "running" }), draft("two", { status: "failed" }), draft("three", { discussionId: "other" })].reduce((work, changed) => applyBriefChange(work, { type: "brief.draft-changed", draft: changed }), { drafts: [], revisions: [] } as Parameters<typeof applyBriefChange>[0]);
   expect(briefWorkOf(work, "d")).toMatchObject({ latest: { id: "two", status: "failed" }, suggested: { id: "one" } });
+});
+
+test("one document preserves heading-like goals, decisions and evidence for unchanged lines", () => {
+  const before = addItems({ ...brief, goal: "Keep this example\n## Acceptance checks", excludedDecisionIds: ["d"] }, "acceptanceChecks", [item("First"), item("Second")])!;
+  const text = documentText(before);
+  const after = readDocument(before, text.replace("First", "Edited"))!;
+  expect(after.goal).toBe(before.goal);
+  expect(after.excludedDecisionIds).toEqual(["d"]);
+  expect(after.evidence.map(({ text }) => text)).toEqual(["Second"]);
+  expect(documentText(after)).toBe(text.replace("First", "Edited"));
+  expect(readDocument(before, "x".repeat(maxMessageLength + 1))).toBeUndefined();
 });

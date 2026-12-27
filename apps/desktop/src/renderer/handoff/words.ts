@@ -1,7 +1,7 @@
-import type { BriefDraft, BriefReference, BriefSection, DraftFailure, DraftInput, DraftProblem } from "@octave/contracts";
+import type { BriefDraft, BriefReference, DraftFailure, DraftInput, DraftProblem } from "@octave/contracts";
 import { failures, problems } from "../agent-choice.tsx";
 
-export const sectionNames: Record<BriefSection, string> = { goal: "Goal", openQuestions: "Open questions", acceptanceChecks: "Acceptance checks", ruledOut: "Ruled out", parked: "Parked for later" };
+export { sectionNames } from "./document.ts";
 
 const count = (amount: number, one: string, many = `${one}s`) => `${amount.toLocaleString("en")} ${amount === 1 ? one : many}`;
 

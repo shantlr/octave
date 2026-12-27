@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
 import { briefWorkOf } from "./handoff/brief-state.ts";
+import { CompactHandoff } from "./handoff/compact.tsx";
 import { DesignChoice } from "./handoff/design-choice.tsx";
 import { DraftBar } from "./handoff/draft-bar.tsx";
 import { DraftNotes } from "./handoff/draft-notes.tsx";
@@ -30,6 +31,8 @@ type Tab = "preview" | "suggestions" | "ready";
 const undoable = new Map<string, Partial<Record<BriefSection, Before>>>();
 
 interface HandoffProps {
+  records: boolean;
+  disabled: boolean;
   discussion: Discussion;
   workspace: WorkspaceSnapshot;
   brief: Brief;
@@ -43,7 +46,7 @@ interface HandoffProps {
   onClose: () => void;
 }
 
-export function Handoff({ discussion, workspace, brief: saved, agent, onBrief, onDecide, onShow, onImplement, onOpen, onClose }: HandoffProps) {
+export function Handoff({ records, disabled, discussion, workspace, brief: saved, agent, onBrief, onDecide, onShow, onImplement, onOpen, onClose }: HandoffProps) {
   const [status, setStatus] = useState("");
   const [tab, setTab] = useState<Tab>("preview");
   const [isExporting, setIsExporting] = useState(false);
@@ -98,27 +101,29 @@ export function Handoff({ discussion, workspace, brief: saved, agent, onBrief, o
       next = added;
     }
   }
-  const submitting = useRef(false);
+  const submitting = useRef<((revision: BriefRevision) => void) | null>(null);
   const canApprove = !!brief.goal.trim() && !busy && !pending;
-  const approve = async () => {
+  const approve = async (after = onImplement) => {
     if (!canApprove || submitting.current) return;
-    if (isApproved) return onImplement(lastRevision);
-    submitting.current = true;
+    if (isApproved) return after(lastRevision);
+    submitting.current = after;
     const id = `brief-${crypto.randomUUID()}`;
     setPending(id);
     const result = await window.octave.briefs.approve(discussion.id, id, brief, markdown).catch(() => undefined);
     if (result?.status === "accepted") return;
-    submitting.current = false;
+    submitting.current = null;
     setPending(undefined);
     setStatus(result?.reason === "out-of-date" ? "Something changed just now. Look at the preview again." : "The brief was not approved. Try again.");
   };
   const accepted = revisions.find(({ id }) => id === pending);
   useEffect(() => {
     if (accepted && submitting.current) {
-      submitting.current = false;
-      onImplement(accepted);
+      const after = submitting.current;
+      submitting.current = null;
+      setPending(undefined);
+      after(accepted);
     }
-  }, [accepted, onImplement]);
+  }, [accepted]);
 
   const copy = (text: string) =>
     void window.octave.copyText(text).then(
@@ -149,6 +154,14 @@ export function Handoff({ discussion, workspace, brief: saved, agent, onBrief, o
     { id: "suggestions", label: "Suggestions", count: openCount, isDisabled: !suggested },
     { id: "ready", label: "Ready", isDisabled: !revision },
   ];
+
+  if (!records) return <CompactHandoff
+    discussion={discussion} workspace={workspace} brief={brief} agent={agent} disabled={disabled}
+    drafting={drafting} latest={latest} busy={busy} pending={!!pending} status={status}
+    design={approved && { revision: approved, label: designs.label(approved) }}
+    ready={isApproved ? lastRevision : undefined} onApprove={approve} onSave={change}
+    onOpen={onOpen} onClose={onClose}
+  />;
 
   return (
     <Dialog label="Handoff" className="handoff" onClose={onClose} onKeyDown={(event) => {

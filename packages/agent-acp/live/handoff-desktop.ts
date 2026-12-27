@@ -143,7 +143,8 @@ async function claudeToFolder() {
     await shoot("claude-4-a2");
   }
 
-  await button("Handoff").click();
+  await button("Discussion menu").click();
+  await button("Decisions & brief history").click();
   const design = page.getByRole("group", { name: "Design", exact: true });
   await design.getByText(/A1 ·/).waitFor();
   const attempt = await ledger.reserve("claude-code", "studio in the app: brief beside designs", tokenLimit);
@@ -175,7 +176,8 @@ async function claudeToFolder() {
   await page.getByRole("dialog", { name: "Implement now" }).waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
-  await button("Handoff").click();
+  await button("Discussion menu").click();
+  await button("Decisions & brief history").click();
   await button("Ready").click();
   const frozen = await page.getByLabel("Approved Markdown").textContent();
   await page.keyboard.press("Escape");
@@ -186,7 +188,8 @@ async function claudeToFolder() {
 
   await open();
   await button(title).first().click();
-  await button("Handoff").click();
+  await button("Discussion menu").click();
+  await button("Decisions & brief history").click();
   if (changed.length === 1) check("the working brief uses A2", (await page.getByLabel("Brief preview").textContent())?.includes("- A2 (design") === true);
   await button("Ready").click();
   await app!.evaluate(({ dialog }, path) => {

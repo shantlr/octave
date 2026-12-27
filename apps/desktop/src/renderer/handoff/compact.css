@@ -1,0 +1,69 @@
+.dialog.compact-brief {
+  width: min(596px, 94vw);
+  max-height: 94dvh;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 20px 70px #20213928;
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.compact-brief::backdrop { background: #20213938; backdrop-filter: blur(3px); }
+.compact-brief[open] { display: flex; flex-direction: column; }
+.compact-brief > :not(article) { flex: none; }
+.compact-brief header, .compact-brief nav, .compact-brief small, .compact-brief section, .compact-brief label, .compact-brief .inline-design, .inline-design span { display: flex; align-items: center; gap: 5px; }
+.compact-brief header { min-height: 61px; padding: 14px 62px 14px 22px; border-bottom: 1px solid var(--line); gap: 8px; }
+.compact-brief strong, .compact-brief footer small, .compact-brief fieldset { margin-right: auto; }
+.compact-brief small { font-size: 12px; color: var(--sub); }
+.compact-brief > header button, .dialog.compact-brief .close { width: 32px; height: 32px; top: 14px; right: 22px; }
+.compact-brief nav { background: var(--side); padding: 9px 24px; color: var(--accent); font-size: 13px; }
+.compact-brief article { margin: 0; font: inherit; padding: 24px 30px 28px; overflow: auto; }
+.compact-brief h1 { font-size: 21px; letter-spacing: -.5px; margin-bottom: 16px; }
+.compact-brief article h2 { font-size: 14px; line-height: 1.55; letter-spacing: normal; margin: 20px 0 4px; }
+.compact-brief ul { list-style: disc; padding-left: 20px; }
+.compact-brief li { margin: 5px 0; }
+.compact-brief li::marker, .inline-design span, .inline-design > svg { color: var(--accent); }
+.compact-brief article p { white-space: pre-wrap; }
+.compact-brief article p[role] { color: var(--sub); margin-top: 12px; }
+.compact-brief article textarea { width: 100%; height: 38vh; padding: 14px; border: 1px solid #aaa4d3; border-radius: 8px; font: inherit; resize: vertical; }
+.compact-brief .inline-design { gap: 7px; margin: 22px 0 0 -5px; color: var(--sub); padding: 7px 5px; text-align: left; flex-wrap: wrap; font: 13px system-ui; }
+.inline-design b, .inline-design span { font-weight: 550; }
+.inline-design b { color: #393957; }
+.inline-design:hover span { text-decoration: underline; }
+.compact-brief .inline-design:hover, .compact-brief label:hover { background: var(--bubble); }
+.dialog.compact-brief footer { margin: 0; padding: 14px 18px; gap: 5px; flex-wrap: wrap; }
+.compact-brief footer button { font: 550 13px system-ui; height: auto; padding: 9px 12px; }
+.compact-brief kbd { font: 12px system-ui; border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
+.compact-brief fieldset { padding: 0; border: 0; min-width: 0; }
+.compact-brief section { gap: 1px; flex-wrap: wrap; }
+.compact-brief label { position: relative; border-radius: 7px; padding: 8px 6px; font-size: 13px; font-weight: 550; color: #464962; }
+.compact-brief label b { font-weight: inherit; max-width: 136px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.compact-brief label:focus-within { outline: 2px solid var(--accent); }
+.compact-brief label svg:last-of-type { width: 12px; }
+.compact-brief select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.loading-brief { padding: 6px 0; }
+.loading-brief i { display: block; height: 10px; border-radius: 5px; background: #e8e9f3; }
+.loading-brief i + i { margin-top: 12px; }
+.loading-brief .heading { height: 13px; margin: 30px 0 11px; background: #dddfee; }
+.loading-brief .point { position: relative; margin: 16px 0 0 20px; }
+.loading-brief .point::before { content: ""; position: absolute; left: -17px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: #dddfee; }
+@media (prefers-reduced-motion: no-preference) {
+  .compact-brief[open] .loading-brief { animation: brief-pulse 1.6s ease-in-out infinite alternate; }
+  .compact-brief[open] [aria-label="Brief preview"] { animation: brief-appear .18s ease-out; }
+  @keyframes brief-appear { from { opacity: 0; } }
+}
+@media (max-height: 550px) { .compact-brief[open] { display: block; } }
+@media (max-width: 540px) { .compact-brief fieldset { width: 100%; } .dialog.compact-brief footer { padding: 10px 12px; } }
+
+.compact-brief .brief-lightbox:popover-open {
+  width: min(830px, 96vw);
+  height: min(384px, 94dvh);
+  padding: 0;
+  gap: 0;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+}
+.compact-brief .brief-lightbox::backdrop { background: #20213938; backdrop-filter: blur(3px); }
+.compact-brief .brief-lightbox header { padding: 14px 22px; }
+.compact-brief .brief-lightbox button { color: var(--accent); margin: 0; font: 550 13px system-ui; white-space: nowrap; }
+.compact-brief .brief-lightbox .preview { margin: 0; border-radius: 0; }

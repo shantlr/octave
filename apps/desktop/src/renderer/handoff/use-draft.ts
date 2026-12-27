@@ -58,6 +58,8 @@ export function useDraft({ discussionId, workspace, brief, agent, draft, onGener
 
   const start = async () => {
     if (!selection || isStarting) return;
+    // Disabling or replacing the focused draft button would send the next shortcut to the page.
+    document.activeElement?.closest("dialog")?.focus();
     setIsStarting(true);
     setProblem("");
     try {

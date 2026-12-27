@@ -17,6 +17,7 @@ export interface HeaderActions {
   onShowList: () => void;
   onSuggestions: () => void;
   onIdeas: () => void;
+  onRecords: () => void;
   onHandoff: () => void;
 }
 
@@ -56,6 +57,7 @@ export function Header({ discussion, workspace, implementation, panes, isWorking
             <button disabled={coreStopped} onClick={onLinks}>
               Show in other projects…
             </button>
+            {!implementation && <button disabled={coreStopped} onClick={actions.onRecords}>Decisions &amp; brief history</button>}
             <button disabled={coreStopped || isWorking} title={isWorking ? "Stop the agent first" : undefined} onClick={onClose}>
               Close discussion
             </button>

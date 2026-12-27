@@ -14,6 +14,7 @@ import { explainLaunch } from "./words.ts";
 export type LaunchIntent = { type: "brief"; revision: BriefRevision; projectIds: string[] } | { type: "goal"; discussionId: string | null; projectIds: string[] };
 
 interface LaunchDialogProps {
+  initialPermissions?: { projectId: string; auto: boolean } | undefined;
   intent: LaunchIntent;
   /** Applies unless another one is chosen here. */
   agent: AgentDefault;
@@ -24,14 +25,14 @@ interface LaunchDialogProps {
 }
 
 /** Everything that a launch needs. What is known already is only shown. */
-export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, onClose }: LaunchDialogProps) {
+export function LaunchDialog({ initialPermissions, intent, agent, workspace, disabled, onLaunched, onClose }: LaunchDialogProps) {
   // One for each opening, so a second click or a lost answer cannot start a second implementation.
   const [launchId] = useState(() => `launch-${crypto.randomUUID()}`);
   const [goal, setGoal] = useState("");
   const choice = useLaunchRepository(workspace, intent.projectIds);
   const { repositories, repository, base, branch, target, launch } = choice;
   const project = workspace.projects.find(({ id }) => id === repository?.projectId);
-  const [permissions, setPermissions] = useState<{ projectId: string; auto: boolean }>();
+  const [permissions, setPermissions] = useState<{ projectId: string; auto: boolean } | undefined>(initialPermissions);
   const autoPermissions = permissions && permissions.projectId === project?.id ? permissions.auto : undefined;
   const [selection, setSelection] = useState(agent);
   const agentProblem = selection ? findSelectionProblem(workspace.catalog, selection) : undefined;

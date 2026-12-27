@@ -154,7 +154,8 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   const title = "Agent diagnostics";
 
   await test.step("the approved brief starts it, and only what is missing is asked", async () => {
-    await button(octave, "Handoff").click();
+    await button(octave, "Discussion menu").click();
+    await button(octave, "Decisions & brief history").click();
     await octave.page.getByRole("button", { name: "Edit brief" }).click();
     await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
     await page.getByRole("textbox", { name: "Acceptance checks" }).fill("The price is in euros");
@@ -335,7 +336,8 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await octave.screenshot("08-approved-brief");
     await page.keyboard.press("Escape");
     await octave.page.getByRole("region", { name: "Implementation", exact: true }).getByRole("button", { name: "Open" }).click();
-    await button(octave, "Handoff").click();
+    await button(octave, "Discussion menu").click();
+    await button(octave, "Decisions & brief history").click();
     await button(octave, "Ready").click();
     await expect(page.getByRole("region", { name: "Started from this brief" })).toContainText("Claude Code · Haiku 5.5 · shop");
     await page.keyboard.press("Escape");
@@ -840,7 +842,8 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   const { page } = octave;
   await octave.row("Octave", "Agent diagnostics").click();
 
-  await button(octave, "Handoff").click();
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Decisions & brief history").click();
   await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
   await button(octave, "Approve & implement").click();
@@ -896,4 +899,23 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await expect(again.page.getByRole("region", { name: "Implementation", exact: true })).toBeVisible();
   await expect(issue(again)).toHaveCount(0);
   await again.quit();
+});
+
+test("compact handoff starts a separate checkout with the selected defaults", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const octave = await open(lab, agents, "compact", root);
+  const { page } = octave;
+  await button(octave, "Handoff").click();
+  await button(octave, "Edit brief").click();
+  await page.getByRole("textbox", { name: "Brief" }).fill("Show the currency next to each price. Keep the amount and its currency together.\n\n## Acceptance checks\n- Show a currency for each price.\n- Keep the original precision.\n- Use the selected currency.\n- Preserve the sort order.\n\n## Ruled out\n- Converting amounts.");
+  await page.keyboard.press("Meta+Enter");
+  await expect(button(octave, "Approve & start")).toBeEnabled();
+  await expect(page.getByText("shop / main")).toBeVisible();
+  await expect(page.getByText("Approved mockup")).toHaveCount(0);
+  await octave.screenshot("compact-configured");
+  await page.keyboard.press("Meta+Enter");
+  const claude = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
+  await claude.message(1);
+  expect(claude.folder).not.toBe(root);
+  expect((await workspace(octave)).implementations).toHaveLength(1);
 });

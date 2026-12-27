@@ -34,7 +34,7 @@ type Panel =
   /** Without a project, a new one is created. */
   | { type: "project"; project?: Project; returnTo?: SettingsPage }
   | { type: "links" }
-  | { type: "handoff" }
+  | { type: "handoff" | "records" }
   | { type: "launch"; intent: LaunchIntent }
   /** The approved brief or the goal of the implementation on screen. */
   | { type: "scope" }
@@ -282,6 +282,7 @@ export function App() {
               onShowList: () => setIsListShown(true),
               onSuggestions: () => setPanel({ type: "suggestions", projectId: project.id }),
               onIdeas: () => openIdeas(project.id),
+              onRecords: () => setPanel({ type: "records" }),
               onHandoff: () => setPanel({ type: "handoff" }),
             }}
           />
@@ -370,8 +371,10 @@ export function App() {
               onClose={close}
             />
           )}
-          {workspace && discussion && project && panel.type === "handoff" && (
+          {workspace && discussion && project && (panel.type === "handoff" || panel.type === "records") && (
             <Handoff
+              records={panel.type === "records"}
+              disabled={coreStopped}
               discussion={discussion}
               workspace={workspace}
               brief={workspace.briefs[discussion.id] ?? emptyBrief}
@@ -409,9 +412,9 @@ export function App() {
               draft={panel.decision}
               problem={problem}
               onSave={async (decision) => {
-                if (await attempt(() => window.octave.saveDecision(decision))) setPanel({ type: "handoff" });
+                if (await attempt(() => window.octave.saveDecision(decision))) setPanel({ type: "records" });
               }}
-              onClose={() => setPanel({ type: "handoff" })}
+              onClose={() => setPanel({ type: "records" })}
             />
           )}
         </DialogPresence>

@@ -31,6 +31,11 @@ const tab = (octave: Instance, name: RegExp) => octave.page.getByRole("group", {
 const prompt = async (octave: Instance) => (await octave.controlAgent({ type: "stats" })).lastDraftPrompt!;
 const latestDraft = async (octave: Instance) => (await workspace(octave)).briefWork.drafts.at(-1)!;
 
+async function openRecords(octave: Instance) {
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Decisions & brief history").click();
+}
+
 async function openDiagnostics(octave: Instance) {
   await octave.row("Octave", "Agent diagnostics").click();
 }
@@ -82,7 +87,7 @@ test("a discussion becomes a drafted, checked, approved and exported brief", asy
   await decide(octave, "decision-secret", "Hide Zanzibar everywhere.", secret.id);
   await octave.message.fill("An unsent thought");
 
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await expect(button(octave, "Approve & implement")).toBeDisabled();
   await page.getByRole("checkbox", { name: "Hide Zanzibar everywhere." }).uncheck();
   await expect(bar(octave)).toContainText("Reads 3 messages and 1 decision");
@@ -111,12 +116,13 @@ test("a discussion becomes a drafted, checked, approved and exported brief", asy
     for (const text of Object.values(words)) await expect(preview(octave)).toContainText(text);
   });
 
+  await expect(page.getByRole("dialog", { name: "Handoff" })).toBeFocused();
   const shown = await preview(octave).textContent();
   await page.keyboard.press("Meta+Enter");
   await page.getByRole("dialog", { name: "Implement now" }).waitFor();
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog")).toHaveCount(0);
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await button(octave, "Ready").click();
   const approved = page.getByLabel("Approved Markdown");
   await expect(approved).toHaveText(shown!, { useInnerText: false });
@@ -138,7 +144,7 @@ test("a discussion becomes a drafted, checked, approved and exported brief", asy
 
   const again = await lab.open("whole");
   await openDiagnostics(again);
-  await button(again, "Handoff").click();
+  await openRecords(again);
   await again.page.getByRole("button", { name: "Edit brief" }).click();
   await expect(field(again, "Goal")).toHaveValue("Something else entirely.");
   await tab(again, /^Ready/).click();
@@ -160,7 +166,7 @@ for (const kind of ["decision", "note"] as const) {
       ([project, body, discussionId]) => (globalThis as unknown as Window).octave.ideas.save("tiles", project, body, { discussionId, entryId: null, quote: "", start: null }),
       [fixtureIds.octave, text, diagnostics] as const,
     );
-    await button(octave, "Handoff").click();
+    await openRecords(octave);
     const selected = octave.page.getByRole("checkbox", { name: text });
     await selected.check();
     const proposal = { goal: { text, sources: [kind === "decision" ? "d1" : "n1"] }, openQuestions: [], acceptanceChecks: [], ruledOut: [], parked: [] };
@@ -179,7 +185,7 @@ for (const kind of ["decision", "note"] as const) {
 test("editing from Ready and pressing Command+Enter submits the new revision", async ({ lab }) => {
   const octave = await lab.open("revision");
   await openDiagnostics(octave);
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await button(octave, "Edit brief").click();
   await field(octave, "Goal").fill("Use blue tiles.");
   await button(octave, "Approve & implement").click();
@@ -187,7 +193,7 @@ test("editing from Ready and pressing Command+Enter submits the new revision", a
   await expect(launch).toContainText("Ready 1");
   await octave.page.keyboard.press("Escape");
   await expect(octave.page.locator("dialog")).toHaveCount(0);
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await button(octave, "Ready").click();
   await button(octave, "Edit brief").click();
   await field(octave, "Goal").fill("Use green tiles.");
@@ -204,7 +210,7 @@ test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => 
   const octave = await lab.open("goal", { scenario: "empty" });
   await octave.page.evaluate(() => (globalThis as unknown as Window).octave.createProject({ id: "p", name: "Octave", color: "#6d5bd0", agentOverride: null }, "d"));
   await octave.row("Octave", "New discussion").click();
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await expect(bar(octave)).toContainText("There is nothing to read yet.");
   await expect(button(octave, "Draft with agent")).toBeDisabled();
   await octave.page.getByRole("button", { name: "Edit brief" }).click();
@@ -215,7 +221,7 @@ test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => 
   await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
   await octave.page.keyboard.press("Escape");
   await expect(octave.page.locator("dialog")).toHaveCount(0);
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await button(octave, "Ready").click();
   expect((await saveTo(octave, join(lab.root, "ready.md"))).toString("utf8")).toBe(expected);
   expect((await octave.controlAgent({ type: "stats" })).connections).toBe(0);
@@ -244,7 +250,7 @@ test("a reply that comes late overwrites nothing, and each section has its own c
   const { page } = octave;
   await openDiagnostics(octave);
   await say(octave, Object.values(words).join(" "));
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Parked for later").fill("My own parked work");
   await field(octave, "Open questions").fill("My first question?");
@@ -257,7 +263,7 @@ test("a reply that comes late overwrites nothing, and each section has its own c
     await page.evaluate((id) => (globalThis as unknown as Window).octave.chooseAgent(id, { backendId: "sample-plain", modelId: null, thinkingId: null }), diagnostics);
     await octave.row("OES", "Passenger types").click();
     await openDiagnostics(octave);
-    await button(octave, "Handoff").click();
+    await openRecords(octave);
     await expect(button(octave, "Stop drafting")).toBeVisible();
   });
   // The dialog has finished opening.
@@ -293,7 +299,7 @@ test("a reply that comes late overwrites nothing, and each section has its own c
   const { briefs, briefWork } = await workspace(again);
   expect(Object.fromEntries(briefSections.map((section) => [section, briefs[diagnostics]![section]]))).toEqual({ ...mine, parked: `${words.parked}\nMore` });
   expect(briefWork.drafts[0]!.choices).toEqual({ goal: "kept", parked: "replaced", openQuestions: "added", acceptanceChecks: "added", ruledOut: "added" });
-  await button(again, "Handoff").click();
+  await openRecords(again);
   await expect(bar(again)).toContainText("This agent cannot work without tools");
   await again.quit();
 });
@@ -303,7 +309,7 @@ test("a draft that fails, stops or gets lost leaves the brief usable, and is nev
   const { page } = octave;
   await openDiagnostics(octave);
   await say(octave, Object.values(words).join(" "));
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Goal").fill("My goal.");
   const { connections } = await octave.controlAgent({ type: "stats" });
@@ -355,7 +361,7 @@ test("a draft that fails, stops or gets lost leaves the brief usable, and is nev
   await octave.crash();
   const again = await lab.open("failed");
   await openDiagnostics(again);
-  await button(again, "Handoff").click();
+  await openRecords(again);
   await expect(bar(again)).toContainText("Octave closed before the reply was complete.");
   expect((await again.controlAgent({ type: "stats" })).connections).toBe(0);
   expect((await saveTo(again, join(lab.root, "after.md"))).toString("utf8")).toBe("# Agent diagnostics\n\nProject: Octave\n\n## Goal\n\nMy goal.\n");
@@ -407,7 +413,7 @@ test("Claude Code gets the chosen records and research tools, and the planning a
   planning.claude.says("Half a thought");
   await expect(octave.reply.last()).toHaveText("Half a thought");
 
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await page.getByRole("checkbox", { name: "Hide the big customer." }).uncheck();
   await page.getByRole("checkbox", { name: "Included note about colours" }).check();
   await expect(page.getByRole("checkbox", { name: "Private note about salaries" })).not.toBeChecked();
@@ -471,7 +477,7 @@ test("Codex researches in a fresh read-only draft and returns only the final pro
   }, diagnostics);
   await openDiagnostics(octave);
   await decide(octave, "keep-list", "Keep the list compact.");
-  await button(octave, "Handoff").click();
+  await openRecords(octave);
   await expect(button(octave, "Agent for the draft")).toContainText("Codex");
   expect(await latestDraft(octave)).toBeUndefined();
   await button(octave, "Draft with agent").click();
@@ -493,4 +499,48 @@ test("Codex researches in a fresh read-only draft and returns only the final pro
   expect((await latestDraft(octave)).agent.backendId).toBe("codex");
   expect((await workspace(octave)).discussions.find(({ id }) => id === diagnostics)?.agent?.backendId).toBe("codex");
   await octave.quit();
+});
+
+test("compact handoff generates, previews and edits one document", async ({ lab }) => {
+  const octave = await lab.open("compact");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await say(octave, Object.values(words).join(" "));
+  await page.evaluate(async (discussionId) => {
+    const { designs } = (globalThis as unknown as Window).octave;
+    await designs.add({ revisionId: "card", discussionId, title: "Event card", html: "<h1>Recent events</h1>", source: { kind: "paste" }, place: { type: "separate" } });
+    await designs.approve("approve-card", "card");
+  }, diagnostics);
+  await button(octave, "Handoff").click();
+  await button(octave, "Generate handoff").click();
+  const skeleton = page.getByRole("status", { name: "Generating brief" });
+  await expect(skeleton).toHaveCSS("animation-name", "brief-pulse");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(skeleton).toHaveCSS("animation-name", "none");
+  await octave.screenshot("compact-loading");
+  await page.keyboard.press("Meta+Enter");
+  await answer(octave);
+  await expect(preview(octave)).toContainText(words.goal);
+  await expect(page.getByRole("dialog", { name: "Handoff" })).toBeFocused();
+  await octave.screenshot("compact-review");
+  const permissions = page.getByLabel("Project permissions", { exact: true });
+  await permissions.selectOption("auto");
+  await button(octave, "Edit brief").click();
+  const editor = field(octave, "Brief");
+  const edited = (await editor.inputValue()).replace(words.goal, "Explain each stop.");
+  await editor.fill(edited);
+  await octave.screenshot("compact-edit");
+  await button(octave, /Approved mockup Event card · A1/).click();
+  await expect(button(octave, "Back to brief Esc")).toBeVisible();
+  await expect(page.frameLocator('iframe[title="Event card"]').getByText("Recent events")).toBeVisible();
+  await octave.screenshot("compact-preview");
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveValue(edited);
+  await page.keyboard.press("Meta+Enter");
+  await expect(preview(octave)).toContainText("Explain each stop.");
+  await expect(permissions).toHaveValue("auto");
+  await permissions.selectOption("ask");
+  await page.keyboard.press("Meta+Enter");
+  await expect(page.getByRole("dialog", { name: "Implement now" })).toBeVisible();
+  await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.markdown).toContain("revision card");
 });

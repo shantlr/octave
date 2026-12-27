@@ -311,7 +311,8 @@ test("a decision becomes a brief without the rest of the discussion", async ({ l
   await octave.deliver(6);
   await page.getByRole("button", { name: "Allow once" }).click();
   await octave.deliver(3);
-  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Discussion menu" }).click();
+  await page.getByRole("button", { name: "Decisions & brief history" }).click();
   await page.getByRole("button", { name: "Add a decision" }).click();
   await page.getByRole("textbox", { name: "Decision", exact: true }).fill("Wrong");
   await page.getByRole("button", { name: "Add decision" }).click();
@@ -352,7 +353,8 @@ test("a decision becomes a brief without the rest of the discussion", async ({ l
   await octave.quit();
 
   const again = await lab.open("brief");
-  await again.page.getByRole("button", { name: "Handoff" }).click();
+  await again.page.getByRole("button", { name: "Discussion menu" }).click();
+  await again.page.getByRole("button", { name: "Decisions & brief history" }).click();
   await again.page.getByRole("button", { name: "Edit brief" }).click();
   await expect(again.page.getByRole("textbox", { name: "Goal" })).toHaveValue("Ask for the passenger type before showing a price.");
   await expect(again.page.getByRole("checkbox")).not.toBeChecked();
@@ -363,7 +365,8 @@ test("decisions that are too long for a new agent say so and keep the draft", as
   const octave = await lab.open("overflow");
   const { page } = octave;
   await octave.row("Octave", "Agent diagnostics").click();
-  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Discussion menu" }).click();
+  await page.getByRole("button", { name: "Decisions & brief history" }).click();
   await page.getByRole("button", { name: "Add a decision" }).click();
   await page.getByRole("textbox", { name: "Decision", exact: true }).fill("x".repeat(12_500));
   await page.getByRole("button", { name: "Add decision" }).click();
@@ -378,7 +381,8 @@ test("decisions that are too long for a new agent say so and keep the draft", as
   await expect(octave.message).toHaveValue("Kept draft");
   await octave.screenshot("18-decisions-too-long");
 
-  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Discussion menu" }).click();
+  await page.getByRole("button", { name: "Decisions & brief history" }).click();
   await page.getByRole("button", { name: /^Edit decision/ }).click();
   await page.getByRole("button", { name: "Withdraw" }).click();
   await expect(page.getByText("None yet.")).toBeVisible();
@@ -503,7 +507,12 @@ test("a dialog closes on a click outside and fades both ways", async ({ lab }) =
   await play();
   await expect(dialogs).toHaveCount(1);
 
+  await page.mouse.click(outside.x, outside.y);
+  await expect(dialogs).toHaveCount(0);
+
   // A dialog opened from another one returns to it.
+  await page.getByRole("button", { name: "Discussion menu" }).click();
+  await page.getByRole("button", { name: "Decisions & brief history" }).click();
   await page.getByRole("button", { name: "Add a decision" }).click();
   await expect(page.getByRole("dialog", { name: "Decision" })).toBeVisible();
   await expect(dialogs).toHaveCount(1);
@@ -548,7 +557,8 @@ test("a click outside keeps a dialog with unsaved changes", async ({ lab }) => {
   await check("Show in other projects", () => project.click(), () => project.click());
   await expect(page.locator("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Discussion menu" }).click();
+  await page.getByRole("button", { name: "Decisions & brief history" }).click();
   await page.getByRole("button", { name: "Add a decision" }).click();
   const why = page.getByRole("textbox", { name: "Why" });
   await check("Decision", () => why.fill("Kept"), () => why.fill(""));
@@ -580,7 +590,8 @@ test("a double click opens or closes a dialog only once", async ({ lab }) => {
   expect(await page.locator(".discussion .title").allTextContents()).toEqual(titles);
 
   // From a dialog that returns to another one, it goes back one step.
-  await page.getByRole("button", { name: "Handoff" }).click();
+  await page.getByRole("button", { name: "Discussion menu" }).click();
+  await page.getByRole("button", { name: "Decisions & brief history" }).click();
   await page.getByRole("button", { name: "Add a decision" }).click();
   await onlyDialog(octave, "Decision");
   await page.mouse.dblclick(8, 300);

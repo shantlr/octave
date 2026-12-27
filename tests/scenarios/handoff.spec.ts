@@ -30,7 +30,8 @@ async function openDiagnostics(octave: Instance) {
 }
 
 async function openHandoff(octave: Instance) {
-  await button(octave, "Handoff").click();
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Decisions & brief history").click();
   await expect(octave.page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
 }
 
@@ -39,7 +40,8 @@ async function approveAndReview(octave: Instance) {
   await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
   await octave.page.keyboard.press("Escape");
   await expect(octave.page.locator("dialog")).toHaveCount(0);
-  await button(octave, "Handoff").click();
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Decisions & brief history").click();
   await button(octave, "Ready").click();
 }
 
