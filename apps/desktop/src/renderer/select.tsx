@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./controls.tsx";
-import { isMac } from "./shortcuts.ts";
+import { shortcutHint, shortcutKeys } from "./shortcuts.ts";
+import { Typeahead } from "./typeahead.ts";
 
 export interface SelectOption {
   value: string;
@@ -35,8 +36,6 @@ interface SelectProps {
   onChange: (value: string) => void;
 }
 
-/** A pause this long starts a new word when an option is searched by typing. */
-const typingPause = 500;
 const pageSize = 10;
 
 /**
@@ -49,7 +48,7 @@ export function Select({ label, options: entries, compact, showDescriptions, val
   const options = entries.flatMap((entry) => ("options" in entry ? entry.options.map((option) => (entry.disabled ? { ...option, disabled: true } : option)) : entry));
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const typed = useRef({ text: "", at: 0 });
+  const typeahead = useRef(new Typeahead());
   const [isOpen, setIsOpen] = useState(false);
   /** The option the keys and the pointer are on. It is chosen only by Enter, Space, Tab or a click. */
   const [active, setActive] = useState(value);
@@ -84,14 +83,7 @@ export function Select({ label, options: entries, compact, showDescriptions, val
   };
 
   const search = (character: string, at: number) => {
-    const isNewWord = at - typed.current.at > typingPause;
-    const text = (isNewWord ? "" : typed.current.text) + character.toLowerCase();
-    typed.current = { text, at };
-    // The same letter again goes to the next option that starts with it.
-    const isRepeated = [...text].every((other) => other === text[0]);
-    const start = isRepeated ? activeIndex + 1 : Math.max(activeIndex, 0);
-    const wanted = isRepeated ? text[0]! : text;
-    const match = [...options.slice(start), ...options.slice(0, start)].find((option) => !option.disabled && option.label.toLowerCase().startsWith(wanted));
+    const match = options[typeahead.current.find(character, at, options.map((option) => (option.disabled ? undefined : option.label)), activeIndex)];
     if (match) setActive(match.value);
   };
 
@@ -105,7 +97,7 @@ export function Select({ label, options: entries, compact, showDescriptions, val
       return;
     }
 
-    const isTyping = typed.current.text !== "" && timeStamp - typed.current.at <= typingPause;
+    const isTyping = typeahead.current.isTyping(timeStamp);
     if (key.length === 1 && !altKey && (key !== " " || isTyping)) {
       event.preventDefault();
       if (!isOpen) open();
@@ -144,7 +136,7 @@ export function Select({ label, options: entries, compact, showDescriptions, val
 
   const naming = compact ? { "aria-label": label } : { "aria-labelledby": `${id}-label` };
   const shortcut = compact?.shortcut;
-  const hint = shortcut && (isMac ? "⌘⇧" : "Ctrl+Shift+") + shortcut;
+  const hint = shortcut && shortcutHint(shortcut);
 
   const renderOption = (option: SelectOption) => {
     const index = options.findIndex(({ value }) => value === option.value);
@@ -179,7 +171,7 @@ export function Select({ label, options: entries, compact, showDescriptions, val
         {...naming}
         title={compact && (hint ? `${label} (${hint})` : label)}
         data-shortcut={shortcut}
-        aria-keyshortcuts={shortcut && `${isMac ? "Meta" : "Control"}+Shift+${shortcut}`}
+        aria-keyshortcuts={shortcut && shortcutKeys(shortcut)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-controls={`${id}-list`}
@@ -191,8 +183,8 @@ export function Select({ label, options: entries, compact, showDescriptions, val
       >
         {compact?.icon}
         <span>{compact?.text ?? options.find((option) => option.value === value)?.label}</span>
-        <Icon name="down" />
         {hint && <kbd aria-hidden>{hint}</kbd>}
+        <Icon name="down" />
       </button>
       <div
         id={`${id}-list`}
@@ -206,7 +198,7 @@ export function Select({ label, options: entries, compact, showDescriptions, val
         onBeforeToggle={(event) => {
           const willOpen = event.newState === "open";
           setIsOpen(willOpen);
-          typed.current = { text: "", at: 0 };
+          typeahead.current.reset();
           if (willOpen) setActive(value);
         }}
         // React passes this on to parents, and a popover around the field would take it for its own.

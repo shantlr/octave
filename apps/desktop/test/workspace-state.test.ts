@@ -27,6 +27,7 @@ const workspace: WorkspaceSnapshot = {
   sidebarWidth: 246,
   catalog: { backends: [] },
   defaultAgent: null,
+  pinnedModels: [],
   memorySettings: { isCapturing: true, backgroundTokens: 0 },
 };
 

@@ -103,8 +103,10 @@ test("the memory takes the words of the person, and never the page", () => {
 
 test.each(["comments", "reply links"])("a profile with only %s keeps its draft and gains both tables", feature => {
   const path = join(folder, "old.db");
-  const previous = migrations.slice(0, -1);
-  if (feature === "reply links") previous[previous.length - 1] = migrations.at(-1)! + " DROP TABLE design_comments;";
+  // The migration that adds whichever table is missing.
+  const repair = migrations.findLastIndex((sql) => sql.includes("reply_designs"));
+  const previous = migrations.slice(0, repair);
+  if (feature === "reply links") previous[repair - 1] = migrations[repair]! + " DROP TABLE design_comments;";
   const old = new Store(path, previous);
   old.addProject({ id: "p", name: "P", color: "#000000", agentOverride: null });
   old.addDiscussion({ id: "d", title: "D", isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null });

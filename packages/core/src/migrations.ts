@@ -268,6 +268,11 @@ export const migrations: readonly string[] = [
      change TEXT NOT NULL,
      PRIMARY KEY (run_id, revision_id)
    );`,
+  `CREATE TABLE pinned_models (
+     backend_id TEXT NOT NULL,
+     model_id TEXT NOT NULL,
+     PRIMARY KEY (backend_id, model_id)
+   ) STRICT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

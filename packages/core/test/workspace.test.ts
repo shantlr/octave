@@ -127,6 +127,20 @@ test("settings persist, and a running reply keeps the choice it started with", (
   again.core.close();
 });
 
+test("pinned models persist in the order they were pinned and leave the default alone", () => {
+  const { core, handle, workspace } = start("busy-workspace");
+  const [brief, detailed, other] = ["sample-brief", "sample-detailed", "gone"].map((modelId) => ({ backendId: "sample", modelId }));
+  const { defaultAgent } = workspace();
+  for (const model of [detailed!, other!, brief!, detailed!]) handle({ type: "model.pin", model, isPinned: true });
+  expect(workspace().pinnedModels).toEqual([detailed, other, brief]);
+  handle({ type: "model.pin", model: other!, isPinned: false });
+  handle({ type: "model.pin", model: other!, isPinned: false });
+  core.close();
+  const again = start("busy-workspace");
+  expect(again.workspace()).toMatchObject({ pinnedModels: [detailed, brief], defaultAgent });
+  again.core.close();
+});
+
 test("history goes back page by page without gaps or repeats, also while a reply arrives", () => {
   const { core, agent, handle, workspace } = start("long-history");
   const { checkout } = fixtureIds;

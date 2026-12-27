@@ -6,6 +6,7 @@ import { useLaunchRepository } from "../implementation/launch-repository.tsx";
 import { explainLaunch } from "../implementation/words.ts";
 import { DesignChoice } from "./design-choice.tsx";
 import { documentText, lists, readDocument } from "./document.ts";
+import { followShortcut } from "../shortcuts.ts";
 import { Settings } from "./settings.tsx";
 import type { useDraft } from "./use-draft.ts";
 import { describeFailure, describeProblem, sectionNames } from "./words.ts";
@@ -93,7 +94,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
     if (editing) cancel();
     else if (!pending && !starting) onClose();
   }} onKeyDown={(event) => {
-    if (event.nativeEvent.isComposing || event.currentTarget.querySelector(":popover-open")) return;
+    if (event.nativeEvent.isComposing || event.defaultPrevented || followShortcut(event) || event.currentTarget.querySelector(":popover-open")) return;
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
@@ -122,7 +123,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
       {design && <DesignChoice {...design} inline />}
     </article>
     <footer>
-      {!editing && <fieldset><Settings catalog={workspace.catalog} agent={selection} disabled={locked} choose={(value) => {
+      {!editing && <fieldset><Settings catalog={workspace.catalog} pins={workspace.pinnedModels} agent={selection} disabled={locked} choose={(value) => {
         choose(value);
         if (empty && !busy) drafting.choose(value);
       }} auto={permissions ?? !!project?.autoPermissions} permissions={(auto) => project && setPermissions({ projectId: project.id, auto })} /></fieldset>}

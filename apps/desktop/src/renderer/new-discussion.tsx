@@ -1,4 +1,4 @@
-import { findSelectionProblem, maxGoalLength, maxMessageLength, resolveAgent, type AgentDefault, type WorkspaceSnapshot } from "@octave/contracts";
+import { findSelectionProblem, maxGoalLength, maxMessageLength, resolveAgent, type AgentDefault, type AgentSelection, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAttachments } from "./attachments.tsx";
 import { Dialog } from "./controls.tsx";
@@ -7,7 +7,7 @@ import { DiscussionProjects, modifier } from "./discussion-projects.tsx";
 import { LaunchRepositoryFields, useLaunchRepository } from "./implementation/launch-repository.tsx";
 import { explainLaunch } from "./implementation/words.ts";
 import { Select } from "./select.tsx";
-import { isMac, isSendShortcut } from "./shortcuts.ts";
+import { followShortcut, isMac, isSendShortcut } from "./shortcuts.ts";
 import "./new-discussion.css";
 
 interface Props {
@@ -23,7 +23,7 @@ interface Props {
 export function NewDiscussionDialog({ workspace, initialProjectId, problem, coreStopped, onStart, onLaunched, onClose }: Props) {
   const [projectId, setProjectId] = useState(initialProjectId);
   const [prompt, setPrompt] = useState("");
-  const [choice, setChoice] = useState<AgentDefault>();
+  const [choice, setChoice] = useState<AgentSelection>();
   const [implementation, setImplementation] = useState(false);
   const [review, setReview] = useState(false);
   const [launchId] = useState(() => "launch-" + crypto.randomUUID());
@@ -34,7 +34,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
   const { projects, defaultAgent, catalog } = workspace;
   const project = projects.find(({ id }) => id === projectId);
   const preferred = project ? resolveAgent(defaultAgent, project, { agent: null }) : null;
-  const selection = choice === undefined ? preferred : choice;
+  const selection = choice ?? preferred;
   const agent = selection && !findSelectionProblem(catalog, selection) ? selection : null;
   const goal = prompt.trim();
   const attachments = useAttachments(input, prompt, maxMessageLength, setPrompt, saving || coreStopped || review, true);
@@ -92,18 +92,8 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
       return;
     }
     if (event.altKey || event.metaKey !== isMac || event.ctrlKey === isMac) return;
+    if (followShortcut(event) || event.shiftKey) return;
     const key = event.key.toUpperCase();
-    if (event.shiftKey) {
-      if (key !== "M" && key !== "L") return;
-      const menu = event.currentTarget.querySelector<HTMLButtonElement>(`[data-shortcut="${key}"]`);
-      if (!menu) return;
-      event.preventDefault();
-      if (!event.repeat) {
-        menu.focus();
-        menu.click();
-      }
-      return;
-    }
     const step = key === "ARROWUP" ? -1 : key === "ARROWDOWN" ? 1 : 0;
     const index = projects.findIndex(({ id }) => id === projectId);
     const next = step ? (index + step + projects.length) % projects.length : Number(key) - 1;
@@ -179,7 +169,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
             </div>
           )}
           <footer>
-            <DiscussionModel catalog={catalog} preferred={preferred} choice={choice} onChange={(value) => {
+            <DiscussionModel catalog={catalog} pins={workspace.pinnedModels} preferred={preferred} choice={choice} onChange={(value) => {
               setChoice(value);
               if (!review) input.current?.focus();
             }} />

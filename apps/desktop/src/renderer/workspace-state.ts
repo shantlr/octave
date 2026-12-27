@@ -155,6 +155,8 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
       return { ...next, memorySettings: event.settings };
     case "default-agent.changed":
       return { ...next, defaultAgent: event.defaultAgent };
+    case "pinned-models.changed":
+      return { ...next, pinnedModels: event.pinnedModels };
     case "idea.changed":
     case "ideas.linked":
     case "suggestion.changed":

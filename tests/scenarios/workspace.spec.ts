@@ -4,7 +4,7 @@ import { channels, maxAttachmentBytes, splitAttachments, type OctaveBridge } fro
 import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance } from "../support/lab.ts";
 import type { Locator } from "@playwright/test";
-import { choose, field } from "../support/select.ts";
+import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
 
 const shortReply = 4;
 const menu = (octave: Instance, name: string, item: string) => async () => {
@@ -625,7 +625,7 @@ test("new discussion waits for confirmation from the sidebar or shortcut", async
   await page.keyboard.press("ControlOrMeta+n");
   await onlyDialog(octave, "New discussion");
   await page.getByRole("navigation", { name: "Project" }).getByRole("button", { name: "OES" }).click();
-  await choose(page, "Model", "Brief");
+  await chooseModel(page, "Model", "Brief");
   await expect(field(page, "Thinking level")).toHaveCount(0);
   await page.getByRole("button", { name: "Create discussion" }).click();
   await expect(page.getByRole("button", { name: "Agent for this discussion" })).toContainText("Sample agent · Brief");
@@ -683,7 +683,7 @@ test("new discussion sends the initial prompt once with the chosen model", async
   await prompt.fill("Review the draft.\nList three questions.");
 
   await page.getByRole("navigation", { name: "Project" }).getByRole("button", { name: "OES" }).click();
-  await choose(page, "Model", "Detailed");
+  await chooseModel(page, "Model", "Detailed");
   await choose(page, "Thinking level", "High");
   await expect(prompt).toBeFocused();
   await expect(page.locator("dialog .primary kbd")).toHaveText(process.platform === "darwin" ? "⌘↵" : "Ctrl+↵");
@@ -720,37 +720,49 @@ test("the lists of a new discussion open by shortcut, group their models and fol
   await prompt.fill("Review the draft.");
   const model = field(page, "Model");
   const level = field(page, "Thinking level");
-  const list = page.getByRole("listbox", { name: "Model", exact: true });
-  const active = list.locator("[data-active]");
+  const list = modelPicker(page, "Model");
+  const line = (name: string | RegExp) => list.getByRole("button", { name, exact: true });
 
   await test.step("the shortcut opens the grouped list, and Escape closes nothing else", async () => {
     await prompt.press("ControlOrMeta+Shift+m");
-    await expect(model).toBeFocused();
-    await expect(list.getByRole("group", { name: "Sample agent", exact: true }).getByRole("option", { name: "Detailed", exact: true })).toBeVisible();
+    await expect(line(/^Project default/)).toBeFocused();
+    await expect(list.getByRole("group", { name: "Sample agent", exact: true }).getByRole("button", { name: "Detailed", exact: true })).toBeVisible();
+    await expect(list).not.toContainText("Choose later");
     await octave.screenshot("discussion-model-list");
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden();
+    await expect(model).toBeFocused();
     await onlyDialog(octave, "New discussion");
   });
 
   await test.step("the keys cross from one group to the next and back", async () => {
-    await model.press("Home");
-    await expect(active).toHaveText(/^Project default/);
+    await model.press("ArrowDown");
+    await expect(line(/^Project default/)).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(active).toHaveText("Sample agent default");
+    await expect(list.getByText("All models")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(line("Sample agent default")).toBeFocused();
     await page.keyboard.press("End");
-    await expect(active).toHaveText("Choose later");
+    await expect(line("Sample without options")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(line(/^Project default/)).toBeFocused();
     await page.keyboard.press("ArrowUp");
-    await expect(active).not.toHaveText("Choose later");
+    await expect(line("Sample without options")).toBeFocused();
     await page.keyboard.type("deta");
-    await expect(active).toHaveText("Detailed");
+    await expect(line("Detailed")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(line("Pin Detailed")).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(line("Brief")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
   });
 
-  await test.step("sending waits while a list is open, and Tab chooses and returns to the message", async () => {
+  await test.step("sending waits while a list is open, and Enter chooses and returns to the message", async () => {
     await page.keyboard.press("ControlOrMeta+Enter");
     await onlyDialog(octave, "New discussion");
     await expect(list).toBeVisible();
-    await page.keyboard.press("Tab");
+    await expect(model).not.toContainText("Brief");
+    await page.keyboard.press("Enter");
     await expect(list).toBeHidden();
     await expect(model).toContainText("Detailed");
     await expect(prompt).toBeFocused();
@@ -774,14 +786,15 @@ test("the lists of a new discussion open by shortcut, group their models and fol
     await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
     await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.refreshCatalog());
     await model.click();
-    const brief = list.getByRole("option", { name: "Brief", exact: true });
-    await expect(brief).toHaveAttribute("aria-disabled", "true");
+    const brief = line("Brief");
+    await expect(brief).toBeDisabled();
     await octave.screenshot("discussion-model-unavailable");
     await brief.click({ force: true });
     await expect(list).toBeVisible();
     await page.keyboard.press("Home");
     await page.keyboard.press("ArrowDown");
-    await expect(active).not.toHaveText("Sample agent default");
+    await page.keyboard.press("ArrowDown");
+    await expect(line("Sample without options")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(model).toContainText("Detailed");
   });
@@ -805,10 +818,10 @@ test("the lists of a new discussion stay in view and within reach in the smalles
     await octave.screenshot(`discussion-small-${width}`);
     for (const label of ["Model", "Thinking level"]) {
       await field(page, label).click();
-      const list = page.getByRole("listbox", { name: label, exact: true });
+      const list = label === "Model" ? modelPicker(page, label) : page.getByRole("listbox", { name: label, exact: true });
       await expect(list).toBeInViewport({ ratio: 1 });
       await page.keyboard.press("End");
-      await expect(list.getByRole("option").last()).toBeInViewport({ ratio: 0.98 });
+      await expect(label === "Model" ? list.locator(".model:enabled").last() : list.getByRole("option").last()).toBeInViewport({ ratio: 0.98 });
       await octave.screenshot(`discussion-small-${width}-${label === "Model" ? "model" : "thinking"}`);
       await page.keyboard.press("Escape");
     }

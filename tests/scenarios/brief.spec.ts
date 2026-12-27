@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { briefSections, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
+import type { Locator } from "@playwright/test";
 import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
-import { choose, field as select } from "../support/select.ts";
+import { choose, field as select, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
 /** The sample agent drafts by fixed rules. In one test, the real adapter of Claude Code does, above an agent that the test plays. */
@@ -516,10 +517,10 @@ test("compact handoff keeps its lists in view in a narrow window, and locks an o
   await expect.poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(507);
   for (const label of ["Implementation model", "Thinking", "Project permissions"]) {
     await select(page, label).click();
-    const list = page.getByRole("listbox", { name: label, exact: true });
+    const list = label === "Implementation model" ? modelPicker(page, label) : page.getByRole("listbox", { name: label, exact: true });
     await expect(list).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("End");
-    await expect(list.locator("[data-active]")).toBeInViewport({ ratio: 0.98 });
+    await expect(list.locator(label === "Implementation model" ? ":focus" : "[data-active]")).toBeInViewport({ ratio: 0.98 });
     await octave.screenshot(`compact-small-${label.split(" ").at(-1)!.toLowerCase()}`);
     await page.keyboard.press("Escape");
   }
@@ -527,7 +528,7 @@ test("compact handoff keeps its lists in view in a narrow window, and locks an o
   const model = select(page, "Implementation model");
   const before = await model.textContent();
   await model.click();
-  const list = page.getByRole("listbox", { name: "Implementation model", exact: true });
+  const list = modelPicker(page, "Implementation model");
   await expect(list).toBeVisible();
   const core = await octave.app.evaluate(({ app }) => app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid);
   process.kill(core, "SIGKILL");
@@ -589,4 +590,140 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
   await page.keyboard.press("Meta+Enter");
   await expect(page.getByRole("dialog", { name: "Implement now" })).toBeVisible();
   await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.markdown).toContain("revision card");
+});
+
+test("a new discussion and a handoff share one model picker and its pins", async ({ lab }) => {
+  const octave = await lab.open("model-pins");
+  const { page } = octave;
+  const { defaultAgent } = await workspace(octave);
+  const line = (list: Locator, name: string | RegExp) => list.getByRole("button", { name, exact: true });
+  const pinned = (list: Locator) => list.getByRole("group", { name: "Pinned models" });
+  const all = (list: Locator) => list.getByText("All models", { exact: true });
+  const first = modelPicker(page, "Model");
+  const second = modelPicker(page, "Implementation model");
+
+  await test.step("the first pin moves up, keeps the focus and leaves the list open and the default alone", async () => {
+    await page.keyboard.press("ControlOrMeta+n");
+    await field(octave, "First message").press("ControlOrMeta+Shift+m");
+    await expect(pinned(first)).toHaveCount(0);
+    await line(first, "Pin Brief").focus();
+    await page.keyboard.press("Enter");
+    await expect(line(pinned(first), "Unpin Brief")).toBeFocused();
+    await expect(line(first, "Sample agent default")).toBeVisible();
+    await expect(first.getByText("Brief", { exact: true })).toHaveCount(1);
+    expect(await workspace(octave)).toMatchObject({ defaultAgent, pinnedModels: [{ backendId: "sample", modelId: "sample-brief" }] });
+    await expect(line(first, /^Project default/)).toHaveAttribute("aria-pressed", "true");
+    await octave.screenshot("model-picker-first-pin");
+  });
+
+  await test.step("with a pin the full list starts collapsed, and opens in motion", async () => {
+    await page.keyboard.press("Escape");
+    await select(page, "Model").click();
+    await expect(line(first, "Detailed")).toBeHidden();
+    await octave.screenshot("model-picker-discussion");
+    const height = () => first.locator("details").evaluate((element) => element.getBoundingClientRect().height);
+    const collapsed = await height();
+    /** The heights from the click on, one for each frame. */
+    const heights = () => all(first).evaluate(async (summary: any) => {
+      const seen: number[] = [];
+      summary.click();
+      for (let frame = 0; frame < 30; frame += 1) {
+        await new Promise((next) => (globalThis as any).requestAnimationFrame(next));
+        seen.push(Math.round(summary.parentElement.getBoundingClientRect().height));
+      }
+      return new Set(seen).size;
+    });
+    expect(await heights()).toBeGreaterThan(3);
+    expect(await height()).toBeGreaterThan(collapsed + 60);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await heights()).toBe(1);
+    expect(await height()).toBe(collapsed);
+    await all(first).click();
+    await page.emulateMedia({ reducedMotion: null });
+    await octave.screenshot("model-picker-discussion-expanded");
+  });
+
+  await test.step("a chosen model that is not pinned stays in view", async () => {
+    await line(first, "Detailed").click();
+    await expect(field(octave, "First message")).toBeFocused();
+    await select(page, "Model").click();
+    await expect(line(first.getByRole("group", { name: "Current model" }), /^Detailed/)).toBeFocused();
+    await expect(line(first, "Sample agent default")).toBeHidden();
+    await octave.screenshot("model-picker-current");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog")).toHaveCount(0);
+  });
+
+  await test.step("the handoff shows the same pins, opens with the same shortcut and has no project default", async () => {
+    await openDiagnostics(octave);
+    await button(octave, "Handoff").click();
+    await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+m");
+    await expect(line(pinned(second), /^Brief/)).toBeVisible();
+    await expect(second).not.toContainText("Project default");
+    await expect(line(second, /^Sample agent default/)).toBeFocused();
+    await octave.screenshot("model-picker-handoff");
+    await line(pinned(second), /^Brief/).click();
+    await expect(select(page, "Implementation model")).toContainText("Brief");
+    await expect(second).toBeHidden();
+  });
+
+  await test.step("a pin made here is there in the next new discussion, also after a restart of the window", async () => {
+    await page.keyboard.press("ControlOrMeta+Shift+m");
+    await all(second).click();
+    await line(second, "Pin Detailed").click();
+    await expect(line(pinned(second), "Unpin Detailed")).toBeVisible();
+    await line(second, "Unpin Brief").click();
+    await expect(line(second.getByRole("group", { name: "Current model" }), "Pin Brief")).toBeVisible();
+    await octave.screenshot("model-picker-handoff-current");
+    await page.reload();
+    await expect(octave.message).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+n");
+    await field(octave, "First message").press("ControlOrMeta+Shift+m");
+    await expect(pinned(first).locator(".model")).toHaveText(["Detailed" + "Sample agent"]);
+    expect((await workspace(octave)).defaultAgent).toEqual(defaultAgent);
+  });
+
+  await test.step("leaving the list with Tab closes it, and a click on its button does too", async () => {
+    await page.keyboard.press("End");
+    await page.keyboard.press("Tab");
+    await expect(first).toBeHidden();
+    await select(page, "Model").click();
+    await expect(first).toBeVisible();
+    await select(page, "Model").click();
+    await expect(first).toBeHidden();
+  });
+
+  await test.step("without a default the picker says so and offers nothing in its place", async () => {
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await page.evaluate(() => (globalThis as unknown as Window).octave.saveDefaultAgent(null));
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(select(page, "Model")).toContainText("Choose model");
+    await field(octave, "First message").fill("Where do we start?");
+    await expect(button(octave, "Create with draft")).toBeVisible();
+    await select(page, "Model").click();
+    await expect(line(first, "Project default · Not set")).toBeDisabled();
+    await expect(line(first, /^Detailed/)).toBeFocused();
+    await octave.screenshot("model-picker-no-default");
+    await page.keyboard.press("Enter");
+    await expect(button(octave, "Create and send")).toBeVisible();
+  });
+  await octave.quit();
+});
+
+test("a pin that cannot be saved says so in the list", async ({ lab }) => {
+  const octave = await lab.open("model-pin-failure");
+  const { page } = octave;
+  await page.keyboard.press("ControlOrMeta+n");
+  await select(page, "Model").click();
+  const core = await octave.app.evaluate(({ app }) => app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid);
+  process.kill(core, "SIGKILL");
+  await expect.poll(() => octave.app.evaluate(({ app }) => app.getAppMetrics().some(({ name }) => name === "Octave Core"))).toBe(false);
+  const list = modelPicker(page, "Model");
+  await list.getByRole("button", { name: "Pin Brief", exact: true }).click();
+  await expect(list.getByRole("alert")).toHaveText("Brief was not pinned. Try again.");
+  await octave.screenshot("model-picker-pin-failed");
+  await octave.app.close();
 });
