@@ -91,7 +91,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
               Show earlier messages
             </button>
           )}
-          {runs.length === 0 && !implementation && discussion.isTitleProvisional && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
+          {runs.length === 0 && !implementation && discussion.isTitleProvisional && <p className="first-thought">Start with your first thought. The agent will suggest a title you can change at any time.</p>}
           {older === null && (
             <details className="system-prompt">
               <summary onClick={thread.preservePosition}>System prompt</summary>

@@ -54,6 +54,7 @@ import { Review } from "./review/review.ts";
 import type { Scenario } from "./scenarios.ts";
 import { sampleSelection } from "./sample-catalog.ts";
 import { RunLinks } from "./run-links.ts";
+import { DiscussionTitle } from "./discussion-title.ts";
 import { createLink, isSteerMessage, replyIdOf, splitReply, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
 import { Store, type StoredRun, type StoredSteer } from "./store.ts";
 
@@ -645,7 +646,7 @@ export class Core {
       if (!replaces) this.#store.clearSubmittedDraft(discussionId, draft.text);
       const commentIds = this.#store.markCommentsSent(discussionId, taken.commentIds, runId);
       const isFirst = discussion.isTitleProvisional;
-      if (isFirst) this.#store.renameDiscussion(discussionId, titleFrom(this.#thoughtOf(draft) || text));
+      if (isFirst) this.#store.startTitle(discussionId, titleFrom(this.#thoughtOf(draft) || text));
       return [
         ...taken.changes,
         ...(isFirst ? [{ type: "discussion.changed" as const, discussion: this.#store.findDiscussion(discussionId)! }] : []),
@@ -670,6 +671,8 @@ export class Core {
           onMessage: receive,
         });
       } else {
+        link.title = new DiscussionTitle(discussion.isTitleProvisional ? "first" : this.#store.canRefineTitle(discussionId) ? "refine" : undefined);
+        if (link.title.instruction) request.titleInstruction = link.title.instruction;
         if (this.#options.projectsFolder) {
           const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussionId);
           request.brainstormFolder = folder;
@@ -896,7 +899,7 @@ export class Core {
             tally.firstTextMs ??= Date.now() - tally.startedAt;
           }
           if (message.startsMessage) splitReply(this.#store, link);
-          return this.#addReplyText(link, text);
+          return this.#addReplyText(link, link.title?.read(text) ?? text);
         }
         case "permission": {
           // An agent that is stopping gets no more answers.
@@ -940,11 +943,21 @@ export class Core {
     if (link && sequence === undefined) this.#links.close(link);
     this.#change(() => {
       if (sequence !== undefined) this.#store.setLastSequence(run.id, sequence);
+      const changes: WorkspaceChange[] = [];
+      if (link?.title) {
+        const reader = link.title;
+        delete link.title;
+        changes.push(...this.#addReplyText(link, reader.finish()));
+        const { mode, proposal } = reader;
+        if (status === "completed" && mode && proposal && this.#store.applyTitle(run.discussionId, mode, proposal.title, proposal.tentative)) {
+          changes.push({ type: "discussion.changed", discussion: this.#store.findDiscussion(run.discussionId)! });
+        }
+      }
       for (const id of this.#store.replyIds(run.id)) this.#store.finishEntry(id);
       // The next message then starts a new session, instead of failing on the lost one again.
       const session = failure === "session-lost" ? this.#store.latestSession(run.discussionId) : undefined;
       if (session) this.#store.setProviderSession(session.id, null);
-      return [...this.#expireRequests(run.id), this.#setRunStatus(run.id, status, failure)];
+      return [...changes, ...this.#expireRequests(run.id), this.#setRunStatus(run.id, status, failure)];
     });
     this.#unprovenSessions.delete(run.id);
     // A message without a verdict can still start the next run, or come back. The connection waits for that.
@@ -966,6 +979,7 @@ export class Core {
   }
 
   #addReplyText(link: Link, text: string): WorkspaceChange[] {
+    if (!text) return [];
     const { discussionId, runId, part } = link;
     const id = replyIdOf(link);
     if (this.#store.findEntry(id)) {

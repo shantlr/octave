@@ -25,7 +25,7 @@ const { values } = parseArgs({
 });
 const isLive = !values.rehearse;
 const tokenLimit = 60_000;
-const prompt = "Reply with one word: maple.";
+const prompt = "Suggest one short tip for growing basil indoors.";
 const selections: AgentSelection[] = [
   { backendId: "claude-code", modelId: "haiku", thinkingId: null },
   { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" },
@@ -36,7 +36,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-new-discussion
 const build = join(desktopRoot, "out", "live", newId());
 const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
-if (standIns) standIns.onAgent = (agent) => playAlone(agent, 200);
+if (standIns) standIns.onAgent = (agent) => playAlone(agent, 200, "[[octave-title:Growing basil indoors]]\nGive basil plenty of light.");
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: isLive ? "development" : "test" };
 const agents: AgentAccess = standIns?.access ?? { mode: "live" };
 const seen = new Set<number>();
@@ -56,11 +56,10 @@ async function until(what: string, isDone: () => Promise<boolean>, time = 60_000
 
 async function start(selection: AgentSelection) {
   const { backendId } = selection;
-  const title = `First prompt for ${backendId}`;
+  const previous = (await workspace()).discussions.map(({ id }) => id);
   await page.evaluate((agent) => (globalThis as unknown as Global).octave.saveDefaultAgent(agent), selection);
   await page.locator(".new-discussion").click();
   await page.getByLabel("Initial prompt").fill(prompt);
-  await page.locator("#discussion-title").fill(title);
   // Nobody asked the agents yet, so the dialog has to do it.
   const send = page.getByRole("button", { name: "Create and send" });
   await send.waitFor({ timeout: 30_000 });
@@ -69,7 +68,7 @@ async function start(selection: AgentSelection) {
   const startedAt = Date.now();
   const own = async () => {
     const { discussions, runs } = await workspace();
-    const discussion = discussions.find((candidate) => candidate.title === title);
+    const discussion = discussions.find((candidate) => !previous.includes(candidate.id));
     return runs.filter(({ discussionId }) => discussionId === discussion?.id);
   };
   try {
@@ -86,7 +85,9 @@ async function start(selection: AgentSelection) {
   const entries = (await workspace()).entries.filter(({ runId }) => runId === runs[0]!.id);
   const reply = entries.filter(({ role }) => role === "agent").map(({ text }) => text).join("\n");
   console.log(`\n${backendId}: ${runs[0]!.failure ?? runs[0]!.status}, ${runs[0]!.usage?.totalTokens ?? "unknown"} tokens, ${Date.now() - startedAt} ms, ${JSON.stringify(reply)}`);
-  check(`${backendId} got the prompt once and answered`, runs.length === 1 && runs[0]!.status === "completed" && entries.filter(({ role, text }) => role === "user" && text === prompt).length === 1 && (isLive ? /maple/i.test(reply) : reply !== ""));
+  check(`${backendId} got the prompt once and answered`, runs.length === 1 && runs[0]!.status === "completed" && entries.filter(({ role, text }) => role === "user" && text === prompt).length === 1 && reply !== "" && !reply.includes("octave-title"));
+  const title = (await workspace()).discussions.find(({ id }) => id === runs[0]!.discussionId)?.title ?? "";
+  check(`short generated sidebar title ${JSON.stringify(title)}`, /basil/i.test(title) && title !== prompt && title.length <= 60);
   check("the message box is empty and there is no warning", (await page.getByLabel("Message", { exact: true }).inputValue()) === "" && (await page.locator(".conversation > header [role=alert]").count()) === 0);
 }
 

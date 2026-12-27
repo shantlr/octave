@@ -351,3 +351,58 @@ test("a run keeps waiting until its last open request is answered", () => {
   expect(runOf("s")?.status).toBe("streaming");
   core.close();
 });
+
+function titleConversation() {
+  const calls: { send: (message: AgentMessage) => void; run: AgentRun }[] = [];
+  const { core, workspace } = start({ connector: manual((send, run) => calls.push({ send, run })) });
+  const discussionId = "garden";
+  core.handle({ type: "discussion.create", projectId: fixtureIds.oes, discussionId });
+  return {
+    core,
+    title: () => workspace().discussions.find(({ id }) => id === discussionId)?.title,
+    reply: () => workspace().entries.filter((entry) => entry.discussionId === discussionId && entry.role === "agent").map(({ text }) => text),
+    rename: (title: string) => core.handle({ type: "discussion.rename", discussionId, title }),
+    submit: (text: string) => {
+      const before = calls.length;
+      core.handle({ type: "message.submit", discussionId, submissionId: `garden-${before}`, text, selection: sampleSelection });
+      expect(calls).toHaveLength(before + 1);
+      return calls.at(-1)!;
+    },
+  };
+}
+
+test("a split private title stays out of the reply and a tentative topic can become specific once", () => {
+  const { core, title, submit, reply } = titleConversation();
+  const first = submit("Any ideas?\nLet's brainstorm");
+  expect(title()).toBe("Any ideas?");
+  expect(first.run.titleInstruction).toContain("octave-title");
+  first.send({ type: "text", sequence: 1, text: "[[octave-ti" });
+  expect(reply()).toEqual([]);
+  first.send({ type: "text", sequence: 2, text: "tle:?:Ideas for planting]]\r\n\r\nWhere?" });
+  expect(reply()).toEqual(["Where?"]);
+  first.send({ type: "completed", sequence: 3 });
+  expect(title()).toBe("Ideas for planting");
+  const second = submit("On my balcony");
+  expect(second.run.titleInstruction).toContain("refine");
+  second.send({ type: "text", sequence: 1, text: "[[octave-title:?:Balcony herb garden]]\nTry basil." });
+  second.send({ type: "completed", sequence: 2 });
+  expect(title()).toBe("Balcony herb garden");
+  const third = submit("What else?");
+  expect(third.run.titleInstruction).toBeUndefined();
+  third.send({ type: "text", sequence: 1, text: "[[octave-title:Another new title]]\nMint." });
+  third.send({ type: "completed", sequence: 2 });
+  expect(title()).toBe("Balcony herb garden");
+  expect(reply()).toEqual(["Where?", "Try basil.", "Mint."]);
+  core.close();
+});
+
+test.each(["rename", "failed", "invalid"])("the title survives %s during generation", (reason) => {
+  const { core, title, submit, rename, reply } = titleConversation();
+  const { send } = submit("Plants");
+  send({ type: "text", sequence: 1, text: `[[octave-title:${reason === "invalid" ? " " : "Indoor herb garden"}]]\nTry mint.` });
+  if (reason === "rename") rename("My choice");
+  send(reason === "failed" ? { type: "failed", sequence: 2, code: "backend-error" } : { type: "completed", sequence: 2 });
+  expect(title()).toBe(reason === "rename" ? "My choice" : "Plants");
+  expect(reply()).toEqual(["Try mint."]);
+  core.close();
+});

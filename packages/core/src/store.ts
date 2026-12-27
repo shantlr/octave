@@ -172,8 +172,20 @@ export class Store {
     for (const projectId of projectIds) this.#run(`INSERT INTO discussion_links (discussion_id, project_id, research) VALUES (?, ?, ?)`, discussionId, projectId, Number(researchProjectIds.includes(projectId)));
   }
 
+  startTitle(id: string, title: string) {
+    this.#run(`UPDATE discussions SET title = ?, title_is_provisional = 0, agent_title = 'first' WHERE id = ? AND title_is_provisional = 1`, title, id);
+  }
+
+  canRefineTitle(id: string) {
+    return this.#get(`SELECT 1 FROM discussions WHERE id = ? AND agent_title = 'refine'`, id) !== undefined;
+  }
+
+  applyTitle(id: string, mode: "first" | "refine", title: string, tentative: boolean) {
+    return this.#run(`UPDATE discussions SET title = ?, agent_title = ? WHERE id = ? AND agent_title = ?`, title, mode === "first" && tentative ? "refine" : null, id, mode) > 0;
+  }
+
   renameDiscussion(id: string, title: string) {
-    this.#run(`UPDATE discussions SET title = ?, title_is_provisional = 0 WHERE id = ?`, title, id);
+    this.#run(`UPDATE discussions SET title = ?, title_is_provisional = 0, agent_title = NULL WHERE id = ?`, title, id);
   }
 
   setClosedAt(id: string, closedAt: string | null) {

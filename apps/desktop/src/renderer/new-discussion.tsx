@@ -67,7 +67,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
         <label className="field-label" htmlFor="discussion-title">
           Title <small>Optional</small>
         </label>
-        <input id="discussion-title" maxLength={maxTitleLength} placeholder="Use the first message as the title" disabled={saving} value={title} onChange={(event) => setTitle(event.target.value)} />
+        <input id="discussion-title" maxLength={maxTitleLength} placeholder="Let the agent name this discussion" disabled={saving} value={title} onChange={(event) => setTitle(event.target.value)} />
         <span className="field-label">Project</span>
         <Select label="Project" options={projects.map(({ id, name }) => ({ value: id, label: name }))} value={projectId} disabled={saving} onChange={setProjectId} />
         {hasPrompt && <small>{agent ? `Send to ${describeAgent(catalog, agent)}` : isChecking ? "Checking whether the agent is available…" : "Choose an agent in the discussion to send this draft."}</small>}

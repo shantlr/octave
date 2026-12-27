@@ -46,6 +46,7 @@ export function isSteerMessage<Message extends { type: string }>(message: Messag
  * and can then go on with another run.
  */
 export interface Link {
+  title?: import("./discussion-title.ts").DiscussionTitle;
   closeStudio?: () => void;
   autoPermissions?: boolean;
   permissionChange?: "pending" | "next-run";
