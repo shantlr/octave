@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
-import type { Entry, ReviewResults } from "@octave/contracts";
+import type { ImageTarget } from "./panes.ts";
+import { maxImageBytes, type ImageRequest, type Entry, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, Icon } from "./controls.tsx";
 import { useResizableWidth } from "./resize.ts";
@@ -7,8 +8,8 @@ import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
 
 export const ImageEntry = createContext<string | undefined>(undefined);
-const Files = createContext<{ discussionId: string; open: (target: string) => void } | null>(null);
-export function MessageColumn({ discussionId, open, children }: { discussionId: string; open: (target: string) => void; children: ReactNode }) {
+const Files = createContext<{ discussionId: string; open: (target: string, image?: ImageTarget) => void } | null>(null);
+export function MessageColumn({ discussionId, open, children }: { discussionId: string; open: (target: string, image?: ImageTarget) => void; children: ReactNode }) {
   return <Files value={{ discussionId, open }}><div className="column">{children}</div></Files>;
 }
 
@@ -25,18 +26,34 @@ export function localTarget(href: string) {
   }
 }
 
-function useFile(discussionId: string, path: string) {
-  const entryId = useContext(ImageEntry);
-  const [content, setContent] = useState<ReviewResults["review.preview"]>();
+type Preview = ReviewResults["review.preview"];
+type Image = Extract<Preview, { type: "image" }>;
+const loaded = new EventTarget();
+
+function useFile(discussionId: string, path: string, entryId?: string, image?: ImageRequest, attempt = 0) {
+  const [content, setContent] = useState<Preview>();
   useEffect(() => {
     let current = true;
     setContent(undefined);
-    void window.octave.review.preview(discussionId, path, entryId).then(
-      (result) => { if (current) setContent(result); },
-      () => { if (current) setContent({ type: "absent" }); },
+    const key = JSON.stringify([discussionId, entryId, path]);
+    const receive = (event: Event) => {
+      current = false;
+      setContent((event as CustomEvent<Image>).detail);
+    };
+    if (image === "inline") loaded.addEventListener(key, receive);
+    void window.octave.review.preview(discussionId, path, entryId, image).then(
+      (result) => {
+        if (!current) return;
+        setContent(result);
+        if (image && image !== "inline" && result.type === "image") loaded.dispatchEvent(new CustomEvent(key, { detail: result }));
+      },
+      () => { if (current) setContent({ type: "unavailable", reason: "changing" }); },
     );
-    return () => { current = false; };
-  }, [discussionId, path, entryId]);
+    return () => {
+      current = false;
+      loaded.removeEventListener(key, receive);
+    };
+  }, [discussionId, path, entryId, image, attempt]);
   return content;
 }
 
@@ -49,15 +66,22 @@ export function FileLink({ target, children, image = false }: { target: string; 
 }
 
 function Thumbnail({ discussionId, path, children }: { discussionId: string; path: string; children: ReactNode }) {
-  const content = useFile(discussionId, path);
-  const address = content && content.type !== "ambiguous" && addressOf(content, path);
+  const files = useContext(Files)!;
+  const entryId = useContext(ImageEntry);
+  const content = useFile(discussionId, path, entryId, "inline");
   if (!content) return <span title="Loading image…">{children}</span>;
-  if (!address) return <span title={path}>{children} <small>(image unavailable)</small></span>;
-  return <Picture path={path} address={address} data={content.type === "image" ? content.data : undefined} />;
+  const fallback = (
+    <button className="file-link" title={path} onClick={() => files.open(path, { entryId })}>
+      {content.type === "external" ? <>Load and keep image · {path}</> : <>{children} <small>(image unavailable)</small></>}
+    </button>
+  );
+  return content.type === "image" ? <Picture path={path} image={content} fallback={fallback} /> : fallback;
 }
 
-function Picture({ path, address, data }: { path: string; address: string; data: string | undefined }) {
-  const [broken, setBroken] = useState(false);
+function Picture({ path, image, fallback }: { path: string; image: Image; fallback: ReactNode }) {
+  const address = addressOf(image, path)!;
+  const data = image.mediaType === "image/svg+xml" ? undefined : image.data;
+  const [broken, setBroken] = useState<Image>();
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("");
   const save = async () => {
@@ -66,11 +90,11 @@ function Picture({ path, address, data }: { path: string; address: string; data:
     setStatus(result?.status === "saved" ? "Saved" : result?.status === "cancelled" ? "" : "Could not save");
   };
   const name = path.split("/").at(-1)!;
-  if (broken) return <span>{name} <small>(image unavailable)</small></span>;
+  if (broken === image) return fallback;
   return (
     <>
       <button className="file-thumbnail" onClick={() => setOpen(true)} title={path} aria-label={`Enlarge ${name}`}>
-        <img src={address} alt={name} onError={() => setBroken(true)} />
+        <img src={address} alt={name} onError={() => setBroken(image)} />
       </button>
       {open && createPortal(
         <Dialog label="Image preview" className="file-picture" onClose={() => setOpen(false)}>
@@ -119,7 +143,7 @@ export function GeneratedImages({ paths, unassigned = false }: { paths: string[]
   );
 }
 
-export function FilePane({ discussionId, target, onClose }: { discussionId: string; target: string; onClose: () => void }) {
+export function FilePane({ discussionId, target, image, onClose }: { image: ImageTarget | undefined; discussionId: string; target: string; onClose: () => void }) {
   const { width, dividerProps } = useResizableWidth({
     label: "Resize file preview", initial: Math.round(window.innerWidth * 0.46), side: "right",
     limits: { min: 280, max: 4096 }, save: async () => {},
@@ -142,24 +166,49 @@ export function FilePane({ discussionId, target, onClose }: { discussionId: stri
     <>
       <div className="divider" {...dividerProps} />
       <aside className="reference-pane" aria-label="File preview" style={{ width }}>
-        <header><strong title={path}>{path}</strong><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>
-        <FileBody key={target} discussionId={discussionId} path={path} line={Number(location.exec(target)?.[1])} />
+        <header><strong title={path}><bdi>{path}</bdi></strong><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>
+        <FileBody key={JSON.stringify([discussionId, target, image])} image={image} discussionId={discussionId} path={path} line={Number(location.exec(target)?.[1])} />
       </aside>
     </>
   );
 }
 
-function FileBody({ discussionId, path, line }: { discussionId: string; path: string; line: number }) {
-  const content = useFile(discussionId, path);
+function FileBody({ discussionId, path, line, image }: { image: ImageTarget | undefined; discussionId: string; path: string; line: number }) {
+  const [attempt, retry] = useState(0);
+  const content = useFile(discussionId, path, image?.entryId, image && (attempt ? "retry" : "open"), attempt);
   const mark = useRef<HTMLElement>(null);
   useEffect(() => { mark.current?.scrollIntoView({ block: "center" }); }, [content]);
   if (!content) return <p>Loading file…</p>;
-  if (content.type === "ambiguous") return <p>Several repositories have this file. Include the repository name in the path.</p>;
-  if (content.type === "image") return <Picture path={path} address={addressOf(content, path)!} data={content.data} />;
+  if (image || content.type === "image") {
+    const failure = (
+      <div className="image-failure">
+        <code>{path}</code>
+        <div role="alert">{imageProblem(content)}</div>
+        <button className="outline" onClick={() => retry(n => n + 1)}>Retry</button>
+      </div>
+    );
+    return content.type === "image" ? <Picture path={path} image={content} fallback={failure} /> : failure;
+  }
+  if (content.type === "ambiguous" || content.type === "external" || content.type === "temporary-missing") return <p>{imageProblem(content)}</p>;
   if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion."}</p>;
   const lines = content.text.split("\n");
   if (!(line > 0 && line <= lines.length)) return <pre>{content.text || "Empty file"}</pre>;
   const before = line > 1 ? lines.slice(0, line - 1).join("\n") + "\n" : "";
   const after = line < lines.length ? "\n" + lines.slice(line).join("\n") : "";
   return <pre>{before}<mark ref={mark}>{lines[line - 1] || " "}</mark>{after}</pre>;
+}
+
+function imageProblem(content: Preview) {
+  switch (content.type) {
+    case "ambiguous": return "Several repositories have this file. Include the repository name in the path.";
+    case "temporary-missing": return "This temporary image may have been removed automatically. Try generating it again.";
+    case "absent": return "The image could not be found at this path.";
+    case "large": return `This image exceeds the ${maxImageBytes / 1024 / 1024} MB preview limit.`;
+    case "unavailable":
+      if (content.reason === "no-permission") return "Octave doesn’t have permission to read this image. Allow access and retry.";
+      if (content.reason === "changing") return "The image could not be read. Try again.";
+      return "Octave can’t preview images from this restricted location.";
+    case "link": return "Octave can’t preview images from this restricted location.";
+    default: return "The image is invalid or its format is unsupported.";
+  }
 }

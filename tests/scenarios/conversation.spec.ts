@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createApp, picture } from "../support/review-demo.ts";
 import { join } from "node:path";
-import type { AgentSelection, OctaveBridge } from "@octave/contracts";
+import { maxImageBytes, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { longReplySections, writeMarkdownRecordings } from "../support/markdown.ts";
@@ -551,4 +551,47 @@ test("a session citation opens its closed discussion", async ({ lab }) => {
   await link.click();
   await expect(octave.page.getByRole("heading", { name: "Parcel labels" })).toBeVisible();
   await octave.screenshot("session-opened");
+});
+
+test("external image references explain temporary cleanup and retry into the discussion", async ({ lab }) => {
+  const path = join(lab.settings("external").profile.root, "tmp", "draft image.png");
+  const octave = await openReplay(lab, "external", `![Draft](${encodeURI(path)})`);
+  await ask(octave, "Show me the draft");
+  const pane = octave.page.getByRole("complementary", { name: "File preview" });
+  const load = octave.reply.getByRole("button", { name: /Load and keep image/ });
+  await expect(load).toContainText(path);
+  await octave.screenshot("external-reference");
+  await load.click();
+  await expect(pane.locator("code")).toHaveText(path);
+  await expect(pane).toContainText("removed automatically");
+  await octave.screenshot("temporary-image");
+  const retry = pane.getByRole("button", { name: "Retry" });
+  mkdirSync(path);
+  await retry.click();
+  await expect(pane).toContainText("restricted location");
+  await octave.screenshot("restricted-image");
+  rmSync(path, { recursive: true });
+  writeFileSync(path, Buffer.alloc(maxImageBytes + 1));
+  await retry.click();
+  await expect(pane).toContainText("preview limit");
+  await octave.screenshot("large-image");
+  chmodSync(path, 0);
+  await retry.click();
+  await expect(pane).toContainText("permission");
+  await octave.screenshot("denied-image");
+  chmodSync(path, 0o600);
+  writeFileSync(path, "plain text");
+  await retry.click();
+  await expect(pane).toContainText("invalid");
+  await octave.screenshot("invalid-image");
+  // A truncated image passes the signature check but fails Chromium decoding.
+  writeFileSync(path, picture(48, [123, 51, 176]).subarray(0, 12));
+  await retry.click();
+  await expect(octave.reply.getByText("image unavailable", { exact: false })).toBeVisible();
+  await expect(pane).toContainText("invalid");
+  writeFileSync(path, picture(48, [123, 51, 176]));
+  await retry.click();
+  await expect(pane.locator("img")).toHaveJSProperty("naturalWidth", 48);
+  await expect(octave.reply.locator("img")).toHaveJSProperty("naturalWidth", 48);
+  await octave.screenshot("recovered-image");
 });

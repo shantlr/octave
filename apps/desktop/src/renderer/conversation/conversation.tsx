@@ -84,7 +84,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
         actions={actions}
       />
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
-        <MessageColumn discussionId={id} open={(target) => panes.show(id, { type: "file", target })}>
+        <MessageColumn discussionId={id} open={(target, image) => panes.show(id, { type: "file", target, image })}>
           {older === null ? (
             implementation ? (
               <ImplementationIntroduction implementation={implementation} workspace={workspace} disabled={coreStopped} isUnderway={runs.length > 0} onScope={actions.onScope} onPlanning={onPlanning} />

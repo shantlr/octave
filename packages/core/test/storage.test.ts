@@ -87,3 +87,38 @@ test("only continuously closed folders compress, stay searchable and restore ver
   expect(readFileSync(join(workspace, "../notes"), "utf8")).toBe("notes");
   expect(existsSync(archive)).toBe(false);
 });
+
+test("external images require a click, use their actual format and survive source removal and restart", async () => {
+  const review = () => new Review(store, () => ({ status: "accepted" }), async () => { throw new Error(); }, projects);
+  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  for (const name of ["Downloads", "Desktop", "Other folder"]) {
+    mkdirSync(join(folder, name));
+    const path = join(folder, name, "draft.jpg");
+    writeFileSync(path, bytes);
+    const request = { type: "review.preview", discussionId: "d", entryId: "m", path } as const;
+    expect(await review().read(request)).toEqual({ type: "absent" });
+    expect(await review().read({ ...request, image: "inline" })).toEqual({ type: "external" });
+    expect(store.images.read("d", "m", path)).toBeUndefined();
+    const image = await review().read({ ...request, image: "open" });
+    expect(image).toMatchObject({ type: "image", mediaType: "image/png", data: bytes.toString("base64") });
+    rmSync(path);
+    store.close();
+    store = new Store(join(folder, "test.db"));
+    expect(await review().read({ ...request, image: "inline" })).toEqual(image);
+    expect(await review().read({ ...request, entryId: "another", image: "inline" })).toEqual({ type: "external" });
+  }
+});
+
+test("external image reads never return arbitrary text or follow remote references", async () => {
+  const review = new Review(store, () => ({ status: "accepted" }), async () => { throw new Error(); }, projects);
+  const read = (path: string) => review.read({ type: "review.preview", discussionId: "d", entryId: "m", path, image: "open" });
+  const path = join(folder, "sample.svg");
+  writeFileSync(path, "private text");
+  expect(await read(path)).toEqual({ type: "binary", bytes: 12 });
+  expect(store.images.read("d", "m", path)).toBeUndefined();
+  writeFileSync(path, '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  expect(await read(path)).toMatchObject({ type: "image", mediaType: "image/svg+xml" });
+  for (const target of ["//example.org/image.png", "https://example.org/image.png", "../sample.png"]) {
+    expect(await read(target)).not.toMatchObject({ type: "image" });
+  }
+});

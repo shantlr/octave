@@ -33,7 +33,7 @@ export function DiscussionPane({ discussion, project, workspace, coreStopped, me
     case "ideas":
       return <LinkedNotes discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
     case "file":
-      content = <FilePane discussionId={id} target={pane.target} onClose={close} />;
+      content = <FilePane discussionId={id} target={pane.target} image={pane.image} onClose={close} />;
       break;
     case "review":
       content = (

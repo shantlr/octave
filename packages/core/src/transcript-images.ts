@@ -26,7 +26,7 @@ export class TranscriptImages {
     } catch { /* Retry from the original if still accessible. */ }
   }
 
-  save(id: string, message: string, path: string, image: Image) {
+  save(id: string, message: string, path: string, image: Image, replace = false) {
     if (!this.#folder) return;
     const bytes = Buffer.from(image.data, "base64");
     const digest = digestOf(bytes);
@@ -37,7 +37,7 @@ export class TranscriptImages {
       writeFileSync(temp, bytes, { flag: "wx", mode: 0o600 });
       renameSync(temp, target);
     }
-    this.#db.prepare("INSERT OR IGNORE INTO transcript_images VALUES (?, ?, ?, ?, ?)").run(id, message, path, digest, image.mediaType);
+    this.#db.prepare(`INSERT OR ${replace ? "REPLACE" : "IGNORE"} INTO transcript_images VALUES (?, ?, ?, ?, ?)`).run(id, message, path, digest, image.mediaType);
   }
 
   paths(id: string) {
