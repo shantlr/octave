@@ -176,6 +176,13 @@ test("the transcript expands the system prompt for the current session", async (
   await start(octave);
   await expect(button(octave, "Goal")).toBeVisible();
   await checkPrompt(instructions.implementation);
+
+  // The Studio does not see the files of a checkout, so it says how the page gets there.
+  await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await button(octave, "Ask for a mockup").click();
+  await expect(octave.message).toHaveValue(/^Mockup of \n\nReply with one complete HTML document/);
+  await expect(octave.page.getByRole("complementary", { name: "Design Studio" }).getByRole("status")).toHaveText("The agent will reply with HTML. Paste it here to see it.");
+  await octave.screenshot("implementation-studio-request");
 });
 
 test("an approved brief becomes commits in a checkout of its own, and a review leads back to its agent", async ({ lab, agents }) => {

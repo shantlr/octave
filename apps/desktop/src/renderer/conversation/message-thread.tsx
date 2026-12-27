@@ -19,11 +19,10 @@ interface ThreadProps {
   agent: AgentDefault;
   coreStopped: boolean;
   blocked: boolean;
-  afterReply: (entry: Entry) => ReactNode;
   afterRun: (id: string | null) => ReactNode;
 }
 
-export function MessageThread({ discussionId: id, workspace, activity, thread, comments, agent, coreStopped, blocked, afterReply, afterRun }: ThreadProps) {
+export function MessageThread({ discussionId: id, workspace, activity, thread, comments, agent, coreStopped, blocked, afterRun }: ThreadProps) {
   const { runs, pending, live, isSettling, backendName } = activity;
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
   const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), (request) => request.afterEntryId ?? entries.get(request.runId)?.[0]?.id), [workspace.requests, id, entries]);
@@ -40,7 +39,6 @@ export function MessageThread({ discussionId: id, workspace, activity, thread, c
             {entries.get(run.id)?.map((entry, _index, all) => (
               <Fragment key={entry.id}>
                 <EntryView entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
-                {entry.role === "agent" && !isLive(run.status) && afterReply(entry)}
                 {requests.get(entry.id)?.map((request) => (
                   <Permission key={request.id} request={request} disabled={coreStopped} onToggle={thread.preservePosition} />
                 ))}

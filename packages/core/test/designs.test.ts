@@ -89,18 +89,28 @@ test("designs belong to one discussion", () => {
   expect(octave.core.designOf("one")!.isApproved).toBe(false);
 });
 
-test("a block of a finished reply is opened once", () => {
-  const octave = start();
-  octave.submit("s");
-  octave.agent.deliver(runIdFor("s"));
-  const entryId = octave.handle({ type: "workspace.get" }).entries.findLast(({ role, discussionId }) => role === "agent" && discussionId === diagnostics)!.id;
-  const source = { kind: "reply", entryId, block: 0 } as const;
-  expect(octave.add("early", { type: "separate" }, { source })).toEqual({ status: "rejected", reason: "unknown-source" });
-  for (let step = 0; step < 3; step += 1) octave.agent.deliver(runIdFor("s"));
-  expect(octave.add("one", { type: "separate" }, { source: { ...source, entryId: `${runIdFor("s")}-request` } })).toEqual({ status: "rejected", reason: "unknown-source" });
-  expect(octave.add("one", { type: "separate" }, { source })).toEqual({ status: "accepted", revisionId: "one" });
-  expect(octave.add("two", { type: "separate" }, { source })).toEqual({ status: "accepted", revisionId: "one" });
-  expect(octave.add("two", { type: "separate" }, { source: { ...source, block: 1 } })).toEqual({ status: "accepted", revisionId: "two" });
+test("HTML in a reply adds no design, and designs that came from replies before stay as they are", () => {
+  const first = start();
+  first.submit("s", "Show an example in a ```html block");
+  first.finish("s");
+  const reply = first.handle({ type: "workspace.get" }).entries.findLast(({ role, discussionId }) => role === "agent" && discussionId === diagnostics)!;
+  expect(reply.text).toContain("```html\n<!doctype html>");
+  expect(first.designs().revisions).toEqual([]);
+  first.core.close();
+
+  // Written by an earlier version of Octave.
+  const old = new Store(join(folder, "octave.db"));
+  old.designs.addDirection({ id: "a", discussionId: diagnostics, position: 0 });
+  const saved = { id: "old", directionId: "a", discussionId: diagnostics, number: 1, parentId: null, title: "Untitled design", source: { kind: "reply", entryId: reply.id, block: 0 }, createdAt: "2026-12-01T00:00:00.000Z" } as const;
+  old.designs.add(saved, "<p>old</p>");
+  old.close();
+
+  const again = start();
+  expect(again.designs().revisions).toEqual([saved]);
+  expect(again.handle({ type: "design.get", revisionId: "old" })).toMatchObject({ status: "loaded", design: { label: "A1", html: "<p>old</p>" } });
+  expect(again.handle({ type: "design.approve", approvalId: "a", revisionId: "old" })).toEqual({ status: "accepted" });
+  expect(again.handle({ type: "design.branch", revisionId: "copy", fromId: "old" })).toEqual({ status: "accepted", revisionId: "copy" });
+  again.core.close();
 });
 
 test("an approval names one revision for good, and the newest approval counts", () => {

@@ -4,8 +4,8 @@ import { expect, test, type Instance } from "../support/lab.ts";
 
 type Window = { octave: OctaveBridge };
 
-const oneDesign = 4;
-const threeDesigns = 8;
+/** Words, files and the end. */
+const designSteps = 3;
 
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
 const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
@@ -114,8 +114,7 @@ test("three directions, an approval, a revision and a branch from the older one,
   });
 
   await inStudio(octave, "Ask for three directions").click();
-  await send(octave, threeDesigns);
-  await button(octave, "Open 3 as directions").click();
+  await send(octave, designSteps);
   // The overview after several designs is the canvas.
   await expect(cards(octave)).toHaveText([/A1/, /B1/, /C1/]);
   await inStudio(octave, "Open A1, Calm list").click();
@@ -123,8 +122,8 @@ test("three directions, an approval, a revision and a branch from the older one,
   await expect(inStudio(octave, "A1 is approved")).toBeVisible();
   await inStudio(octave, "Ask for changes").click();
   await window.keyboard.type("warmer colors");
-  await send(octave, oneDesign);
-  await button(octave, "Open as A2").click();
+  await send(octave, designSteps);
+  await inStudio(octave, "Go to A2, the newest").click();
   await expect(preview(octave, "A2").getByRole("heading")).toHaveText("Calm list, warmer");
   await octave.message.fill("Not sent yet");
 
@@ -187,7 +186,7 @@ test("three directions, an approval, a revision and a branch from the older one,
   expect([a1, a2]).toEqual([idOf(before, 0, 1), idOf(before, 0, 2)]);
   expect(after.approvals).toEqual(before.approvals);
   expect(after.revisions).toHaveLength(before.revisions.length + 1);
-  expect(after.revisions.find(({ id }) => id === d1)).toMatchObject({ parentId: a1, source: { kind: "branch" }, number: 1 });
+  expect(after.revisions.find(({ id }) => id === d1)).toMatchObject({ parentId: a1, number: 1 });
   await octave.quit();
 
   const again = await lab.open("canvas");
@@ -334,7 +333,7 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
   await test.step("the canvas is where another design starts as well", async () => {
     await inStudio(octave, "Add a design").click();
     await inStudio(octave, "Ask for three directions").click();
-    await expect(octave.message).toHaveValue(/^Half a thought v0\+-\n\nShow three clearly different directions/);
+    await expect(octave.message).toHaveValue(/^Half a thought v0\+-\n\nCreate three clearly different directions/);
     await inStudio(octave, "Add a design").click();
     await inStudio(octave, "Paste HTML…").click();
     await expect(studio(octave).getByRole("textbox", { name: "HTML" })).toBeFocused();

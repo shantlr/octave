@@ -1,4 +1,4 @@
-import { currentApproval, directionLetter, fencedHtml, type DesignRevision, type DesignsChange, type DesignsSnapshot, type WorkspaceSnapshot } from "@octave/contracts";
+import { currentApproval, directionLetter, type DesignRevision, type DesignsChange, type DesignsSnapshot } from "@octave/contracts";
 import { upsert } from "../upsert.ts";
 
 export function applyDesignsChange(designs: DesignsSnapshot, change: DesignsChange): DesignsSnapshot {
@@ -39,7 +39,6 @@ export function designsOf(designs: DesignsSnapshot, discussionId: string) {
     /** The name the next revision of its direction will get. */
     nextLabel: (revision: DesignRevision) => `${directionOf(revision).letter}${directionOf(revision).revisions.at(-1)!.number + 1}`,
     find: (id: string | undefined) => revisions.find((revision) => revision.id === id),
-    ofBlock: (entryId: string, block: number) => revisions.find(({ source }) => source.kind === "reply" && source.entryId === entryId && source.block === block),
     newest: revisions.at(-1),
     approvals: designs.approvals.filter((approval) => approval.discussionId === discussionId),
     approvedId: currentApproval(designs.approvals, discussionId)?.revisionId,
@@ -47,19 +46,3 @@ export function designsOf(designs: DesignsSnapshot, discussionId: string) {
 }
 
 export type Designs = ReturnType<typeof designsOf>;
-
-/**
- * The agent can only know which page is meant when it is the last one it wrote. Any other goes along with the message.
- * Another agent does not know it either, because it starts with a shortened history. `backendId` is the one that gets the message.
- */
-export function isKnownToAgent(revision: DesignRevision, designs: Designs, { entries, runs }: Pick<WorkspaceSnapshot, "entries" | "runs">, backendId: string | undefined) {
-  let written: DesignRevision | undefined = revision;
-  while (written?.source.kind === "branch") written = designs.find(written.parentId ?? undefined);
-  if (written?.source.kind !== "reply") return false;
-  const { entryId } = written.source;
-  const last = entries.findLast((entry) => entry.discussionId === revision.discussionId && entry.role === "agent" && fencedHtml(entry.text).length > 0);
-  if (last?.id !== entryId || fencedHtml(last.text).length !== 1) return false;
-  const own = runs.filter(({ discussionId }) => discussionId === revision.discussionId);
-  const since = own.slice(own.findIndex(({ id }) => id === last.runId));
-  return since.every(({ agent }) => agent.backendId === backendId);
-}

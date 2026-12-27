@@ -74,10 +74,6 @@ export class DesignStore {
     return this.#revisions(`WHERE revision.id = ?`, id)[0];
   }
 
-  findBlock(entryId: string, block: number) {
-    return this.#revisions(`WHERE source_entry_id = ? AND source_block = ?`, entryId, block)[0];
-  }
-
   html(id: string) {
     return (this.#all(`SELECT html FROM design_revisions WHERE id = ?`, id)[0] as { html: string } | undefined)?.html;
   }

@@ -21,7 +21,7 @@ interface PreviewProps {
 }
 
 /**
- * Only the open workspace page may run scripts. Thumbnails, pasted HTML and replies stay static.
+ * Only the open workspace page may run scripts. Thumbnails and designs without files stay static.
  */
 export function Preview({ revisionId, digest, title, viewport, isThumbnail = false, isReadable = false, layer, children }: PreviewProps) {
   const interactive = !!digest && !isThumbnail;

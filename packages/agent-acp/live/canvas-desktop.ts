@@ -18,7 +18,7 @@ import { forget, settle } from "./agents.ts";
 
 /**
  * The canvas of the Studio with pages of real agents, in a hidden, disposable Octave. Three requests for each agent, each counted before it goes out:
- * three directions, a change to A1 while someone uses the canvas, and a change to a branch that was made there.
+ * three directions, a new version of A1 while someone uses the canvas, and a change to a pasted page, which goes along with the message.
  * `--comments` has one page made, comments on one part of a card, and checks that the agent finds and changes exactly that part.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
@@ -107,11 +107,13 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   if (values.save) writeFileSync(join(values.save, `${who}-${purpose.replaceAll(" ", "-")}.md`), reply);
   check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
   if (values.brainstorm) console.log("     reply", reply.slice(-400));
-  return { run, pages: fencedHtml(reply) };
+  return { run };
 }
 
 /** The words and the styles of each picture on the canvas, read by the test driver. A change of colors alone is a change too. */
 async function pictures() {
+  // Only cards in sight have a page.
+  await inStudio(/^Fit all/).click();
   const texts: Record<string, string> = {};
   for (const item of await studio().locator(".canvas-card").all()) {
     const label = (await item.getAttribute("aria-label"))!;
@@ -120,6 +122,12 @@ async function pictures() {
     texts[label] = ((await frame.locator("html").textContent()) ?? "").replace(/\s+/g, " ").trim();
   }
   return texts;
+}
+
+/** The label of the one card that was not there before. */
+function added(before: Record<string, string>, after: Record<string, string>) {
+  const fresh = Object.keys(after).filter((label) => !(label in before));
+  return fresh.length === 1 ? fresh[0] : undefined;
 }
 
 const idea = "A screen that shows what the agents did in the last week. Each run has a name, an agent, a result and a time. Failed runs must be easy to spot. No charts.";
@@ -194,8 +202,8 @@ async function run(who: string, selection: AgentSelection) {
     return;
   }
   await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
-  // Explicit HTML requests exercise the legacy import path independently of workspace designs.
-  await message().fill(idea + "\n\n" + designRequest.three);
+  await message().fill(idea);
+  await inStudio("Ask for three directions").click();
   const first = await send(who, "three directions", selection);
   const { discussionId } = first.run;
   const designs = async () => {
@@ -203,20 +211,19 @@ async function run(who: string, selection: AgentSelection) {
     const own = <Item extends { discussionId: string }>(items: Item[]) => items.filter((item) => item.discussionId === discussionId);
     return { directions: own(all.directions), revisions: own(all.revisions), approvals: own(all.approvals) };
   };
-  check(`three pages, got ${first.pages.length}`, first.pages.length === 3);
-  if (first.pages.length !== 3) return;
-  await button("Open 3 as directions").click();
+  const made = (await designs()).revisions;
+  check(`three workspace designs, got ${made.length}`, made.length === 3 && made.every(({ studio: files }) => files !== undefined));
+  if (made.length !== 3) return;
   await card("C1").waitFor();
   const shown = await pictures();
-  console.log(`     pages of ${first.pages.map(({ length }) => length).join(", ")} characters`);
   check("the canvas shows all three, and each looks different", Object.keys(shown).join() === "A1,B1,C1" && Object.values(shown).every((text) => text !== "") && (values.rehearse || new Set(Object.values(shown)).size === 3));
   await shoot(`${who}-1-canvas`);
 
   await inStudio(/^Open A1,/).click();
   await inStudio("Approve A1").click();
   await inStudio("Ask for changes").click();
-  await page.keyboard.type("use a dark background and put failed runs first");
-  const second = await send(who, "a change to A1", selection, async () => {
+  await page.keyboard.type("in a new version, use a dark background and put failed runs first");
+  await send(who, "a change to A1", selection, async () => {
     // The composer has the focus after sending, and a V there would be text.
     await message().fill("Written while the agent works");
     await inStudio("Canvas").click();
@@ -231,40 +238,59 @@ async function run(who: string, selection: AgentSelection) {
     check(`the canvas moves while the agent works${isWorking ? "" : " (it had already ended)"}`, Math.abs(after[1]! - before[1]! - 40) < 1 && Math.abs(after[2]! - before[2]! - 30) < 1);
     await shoot(`${who}-2-while-working`);
   });
-  check("nothing opened by itself, and the draft stayed", (await studio().getByRole("group", { name: "Canvas" }).isVisible()) && (await message().inputValue()) === "Written while the agent works");
-  check(`one page, got ${second.pages.length}`, second.pages.length === 1);
-  if (second.pages.length !== 1) return;
-  await button("Open as A2").click();
-  await inStudio("Canvas").click();
+  check("the canvas and the draft stayed", (await studio().getByRole("group", { name: "Canvas" }).isVisible()) && (await message().inputValue()) === "Written while the agent works");
+  const changed = (await designs()).revisions.length;
+  check(`one more design, got ${changed - 3}`, changed === 4);
+  if (changed !== 4) return;
   const both = await pictures();
-  console.log(`     cards ${Object.keys(both).join()}, A1 ${both["A1"] === shown["A1"] ? "as before" : "changed"}, A2 ${both["A2"] === both["A1"] ? "the same as A1" : "different"}`);
-  check("A1 and A2 stand side by side", Object.keys(both).join() === "A1,A2,B1,C1" && both["A1"] === shown["A1"] && (values.rehearse || both["A2"] !== both["A1"]));
+  // An agent may put the new version beside A1 or into a folder of its own that comes from A1.
+  const version = added(shown, both);
+  console.log(`     cards ${Object.keys(both).join()}, the new version is ${version}`);
+  check("A1 stays as it was beside its new version", version !== undefined && both["A1"] === shown["A1"] && both[version] !== both["A1"]);
+  check("the new version comes from A1", (await designs()).revisions.at(-1)!.parentId === (await designs()).approvals[0]!.revisionId);
   await inStudio("Branch A1").click();
-  await card("D1").waitFor();
-  check("D1 is a copy of A1", (await pictures())["D1"] === shown["A1"] && (await card("D1").textContent())!.includes("From A1"));
+  await until("the branch", async () => (await designs()).revisions.length === 5, 10_000);
+  const branched = await pictures();
+  const copy = added(both, branched);
+  check("the branch is a copy of A1", copy !== undefined && branched[copy] === shown["A1"] && (await card(copy).textContent())!.includes("From A1"));
   await shoot(`${who}-3-branch`);
 
-  // The agent wrote A2 last, so it has to be told which page is meant.
-  await inStudio(/^Open D1,/).click();
+  // A pasted page has no file, so it goes along with the request, and the answer is a file.
+  await inStudio("Add a design").click();
+  await inStudio("Paste HTML…").click();
+  await studio().getByRole("textbox", { name: "HTML" }).fill("<!doctype html><html><head><title>Run list</title></head><body><h1>Run list</h1><ul><li>Nightly check, failed</li></ul></body></html>");
+  await studio().getByRole("radio", { name: "New direction on its own" }).check();
+  await inStudio("Open preview").click();
   await message().fill("");
+  await inStudio("Canvas").click();
+  const withPaste = await pictures();
+  const pasted = added(branched, withPaste);
+  await inStudio(/^Open [A-Z]+1, Run list/).click();
   await inStudio("Ask for changes").click();
-  check("the copy goes along with the request", (await message().inputValue()).includes("This is the mockup I mean") && fencedHtml(await message().inputValue()).length === 1);
-  await page.keyboard.type("keep the light background, and add a column for the duration");
-  const third = await send(who, "a change to the branch", selection);
-  check(`one page, got ${third.pages.length}`, third.pages.length === 1);
-  if (third.pages.length !== 1) return;
-  await button("Open as D2").click();
+  const request = await message().inputValue();
+  check("the pasted page goes along with the request", request.includes("This is the mockup I mean") && request.includes(designRequest.file) && fencedHtml(request).length === 1);
+  await page.keyboard.type("add a column for the duration");
+  await send(who, "a change to a pasted page", selection);
+  const total = (await designs()).revisions;
+  // An agent may also keep the pasted page as a first version, and put the change into the next one.
+  const answers = total.slice(6);
+  for (const { title, studio: files, parentId } of answers) console.log(`     made ${files?.path}, "${title}", from ${total.find(({ id }) => id === parentId)?.studio?.path ?? "nothing"}`);
+  const isLinked = answers.length === 1 || (answers.length === 2 && answers[1]!.parentId === answers[0]!.id);
+  check(`the change arrived as a file, got ${answers.length}`, isLinked && answers.every(({ studio: files }) => files !== undefined));
+  if (!isLinked) return;
   await inStudio("Canvas").click();
   const last = await pictures();
-  console.log(`     D2 has a duration: ${/duration/i.test(last["D2"]!)}`);
-  check("D2 stands beside D1, which still comes from A1", Object.keys(last).join() === "A1,A2,D1,D2,B1,C1" && last["D1"] === shown["A1"] && (await card("D1").textContent())!.includes("From A1") && (values.rehearse || last["D2"] !== last["D1"]));
+  // The canvas has the newest one last.
+  const answer = Object.keys(last).filter((label) => !(label in withPaste)).at(-1);
+  console.log(`     ${answer} has a duration: ${/duration/i.test(last[answer ?? ""] ?? "")}`);
+  check("the answer stands beside the pasted page", pasted !== undefined && answer !== undefined && last[pasted] === withPaste[pasted] && last[answer] !== last[pasted]);
   await inStudio("Current").click();
   await inStudio(/^Fit all/).click();
-  await shoot(`${who}-4-changed-branch`);
+  await shoot(`${who}-4-changed-paste`);
 
   const { directions, revisions, approvals } = await designs();
-  const of = (position: number) => revisions.filter(({ directionId }) => directionId === directions.find((one) => one.position === position)!.id);
-  check("four directions, A and D with two revisions, and only A1 approved", directions.length === 4 && [0, 1, 2, 3].map((position) => of(position).length).join() === "2,1,1,2" && approvals.length === 1 && approvals[0]!.revisionId === of(0)[0]!.id && of(3)[0]!.parentId === of(0)[0]!.id);
+  const approved = approvals[0]?.revisionId;
+  check("only A1 is approved, and two designs come from it", revisions.length === total.length && approvals.length === 1 && revisions.filter(({ parentId }) => parentId === approved).length === 2);
   // Both agents get the same idea, so both discussions would have the same name.
   const title = `Canvas with ${who}`;
   await page.evaluate(([id, name]) => (globalThis as unknown as Global).octave.renameDiscussion(id!, name!), [discussionId, title]);

@@ -13,7 +13,6 @@ import { explainSilence } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { Approvals } from "../studio/approvals.tsx";
 import { DesignCommentChips } from "../studio/comment-chips.tsx";
-import { ReplyDesigns } from "../studio/reply-designs.tsx";
 import { StudioButton } from "../studio/studio-button.tsx";
 import type { StudioControl } from "../studio/use-studio.ts";
 import type { Action } from "../workspace-state.ts";
@@ -110,7 +109,6 @@ export function Conversation({ discussion, project, implementation, workspace, d
             agent={agent}
             coreStopped={coreStopped}
             blocked={blocked !== undefined}
-            afterReply={(entry) => <ReplyDesigns entry={entry} discussion={discussion} workspace={workspace} control={studio} disabled={coreStopped} />}
             afterRun={(runId) => <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />}
           />
           <UndeliveredMessages

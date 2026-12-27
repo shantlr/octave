@@ -3,7 +3,7 @@ import type { CommandReader } from "./ideas.ts";
 
 /** Where the markup of a revision came from. It never changes. */
 export type DesignSource =
-  /** `block` counts the HTML blocks of that message from 0. */
+  /** Only in designs from before the agents wrote files. `block` counts the HTML blocks of that message from 0. */
   | { kind: "reply"; entryId: string; block: number }
   | { kind: "paste" }
   /** The same markup as its parent, as the start of another direction. */
@@ -86,7 +86,7 @@ export type DesignsChange = { type: "design.synced"; designs: DesignsSnapshot } 
 export type DesignCommentChange = { type: "design-comment.changed"; comment: DesignComment };
 
 export type DesignsCommand =
-  | { type: "design.add"; revisionId: string; discussionId: string; title: string; html: string; source: Exclude<DesignSource, { kind: "branch" }>; place: DesignPlace }
+  | { type: "design.add"; revisionId: string; discussionId: string; title: string; html: string; source: Extract<DesignSource, { kind: "paste" }>; place: DesignPlace }
   /** Starts another direction with the markup of `fromId`. */
   | { type: "design.branch"; revisionId: string; fromId: string }
   | { type: "design.approve"; approvalId: string; revisionId: string }
@@ -95,11 +95,10 @@ export type DesignsCommand =
   | { type: "design-comment.remove"; discussionId: string; commentId: string }
   | { type: "studio.resize"; width: number };
 
-/** `revisionId` is an older one when the same block of a reply was opened before. */
 type Added<Reason extends string> = { status: "accepted"; revisionId: string } | { status: "rejected"; reason: Reason };
 
 export interface DesignsResults {
-  "design.add": Added<"unknown-discussion" | "unknown-source" | "unknown-base" | "id-conflict">;
+  "design.add": Added<"unknown-discussion" | "unknown-base" | "id-conflict">;
   "design.branch": Added<"unknown-base" | "id-conflict" | "copy-failed">;
   "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
   "design.get": { status: "loaded"; design: DesignDocument } | { status: "rejected"; reason: "unknown-revision" };
@@ -130,10 +129,9 @@ export function directionLetter(position: number): string {
 /** The newest approval of a discussion. */
 export const currentApproval = (approvals: readonly DesignApproval[], discussionId: string) => approvals.findLast((approval) => approval.discussionId === discussionId);
 
-function parseSource(value: unknown, read: CommandReader): Exclude<DesignSource, { kind: "branch" }> {
-  const input = read.object(value, "kind", "entryId", "block");
-  if (input["kind"] === "reply") return { kind: "reply", entryId: read.id(input["entryId"], "entryId"), block: read.count(input["block"], "block", 0) };
-  if (input["kind"] !== "paste" || Object.keys(input).length > 1) return read.refuse("Invalid source");
+function parseSource(value: unknown, read: CommandReader): Extract<DesignSource, { kind: "paste" }> {
+  const input = read.object(value, "kind");
+  if (input["kind"] !== "paste") return read.refuse("Invalid source");
   return { kind: "paste" };
 }
 

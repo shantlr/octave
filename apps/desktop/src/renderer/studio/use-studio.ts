@@ -1,4 +1,4 @@
-import { isLive, maxMessageLength, resolveAgent, type DesignPlace, type DesignRevision, type DesignSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { maxMessageLength, type DesignPlace, type DesignRevision, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
 import type { Action } from "../workspace-state.ts";
 import { askInDraft, type Ask } from "./ask.ts";
@@ -6,7 +6,7 @@ import type { CanvasMemory } from "./canvas-layout.ts";
 import { useDesignComments } from "./use-design-comments.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { designFileName, designTitle, prepareDesign } from "./preview-document.ts";
-import { designsOf, isKnownToAgent } from "./studio-state.ts";
+import { designsOf } from "./studio-state.ts";
 
 export type Viewport = "pane" | "desktop" | "phone";
 
@@ -94,13 +94,8 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     panes.show(discussionId, { type: "studio" });
   };
   const comments = useDesignComments(workspace?.designComments, (revisionId, discussionId) => show(discussionId, { revisionId, screen: "revision" }));
-  const receiverOf = (workspace: WorkspaceSnapshot, discussionId: string) => {
-    const discussion = workspace.discussions.find(({ id }) => id === discussionId)!;
-    const project = workspace.projects.find(({ id }) => id === discussion.homeProjectId)!;
-    return workspace.runs.find((run) => run.discussionId === discussionId && isLive(run.status))?.agent ?? resolveAgent(workspace.defaultAgent, project, discussion);
-  };
-  const add = async (discussionId: string, html: string, source: Exclude<DesignSource, { kind: "branch" }>, place: DesignPlace) => {
-    const result = await window.octave.designs.add({ revisionId: `design-${crypto.randomUUID()}`, discussionId, title: designTitle(html), html, source, place }).catch(() => undefined);
+  const add = async (discussionId: string, html: string, place: DesignPlace) => {
+    const result = await window.octave.designs.add({ revisionId: `design-${crypto.randomUUID()}`, discussionId, title: designTitle(html), html, source: { kind: "paste" }, place }).catch(() => undefined);
     return result?.status === "accepted" ? result.revisionId : undefined;
   };
 
@@ -126,19 +121,9 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     },
     paste: (discussionId: string, html: string, place: DesignPlace) =>
       once(async () => {
-        const revisionId = await add(discussionId, html, { kind: "paste" }, place);
+        const revisionId = await add(discussionId, html, place);
         if (revisionId === undefined) return problem(discussionId, "The design was not saved. Your text is still here, so you can try again.");
         show(discussionId, { revisionId, screen: "revision", pasted: "" });
-      }),
-    /** Several designs of one reply are alternatives, so each gets a direction of its own. */
-    openReply: (discussionId: string, entryId: string, blocks: { html: string; block: number }[], place: DesignPlace) =>
-      once(async () => {
-        let revisionId: string | undefined;
-        for (const { html, block } of blocks) {
-          revisionId = await add(discussionId, html, { kind: "reply", entryId, block }, place);
-          if (revisionId === undefined) return show(discussionId, { notice: { text: "The design could not be opened. Try again.", isProblem: true } });
-        }
-        show(discussionId, { ...(revisionId !== undefined && { revisionId }), screen: blocks.length > 1 ? "canvas" : "revision" });
       }),
     /** The copy becomes the current revision. The canvas stays open and shows it there. */
     branch: (from: DesignRevision, isOnCanvas = false) =>
@@ -171,34 +156,33 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     /** Only writes into the draft. Sending stays with the person and the composer. */
     ask: async (discussionId: string, ask: Exclude<Ask, { type: "changes" }> | DesignRevision) => {
       if (!workspace) return;
-      const receiver = receiverOf(workspace, discussionId);
-      const files = (receiver?.backendId === "codex" || receiver?.backendId === "claude-code") && !workspace.implementations.some(item => item.discussionId === discussionId);
+      // The Studio only sees the files of a discussion. The checkout of an implementation has none for it, so a page from there is pasted.
+      const asksForText = workspace.implementations.some((item) => item.discussionId === discussionId);
       let request: Ask;
       if ("type" in ask) request = ask;
       else if (ask.studio) {
         request = { type: "changes", title: ask.title, label: ask.studio.path };
       } else {
         const designs = designsOf(workspace.designs, discussionId);
-        const isKnown = isKnownToAgent(ask, designs, workspace, receiver?.backendId);
-        const html = isKnown ? undefined : await readMarkup(ask.id);
-        if (!isKnown && html === undefined) return problem(discussionId, "The design could not be read, so nothing was added to your message. Try again.");
-        request = { type: "changes", title: ask.title, label: designs.label(ask), ...(html !== undefined && { html }) };
+        const html = await readMarkup(ask.id);
+        if (html === undefined) return problem(discussionId, "The design could not be read, so nothing was added to your message. Try again.");
+        request = { type: "changes", title: ask.title, label: designs.label(ask), html };
       }
       // Someone may have typed while the markup was read.
-      const { text, cursor: at } = askInDraft(latest.current?.drafts[discussionId] ?? "", request, files && ("type" in ask || !!ask.studio));
+      const { text, cursor: at } = askInDraft(latest.current?.drafts[discussionId] ?? "", request, asksForText);
       if (text.length > maxMessageLength) return problem(discussionId, "This design is too long to send along with a message.");
       dispatch({ type: "draft", discussionId, text });
       setCursor({ discussionId, at });
+      if (asksForText) change(discussionId, { notice: { text: "The agent will reply with HTML. Paste it here to see it.", isProblem: false } });
       await window.octave.saveDraft(discussionId, text).catch(() => problem(discussionId, "Your draft was not saved."));
     },
     comments,
-    /** Comments name a part of a page. The agent needs the page as well, unless it is a file or its own last answer. */
+    /** Comments name a part of a page. The agent needs the page as well, unless it is a file. */
     needsPage: (revision: DesignRevision) => {
       if (!workspace || revision.studio) return false;
       const { discussionId } = revision;
-      const designs = designsOf(workspace.designs, discussionId);
-      const isAdded = workspace.drafts[discussionId]?.startsWith(`Change the mockup “${revision.title}” (${designs.label(revision)}): `);
-      return !isAdded && !isKnownToAgent(revision, designs, workspace, receiverOf(workspace, discussionId)?.backendId);
+      const label = designsOf(workspace.designs, discussionId).label(revision);
+      return !workspace.drafts[discussionId]?.startsWith(`Change the mockup “${revision.title}” (${label}): `);
     },
     cursor,
     clearCursor: () => setCursor(undefined),

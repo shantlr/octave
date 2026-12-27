@@ -1,4 +1,4 @@
-import { directionLetter, isLive, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
+import { directionLetter, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { branchStudio, openBrainstorm, scanStudio, type StudioPage } from "./workspace.ts";
@@ -160,13 +160,6 @@ export class Designs {
     if (!store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
     const existing = this.#designs.find(revisionId);
     if (existing) return existing.discussionId === discussionId && this.#designs.html(revisionId) === html ? { status: "accepted", revisionId } : { status: "rejected", reason: "id-conflict" };
-    if (source.kind === "reply") {
-      const entry = store.findEntry(source.entryId);
-      // A reply that still grows could change under the revision.
-      if (entry?.role !== "agent" || entry.discussionId !== discussionId || isLive(store.findRun(entry.runId)!.status)) return { status: "rejected", reason: "unknown-source" };
-      const opened = this.#designs.findBlock(source.entryId, source.block);
-      if (opened) return { status: "accepted", revisionId: opened.id };
-    }
     if (place.type !== "separate" && this.#designs.find(place.baseId)?.discussionId !== discussionId) return { status: "rejected", reason: "unknown-base" };
     return this.#save({ id: revisionId, discussionId, title, source, html, place });
   }

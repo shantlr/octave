@@ -4,15 +4,6 @@
 /* A page of markup would push the words around it out of sight. */
 .markdown pre:has(> code.language-html) { max-height: 340px; overflow-y: auto; }
 
-.reply-designs { margin-top: 14px; font-size: 13px; }
-.reply-designs .all { margin-bottom: 8px; }
-.reply-designs ul { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.reply-designs li { min-height: 48px; padding: 6px 7px 6px 14px; display: flex; align-items: center; gap: 9px; }
-.reply-designs li + li { border-top: 1px solid var(--line); }
-.reply-designs li > svg { color: var(--accent); }
-.reply-designs li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-.reply-designs button { flex: none; }
-
 .approvals { margin: 0 0 28px; font-size: 13px; }
 .approvals li { min-height: 36px; padding: 4px 4px 4px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; border-left: 3px solid var(--accent); }
 .approvals li + li { margin-top: 8px; }

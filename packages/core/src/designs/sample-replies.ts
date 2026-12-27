@@ -1,6 +1,9 @@
+import { designRequest } from "@octave/contracts";
 import type { Step } from "../agent.ts";
 
 interface Look {
+  /** Its folder. The Studio reads these in order, and gives the letters in the same one. */
+  slug: string;
   title: string;
   /** Page, ink and accent. */
   colors: [string, string, string];
@@ -41,11 +44,11 @@ ${body}
 }
 
 const looks: Look[] = [
-  { title: "Calm list", colors: ["#ffffff", "#202139", "#5945b6"], layout: "list" },
-  { title: "Bold cards", colors: ["#fff6ec", "#3a2314", "#b4470f"], layout: "cards" },
-  { title: "Dense table", colors: ["#10131f", "#e8eaf6", "#7fd1b9"], layout: "table" },
+  { slug: "calm-list", title: "Calm list", colors: ["#ffffff", "#202139", "#5945b6"], layout: "list" },
+  { slug: "cards", title: "Bold cards", colors: ["#fff6ec", "#3a2314", "#b4470f"], layout: "cards" },
+  { slug: "dense-table", title: "Dense table", colors: ["#10131f", "#e8eaf6", "#7fd1b9"], layout: "table" },
 ];
-const changed: Look = { title: "Calm list, warmer", colors: ["#fffaf2", "#2f2433", "#a8326a"], layout: "list" };
+const changed: Look = { slug: "warmer-list", title: "Calm list, warmer", colors: ["#fffaf2", "#2f2433", "#a8326a"], layout: "list" };
 
 const block = (look: Look): Step[] => {
   const text = `\`\`\`html\n${page(look)}\n\`\`\`\n\n`;
@@ -57,16 +60,35 @@ const block = (look: Look): Step[] => {
   ];
 };
 
-/** The sample agent draws when a message asks for HTML. Undefined for any other message. */
+/** As the Studio skill asks for them, with the metadata last. */
+const design = (path: string, look: Look, parent?: string) => ({
+  [`studio/${path}/index.html`]: page(look),
+  [`studio/${path}/design.json`]: JSON.stringify({ title: look.title, ...(parent && { parent }) }),
+});
+
+/** The next version of a design that has files, and a direction of its own for any other page. */
+function changedFiles(message: string) {
+  const [, parent, folder, number] = /^\s*Change the mockup “.*?” \((([\w/-]+)\/v(\d+))\): /.exec(message) ?? [];
+  return parent ? design(`${folder}/v${Number(number) + 1}`, changed, parent) : design(`${changed.slug}/v1`, changed);
+}
+
+/** The sample agent draws when the Studio asks for files, and writes a page into its reply when someone asks for an HTML block. Undefined for any other message. */
 export function designReply(prompt: string): Step[] | undefined {
   // A new session gets the earlier messages first, and those do not ask for anything.
   const message = prompt.split("The person now writes:").at(-1)!;
-  if (!message.includes("```html block")) return undefined;
-  const isSeveral = message.includes("three complete HTML documents");
   const isChange = /^\s*Change the mockup/.test(message);
+  const isSeveral = message.includes(designRequest.files);
+  if (isSeveral || message.includes(designRequest.file)) {
+    return [
+      { type: "text", text: isSeveral ? "Three sample directions. This reply comes from a script." : "A sample mockup. This reply comes from a script." },
+      { type: "files", files: isSeveral ? Object.assign({}, ...looks.map((look) => design(`${look.slug}/v1`, look))) : isChange ? changedFiles(message) : design(`${looks[0]!.slug}/v1`, looks[0]!) },
+      { type: "completed" },
+    ];
+  }
+  if (!message.includes("```html block")) return undefined;
   return [
-    { type: "text", text: isSeveral ? "Three sample directions. This reply comes from a script.\n\n" : "A sample mockup. This reply comes from a script.\n\n" },
-    ...(isSeveral ? looks : [isChange ? changed : looks[0]!]).flatMap(block),
+    { type: "text", text: "A sample page. This reply comes from a script.\n\n" },
+    ...(message.includes(designRequest.three) ? looks : [isChange ? changed : looks[0]!]).flatMap(block),
     { type: "completed" },
   ];
 }

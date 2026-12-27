@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { AgentCatalog, AgentSelection, Decision, RunFailure, RunUsage, UsageSource } from "@octave/contracts";
 import { sampleDraft } from "./brief/sample.ts";
 import { sampleCatalog } from "./sample-catalog.ts";
@@ -139,6 +141,8 @@ export type Step =
   | { type: "permission"; title: string; detail: string; allowed: Step[]; denied: Step[] }
   /** Uses the tool that Octave offered. `input` gets everything the agent has read so far, the prompt first. */
   | { type: "tool"; input: (read: string[]) => unknown }
+  /** Written into the folder of the discussion, as an agent does with its own tools. The paths belong to the script, and never to a message. */
+  | { type: "files"; files: Record<string, string> }
   | { type: "completed" }
   | { type: "failed"; code: RunFailure }
   | { type: "disconnected" };
@@ -175,7 +179,7 @@ function canContinue(script: LiveScript) {
   return !script.waitingFor || script.steps[0]?.type === "disconnected";
 }
 
-/** Plays a script. It has no tools, shell or network, so an answer can never cause an effect. */
+/** Plays a script. It has no shell or network, and writes only the sample files of its script. An answer can never cause an effect. */
 export class ScriptedAgent implements AgentConnector {
   readonly #options: ScriptedAgentOptions;
   readonly #scripts = new Map<string, LiveScript>();
@@ -358,7 +362,7 @@ export class ScriptedAgent implements AgentConnector {
       return;
     }
     // Read before the next words, as a real agent does between two steps.
-    this.#settle(script, step.type === "text" || step.type === "permission" || step.type === "tool" ? "steer-read" : "steer-returned");
+    this.#settle(script, step.type === "text" || step.type === "permission" || step.type === "tool" || step.type === "files" ? "steer-read" : "steer-returned");
     const sequence = ++script.sequence;
     let message: AgentMessage;
     if (step.type === "permission") {
@@ -369,6 +373,13 @@ export class ScriptedAgent implements AgentConnector {
       const read = [script.run.prompt, ...[...script.steers.values()].filter(({ verdict }) => verdict === "steer-read").map(({ text }) => text)];
       this.toolReplies.push(script.run.tool?.call(step.input(read)));
       message = { type: "activity", sequence, activityId: `${script.runId}-tool-${sequence}`, tool: "octave", title: script.run.tool?.name ?? "", status: "completed" };
+    } else if (step.type === "files") {
+      const folder = script.run.brainstormFolder;
+      if (folder) for (const [path, text] of Object.entries(step.files)) {
+        mkdirSync(dirname(join(folder, path)), { recursive: true });
+        writeFileSync(join(folder, path), text);
+      }
+      message = { type: "activity", sequence, activityId: `${script.runId}-files-${sequence}`, tool: "Write", title: "Write sample files", status: folder ? "completed" : "failed" };
     } else if (step.type === "text") {
       message = { type: "text", sequence, text: step.text };
     } else if (step.type === "failed") {

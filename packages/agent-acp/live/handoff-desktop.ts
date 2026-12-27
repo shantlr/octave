@@ -6,7 +6,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
-import { fencedHtml, type AgentSelection, type OctaveBridge } from "@octave/contracts";
+import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { choose } from "../../../tests/support/select.ts";
@@ -63,7 +63,8 @@ async function until(what: string, isDone: () => Promise<boolean>, time = 240_00
 
 async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelection) {
   await button("New discussion").first().click();
-  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
+  await button("Create discussion").click();
+  await button("Create discussion").waitFor({ state: "hidden" });
   await button("Agent for this discussion").click();
   await choose(page, "Agent", { value: `agent:${backendId}` });
   if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
@@ -101,16 +102,22 @@ async function send(purpose: string, { backendId }: AgentSelection) {
   return { run, reply };
 }
 
-/** What a page would lose, and whether it is a page at all. */
-function describe(reply: string, count: number) {
-  const pages = fencedHtml(reply);
-  check(`${count === 1 ? "one page" : `${count} pages`} in HTML blocks, got ${pages.length}`, pages.length === count);
+const designIds = async () => new Set((await workspace()).designs.revisions.map(({ id }) => id));
+
+/** What a page would lose, and whether it is a page at all. `known` are the designs from before the request. */
+async function describe(known: Set<string>, count: number) {
+  const pages: string[] = [];
+  for (const { id, studio: files } of (await workspace()).designs.revisions) {
+    if (known.has(id) || !files) continue;
+    const result = await page.evaluate((revisionId) => (globalThis as unknown as Global).octave.designs.get(revisionId), id);
+    if (result.status === "loaded") pages.push(result.design.html);
+  }
+  check(`${count === 1 ? "one workspace design" : `${count} workspace designs`}, got ${pages.length}`, pages.length === count);
   for (const html of pages) {
     const has = (pattern: RegExp) => (html.match(pattern) ?? []).length;
     console.log(`     ${html.length} characters, "${/<title>([^<]*)/i.exec(html)?.[1] ?? "no title"}", scripts ${has(/<script/gi)}, event attributes ${has(/\son[a-z]+\s*=/gi)}, outside files ${has(/(?:src|href)\s*=\s*["']https?:|url\(\s*["']?https?:|@import/gi)}`);
   }
   check("each is a whole document with a title of its own", pages.every((html) => /<\/html>\s*$/i.test(html) && /<title>/i.test(html)) && new Set(pages.map((html) => /<title>([^<]*)/i.exec(html)?.[1])).size === pages.length);
-  console.log(`     words around them: ${JSON.stringify(reply.replace(/```html[^]*?\n```/g, "▢").slice(0, 300))}`);
   return pages;
 }
 
@@ -120,11 +127,10 @@ async function threeDirections(who: string, selection: AgentSelection) {
   await startDiscussion(selection);
   await page.getByLabel("Message", { exact: true }).fill(idea);
   await studio().getByRole("button", { name: "Ask for three directions" }).click();
-  const { run, reply } = await send("three directions", selection);
-  const pages = describe(reply, 3);
+  const known = await designIds();
+  const { run } = await send("three directions", selection);
+  const pages = await describe(known, 3);
   await shoot(`${who}-1-reply`);
-  if (pages.length > 1) await button(`Open ${pages.length} as directions`).click();
-  else if (pages.length === 1) await button(/^Open as/).first().click();
   if (pages.length > 0) await shoot(`${who}-2-directions`);
   return { discussionId: run.discussionId, pages };
 }
@@ -136,10 +142,12 @@ async function claudeToFolder() {
   await shoot("claude-3-a1");
   await studio().getByRole("button", { name: "Approve A1", exact: true }).click();
   await studio().getByRole("button", { name: "Ask for changes" }).click();
-  await page.keyboard.type("use a dark background and put failed runs first");
-  const changed = describe((await send("a change", claude)).reply, 1);
+  await page.keyboard.type("in a new version, use a dark background and put failed runs first");
+  const known = await designIds();
+  await send("a change", claude);
+  const changed = await describe(known, 1);
   if (changed.length === 1) {
-    await button("Open as A2").click();
+    await button("Go to A2, the newest").click();
     await shoot("claude-4-a2");
   }
 
@@ -162,7 +170,7 @@ async function claudeToFolder() {
   const written = (await workspace()).entries.filter((entry) => entry.discussionId === discussionId).reduce((sum, { text }) => sum + text.length, 0);
   const sent = draft.input.sources.map(({ text }) => text).join("\n");
   console.log(`     the discussion has ${written} characters, the agent got ${sent.length}`);
-  check("no page went to the agent that drafts", sent.includes("[HTML left out]") && !/<!doctype|<html[\s>]|<\/(?:style|div|body)>/i.test(sent));
+  check("no page went to the agent that drafts", !/<!doctype|<html[\s>]|<\/(?:style|div|body)>/i.test(sent));
   check("nor what the Studio asks for around the words of the person", !/web fonts|HTML document/i.test(draft.input.sources.filter(({ role }) => role === "user").map(({ text }) => text).join()));
   check("the draft is there", draft.status === "completed" && draft.proposal !== null);
   for (const [section, items] of Object.entries(draft.proposal ?? {})) for (const { text } of items) console.log(`     ${section.padEnd(16)} ${text}`);
@@ -175,7 +183,13 @@ async function claudeToFolder() {
   await button("Approve & implement").click();
   await page.getByRole("dialog", { name: "Implement now" }).waitFor();
   await page.keyboard.press("Escape");
-  await page.locator("dialog").waitFor({ state: "detached" });
+  // The handoff can stay open below it, and both fade out.
+  await until("the dialogs to close", async () => {
+    await wait(400);
+    if ((await page.locator("dialog").count()) === 0) return true;
+    await page.keyboard.press("Escape");
+    return false;
+  }, 10_000);
   await button("Discussion menu").click();
   await button("Decisions & brief history").click();
   await button("Ready").click();

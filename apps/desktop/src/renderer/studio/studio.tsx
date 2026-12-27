@@ -99,7 +99,7 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
         <button type="button" className="outline" disabled={disabled} onClick={() => control.startPaste(discussionId)}>
           Paste HTML
         </button>
-        <small>A request goes into your message, and you send it. Workspace designs appear here automatically. You can also open HTML from a reply.</small>
+        <small>A request goes into your message, and you send it. Workspace designs appear here automatically.</small>
       </div>
     </>
   );
