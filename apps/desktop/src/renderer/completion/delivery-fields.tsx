@@ -4,8 +4,6 @@ import { useBase } from "../implementation/use-base.ts";
 import { Select } from "../select.tsx";
 import "./completion.css";
 
-export const noDelivery: RepositoryDelivery = { mode: null, targetRef: null, removesCheckout: false };
-
 const modeNames = { ask: "Ask at the first merge", local: "Direct local merge", manual: "Manual" };
 
 /** How finished work of one repository gets into a branch. Stands below the repository in the settings of its project. */
@@ -42,5 +40,6 @@ export function DeliveryFields({ repositoryId, name, delivery, onChange }: { rep
 function summarize({ mode, targetRef, removesCheckout }: RepositoryDelivery) {
   const branch = targetRef && branchNameOf(targetRef);
   const way = mode === "local" ? `Merges directly${branch ? ` into ${branch}` : ""}` : mode === "manual" ? `Merged by hand${branch ? ` into ${branch}` : ""}` : branch ? `Goes to ${branch}` : "Choose how finished work is merged";
-  return `${way}${removesCheckout && mode !== "manual" ? " · removes the worktree" : ""}`;
+  const isDecided = mode === "local" || (mode === null && branch);
+  return `${way}${removesCheckout && isDecided ? " · removes the worktree" : ""}`;
 }

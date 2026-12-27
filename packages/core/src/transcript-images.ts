@@ -40,10 +40,6 @@ export class TranscriptImages {
     this.#db.prepare(`INSERT OR ${replace ? "REPLACE" : "IGNORE"} INTO transcript_images VALUES (?, ?, ?, ?, ?)`).run(id, message, path, digest, image.mediaType);
   }
 
-  paths(id: string) {
-    return this.#db.prepare("SELECT path, message FROM transcript_images WHERE discussion=?").all(id) as { path: string; message: string }[];
-  }
-
   generated(id: string) {
     return this.#db.prepare("SELECT path, NULLIF(substr(message, 11), '') AS runId FROM transcript_images WHERE discussion=? AND message LIKE 'generated:%'").all(id) as ReviewResults["review.generated"];
   }

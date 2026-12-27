@@ -49,7 +49,6 @@ test("commit and merge respects a staged removal even when the ignored local fil
   git(checkout, "rm", "--cached", "price.txt");
   write(checkout, { ".gitignore": "price.txt\n", "price.txt": "local only\n" });
   const preview = await octave.preview(discussionId);
-  expect(preview.ignored?.personal).toContain("price.txt");
   const token = preview.uncommitted!.commitToken!;
   expect(await merge(octave, discussionId, { token })).toMatchObject({ status: "merged" });
   expect(git(root, "ls-tree", "HEAD", "price.txt")).toBe("");

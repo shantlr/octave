@@ -1,7 +1,6 @@
 import { branchNameOf, choicesFor, isPreparing, type Completion, type Implementation, type ImplementationChoice, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Outcome } from "../completion/outcome.tsx";
-import { useCompletion } from "../completion/use-completion.ts";
 import { Dialog, Icon } from "../controls.tsx";
 import "./implementation.css";
 import { choiceHints, describeWorker, explain, nameChoice, scopeName, shortCommit } from "./words.ts";
@@ -83,10 +82,8 @@ export function ImplementationState({ implementation, disabled, isUnderway, onCo
 
 /** The discussion stays readable. More work gets a checkout and an agent of its own. */
 function Completed({ implementation, completion, disabled, onContinue }: { implementation: Implementation; completion: Completion; disabled: boolean; onContinue: () => void }) {
-  const canRemove = completion.status === "merged" && completion.cleanup.state !== "removed";
-  const { look } = useCompletion(implementation.discussionId, canRemove && !disabled);
   return (
-    <Outcome discussionId={implementation.discussionId} completion={completion} ignored={look?.status === "started" ? look.ignored : null} disabled={disabled || (canRemove && !look)}>
+    <Outcome discussionId={implementation.discussionId} completion={completion} disabled={disabled}>
       {completion.status === "merged" && (
         <button type="button" className="outline" disabled={disabled} onClick={onContinue}>
           New implementation…

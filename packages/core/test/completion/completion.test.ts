@@ -99,11 +99,21 @@ test("refuses an approval when either side changed after the look", async () => 
   expect(octave.found(discussionId).completion).toBeNull();
 });
 
+test("the worktree goes after a merge unless the settings say otherwise", async () => {
+  const { octave, repositoryId, discussionId } = await prepared({ delivery: null });
+  const delivery = () => octave.workspace().repositories[0]!.delivery;
+  await octave.complete({ type: "completion.choose-mode", discussionId, mode: "local" });
+  expect(delivery()).toEqual({ mode: "local", targetRef: null, removesCheckout: true });
+  await octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: null, targetRef: null, removesCheckout: false } });
+  await octave.complete({ type: "completion.choose-mode", discussionId, mode: "local" });
+  expect(delivery()).toEqual({ mode: "local", targetRef: null, removesCheckout: false });
+});
+
 test("a double click merges once, and so do two clicks with different IDs", async () => {
   const { octave, root, discussionId, start } = await prepared();
   commit(root, { "other.txt": "1\n" });
   const token = (await octave.preview(discussionId)).token!;
-  const command = { type: "completion.merge", discussionId, operationId: "same", token, removesCheckout: false, ignoredVersion: null } as const;
+  const command = { type: "completion.merge", discussionId, operationId: "same", token, removesCheckout: false } as const;
   const answers = await Promise.all([octave.complete(command), octave.complete(command), octave.complete({ ...command, operationId: "other" })]);
   expect(answers).toEqual([{ status: "merged", duplicate: false }, { status: "merged", duplicate: true }, { status: "rejected", reason: "already-started" }]);
   expect(await octave.complete(command)).toEqual({ status: "merged", duplicate: true });

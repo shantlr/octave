@@ -1,4 +1,4 @@
-import { branchNameOf, type Completion, type IgnoredFiles } from "@octave/contracts";
+import { branchNameOf, type Completion } from "@octave/contracts";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../controls.tsx";
 import { shortCommit } from "../implementation/words.ts";
@@ -7,14 +7,13 @@ import "./completion.css";
 interface OutcomeProps {
   discussionId: string;
   completion: Completion;
-  ignored: IgnoredFiles | null;
   disabled: boolean;
   /** The next place to go. */
   children?: ReactNode;
 }
 
 /** After a merge was started: what became of it, and of the worktree. The two never change each other. */
-export function Outcome({ discussionId, completion, ignored, disabled, children }: OutcomeProps) {
+export function Outcome({ discussionId, completion, disabled, children }: OutcomeProps) {
   const { status, targetRef, result, issue, cleanup } = completion;
   const [problem, setProblem] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -28,9 +27,6 @@ export function Outcome({ discussionId, completion, ignored, disabled, children 
   };
   const bridge = window.octave.completion;
   const isOff = disabled || isSending;
-  const personal = ignored?.personalCount ?? 0;
-  // Whoever agreed to lose these files already is not asked again.
-  const needsConsent = personal > 0 && (cleanup.state !== "pending" || cleanup.issue?.code === "ignored-files");
   const isBlocked = cleanup.state === "pending" && cleanup.issue !== null;
   const title =
     status === "merging" ? (
@@ -53,11 +49,6 @@ export function Outcome({ discussionId, completion, ignored, disabled, children 
         </strong>
         {issue && <p>{issue.message}</p>}
         {status === "merged" && <p>{isBlocked ? cleanup.issue!.message : describeCleanup(completion)}</p>}
-        {status === "merged" && cleanup.state !== "removed" && personal > 0 && (cleanup.state !== "pending" || isBlocked) && (
-          <p>
-            Removing the worktree also deletes <Names files={ignored!.personal} count={personal} />. Git cannot bring {personal === 1 ? "it" : "them"} back.
-          </p>
-        )}
         {problem && <p role="alert">{problem}</p>}
       </div>
       <div className="outcome-actions">
@@ -73,8 +64,8 @@ export function Outcome({ discussionId, completion, ignored, disabled, children 
         )}
         {status === "merged" && (isBlocked || cleanup.state === "none" || cleanup.state === "kept") && (
           <>
-            <button type="button" className={isBlocked && !needsConsent ? "primary" : "outline"} disabled={isOff} onClick={() => void send(() => bridge.cleanUp(discussionId, needsConsent ? ignored!.version : null))}>
-              {needsConsent ? "Delete these files and the worktree" : isBlocked ? "Retry cleanup" : "Remove worktree"}
+            <button type="button" className={isBlocked ? "primary" : "outline"} disabled={isOff} onClick={() => void send(() => bridge.cleanUp(discussionId))}>
+              {isBlocked ? "Retry cleanup" : "Remove worktree"}
             </button>
             {isBlocked && (
               <button type="button" className="outline" disabled={isOff} onClick={() => void send(() => bridge.keep(discussionId))}>

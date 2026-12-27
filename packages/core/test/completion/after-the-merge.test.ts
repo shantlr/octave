@@ -25,40 +25,42 @@ test("removes the checkout after the merge and keeps the branch, the history and
   expect(existsSync(checkout)).toBe(false);
 });
 
-test("a preserved screenshot survives cleanup and changed bytes need consent again", async () => {
+test("a preserved screenshot survives cleanup", async () => {
   const { octave, checkout, discussionId } = await prepared({ change: { ".gitignore": "evidence/\n" } });
   const path = join(checkout, "evidence/panel.png");
-  const original = Buffer.from("GIF89a-test");
-  write(checkout, { "evidence/panel.png": original });
+  write(checkout, { "evidence/panel.png": Buffer.from("GIF89a-test") });
   const preview = { type: "review.preview", discussionId, entryId: "reply", path } as const;
   const image = await octave.core.review.read(preview);
   expect(image).toMatchObject({ type: "image" });
-  expect((await octave.preview(discussionId)).ignored?.personal).toEqual([]);
-  writeFileSync(path, "GIF89a-changed");
-  expect((await octave.preview(discussionId)).ignored?.personal).toContain("evidence/");
-  writeFileSync(path, original);
-  const ignored = (await octave.preview(discussionId)).ignored!;
-  await merge(octave, discussionId, { removesCheckout: true, ignoredVersion: ignored.version });
+  await merge(octave, discussionId, { removesCheckout: true });
   await cleaned(octave, discussionId);
   expect(existsSync(checkout)).toBe(false);
   await close(octave);
   expect(await open().core.review.read(preview)).toEqual(image);
 });
 
-test("keeps ignored files that may be the only copy until the person agrees to lose exactly those", async () => {
-  const { octave, root, checkout, discussionId } = await prepared();
-  write(checkout, { ".env": "secret\n", "node_modules/a.js": "1" });
-  const { ignored } = await octave.preview(discussionId);
-  expect(ignored).toMatchObject({ rebuildable: ["node_modules/"], personal: [".env"], personalCount: 1 });
+test("removes the checkout with everything that Git ignores, without another question", async () => {
+  const { octave, root, checkout, discussionId, source } = await prepared({ change: { "price.txt": "11\n", ".gitignore": ".env\nnode_modules/\ntest-reports/\n" } });
+  write(checkout, { ".env": "secret\n", "node_modules/a.js": "1", "test-reports/screenshots/a.png": "1" });
   expect(await merge(octave, discussionId, { removesCheckout: true })).toMatchObject({ status: "merged" });
   await cleaned(octave, discussionId);
-  expect(octave.found(discussionId).completion).toMatchObject({ status: "merged", cleanup: { state: "pending", issue: { code: "ignored-files", message: expect.stringContaining(".env") } } });
+  expect(octave.found(discussionId).completion).toMatchObject({ status: "merged", cleanup: { state: "removed", issue: null } });
+  expect(existsSync(checkout)).toBe(false);
+  expect(head(root, "main")).toBe(source);
+});
+
+test("work that is not committed keeps the checkout, also beside ignored files, until the person decides", async () => {
+  const { octave, root, checkout, discussionId } = await prepared({ afterStep: (step) => { if (step === "settled") write(checkout, { "price.txt": "12\n", ".env": "secret\n" }); } });
+  expect(await merge(octave, discussionId, { removesCheckout: true })).toMatchObject({ status: "merged" });
+  await cleaned(octave, discussionId);
+  expect(octave.found(discussionId).completion!.cleanup).toMatchObject({ state: "pending", issue: { code: "tracked-edits" } });
+  expect(readFileSync(join(checkout, "price.txt"), "utf8")).toBe("12\n");
   expect(readFileSync(join(checkout, ".env"), "utf8")).toBe("secret\n");
   const merged = head(root, "main");
-
   expect(await octave.complete({ type: "completion.keep", discussionId })).toEqual({ status: "accepted" });
   expect(octave.found(discussionId).completion!.cleanup.state).toBe("kept");
-  expect(await octave.complete({ type: "completion.clean-up", discussionId, ignoredVersion: ignored!.version })).toEqual({ status: "accepted" });
+  git(checkout, "restore", "price.txt");
+  expect(await octave.complete({ type: "completion.clean-up", discussionId })).toEqual({ status: "accepted" });
   await cleaned(octave, discussionId);
   expect(octave.found(discussionId).completion!.cleanup.state).toBe("removed");
   expect(existsSync(checkout)).toBe(false);
@@ -68,16 +70,15 @@ test("keeps ignored files that may be the only copy until the person agrees to l
 test("a program, new edits and new commits each stop the cleanup, and trying again never merges again", async () => {
   const { octave, root, checkout, discussionId } = await prepared();
   write(checkout, { ".env": "secret\n" });
-  const { version } = (await octave.preview(discussionId)).ignored!;
   const terminal = spawn("/bin/sleep", ["60"], { cwd: checkout, stdio: "ignore" });
   await new Promise((done) => terminal.once("spawn", done));
   const issue = () => octave.found(discussionId).completion!.cleanup.issue?.code;
   const retry = async () => {
-    await octave.complete({ type: "completion.clean-up", discussionId, ignoredVersion: null });
+    await octave.complete({ type: "completion.clean-up", discussionId });
     await cleaned(octave, discussionId);
   };
   try {
-    await merge(octave, discussionId, { removesCheckout: true, ignoredVersion: version });
+    await merge(octave, discussionId, { removesCheckout: true });
     await cleaned(octave, discussionId);
     expect(issue()).toBe("process-inside");
   } finally {
@@ -107,7 +108,7 @@ test.each(["recorded", "moved", "settled"] as const)("killed after “%s”, the
   const target = commit(root, { "other.txt": "1\n" });
   const { token } = await octave.preview(discussionId);
   await close(octave);
-  const command = { type: "completion.merge", discussionId, operationId: "killed", token: token!, removesCheckout: true, ignoredVersion: null } as const;
+  const command = { type: "completion.merge", discussionId, operationId: "killed", token: token!, removesCheckout: true } as const;
   expect(await mergeAndDie({ folder, killAt, command })).toBe("SIGKILL");
   const after = head(root, "main");
   expect(after === target).toBe(killAt === "recorded");
@@ -137,7 +138,7 @@ test("an outcome that Git cannot explain waits for the person", async () => {
   const { octave, root, discussionId } = await prepared();
   const { token } = await octave.preview(discussionId);
   await close(octave);
-  await mergeAndDie({ folder, killAt: "recorded", command: { type: "completion.merge", discussionId, operationId: "killed", token: token!, removesCheckout: false, ignoredVersion: null } });
+  await mergeAndDie({ folder, killAt: "recorded", command: { type: "completion.merge", discussionId, operationId: "killed", token: token!, removesCheckout: false } });
   // As if Git had been stopped while it wrote the files.
   writeFileSync(join(root, "price.txt"), "11\n");
   const again = open();

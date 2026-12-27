@@ -60,8 +60,7 @@ export type CleanupBlockerCode =
   | "use-unknown"
   // Only after a merge
   | "branch-advanced"
-  | "not-integrated"
-  | "ignored-files";
+  | "not-integrated";
 
 /** Has no file names, because those can be private too. */
 export interface CleanupBlocker {

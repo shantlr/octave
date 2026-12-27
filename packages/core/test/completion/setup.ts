@@ -54,9 +54,9 @@ export async function prepared({ delivery = direct, afterStep, change = { "price
 }
 export let operations = 0;
 
-export async function merge(octave: Octave, discussionId: string, more: { token?: string; operationId?: string; removesCheckout?: boolean; ignoredVersion?: string | null } = {}) {
+export async function merge(octave: Octave, discussionId: string, more: { token?: string; operationId?: string; removesCheckout?: boolean } = {}) {
   const token = more.token ?? (await octave.preview(discussionId)).token ?? "none";
-  return octave.complete({ type: "completion.merge", discussionId, operationId: `operation-${++operations}`, removesCheckout: false, ignoredVersion: null, ...more, token });
+  return octave.complete({ type: "completion.merge", discussionId, operationId: `operation-${++operations}`, removesCheckout: false, ...more, token });
 }
 
 export const blockOf = async (octave: Octave, discussionId: string) => (await octave.preview(discussionId)).blocked?.code;
