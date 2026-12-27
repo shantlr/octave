@@ -103,6 +103,15 @@ function countdown(ms: number) {
   return `${Math.floor(hours / 24)}d${hours % 24 ? ` ${hours % 24}h` : ""}`;
 }
 
+/** From how many points of use beyond the elapsed time each level starts. Points are whole, so both limits of a level are exact. */
+const paces = [
+  { from: 10, tone: "high", title: "High usage" },
+  { from: 5, tone: "over", title: "Over pace" },
+  { from: 1, tone: "slightly-over", title: "Slightly over pace" },
+  { from: -4, tone: "on-pace", title: "On pace" },
+  { from: -Infinity, tone: "under", title: "Under pace" },
+];
+
 function paceFor(meter: MeterReading | undefined, left: number | null, now: number) {
   if (left === 0) return { tone: "high", title: "Used up", explanation: "" };
   if (!meter?.resetsAt || left === null) return;
@@ -110,16 +119,14 @@ function paceFor(meter: MeterReading | undefined, left: number | null, now: numb
   if (!duration) return;
   const elapsed = 100 * (1 - (Date.parse(meter.resetsAt) - now) / duration);
   if (elapsed < 0 || elapsed >= 100) return;
-  const used = 100 - left;
-  const high = used - elapsed >= 10;
+  // Compare the numbers that the explanation shows, so that the color never contradicts them.
+  const used = Math.round(100 - left);
+  const passed = Math.round(elapsed);
+  const { tone, title } = paces.find(({ from }) => used - passed >= from)!;
   const weekly = meter.window === "P7D";
   const window = weekly ? "week" : "5-hour window";
-  const progress = Math.round(elapsed) === 50 ? `halfway through the ${window}` : `with ${Math.round(elapsed)}% of the ${window} elapsed`;
-  return {
-    tone: high ? "high" : "normal",
-    title: high ? "High usage" : "On pace",
-    explanation: `You’ve used ${Math.round(used)}% ${weekly ? "of the weekly limit " : ""}${progress}.`,
-  };
+  const progress = passed === 50 ? `halfway through the ${window}` : `with ${passed}% of the ${window} elapsed`;
+  return { tone, title, explanation: `You’ve used ${used}% ${weekly ? "of the weekly limit " : ""}${progress}.` };
 }
 
 /** Model limits belong in the details. Only account windows constrain the entire subscription. */

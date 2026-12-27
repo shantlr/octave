@@ -424,6 +424,44 @@ test("reopening Octave reuses a ten-minute-old Claude report while Codex refresh
   await again.quit();
 });
 
+test("the subscription limits show by color how use compares with the elapsed time", async ({ lab, agents }) => {
+  const levels = [
+    { used: 6, title: "Under pace", color: "rgb(48, 93, 182)" },
+    { used: 15, title: "On pace", color: "rgb(22, 115, 91)" },
+    { used: 18, title: "Slightly over pace", color: "rgb(147, 102, 0)" },
+    { used: 22, title: "Over pace", color: "rgb(182, 70, 9)" },
+    { used: 29, title: "High usage", color: "rgb(188, 33, 67)" },
+  ];
+  for (const { used, title, color } of levels) {
+    // 15% of the week is over.
+    const reset = Date.now() + 0.85 * 7 * 86_400_000;
+    agents.onAgent = (agent) => {
+      if ("weeklyUsage" in agent) {
+        agent.weeklyUsage = 4;
+        agent.weeklyReset = new Date(reset).toISOString();
+      } else {
+        agent.rateLimits = { ...agent.rateLimits, primary: { usedPercent: used, windowDurationMins: 10_080, resetsAt: Math.floor(reset / 1000) } };
+      }
+    };
+    const octave = await lab.open(`pace-${used}`, { agents: agents.access });
+    const row = octave.page.getByRole("region", { name: "Subscription limits" });
+    await expect(row.locator("b")).toHaveText([`${100 - used}%`, "96%"], { timeout: 15_000 });
+    const codex = row.getByRole("group", { name: `Codex, ${100 - used}% left, Weekly, ${title}`, exact: true });
+    await expect(codex.locator("b")).toHaveCSS("color", color);
+    await expect(codex.locator(".quota-track i")).toHaveCSS("background-color", color);
+    // Each subscription has its own pace.
+    await expect(row.getByRole("group", { name: /^Claude Code.*Under pace$/ }).locator("b")).toHaveCSS("color", levels[0]!.color);
+    // One step wider is the width of the approved mockup.
+    await octave.page.getByRole("separator", { name: "Resize sidebar" }).press("ArrowRight");
+    await codex.hover();
+    const tip = row.getByRole("tooltip");
+    await expect(tip.locator("p")).toHaveText(`${title}. You’ve used ${used}% of the weekly limit with 15% of the week elapsed.`);
+    for (const strong of await tip.locator("strong").all()) await expect(strong).toHaveCSS("color", color);
+    await octave.screenshot(`pace-${used}`);
+    await octave.quit();
+  }
+});
+
 test("the agent choice says what is left of each subscription, and never sells an old number as a new one", async ({ lab, agents }) => {
   agents.onAgent = (agent) => {
     if ("weeklyUsage" in agent) agent.weeklyUsage = 59;
