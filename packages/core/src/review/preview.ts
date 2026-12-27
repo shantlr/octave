@@ -1,7 +1,8 @@
 import { realpath, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { isRepositoryPath, type ProjectRepository, type ReviewResults } from "@octave/contracts";
+import { brainstormPath } from "../designs/workspace.ts";
 import { verifyRepository } from "./git.ts";
 import { describeContent, maxImageBytes, WorkingTree } from "./files.ts";
 
@@ -41,6 +42,20 @@ export async function generatedImages(runs: CodexRun[], home = homedir()): Promi
   return paths;
 }
 
+export async function previewBrainstorm(projects: string, discussion: { homeProjectId: string; id: string }, path: string) {
+  const absent = { type: "absent" } as const;
+  const root = await realpath(dirname(projects)).catch(() => undefined);
+  if (!root) return absent;
+  const parts = brainstormPath(projects, discussion.homeProjectId, discussion.id);
+  if (!parts) return absent;
+  const workspace = join(...parts);
+  const prefix = join(root, workspace) + "/";
+  const file = path.startsWith(prefix) ? path.slice(prefix.length) : path.replace(/^\.\//, "");
+  if (!isRepositoryPath(file)) return absent;
+  // Include the workspace itself in the reader's checks for redirected directories.
+  return read(root, join(workspace, file), true);
+}
+
 export async function previewFile(path: string, repositories: Pick<ProjectRepository, "path" | "name">[], sessions: string[], home = homedir(), signal?: AbortSignal): Promise<ReviewResults["review.preview"]> {
   const absent = { type: "absent" } as const;
   const prefix = join(home, generated) + "/";
@@ -78,7 +93,7 @@ export async function previewFile(path: string, repositories: Pick<ProjectReposi
   return direct.type === "absent" && !absolute && !path.startsWith("./") && isRepositoryPath(relative) ? lookup(true) : direct;
 }
 
-async function read(root: string, path: string) {
-  const file = await new WorkingTree(root, 40, new Map()).read(path, { withBytes: true, maxBytes: maxImageBytes });
+async function read(root: string, path: string, privateWorkspace = false) {
+  const file = await new WorkingTree(root, 40, new Map()).read(path, { withBytes: true, maxBytes: maxImageBytes, privateWorkspace });
   return file.type === "file" ? describeContent(file.mode, file.size, file.bytes).content : file;
 }

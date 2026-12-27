@@ -417,11 +417,27 @@ test("attachments preserve the draft and the bytes of pasted and picked files", 
   await afterSend.quit();
 });
 
+test("saved Brainstorm links reopen an existing brief without another turn", async ({ lab }) => {
+  const file = join(lab.root, "profiles", "brief", "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "implementation-review.md");
+  const octave = await openReplay(lab, "brief", `[Relative](implementation-review.md) and [Absolute](${encodeURI(file)})`);
+  await ask(octave, "Show me the brief");
+  await expect(octave.reply.getByRole("button", { name: "Relative" })).toBeVisible();
+  writeFileSync(file, "Existing brief");
+  await octave.quit();
+  const reopened = await openReplay(lab, "brief");
+  for (const name of ["Relative", "Absolute"]) {
+    await reopened.reply.getByRole("button", { name }).click();
+    await expect(reopened.page.getByRole("complementary", { name: "File preview" })).toContainText("Existing brief");
+    await reopened.page.getByRole("button", { name: "Close file preview" }).click();
+  }
+  await reopened.quit();
+});
+
 test("local file references open a side pane and image thumbnails enlarge", async ({ lab }) => {
   const root = createApp(join(lab.root, "shop"));
   const octave = await openReplay(lab, "previews", [
     "See [the card](src/components/ApprovalCard.tsx#L6), README.md and `src/lib/types.ts:1`.",
-    "![Logo](sandbox:" + root + "/logo.png)",
+    "![Logo](sandbox:" + encodeURI(root) + "/logo.png)",
     "Outside: [private](../other.txt)",
     "```\nREADME.md\n```",
   ].join("\n\n"));

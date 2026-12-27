@@ -69,6 +69,7 @@ function convertLines(bytes: Buffer, idLength: number): FileVersion["converted"]
 const stampOf = ({ dev, ino, size, mtimeNs, ctimeNs, mode }: BigIntStats) => [dev, ino, size, mtimeNs, ctimeNs, mode].join(":");
 
 interface ReadOptions {
+  privateWorkspace?: boolean;
   withBytes?: boolean;
   /** Of the bytes that come back. */
   maxBytes?: number;
@@ -93,7 +94,7 @@ export class WorkingTree {
   }
 
   /** Only the version, unless the content is asked for. */
-  async read(path: string, { withBytes = false, maxBytes = maxTextBytes, hasTwin = false, sizeBefore }: ReadOptions = {}): Promise<WorkingFile> {
+  async read(path: string, { privateWorkspace = false, withBytes = false, maxBytes = maxTextBytes, hasTwin = false, sizeBefore }: ReadOptions = {}): Promise<WorkingFile> {
     // Git had bytes in this name that are no text, so it cannot be opened by it.
     if (path.includes("\uFFFD")) return { type: "unavailable", reason: "unreadable-name" };
     if (!isRepositoryPath(path)) return { type: "unavailable", reason: "special-file" };
@@ -102,6 +103,7 @@ export class WorkingTree {
     try {
       if (await isBehindLink(this.#root, path)) return { type: "unavailable", reason: "behind-link" };
       const stats = await lstat(full, { bigint: true });
+      if (privateWorkspace && (!stats.isFile() || stats.nlink !== 1n)) return { type: "absent" };
       if (hasTwin && !(await hasExactName(this.#root, path))) return { type: "absent" };
       if (stats.isSymbolicLink()) {
         const target = await readlink(full, { encoding: "buffer" });

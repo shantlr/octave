@@ -142,7 +142,7 @@ function FileBody({ discussionId, path, line }: { discussionId: string; path: st
   if (!content) return <p>Loading file…</p>;
   if (content.type === "ambiguous") return <p>Several repositories have this file. Include the repository name in the path.</p>;
   if (content.type === "image") return <Picture path={path} address={addressOf(content, path)!} data={content.data} />;
-  if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion’s repositories."}</p>;
+  if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion."}</p>;
   const lines = content.text.split("\n");
   if (!(line > 0 && line <= lines.length)) return <pre>{content.text || "Empty file"}</pre>;
   const before = line > 1 ? lines.slice(0, line - 1).join("\n") + "\n" : "";

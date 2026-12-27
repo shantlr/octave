@@ -4,10 +4,17 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse, serialize, type DefaultTreeAdapterMap } from "parse5";
 import { maxDesignTitleLength, maxExportLength } from "@octave/contracts";
 
+export function brainstormPath(projects: string, project: string, discussion: string) {
+  const parts = [basename(projects), project, "discussions", discussion, "workspace"];
+  if (parts.some(part => !/^[\w-]+$/.test(part))) return undefined;
+  return parts;
+}
+
 export function openBrainstorm(projects: string, project: string, discussion: string) {
   let path = realpathSync(dirname(projects));
-  for (const part of [basename(projects), project, "discussions", discussion, "workspace", "studio"]) {
-    if (!/^[\w-]+$/.test(part)) throw new Error("Invalid workspace component");
+  const parts = brainstormPath(projects, project, discussion);
+  if (!parts) throw new Error("Invalid workspace component");
+  for (const part of [...parts, "studio"]) {
     path = join(path, part);
     mkdirSync(path, { recursive: true, mode: 0o700 });
     if (!lstatSync(path).isDirectory()) throw new Error("Unexpected link in workspace");

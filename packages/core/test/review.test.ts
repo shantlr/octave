@@ -1,5 +1,5 @@
 import { generatedImages, previewFile } from "../src/review/preview.ts";
-import { mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { linkSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -25,7 +25,7 @@ const { diagnostics, checkout, octave: octaveProject, oes } = fixtureIds;
 function start() {
   const events: WorkspaceEvent[] = [];
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
+  const core = new Core({ projectsFolder: join(folder, "projects"), databasePath: join(folder, "octave.db"), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const review = (discussionId: string = diagnostics) => {
     const result = handle({ type: "review.get", discussionId });
@@ -267,6 +267,38 @@ test("a profile from before reviews keeps everything", () => {
   const store = new Store(path);
   expect(store.snapshot()).toMatchObject({ projects: [{ id: "p" }], drafts: { d: "half a thought" }, codeComments: [], repositories: [] });
   store.close();
+});
+
+test("previews existing Brainstorm files only inside the current discussion", async () => {
+  const discussions = join(folder, "projects", octaveProject, "discussions");
+  const workspace = join(discussions, diagnostics, "workspace");
+  const other = join(discussions, "other", "workspace");
+  write(workspace, { "notes/brief.md": "Existing brief", "a.ts": "Local" });
+  write(other, { "private.md": "Private" });
+  const octave = start();
+  try {
+    const preview = (path: string) => octave.core.review.read({ type: "review.preview", discussionId: diagnostics, path });
+    for (const path of ["notes/brief.md", "./notes/brief.md", join(workspace, "notes/brief.md")]) {
+      expect(await preview(path)).toEqual({ type: "text", text: "Existing brief" });
+    }
+    const repo = app();
+    await octave.add(octaveProject, repo);
+    expect(await preview("a.ts")).toMatchObject({ text: "Local" });
+    expect(await preview(join(repo, "a.ts"))).toMatchObject({ text: "a\n" });
+    const secret = join(other, "private.md");
+    symlinkSync(secret, join(workspace, "link.md"));
+    linkSync(secret, join(workspace, "hard.md"));
+    symlinkSync(other, join(workspace, "redirect"));
+    for (const path of [secret, "../../other/workspace/private.md", workspace + "/../../other/workspace/private.md", "link.md", "hard.md"]) {
+      expect(await preview(path)).toEqual({ type: "absent" });
+    }
+    expect(await preview("redirect/private.md")).toMatchObject({ type: "unavailable" });
+    renameSync(workspace, workspace + "-old");
+    symlinkSync(other, workspace);
+    expect(await preview("private.md")).toMatchObject({ type: "unavailable" });
+  } finally {
+    octave.core.close();
+  }
 });
 
 test("previews resolve unchanged files within the discussion and refuse ambiguous paths", async () => {

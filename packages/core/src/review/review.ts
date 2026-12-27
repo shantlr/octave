@@ -1,4 +1,4 @@
-import { generatedImages, previewFile } from "./preview.ts";
+import { generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
 import { branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
 import type { Store } from "../store.ts";
@@ -17,13 +17,15 @@ export class Review {
   readonly #accept: (work: () => WorkspaceChange[]) => { status: "accepted" };
   /** Finds and checks the checkout of an implementation. */
   readonly #resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>;
+  readonly #projectsFolder: string | undefined;
   readonly #open = new Map<string, Repository>();
   /** Folders that a person has picked since the start. Only these can join a project. */
   readonly #picked = new Set<string>();
   readonly #stop = new AbortController();
 
-  constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }, resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>) {
+  constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }, resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>, projectsFolder?: string) {
     this.#store = store;
+    this.#projectsFolder = projectsFolder;
     this.#review = store.review;
     this.#resolveWorkspace = resolveWorkspace;
     this.#accept = accept;
@@ -75,6 +77,11 @@ export class Review {
       if (this.#store.implementations.findByDiscussion(discussionId)) {
         const workspace = await this.#resolveWorkspace(discussionId);
         repositories = workspace.status === "ready" ? repositories.filter((repo) => repo.path === workspace.binding.path) : [];
+      } else if (this.#projectsFolder) {
+        const discussion = this.#store.findDiscussion(discussionId);
+        if (!discussion) return { type: "absent" };
+        const content = await previewBrainstorm(this.#projectsFolder, discussion, path);
+        if (content.type !== "absent") return content;
       }
       return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal);
     }
