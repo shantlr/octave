@@ -49,12 +49,12 @@ export function Tile({ name, color }: Pick<Project, "name" | "color">) {
 }
 
 /** Opens under its button. The browser closes it on Escape, on a click elsewhere and when another one opens. */
-export function Menu({ label, className, icon, children }: { label: string; className?: string; icon: ReactNode; children: ReactNode }) {
+export function Menu({ label, description, className, icon, children }: { label: string; description?: string; className?: string; icon: ReactNode; children: ReactNode }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   return (
     <>
-      <button type="button" className={className} aria-label={label} title={label} popoverTarget={id}>
+      <button type="button" className={className} aria-label={label} aria-description={description} title={label} popoverTarget={id}>
         {icon}
       </button>
       <div id={id} ref={menu} popover="auto" className="popover menu" onClick={() => menu.current?.hidePopover()}>

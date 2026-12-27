@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 import { sampleCatalog } from "../src/sample-catalog.ts";
 import { ImplementationStore } from "../src/implementations/store.ts";
 import { Records } from "../src/worktrees/records.ts";
-import { Crew, folder, idOf, prepared, reaches, start, until } from "./support/implementations.ts";
+import { Crew, diagnostics, folder, idOf, prepared, reaches, start, until } from "./support/implementations.ts";
 
 test("after a crash nothing is sent or set up again by itself", async () => {
   const crew = new Crew();
@@ -57,7 +57,9 @@ test("a launch that was cut off before the agent goes on only when the person sa
 
 test("what was launched cannot be changed, and the discussion stays open while it is prepared", async () => {
   const { octave, request } = await prepared();
-  const id = idOf(octave.launch(request({ setupCommand: "sleep 0.5" })));
+  const id = idOf(octave.launch(request({ source: { type: "goal", goal: "Fix the price", discussionId: diagnostics }, setupCommand: "sleep 0.5" })));
+  expect(octave.handle({ type: "discussion.close", discussionId: diagnostics, childIds: [id] })).toEqual({ status: "rejected", reason: "run-active" });
+  expect(octave.workspace().discussions.find(d => d.id === diagnostics)?.closedAt).toBeNull();
   expect(octave.handle({ type: "discussion.close", discussionId: id })).toEqual({ status: "rejected", reason: "run-active" });
   await reaches(octave, id, "started");
   octave.core.close();

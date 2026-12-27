@@ -844,9 +844,11 @@ test("reorder discussions within one project without opening them", async ({ lab
   for (const title of ["First topic", "Second topic"]) {
     await again.page.getByRole("button", { name: "Octave menu" }).click();
     await again.page.getByRole("region", { name: "Octave" }).getByRole("button", { name: "New discussion" }).click();
-    await again.page.locator("#discussion-title").fill(title);
     await again.page.getByRole("button", { name: "Create discussion" }).click();
     await expect(again.page.locator("dialog")).toHaveCount(0);
+    await menu(again, "Discussion menu", "Rename")();
+    await again.page.getByRole("textbox", { name: "Discussion name" }).fill(title);
+    await again.page.keyboard.press("Enter");
     await expect(rows(again, "Octave").first()).toHaveText(title);
   }
   const expected = ["Second topic", "First topic", ...original.toReversed()];

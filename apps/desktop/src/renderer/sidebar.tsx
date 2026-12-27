@@ -1,5 +1,6 @@
 import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
+import { useSessionClose } from "./session-close.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
 import { isMac } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
@@ -63,6 +64,8 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
   const byDiscussion = new Map(implementations.map((work) => [work.discussionId, work]));
   const byPlan = Map.groupBy(implementations, (work) => work.planningDiscussionId);
   const openIds = new Set(discussions.map(({ id }) => id));
+  const close = useSessionClose(workspace, coreStopped, (id) => statusOf(id, workspace!, unread));
+
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
     const linked = discussion.homeProjectId !== projectId;
@@ -105,7 +108,7 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
             <Icon name="plus" />
           </button>
         </div>
-        <div className="projects">
+        <div className="projects" onScroll={event => event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover()}>
           {active.map((project) => (
             <section key={project.id} aria-label={project.name}>
               <div className="project-heading">
@@ -128,6 +131,7 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
                 </Menu>
               </div>
               <DiscussionList
+                actions={close.actions}
                 byDiscussion={byDiscussion}
                 order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
                 onOrder={(ids) => saveOrder(project.id, ids)}
@@ -157,6 +161,7 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
           </footer>
         )}
       </nav>
+      {close.dialog}
       <div className="divider" {...dividerProps} />
     </>
   );

@@ -218,7 +218,7 @@ export type CoreCommand =
   | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "discussion.create"; discussionId: string; projectId: string; title?: string }
   | { type: "discussion.rename"; discussionId: string; title: string }
-  | { type: "discussion.close"; discussionId: string }
+  | { type: "discussion.close"; discussionId: string; childIds?: string[] }
   | { type: "discussion.reopen"; discussionId: string }
   | { type: "discussion.link"; discussionId: string; projectIds: string[]; researchProjectIds?: string[] }
   | { type: "discussion.choose-agent"; discussionId: string; agent: AgentSelection | null }
@@ -303,7 +303,7 @@ export interface OctaveBridge {
   updateProject(project: Project): Promise<CommandResults["project.update"]>;
   createDiscussion(discussionId: string, projectId: string, title?: string): Promise<CommandResults["discussion.create"]>;
   renameDiscussion(discussionId: string, title: string): Promise<CommandResults["discussion.rename"]>;
-  closeDiscussion(discussionId: string): Promise<CommandResults["discussion.close"]>;
+  closeDiscussion(discussionId: string, childIds?: string[]): Promise<CommandResults["discussion.close"]>;
   reopenDiscussion(discussionId: string): Promise<CommandResults["discussion.reopen"]>;
   linkDiscussion(discussionId: string, projectIds: string[], researchProjectIds?: string[]): Promise<CommandResults["discussion.link"]>;
   chooseAgent(discussionId: string, agent: AgentSelection | null): Promise<CommandResults["discussion.choose-agent"]>;
@@ -534,6 +534,8 @@ export function parseCommand(value: unknown): Command {
       fields("discussionId", "title");
       return { type: "discussion.rename", discussionId: id("discussionId"), title: parseTitle(input["title"], "title") };
     case "discussion.close":
+      fields("discussionId", "childIds");
+      return { type: "discussion.close", discussionId: id("discussionId"), ...("childIds" in input && { childIds: parseIds(input["childIds"], "childIds") }) };
     case "discussion.reopen":
       fields("discussionId");
       return { type: input["type"], discussionId: id("discussionId") };
