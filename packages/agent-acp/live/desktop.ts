@@ -98,7 +98,14 @@ try {
   mkdirSync(build, { recursive: true });
   await buildDesktop(build);
   await open();
-  const first = await send("remember", "Remember the word maple. Reply with one word: ok.", claude);
+  let originalRun: string | undefined;
+  const first = await send("remember", "Remember the word maple. Reply with one word: ok.", claude, async run => {
+    if (originalRun) return;
+    originalRun = run.id;
+    await app.close();
+    await open();
+  });
+  expect("the original run survives a core restart", originalRun === first.run.id);
   expect("Claude Code answers", first.run.status === "completed" && first.reply !== "");
   await app.close();
 

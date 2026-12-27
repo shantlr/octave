@@ -1,16 +1,28 @@
-import { describeLines, readCodeComments, type SentCodeComment } from "@octave/contracts";
+import { describeLines, readCodeComments, readDesignComments, type SentCodeComment, type SentDesignComment } from "@octave/contracts";
 import { useMemo } from "react";
 import { Icon } from "../controls.tsx";
 import { sideNames } from "./review-text.ts";
 
-/** A message of the person. The agent got its comments on code as text, which people read more easily as cards. */
+/** Comments on code stand last, so everything on mockups is in what comes before them. */
+function readParts(message: string) {
+  const code = readCodeComments(message);
+  const designs = readDesignComments(code?.before ?? message);
+  if (!code && !designs) return undefined;
+  return { before: designs?.before ?? code?.before ?? "", designs: designs?.comments ?? [], between: code && designs?.text, code: code?.comments ?? [], text: code?.text ?? designs?.text };
+}
+
+/** A message of the person. The agent got its comments on code and mockups as text, which people read more easily as cards. */
 export function MessageText({ text }: { text: string }) {
-  const parts = useMemo(() => readCodeComments(text), [text]);
+  const parts = useMemo(() => readParts(text), [text]);
   if (!parts) return <p className="bubble">{text}</p>;
   return (
     <div className="bubble with-code">
       {parts.before && <p>{parts.before}</p>}
-      {parts.comments.map((comment, index) => (
+      {parts.designs.map((comment, index) => (
+        <SentDesign key={`design-${index}`} comment={comment} />
+      ))}
+      {parts.between && <p>{parts.between}</p>}
+      {parts.code.map((comment, index) => (
         <SentComment key={index} comment={comment} />
       ))}
       {parts.text && <p>{parts.text}</p>}
@@ -29,6 +41,22 @@ function withoutIndent(code: string) {
     while (!indent.startsWith(shared)) shared = shared.slice(0, -1);
   }
   return shared ? lines.map((line) => (line.startsWith(shared) ? line.slice(shared.length) : line.trimStart())).join("\n") : code;
+}
+
+function SentDesign({ comment: { label, title, path, trail, selector, snippet, text } }: { comment: SentDesignComment }) {
+  const [element, ...around] = trail.split(" › ").reverse();
+  return (
+    <figure className="sent-comment" aria-label={`Comment on ${label}, ${element}`}>
+      <figcaption title={[`${label}, ${title}`, trail, ...(path === null ? [] : [`studio/${path}`]), selector, snippet.slice(0, 300)].join("\n")}>
+        <Icon name="comment" />
+        <strong>
+          {label} · {element}
+        </strong>
+        <span>{around.reverse().join(" › ")}</span>
+      </figcaption>
+      <p>{text}</p>
+    </figure>
+  );
 }
 
 function SentComment({ comment }: { comment: SentCodeComment }) {

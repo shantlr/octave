@@ -49,6 +49,17 @@ export class AcpConnector implements AgentConnector {
   readonly #closing = new Map<string, Promise<void>>();
   readonly #checking = new Set<BackendId>();
   readonly #quotas = new Map<BackendId, QuotaObservation>();
+  /** A runner lasts one turn. Its owner can carry approvals to the next turn in memory.
+   * #open validates the session, mode and checkout before using them. */
+  restoreApprovals(discussionId: string, scope: string, commands: string[]) {
+    this.#approvals.set(discussionId, { scope, commands: new Set(commands) });
+  }
+
+  approvals(discussionId: string) {
+    const saved = this.#approvals.get(discussionId);
+    return saved && { scope: saved.scope, commands: [...saved.commands] };
+  }
+
   /** Programs started so far, so a test can prove that there were none. */
   readonly stats = { prompts: 0, refreshes: 0 };
 

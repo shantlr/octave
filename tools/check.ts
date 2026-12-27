@@ -33,7 +33,7 @@ export function checkPlan(args: string[]) {
   if (scenarios.length || values.grep) {
     steps.push(["test:e2e", ...scenarios.flatMap((name) => ["--scenario", name]), ...(values.grep ? ["--grep", values.grep] : []), ...(values.headed ? ["--headed"] : [])]);
   }
-  if (values.finish) steps.push(["typecheck"], ["test"]);
+  if (values.finish) steps.push(["lint"], ["typecheck"], ["test"]);
   if (live.length) steps.push(["live:all", ...live]);
   if (!steps.length) throw new Error(usage);
   return steps;

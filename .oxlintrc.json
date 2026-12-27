@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "node"],
+  "categories": { "correctness": "off" },
+  "rules": {
+    "no-alert": "error",
+    "react/forbid-elements": ["error", { "forbid": [
+      { "element": "select", "message": "Use Select from apps/desktop/src/renderer/select.tsx." },
+      { "element": "dialog", "message": "Use Dialog from apps/desktop/src/renderer/controls.tsx." }
+    ] }]
+  },
+  "overrides": [
+    {
+      // Defines Dialog.
+      "files": ["apps/desktop/src/renderer/controls.tsx"],
+      "rules": {
+        "react/forbid-elements": ["error", { "forbid": [{ "element": "select", "message": "Use Select from apps/desktop/src/renderer/select.tsx." }] }]
+      }
+    },
+    {
+      // Electron would wait for the file to finish, the file would wait for Electron, and Playwright would hang.
+      "files": ["apps/desktop/src/main/**"],
+      "rules": { "node/no-top-level-await": "error" }
+    },
+    {
+      "files": ["apps/desktop/src/renderer/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "group": ["electron", "electron/*", "node:*", "@octave/core", "@octave/core/*"], "message": "The window reaches Electron, Node and the core only through window.octave." }
+        ] }]
+      }
+    },
+    {
+      "files": ["packages/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [{ "group": ["electron", "electron/*"], "message": "Packages run without Electron. Only apps/desktop uses it." }] }]
+      }
+    }
+  ]
+}

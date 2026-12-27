@@ -74,10 +74,6 @@ export class DesignStore {
     return this.#revisions(`WHERE revision.id = ?`, id)[0];
   }
 
-  findBlock(entryId: string, block: number) {
-    return this.#revisions(`WHERE source_entry_id = ? AND source_block = ?`, entryId, block)[0];
-  }
-
   html(id: string) {
     return (this.#all(`SELECT html FROM design_revisions WHERE id = ?`, id)[0] as { html: string } | undefined)?.html;
   }
@@ -110,9 +106,15 @@ export class DesignStore {
     this.#run(`INSERT INTO design_settings (only_row, pane_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET pane_width = excluded.pane_width`, width);
   }
 
+  recordChange(runId: string, revisionId: string, created: boolean) {
+    // A watcher may see several saves before the final scan. Keep the first classification.
+    this.#run(`INSERT INTO reply_designs VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, runId, revisionId, created ? "Created" : "Updated");
+  }
+
   snapshot(): DesignsSnapshot {
     const [settings] = this.#all(`SELECT pane_width AS paneWidth FROM design_settings`) as { paneWidth: number }[];
     return {
+      replyDesigns: this.#all(`SELECT run_id AS runId, revision_id AS revisionId, change FROM reply_designs ORDER BY rowid`) as NonNullable<DesignsSnapshot["replyDesigns"]>,
       directions: this.#all(`SELECT id, discussion_id AS discussionId, position FROM design_directions ORDER BY rowid`) as DesignDirection[],
       revisions: this.#revisions(``),
       approvals: this.#all(`${approvals} ORDER BY approval.rowid`) as DesignApproval[],

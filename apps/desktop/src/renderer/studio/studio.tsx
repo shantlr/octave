@@ -1,5 +1,6 @@
-import { maxDesignLength, studioWidths, type DesignPlace, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { CommentLayer } from "./comment-layer.tsx";
 import { Icon, Menu } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
 import { useCanvasKeys } from "./canvas-keys.ts";
@@ -23,13 +24,48 @@ interface StudioProps {
 /** Mockups beside their discussion. */
 export function Studio({ discussion: { id }, workspace, control, coreStopped }: StudioProps) {
   const pane = useRef<HTMLElement>(null);
+  const shell = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = shell.current!;
+    const app = dialog.parentElement!;
+    const conversation = app.querySelector<HTMLElement>(".conversation")!;
+    const escape = (event: MessageEvent) => {
+      if (!dialog.open || event.data !== "studio-escape") return;
+      const frame = dialog.querySelector("iframe");
+      if (frame && frame === document.activeElement && event.source === frame.contentWindow) dialog.requestClose();
+    };
+    window.addEventListener("message", escape);
+    // Measure the entire content area independently of the current split.
+    const layout = () => {
+      const room = app.getBoundingClientRect().right - conversation.getBoundingClientRect().left;
+      if (room < 800) {
+        if (!dialog.open) {
+          dialog.role = "dialog";
+          dialog.showModal();
+        }
+      } else {
+        if (dialog.open) dialog.close();
+        dialog.role = "group";
+      }
+    };
+    layout();
+    const observer = new ResizeObserver(layout);
+    observer.observe(app);
+    observer.observe(conversation);
+    observer.observe(app.querySelector(".sidebar")!);
+    return () => {
+      window.removeEventListener("message", escape);
+      observer.disconnect();
+      dialog.close();
+    };
+  }, []);
   const { width, dividerProps } = useResizableWidth({
     label: "Resize Design Studio",
     initial: control.paneWidth ?? workspace.designs.paneWidth,
     limits: studioWidths,
     side: "right",
     save: control.savePaneWidth,
-    room: () => pane.current!.offsetWidth + pane.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - conversationWidth,
+    room: () => pane.current!.offsetWidth + shell.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - conversationWidth,
   });
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const invalid = workspace.designs.invalidStudioPaths?.[id];
@@ -37,6 +73,9 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   const base = designs.find(view.revisionId) ?? designs.newest;
   const screen = view.screen === "paste" || !base ? view.screen : (view.screen ?? (designs.directions.length > 1 ? "canvas" : "revision"));
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
+  const comments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
+  /** The composer decides whether and what it sends, as with its own button. */
+  const sendDraft = () => shell.current!.parentElement!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
   const toggleCanvas = () => {
     if (!base || screen === "paste") return false;
     if (screen === "canvas") control.showRevision(id);
@@ -57,10 +96,13 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   }, [screen]);
 
   return (
-    <>
+    <dialog ref={shell} className="studio-shell" aria-label="Studio" closedby="any" onCancel={event => {
+      event.preventDefault();
+      control.close(id);
+    }}>
       <div className="divider studio-divider" {...dividerProps} />
       <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
-        {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} onCanvas={toggleCanvas} />}
+        {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
         {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
         {view.notice && (
           <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
@@ -68,7 +110,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
           </p>
         )}
       </aside>
-    </>
+    </dialog>
   );
 }
 
@@ -95,7 +137,7 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
         <button type="button" className="outline" disabled={disabled} onClick={() => control.startPaste(discussionId)}>
           Paste HTML
         </button>
-        <small>A request goes into your message, and you send it. Workspace designs appear here automatically. You can also open HTML from a reply.</small>
+        <small>A request goes into your message, and you send it. Workspace designs appear here automatically.</small>
       </div>
     </>
   );
@@ -107,7 +149,9 @@ const viewportNames: Record<Viewport, { name: string; title: string }> = {
   phone: { name: "Phone", title: "390 pixels wide" },
 };
 
-function Revision({ discussionId, designs, revision, control, disabled, onCanvas }: ScreenProps & { revision: DesignRevision; onCanvas: () => void }) {
+function Revision({ discussionId, designs, revision, control, disabled, comments, onCanvas, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onCanvas: () => void; onSend: () => void }) {
+  const isCommenting = control.comments.isOn(discussionId) && !disabled;
+  const needsPage = comments.some(({ revisionId }) => revisionId === revision.id) && control.needsPage(revision);
   const label = designs.label(revision);
   const direction = designs.directionOf(revision);
   const newest = direction.revisions.at(-1)!;
@@ -146,10 +190,13 @@ function Revision({ discussionId, designs, revision, control, disabled, onCanvas
             </button>
           ))}
         </div>
+        <button type="button" className="outline comment-toggle" aria-label="Comment" aria-pressed={isCommenting} aria-keyshortcuts="C" title="Comment on parts of the mockup (C)" disabled={disabled} onClick={() => control.comments.setOn(discussionId, !isCommenting)}>
+          <Icon name="comment" /> <span>Comment</span>
+        </button>
         <CanvasButton onClick={onCanvas} />
         <CloseButton discussionId={discussionId} control={control} />
       </header>
-      <Preview digest={revision.studio?.digest} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport}>
+      <Preview digest={revision.studio?.digest} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} isReadable={isCommenting} layer={(view) => <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />}>
         {(design) => (
           <div className="studio-facts">
             <span>
@@ -160,6 +207,11 @@ function Revision({ discussionId, designs, revision, control, disabled, onCanvas
                 .filter(Boolean)
                 .join(" ")}
             </span>
+            {needsPage ? (
+              <button type="button" className="quiet" disabled={disabled} title="The agent does not have this page yet, only the parts with a comment" onClick={() => void control.ask(discussionId, revision)}>
+                Add the page to your message
+              </button>
+            ) : isCommenting && <small>Click an element. ↑ ↓ select around or inside it. Esc ends.</small>}
             {newest !== revision && (
               <button type="button" className="quiet" onClick={() => control.open(newest)}>
                 Go to {designs.label(newest)}, the newest

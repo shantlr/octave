@@ -19,7 +19,7 @@ interface ThreadProps {
   agent: AgentDefault;
   coreStopped: boolean;
   blocked: boolean;
-  afterReply: (entry: Entry) => ReactNode;
+  afterReply: (runId: string) => ReactNode;
   afterRun: (id: string | null) => ReactNode;
 }
 
@@ -40,12 +40,12 @@ export function MessageThread({ discussionId: id, workspace, activity, thread, c
             {entries.get(run.id)?.map((entry, _index, all) => (
               <Fragment key={entry.id}>
                 <EntryView entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
-                {entry.role === "agent" && !isLive(run.status) && afterReply(entry)}
                 {requests.get(entry.id)?.map((request) => (
                   <Permission key={request.id} request={request} disabled={coreStopped} onToggle={thread.preservePosition} />
                 ))}
               </Fragment>
             ))}
+            {!isLive(run.status) && afterReply(run.id)}
             <GeneratedImages paths={pictures.get(run.id)} />
             {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
             <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped || blocked} />

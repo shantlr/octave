@@ -2,6 +2,7 @@ const rules = "Use a <style> element for all CSS. No scripts, external files or 
 
 /** What the Studio writes into a message. It tells an agent how to answer, and says nothing about what the person wants. */
 export const designRequest = {
+  /** Where the Studio does not see the files of the agent. The person pastes the page. */
   one: `Reply with one complete HTML document in a single \`\`\`html block. ${rules}`,
   three: `Show three clearly different directions. Reply with three complete HTML documents, each in its own \`\`\`html block and with its own <title>. ${rules}`,
   file: "Create this mockup in ./studio/ using the Studio skill.",

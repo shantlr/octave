@@ -32,11 +32,32 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+/** The script that finds elements inside a mockup, as text. The main process adds it to a page, and never runs it itself. */
+function studioInspector(): Plugin {
+  const name = "virtual:studio-inspector";
+  const folder = join(source, "renderer/studio");
+  return {
+    name: "octave-studio-inspector",
+    resolveId: (id) => (id === name ? `\0${name}` : undefined),
+    async load(id) {
+      if (id !== `\0${name}`) return undefined;
+      for (const file of ["inspector.ts", "inspector-frame.ts"]) this.addWatchFile(join(folder, file));
+      const built = (await build({
+        configFile: false,
+        logLevel: "warn",
+        build: { write: false, minify: false, target: "chrome140", lib: { entry: join(folder, "inspector-frame.ts"), formats: ["iife"], name: "octaveStudioInspector" } },
+      })) as Rolldown.RolldownOutput[];
+      return `export default ${JSON.stringify(built[0]!.output[0].code)};`;
+    },
+  };
+}
+
 function processConfig(outDir: string, watch: boolean, input: Record<string, string>, output: Rolldown.OutputOptions): InlineConfig {
   return {
     configFile: false,
     root: desktopRoot,
     logLevel: "warn",
+    plugins: [studioInspector()],
     ssr: { noExternal: true },
     build: {
       ssr: true,
@@ -51,7 +72,7 @@ function processConfig(outDir: string, watch: boolean, input: Record<string, str
 
 function processConfigs(outDir: string, watch: boolean) {
   return [
-    processConfig(outDir, watch, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
+    processConfig(outDir, watch, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts"), runner: join(source, "core/runner.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
     // A sandboxed preload script must be a single CommonJS file.
     processConfig(outDir, watch, { preload: join(source, "preload/preload.ts") }, { format: "cjs", entryFileNames: "preload.cjs" }),
   ];

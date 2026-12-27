@@ -139,7 +139,9 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
     case "comment.changed":
       return { ...next, comments: upsert(workspace.comments, event.comment) };
     case "comments.removed":
-      return { ...next, comments: workspace.comments.filter(({ id }) => !event.commentIds.includes(id)), codeComments: workspace.codeComments.filter(({ id }) => !event.commentIds.includes(id)) };
+      return { ...next, comments: workspace.comments.filter(({ id }) => !event.commentIds.includes(id)), codeComments: workspace.codeComments.filter(({ id }) => !event.commentIds.includes(id)), designComments: workspace.designComments.filter(({ id }) => !event.commentIds.includes(id)) };
+    case "design-comment.changed":
+      return { ...next, designComments: upsert(workspace.designComments, event.comment) };
     case "code-comment.changed":
       return { ...next, codeComments: upsert(workspace.codeComments, event.comment) };
     case "repositories.changed":

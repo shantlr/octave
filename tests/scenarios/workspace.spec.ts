@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { channels, type OctaveBridge } from "@octave/contracts";
+import { channels, maxAttachmentBytes, splitAttachments, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance } from "../support/lab.ts";
+import type { Locator } from "@playwright/test";
 import { choose, field } from "../support/select.ts";
 
 const shortReply = 4;
@@ -624,8 +625,8 @@ test("new discussion waits for confirmation from the sidebar or shortcut", async
   await page.keyboard.press("ControlOrMeta+n");
   await onlyDialog(octave, "New discussion");
   await page.getByRole("navigation", { name: "Project" }).getByRole("button", { name: "OES" }).click();
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: "Brief" });
-  await expect(page.getByLabel("Thinking level")).toHaveCount(0);
+  await choose(page, "Model", "Brief");
+  await expect(field(page, "Thinking level")).toHaveCount(0);
   await page.getByRole("button", { name: "Create discussion" }).click();
   await expect(page.getByRole("button", { name: "Agent for this discussion" })).toContainText("Sample agent · Brief");
   await expect(octave.row("OES", "New discussion")).toHaveAttribute("aria-current", "true");
@@ -682,8 +683,8 @@ test("new discussion sends the initial prompt once with the chosen model", async
   await prompt.fill("Review the draft.\nList three questions.");
 
   await page.getByRole("navigation", { name: "Project" }).getByRole("button", { name: "OES" }).click();
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: "Detailed" });
-  await page.getByLabel("Thinking level").selectOption({ label: "High" });
+  await choose(page, "Model", "Detailed");
+  await choose(page, "Thinking level", "High");
   await expect(prompt).toBeFocused();
   await expect(page.locator("dialog .primary kbd")).toHaveText(process.platform === "darwin" ? "⌘↵" : "Ctrl+↵");
   await octave.screenshot("discussion-send");
@@ -709,6 +710,207 @@ test("new discussion keeps the initial prompt as a draft when the agent is unava
   await page.reload();
   await page.locator(".discussion").filter({ hasText: "New discussion" }).first().click();
   await expect(octave.message).toHaveValue("What should we check first?");
+});
+
+test("the lists of a new discussion open by shortcut, group their models and follow the keys", async ({ lab }) => {
+  const octave = await lab.open("discussion-lists");
+  const { page } = octave;
+  await page.keyboard.press("ControlOrMeta+n");
+  const prompt = page.getByLabel("First message");
+  await prompt.fill("Review the draft.");
+  const model = field(page, "Model");
+  const level = field(page, "Thinking level");
+  const list = page.getByRole("listbox", { name: "Model", exact: true });
+  const active = list.locator("[data-active]");
+
+  await test.step("the shortcut opens the grouped list, and Escape closes nothing else", async () => {
+    await prompt.press("ControlOrMeta+Shift+m");
+    await expect(model).toBeFocused();
+    await expect(list.getByRole("group", { name: "Sample agent", exact: true }).getByRole("option", { name: "Detailed", exact: true })).toBeVisible();
+    await octave.screenshot("discussion-model-list");
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await onlyDialog(octave, "New discussion");
+  });
+
+  await test.step("the keys cross from one group to the next and back", async () => {
+    await model.press("Home");
+    await expect(active).toHaveText(/^Project default/);
+    await page.keyboard.press("ArrowDown");
+    await expect(active).toHaveText("Sample agent default");
+    await page.keyboard.press("End");
+    await expect(active).toHaveText("Choose later");
+    await page.keyboard.press("ArrowUp");
+    await expect(active).not.toHaveText("Choose later");
+    await page.keyboard.type("deta");
+    await expect(active).toHaveText("Detailed");
+  });
+
+  await test.step("sending waits while a list is open, and Tab chooses and returns to the message", async () => {
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await onlyDialog(octave, "New discussion");
+    await expect(list).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(list).toBeHidden();
+    await expect(model).toContainText("Detailed");
+    await expect(prompt).toBeFocused();
+  });
+
+  await test.step("the second shortcut moves on to the other list", async () => {
+    await page.keyboard.press("ControlOrMeta+Shift+m");
+    await expect(list).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+l");
+    await expect(list).toBeHidden();
+    await expect(level).toBeFocused();
+    await expect(page.getByRole("listbox", { name: "Thinking level", exact: true })).toBeVisible();
+    await octave.screenshot("discussion-thinking-list");
+    await page.keyboard.type("high");
+    await page.keyboard.press("Enter");
+    await expect(level).toContainText("High");
+    await expect(prompt).toBeFocused();
+  });
+
+  await test.step("an agent that is not available keeps its models in view, but out of reach", async () => {
+    await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
+    await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.refreshCatalog());
+    await model.click();
+    const brief = list.getByRole("option", { name: "Brief", exact: true });
+    await expect(brief).toHaveAttribute("aria-disabled", "true");
+    await octave.screenshot("discussion-model-unavailable");
+    await brief.click({ force: true });
+    await expect(list).toBeVisible();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowDown");
+    await expect(active).not.toHaveText("Sample agent default");
+    await page.keyboard.press("Escape");
+    await expect(model).toContainText("Detailed");
+  });
+  await octave.quit();
+});
+
+test("the lists of a new discussion stay in view and within reach in the smallest window and as if zoomed in", async ({ lab }) => {
+  const octave = await lab.open("discussion-lists-small");
+  const { page } = octave;
+  await page.keyboard.press("ControlOrMeta+n");
+  const hint = field(page, "Model").locator("kbd");
+  // The smallest window, and the room it has left at 150%. Screenshots are cut off when the page itself is zoomed.
+  for (const [width, height] of [[760, 480], [507, 320]] as const) {
+    await octave.app.evaluate(({ BrowserWindow }, size) => {
+      const [window] = BrowserWindow.getAllWindows();
+      window!.setMinimumSize(1, 1);
+      window!.setSize(size[0]!, size[1]!);
+    }, [width, height]);
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(width);
+    if (width < 700) await expect(hint).toBeHidden();
+    await octave.screenshot(`discussion-small-${width}`);
+    for (const label of ["Model", "Thinking level"]) {
+      await field(page, label).click();
+      const list = page.getByRole("listbox", { name: label, exact: true });
+      await expect(list).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("End");
+      await expect(list.getByRole("option").last()).toBeInViewport({ ratio: 0.98 });
+      await octave.screenshot(`discussion-small-${width}-${label === "Model" ? "model" : "thinking"}`);
+      await page.keyboard.press("Escape");
+    }
+    await expect(page.locator("dialog .primary")).toBeInViewport({ ratio: 1 });
+  }
+  await octave.quit();
+});
+
+/** A real picture, drawn in the window, arrives like one from the clipboard or from a folder. */
+const give = (target: Locator, how: "paste" | "drop", name: string, size?: number) =>
+  target.evaluate(async (element, [how, name, size]) => {
+    const view = globalThis as any;
+    const canvas = new view.OffscreenCanvas(320, 200);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#5b5bd6";
+    context.fillRect(0, 0, 320, 200);
+    context.fillStyle = "#f5b83d";
+    context.fillRect(110, 50, 100, 100);
+    const data = new view.DataTransfer();
+    data.items.add(size ? new File([new Uint8Array(size)], name) : new File([await canvas.convertToBlob()], name, { type: "image/png" }));
+    const options = { bubbles: true, cancelable: true };
+    element.dispatchEvent(how === "paste" ? new view.ClipboardEvent("paste", { ...options, clipboardData: data }) : new view.DragEvent("drop", { ...options, dataTransfer: data }));
+  }, [how, name, size] as const);
+
+test("new discussion sends pasted, picked and dropped files with the first message", async ({ lab }) => {
+  const octave = await lab.open("initial-attachments");
+  const { page } = octave;
+  await page.locator(".new-discussion").click();
+  const dialog = page.locator("dialog");
+  const prompt = page.getByLabel("First message");
+  const remove = (name: string) => dialog.getByRole("button", { name: `Remove ${name}` });
+  await octave.screenshot("attachments-empty");
+  await prompt.fill("Compare these layouts.");
+  await give(prompt, "paste", "image.png");
+  await expect(remove("image.png").locator("img")).toHaveJSProperty("naturalWidth", 56);
+  await expect(prompt).toHaveValue("Compare these layouts.");
+  await expect(prompt).toBeFocused();
+
+  const choice = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+  await (await choice).setFiles(["notes.txt", "discard.txt"].map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(name) })));
+  await expect(remove("notes.txt")).toBeVisible();
+  await expect(remove("notes.txt").locator("img")).toHaveCount(0);
+  await remove("discard.txt").click();
+  await expect(remove("discard.txt")).toHaveCount(0);
+  // Anywhere in the dialog, not only on the text.
+  await give(dialog.locator("footer"), "drop", "a-much-longer-name-for-the-second-layout.png");
+  await expect(remove("a-much-longer-name-for-the-second-layout.png")).toBeVisible();
+  await octave.screenshot("attachments-added");
+
+  await give(prompt, "paste", "large.bin", maxAttachmentBytes + 1);
+  await expect(dialog.getByText("Choose files up to 25 MB each.")).toBeVisible();
+  await expect(dialog.locator(".attachment-list button")).toHaveCount(3);
+  await octave.screenshot("attachments-too-large");
+
+  await test.step("they stay across projects and the review of an implementation", async () => {
+    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("ControlOrMeta+ArrowUp");
+    await page.keyboard.press("ControlOrMeta+i");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(dialog.locator(".goal")).toHaveText("Compare these layouts.");
+    await expect(remove("image.png")).toBeDisabled();
+    await octave.screenshot("attachments-review");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(remove("image.png")).toBeEnabled();
+  });
+
+  await page.setViewportSize({ width: 480, height: 620 });
+  await octave.screenshot("attachments-narrow");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await prompt.press("ControlOrMeta+Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(octave.row("OES", "Compare these layouts.")).toHaveAttribute("aria-current", "true");
+  const sent = await page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).entries.filter(({ role, text }) => role === "user" && text.startsWith("Compare these layouts.")).map(({ text }) => text));
+  expect(sent).toHaveLength(1);
+  const { files } = splitAttachments(sent[0]!);
+  expect(files.map(({ name }) => name)).toEqual(["image.png", "notes.txt", "a-much-longer-name-for-the-second-layout.png"]);
+  const stored = files.map(({ id, name }) => readFileSync(join(octave.launch.profile.root, "data", "attachments", id, name)));
+  expect(stored[0]!.subarray(1, 4).toString()).toBe("PNG");
+  expect(stored[1]!.toString()).toBe("notes.txt");
+});
+
+test("a new discussion with only an image is named after it, and stays a draft without an agent", async ({ lab }) => {
+  const octave = await lab.open("attachment-only");
+  const { page } = octave;
+  const start = async () => {
+    await page.locator(".new-discussion").click();
+    await give(page.getByLabel("First message"), "paste", "image.png");
+    await expect(page.locator("dialog").getByRole("button", { name: "Remove image.png" })).toBeVisible();
+  };
+  await start();
+  await page.getByRole("button", { name: "Create and send" }).click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(octave.row("OES", "image.png")).toHaveAttribute("aria-current", "true");
+
+  await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
+  await start();
+  await page.getByRole("button", { name: "Create with draft" }).click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(octave.message).toHaveValue("");
+  await expect(page.locator(".composer").getByRole("button", { name: "Remove image.png" })).toBeVisible();
 });
 
 /** Stands between the window and the core for the next message only. "refuse" never asks the core, "lose" keeps its answer. */

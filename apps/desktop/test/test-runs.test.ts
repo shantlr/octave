@@ -73,9 +73,9 @@ test("iteration runs only the requested files and one Electron build", () => {
 });
 
 test("finish runs the full suite once before one parallel live batch", () => {
-  expect(checkPlan(["--finish"])).toEqual([["typecheck"], ["test"]]);
+  expect(checkPlan(["--finish"])).toEqual([["lint"], ["typecheck"], ["test"]]);
   expect(checkPlan(["a.test.ts", "--scenario", "smoke", "--finish", "--live", "desktop", "--live", "desktop", "--live", "implementation --auto"])).toEqual([
-    ["test", "a.test.ts"], ["test:e2e", "--scenario", "smoke"], ["typecheck"], ["test"], ["live:all", "desktop", "implementation --auto"],
+    ["test", "a.test.ts"], ["test:e2e", "--scenario", "smoke"], ["lint"], ["typecheck"], ["test"], ["live:all", "desktop", "implementation --auto"],
   ]);
   expect(() => checkPlan(["--live", "desktop"])).toThrow("--finish");
   expect(() => checkPlan(["--finish", "--live", "all"])).toThrow("Unknown live check");

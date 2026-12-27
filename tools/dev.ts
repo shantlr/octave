@@ -1,4 +1,4 @@
-import { cleanupProfiles, markCheckout } from "./profile-cleanup.ts";
+import { cleanupProfiles, hasRunnerJournals, markCheckout, releaseDevBuild } from "./profile-cleanup.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -53,7 +53,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 
 function launch({ keepFocus = false } = {}) {
   electron = spawn(electronPath({ hidden: values.hidden }), [join(outDir, "main.js")], {
-    env: launchEnvironment({ profile, launchId, branch: currentBranch(), scenario, hidden: values.hidden, keepFocus, ...agents, stepDelay: 700, rendererUrl }),
+    env: launchEnvironment({ profile, launchId, branch: currentBranch(), scenario, hidden: values.hidden, keepFocus, ...agents, stepDelay: 700, rendererUrl }, "persistent"),
     stdio: "inherit",
   });
   electron.once("exit", (code) => {
@@ -75,7 +75,8 @@ async function stop(code: number) {
   if (isStopping) return;
   isStopping = true;
   await Promise.all([server.close(), closeWatchers()]);
-  rmSync(outDir, { recursive: true, force: true });
+  // A supervisor in backoff still needs runner.js and its imports.
+  releaseDevBuild(profile, outDir);
   process.exit(code);
 }
 
@@ -84,6 +85,7 @@ function resetProfile() {
   const marker = readProfileMarker(profile.root);
   if (marker?.id !== profile.id || marker.kind !== "development") fail("This folder is not the development profile of this worktree. Nothing was deleted.");
   if (isOpen()) fail("Octave is open for this profile. Quit it first.");
+  if (hasRunnerJournals(profile.root)) fail("Reopen this profile and finish or stop its agents before resetting it.");
   rmSync(profile.root, { recursive: true });
   console.log(`Deleted the data of profile ${profile.id}.`);
 }

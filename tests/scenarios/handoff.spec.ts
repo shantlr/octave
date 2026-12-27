@@ -39,7 +39,7 @@ async function approveAndReview(octave: Instance) {
   await button(octave, "Approve & implement").click();
   await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
   await octave.page.keyboard.press("Escape");
-  await expect(octave.page.locator("dialog")).toHaveCount(0);
+  await expect(octave.page.getByRole("dialog")).toHaveCount(0);
   await button(octave, "Discussion menu").click();
   await button(octave, "Decisions & brief history").click();
   await button(octave, "Ready").click();

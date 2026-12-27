@@ -42,6 +42,7 @@ export type ImplementationWorkspace =
   | { status: "unavailable"; reason: "blocked"; code: string; message: string };
 
 interface Host {
+  runner?: (discussionId: string) => Promise<void> | undefined;
   store: Store;
   record: RecordDiagnostic;
   catalog: () => AgentCatalog;
@@ -140,7 +141,8 @@ export class Implementations {
     if (!key || implementation.branch === null) return { status: "unavailable", reason: "not-prepared" };
     try {
       const inspection = await this.#worktrees.inspect(key);
-      const issue = problemOf(inspection);
+      const issue = inspection.writer === "unconfirmed" && this.#host.runner?.(discussionId)
+        ? problemOf({ ...inspection, writer: "active" }) : problemOf(inspection);
       if (!issue) {
         // Git can pass through a state that looks wrong, as in a rebase. A look that finds it well also says so.
         if (implementation.status === "started" && implementation.issue && implementation.issue.code !== processesLeft.code && !this.#jobs.has(implementation.id)) this.#setIssue(implementation.id, null);
@@ -549,16 +551,22 @@ export class Implementations {
 
   async #recoverAll(worktrees: Worktrees) {
     const { store } = this.#host;
+    const attached = new Map(store.implementations.all().map(item => [item.id, this.#host.runner?.(item.discussionId)]));
     const byId = new Map((await worktrees.recoverAll()).map((inspection) => [inspection.binding.implementationId, inspection]));
     this.#requireOpen();
     for (const implementation of store.implementations.all()) {
       const inspection = byId.get(implementation.id);
-      if (inspection) this.#waitFor(implementation.id, this.#settleWriter(worktrees, implementation, inspection));
+      if (inspection) this.#waitFor(implementation.id, this.#settleWriter(worktrees, implementation, inspection, attached.get(implementation.id)));
     }
   }
 
   /** The agent of an Octave that has just ended needs a moment. Others do not wait for it. */
-  async #settleWriter(worktrees: Worktrees, { id, status }: StoredImplementation, inspection: WorktreeInspection) {
+  async #settleWriter(worktrees: Worktrees, { id, status }: StoredImplementation, inspection: WorktreeInspection, attached?: Promise<void>) {
+    if (attached) {
+      await attached;
+      this.#requireOpen();
+      inspection = await worktrees.recover({ repositoryId: inspection.binding.repository.id, implementationId: id });
+    }
     const end = Date.now() + settleTime;
     while (inspection.state === "ready" && inspection.writer === "unconfirmed" && Date.now() < end) {
       await sleep(500, undefined, { ref: false });

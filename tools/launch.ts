@@ -52,9 +52,14 @@ function backgroundElectron(original: string) {
 /** Everything else stays out, so a provider key in the terminal never reaches Octave. */
 const inheritedVariables = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"];
 
-export function launchEnvironment(launch: Launch) {
+export function launchEnvironment(launch: Launch, lifetime: "temporary" | "persistent" = "temporary") {
   const inherited = inheritedVariables.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]]));
-  return { ...Object.fromEntries(inherited), ...(launch.hidden && { OCTAVE_RUNNER_PID: String(process.pid) }), [launchVariable]: JSON.stringify(launch) } as Record<string, string>;
+  return {
+    ...Object.fromEntries(inherited),
+    ...(launch.hidden && { OCTAVE_RUNNER_PID: String(process.pid) }),
+    ...(lifetime === "temporary" && { OCTAVE_TEST_OWNER: String(process.pid) }),
+    [launchVariable]: JSON.stringify(launch),
+  } as Record<string, string>;
 }
 
 /** The same worktree always gets the same profile. A name adds a separate one. */

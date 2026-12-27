@@ -85,6 +85,8 @@ export type DiagnosticName =
   | "lifecycle.observed"
   | "lifecycle.look-failed"
   | "adapter.finished"
+  | "runner.start"
+  | "runner.paused"
   | "adapter.checked"
   | "implementation.launched"
   | "implementation.changed"

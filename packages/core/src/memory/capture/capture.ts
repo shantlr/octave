@@ -166,6 +166,7 @@ export class Capture {
   offer(request: AgentRun, link: Link): AgentRun {
     if (!this.#canReport(request)) return request;
     const { runId, discussionId } = request;
+    if (request.resume) return { ...request, tool: this.#toolFor(link) };
     const delivery = this.#ledger.findPrompt(runId);
     const note = delivery && delivery.isGenerated === 0 ? renderReferences(delivery) : "";
     this.#ledger.noteTool(link.id, discussionId, { noteCharacters: note.length });

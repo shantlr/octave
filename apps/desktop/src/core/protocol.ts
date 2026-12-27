@@ -13,6 +13,7 @@ export interface CoreSettings {
   stepDelay?: number;
   /** Lets a test drive the scripted agent. */
   allowAgentControl: boolean;
+  testOwner?: number;
   /** Holds the working folder of each discussion with a real agent. */
   agentFolder: string;
   /** Holds the checkouts of all implementations. */

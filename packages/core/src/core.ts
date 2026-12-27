@@ -33,6 +33,7 @@ import {
   type UsageTotals,
   type WorkspaceChange,
   type WorkspaceEvent,
+  titleSource,
 } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
@@ -106,7 +107,7 @@ interface Tally {
 /** The first line of the first message, cut between words. */
 function titleFrom(text: string) {
   const limit = 60;
-  const line = text.trim().split("\n")[0]!.replace(/\s+/g, " ").trim();
+  const line = titleSource(text).trim().split("\n")[0]!.replace(/\s+/g, " ").trim();
   if (line.length <= limit) return line;
   const cut = line.slice(0, limit);
   return `${cut.slice(0, cut.lastIndexOf(" ") > limit / 2 ? cut.lastIndexOf(" ") : limit).trimEnd()}…`;
@@ -213,7 +214,7 @@ export class Core {
     const age = Date.now() - Date.parse(this.#rates.observedAt);
     // A date in the future comes from a wrong clock, and would otherwise stop every update.
     this.#nextDownload = age < 0 ? 0 : Date.now() - age + day;
-    this.#links.recover();
+    this.#links.recover(id => this.#restore(id));
     const cached = this.#store.cachedCatalog();
     if (cached) options.agent.restoreCatalog(cached);
     options.agent.onCatalogChange((catalog) => {
@@ -243,6 +244,7 @@ export class Core {
       store: this.#store,
       record: options.record,
       catalog: () => options.agent.catalog,
+      runner: id => this.#links.get(id)?.connection?.ended,
       change: (work) => this.#change(work),
       submit: (message) => this.#submit({ ...message, origin: "user" }),
       countEdits: (path) => this.review.countChanges(path),
@@ -444,6 +446,8 @@ export class Core {
       case "design.branch":
       case "design.approve":
       case "design.get":
+      case "design-comment.save":
+      case "design-comment.remove":
       case "studio.resize":
         return this.#designs.handle(command);
       default:
@@ -630,10 +634,10 @@ export class Core {
     });
   }
 
-  /** The words of the person, without the code or the passages that they are about. */
+  /** The words of the person, without the code, the mockups or the passages that they are about. */
   #thoughtOf({ text, commentIds }: SubmittedDraft) {
     if (text.trim() !== "") return text;
-    return commentIds.map((id) => this.#store.review.findComment(id)?.comment.text).find((words) => words !== undefined) ?? "";
+    return commentIds.map((id) => (this.#store.designComments.find(id) ?? this.#store.review.findComment(id))?.comment.text).find((words) => words !== undefined) ?? "";
   }
 
   /** A retry can switch between submit and steer. A steer that began a follow-up has its own run. */
@@ -708,7 +712,7 @@ export class Core {
     this.#links.track(link);
 
     try {
-      const request: AgentRun = { runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
+      const request: AgentRun = { connectionId: link.id, runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
       const receive = (message: SteerableMessage) => this.#receive(link, message);
       if (implementation) {
         link.connection = connectInWorkspace({
@@ -720,6 +724,7 @@ export class Core {
         });
       } else {
         link.title = new DiscussionTitle(discussion.isTitleProvisional ? "first" : this.#store.canRefineTitle(discussionId) ? "refine" : undefined);
+        if (link.title.mode) request.titleMode = link.title.mode;
         if (link.title.instruction) request.titleInstruction = link.title.instruction;
         if (this.#options.projectsFolder) {
           const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussionId);
@@ -727,27 +732,7 @@ export class Core {
           this.#briefs.prepareFile(discussionId);
           const briefEdit = this.#briefs.describeEdit(discussionId);
           if (briefEdit) request.briefEdit = briefEdit;
-          const refresh = (final = false) => {
-            this.#briefs.syncFile(discussionId);
-            try {
-              this.#designs.sync(discussionId, scanStudio(folder), final);
-            } catch {
-              this.#options.record("studio.scan-failed", { discussionId });
-            }
-          };
-          // macOS starts the watcher a moment later and does not tell what was written until then, so one look follows in any case.
-          let timer = setTimeout(refresh, 1000);
-          const watcher = watch(folder, { recursive: true }, (_, name) => {
-            if (name && !/^(?:studio|brief)(?:\/|$)/.test(name)) return;
-            clearTimeout(timer);
-            timer = setTimeout(refresh, 300);
-          });
-          watcher.on("error", () => watcher.close());
-          link.closeStudio = () => {
-            watcher.close();
-            clearTimeout(timer);
-            if (!this.#isClosed) refresh(true);
-          };
+          this.#watchWorkspace(link, folder);
         }
         link.connection = this.#connect({ ...request, ...this.#store.discussionResearch(discussion) }, receive);
         this.#noteSource(runId, link.connection);
@@ -755,6 +740,79 @@ export class Core {
     } catch {
       this.#finish(run, "failed", { failure: "start-failed" });
     }
+  }
+
+  /** Takes over what the agent writes in the workspace, into Studio and into the brief. */
+  #watchWorkspace(link: Link, folder: string) {
+    const { discussionId } = link;
+    const refresh = (final = false) => {
+      this.#briefs.syncFile(discussionId, link.runId);
+      try {
+        this.#designs.sync(discussionId, scanStudio(folder), final, link.runId);
+      } catch {
+        this.#options.record("studio.scan-failed", { discussionId });
+      }
+    };
+    let timer: NodeJS.Timeout | undefined;
+    const watcher = watch(folder, { recursive: true }, (_, name) => {
+      if (name && !/^(?:studio|brief)(?:\/|$)/.test(name)) return;
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 300);
+    });
+    watcher.on("error", () => watcher.close());
+    // macOS starts the watcher a moment later and does not tell what was written until then, so one look follows in any case.
+    timer = setTimeout(refresh, 1000);
+    link.closeStudio = () => {
+      watcher.close();
+      clearTimeout(timer);
+      if (!this.#isClosed) refresh(true);
+    };
+  }
+
+  #restore(id: string) {
+    const run = this.#store.findRun(id)!;
+    const request = this.#options.agent.resume?.(run.connectionId);
+    if (!request) return false;
+    const { discussionId, lastSequence } = run;
+    if (request.discussionId !== discussionId) throw Error("Runner discussion mismatch");
+    const link = createLink(discussionId, id, request.origin, request.workspace ? !!request.workspace.autoPermissions : undefined, run.connectionId);
+    if (request.brainstormFolder) {
+      try {
+        this.#watchWorkspace(link, request.brainstormFolder);
+      } catch {
+        this.#options.record("studio.scan-failed", { discussionId });
+      }
+    }
+    if (!request.workspace && request.runId === id) {
+      link.title = new DiscussionTitle(request.titleMode);
+    }
+    const parts = this.#store.replyIds(id).length;
+    link.part = Math.max(1, parts);
+    let split = false;
+    request.resume = {
+      sequence: lastSequence,
+      pending: this.#store.pendingSteers(discussionId).map(s => s.id),
+      restore: message => {
+        if (message.type === "text") {
+          link.title?.read(message.text);
+          split = false;
+        }
+        if (message.type === "permission") {
+          split = true;
+          // The core can have committed an answer just before losing its connection.
+          const saved = this.#store.findRequest(message.requestId);
+          if (saved?.status === "denied") link.connection?.answer(saved.id, "deny");
+          if (saved?.status === "allowed") link.connection?.answer(saved.id, saved.sessionApproval === "granted" ? "allow-session" : "allow");
+        }
+        if (message.type === "steer-read") split = true;
+        if (message.type === "session" && run.sessionId && !this.#store.hasProviderSession(run.sessionId)) this.#unprovenSessions.set(id, message.providerSessionId);
+        if ("sequence" in message && message.sequence === lastSequence && split && parts) link.part++;
+      },
+    };
+    this.#links.track(link);
+    link.connection = this.#connect(request, message => this.#receive(link, message));
+    if (run.status === "stopping") this.#links.cancel(id);
+    return true;
   }
 
   #connect(request: AgentRun, onMessage: (message: SteerableMessage) => void) {
@@ -1061,7 +1119,7 @@ export class Core {
 
   async #switchPermissions(link: Link, auto: boolean) {
     const applied = await link.connection?.setAutoPermissions?.(auto).catch(() => false);
-    if (this.#links.get(link.discussionId) !== link) return;
+    if (this.#isClosed || this.#links.get(link.discussionId) !== link) return;
     if (applied) {
       link.autoPermissions = auto;
       delete link.permissionChange;

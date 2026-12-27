@@ -14,6 +14,7 @@ import { ImplementationIntroduction, ImplementationState } from "../implementati
 import { explainSilence } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { Approvals } from "../studio/approvals.tsx";
+import { DesignCommentChips } from "../studio/comment-chips.tsx";
 import { ReplyDesigns } from "../studio/reply-designs.tsx";
 import { StudioButton } from "../studio/studio-button.tsx";
 import type { StudioControl } from "../studio/use-studio.ts";
@@ -59,12 +60,14 @@ export function Conversation({ discussion, project, implementation, workspace, d
   const comments = useMemo(() => commentsOf(workspace, id), [workspace.comments, workspace.entries.length, id]);
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
   const { message } = brief;
+  const designComments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   const commenting = useCommenting({
     discussionId: id, comments, thread, message, coreStopped,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
   });
-  // A note on the brief that is still open holds up the message in the same way.
-  const passageDraft = commenting.submission.comments && brief.noteProblem ? { reason: brief.noteProblem } : commenting.submission;
+  // A note that is still open on the brief or on a mockup holds up the message in the same way.
+  const unsaved = brief.noteProblem || studio.comments.unsaved(id);
+  const passageDraft = commenting.submission.comments && unsaved ? { reason: unsaved } : commenting.submission;
   useSourceJump(thread, ideas.jump?.source.discussionId === id ? ideas.jump : undefined, ideas.clearJump);
   const removeComment = (comment: PassageComment) => {
     // The chip stays when this fails, so it always shows what will be sent.
@@ -112,7 +115,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
             agent={agent}
             coreStopped={coreStopped}
             blocked={blocked !== undefined}
-            afterReply={(entry) => <ReplyDesigns entry={entry} discussion={discussion} workspace={workspace} control={studio} disabled={coreStopped} />}
+            afterReply={(runId) => <ReplyDesigns runId={runId} discussionId={id} designs={workspace.designs} control={studio} />}
             afterRun={(runId) => (
               <>
                 <BriefNotice discussionId={id} runId={runId} workspace={workspace} control={brief} />
@@ -132,8 +135,13 @@ export function Conversation({ discussion, project, implementation, workspace, d
           {commenting.note}
         </MessageColumn>
       </div>
-      <CommentChips comments={comments} disabled={coreStopped || !passageDraft.comments} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment}>
-        {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
+      <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment}>
+        {codeComments.length + designComments.length > 0 && (
+          <>
+            <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />
+            {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
+          </>
+        )}
       </CommentChips>
       {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
       <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
@@ -150,6 +158,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
         draft={workspace.drafts[id] ?? ""}
         passageDraft={passageDraft}
         codeComments={codeComments}
+        designComments={designComments}
         message={message}
         activity={activity}
         isEditing={isEditing}

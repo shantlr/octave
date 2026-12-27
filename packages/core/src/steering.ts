@@ -65,9 +65,9 @@ export interface Link {
   stopTimer: NodeJS.Timeout | undefined;
 }
 
-export function createLink(discussionId: string, runId: string, origin: AgentRun["origin"], autoPermissions?: boolean): Link {
+export function createLink(discussionId: string, runId: string, origin: AgentRun["origin"], autoPermissions?: boolean, id: string = randomUUID()): Link {
   return {
-    id: randomUUID(), discussionId, origin, ...(autoPermissions !== undefined && { autoPermissions }),
+    id, discussionId, origin, ...(autoPermissions !== undefined && { autoPermissions }),
     runId, part: 1, connection: undefined, state: "open", stopTimer: undefined,
     get isStopped() { return this.stopTimer !== undefined; },
   };
@@ -157,7 +157,7 @@ export class Steers {
     if (!replaced) return { changes: [], commentIds: draft.commentIds };
     const { store } = this.#host;
     store.resolveSteer(replaced.id, "resent");
-    return { changes: [{ type: "steer.removed", steerId: replaced.id }], commentIds: [...store.releaseComments(replaced.id), ...store.review.releaseComments(replaced.id)].map(({ id }) => id) };
+    return { changes: [{ type: "steer.removed", steerId: replaced.id }], commentIds: [...store.releaseComments(replaced.id), ...store.designComments.release(replaced.id), ...store.review.releaseComments(replaced.id)].map(({ id }) => id) };
   }
 
   /** A verdict counts whenever it comes, but only the first one for each message. */
@@ -188,12 +188,14 @@ export class Steers {
       if (choice === "discard") return [{ type: "steer.removed", steerId }];
       const { discussionId, draft } = steer;
       const comments = store.releaseComments(steerId);
+      const designComments = store.designComments.release(steerId);
       const codeComments = store.review.releaseComments(steerId);
       if (draft.trim() !== "") store.saveDraft(discussionId, joined);
       // The card leaves last. Until then, a window lets nobody type over the text that comes back.
       return [
         ...(draft.trim() === "" ? [] : [{ type: "draft.returned" as const, discussionId, text: draft }]),
         ...comments.map((comment) => ({ type: "comment.changed" as const, comment })),
+        ...designComments.map((comment) => ({ type: "design-comment.changed" as const, comment })),
         ...codeComments.map((comment) => ({ type: "code-comment.changed" as const, comment })),
         { type: "steer.removed", steerId },
       ];

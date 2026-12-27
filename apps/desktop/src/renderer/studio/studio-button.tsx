@@ -14,6 +14,12 @@ export function StudioButton({ discussion, control, message }: StudioButtonProps
   const { cursor, clearCursor } = control;
   useLayoutEffect(() => {
     if (cursor?.discussionId !== discussion.id || !message.current) return;
+    // Wait until the composer is no longer inert behind Studio.
+    const overlay = document.querySelector<HTMLDialogElement>(".studio-shell[open]");
+    if (overlay) {
+      overlay.requestClose();
+      return;
+    }
     message.current.focus();
     message.current.setSelectionRange(cursor.at, cursor.at);
     // The first line has the words of the person, and a long request would leave the end in view.

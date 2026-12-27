@@ -32,13 +32,21 @@ Both agents can launch a real desktop build, inspect it, change their branch and
        ├── Projects, discussions and knowledge
        ├── Runs, permissions and diagnostics
        ├── Local store · SQLite and revision files
-       └── Execution · fake agent or ACP over stdio
-                                ├── Claude adapter
-                                └── Codex adapter
+       └── Local runs · one private journal per connection
+                          |
+                 Detached supervisor
+                          |
+                  Runner · ACP over stdio
+                          |
+                 Claude or Codex adapter
 
-Ship the core with the desktop app. A single [Electron utility process](https://www.electronjs.org/docs/latest/api/utility-process) can host all its modules together and keep database and agent work off the window lifecycle thread. Use direct module calls inside the core. Reserve process messages for genuine boundaries. There is no local HTTP application API, separately installed server or background daemon in this proposal.
+The desktop ships the core, supervisor and runner together. The core owns workspace data. For user conversations and implementations, each live ACP connection has a dedicated runner and supervisor. Scripted samples, recordings, catalog checks, draft requests and background memory work stay in the core.
 
-**Agreed window behavior.** Closing the window keeps active agents running. Explicit Quit warns about active work. Suggested UX includes a menu bar or tray count, reopening the existing run and a choice to stay open or stop affected runs. An unexpected exit leaves unfinished work interrupted on next launch. Sleep can pause local work. Continuing after Quit or through laptop sleep is a separate hosting decision.
+**Restart and update.** Quit leaves supervised agents running. The desktop still warns about work that ends with the core. The runner records output in a profile-private SQLite database under `data/runners`. The next core opens the original connection by UUID and checks the profile path, provider access mode and journal protocol (`user_version` 1). An unknown protocol fails startup without taking over that run. Use the compatible build to finish the session. Messages after the committed sequence enter the workspace in order. Permission answers are keyed by request. Tools that need the core can time out while it is closed.
+
+**Recovery.** A supervisor holds a SQLite lock for its lifetime. A new core can replace a missing supervisor. Before each launch it records the attempt and retry deadline. After the first failed launch, retries wait 1, 5 and 30 seconds from the previous launch. The runner must claim the current attempt before it can contact either adapter. Cancellation prevents another claim. Once claimed, delivery is uncertain after a crash, so the supervisor never sends the prompt again. The interrupted run keeps its transcript. Check the work before sending a new message, which has a fresh budget. The profile log records `runner.start` and `runner.paused` with the run ID and attempt count or reason.
+
+**Tests.** Temporary launches track their test owner separately from the desktop launcher. Development builds stay available for retries until the profile has no runner journals and a development launch exits. Losing that process or removing the disposable profile ends its runners. Ordinary test teardown closes the profile’s jobs. Restart scenarios close only Electron and reuse the test profile.
 
 ## Why start with Electron
 

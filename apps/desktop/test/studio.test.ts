@@ -1,9 +1,9 @@
-import type { DesignRevision, DesignsSnapshot, Entry, Run } from "@octave/contracts";
-import { designPageIntro, directionLetter, fencedHtml, omittedHtml, withoutDesignRequest, withoutHtml } from "@octave/contracts";
+import type { DesignRevision, DesignsSnapshot } from "@octave/contracts";
+import { designPageIntro, designRequest, directionLetter, fencedHtml, omittedHtml, withoutDesignRequest, withoutHtml } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { askInDraft } from "../src/renderer/studio/ask.ts";
 import { pastedHtml } from "../src/renderer/studio/fenced-html.ts";
-import { applyDesignsChange, designsOf, isKnownToAgent } from "../src/renderer/studio/studio-state.ts";
+import { applyDesignsChange, designsOf } from "../src/renderer/studio/studio-state.ts";
 
 test.each<[string, string, string[]]>([
   ["a block", "Here:\n```html\n<p>1</p>\n```\nDone", ["<p>1</p>"]],
@@ -36,9 +36,9 @@ test("directions are named like columns of a sheet", () => {
 test("a request never replaces what is written, and asking twice adds nothing", () => {
   const empty = askInDraft("", { type: "mockup" });
   expect(empty.text.slice(0, empty.cursor)).toBe("Mockup of ");
-  expect(empty.text).toContain("```html block");
+  expect(empty.text).toBe(`Mockup of \n\n${designRequest.file}`);
   const kept = askInDraft("A page with three prices\n", { type: "directions" });
-  expect(kept.text.startsWith("A page with three prices\n\nShow three")).toBe(true);
+  expect(kept.text.startsWith("A page with three prices\n\nCreate three")).toBe(true);
   expect(kept.text.slice(0, kept.cursor)).toBe("A page with three prices");
   expect(askInDraft(kept.text, { type: "directions" })).toEqual(kept);
   const change = askInDraft("larger title", { type: "changes", title: "Prices", label: "A2", html: "<pre>```</pre>" });
@@ -62,12 +62,11 @@ test("another request takes the place of the first, and only the words stay", ()
   expect(askInDraft(next.text, change("Pasted", "A2", "<pre>```</pre>\n<p>old</p>"))).toEqual(pasted);
 
   // Words behind the request are words of the person as well.
-  expect(askInDraft(`${pasted.text}\n\nAnd one more thing`, change("Prices", "A1")).text).toContain("larger title\n\nAnd one more thing\n\nReply with one");
+  expect(askInDraft(`${pasted.text}\n\nAnd one more thing`, change("Prices", "A1")).text).toContain("larger title\n\nAnd one more thing\n\nCreate this mockup");
 });
 
 const revision = (id: string, change: Partial<DesignRevision> = {}): DesignRevision => ({ id, directionId: "a", discussionId: "d", number: 1, parentId: null, title: id, source: { kind: "paste" }, createdAt: "", ...change });
 const start: DesignsSnapshot = { directions: [], revisions: [], approvals: [], paneWidth: 620 };
-const reply = (id: string, text = "```html\n<p>\n```"): Entry => ({ id, discussionId: "d", runId: id, role: "agent", text });
 
 test("designs are grouped by discussion and direction", () => {
   const direction = (id: string, position: number, discussionId = "d") => ({ id, discussionId, position });
@@ -84,18 +83,13 @@ test("designs are grouped by discussion and direction", () => {
   expect([own.nextLabel(own.find("one")!), own.approvedId, designsOf(designs, "e").approvedId]).toEqual(["A3", "one", undefined]);
 });
 
-test("the agent gets the markup unless the design is the last one it wrote", () => {
-  const written = revision("written", { source: { kind: "reply", entryId: "r1", block: 0 } });
-  const copy = revision("copy", { directionId: "b", parentId: "written", source: { kind: "branch" } });
-  const pasted = revision("pasted", { number: 2 });
-  const designs = designsOf({ ...start, directions: [{ id: "a", discussionId: "d", position: 0 }, { id: "b", discussionId: "d", position: 1 }], revisions: [written, pasted, copy] }, "d");
-  const run = (id: string, backendId = "claude-code") => ({ id, discussionId: "d", agent: { backendId, modelId: null, thinkingId: null } }) as Run;
-  const isKnown = (one: DesignRevision, entries: Entry[], runs = entries.map(({ id }) => run(id)), receiver = "claude-code") => isKnownToAgent(one, designs, { entries, runs }, receiver);
-  expect([isKnown(written, [reply("r1"), reply("r2", "Fine")]), isKnown(copy, [reply("r1")])]).toEqual([true, true]);
-  expect([isKnown(pasted, [reply("r1")]), isKnown(written, [reply("r1"), reply("r2")]), isKnown(written, [reply("r1", "```html\n<p>\n```\n```html\n<b>\n```")])]).toEqual([false, false, false]);
-  // Another agent, now or in between, starts with a shortened history.
-  expect(isKnown(written, [reply("r1")], undefined, "codex")).toBe(false);
-  expect(isKnown(written, [reply("r1")], [run("r1"), run("r2", "codex")])).toBe(false);
+test("only an agent without a Studio folder is asked for HTML in its reply, and either request takes the place of the other", () => {
+  const files = askInDraft("a list", { type: "directions" });
+  const text = askInDraft("a list", { type: "directions" }, true);
+  expect(files.text).toBe(`a list\n\n${designRequest.files}`);
+  expect(text.text).toBe(`a list\n\n${designRequest.three}`);
+  expect(askInDraft(text.text, { type: "directions" })).toEqual(files);
+  expect(askInDraft("", { type: "changes", title: "Prices", label: "A1", html: "<p>1</p>" }, true).text).toContain(`${designRequest.one}${designRequest.keep}${designPageIntro}`);
 });
 
 test("only the words of the person are left of a request, for whoever drafts a brief", () => {

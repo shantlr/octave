@@ -1,0 +1,350 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { delayNextComment } from "../support/comment-save.ts";
+import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+
+type Window = { octave: OctaveBridge };
+
+const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+const studio = (octave: Instance) => octave.page.getByRole("complementary", { name: "Design Studio" });
+const inStudio = (octave: Instance, name: string | RegExp) => studio(octave).getByRole("button", { name, exact: true });
+const preview = (octave: Instance, label: string) => octave.page.frameLocator(`iframe[title="Preview of ${label}"]`);
+const surface = (octave: Instance) => octave.page.getByRole("application", { name: "Comment on the mockup" });
+const trail = (octave: Instance) => octave.page.locator(".comment-trail span");
+const card = (octave: Instance) => studio(octave).getByRole("dialog", { name: /^Comment on/ });
+const field = (octave: Instance) => octave.page.getByRole("textbox", { name: "Comment on element" });
+const pins = (octave: Instance) => octave.page.locator(".comment-pin");
+const chips = (octave: Instance) => octave.page.getByRole("list", { name: "Comments in this draft" }).getByRole("listitem");
+
+const page = `<!doctype html><html><head><title>Cash flow</title><style>
+* { box-sizing: border-box } body { margin: 0; font: 14px/1.5 system-ui; color: #163d39; background: #fff }
+main { padding: 24px } h1 { margin: 0 0 16px; font-size: 24px }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 40px }
+.card { border: 1px solid #dfe8e4; border-radius: 12px; padding: 20px; background: #f0f8f4 }
+.shell { align-self: start } .card b { display: block; width: max-content; font-size: 22px } .card em { font-style: normal; color: #198060 }
+button { display: inline-flex; gap: 10px; align-items: center; margin: 20px 0; padding: 14px 24px; font: inherit }
+button svg { pointer-events: none }
+.ghost { position: absolute; inset: 0; opacity: 0; pointer-events: none }
+.veil { position: absolute; inset: 0; pointer-events: none }
+canvas { display: block; width: 200px; height: 100px; background: #e8efeb } .late { margin-top: 20px; height: 900px }
+</style></head><body><main>
+<h1>Cash flow</h1>
+<div class="cards"><div class="card" data-label="Balance card"><span>Total balance</span><b>$48,250</b><em>12.4%</em></div><div class="shell"><div class="card income-card">Income<b>$16,840</b></div></div></div>
+<button id="export"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M2 10h16M10 2v16" stroke="black" stroke-width="3"/></svg>Export</button>
+<svg id="chart" width="300" height="60"><path id="income" d="M0 30H300" stroke="green" stroke-width="8"/><path id="costs" d="M0 50H300" stroke="orange" stroke-width="8"/></svg>
+<canvas></canvas><div class="late"></div>
+</main><div class="ghost">A closed dialog</div><div class="veil"></div><script src="script.js"></script></body></html>`;
+const script = `let clicks = 0;
+document.querySelector("#export").onclick = () => { clicks += 1; document.title = "clicked " + clicks; };
+const row = document.createElement("p"); row.textContent = "Made by a script"; document.querySelector(".late").append(row);
+// A page can pretend to be the Studio. Without a click of the person, that does nothing.
+setInterval(() => parent.postMessage({ octaveStudio: { type: "picked", target: { trail: ["Forged"], selector: "body", words: null, point: null, snippet: "<body>" } } }, "*"), 50);
+const keys = setInterval(() => parent.postMessage({ octaveStudio: { type: "toggle" } }, "*"), 50);
+addEventListener("pointerdown", () => clearInterval(keys));`;
+
+async function openFile(lab: Lab, name: string) {
+  const octave = await lab.open(name);
+  await octave.row("Octave", "Agent diagnostics").click();
+  const folder = join(lab.root, "profiles", name, "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "studio", "cash", "v1");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "index.html"), page);
+  writeFileSync(join(folder, "script.js"), script);
+  writeFileSync(join(folder, "design.json"), JSON.stringify({ title: "Cash flow" }));
+  await octave.message.fill("Make a cash flow page");
+  await send(octave);
+  await octave.page.locator(".reply-designs button").first().click();
+  await expect(preview(octave, "A1").getByText("Made by a script")).toBeAttached();
+  return { octave, folder };
+}
+
+async function send(octave: Instance) {
+  const count = await octave.page.locator(".bubble").count();
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(octave.page.locator(".bubble")).toHaveCount(count + 1);
+  await octave.finishLatest(4);
+}
+
+/** How often the button of the page was pressed. */
+const clicks = (octave: Instance) => preview(octave, "A1").locator("html").evaluate((root) => Number(/\d+/.exec((root as unknown as { ownerDocument: { title: string } }).ownerDocument.title)?.[0] ?? 0));
+
+/** A point of an element in the page, from its upper left corner or from its middle. */
+async function spot(octave: Instance, selector: string, from?: { x: number; y: number }) {
+  const { x, y, width, height } = (await preview(octave, "A1").locator(selector).boundingBox())!;
+  return from ? { x: x + from.x, y: y + from.y } : { x: x + width / 2, y: y + height / 2 };
+}
+
+async function hover(octave: Instance, selector: string, from?: { x: number; y: number }) {
+  const { x, y } = await spot(octave, selector, from);
+  await octave.page.mouse.move(x, y);
+}
+
+async function comment(octave: Instance, selector: string, words: string, from?: { x: number; y: number }) {
+  const { x, y } = await spot(octave, selector, from);
+  await octave.page.mouse.click(x, y);
+  await expect(field(octave)).toBeFocused();
+  await octave.page.keyboard.type(words);
+  await octave.page.keyboard.press("ControlOrMeta+Enter");
+  await expect(card(octave)).toHaveCount(0);
+}
+
+test("parts of a component and the whole of it take comments, which go out with the message", async ({ lab }) => {
+  const { octave } = await openFile(lab, "elements");
+  const { keyboard, mouse } = octave.page;
+
+  await test.step("the page works as before until someone comments, and then nothing in it is pressed", async () => {
+    await expect(surface(octave)).toHaveCount(0);
+    // Let Chromium install the new frame's hit region. A premature click focuses only the
+    // iframe element, leaving the fixture's forged shortcut running over the next click.
+    await octave.page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
+    await preview(octave, "A1").locator("#export").click();
+    await expect.poll(() => clicks(octave)).toBeGreaterThan(0);
+    // The page has the focus now, and passes the key on.
+    await keyboard.press("c");
+    await expect(surface(octave)).toBeFocused();
+    await expect(inStudio(octave, "Comment")).toHaveAttribute("aria-pressed", "true");
+    await expect(preview(octave, "A1").locator("body > script")).toHaveCount(1);
+  });
+
+  await test.step("what the pointer is on gets selected: text, icon, button, card, gap, line", async () => {
+    await hover(octave, "[data-label] b");
+    await expect(trail(octave)).toHaveText([/^Cash flow$|^Cards$/, "Balance card", "$48,250"]);
+    await octave.screenshot("80-part");
+    await hover(octave, "[data-label]", { x: 6, y: 6 });
+    await expect(trail(octave).last()).toHaveText("Balance card");
+    await octave.screenshot("81-whole");
+    // The icon lets the pointer through in the page itself.
+    await hover(octave, "#export svg", { x: 3, y: 3 });
+    await expect(trail(octave).last()).toHaveText("Icon");
+    await expect(trail(octave).nth(1)).toHaveText("Export");
+    await hover(octave, "#export", { x: 5, y: 5 });
+    await expect(trail(octave)).toHaveText(["Page", "Export"]);
+    await hover(octave, "#export", { x: 80, y: (await preview(octave, "A1").locator("#export").boundingBox())!.height / 2 });
+    await expect(trail(octave)).toHaveText(["Page", "Export", "Text “Export”"]);
+    await hover(octave, "#income");
+    await expect(trail(octave).last()).toHaveText("Income");
+    await hover(octave, ".cards", { x: (await preview(octave, "A1").locator(".cards").boundingBox())!.width / 2, y: 20 });
+    await expect(trail(octave).last()).toHaveText("Cards");
+    // The box around exactly the same place is left out.
+    await hover(octave, ".income-card", { x: 6, y: 6 });
+    await expect(trail(octave).last()).toHaveText("Income card");
+    await expect(trail(octave).nth(-2)).toHaveText("Cards");
+  });
+
+  await test.step("the arrow keys go around and into an element", async () => {
+    await hover(octave, "[data-label] b");
+    await expect(trail(octave).last()).toHaveText("$48,250");
+    await keyboard.press("ArrowUp");
+    await expect(trail(octave).last()).toHaveText("Balance card");
+    await keyboard.press("ArrowDown");
+    await expect(trail(octave).last()).toHaveText("$48,250");
+    await keyboard.press("ArrowRight");
+    await expect(trail(octave).last()).toHaveText("12.4%");
+    await keyboard.press("ArrowLeft");
+    await keyboard.press("ArrowLeft");
+    await expect(trail(octave).last()).toHaveText("Total balance");
+  });
+
+  await test.step("a part and its card each get their own comment", async () => {
+    await comment(octave, "[data-label] b", "Show cents");
+    await expect(pins(octave)).toHaveText(["1"]);
+    await hover(octave, "[data-label]", { x: 6, y: 6 });
+    await mouse.down();
+    await mouse.up();
+    await expect(card(octave)).toHaveAccessibleName("Comment on Balance card");
+    await keyboard.type("Less padding");
+    await octave.screenshot("82-editor");
+    await keyboard.press("ControlOrMeta+Enter");
+    await comment(octave, "#export", "Say what it exports", { x: 5, y: 5 });
+    await comment(octave, "canvas", "This corner is empty", { x: 50, y: 75 });
+    await expect(pins(octave)).toHaveText(["1", "2", "3", "4"]);
+    await expect(chips(octave)).toHaveText([/A1 · \$48,250\s*Show cents/, /A1 · Balance card\s*Less padding/, /A1 · Export\s*Say what/, /A1 · Drawing\s*This corner/]);
+    await octave.screenshot("83-pins");
+    const { designComments } = await workspace(octave);
+    expect(designComments.map(({ target }) => [target.selector, target.words?.text ?? null, target.point])).toEqual([
+      ["body > main > div:nth-of-type(1) > div:nth-of-type(1) > b", null, null],
+      ["body > main > div:nth-of-type(1) > div:nth-of-type(1)", null, null],
+      ["#export", null, null],
+      ["body > main > canvas", null, { x: 25, y: 75 }],
+    ]);
+    // The page sent forged targets the whole time.
+    expect(JSON.stringify(designComments)).not.toContain("Forged");
+  });
+
+  await test.step("a pin can be changed and deleted, and Escape throws only the change away", async () => {
+    await pins(octave).nth(1).click();
+    await expect(field(octave)).toHaveValue("Less padding");
+    await field(octave).fill("Much less padding");
+    await expect(octave.page.locator(".composer [role=status]")).toHaveText("Save or cancel the comment on the mockup before sending.");
+    await keyboard.press("Escape");
+    await expect(card(octave)).toHaveCount(0);
+    await expect(surface(octave)).toBeFocused();
+    await pins(octave).nth(1).click();
+    await field(octave).fill("Half the padding");
+    await keyboard.press("ControlOrMeta+Enter");
+    await expect(chips(octave).nth(1)).toContainText("Half the padding");
+    await pins(octave).nth(2).click();
+    await inStudio(octave, "Delete").click();
+    await expect(pins(octave)).toHaveText(["1", "2", "3"]);
+  });
+
+  await test.step("pins stay on their elements while the page scrolls", async () => {
+    const before = (await pins(octave).first().boundingBox())!;
+    await hover(octave, "h1");
+    await mouse.wheel(0, 40);
+    await expect.poll(async () => Math.round(before.y - (await pins(octave).first().boundingBox())!.y)).toBe(40);
+    await mouse.wheel(0, 2000);
+    await expect(pins(octave)).toHaveCount(0);
+    await chips(octave).first().getByRole("button", { name: /^Open comment/ }).click();
+    await expect(pins(octave).first()).toBeVisible();
+    await expect(card(octave)).toHaveAccessibleName("Comment on $48,250");
+    await keyboard.press("Escape");
+  });
+
+  await test.step("⌘Enter sends all of them with the words in the message", async () => {
+    await octave.message.fill("Keep the colors.");
+    await surface(octave).focus();
+    await keyboard.press("ControlOrMeta+Enter");
+    await expect(octave.page.locator(".bubble")).toHaveCount(2);
+    const { entries, designComments } = await workspace(octave);
+    expect(designComments).toEqual([]);
+    const text = entries.findLast(({ role }) => role === "user")!.text;
+    expect(text).toContain("Mockup A1 “Cash flow” (./studio/cash/v1/index.html), element “");
+    expect(text).toContain("› Balance card › $48,250”\nSelector: ` body > main > div:nth-of-type(1) > div:nth-of-type(1) > b `\n\n```html\n<b>$48,250</b>\n```\n\nShow cents");
+    expect(text.endsWith("---\n\nKeep the colors.")).toBe(true);
+    await expect(pins(octave)).toHaveCount(0);
+    await expect(octave.page.locator(".bubble").last().getByRole("figure")).toHaveText([/A1 · \$48,250.*Show cents/, /A1 · Balance card.*Half the padding/, /A1 · Drawing.*This corner/]);
+    await octave.finishLatest(4);
+    await octave.screenshot("84-sent");
+  });
+
+  await test.step("Escape ends it, and the page takes clicks again", async () => {
+    await surface(octave).focus();
+    await keyboard.press("Escape");
+    await expect(surface(octave)).toHaveCount(0);
+    const before = await clicks(octave);
+    await preview(octave, "A1").locator("#export").click();
+    await expect.poll(() => clicks(octave)).toBe(before + 1);
+  });
+});
+
+test("a comment outlives a restart, a page that changes and a page that goes", async ({ lab }) => {
+  const { octave, folder } = await openFile(lab, "changes");
+  await inStudio(octave, "Comment").click();
+  await comment(octave, "[data-label] b", "Show cents");
+  await comment(octave, "#export", "Say what it exports", { x: 5, y: 5 });
+  await octave.quit();
+
+  const again = await lab.open("changes");
+  await again.row("Octave", "Agent diagnostics").click();
+  await expect(chips(again)).toHaveCount(2);
+  await chips(again).last().getByRole("button", { name: /^Open comment/ }).click();
+  await expect(field(again)).toHaveValue("Say what it exports");
+  await expect(pins(again)).toHaveCount(2);
+  await again.page.keyboard.press("Escape");
+
+  // The amount becomes another one, so the comment on it must not move there. The button is as it was.
+  writeFileSync(join(folder, "index.html"), page.replace("$48,250", "$2"));
+  await again.page.evaluate(async (id) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    const { defaultAgent } = await bridge.getWorkspace();
+    await bridge.submitMessage(id, "without-comments", "Another amount", defaultAgent!, { text: "", commentIds: [] });
+  }, fixtureIds.diagnostics);
+  await again.finishLatest(4);
+  await expect(preview(again, "A1").locator("[data-label] b")).toHaveText("$2");
+  await expect(pins(again)).toHaveCount(1);
+  await expect(pins(again)).toHaveAccessibleName(/on Export/);
+  await chips(again).first().getByRole("button", { name: /^Open comment/ }).click();
+  await expect(card(again)).toContainText("This element is not on the page any more.");
+  await again.screenshot("85-lost");
+  await again.page.keyboard.press("Escape");
+
+  rmSync(join(folder, ".."), { recursive: true });
+  await again.page.evaluate(async (id) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    const { defaultAgent } = await bridge.getWorkspace();
+    await bridge.submitMessage(id, "page-gone", "Remove it", defaultAgent!, { text: "", commentIds: [] });
+  }, fixtureIds.diagnostics);
+  await again.finishLatest(4);
+  await expect(chips(again).first().getByRole("button", { name: /^Open comment/ })).toBeDisabled();
+  await again.message.press("ControlOrMeta+Enter");
+  await expect(chips(again)).toHaveCount(0);
+  await expect(again.page.locator(".bubble").last().getByRole("figure")).toHaveCount(2);
+});
+
+test("a pasted page without scripts takes comments and still runs nothing", async ({ lab }) => {
+  const octave = await lab.open("pasted");
+  const { keyboard } = octave.page;
+  await octave.row("Octave", "Agent diagnostics").click();
+  await octave.page.evaluate(
+    async ([discussionId, html]) => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      await bridge.designs.add({ revisionId: "pasted", discussionId: discussionId!, title: "Cash flow", html: html!, source: { kind: "paste" }, place: { type: "separate" } });
+    },
+    [fixtureIds.diagnostics, page.replace("<h1>", `<img src="data:," onerror="parent.reached = 1"><h1>`)],
+  );
+  await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await expect(octave.page.locator(".preview iframe")).toHaveAttribute("sandbox", "");
+  await inStudio(octave, "Comment").click();
+  await expect(octave.page.locator(".preview iframe")).toHaveAttribute("sandbox", "allow-same-origin");
+  await comment(octave, "[data-label] b", "Show cents");
+  await expect(pins(octave)).toHaveText(["1"]);
+  expect(await octave.page.evaluate(() => (globalThis as unknown as { reached?: number }).reached)).toBeUndefined();
+
+  await test.step("the agent never got this page, so it can be added", async () => {
+    await inStudio(octave, "Add the page to your message").click();
+    await expect(octave.message).toHaveValue(/^Change the mockup “Cash flow” \(A1\): [^]*This is the mockup I mean/);
+    await expect(inStudio(octave, "Add the page to your message")).toHaveCount(0);
+  });
+
+  await test.step("a click elsewhere keeps the words, and the narrowest pane still has room for the note", async () => {
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(840, 480));
+    await hover(octave, "h1");
+    // The empty layer over the whole page is not in the way.
+    await expect(trail(octave).last()).toHaveText("Cash flow");
+    await octave.page.mouse.down();
+    await octave.page.mouse.up();
+    await expect(field(octave)).toBeFocused();
+    await keyboard.type("Shorter");
+    const [inner, outer] = [(await card(octave).boundingBox())!, (await octave.page.locator(".preview").boundingBox())!];
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+    await octave.screenshot("86-small");
+    await octave.message.click();
+    await expect(chips(octave)).toHaveCount(2);
+    await expect(card(octave)).toHaveCount(0);
+    await expect(octave.message).toBeFocused();
+  });
+
+  await test.step("leaving the mode brings the closed sandbox back", async () => {
+    await inStudio(octave, "Comment").click();
+    await expect(octave.page.locator(".preview iframe")).toHaveAttribute("sandbox", "");
+  });
+});
+
+test("words that could not be saved wait in the note, also in another discussion, and nothing is sent without them", async ({ lab }) => {
+  const { octave } = await openFile(lab, "failed");
+  const { mouse, keyboard } = octave.page;
+  await inStudio(octave, "Comment").click();
+  await comment(octave, "[data-label] b", "Show cents");
+  const fail = await delayNextComment(octave, "design-comment.save");
+  await hover(octave, "h1");
+  await mouse.down();
+  await mouse.up();
+  await expect(field(octave)).toBeFocused();
+  await keyboard.type("Say which month");
+  // The pane goes away with the discussion, and the save is still on its way.
+  await octave.row("OES", "Passenger types").click();
+  await fail();
+  await expect(card(octave)).toHaveCount(0);
+  await octave.row("Octave", "Agent diagnostics").click();
+  await expect(field(octave)).toHaveValue("Say which month");
+  await expect(card(octave).getByRole("alert")).toHaveText("Not saved. Try again.");
+  await expect(octave.page.locator(".composer [role=status]")).toContainText("was not saved");
+  await expect(octave.page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await octave.screenshot("87-not-saved");
+  await inStudio(octave, /^Add comment/).click();
+  await expect(chips(octave)).toHaveCount(2);
+  await expect(octave.page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+});

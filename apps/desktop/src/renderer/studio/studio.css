@@ -4,14 +4,36 @@
 /* A page of markup would push the words around it out of sight. */
 .markdown pre:has(> code.language-html) { max-height: 340px; overflow-y: auto; }
 
-.reply-designs { margin-top: 14px; font-size: 13px; }
-.reply-designs .all { margin-bottom: 8px; }
-.reply-designs ul { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.reply-designs li { min-height: 48px; padding: 6px 7px 6px 14px; display: flex; align-items: center; gap: 9px; }
-.reply-designs li + li { border-top: 1px solid var(--line); }
-.reply-designs li > svg { color: var(--accent); }
-.reply-designs li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-.reply-designs button { flex: none; }
+.reply-designs { container-type: inline-size; margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.reply-designs button { width: 100%; display: flex; align-items: center; text-align: left; padding: 11px 16px 11px 12px; gap: 14px; border-radius: 0; background: var(--paper); font-size: 14px; line-height: 1.55; outline-offset: -3px; }
+.reply-designs button + button { border-top: 1px solid var(--line); }
+.reply-designs button:is(:hover, :focus-visible) { background: var(--side); }
+.reply-designs button[aria-current] { background: #eeeffc; }
+.reply-designs strong { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.reply-designs small { display: block; color: var(--sub); font-size: 12px; font-weight: 400; margin-top: 1px; }
+.reply-designs .thumbnail { flex: none; width: 84px; height: 54px; margin: 0; }
+.open-studio { display: flex; gap: 7px; align-items: center; color: var(--accent); font-size: 13px; font-weight: 550; }
+.open-studio svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linejoin: round; }
+@container (max-width: 450px) {
+  .open-studio span { display: none; }
+  .reply-designs button { gap: 8px; padding: 10px; }
+  .reply-designs .thumbnail { width: 60px; }
+}
+@container (max-width: 290px) {
+  .reply-designs .thumbnail { display: none; }
+  .reply-designs strong { font-size: 12px; }
+}
+
+/* Keep the live preview mounted as the same pane moves into the top layer. */
+.studio-shell:not([open]) { display: contents; color: inherit; }
+.studio-shell[open] { inset: 0 0 0 auto; margin: 0; border: 0; padding: 0; height: 100%; max-height: none; width: min(94%, 400px); max-width: none; color: inherit; box-shadow: -8px 0 24px #20213918; }
+.studio-shell::backdrop { background: #21194c14; }
+.studio-shell[open] .studio-divider { display: none; }
+.studio-shell[open] .studio { width: 100% !important; height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-shell[open] { animation: studio-enter 220ms var(--ease-out); }
+  @keyframes studio-enter { from { transform: translateX(100%); } }
+}
 
 .approvals { margin: 0 0 28px; font-size: 13px; }
 .approvals li { min-height: 36px; padding: 4px 4px 4px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; border-left: 3px solid var(--accent); }
@@ -65,13 +87,13 @@
 .paste footer .primary { margin-left: 0; }
 
 /* The Studio gives way first. The same number is in studio.tsx. */
-.app:has(> :is(.studio, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .conversation { min-width: 320px; }
+.app:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .conversation { min-width: 320px; }
 .app .show-discussions, .app .hide-discussions { display: none; }
 @media (max-width: 1000px) {
-  .app:has(> :is(.studio, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar, .app:has(> :is(.studio, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar + .divider { display: none; }
-  .app:has(> :is(.studio, .brief-pane, .review-pane, .reference-pane, .knowledge)) .show-discussions { display: inline-flex; order: -1; margin-left: -8px; }
-  .app[data-list]:has(> :is(.studio, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar { position: fixed; z-index: 6; inset: 0 auto 0 0; display: flex; box-shadow: 0 0 40px #21194c30; }
-  .app[data-list]:has(> :is(.studio, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .hide-discussions { position: fixed; z-index: 5; inset: 0; display: block; border-radius: 0; background: #21194c14; }
+  .app:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar, .app:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar + .divider { display: none; }
+  .app:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) .show-discussions { display: inline-flex; order: -1; margin-left: -8px; }
+  .app[data-list]:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar { position: fixed; z-index: 6; inset: 0 auto 0 0; display: flex; box-shadow: 0 0 40px #21194c30; }
+  .app[data-list]:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .hide-discussions { position: fixed; z-index: 5; inset: 0; display: block; border-radius: 0; background: #21194c14; }
 }
 @media (max-height: 600px) {
   .studio > header, .paste > header { height: 48px; }

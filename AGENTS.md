@@ -24,11 +24,13 @@ Add a regression check and report the root cause and how you verified the fix. I
 
 Run relevant unit and integration tests for logic changes. For UI changes, run the affected Electron scenarios. For changes to agent interactions, include the relevant live tests. Combine these checks when a change spans multiple areas.
 
-For every UI change, capture screenshots of the affected states during the Electron tests using a disposable profile and sample data. Inspect the screenshots and include them or link to them alongside the test results in the final response. Label each state so the person can quickly compare them.
+For every UI change, capture screenshots of the affected states during the Electron tests using a disposable profile and sample data. Inspect the screenshots and show them in the final response alongside the test results. Label each state so the person can quickly compare them.
+
+Show each screenshot as a Markdown image, such as `![Model list open](test-reports/screenshots/model-list.png)`. A link or a folder path is not enough. Octave only shows images from inside the checkout, so copy them to `test-reports/screenshots/` first, which Git ignores. Images in `/tmp` appear as unavailable.
 
 For a UI check, run the affected Playwright scenarios in Electron. For example, `pnpm check --scenario workspace --grep "fades both ways"` checks motion and reduced motion. A request to inspect rendering, layout or animation can finish there. Use simulated agents for UI states. Screenshots disable animations, so verify motion during the transition.
 
-While editing, run focused test files and affected scenarios with `pnpm check`. Repeat only the failing checks while diagnosing a problem. For completed code changes, pass the affected scenarios, then run `pnpm check --finish` once after the last edit. This runs typecheck and the full suite. On macOS, allow process inspection (`/bin/ps` and `lsof`).
+While editing, run focused test files and affected scenarios with `pnpm check`. Repeat only the failing checks while diagnosing a problem. For completed code changes, pass the affected scenarios, then run `pnpm check --finish` once after the last edit. This runs lint, typecheck and the full suite. On macOS, allow process inspection (`/bin/ps` and `lsof`).
 
 Use real Claude Code and Codex when the change affects how Octave interacts with agents. Patrick has approved these runs, so do not ask first. Skip live tests for presentation, test tooling and other changes independent of real agent behavior.
 

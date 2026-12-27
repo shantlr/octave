@@ -1,5 +1,7 @@
 # M3-B results
 
+> Changed later: replies no longer offer their HTML as designs. Agents write [Studio files](discussion-instructions.md#studio-files), which appear by themselves. The steps below that open a design from a reply describe the earlier behavior.
+
 A discussion can have mockups beside it. They come from a reply or from the clipboard, and no repository is involved. No live agent was used. Since [V2-A](Studio-V2-A-results.md), a canvas takes the place of the grid of directions.
 
     ask ── draft ── you send it ── reply with ```html ── "Open in Studio" ─┐

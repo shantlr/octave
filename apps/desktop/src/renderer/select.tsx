@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./controls.tsx";
+import { isMac } from "./shortcuts.ts";
 
 export interface SelectOption {
   value: string;
@@ -8,9 +9,26 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
+/** Options under a heading. A disabled group disables all of them. */
+export interface SelectGroup {
+  label: string;
+  disabled?: boolean;
+  options: SelectOption[];
+}
+
+/** A button only as wide as its text. The label is read aloud and shown as a tooltip. */
+interface CompactTrigger {
+  icon?: ReactNode;
+  /** Takes the place of the name of the chosen option. */
+  text?: string;
+  /** Shown as Command or Control with Shift and this letter. The dialog around the field handles the keys and clicks the button. */
+  shortcut?: string;
+}
+
 interface SelectProps {
   label: string;
-  options: SelectOption[];
+  options: (SelectOption | SelectGroup)[];
+  compact?: CompactTrigger;
   showDescriptions?: boolean;
   value: string;
   disabled?: boolean;
@@ -25,8 +43,10 @@ const pageSize = 10;
  * A labelled field that offers one choice from a list, after the "select-only combobox" pattern of the ARIA practices.
  * Focus never leaves the button. `aria-activedescendant` tells assistive technology which option the keys are on.
  */
-export function Select({ label, options, showDescriptions, value, disabled = false, onChange }: SelectProps) {
+export function Select({ label, options: entries, compact, showDescriptions, value, disabled = false, onChange }: SelectProps) {
   const id = useId();
+  // The keys move through all options in the order on screen, whatever group they are in.
+  const options = entries.flatMap((entry) => ("options" in entry ? entry.options.map((option) => (entry.disabled ? { ...option, disabled: true } : option)) : entry));
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: "", at: 0 });
@@ -38,7 +58,7 @@ export function Select({ label, options, showDescriptions, value, disabled = fal
   const activeIndex = options.findIndex((option) => option.value === current);
   const enabled = options.filter((option) => !option.disabled);
 
-  const scrollToActive = () => list.current!.children[activeIndex]?.scrollIntoView({ block: "nearest" });
+  const scrollToActive = () => document.getElementById(`${id}-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
   useEffect(() => {
     if (isOpen) scrollToActive();
   }, [isOpen, activeIndex]);
@@ -80,6 +100,8 @@ export function Select({ label, options, showDescriptions, value, disabled = fal
     if (ctrlKey || metaKey || nativeEvent.isComposing) return;
     if (key === "Tab") {
       if (isOpen) choose(options[activeIndex]);
+      // The owner may have moved the focus. Tab would go on from there and skip it.
+      if (document.activeElement !== button.current) event.preventDefault();
       return;
     }
 
@@ -120,17 +142,44 @@ export function Select({ label, options, showDescriptions, value, disabled = fal
     event.preventDefault();
   };
 
-  return (
-    <div className="field">
-      <span id={`${id}-label`} onClick={() => button.current!.focus()}>
-        {label}
-      </span>
+  const naming = compact ? { "aria-label": label } : { "aria-labelledby": `${id}-label` };
+  const shortcut = compact?.shortcut;
+  const hint = shortcut && (isMac ? "⌘⇧" : "Ctrl+Shift+") + shortcut;
+
+  const renderOption = (option: SelectOption) => {
+    const index = options.findIndex(({ value }) => value === option.value);
+    const { disabled } = options[index]!;
+    return (
+      <div
+        key={option.value}
+        id={`${id}-${index}`}
+        role="option"
+        data-value={option.value}
+        data-active={option.value === current || undefined}
+        aria-selected={option.value === value}
+        aria-disabled={disabled || undefined}
+        title={option.description}
+        // Not on enter, which also happens when the keys scroll the list under a resting pointer.
+        onPointerMove={() => !disabled && setActive(option.value)}
+        onClick={() => choose(options[index])}
+      >
+        <span>{option.label}{showDescriptions && option.description && <small>{option.description}</small>}</span>
+        {option.value === value && <Icon name="check" />}
+      </div>
+    );
+  };
+
+  const field = (
+    <>
       <button
         ref={button}
         type="button"
         role="combobox"
-        className="select"
-        aria-labelledby={`${id}-label`}
+        className={compact ? "select compact" : "select"}
+        {...naming}
+        title={compact && (hint ? `${label} (${hint})` : label)}
+        data-shortcut={shortcut}
+        aria-keyshortcuts={shortcut && `${isMac ? "Meta" : "Control"}+Shift+${shortcut}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-controls={`${id}-list`}
@@ -140,8 +189,10 @@ export function Select({ label, options, showDescriptions, value, disabled = fal
         onKeyDown={onKeyDown}
         onBlur={close}
       >
-        <span>{options.find((option) => option.value === value)?.label}</span>
+        {compact?.icon}
+        <span>{compact?.text ?? options.find((option) => option.value === value)?.label}</span>
         <Icon name="down" />
+        {hint && <kbd aria-hidden>{hint}</kbd>}
       </button>
       <div
         id={`${id}-list`}
@@ -150,7 +201,7 @@ export function Select({ label, options, showDescriptions, value, disabled = fal
         role="listbox"
         tabIndex={-1}
         className="popover options"
-        aria-labelledby={`${id}-label`}
+        {...naming}
         // Runs before the list is shown, however it was opened, so the first key already finds it open.
         onBeforeToggle={(event) => {
           const willOpen = event.newState === "open";
@@ -167,25 +218,25 @@ export function Select({ label, options, showDescriptions, value, disabled = fal
         // Keeps the focus on the button.
         onMouseDown={(event) => event.preventDefault()}
       >
-        {options.map((option, index) => (
-          <div
-            key={option.value}
-            id={`${id}-${index}`}
-            role="option"
-            data-value={option.value}
-            data-active={option.value === current || undefined}
-            aria-selected={option.value === value}
-            aria-disabled={option.disabled || undefined}
-            title={option.description}
-            // Not on enter, which also happens when the keys scroll the list under a resting pointer.
-            onPointerMove={() => !option.disabled && setActive(option.value)}
-            onClick={() => choose(option)}
-          >
-            <span>{option.label}{showDescriptions && option.description && <small>{option.description}</small>}</span>
-            {option.value === value && <Icon name="check" />}
-          </div>
-        ))}
+        {entries.map((entry, index) =>
+          "options" in entry ? (
+            <div key={`group-${index}`} role="group" aria-labelledby={`${id}-group-${index}`}>
+              <div id={`${id}-group-${index}`} role="presentation" className="heading">{entry.label}</div>
+              {entry.options.map(renderOption)}
+            </div>
+          ) : renderOption(entry),
+        )}
       </div>
+    </>
+  );
+
+  if (compact) return field;
+  return (
+    <div className="field">
+      <span id={`${id}-label`} onClick={() => button.current!.focus()}>
+        {label}
+      </span>
+      {field}
     </div>
   );
 }

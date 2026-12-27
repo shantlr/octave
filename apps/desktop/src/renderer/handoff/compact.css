@@ -11,7 +11,7 @@
 .compact-brief::backdrop { background: #20213938; backdrop-filter: blur(3px); }
 .compact-brief[open] { display: flex; flex-direction: column; }
 .compact-brief > :not(article) { flex: none; }
-.compact-brief header, .compact-brief nav, .compact-brief small, .compact-brief section, .compact-brief label, .compact-brief .inline-design, .inline-design span { display: flex; align-items: center; gap: 5px; }
+.compact-brief header, .compact-brief nav, .compact-brief small, .compact-brief section, .compact-brief .inline-design, .inline-design span { display: flex; align-items: center; gap: 5px; }
 .compact-brief header { min-height: 61px; padding: 14px 62px 14px 22px; border-bottom: 1px solid var(--line); gap: 8px; }
 .compact-brief strong, .compact-brief footer small, .compact-brief fieldset { margin-right: auto; }
 .compact-brief small { font-size: 12px; color: var(--sub); }
@@ -30,17 +30,16 @@
 .inline-design b, .inline-design span { font-weight: 550; }
 .inline-design b { color: #393957; }
 .inline-design:hover span { text-decoration: underline; }
-.compact-brief .inline-design:hover, .compact-brief label:hover { background: var(--bubble); }
+.compact-brief .inline-design:hover { background: var(--bubble); }
 .dialog.compact-brief footer { margin: 0; padding: 14px 18px; gap: 5px; flex-wrap: wrap; }
 .compact-brief footer button { font: 550 13px system-ui; height: auto; padding: 9px 12px; }
 .compact-brief kbd { font: 12px system-ui; border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
 .compact-brief fieldset { padding: 0; border: 0; min-width: 0; }
 .compact-brief section { gap: 1px; flex-wrap: wrap; }
-.compact-brief label { position: relative; border-radius: 7px; padding: 8px 6px; font-size: 13px; font-weight: 550; color: #464962; }
-.compact-brief label b { font-weight: inherit; max-width: 136px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.compact-brief label:focus-within { outline: 2px solid var(--accent); }
-.compact-brief label svg:last-of-type { width: 12px; }
-.compact-brief select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.compact-brief footer .select { border-radius: 7px; padding: 8px 6px; line-height: 1.55; color: #464962; }
+.compact-brief footer .select span { max-width: 136px; }
+.compact-brief footer .select svg { color: inherit; }
+.compact-brief footer .select svg:last-of-type { width: 12px; }
 .loading-brief { padding: 6px 0; }
 .loading-brief i { display: block; height: 10px; border-radius: 5px; background: #e8e9f3; }
 .loading-brief i + i { margin-top: 12px; }

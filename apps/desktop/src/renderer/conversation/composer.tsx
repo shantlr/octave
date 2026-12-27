@@ -1,6 +1,6 @@
 import { useAttachments } from "../attachments.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
-import { findSelectionProblem, maxMessageLength, renderMessage, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { findSelectionProblem, maxMessageLength, renderMessage, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type DesignComment, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
 import { useId, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { AgentFields, describeAgent, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
@@ -19,6 +19,7 @@ interface ComposerProps {
   draft: string;
   passageDraft: PassageDraft;
   codeComments: CodeComment[];
+  designComments: DesignComment[];
   message: RefObject<HTMLTextAreaElement | null>;
   activity: DiscussionActivity;
   /** A message is on its way back into the draft. */
@@ -32,7 +33,7 @@ interface ComposerProps {
   onDraftSent: (text: string) => void;
 }
 
-export function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+export function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, designComments, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
   const discussionId = discussion.id;
   const { live, pending, workerName, isSettling } = activity;
   const [problem, setProblem] = useState("");
@@ -48,14 +49,14 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
 
   const attachments = useAttachments(message, draft, maxMessageLength, change, coreStopped || isEditing);
   const { comments } = passageDraft;
-  const whole = comments ? renderMessage(draft, comments, codeComments) : "";
+  const whole = comments ? renderMessage(draft, comments, codeComments, designComments) : "";
   const isTooLong = whole.length > maxMessageLength;
   /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
   const hasReceiver = live ? live.status !== "stopping" : blocked === undefined && !isSettling && agent !== null && !selectionProblem;
   const canSend = comments !== undefined && !attachments.saving && whole.trim() !== "" && !isTooLong && !coreStopped && !isEditing && hasReceiver;
   const send = async () => {
     if (!canSend) return;
-    const parts = { text: draft, commentIds: [...comments, ...codeComments].map((comment) => comment.id) };
+    const parts = { text: draft, commentIds: [...comments, ...designComments, ...codeComments].map((comment) => comment.id) };
     try {
       if (live) {
         const result = await sendDraft(discussionId, whole, (id) => window.octave.steerRun(discussionId, live.id, id, whole, parts));
@@ -82,7 +83,7 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
     if (!live && !agent) return "Choose an agent to send";
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
-    const count = comments.length + codeComments.length;
+    const count = comments.length + codeComments.length + designComments.length;
     const what = count === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
     if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
     return live ? `${what || "Goes"} to ${workerName} while it works` : what;

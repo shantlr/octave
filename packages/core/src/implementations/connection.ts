@@ -77,6 +77,7 @@ export function connectInWorkspace({ initialMode, open, connect, onConnected, on
   void start();
 
   return {
+    get detach() { return inner?.detach; },
     setAutoPermissions: async (auto) => {
       if (inner) return inner.setAutoPermissions?.(auto) ?? false;
       initialMode = auto;

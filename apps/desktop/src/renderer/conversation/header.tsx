@@ -85,7 +85,10 @@ export function Header({ discussion, workspace, implementation, panes, isWorking
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === "Enter") finish();
-            if (event.key === "Escape") setTitle(undefined);
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setTitle(undefined);
+            }
           }}
         />
       )}

@@ -75,4 +75,4 @@ Report concrete findings with the triggering action, user impact and evidence. L
 
 The [renderer build test](../apps/desktop/test/renderer-imports.test.ts) catches circular runtime imports. The [fast test setup](../tools/fast-tests.ts) detects calls to Node child process helpers. Keep responsibility boundaries and readability in human review.
 
-Two candidates for further automation are a syntax check for top-level `await` in Electron main, which can stall startup, and a check for broken local links in changed Markdown files. Neither is currently enforced by these tests.
+The [lint rules](../.oxlintrc.json) keep shared components in use, the window apart from Node and the core, and top-level `await` out of Electron main, where it can stall startup. Prefer a rule there over a written instruction. A check for broken local links in changed Markdown files is a candidate for further automation.

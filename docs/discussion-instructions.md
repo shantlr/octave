@@ -28,7 +28,11 @@ For a design, create `studio/<direction>/v1/index.html` and sibling `design.json
 
 Branch copies the revision files into a separate direction and records the original path as the parent. Shared assets outside the direction remain shared. Changing the parent in design.json updates the canvas on the next scan.
 
-The open preview can run vanilla JavaScript in a sandbox. Relative stylesheets, scripts and images resolve inside Studio. Thumbnails, pasted HTML, exported HTML and imported chat blocks remain static. Approval follows the editable revision. It does not freeze files.
+The open preview can run vanilla JavaScript in a sandbox. Relative stylesheets, scripts and images resolve inside Studio. Thumbnails, pasted HTML and exported HTML remain static, and so do designs that older versions saved from replies.
+
+HTML in a reply is shown as code and never becomes a design. In an implementation the Studio cannot see the agent’s files, so its requests ask for HTML in the reply, which the person can paste.
+
+Approval follows the editable revision. It does not freeze files.
 
 ## Handoff research
 

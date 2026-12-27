@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, utimesSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { clearIdleCaches, profileStatus } from "../../../tools/profile-cleanup.ts";
+import { clearIdleCaches, profileStatus, releaseDevBuild } from "../../../tools/profile-cleanup.ts";
 import { prepareProfile } from "../src/main/profile.ts";
 
 const base = "old-branch-0123456789";
@@ -46,6 +46,31 @@ test("a Chromium lock or implementation data prevents cleanup", () => {
   rmSync(lock);
   mkdirSync(join(root, "data/implementations/worktree"), { recursive: true });
   expect(profileStatus(root, id, [], later())).toBe("Implementations");
+});
+
+test("a detached runner protects a profile after the desktop lock is gone", () => {
+  const directory = join(root, "data/runners");
+  mkdirSync(directory);
+  expect(profileStatus(root, id, [], later())).toBe("Eligible");
+  writeFileSync(join(directory, "connection.db"), "");
+  expect(profileStatus(root, id, [], later())).toBe("Runners");
+});
+
+test("a retry can still load the previous dev build until this profile finishes", () => {
+  const profile = { id, root, kind: "development" as const };
+  const builds = ["aaaaaaaa", "bbbbbbbb", "cccccccc"].map(name => join(folder, id + "-" + name));
+  const [previous, current, other] = builds as [string, string, string];
+  for (const build of builds) mkdirSync(build);
+  const journal = join(root, "data/runners/connection.db");
+  mkdirSync(join(root, "data/runners"));
+  writeFileSync(journal, "");
+  releaseDevBuild(profile, previous);
+  expect(existsSync(previous)).toBe(true);
+  rmSync(journal);
+  releaseDevBuild(profile, current);
+  expect(existsSync(previous)).toBe(false);
+  expect(existsSync(current)).toBe(false);
+  expect(existsSync(other)).toBe(true);
 });
 
 test("a profile stays protected while the checkout from a different clone exists", () => {

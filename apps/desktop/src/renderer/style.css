@@ -257,7 +257,6 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .actions .implementation-permissions .field { display: flex; }
 .actions .implementation-permissions .field > span { position: absolute; clip-path: inset(50%); }
 .actions .implementation-permissions .select { height: 32px; }
-.implementation-permissions .options small { display: block; color: var(--sub); margin-top: 2px; font-size: 12px; }
 .implementation-permissions .options { width: min(320px, 100vw - 24px); }
 .actions .stop { height: 32px; }
 /* A narrow pane has no room beside the buttons, and half a hint helps nobody. */
@@ -328,10 +327,20 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .select svg { color: var(--sub); }
 .select:hover:enabled, .select[aria-expanded="true"] { border-color: #b9bbd6; }
 .select:disabled { color: var(--sub); background: var(--side); opacity: 1; }
+/* Sits in a line of text or a row of buttons, which sets its size and color. */
+.select.compact { width: auto; min-width: 0; height: auto; padding: 7px; gap: 5px; border: 0; border-radius: 8px; background: none; }
+/* Has no field around it to turn gray, so it fades as other buttons do. */
+.select.compact:disabled { opacity: 0.45; }
+.select.compact span { flex: 0 1 auto; font: inherit; color: inherit; }
+.select.compact:is(:hover:enabled, [aria-expanded="true"]) { background: var(--bubble); }
 /* Never higher than the larger side of its button, so it always fits above or below. */
 .options { min-width: anchor-size(width); max-width: min(420px, 100vw - 24px); max-height: min(320px, 50vh - 28px); padding: 5px; overflow-y: auto; overscroll-behavior: contain; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; font-size: 13px; font-weight: 400; }
 .options [role="option"] { min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; line-height: 1.35; cursor: pointer; }
-.options [role="option"] span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.options [role="option"] span { flex: 1; min-width: 0; font: inherit; color: inherit; overflow-wrap: anywhere; }
+.options [role="option"] small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--sub); }
+.options .heading { padding: 8px 10px 4px; font-size: 12px; font-weight: 600; color: var(--sub); }
+/* Brings the heading into view together with the first option below it. */
+.options .heading + [role="option"] { scroll-margin-top: 36px; }
 .options [role="option"] svg { color: var(--accent); }
 .options [data-active] { background: var(--bubble); }
 .options [aria-disabled] { color: var(--sub); opacity: 0.65; cursor: default; }

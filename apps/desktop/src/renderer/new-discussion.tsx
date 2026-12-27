@@ -1,10 +1,12 @@
 import { findSelectionProblem, maxGoalLength, maxMessageLength, resolveAgent, type AgentDefault, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useAttachments } from "./attachments.tsx";
 import { Dialog } from "./controls.tsx";
 import { DiscussionModel } from "./discussion-model.tsx";
 import { DiscussionProjects, modifier } from "./discussion-projects.tsx";
 import { LaunchRepositoryFields, useLaunchRepository } from "./implementation/launch-repository.tsx";
 import { explainLaunch } from "./implementation/words.ts";
+import { Select } from "./select.tsx";
 import { isMac, isSendShortcut } from "./shortcuts.ts";
 import "./new-discussion.css";
 
@@ -35,16 +37,17 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
   const selection = choice === undefined ? preferred : choice;
   const agent = selection && !findSelectionProblem(catalog, selection) ? selection : null;
   const goal = prompt.trim();
+  const attachments = useAttachments(input, prompt, maxMessageLength, setPrompt, saving || coreStopped || review, true);
   const repo = useLaunchRepository(workspace, review ? [projectId] : []);
   const compactReview = repo.repositories.length === 1 && repo.base && repo.branch && repo.target === repo.branch;
   const tooLong = implementation && goal.length > maxGoalLength;
-  const disabled = saving || coreStopped || !project || (implementation && (!goal || tooLong || (review && (!repo.launch || !agent))));
+  const disabled = saving || attachments.saving || coreStopped || !project || (implementation && (!goal || tooLong || (review && (!repo.launch || !agent))));
   const action = implementation ? review ? "Start implementation" : "Review setup"
     : !goal ? "Create discussion" : agent ? "Create and send" : "Create with draft";
 
   useEffect(() => { void window.octave.refreshCatalog().catch(() => {}); }, []);
   useLayoutEffect(() => {
-    if (review) input.current?.form?.querySelector<HTMLElement>(".launch-fields button:enabled, .branch-row select")?.focus();
+    if (review) input.current?.form?.querySelector<HTMLElement>(".launch-fields button:enabled, .branch-row .select")?.focus();
     else input.current?.focus();
   }, [review, implementation, projectId, compactReview]);
 
@@ -92,16 +95,12 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
     const key = event.key.toUpperCase();
     if (event.shiftKey) {
       if (key !== "M" && key !== "L") return;
-      const menu = event.currentTarget.querySelector<HTMLSelectElement>(`select[data-shortcut="${key}"]`);
+      const menu = event.currentTarget.querySelector<HTMLButtonElement>(`[data-shortcut="${key}"]`);
       if (!menu) return;
       event.preventDefault();
       if (!event.repeat) {
         menu.focus();
-        try {
-          menu.showPicker?.();
-        } catch {
-          // A native picker can require a user gesture. The focused select still accepts arrow keys.
-        }
+        menu.click();
       }
       return;
     }
@@ -113,7 +112,8 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
     else if (key === "I") {
       if (!event.repeat) edit(!implementation);
     } else if (isSendShortcut(event)) {
-      if (!event.repeat) submit.current?.click();
+      // An open list still shows a choice that is not made.
+      if (!event.repeat && !event.currentTarget.querySelector(".options:popover-open")) submit.current?.click();
     } else return;
     event.preventDefault();
   }
@@ -122,7 +122,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
     <Dialog label={implementation ? "New implementation" : "New discussion"} className="discussion-start"
       isChanged={!!prompt || choice !== undefined || projectId !== initialProjectId} onKeyDown={shortcut}
       onClose={() => !saving && onClose()}>
-      <form inert={saving} onSubmit={(event) => { event.preventDefault(); void start(); }}>
+      <form inert={saving} {...attachments.events} onSubmit={(event) => { event.preventDefault(); void start(); }}>
         <DiscussionProjects projects={projects} selected={projectId} onPick={pick} />
         <div className="writing">
           <section>
@@ -139,20 +139,24 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
               </div>
               <button type="button" aria-label="Switch mode" aria-keyshortcuts={isMac ? "Meta+I" : "Control+I"} onClick={() => edit(!implementation)}><kbd>{modifier}I</kbd></button>
             </div>
-            <textarea id="discussion-prompt" ref={input} autoFocus hidden={review} maxLength={maxMessageLength}
+            <textarea id="discussion-prompt" ref={input} autoFocus hidden={review} maxLength={attachments.maxLength}
               aria-label={implementation ? "Implementation goal" : "First message"}
               placeholder={implementation ? "What should change?" : "What would you like to discuss?"}
-              value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+              value={attachments.body} onChange={(event) => attachments.edit(event.target.value)} />
             {review && (
               <div className="launch">
-                <p className="goal">{goal}</p>
+                {attachments.body.trim() && <p className="goal">{attachments.body.trim()}</p>}
                 <div className="branch-row">
                   {compactReview && (
                     <>
                       <strong title={repo.repository?.path}>{repo.repository?.name}</strong> from
-                      <select aria-label="Starting branch" value={repo.branch?.ref} onChange={(event) => repo.choose({ start: event.target.value })}>
-                        {repo.base?.branches.map(({ ref, name }) => <option key={ref} value={ref}>{name}</option>)}
-                      </select>
+                      <Select
+                        label="Starting branch"
+                        compact={{}}
+                        value={repo.branch?.ref ?? ""}
+                        options={repo.base?.branches.map(({ ref, name }) => ({ value: ref, label: name })) ?? []}
+                        onChange={(start) => repo.choose({ start })}
+                      />
                     </>
                   )}
                   <button type="button" className="quiet" onClick={() => edit(true)}>Edit goal</button>
@@ -166,8 +170,14 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
                 {project?.autoPermissions && <p>Automatic permissions are enabled for this project.</p>}
               </div>
             )}
-            <div role="alert">{tooLong ? `Shorten the goal to ${maxGoalLength} characters.` : implementation ? launchError || (review && !agent && "Choose a model to start.") : problem}</div>
+            <div role="alert">{tooLong ? attachments.chips ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : implementation ? launchError || (review && !agent && "Choose a model to start.") : problem}</div>
           </section>
+          {(!review || attachments.chips) && (
+            <div className="attachments">
+              {!review && attachments.controls}
+              {attachments.chips}
+            </div>
+          )}
           <footer>
             <DiscussionModel catalog={catalog} preferred={preferred} choice={choice} onChange={(value) => {
               setChoice(value);

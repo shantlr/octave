@@ -183,7 +183,8 @@ try {
     await run(who, selection);
     await app!.close().catch(() => {});
   }
-  await wait(1000);
+  // The runner of a reply ends a moment after the window.
+  for (const end = Date.now() + 7000; [...seen].some(isAlive) && Date.now() < end;) await wait(100);
   check(`none of ${seen.size} processes is left`, ![...seen].some(isAlive));
 } finally {
   await app?.close().catch(() => {});

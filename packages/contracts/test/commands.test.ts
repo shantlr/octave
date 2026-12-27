@@ -16,7 +16,7 @@ test("valid commands pass unchanged", () => {
     { type: "idea.start", discussionId: "d", projectId: "p", ideaIds: ["b", "a"] },
     { type: "suggestion.save", projectId: "p", items: [{ suggestionId: "s", ideaId: "i" }] },
     { type: "ideas.resize", width: 300 },
-    { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "reply", entryId: "e", block: 0 }, place: { type: "iterate", baseId: "b" } },
+    { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "iterate", baseId: "b" } },
     { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "separate" } },
     { type: "design.export", fileName: "Prices-A2.html", html: "<p>" },
     // The exported page of a design at the limit is longer than the design.
@@ -63,6 +63,8 @@ test.each([
   { type: "design.add", revisionId: "r", discussionId: "d", title: " ", html: "<p>", source: { kind: "paste" }, place: { type: "separate" } },
   { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "x".repeat(maxDesignLength + 1), source: { kind: "paste" }, place: { type: "separate" } },
   { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "branch" }, place: { type: "separate" } },
+  // HTML in a reply is code, and never becomes a design.
+  { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "reply", entryId: "e", block: 0 }, place: { type: "separate" } },
   { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "iterate" } },
   { type: "design.export", fileName: "../a.html", html: "<p>" },
   { type: "design.export", fileName: "a.app", html: "<p>" },

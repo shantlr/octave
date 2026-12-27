@@ -7,6 +7,7 @@ export * from "./brief-document.ts";
 export * from "./limits.ts";
 export * from "./comments.ts";
 export * from "./completion.ts";
+export * from "./design-comments.ts";
 export * from "./design-request.ts";
 export * from "./designs.ts";
 export * from "./fenced-html.ts";
@@ -20,8 +21,9 @@ export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefExportCommand, type BriefResults, type BriefWork } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
+import type { DesignComment } from "./design-comments.ts";
 import { parseCompletionCommand, type CompletionBridge, type CompletionCommand, type CompletionResults } from "./completion.ts";
-import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
+import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignCommentChange, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import { parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
@@ -122,6 +124,8 @@ export interface WorkspaceSnapshot {
   comments: PassageComment[];
   /** Comments on code that belong to a draft. */
   codeComments: CodeComment[];
+  /** Comments on mockups that belong to a draft, oldest first. */
+  designComments: DesignComment[];
   repositories: ProjectRepository[];
   /** Oldest first. */
   implementations: Implementation[];
@@ -151,7 +155,7 @@ export type WorkspaceChange =
   | { type: "discussion.changed"; discussion: Discussion; placement?: "first" | "last" }
   | { type: "decision.changed"; decision: DecisionRecord }
   | { type: "comment.changed"; comment: PassageComment }
-  /** Removed by the user, or sent. Also those on code. */
+  /** Removed by the user, or sent. Also those on code and on mockups. */
   | { type: "comments.removed"; commentIds: string[] }
   | { type: "default-agent.changed"; defaultAgent: AgentDefault }
   | { type: "quota.changed"; quota: AgentQuota }
@@ -159,6 +163,7 @@ export type WorkspaceChange =
   | IdeasChange
   | BriefChange
   | DesignsChange
+  | DesignCommentChange
   | ReviewChange
   | MemoryChange
   | ImplementationEvent;

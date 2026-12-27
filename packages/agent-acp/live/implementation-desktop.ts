@@ -265,7 +265,8 @@ async function brief() {
     await designs.add({ discussionId: "discussion-octave-diagnostics", revisionId: "price-view", title: "Price", source: { kind: "paste" }, place: { type: "separate" }, html: "<main>Price: 1 DKK</main>" });
     await designs.approve("approve-price", "price-view");
   });
-  await button("Handoff").click();
+  await button("Discussion menu").click();
+  await button("Decisions & brief history").click();
   await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill('Read the three-letter currency in the approved mockup. Add the line `export const currency = "...";` with that code at the end of src/price.ts, and commit it.');
   await page.getByRole("textbox", { name: "Acceptance checks" }).fill("There is exactly one commit\nNo other file is changed");

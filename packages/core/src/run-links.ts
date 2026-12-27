@@ -20,11 +20,12 @@ export class RunLinks {
     this.#host = host;
   }
 
-  /** A restart cannot prove what reached the agent. Never resend automatically. */
-  recover() {
+  recover(restore: (id: string) => boolean) {
     const { store, interrupt, steers } = this.#host;
-    for (const run of store.liveRuns()) interrupt(run, "app-stopped");
-    steers.giveUp();
+    for (const run of store.liveRuns()) if (!restore(run.id)) interrupt(run, "app-stopped");
+    for (const { discussionId, runId } of store.pendingSteers()) {
+      if (!this.get(discussionId) && !restore(runId)) steers.giveUp(discussionId);
+    }
   }
 
   track(link: Link) {
@@ -50,9 +51,13 @@ export class RunLinks {
     if (!link?.connection || !current) return { status: "rejected", reason: "already-finished" };
     if (link.isStopped) return { status: "accepted" };
 
+    // A detached runner can retry even if this core dies during the workspace commit.
+    // Its cancellation only writes the durable stop flag. Local agents can answer synchronously.
+    const independent = !!link.connection.detach;
+    if (independent) link.connection.cancel();
     link.stopTimer = setTimeout(() => this.#timeout(link), cancelTimeout);
     if (isLive(current.status)) stopping(current.id);
-    link.connection.cancel();
+    if (!independent) link.connection.cancel();
     return { status: "accepted" };
   }
 
@@ -87,6 +92,14 @@ export class RunLinks {
   }
 
   closeAll() {
-    for (const link of [...this.#open.values()]) this.close(link);
+    for (const link of [...this.#open.values()]) {
+      if (!link.connection?.detach) this.close(link);
+      else {
+        clearTimeout(link.stopTimer);
+        link.closeStudio?.();
+        link.connection.detach();
+        link.state = "closed";
+      }
+    }
   }
 }

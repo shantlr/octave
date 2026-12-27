@@ -1,61 +1,42 @@
-import { fencedHtml, type Discussion, type Entry, type WorkspaceSnapshot } from "@octave/contracts";
-import { useMemo } from "react";
-import { Icon } from "../controls.tsx";
-import { designTitle } from "./preview-document.ts";
+import type { DesignsSnapshot } from "@octave/contracts";
+import { Preview } from "./preview.tsx";
 import { designsOf } from "./studio-state.ts";
 import type { StudioControl } from "./use-studio.ts";
 
 interface ReplyDesignsProps {
-  /** Of the agent, and finished. */
-  entry: Entry;
-  discussion: Discussion;
-  workspace: WorkspaceSnapshot;
+  runId: string;
+  discussionId: string;
+  designs: DesignsSnapshot;
   control: StudioControl;
-  disabled: boolean;
 }
 
-/** Stands below a reply with HTML in it. Until someone presses a button, that is only text. */
-export function ReplyDesigns({ entry, discussion, workspace, control, disabled }: ReplyDesignsProps) {
-  const blocks = useMemo(() => fencedHtml(entry.text).map((html, block) => ({ html, block, title: designTitle(html) })), [entry.text]);
-  const designs = useMemo(() => designsOf(workspace.designs, discussion.id), [workspace.designs, discussion.id]);
-  if (blocks.length === 0) return null;
-  const base = designs.find(control.view(discussion.id).revisionId) ?? designs.newest;
-  const unopened = blocks.filter(({ block }) => !designs.ofBlock(entry.id, block));
+export function ReplyDesigns({ runId, discussionId, designs, control }: ReplyDesignsProps) {
+  const changes = designs.replyDesigns?.filter(change => change.runId === runId);
+  if (!changes?.length) return null;
+  const collection = designsOf(designs, discussionId);
+  const view = control.view(discussionId);
+  const selected = collection.find(view.revisionId) ?? collection.newest;
+  const activeRun = view.replyRunId ?? designs.replyDesigns?.findLast(change => change.revisionId === selected?.id)?.runId;
+  const showing = activeRun === runId && control.isOpen(discussionId) && (view.screen === "revision" || (!view.screen && collection.directions.length === 1));
 
   return (
-    <section className="reply-designs" aria-label={blocks.length === 1 ? "Design in this reply" : "Designs in this reply"}>
-      {unopened.length > 1 && (
-        <button type="button" className="outline all" disabled={disabled} onClick={() => void control.openReply(discussion.id, entry.id, unopened, { type: "separate" })}>
-          <Icon name="projects" /> Open {unopened.length} as directions
-        </button>
-      )}
-      <ul>
-        {blocks.map(({ block, html, title }) => {
-          const opened = designs.ofBlock(entry.id, block);
-          return (
-            <li key={block} aria-label={title}>
-              <Icon name="studio" />
-              <span title={title}>{title}</span>
-              {opened ? (
-                <button type="button" className="outline" onClick={() => control.open(opened)}>
-                  Show {designs.label(opened)}
-                </button>
-              ) : (
-                <>
-                  {base && (
-                    <button type="button" className="quiet" disabled={disabled} onClick={() => void control.openReply(discussion.id, entry.id, [{ html, block }], { type: "separate" })}>
-                      New direction
-                    </button>
-                  )}
-                  <button type="button" className="outline" disabled={disabled} onClick={() => void control.openReply(discussion.id, entry.id, [{ html, block }], base ? { type: "iterate", baseId: base.id } : { type: "separate" })}>
-                    {base ? `Open as ${designs.nextLabel(base)}` : "Open in Studio"}
-                  </button>
-                </>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+    <section className="reply-designs" aria-label="Mockups in this reply">
+      {changes.map(({ revisionId, change }) => {
+        const revision = collection.find(revisionId);
+        if (!revision) return null;
+        const label = collection.label(revision);
+        return (
+          <button type="button" key={revisionId} aria-current={showing && selected?.id === revisionId || undefined} onClick={() => control.open(revision, runId)}>
+            <span className="thumbnail" aria-hidden="true">
+              <Preview key={revision.studio?.digest} revisionId={revisionId} digest={revision.studio?.digest} title={revision.title} viewport="phone" isThumbnail />
+            </span>
+            <strong>{revision.title}<small>{change} · {label}</small></strong>
+            <span className="open-studio">Open <span>in Studio</span>
+              <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h14v12H3z M11 4v12" /></svg>
+            </span>
+          </button>
+        );
+      })}
     </section>
   );
 }

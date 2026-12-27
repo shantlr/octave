@@ -1,3 +1,4 @@
+import { cpSync, existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { threadId } from "../../packages/agent-acp/test/steering/fake-codex.ts";
 import { write as writeFiles } from "../../packages/core/test/support/repository.ts";
 import { picture } from "../support/review-demo.ts";
@@ -384,10 +385,13 @@ test("a crash of Octave during a steer keeps the message, its comment and the ne
   await expect(chips(first)).toHaveCount(0);
   await first.message.fill("Newer");
   await expect.poll(async () => (await workspace(first)).drafts[fixtureIds.diagnostics]).toBe("Newer");
-  await first.crash();
+  process.kill(first.pid, "SIGKILL");
+  await expect.poll(() => first.isRunning()).toBe(false);
 
   const again = await lab.open("crash", { agents: agents.access });
   await toCodex(again);
+  await expect(pending(again)).toBeVisible();
+  again.crashRunner();
   await expect(uncertain(again)).toContainText("Which ones?");
   await expect(again.message).toHaveValue("Newer");
   await uncertain(again).getByRole("button", { name: "Edit" }).click();
@@ -530,7 +534,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   const chooseAgent = async (agent: string) => {
     await page.getByRole("button", { name: "Agent for this discussion" }).click();
     await choose(page, "Agent", agent);
-    await expect(field(page, "Model")).toBeEnabled({ timeout: 15_000 });
+    await expect(field(page.locator(".agent-popover:popover-open"), "Model")).toBeEnabled({ timeout: 15_000 });
     await page.keyboard.press("Escape");
     await octave.message.focus();
   };
@@ -547,6 +551,8 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
 
   await button(octave, "New discussion").first().click();
   await octave.page.getByRole("button", { name: "Create discussion", exact: true }).click();
+  // It has a Model field too, until it has faded out.
+  await expect(page.locator("dialog")).toHaveCount(0);
   await chooseAgent("Claude Code");
   advance = Promise.withResolvers<void>();
   await write(octave, "Please ask first");
@@ -620,4 +626,157 @@ test("Codex pictures without Markdown survive reopening their discussion", async
   await expect(second.getByRole("button", { name: "Enlarge other.png" })).toBeVisible();
   await preview.click();
   await expect(octave.page.getByRole("dialog", { name: "Image preview" }).locator("img")).toHaveJSProperty("naturalWidth", 80);
+});
+
+test("an independent runner keeps one reply and permission across core restarts", async ({ lab, agents }) => {
+  const open = () => lab.open("restart", { agents: agents.access });
+  const original = await open();
+  await prepare(original);
+  const { claude, first } = await startClaude(original, agents, "Check the page");
+  claude.says("Before.");
+  await expect(original.reply.last()).toHaveText("Before.");
+  const run = (await runsOf(original, fixtureIds.checkout)).at(-1)!;
+  await original.app.close();
+  // A file written while the UI is down belongs to the resumed reply.
+  writeFiles(join(original.launch.profile.root, "projects", fixtureIds.oes, "discussions", fixtureIds.checkout, "workspace", "studio", "summary", "v1"), {
+    "design.json": '{"title":"Summary"}',
+    "index.html": "<h1>Summary</h1>",
+  });
+  claude.says("After.");
+  claude.usesTool("tool-1");
+  const decision = claude.asks("tool-1");
+  const next = await open();
+  await toClaude(next);
+  await expect(next.permission).toBeVisible();
+  expect((await runsOf(next, fixtureIds.checkout)).at(-1)?.id).toBe(run.id);
+  await next.app.close();
+  const again = await open();
+  await toClaude(again);
+  await again.permission.getByRole("button", { name: "Deny" }).click();
+  expect(await decision).toMatchObject({ behavior: "deny" });
+  claude.toolEnds("tool-1");
+  claude.says("Done.");
+  claude.result([first], 100);
+  claude.idle();
+  await expect(stop(again)).toBeHidden();
+  expect(await transcript(again, fixtureIds.checkout)).toEqual(["user: Check the page", "agent: Before.", "agent: After.", "agent: Done."]);
+  expect(claude.received).toHaveLength(1);
+  await expect(again.page.locator(`[data-run="${run.id}"] .reply-designs button`)).toHaveText(/SummaryCreated · A1/);
+  await again.quit();
+});
+
+test("a reused supervisor PID cannot hide a crash or cause a second dispatch", async ({ lab, agents }) => {
+  const original = await lab.open("adopt", { agents: agents.access });
+  await prepare(original);
+  const { claude, first } = await startClaude(original, agents, "Read the page");
+  claude.says("Reading.");
+  await expect(original.reply.last()).toHaveText("Reading.");
+  await original.app.close();
+  const directory = join(original.launch.profile.root, "data", "runners");
+  const file = join(directory, readdirSync(directory).find(name => name.endsWith(".db"))!);
+  const db = new DatabaseSync(file);
+  try {
+    const state = () => db.prepare("SELECT supervisor, runner, attempts FROM state").get() as { supervisor: number; runner: number; attempts: number };
+    const before = state();
+    original.crashLocalProcess(before.supervisor, "supervise");
+    // Simulate an unrelated, live process occupying the recorded PID.
+    db.prepare("UPDATE state SET supervisor=?").run(process.pid);
+    const again = await lab.open("adopt", { agents: agents.access });
+    await toClaude(again);
+    await expect.poll(() => state().supervisor).not.toBe(process.pid);
+    expect(state()).toMatchObject({ runner: before.runner, attempts: 1 });
+    claude.result([first], 100);
+    claude.idle();
+    await expect(stop(again)).toBeHidden();
+    expect((await runsOf(again, fixtureIds.checkout)).at(-1)?.status).toBe("completed");
+    expect(claude.received).toHaveLength(1);
+    await again.quit();
+  } finally {
+    db.close();
+  }
+});
+
+test("the supervisor retries before dispatch with the desktop closed and a replacement build attaches", async ({ lab, agents }) => {
+  const build = faultyBuild(lab, 1);
+  const original = await lab.open("recover", { build, agents: agents.access });
+  await prepare(original);
+  await write(original, "Check the page");
+  const directory = join(original.launch.profile.root, "data", "runners");
+  await expect.poll(() => existsSync(directory) && readdirSync(directory).filter(name => name.endsWith(".db")).length).toBe(1);
+  const file = join(directory, readdirSync(directory).find(name => name.endsWith(".db"))!);
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    await expect.poll(() => db.prepare("SELECT attempts FROM state").get()?.["attempts"]).toBe(1);
+    await original.app.close();
+    const claude = await agents.claude("Check the page");
+    expect(db.prepare("SELECT attempts FROM state").get()?.["attempts"]).toBe(2);
+    const first = await claude.message(1);
+    claude.takes(first);
+    claude.init();
+    claude.says("Recovered.");
+    claude.result([first], 100);
+    claude.idle();
+    await expect.poll(() => db.prepare("SELECT done FROM state").get()?.["done"]).toBe(1);
+  } finally {
+    db.close();
+  }
+  const upgraded = await lab.open("recover", { agents: agents.access });
+  await toClaude(upgraded);
+  await expect(upgraded.reply.last()).toHaveText("Recovered.");
+  expect(await transcript(upgraded, fixtureIds.checkout)).toEqual(["user: Check the page", "agent: Recovered."]);
+  await upgraded.quit();
+});
+
+function faultyBuild(lab: { root: string; run: { build: string } }, failures: number) {
+  const build = join(lab.root, "old");
+  cpSync(lab.run.build, build, { recursive: true });
+  symlinkSync(join(lab.run.build, "../../..", "node_modules"), join(build, "node_modules"));
+  writeFileSync(join(build, "package.json"), '{"type":"module"}');
+  const entry = join(build, "runner.js");
+  writeFileSync(entry, `
+    if (process.argv[2] === "execute" && Number(process.argv[4]) <= ${failures}) process.exit(1);
+  ` + readFileSync(entry, "utf8"));
+  return build;
+}
+
+test("a replacement supervisor preserves the retry budget and cancellation stops a second profile", async ({ lab, agents }) => {
+  const build = faultyBuild(lab, 10);
+  async function failing(id: string) {
+    const instance = await lab.open(id, { build, agents: agents.access });
+    await prepare(instance);
+    await write(instance, "Check the page");
+    const directory = join(instance.launch.profile.root, "data", "runners");
+    await expect.poll(() => existsSync(directory) && readdirSync(directory).some(name => name.endsWith(".db"))).toBe(true);
+    const db = new DatabaseSync(join(directory, readdirSync(directory).find(name => name.endsWith(".db"))!));
+    db.exec("PRAGMA busy_timeout=3000");
+    const state = () => db.prepare("SELECT attempts, supervisor, cancelled FROM state").get() as { attempts: number; supervisor: number; cancelled: number };
+    await expect.poll(() => state().attempts).toBeGreaterThan(0);
+    return { instance, db, state };
+  }
+  const one = await failing("one");
+  const two = await failing("two");
+  try {
+    await stop(two.instance).click();
+    await expect.poll(() => two.state().cancelled).toBe(1);
+    const attempts = two.state().attempts;
+    const before = one.state();
+    one.instance.crashLocalProcess(before.supervisor, "supervise");
+    await expect.poll(() => one.state().supervisor).not.toBe(before.supervisor);
+    expect(one.state().attempts).toBeGreaterThanOrEqual(before.attempts);
+    // Advance only the backoff deadline, never the counter.
+    await expect.poll(() => {
+      one.db.exec("UPDATE state SET retry=0");
+      return one.state().attempts;
+    }).toBe(4);
+    await expect(stop(one.instance)).toBeHidden();
+    expect((await runsOf(one.instance, fixtureIds.checkout)).at(-1)?.status).toBe("interrupted");
+    expect(one.state().attempts).toBe(4);
+    expect(two.state().attempts).toBe(attempts);
+    expect(agents.claudes.flatMap(agent => agent.received)).toHaveLength(0);
+  } finally {
+    one.db.close();
+    two.db.close();
+  }
+  await one.instance.quit();
+  await two.instance.quit();
 });

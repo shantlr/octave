@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test as base, _electron, type ElectronApplication, type Page } from "@playwright/test";
 import type { ProfileKind, ScenarioName } from "@octave/contracts";
@@ -90,10 +91,38 @@ export class Instance {
     const pids = this.pids();
     const ports = listeners(pids);
     await this.app.close();
+    // Ordinary teardown owns these temporary jobs. Restart tests close the app directly.
+    const directory = join(this.launch.profile.root, "data", "runners");
+    if (existsSync(directory)) {
+      for (const name of readdirSync(directory).filter(name => name.endsWith(".db"))) {
+        const db = new DatabaseSync(join(directory, name));
+        db.exec("PRAGMA busy_timeout=3000; UPDATE state SET closed=1");
+        db.close();
+      }
+    }
     await expectGone(pids);
     const open = new Set(listeners());
     const left = ports.filter((port) => open.has(port));
     if (left.length > 0) throw new Error(`Still listening after quit: ${left.join(", ")}`);
+  }
+
+  /** A test with one active local agent can crash its runner separately from the desktop. */
+  crashRunner() {
+    const directory = join(this.launch.profile.root, "data", "runners");
+    const runners = readdirSync(directory).filter(name => name.endsWith(".db")).flatMap(name => {
+      const db = new DatabaseSync(join(directory, name), { readOnly: true });
+      const row = db.prepare("SELECT runner FROM state WHERE dispatched AND NOT done AND NOT closed").get();
+      db.close();
+      return row ? [Number(row["runner"])] : [];
+    });
+    if (runners.length !== 1 || !runners[0]) throw Error("Expected one active runner");
+    this.crashLocalProcess(runners[0], "execute");
+  }
+
+  crashLocalProcess(pid: number, role: "execute" | "supervise") {
+    const command = execFileSync("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="], { encoding: "utf8" });
+    if (!command.includes("runner.js " + role + " " + join(this.launch.profile.root, "data", "runners") + "/")) throw Error("Unexpected runner identity");
+    process.kill(pid, "SIGKILL");
   }
 
   /** Ends only the main process, as a crash would. The rest must notice by itself. */

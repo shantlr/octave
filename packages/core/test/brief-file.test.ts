@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { emptyBrief, renderBrief, renderMessage, type Brief, type CoreCommand, type PassageComment, type WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ScriptedAgent } from "../src/agent.ts";
+import { ScriptedAgent, type AgentRun } from "../src/agent.ts";
+import { livingBriefsMigration } from "../src/brief/migration.ts";
 import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
 import { migrate, migrations } from "../src/migrations.ts";
@@ -20,10 +21,11 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
-function start() {
+function start(resume?: () => AgentRun) {
   const events: WorkspaceEvent[] = [];
   const records: string[] = [];
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
+  if (resume) Object.assign(agent, { resume: (connectionId: string) => (resume().connectionId === connectionId ? resume() : undefined) });
   const core = new Core({ databasePath: join(folder, "octave.db"), projectsFolder: join(folder, "projects"), scenario: scenarios["busy-workspace"], agent, record: (name) => records.push(name), onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
@@ -171,6 +173,21 @@ test("what an agent wrote before Octave ended is taken over with the next messag
   again.core.close();
 });
 
+test("an agent that goes on while Octave restarts still writes the brief in its own run", () => {
+  const octave = start();
+  const connect = vi.spyOn(octave.agent, "connectSteerable");
+  octave.submit("one");
+  const request = connect.mock.lastCall![0];
+  octave.core.close();
+  write("Show the last events.\n");
+
+  const again = start(() => request);
+  again.finish("one");
+  expect(again.brief()).toMatchObject({ goal: "Show the last events.", agentVersion: 1 });
+  expect(again.updates()).toMatchObject([{ author: "agent", runId: runIdFor("one"), isFirst: true }]);
+  again.core.close();
+});
+
 test("a link is never followed, and a brief that is too long changes nothing", () => {
   const octave = start();
   const outside = join(folder, "outside.md");
@@ -210,7 +227,7 @@ test("comments on the brief wait in the draft, keep their quote when it changes,
 
 test("the migration keeps comments on replies with everything that refers to them", () => {
   const database = new DatabaseSync(join(folder, "old.db"));
-  const before = migrations.slice(0, -1);
+  const before = migrations.slice(0, migrations.indexOf(livingBriefsMigration));
   migrate(database, before);
   database.exec(`INSERT INTO projects (id, name, color, position) VALUES ('p', 'P', '#000', 0);
     INSERT INTO discussions (id, title, home_project_id, position) VALUES ('d', 'D', 'p', 0);

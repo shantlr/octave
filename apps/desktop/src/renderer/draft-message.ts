@@ -11,6 +11,6 @@ export function commentsOf({ comments, entries }: Pick<WorkspaceSnapshot, "comme
 }
 
 /** The whole message that would be sent now, with its comments. */
-export function messageOf(workspace: Pick<WorkspaceSnapshot, "comments" | "codeComments" | "entries" | "drafts">, discussionId: string) {
-  return renderMessage(workspace.drafts[discussionId] ?? "", commentsOf(workspace, discussionId), workspace.codeComments.filter((comment) => comment.discussionId === discussionId).sort(compareCodeComments));
+export function messageOf(workspace: Pick<WorkspaceSnapshot, "comments" | "codeComments" | "designComments" | "entries" | "drafts">, discussionId: string) {
+  return renderMessage(workspace.drafts[discussionId] ?? "", commentsOf(workspace, discussionId), workspace.codeComments.filter((comment) => comment.discussionId === discussionId).sort(compareCodeComments), workspace.designComments.filter((comment) => comment.discussionId === discussionId));
 }
