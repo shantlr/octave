@@ -1,6 +1,6 @@
 import type { AgentQuota, QuotaMeterReport } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { describeQuota, formatAge } from "../src/renderer/quota-text.ts";
+import { describeQuota, formatAge, summarizeQuota } from "../src/renderer/quota-text.ts";
 
 const now = new Date(2030, 0, 2, 12, 0).getTime();
 const minute = 60_000;
@@ -44,8 +44,8 @@ test("a limit that started again is neither full nor empty", () => {
 });
 
 test.each<[string, AgentQuota | undefined, string, string]>([
-  ["nobody asked yet", undefined, "Not known yet", "reports it when it works"],
-  ["signed out", { backendId: "codex", snapshot: null, failedAt: null }, "Not known yet", "reports it when it works"],
+  ["nobody asked yet", undefined, "Not known yet", "checks limits automatically"],
+  ["signed out", { backendId: "codex", snapshot: null, failedAt: null }, "Not known yet", "checks limits automatically"],
   ["could not say", { backendId: "codex", snapshot: null, failedAt: now - 3 * minute }, "Unknown", "could not say it 3 min ago"],
   ["no data", { backendId: "claude-code", snapshot: { pools: [], receivedAt: now }, failedAt: null }, "Not reported", "gave no data"],
   ["no numbers", claude([]), "Available", "does not say how much is left"],
@@ -78,4 +78,23 @@ test("limits without a name are named by their length, and a model's own limit n
 
 test.each([[-1, "at an unknown time"], [0, "just now"], [59, "59 min ago"], [60, "1 h ago"], [47 * 60, "47 h ago"], [72 * 60, "3 days ago"]])("%i minutes of age", (minutes, text) => {
   expect(formatAge(now - minutes * minute, now)).toBe(text);
+});
+
+test("the sidebar shows the tightest current plan window and explains its pace", () => {
+  const weekly = meter({ meterId: "seven_day", window: "P7D", usedPercent: 59, resetsAt: at(60 * 60) });
+  const model = { poolId: "seven_day_opus", label: "Opus weekly", state: "exhausted", meters: [meter({ usedPercent: 100 })] };
+  const summary = summarizeQuota(claude([meter(), weekly], { others: [model] }), now);
+  expect(summary).toMatchObject({ percent: "41%", selected: { label: "Weekly", reset: "Resets in 2d 12h" }, pace: { title: "On pace" } });
+  expect(summary.details).toHaveLength(3);
+  const high = summarizeQuota(claude([weekly, meter({ usedPercent: 68, resetsAt: at(150) })]), now);
+  expect(high).toMatchObject({ percent: "32%", selected: { label: "5 hours", reset: "Resets in 2h 30m" }, pace: { title: "High usage" } });
+});
+
+test("the sidebar distinguishes old or missing data from an empty limit", () => {
+  expect(summarizeQuota(claude([meter()], { age: 15 }), now).percent).toBe("62%");
+  for (const quota of [undefined, claude([meter()], { age: 18 }), claude([meter()], { failedAt: now }), claude([meter({ resetsAt: at(-1) })]), claude([meter({ usedPercent: null })])]) {
+    expect(summarizeQuota(quota, now)).toMatchObject({ left: null, percent: "—", pace: undefined });
+  }
+  expect(summarizeQuota(claude([meter({ usedPercent: 99.7, resetsAt: null })]), now)).toMatchObject({ percent: "<1%", pace: undefined });
+  expect(summarizeQuota(claude([meter({ status: "exceeded" })]), now)).toMatchObject({ percent: "0%", pace: { title: "Used up" } });
 });

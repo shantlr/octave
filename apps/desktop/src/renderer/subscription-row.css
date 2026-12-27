@@ -1,0 +1,44 @@
+.quota-row {
+  position: relative; flex: none; display: flex; gap: 6px; border-top: 1px solid #e0e2ef; padding: 3px 0;
+  font-size: 12px; line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums;
+}
+.quota-provider { --tone: var(--sub); flex: 1; min-width: 0; padding: 5px 9px; border-radius: 7px; cursor: default; }
+.quota-provider[data-tone="high"] { --tone: #a75114; }
+.quota-provider[data-tone="normal"] { --tone: #16735b; }
+.quota-provider:is(:hover, :focus-visible) { background: var(--selected); }
+.quota-provider:focus-visible { outline-offset: -2px; }
+.quota-summary { container-type: inline-size; }
+.quota-summary > div:first-child { height: 17px; display: flex; align-items: center; gap: 5px; }
+.quota-summary span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.quota-summary b { margin-left: auto; font-weight: 600; color: var(--tone); }
+.quota-track { height: 3px; margin-top: 4px; background: #dfe1ee; border-radius: 4px; }
+.quota-track[data-unknown="true"] { background: repeating-linear-gradient(110deg, #dfe1ee 0 3px, transparent 3px 5px); }
+.quota-track i { display: block; height: 100%; background: var(--tone); border-radius: inherit; }
+@container (width < 101px) { .quota-summary span { display: none; } }
+@container (width < 52px) {
+  .quota-summary b { display: none; }
+  .quota-summary > div:first-child { justify-content: center; }
+}
+.quota-tip {
+  position: absolute; bottom: calc(100% - 3px); left: 0; right: 0; z-index: 2; padding: 12px;
+  background: var(--paper); border: 1px solid #e0e2ef; border-radius: 11px; box-shadow: 0 6px 22px #20213918;
+  max-height: 60vh; overflow: auto; overflow-wrap: anywhere;
+}
+.quota-tip header { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; }
+.quota-tip b { font-weight: 600; }
+.quota-tip small { margin-left: auto; color: var(--sub); font-size: 12px; }
+.quota-tip p { margin-top: 8px; color: var(--sub); font-weight: 400; }
+.quota-tip strong { color: var(--tone); }
+.quota-detail { display: flex; flex-wrap: wrap; column-gap: 2px; margin-top: 8px; align-items: baseline; }
+.quota-detail > :first-child { min-width: 50px; }
+.quota-detail small { font-size: 11px; }
+.sidebar { container-type: inline-size; }
+@container (width < 221px) {
+  .quota-tip { padding: 9px; }
+  .quota-detail { justify-content: space-between; }
+  .quota-detail small { width: 100%; margin: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quota-tip { animation: quota-appear 140ms ease-out; }
+  @keyframes quota-appear { from { opacity: 0; transform: translateY(3px); } }
+}

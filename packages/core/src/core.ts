@@ -509,7 +509,7 @@ export class Core {
     return this.#memory.status(discussionId);
   }
 
-  /** What an agent said about its subscription, without being asked for it. */
+  /** A subscription report from a discussion or a background check. */
   observeQuota(quota: AgentQuota) {
     if (this.#isClosed) return;
     this.#change(() => {

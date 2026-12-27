@@ -73,12 +73,12 @@ test("an empty answer, an old one and a window that is over are told apart", asy
   const { send, read } = open({ onQuota: () => [] }, { onQuota: () => [plan(100, { state: "exhausted" })] });
   await send().end();
   expect(read()).toMatchObject({ status: "empty", account: null, failedAt: null });
-  expect(read(6 * minute)).toMatchObject({ status: "stale", source: "empty" });
+  expect(read(18 * minute)).toMatchObject({ status: "stale", source: "empty" });
 
   await send().end();
   expect(read()).toMatchObject({ status: "reported", account: { state: "exhausted", meters: [{ usedPercent: 100 }] } });
   expect(read(4 * minute)).toMatchObject({ status: "reported", account: { state: "unknown", meters: [{ usedPercent: null, lastUsedPercent: 100, freshness: "reset-passed" }] } });
-  expect(read(6 * minute)).toMatchObject({ status: "stale", account: { state: "unknown" } });
+  expect(read(18 * minute)).toMatchObject({ status: "stale", account: { state: "unknown" } });
 });
 
 test("an agent that cannot answer is unavailable and not empty, and still gets the message", async () => {
@@ -96,7 +96,7 @@ test("an agent that cannot answer is unavailable and not empty, and still gets t
   await send().end();
   expect(connector.quota("claude-code").snapshot).toBe(known);
   expect(read()).toMatchObject({ status: "reported", failedAt: expect.any(Number), account: { meters: [{ usedPercent: 30 }] } });
-  expect(read(6 * minute)).toMatchObject({ status: "stale", failedAt: expect.any(Number) });
+  expect(read(18 * minute)).toMatchObject({ status: "stale", failedAt: expect.any(Number) });
 
   const empty = open({ onQuota: () => [] }, { onQuota: unable });
   await empty.send().end();
@@ -216,4 +216,117 @@ test.each(["claude-code", "codex"] as const)("the recorded session of %s gives a
   // The recordings leave out how full the windows were.
   expect(readObservation(connector.quota(backendId), Date.now())).toMatchObject({ backendId, status: "reported", account: { state: "available", meters: [] } });
   await connector.closeAll();
+});
+
+test("idle subscriptions refresh independently, without a prompt or a saved session, until shutdown", async () => {
+  const { connector, fakes, seen } = open(
+    { onQuota: () => [plan(30)] }, { onQuota: unable },
+    { onQuota: () => [plan(50, { poolId: "codex" })] },
+  );
+  const stop = new AbortController();
+  vi.useFakeTimers();
+  try {
+    connector.watchQuotas(stop.signal);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen).toHaveLength(2);
+    expect(connector.quota("codex").failedAt).not.toBeNull();
+    const temporary = fakes[0]!.calls.find(({ method }) => method === "new");
+    expect(temporary?.params).toMatchObject({ _meta: { claudeCode: { options: { persistSession: false, tools: [] } } } });
+    expect(fakes[1]!.calls.map(({ method }) => method)).not.toContain("new");
+    await vi.advanceTimersByTimeAsync(3 * minute);
+    expect(seen).toHaveLength(3);
+    expect(connector.quota("codex")).toMatchObject({ failedAt: null, snapshot: { pools: [{ poolId: "codex" }] } });
+    expect(connector.quota("claude-code").snapshot?.pools[0]?.meters[0]?.usedPercent).toBe(30);
+    expect(fakes.map((fake) => fake.prompts())).toEqual([0, 0, 0]);
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(6 * minute);
+    expect(seen).toHaveLength(3);
+  } finally {
+    stop.abort();
+    vi.useRealTimers();
+  }
+});
+
+test("a late background answer cannot overwrite a discussion, and shutdown stops a stuck check", async () => {
+  const pending = Promise.withResolvers<QuotaPool[]>();
+  const asked = Promise.withResolvers<void>();
+  const { connector, fakes, send, read, seen } = open(
+    { onQuota: () => (asked.resolve(), pending.promise) },
+    { isStuck: true },
+    { onQuota: () => [plan(70)] },
+  );
+  const stop = new AbortController();
+  try {
+    connector.watchQuotas(stop.signal);
+    await asked.promise;
+    await send().end();
+    pending.resolve([plan(20)]);
+    await fakes[0]!.adapter.exited;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(read().account?.meters[0]?.usedPercent).toBe(70);
+  } finally {
+    stop.abort();
+  }
+  await fakes[1]!.adapter.exited;
+  expect(seen).toHaveLength(1);
+});
+
+test("Claude waits 15 minutes from the latest discussion report, including after a restart", async () => {
+  vi.useFakeTimers();
+  const stop = new AbortController();
+  const checked = vi.fn(() => [plan(30)]);
+  const connector = new AcpConnector({
+    folder,
+    start: ({ backendId }, _cwd, turn) => fakeAdapter({
+      identity: "account",
+      onQuota: turn ? () => [plan(40)] : backendId === "claude-code" ? checked : () => [],
+    }).adapter,
+  });
+  try {
+    const backendId = "claude-code";
+    connector.restoreQuota({ backendId, snapshot: { backendId, pools: [plan(20)], receivedAt: Date.now() - 10 * minute }, failedAt: null });
+    connector.watchQuotas(stop.signal);
+    await vi.advanceTimersByTimeAsync(4 * minute);
+    expect(checked).not.toHaveBeenCalled();
+    connector.connect(run(), () => {});
+    await vi.advanceTimersByTimeAsync(15 * minute - 1);
+    expect(connector.quota(backendId).snapshot?.pools[0]?.meters[0]?.usedPercent).toBe(40);
+    expect(checked).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(checked).toHaveBeenCalledTimes(1);
+  } finally {
+    stop.abort();
+    vi.useRealTimers();
+    await connector.closeAll();
+  }
+});
+
+test.each(["failure", "empty"])("Claude waits one hour after a background %s, across restarts", async (failure) => {
+  vi.useFakeTimers();
+  const first = new AbortController();
+  const next = new AbortController();
+  const checked = vi.fn(() => [plan(30)]).mockImplementationOnce(failure === "failure" ? unable : () => []);
+  const start = () => new AcpConnector({
+    folder,
+    start: ({ backendId }) => fakeAdapter({ identity: "account", onQuota: backendId === "claude-code" ? checked : () => [] }).adapter,
+  });
+  try {
+    const original = start();
+    original.watchQuotas(first.signal);
+    await vi.advanceTimersByTimeAsync(20 * minute);
+    first.abort();
+    const restarted = start();
+    restarted.restoreQuota(original.quota("claude-code"));
+    restarted.watchQuotas(next.signal);
+    await vi.advanceTimersByTimeAsync(40 * minute - 1);
+    expect(checked).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(checked).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(15 * minute);
+    expect(checked).toHaveBeenCalledTimes(3);
+  } finally {
+    first.abort();
+    next.abort();
+    vi.useRealTimers();
+  }
 });

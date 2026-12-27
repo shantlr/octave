@@ -88,11 +88,16 @@ export interface ObservationReading extends QuotaReading {
 
 const creditPools: Record<BackendId, string> = { "claude-code": "extra_usage", codex: "credits" };
 
-/** Both adapters only send changes, so a quiet period is normal. After this, ask again. */
-const defaultMaxAgeMs = 5 * 60_000;
+const minute = 60_000;
+export const refreshInterval: Record<BackendId, number> = { "claude-code": 15 * minute, codex: 3 * minute };
+
+// Allow a background check to finish before the displayed number goes stale.
+function defaultMaxAgeMs(id: BackendId) {
+  return refreshInterval[id] + 2 * minute;
+}
 
 /** Reads an observation as of `now`. The result has to be read again later, because time alone changes it. */
-export function readObservation({ backendId, snapshot, failedAt }: QuotaObservation, now: number, maxAgeMs = defaultMaxAgeMs): ObservationReading {
+export function readObservation({ backendId, snapshot, failedAt }: QuotaObservation, now: number, maxAgeMs = defaultMaxAgeMs(backendId)): ObservationReading {
   return { ...readQuota(snapshot ?? undefined, now, maxAgeMs), backendId, status: statusOf(snapshot, failedAt, now, maxAgeMs), receivedAt: snapshot?.receivedAt ?? null, failedAt };
 }
 
@@ -111,12 +116,12 @@ function isTooOld({ receivedAt }: QuotaSnapshot, now: number, maxAgeMs: number) 
 }
 
 /** Reads a snapshot as of `now`. Keep the snapshot rather than the result, because time alone changes the result. */
-export function readQuota(snapshot: QuotaSnapshot | undefined, now: number, maxAgeMs = defaultMaxAgeMs): QuotaReading {
+export function readQuota(snapshot: QuotaSnapshot | undefined, now: number, maxAgeMs?: number): QuotaReading {
   const reading: QuotaReading = { source: "none", account: null, models: [], credits: null, unrecognized: [] };
   if (!snapshot) return reading;
   const { backendId, pools } = snapshot;
   reading.source = pools.length === 0 ? "empty" : "reported";
-  const isStale = isTooOld(snapshot, now, maxAgeMs);
+  const isStale = isTooOld(snapshot, now, maxAgeMs ?? defaultMaxAgeMs(backendId));
 
   for (const pool of pools) {
     const read = readPool(pool, now, isStale);

@@ -9,7 +9,7 @@ import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, To
 const port = process.parentPort;
 const send = (message: FromCore) => port.postMessage(message);
 
-let running: { core: Core; record: ReturnType<typeof createDiagnostics>; agent: ScriptedAgent; agents: ReturnType<typeof createAgents>; allowAgentControl: boolean } | undefined;
+let running: { quotaChecks: AbortController; core: Core; record: ReturnType<typeof createDiagnostics>; agent: ScriptedAgent; agents: ReturnType<typeof createAgents>; allowAgentControl: boolean } | undefined;
 
 port.on("message", ({ data }) => {
   const message = data as ToCore;
@@ -31,8 +31,9 @@ async function start(settings: CoreSettings) {
     } catch {
       // A file that cannot be cleaned up can wait until the next start.
     }
-    agents.restoreQuotas(core.quotas);
-    running = { core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
+    const quotaChecks = new AbortController();
+    agents.startQuotas(core.quotas, quotaChecks.signal);
+    running = { quotaChecks, core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");
     send({ type: "ready" });
   } catch (error) {
@@ -48,6 +49,7 @@ const settleTime = 2000;
 function stop() {
   if (!running) process.exit(0);
   const { core, record } = running;
+  running.quotaChecks.abort();
   running = undefined;
   core.close();
   record("core.closed");

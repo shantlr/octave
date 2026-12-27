@@ -49,7 +49,11 @@ const states: Record<PoolReading["state"], string> = { available: "Available", e
 export function describeQuota(quota: AgentQuota | undefined, now: number): QuotaText {
   const observation = quota && toObservation(quota);
   const reading = observation && readObservation(observation, now);
-  if (!reading || reading.status === "none") return { state: "Not known yet", limits: [], note: "The agent reports it when it works on a message." };
+  return describeReading(reading, now);
+}
+
+function describeReading(reading: ObservationReading | undefined, now: number): QuotaText {
+  if (!reading || reading.status === "none") return { state: "Not known yet", limits: [], note: "Octave checks limits automatically when you’re signed in." };
   if (reading.status === "unavailable") return { state: "Unknown", limits: [], note: `The agent could not say it ${formatAge(reading.failedAt!, now)}.` };
   if (reading.status === "empty") return { state: "Not reported", limits: [], note: "The agent gave no data about its subscription." };
 
@@ -89,4 +93,53 @@ function describeWindow(window: string | null) {
   const [, days, hours] = /^P(?:(\d+)D)?(?:T(\d+)H)?$/.exec(window ?? "") ?? [];
   if (days === "7") return "Weekly limit";
   return days ? `${days}-day limit` : hours ? `${hours}-hour limit` : undefined;
+}
+
+function countdown(ms: number) {
+  const minutes = Math.ceil(ms / minute);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}`;
+  return `${Math.floor(hours / 24)}d${hours % 24 ? ` ${hours % 24}h` : ""}`;
+}
+
+function paceFor(meter: MeterReading | undefined, left: number | null, now: number) {
+  if (left === 0) return { tone: "high", title: "Used up", explanation: "" };
+  if (!meter?.resetsAt || left === null) return;
+  const duration = meter.window === "PT5H" ? 5 * hour : meter.window === "P7D" ? 7 * day : null;
+  if (!duration) return;
+  const elapsed = 100 * (1 - (Date.parse(meter.resetsAt) - now) / duration);
+  if (elapsed < 0 || elapsed >= 100) return;
+  const used = 100 - left;
+  const high = used - elapsed >= 10;
+  const weekly = meter.window === "P7D";
+  const window = weekly ? "week" : "5-hour window";
+  const progress = Math.round(elapsed) === 50 ? `halfway through the ${window}` : `with ${Math.round(elapsed)}% of the ${window} elapsed`;
+  return {
+    tone: high ? "high" : "normal",
+    title: high ? "High usage" : "On pace",
+    explanation: `You’ve used ${Math.round(used)}% ${weekly ? "of the weekly limit " : ""}${progress}.`,
+  };
+}
+
+/** Model limits belong in the details. Only account windows constrain the entire subscription. */
+export function summarizeQuota(quota: AgentQuota | undefined, now: number) {
+  const observation = quota && toObservation(quota);
+  const reading = observation && readObservation(observation, now);
+  const { limits, state, note } = describeReading(reading, now);
+  const account = reading?.account;
+  const details = limits.map((limit, index) => {
+    const meter = account?.meters[index];
+    const label = meter?.window === "PT5H" ? "5 hours" : meter?.window === "P7D" ? "Weekly" : limit.label;
+    const until = meter?.resetsAt ? Date.parse(meter.resetsAt) - now : 0;
+    return { ...limit, label, meter, reset: until > 0 ? `Resets in ${countdown(until)}` : limit.reset };
+  });
+  const current = reading?.status === "reported" && reading.failedAt === null && account && account.state !== "unavailable";
+  const tightest = current ? details.filter((item) => item.meter && !item.isOld && item.left !== null).sort((a, b) => a.left! - b.left!)[0] : undefined;
+  const left = current && account.state === "exhausted" ? 0 : tightest?.left ?? null;
+  const selected = tightest?.left === left ? tightest : undefined;
+  const pace = paceFor(selected?.meter, left, now);
+  const percent = left === null ? "—" : left > 0 && left < 1 ? "<1%" : `${Math.floor(left)}%`;
+  const updated = reading?.receivedAt != null ? `Updated ${formatAge(reading.receivedAt, now).replace(" min ", "m ")}` : "";
+  return { details, selected, left, percent, updated, pace, note: left === null ? [state, note].filter(Boolean).join(". ") : "" };
 }

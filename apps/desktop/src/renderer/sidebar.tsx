@@ -1,5 +1,6 @@
 import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
+import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
 import { isMac } from "./shortcuts.ts";
@@ -98,6 +99,9 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
         <div className="brand">
           <img src={mark} alt="" width="36" height="22" />
           Octave
+          <button className="open-settings" aria-label="Settings" data-tip={isMac ? "Settings   ⌘," : "Settings   Ctrl+,"} aria-keyshortcuts="Meta+, Control+," disabled={!workspace} onClick={() => onSettings({ section: "agents" })}>
+            <Icon name="settings" />
+          </button>
         </div>
         <button ref={newButton} className="new-discussion" aria-keyshortcuts={isMac ? "Meta+N" : "Control+N"} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
           <span><span aria-hidden>＋</span> New discussion</span> <small aria-hidden="true">{shortcut}</small>
@@ -147,9 +151,6 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
             </section>
           ))}
         </div>
-        <button className="open-settings" aria-keyshortcuts="Meta+, Control+," disabled={!workspace} onClick={() => onSettings({ section: "agents" })}>
-          <Icon name="settings" /> Settings <kbd>⌘ ,</kbd>
-        </button>
         {instance.profileKind !== "personal" && (
           <footer className="instance">
             <strong data-testid="profile" title={instance.profileId}>
@@ -160,6 +161,7 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
             </span>
           </footer>
         )}
+        {workspace && <SubscriptionRow catalog={workspace.catalog} quotas={workspace.quotas} />}
       </nav>
       {close.dialog}
       <div className="divider" {...dividerProps} />

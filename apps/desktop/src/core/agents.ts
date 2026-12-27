@@ -8,9 +8,9 @@ import { prepareAttachments } from "./attachments.ts";
 import type { CoreSettings } from "./protocol.ts";
 
 /** The only place that decides whether this Octave can reach a real agent. */
-export function createAgents(sample: ScriptedAgent, settings: CoreSettings, record: RecordDiagnostic, onQuota: (quota: AgentQuota) => void): { connector: AgentConnector; stats: () => AcpConnector["stats"]; restoreQuotas: (quotas: AgentQuota[]) => void } {
+export function createAgents(sample: ScriptedAgent, settings: CoreSettings, record: RecordDiagnostic, onQuota: (quota: AgentQuota) => void): { connector: AgentConnector; stats: () => AcpConnector["stats"]; startQuotas: (quotas: AgentQuota[], signal: AbortSignal) => void } {
   const { agents, agentFolder: folder } = settings;
-  if (!agents) return { connector: sample, stats: () => ({ prompts: 0, refreshes: 0 }), restoreQuotas: () => {} };
+  if (!agents) return { connector: sample, stats: () => ({ prompts: 0, refreshes: 0 }), startQuotas: () => {} };
 
   const options: Omit<AcpConnectorOptions, "start" | "source"> = {
     folder,
@@ -38,8 +38,9 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
     return new AcpConnector({ ...options, source: "live", start: (provider, cwd) => startAgent(provider, from, cwd) });
   };
   const live = connect();
-  const restoreQuotas = (quotas: AgentQuota[]) => {
+  const startQuotas = (quotas: AgentQuota[], signal: AbortSignal) => {
     for (const observation of quotas.map(toObservation)) if (observation) live.restoreQuota(observation);
+    if (agents.mode !== "replay") live.watchQuotas(signal);
   };
-  return { connector: new RoutedConnector(sample, live), stats: () => live.stats, restoreQuotas };
+  return { connector: new RoutedConnector(sample, live), stats: () => live.stats, startQuotas };
 }

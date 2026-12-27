@@ -117,12 +117,15 @@ test("a refresh after the reset gives the new window", () => {
 });
 
 test("an old snapshot keeps its values, but no longer counts as current", () => {
-  expect(readPlan([week()], "available", 5 * minute).meters[0]).toMatchObject({ usedPercent: 12, freshness: "current" });
-  for (const age of [5 * minute + 1, -1]) {
+  const codex = [{ ...plan([week()]), poolId: "codex" }];
+  expect(read("codex", codex, 5 * minute).account?.meters[0]?.freshness).toBe("current");
+  expect(read("codex", codex, 5 * minute + 1).account?.meters[0]?.freshness).toBe("stale");
+  expect(readPlan([week()], "available", 17 * minute).meters[0]).toMatchObject({ usedPercent: 12, freshness: "current" });
+  for (const age of [17 * minute + 1, -1]) {
     expect(readPlan([week()], "available", age)).toMatchObject({ state: "unknown", meters: [{ usedPercent: null, lastUsedPercent: 12, resetsAt: later, freshness: "stale" }] });
   }
-  expect(readPlan([week(full)], "exhausted", 6 * minute).state).toBe("unknown");
-  expect(read("claude-code", [plan([week()])], 6 * minute, 10 * minute).account?.state).toBe("available");
+  expect(readPlan([week(full)], "exhausted", 18 * minute).state).toBe("unknown");
+  expect(read("claude-code", [plan([week()])], 6 * minute, 5 * minute).account?.state).toBe("unknown");
 });
 
 test.each([

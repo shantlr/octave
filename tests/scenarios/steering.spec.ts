@@ -397,15 +397,44 @@ test("a crash of Octave during a steer keeps the message, its comment and the ne
   await again.quit();
 });
 
+test("reopening Octave reuses a ten-minute-old Claude report while Codex refreshes", async ({ lab, agents }) => {
+  agents.onAgent = (agent) => {
+    if ("weeklyUsage" in agent) agent.weeklyUsage = 59;
+  };
+  const first = await lab.open("cached-quota", { agents: agents.access });
+  await expect(first.page.getByRole("region", { name: "Subscription limits" }).locator("b")).toHaveText(["99%", "41%"], { timeout: 15_000 });
+  await first.quit();
+
+  const database = new DatabaseSync(join(first.launch.profile.root, "data", "octave.db"));
+  database.exec("UPDATE agent_quota SET content = json_set(content, '$.snapshot.receivedAt', json_extract(content, '$.snapshot.receivedAt') - 600000)");
+  database.close();
+  const programs = agents.claudes.length;
+  agents.onAgent = undefined;
+  const again = await lab.open("cached-quota", { agents: agents.access });
+  const row = again.page.getByRole("region", { name: "Subscription limits" });
+  await expect(row.locator("b")).toHaveText(["99%", "41%"], { timeout: 15_000 });
+  await row.getByRole("group", { name: /^Claude Code/ }).focus();
+  await expect(row.getByRole("tooltip")).toContainText("Updated 10m ago");
+  await again.screenshot("limits-cached");
+  expect(agents.claudes).toHaveLength(programs);
+  await again.quit();
+});
+
 test("the agent choice says what is left of each subscription, and never sells an old number as a new one", async ({ lab, agents }) => {
+  agents.onAgent = (agent) => {
+    if ("weeklyUsage" in agent) agent.weeklyUsage = 59;
+  };
   const first = await lab.open("quota", { agents: agents.access });
-  await prepare(first);
   const subscription = (octave: Instance, name: string) => octave.page.getByRole("group", { name: `${name} subscription` });
   const choice = (octave: Instance) => octave.page.getByRole("button", { name: "Agent for this discussion" });
-  await choice(first).click();
-  await expect(subscription(first, "Claude Code")).toContainText("Not known yet");
-  await first.screenshot("07-quota-unknown");
-  await first.page.keyboard.press("Escape");
+  const row = first.page.getByRole("region", { name: "Subscription limits" });
+  await expect(row.getByRole("group")).toHaveCount(2);
+  await expect(row.locator("b")).toHaveText(["99%", "41%"], { timeout: 15_000 });
+  expect(agents.claudes.flatMap(({ received }) => received)).toHaveLength(0);
+  expect(agents.codexes.flatMap(({ starts }) => starts)).toHaveLength(0);
+  await first.screenshot("limits-startup");
+  agents.onAgent = undefined;
+  await prepare(first);
 
   const { claude, first: message } = await startClaude(first, agents, "Hello");
   const inTwoHours = Math.floor(Date.now() / 1000) + 2 * 3600;
@@ -419,6 +448,42 @@ test("the agent choice says what is left of each subscription, and never sells a
   codex.completes(turn.turnId);
   await expect(stop(first)).toBeHidden();
 
+  const claudeLimit = row.getByRole("group", { name: /^Claude Code/ });
+  const codexLimit = row.getByRole("group", { name: /^Codex/ });
+  await expect(claudeLimit).toContainText("0%");
+  await expect(codexLimit).toContainText("99%");
+  await expect(row.getByText("Claude", { exact: true })).toBeHidden();
+  await first.screenshot("limits-default");
+  await codexLimit.hover();
+  await expect(row.getByRole("tooltip")).toContainText("Weekly");
+  const amount = row.locator(".quota-detail strong");
+  expect((await amount.boundingBox())!.height).toBeLessThanOrEqual(18);
+  await first.screenshot("limits-hover");
+  await first.page.mouse.move(500, 300);
+  const divider = first.page.getByRole("separator", { name: "Resize sidebar" });
+  for (let step = 0; step < 11; step++) await divider.press("ArrowRight");
+  await expect(row.getByText("Claude", { exact: true })).toBeVisible();
+  await claudeLimit.focus();
+  await expect(row.getByRole("tooltip")).toContainText("62% left");
+  await first.screenshot("limits-wide");
+  await first.page.keyboard.press("Escape");
+  await expect(row.getByRole("tooltip")).toBeHidden();
+  for (let step = 0; step < 14; step++) await divider.press("ArrowLeft");
+  await expect(row.getByText("Claude", { exact: true })).toBeHidden();
+  await claudeLimit.focus();
+  await first.screenshot("limits-narrow");
+  // Give each indicator as little room as three subscriptions would have at minimum width.
+  await row.evaluate((element) => { element.style.width = "115px"; });
+  await expect(claudeLimit.getByText("0%", { exact: true })).toBeHidden();
+  await expect(claudeLimit.locator("svg")).toBeVisible();
+  await expect(codexLimit.locator("img")).toBeVisible();
+  expect(await codexLimit.locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  for (const indicator of [claudeLimit, codexLimit]) {
+    await expect(indicator.locator(".quota-track")).toBeVisible();
+  }
+  await expect(row.getByRole("tooltip")).toContainText("62% left");
+  await row.evaluate((element) => { element.style.removeProperty("width"); });
+  await first.page.keyboard.press("Escape");
   await choice(first).click();
   await expect(subscription(first, "Claude Code")).toContainText("62% left");
   await expect(subscription(first, "Claude Code")).toContainText("Used up");
@@ -439,12 +504,18 @@ test("the agent choice says what is left of each subscription, and never sells a
   expect(rows).toHaveLength(2);
 
   const again = await lab.open("quota", { agents: agents.access });
-  // Reading the numbers asks nobody. Opening the choice only asks what the agents offer.
+  const old = again.page.getByRole("region", { name: "Subscription limits" });
+  // Only Codex can answer now. Claude's old numbers must stay historical.
+  await expect(old.locator("b")).toHaveText(["99%", "—"], { timeout: 15_000 });
+  await old.getByRole("group", { name: /^Claude Code/ }).focus();
+  await expect(old.getByRole("tooltip")).toContainText("Was 62% left");
+  await again.screenshot("limits-old");
+  await again.page.keyboard.press("Escape");
   await toCodex(again);
   await choice(again).click();
   await expect(subscription(again, "Claude Code")).toContainText("Last known");
   await expect(subscription(again, "Claude Code")).toContainText("Was 62% left");
-  await expect(subscription(again, "Codex")).toContainText("Was 99% left");
+  await expect(subscription(again, "Codex")).toContainText("99% left");
   await again.screenshot("09-quota-old");
   expect(agents.claudes.flatMap(({ received }) => received)).toHaveLength(1);
   await again.quit();

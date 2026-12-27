@@ -38,6 +38,7 @@ export class FakeClaude {
   /** What it may do without asking. */
   mode: unknown;
   refuseModeChange = false;
+  weeklyUsage: number | undefined;
   #total = 0;
   #answers = new Map<string, (response: Frame) => void>();
   #servers: Servers = {};
@@ -98,6 +99,14 @@ export class FakeClaude {
           account: { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" },
           output_style: "default",
           available_output_styles: ["default"],
+        };
+      case "get_usage":
+        return this.weeklyUsage === undefined ? {} : {
+          session: { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 0, model_usage: {} },
+          subscription_type: "max",
+          rate_limits_available: true,
+          rate_limits: { seven_day: { utilization: this.weeklyUsage, resets_at: null } },
+          behaviors: null,
         };
       case "get_settings":
         return { effective: {}, sources: [], applied: { model, effort: null } };

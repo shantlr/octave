@@ -7,7 +7,8 @@ import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
 import { brainstorming, drafting, isolated, providers, researching, writing, writingMode, type Provider } from "./providers.ts";
-import type { QuotaObservation } from "./quota-meters.ts";
+import { fetchQuota, remainingCooldown } from "./quota-refresh.ts";
+import { refreshInterval, type QuotaObservation } from "./quota-meters.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
 /** Without the numbering, which the connection adds. */
@@ -26,7 +27,7 @@ export interface AcpConnectorOptions {
   batchTime?: number;
   limits?: Partial<Limits>;
   onStats?: (run: AgentRun, stats: SessionStats) => void;
-  /** Hears each new observation. An error in it is dropped, because quota information may never disturb a run. Nothing is asked for it: a session asks once before its message, and agents report changes. */
+  /** Hears each new observation. An error in it is dropped, because quota information may never disturb a run. */
   onQuota?: (observation: QuotaObservation) => void;
   onChecked?: (backendId: BackendId, availability: AgentBackend["availability"], durationMs: number) => void;
 }
@@ -36,7 +37,7 @@ const isolatedTokens = 200_000;
 
 const names: Record<BackendId, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
-/** Talks to real agents. It starts a program only for a message of a person, or when asked to refresh the catalog. */
+/** Talks to real agents. Status checks are independent of discussions. */
 export class AcpConnector implements AgentConnector {
   readonly #options: AcpConnectorOptions;
   #backends: AgentBackend[] = backendIds.map((id) => ({ id, name: names[id], kind: "live", availability: { status: "unchecked" }, models: [], thinkingLevels: [], defaults: { modelId: null, thinkingId: null } }));
@@ -71,6 +72,39 @@ export class AcpConnector implements AgentConnector {
   /** What was known before this start. Newer words are kept. */
   restoreQuota(observation: QuotaObservation) {
     if (!this.#quotas.has(observation.backendId)) this.#quotas.set(observation.backendId, observation);
+  }
+
+  /** Refresh independently of discussions, respecting recent Claude reads across restarts. */
+  watchQuotas(signal: AbortSignal) {
+    for (const id of backendIds) {
+      const poll = async () => {
+        if (signal.aborted) return;
+        const before = this.#quotas.get(id);
+        const delay = before && remainingCooldown(before, Date.now());
+        if (delay) {
+          // A successful discussion read can end a longer failure cooldown.
+          timer = setTimeout(poll, Math.min(delay, refreshInterval[id]));
+          return;
+        }
+        const provider = providers[id];
+        let report: QuotaReport | "signed-out";
+        try {
+          const cwd = this.#folderFor("quota");
+          report = await fetchQuota(provider, this.#options.start(provider, cwd, undefined), cwd, signal);
+        } catch {
+          report = { type: "failed" };
+        }
+        if (signal.aborted) return;
+        // A discussion or sign-out may have supplied newer information during the request.
+        if (this.#quotas.get(id) === before) {
+          if (report === "signed-out") this.#forgetQuota(id);
+          else this.#observeQuota(provider, report);
+        }
+        timer = setTimeout(poll, refreshInterval[id]);
+      };
+      let timer = setTimeout(poll, 0);
+      signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+    }
   }
 
   restoreCatalog(cached: AgentCatalog) {
@@ -302,7 +336,11 @@ export class AcpConnector implements AgentConnector {
 
   /** Nobody is signed in, so the values belong to an account that is gone. */
   #forgetQuota(backendId: BackendId) {
-    if (this.#quotas.has(backendId)) this.#setQuota({ backendId, snapshot: null, failedAt: null });
+    const previous = this.#quotas.get(backendId);
+    const cleared = { backendId, snapshot: null, failedAt: null };
+    // Invalidate any pending answer even if there is nothing to clear in storage.
+    if (previous?.snapshot || previous?.failedAt != null) this.#setQuota(cleared);
+    else this.#quotas.set(backendId, cleared);
   }
 
   #setQuota(observation: QuotaObservation) {

@@ -23,7 +23,7 @@ export interface QuotaPoolReport {
 }
 
 /**
- * The last word of one agent about its subscription, for display only. It is kept across restarts and never asked for,
+ * The last word of one agent about its subscription, for display only. It is kept across restarts,
  * so it can be old. What it means depends on the time at which it is read.
  */
 export interface AgentQuota {
