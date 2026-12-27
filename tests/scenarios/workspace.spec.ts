@@ -326,6 +326,7 @@ test("a decision becomes a brief without the rest of the discussion", async ({ l
   await page.getByRole("button", { name: "Edit decision: Not meant" }).click();
   await page.getByRole("button", { name: "Withdraw" }).click();
   await expect(page.getByRole("checkbox")).toHaveCount(1);
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Ask for the passenger type before showing a price.");
   await page.getByRole("textbox", { name: "Open questions" }).fill("Do groups need one type each?");
   await page.getByRole("textbox", { name: "Acceptance checks" }).fill("A booking without a type opens as before\nThe price waits for the type");
@@ -352,6 +353,7 @@ test("a decision becomes a brief without the rest of the discussion", async ({ l
 
   const again = await lab.open("brief");
   await again.page.getByRole("button", { name: "Handoff" }).click();
+  await again.page.getByRole("button", { name: "Edit brief" }).click();
   await expect(again.page.getByRole("textbox", { name: "Goal" })).toHaveValue("Ask for the passenger type before showing a price.");
   await expect(again.page.getByRole("checkbox")).not.toBeChecked();
   await again.quit();

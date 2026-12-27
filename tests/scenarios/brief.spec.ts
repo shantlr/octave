@@ -83,17 +83,14 @@ test("a discussion becomes a drafted, checked, approved and exported brief", asy
   await octave.message.fill("An unsent thought");
 
   await button(octave, "Handoff").click();
-  await expect(button(octave, "Mark ready")).toBeDisabled();
+  await expect(button(octave, "Approve & implement")).toBeDisabled();
   await page.getByRole("checkbox", { name: "Hide Zanzibar everywhere." }).uncheck();
   await expect(bar(octave)).toContainText("Reads 3 messages and 1 decision");
   await octave.screenshot("70-handoff-start");
 
   await test.step("the window shows what goes out, and exactly that goes out", async () => {
-    await tab(octave, /^Sources/).click();
-    const sources = page.getByRole("group", { name: "Sources" });
-    await expect(sources).toContainText("1 message left out together with a decision that you excluded.");
-    await expect(sources).not.toContainText("Zanzibar");
-    await octave.screenshot("71-what-the-agent-reads");
+    await expect(tab(octave, /^Sources/)).toHaveCount(0);
+    await expect(field(octave, "Goal")).toHaveCount(0);
     await button(octave, "Draft with agent").click();
     await expect(button(octave, "Stop drafting")).toBeVisible();
     const sent = await prompt(octave);
@@ -101,24 +98,26 @@ test("a discussion becomes a drafted, checked, approved and exported brief", asy
     for (const absent of ["Zanzibar", "An unsent thought", "passenger", "/Users"]) expect(sent).not.toContain(absent);
   });
 
-  await test.step("suggestions change nothing until they are chosen", async () => {
+  await test.step("the generated preview needs no field entry or suggestion choices", async () => {
+    const skeleton = page.getByRole("status", { name: "Generating brief" });
+    await expect(skeleton).toBeVisible();
+    await expect(skeleton.locator("div").first()).toHaveCSS("animation-name", "brief-pulse");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(skeleton.locator("div").first()).toHaveCSS("animation-name", "none");
+    await page.keyboard.press("Meta+Enter");
+    expect((await workspace(octave)).briefWork.revisions).toHaveLength(0);
     await answer(octave);
-    await expect(bar(octave)).toContainText("5 sections to review, drafted by Sample");
-    await expect(field(octave, "Goal")).toHaveValue("");
-    await button(octave, "Review suggestions").click();
-    await expect(suggestion(octave, "Open questions")).toContainText(words.open);
-    await suggestion(octave, "Goal").getByText("1 source").click();
-    await expect(suggestion(octave, "Goal")).toContainText("You wrote");
-    await octave.screenshot("72-suggestions");
-    await button(octave, "Add all").click();
-    await expect(page.getByText("All decided.")).toBeVisible();
-    for (const [name, text] of [["Goal", words.goal], ["Acceptance checks", words.check], ["Open questions", words.open], ["Ruled out", words.ruledOut], ["Parked for later", words.parked]] as const) await expect(field(octave, name)).toHaveValue(text);
+    await expect(skeleton).toBeHidden();
+    for (const text of Object.values(words)) await expect(preview(octave)).toContainText(text);
   });
 
-  await tab(octave, /^Preview/).click();
-  await octave.screenshot("73-preview");
   const shown = await preview(octave).textContent();
-  await button(octave, "Mark ready").click();
+  await page.keyboard.press("Meta+Enter");
+  await page.getByRole("dialog", { name: "Implement now" }).waitFor();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await button(octave, "Handoff").click();
+  await button(octave, "Ready").click();
   const approved = page.getByLabel("Approved Markdown");
   await expect(approved).toHaveText(shown!, { useInnerText: false });
   await octave.screenshot("74-ready");
@@ -127,32 +126,78 @@ test("a discussion becomes a drafted, checked, approved and exported brief", asy
   for (const absent of ["Zanzibar", "Noted.", "An unsent thought", "/Users"]) expect(shown).not.toContain(absent);
 
   await test.step("later edits stay out of it", async () => {
+    await octave.page.getByRole("button", { name: "Edit brief" }).click();
     await field(octave, "Goal").fill("Something else entirely.");
     await page.getByRole("checkbox", { name: "Keep the last 40 events." }).uncheck();
-    await expect(approved).toHaveText(shown!);
-    await tab(octave, /^Preview/).click();
     await expect(page.getByText("Changed since Ready 1, which stays as it was.")).toBeVisible();
     await expect(preview(octave)).toContainText("Something else entirely.");
+    await tab(octave, /^Ready/).click();
+    await expect(approved).toHaveText(shown!);
   });
   await octave.quit();
 
   const again = await lab.open("whole");
   await openDiagnostics(again);
   await button(again, "Handoff").click();
+  await again.page.getByRole("button", { name: "Edit brief" }).click();
   await expect(field(again, "Goal")).toHaveValue("Something else entirely.");
   await tab(again, /^Ready/).click();
   expect((await saveTo(again, join(lab.root, "again.md"))).equals(saved)).toBe(true);
   const { runs } = await workspace(again);
   expect(runs.filter(({ discussionId }) => discussionId === diagnostics)).toHaveLength(2);
 
-  await test.step("a source opens in the discussion", async () => {
-    const line = again.page.getByRole("group", { name: "Approved brief" }).getByRole("listitem").filter({ hasText: words.parked }).first();
-    await line.getByText("1 source").click();
-    await line.getByRole("button", { name: "Show in discussion" }).click();
-    await expect(again.page.getByRole("dialog")).toHaveCount(0);
-    await expect(again.page.locator(".bubble").first()).toBeInViewport();
-  });
+  await expect(again.page.getByText("Sources when it was approved")).toHaveCount(0);
   await again.quit();
+});
+
+for (const kind of ["decision", "note"] as const) {
+  test(`unchecking a ${kind} during generation keeps its proposal out of the brief`, async ({ lab }) => {
+    const octave = await lab.open("selection");
+    await openDiagnostics(octave);
+    const text = "Use blue tiles.";
+    if (kind === "decision") await decide(octave, "tiles", text);
+    else await octave.page.evaluate(
+      ([project, body, discussionId]) => (globalThis as unknown as Window).octave.ideas.save("tiles", project, body, { discussionId, entryId: null, quote: "", start: null }),
+      [fixtureIds.octave, text, diagnostics] as const,
+    );
+    await button(octave, "Handoff").click();
+    const selected = octave.page.getByRole("checkbox", { name: text });
+    await selected.check();
+    const proposal = { goal: { text, sources: [kind === "decision" ? "d1" : "n1"] }, openQuestions: [], acceptanceChecks: [], ruledOut: [], parked: [] };
+    await octave.controlAgent({ type: "set-next-draft", steps: [{ type: "text", text: JSON.stringify(proposal) }, { type: "completed" }] });
+    await button(octave, "Draft with agent").click();
+    await expect(button(octave, "Stop drafting")).toBeVisible();
+    await selected.uncheck();
+    await answer(octave);
+    await expect(button(octave, "Review suggestions")).toBeVisible();
+    await expect(preview(octave)).not.toContainText(text);
+    await expect(button(octave, "Approve & implement")).toBeDisabled();
+    await octave.quit();
+  });
+}
+
+test("editing from Ready and pressing Command+Enter submits the new revision", async ({ lab }) => {
+  const octave = await lab.open("revision");
+  await openDiagnostics(octave);
+  await button(octave, "Handoff").click();
+  await button(octave, "Edit brief").click();
+  await field(octave, "Goal").fill("Use blue tiles.");
+  await button(octave, "Approve & implement").click();
+  const launch = octave.page.getByRole("dialog", { name: "Implement now" });
+  await expect(launch).toContainText("Ready 1");
+  await octave.page.keyboard.press("Escape");
+  await expect(octave.page.locator("dialog")).toHaveCount(0);
+  await button(octave, "Handoff").click();
+  await button(octave, "Ready").click();
+  await button(octave, "Edit brief").click();
+  await field(octave, "Goal").fill("Use green tiles.");
+  await expect(preview(octave)).toContainText("Use green tiles.");
+  await field(octave, "Goal").press("Meta+Enter");
+  await expect(launch).toContainText("Ready 2");
+  const { revisions } = (await workspace(octave)).briefWork;
+  expect(revisions[0]?.markdown).toContain("Use blue tiles.");
+  expect(revisions[1]?.markdown).toContain("Use green tiles.");
+  await octave.quit();
 });
 
 test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => {
@@ -162,10 +207,16 @@ test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => 
   await button(octave, "Handoff").click();
   await expect(bar(octave)).toContainText("There is nothing to read yet.");
   await expect(button(octave, "Draft with agent")).toBeDisabled();
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Goal").fill("Show why an agent stopped.");
   const expected = "# New discussion\n\nProject: Octave\n\n## Goal\n\nShow why an agent stopped.\n";
   expect((await saveTo(octave, join(lab.root, "draft.md"))).toString("utf8")).toBe(expected);
-  await button(octave, "Mark ready").click();
+  await button(octave, "Approve & implement").click();
+  await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
+  await octave.page.keyboard.press("Escape");
+  await expect(octave.page.locator("dialog")).toHaveCount(0);
+  await button(octave, "Handoff").click();
+  await button(octave, "Ready").click();
   expect((await saveTo(octave, join(lab.root, "ready.md"))).toString("utf8")).toBe(expected);
   expect((await octave.controlAgent({ type: "stats" })).connections).toBe(0);
   await test.step("a discussion with an approved brief is never an unused placeholder", async () => {
@@ -194,6 +245,7 @@ test("a reply that comes late overwrites nothing, and each section has its own c
   await openDiagnostics(octave);
   await say(octave, Object.values(words).join(" "));
   await button(octave, "Handoff").click();
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Parked for later").fill("My own parked work");
   await field(octave, "Open questions").fill("My first question?");
   await button(octave, "Draft with agent").click();
@@ -210,6 +262,7 @@ test("a reply that comes late overwrites nothing, and each section has its own c
   });
   // The dialog has finished opening.
   await page.getByRole("dialog").evaluate((element) => Promise.all((element as unknown as { getAnimations(): { finished: Promise<unknown> }[] }).getAnimations().map(({ finished }) => finished)).then(() => undefined));
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   const place = await field(octave, "Goal").boundingBox();
   await answer(octave);
   await expect(bar(octave)).toContainText("5 sections to review");
@@ -251,6 +304,7 @@ test("a draft that fails, stops or gets lost leaves the brief usable, and is nev
   await openDiagnostics(octave);
   await say(octave, Object.values(words).join(" "));
   await button(octave, "Handoff").click();
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Goal").fill("My goal.");
   const { connections } = await octave.controlAgent({ type: "stats" });
 
@@ -377,8 +431,8 @@ test("Claude Code gets the chosen records and research tools, and the planning a
   const labelOf = (text: string) => JSON.parse(sent.split("\n").find((line) => line.startsWith("{") && line.includes(text))!).id as string;
   drafting.says(JSON.stringify({ goal: { text: "Show why an agent stopped.", sources: [labelOf("Show why")] }, openQuestions: [{ text: "Is a live chart wanted?", sources: [labelOf("live chart")] }, { text: "Made up?", sources: ["m42"] }], acceptanceChecks: [], ruledOut: [], parked: [] }));
   drafting.result([message!], 1500);
-  await expect(bar(octave)).toContainText("2 sections to review, drafted by Claude Code · Haiku");
-  await button(octave, "Review suggestions").click();
+  await expect(preview(octave)).toContainText("Is a live chart wanted?");
+  await tab(octave, /^Suggestions/).click();
   await expect(suggestion(octave, "Open questions")).toContainText("Only the agent said this");
   await expect(page.getByRole("group", { name: "Suggestions" })).toContainText("1 suggestion was dropped, because the source does not exist.");
   await button(octave, "Draft details").click();

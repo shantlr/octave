@@ -134,14 +134,12 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
 
   await test.step("the approved brief starts it, and only what is missing is asked", async () => {
     await button(octave, "Handoff").click();
+    await octave.page.getByRole("button", { name: "Edit brief" }).click();
     await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
     await page.getByRole("textbox", { name: "Acceptance checks" }).fill("The price is in euros");
-    await button(octave, "Mark ready").click();
-    await expect(page.getByLabel("Approved Markdown")).toContainText("Prices have a currency.");
-    await octave.screenshot("01-ready");
-    // Approval starts nothing.
+    await button(octave, "Approve & implement").click();
+    expect((await workspace(octave)).briefWork.revisions.at(-1)?.markdown).toContain("Prices have a currency.");
     expect((await workspace(octave)).implementations).toEqual([]);
-    await button(octave, "Implement now").click();
     await expect(dialog(octave, "Implement now")).toContainText("Ready 1");
     await expect(button(octave, "Start")).toBeDisabled();
     await pick(octave, root);
@@ -713,9 +711,9 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await octave.row("Octave", "Agent diagnostics").click();
 
   await button(octave, "Handoff").click();
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
-  await button(octave, "Mark ready").click();
-  await button(octave, "Implement now").click();
+  await button(octave, "Approve & implement").click();
   await pick(octave, shop);
   await button(octave, "Choose repository…").click();
   await expect(dialog(octave, "Implement now")).toContainText("2 files in shop have changes that are not committed.");

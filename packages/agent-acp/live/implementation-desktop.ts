@@ -249,10 +249,10 @@ async function brief() {
   await button("Agent diagnostics").first().click();
   if (await button("Stop").isVisible()) await button("Stop").click();
   await button("Handoff").click();
+  await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill('Prices have a currency. Add the line `export const currency = "EUR";` at the end of src/price.ts, and commit it.');
   await page.getByRole("textbox", { name: "Acceptance checks" }).fill("There is exactly one commit\nNo other file is changed");
-  await button("Mark ready").click();
-  await button("Implement now").click();
+  await button("Approve & implement").click();
   await button("Choose repository…").click();
   await page.getByText("2 files in shop have changes that are not committed.").waitFor();
   await chooseAgent(claude);

@@ -46,11 +46,8 @@
 .brief-suggestion-actions button { flex: none; height: 30px; padding: 0 10px; font-size: 13px; }
 
 .brief-evidence summary { width: fit-content; font-size: 12px; color: var(--accent); cursor: pointer; }
-.brief-evidence ul, .brief-panel-scroll > ul { margin-top: 6px; display: grid; gap: 8px; }
-.brief-evidence-list > li { padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.brief-evidence-list small { font-size: 11px; color: var(--sub); }
+.brief-evidence ul { margin-top: 6px; display: grid; gap: 8px; }
 .brief-source { padding: 6px 12px 10px; border-radius: 10px; background: var(--side); }
-.brief-panel-scroll > ul > .brief-source { border: 1px solid var(--line); background: var(--paper); }
 .brief-source-head { min-height: 28px; display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 550; }
 .brief-source-head small { color: var(--warning); font-weight: 400; }
 .brief-source-head .quiet { margin-left: auto; font-size: 12px; font-weight: 400; }
@@ -66,6 +63,21 @@
 
 .brief-design { display: flex; align-items: center; gap: 14px; }
 .brief-design .thumbnail { flex: none; width: 132px; height: 84px; margin: 4px 0; }
-.brief-design-behind { margin-top: 4px; font-size: 12px; color: var(--warning); }
-.brief-design-behind .quiet { height: 24px; margin-left: 6px; padding: 0 6px; font-size: 12px; font-weight: 550; color: var(--accent); }
 .brief-panel-scroll .brief-design { font-size: 13px; }
+
+.brief-heading { display: flex; align-items: center; justify-content: space-between; }
+.brief-heading .quiet { color: var(--accent); }
+.handoff button.brief-design { width: 100%; height: auto; padding: 6px; text-align: left; font-size: 13px; background: var(--side); }
+.handoff button.brief-design:hover { background: var(--selected); }
+.brief-lightbox:popover-open { margin: auto; width: 90vw; height: 88vh; display: flex; flex-direction: column; padding: 12px 0; gap: 8px; background: var(--paper); color: inherit; border: 0; border-radius: 14px; }
+.brief-lightbox .quiet { align-self: end; margin-right: 12px; }
+.brief-lightbox::backdrop { background: rgb(0 0 0 / 35%); }
+.brief-skeleton { flex: 1; min-height: 0; overflow: hidden; padding: 18px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.brief-skeleton div { display: grid; gap: 10px; margin-bottom: 32px; }
+.brief-skeleton b, .brief-skeleton i { height: 10px; border-radius: 5px; background: var(--line); }
+.brief-skeleton b { width: 34%; height: 15px; margin-bottom: 6px; }
+.brief-skeleton i:last-child { width: 72%; }
+@media (prefers-reduced-motion: no-preference) {
+  .handoff[open] .brief-skeleton div { animation: brief-pulse 1s ease-in-out infinite alternate; }
+}
+@keyframes brief-pulse { to { opacity: .45; } }

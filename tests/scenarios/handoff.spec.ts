@@ -34,6 +34,15 @@ async function openHandoff(octave: Instance) {
   await expect(octave.page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
 }
 
+async function approveAndReview(octave: Instance) {
+  await button(octave, "Approve & implement").click();
+  await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
+  await octave.page.keyboard.press("Escape");
+  await expect(octave.page.locator("dialog")).toHaveCount(0);
+  await button(octave, "Handoff").click();
+  await button(octave, "Ready").click();
+}
+
 async function leaveHandoff(octave: Instance) {
   await octave.page.keyboard.press("Escape");
   await expect(octave.page.getByRole("dialog")).toHaveCount(0);
@@ -129,40 +138,37 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     await approveNew(octave, "A1", page("Quiet log", "#e8f4ee", address));
     let frozen = "";
 
-    await test.step("the approved design is offered, and joins only when it is ticked", async () => {
+    await test.step("the approved design joins automatically", async () => {
       await openHandoff(octave);
-      const tick = design(octave).getByRole("checkbox", { name: "A1 · Quiet log" });
-      await expect(tick).not.toBeChecked();
-      await expect(design(octave).frameLocator("iframe").locator("h1")).toHaveText("Quiet log");
+      await expect(design(octave)).toContainText("A1 · Quiet log");
+      await expect(design(octave).frameLocator("iframe").first().locator("h1")).toHaveText("Quiet log");
+      await octave.page.getByRole("button", { name: "Edit brief" }).click();
       await field(octave, "Goal").fill("Show the last events.");
-      await expect(text(octave)).not.toContainText("Artifacts");
-      await tick.check();
+      await design(octave).getByRole("button", { name: /Quiet log/ }).click();
+      await expect(button(octave, "Close preview")).toBeVisible();
+      await expect(design(octave).frameLocator("iframe").last().locator("h1")).toHaveText("Quiet log");
+      await octave.page.keyboard.press("Escape");
+      await expect(field(octave, "Goal")).toHaveValue("Show the last events.");
       const { designs } = await workspace(octave);
       const { id, directionId } = designs.revisions[0]!;
       await expect(text(octave)).toContainText(`## Artifacts\n\n- A1 (design ${directionId}, revision ${id})`);
       await design(octave).scrollIntoViewIfNeeded();
       await screenshot(octave, "80-design-offered");
       frozen = (await text(octave).textContent())!;
-      await button(octave, "Mark ready").click();
+      await approveAndReview(octave);
       await expect(approved(octave)).toContainText("Design when it was approved");
       await screenshot(octave, "81-ready-with-design");
     });
 
-    await test.step("a later approval is shown, and changes nothing by itself", async () => {
+    await test.step("a later approval updates the working brief only", async () => {
+      await octave.page.getByRole("button", { name: "Edit brief" }).click();
       await field(octave, "Goal").fill("Show the last events, and who asked.");
       await leaveHandoff(octave);
       await approveNew(octave, "B1", page("Loud board", "#ffd9c7", address));
       await openHandoff(octave);
-      await expect(design(octave)).toContainText("You approved B1 since. This brief still has A1.");
-      await expect(status(octave, "B1 is approved now, and this brief still has A1.")).toBeVisible();
-      await expect(design(octave).frameLocator("iframe").locator("h1")).toHaveText("Quiet log");
-      await expect(text(octave)).toContainText("- A1 (design");
-      await expect(field(octave, "Goal")).toHaveValue("Show the last events, and who asked.");
-      await design(octave).scrollIntoViewIfNeeded();
-      await screenshot(octave, "82-another-approval");
-      await button(octave, "Use B1").click();
+      await octave.page.getByRole("button", { name: "Edit brief" }).click();
       await expect(text(octave)).toContainText("- B1 (design");
-      await expect(design(octave).frameLocator("iframe").locator("h1")).toHaveText("Loud board");
+      await expect(design(octave).frameLocator("iframe").first().locator("h1")).toHaveText("Loud board");
       await expect(field(octave, "Goal")).toHaveValue("Show the last events, and who asked.");
       await expect(design(octave)).not.toContainText("since");
     });
@@ -218,8 +224,9 @@ test("a brief without a design exports as text, and cancelled or failed exports 
   await openDiagnostics(octave);
   await openHandoff(octave);
   await expect(design(octave)).toHaveCount(0);
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Goal").fill("Only words.");
-  await button(octave, "Mark ready").click();
+  await approveAndReview(octave);
   await expect(approved(octave)).toContainText("Only words.");
   await expect(approved(octave)).not.toContainText("Design when");
 
@@ -258,9 +265,9 @@ test("a design of another discussion, a lost one and raw markup stay out", async
   await addDesign(octave, "own", diagnostics);
   await addDesign(octave, "foreign", checkout);
   await openHandoff(octave);
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Goal").fill("Goal");
-  await design(octave).getByRole("checkbox", { name: "A1 · own" }).check();
-  await button(octave, "Mark ready").click();
+  await approveAndReview(octave);
   await expect(approved(octave)).toContainText("A1 · own");
   const { designs, briefWork } = await workspace(octave);
   const ready = briefWork.revisions[0]!.id;
@@ -301,11 +308,11 @@ test("a design of another discussion, a lost one and raw markup stay out", async
   expect(await asked()).toBe(0);
   expect(readdirSync(lab.root)).not.toContain("octave-handoff");
   await screenshot(again, "87-lost-design");
+  await again.page.getByRole("button", { name: "Edit brief" }).click();
   await field(again, "Goal").fill("Still mine");
   await expect.poll(async () => (await workspace(again)).briefs[diagnostics]!.goal).toBe("Still mine");
   await button(again, "Preview").click();
-  await button(again, "Mark ready").click();
-  await expect(status(again, "This design cannot be part of the brief. Untick it and try again.")).toBeVisible();
+  await expect(text(again)).not.toContainText("Artifacts");
   await again.quit();
 });
 
@@ -319,12 +326,12 @@ test("an agent that drafts gets no page, and another approval meanwhile changes 
   await expect(octave.reply.last()).toContainText("nothing left this computer");
   await addDesign(octave, "first", diagnostics);
   await openHandoff(octave);
-  await design(octave).getByRole("checkbox", { name: "A1 · first" }).check();
   await button(octave, "Draft with agent").click();
   await expect(button(octave, "Stop drafting")).toBeVisible();
+  await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Parked for later").fill("My own words");
   await addDesign(octave, "second", diagnostics);
-  await expect(design(octave)).toContainText("You approved B1 since. This brief still has A1.");
+  await expect(design(octave)).toContainText("B1 · second");
 
   const { lastDraftPrompt } = await octave.controlAgent({ type: "stats" });
   expect(lastDraftPrompt).toContain("The screen shows why an agent stopped.");
@@ -336,7 +343,6 @@ test("an agent that drafts gets no page, and another approval meanwhile changes 
   await button(octave, "Review suggestions").click();
   await button(octave, "Add all").click();
   await expect(field(octave, "Goal")).toHaveValue("The screen shows why an agent stopped.");
-  await button(octave, "Use B1").click();
   await expect.poll(async () => (await workspace(octave)).briefs[diagnostics]).toMatchObject({ goal: "The screen shows why an agent stopped.", parked: "My own words", artifacts: [{ label: "B1", revision: "second" }] });
   await octave.quit();
 });

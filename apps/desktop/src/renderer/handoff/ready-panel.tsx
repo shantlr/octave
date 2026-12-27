@@ -4,7 +4,6 @@ import "../implementation/implementation.css";
 import { Select } from "../select.tsx";
 import type { Designs } from "../studio/studio-state.ts";
 import { DesignPicture } from "./design-choice.tsx";
-import { EvidenceList, type ShowMessage } from "./evidence.tsx";
 
 const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -16,7 +15,6 @@ interface ReadyPanelProps {
   isExporting: boolean;
   status: string;
   onChoose: (id: string) => void;
-  onShow: ShowMessage;
   onCopy: (markdown: string) => void;
   onSave: (name: string, markdown: string) => void;
   onSaveFolder: (revisionId: string) => void;
@@ -25,8 +23,8 @@ interface ReadyPanelProps {
 }
 
 /** An approved brief. It is stored as it was shown, and nothing here writes it anew. */
-export function ReadyPanel({ revisions, revision, workspace, designs, status, isExporting, onChoose, onShow, onCopy, onSave, onSaveFolder, onImplement, onOpen }: ReadyPanelProps) {
-  const { markdown, evidence, title, approvedAt } = revision;
+export function ReadyPanel({ revisions, revision, workspace, designs, status, isExporting, onChoose, onCopy, onSave, onSaveFolder, onImplement, onOpen }: ReadyPanelProps) {
+  const { markdown, title, approvedAt } = revision;
   const reference = briefDesign(revision);
   const design = reference && designs.find(reference.revision ?? undefined);
   const started = workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === revision.id);
@@ -42,12 +40,6 @@ export function ReadyPanel({ revisions, revision, workspace, designs, status, is
               {design && <DesignPicture revision={design} />}
               <p>{design ? `${reference.label} · ${design.title}` : `${reference.label} could not be read.`}</p>
             </div>
-          </>
-        )}
-        {evidence.length > 0 && (
-          <>
-            <h4>Sources when it was approved</h4>
-            <EvidenceList evidence={evidence} workspace={workspace} onShow={onShow} />
           </>
         )}
       </div>
