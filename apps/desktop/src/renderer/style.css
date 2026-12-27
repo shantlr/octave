@@ -70,6 +70,9 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion:hover { background: var(--bubble); }
 .discussion[aria-current="true"] { background: var(--selected); color: var(--accent); }
 .discussion[aria-current="true"]::before { content: ""; position: absolute; left: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.discussion > svg { flex: none; color: var(--accent); }
+.discussion-list > li > .discussion > svg { position: absolute; left: 11px; }
+.discussion-list > li > .discussion:has(> svg)::before { content: none; }
 .discussion .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discussion small { display: flex; align-items: center; gap: 4px; flex: none; max-width: 85px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--accent); }
 .discussion .link { color: var(--sub); }

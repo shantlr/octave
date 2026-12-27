@@ -358,6 +358,27 @@ test("two agents implement in one repository at the same time, and a double clic
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const group = octave.page.locator(".sessions .title");
   await expect(group).toHaveText(["Add a currency", "Remove what is old"]);
+  await test.step("selected and unselected sessions follow the connector and indent their titles", async () => {
+    const parent = (await octave.page.locator(".session-parent .title").boundingBox())!;
+    for (const current of [true, false]) {
+      const session = octave.page.locator(`.sessions .discussion[aria-current="${current}"]`);
+      const connector = await session.evaluate((button) => {
+        const curve = button.ownerDocument.defaultView!.getComputedStyle(button, "::before");
+        return {
+          content: curve.content,
+          stroke: curve.borderBottomWidth,
+          right: button.getBoundingClientRect().left + parseFloat(curve.left) + parseFloat(curve.width) + parseFloat(curve.borderLeftWidth),
+        };
+      });
+      expect(connector.content).not.toBe("none");
+      expect(connector.stroke).not.toBe("0px");
+      const diamond = (await session.locator(":scope > svg").boundingBox())!;
+      const title = (await session.locator(".title").boundingBox())!;
+      expect(diamond.x).toBeGreaterThan(connector.right);
+      expect(title.x).toBeGreaterThan(diamond.x + diamond.width);
+      expect(title.x).toBeGreaterThan(parent.x);
+    }
+  });
   await row(octave, "Agent diagnostics").press("Alt+ArrowDown");
   await expect(octave.page.locator(".discussion-list > li:last-child .sessions .title")).toHaveCount(2);
   const codex = await agents.codex("Remove what is old");

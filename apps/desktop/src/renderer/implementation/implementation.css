@@ -70,7 +70,5 @@
 .scope h2 { margin-right: 40px; overflow-wrap: anywhere; }
 .scope pre { flex: 1; min-height: 80px; margin: 0; padding: 14px 16px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--side); font: 12.5px/1.55 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.discussion > svg { position: absolute; left: 11px; color: var(--accent); }
-.discussion:has(> svg)[aria-current="true"]::before { content: none; }
 .workspace-actions { flex: none; display: flex; align-items: center; gap: 8px; }
 .workspace-actions:empty { display: none; }
