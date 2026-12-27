@@ -1,5 +1,10 @@
+import { spawn } from "node:child_process";
+import { setTimeout as wait } from "node:timers/promises";
+import { join } from "node:path";
+import { electronPath, launchEnvironment } from "../../tools/launch.ts";
+import { readDiagnostics } from "../support/report.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
-import { expectGone } from "../support/processes.ts";
+import { expectGone, isAlive, processTree } from "../support/processes.ts";
 
 /** Answers the system dialog instead of a person, and keeps what it said. */
 const answerQuit = (octave: Instance, button: number) =>
@@ -90,4 +95,29 @@ test("no menu entry closes the window, and the usual ones are still there", asyn
   expect(roles).not.toContain("close");
   expect(roles).toEqual(expect.arrayContaining(["quit", "copy", "paste", "undo", "selectall", "minimize"]));
   await octave.quit();
+});
+
+test("a hidden window shuts down its core when its runner disappears", async ({ lab }) => {
+  test.skip(process.platform === "win32", "Requires a Unix shell");
+  const launch = { ...lab.settings("lost-runner"), hidden: true };
+  const events = () => readDiagnostics(join(launch.profile.root, "logs")).map(({ name }) => name);
+  const runner = spawn("/bin/sh", ["-c", 'export OCTAVE_RUNNER_PID=$$; "$1" "$2" & wait', "runner", electronPath({ hidden: true }), join(lab.run.build, "main.js")], {
+    env: launchEnvironment(launch),
+    stdio: "ignore",
+  });
+  const pid = runner.pid!;
+  let children: number[] = [];
+  try {
+    await expect.poll(events, { timeout: 20_000 }).toContain("window.ready");
+    await wait(2_500); // Stay open through a full launcher check.
+    expect(events()).not.toContain("app.stopping");
+    children = processTree(pid).slice(1);
+    expect(children.length).toBeGreaterThan(0);
+    runner.kill("SIGKILL");
+    await expectGone(children);
+    expect(events()).toContain("core.closed");
+  } finally {
+    if (runner.exitCode === null && !runner.killed) runner.kill();
+    for (const child of children) if (isAlive(child)) process.kill(child, "SIGTERM");
+  }
 });

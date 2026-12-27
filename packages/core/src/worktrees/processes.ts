@@ -25,7 +25,7 @@ interface Process {
 }
 
 /** Own processes that work from inside the folder, such as a terminal or an agent that outlived Octave. Undefined when that cannot be known. */
-export async function countProcessesInside(folder: string): Promise<number | undefined> {
+export async function processesInside(folder: string) {
   const processes = process.platform === "linux" ? readProc() : await runLsof();
   // This process is always in a complete answer.
   if (!processes?.has(process.pid)) return undefined;
@@ -34,7 +34,8 @@ export async function countProcessesInside(folder: string): Promise<number | und
     const starter = processes.get(parent);
     return command === "git" && (parent === process.pid || (starter !== undefined && isOwnGit(starter)));
   };
-  return [...processes.values()].filter((one) => (isInside(folder, one.folder) || isInside(folder, realOrSame(unescape(one.folder)))) && !isOwnGit(one)).length;
+  return [...processes].filter(([, one]) => (isInside(folder, one.folder) || isInside(folder, realOrSame(unescape(one.folder)))) && !isOwnGit(one))
+    .map(([pid, { command }]) => ({ pid, command: command || "Unknown program" }));
 }
 
 function readProc() {

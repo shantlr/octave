@@ -54,7 +54,7 @@ const inheritedVariables = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", 
 
 export function launchEnvironment(launch: Launch) {
   const inherited = inheritedVariables.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]]));
-  return { ...Object.fromEntries(inherited), [launchVariable]: JSON.stringify(launch) } as Record<string, string>;
+  return { ...Object.fromEntries(inherited), ...(launch.hidden && { OCTAVE_RUNNER_PID: String(process.pid) }), [launchVariable]: JSON.stringify(launch) } as Record<string, string>;
 }
 
 /** The same worktree always gets the same profile. A name adds a separate one. */

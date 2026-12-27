@@ -49,7 +49,7 @@ const titles: Record<string, string> = {
   "checkout-missing": "The checkout is not there any more",
   "checkout-unconfirmed": "Octave cannot tell whether the checkout is complete",
   "repository-replaced": "The repository is not the one it was",
-  "writer-unconfirmed": "Something can still be working in the checkout",
+  "writer-unconfirmed": "Check the checkout before continuing",
   "storage-unavailable": "There is no place for checkouts",
   removed: "The checkout was cleaned up",
 };
@@ -103,13 +103,13 @@ export function nameChoice(choice: ImplementationChoice, { status, issue }: Impl
     case "accept-repository":
       return "It is the same repository";
     case "writer-stopped":
-      return "Nothing is running there";
+      return "I confirmed no agent is working here";
   }
 }
 
 /** What a choice cannot undo, where the explanation does not say so already. */
 export const choiceHints: Partial<Record<ImplementationChoice, string>> = {
-  "writer-stopped": "Only when you have looked. Two programs in one checkout can overwrite each other's work.",
+  "writer-stopped": "This unlocks the checkout without stopping any programs. Two writers can overwrite each other’s work.",
 };
 
 const refusals: Partial<Record<Extract<LaunchResult, { status: "rejected" }>["reason"], string>> = {

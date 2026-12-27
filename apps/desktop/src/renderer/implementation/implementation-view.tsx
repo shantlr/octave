@@ -136,6 +136,24 @@ function SetupOutput({ text }: { text: string }) {
   );
 }
 
+function CheckoutProcesses({ processes }: { processes: { command: string; pid: number }[] }) {
+  const groups = Map.groupBy(processes, ({ command }) => command);
+  const list = (
+    <ul className="checkout-processes">
+      {[...groups].map(([command, entries]) => (
+        <li key={command}>{command} ({entries.length === 1 ? "PID" : "PIDs"} {entries.map(({ pid }) => pid).join(", ")})</li>
+      ))}
+    </ul>
+  );
+  if (processes.length <= 5) return list;
+  return (
+    <details>
+      <summary>Show all {processes.length} processes</summary>
+      {list}
+    </details>
+  );
+}
+
 /** What is wrong, and everything that the person can do about it. Nothing here happens by itself. */
 function ImplementationIssue({ implementation, disabled }: { implementation: Implementation; disabled: boolean }) {
   const [problem, setProblem] = useState("");
@@ -156,6 +174,7 @@ function ImplementationIssue({ implementation, disabled }: { implementation: Imp
         <>
           <strong>{explanation.title}</strong>
           {explanation.text && <p>{explanation.text}</p>}
+          {implementation.issue?.processes && <CheckoutProcesses processes={implementation.issue.processes} />}
         </>
       )}
       {choices.length > 0 && (

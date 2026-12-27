@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, renameSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
+import * as processes from "../../src/worktrees/processes.ts";
 import { WorktreeError } from "../../src/worktrees/index.ts";
 import { git, runWorker } from "./fixture.ts";
 import { binding, blockersOf, fixture, worktrees, write, reopen } from "./cleanup-setup.ts";
@@ -60,7 +61,7 @@ test("after a crash, an agent that is still running holds the checkout until it 
   const agent = spawn("sleep", ["60"], { cwd: binding.path });
   try {
     await new Promise((done) => agent.once("spawn", done));
-    expect((await worktrees.recover(request)).writer).toBe("unconfirmed");
+    expect(await worktrees.recover(request)).toMatchObject({ writer: "unconfirmed", processes: expect.arrayContaining([expect.objectContaining({ pid: agent.pid, command: "sleep" })]) });
     await expect(worktrees.openWriter(request)).rejects.toMatchObject({ code: "writer-unconfirmed" });
     // The person can decide that it is only a terminal. Cleanup still sees it.
     expect((await worktrees.recover(request, "writer-stopped")).writer).toBe("none");
@@ -68,6 +69,35 @@ test("after a crash, an agent that is still running holds the checkout until it 
   } finally {
     agent.kill();
     await new Promise((done) => agent.once("close", done));
+  }
+});
+
+test("a failed process scan cannot unlock an interrupted checkout", async () => {
+  const { root, request } = fixture;
+  await runWorker({ root, request, action: "open-writer" });
+  const scan = vi.spyOn(processes, "processesInside").mockResolvedValueOnce(undefined);
+  try {
+    const inspection = await worktrees.recover(request);
+    expect(inspection.writer).toBe("unconfirmed");
+    expect(inspection.processes).toBeUndefined();
+    await expect(worktrees.openWriter(request)).rejects.toMatchObject({ code: "writer-unconfirmed" });
+  } finally {
+    scan.mockRestore();
+  }
+});
+
+test("recovery checks the checkout again after a slow process scan", async () => {
+  const { root, request, folder } = fixture;
+  await runWorker({ root, request, action: "open-writer" });
+  const scan = vi.spyOn(processes, "processesInside").mockImplementationOnce(async () => {
+    renameSync(binding.path, join(folder, "set aside"));
+    mkdirSync(binding.path);
+    return [];
+  });
+  try {
+    await expect(worktrees.recover(request)).resolves.toMatchObject({ state: "blocked", writer: "unconfirmed", issue: { code: "checkout-replaced" } });
+  } finally {
+    scan.mockRestore();
   }
 });
 

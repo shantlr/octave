@@ -24,6 +24,8 @@ export type SetupState = "none" | "waiting" | "running" | "done" | "failed" | "u
 export interface ImplementationIssue {
   code: string;
   message: string;
+  /** Programs observed during the last checkout check, without arguments or paths. */
+  processes?: { pid: number; command: string }[];
   /** Only for `base-moved`: where the branch is now. */
   base?: string;
 }

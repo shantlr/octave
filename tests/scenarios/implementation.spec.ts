@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
@@ -437,8 +439,23 @@ test("a crash repeats neither the setup nor the message", async ({ lab, agents }
   await octave.crash();
 
   const messages = agents.claudes.flatMap(({ received }) => received).length;
-  octave = await open(lab, agents, "crash");
-  await row(octave, "Slow setup").click();
+  const leftovers = Array.from({ length: 6 }, () => spawn("sleep", ["90"], { cwd: claude.folder }));
+  const closed = leftovers.map((child) => once(child, "close"));
+  try {
+    await Promise.all(leftovers.map((child) => once(child, "spawn")));
+    octave = await open(lab, agents, "crash");
+    await row(octave, "Slow setup").click();
+    const summary = issue(octave).locator("summary");
+    await expect(summary).toHaveText("Show all 6 processes", { timeout: 30_000 });
+    await summary.click();
+    const group = issue(octave).getByRole("listitem").filter({ hasText: "sleep (PIDs" });
+    await expect(group).toBeVisible();
+    for (const child of leftovers) await expect(group).toContainText(String(child.pid));
+  } finally {
+    for (const child of leftovers) child.kill();
+    await Promise.all(closed);
+  }
+  await button(octave, "Check again").click();
   await expect(octave.page.getByText("Interrupted before the reply was finished. Nothing was sent again.")).toBeVisible();
   expect(agents.claudes.flatMap(({ received }) => received)).toHaveLength(messages);
   expect(readFileSync(join(claude.folder, "src/half.ts"), "utf8")).toContain("half");

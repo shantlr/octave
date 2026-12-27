@@ -319,6 +319,18 @@ function run(launch: Launch, paths: ProfilePaths) {
     // A launcher or terminal that ends Octave cannot answer a question. Chromium installs its own handlers while it
     // starts and turns these signals into a normal quit, so handlers from before this point would be replaced.
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stopAndQuit);
+    // A killed test runner cannot close its hidden window. Leave personal and visible sessions alone.
+    const runner = Number(process.env["OCTAVE_RUNNER_PID"]);
+    if (launch.hidden && profile.kind !== "personal" && Number.isSafeInteger(runner) && runner > 0) {
+      setInterval(() => {
+        try {
+          process.kill(runner, 0);
+        } catch (error) {
+          // A permission error does not mean the launcher has exited.
+          if ((error as NodeJS.ErrnoException).code === "ESRCH") stopAndQuit();
+        }
+      }, 2_000).unref();
+    }
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     // Electron's own menu also has a File menu, whose only entry on macOS is Close Window with ⌘W. Octave has one window

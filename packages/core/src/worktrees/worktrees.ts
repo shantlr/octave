@@ -6,7 +6,7 @@ import { findUnsavedWork } from "./cleanup-checks.ts";
 import { WorktreeError, type CleanupBlocker, type WorktreeCode } from "./errors.ts";
 import { changeGit, commitOf, git, hasRef, listAdminFolders, listWorktrees, readIfPresent, writeToken, type AdminFolder } from "./git.ts";
 import { canonicalPath, checkAbsolute, checkId, inodeOf, isInside, isSamePath, nameFor, openRoot, privateFolder, proposeRepositoryId, repositoryNameFor } from "./paths.ts";
-import { countProcessesInside, isInArguments } from "./processes.ts";
+import { processesInside, isInArguments } from "./processes.ts";
 import { Locks, Records, replacedRepository, type ImplementationKey, type WorktreeRecord } from "./records.ts";
 
 export interface PrepareRequest extends ImplementationKey {
@@ -35,6 +35,8 @@ export interface WorktreeInspection {
   issue: { code: WorktreeCode; message: string } | null;
   /** `unconfirmed` when Octave ended before the writer was released. `recover` settles it when no program is left inside. */
   writer: "none" | "active" | "unconfirmed";
+  /** A snapshot for interrupted work. Missing when inspection failed. */
+  processes?: { pid: number; command: string }[];
   /** Somebody ran `git worktree lock`. */
   isLocked: boolean;
   /** The commit that is checked out now. */
@@ -144,8 +146,16 @@ export class Worktrees {
     return this.#operate("recover", key, async (report) => {
       const record = this.#find(key);
       try {
-        if (resolution === undefined) await this.#settleWriter(await this.#reconcile(record, report));
-        else await this.#resolve(record, resolution, report);
+        if (resolution === undefined) {
+          const reconciled = await this.#reconcile(record, report);
+          const inspection = await this.#inspect(reconciled);
+          if (inspection.state === "ready" && inspection.writer === "unconfirmed" && inspection.processes?.length === 0) {
+            this.#records.update(reconciled, { writer: null });
+            return { ...inspection, writer: "none" as const };
+          }
+          return inspection;
+        }
+        await this.#resolve(record, resolution, report);
       } catch (error) {
         if (!(error instanceof WorktreeError) || error.code === "resolution-not-applicable") throw error;
         return { ...(await this.#inspect(this.#find(key))), state: "blocked" as const, issue: { code: error.code, message: error.message } };
@@ -456,11 +466,16 @@ export class Worktrees {
   async #inspect(record: WorktreeRecord): Promise<WorktreeInspection> {
     const inspection = { binding: bindingOf(record), writer: this.#writerState(record), isLocked: false, head: null };
     if (record.state === "removed") return { ...inspection, state: "removed", issue: null };
+    // A replacement folder says nothing about an agent that outlived Octave.
+    const processes = inspection.writer === "unconfirmed" && isRealFolder(record.path) && record.inode === inodeOf(record.path)
+      ? await processesInside(record.path)
+      : undefined;
     const { issue: found, isLocked = false, head = null } = await this.#examine(record);
     const isUnfinished = record.state !== "ready";
     const issue = isUnfinished ? problem(record.state === "removing" ? "cleanup-unfinished" : "creation-unfinished", record) : found;
     return {
       ...inspection,
+      ...(processes && { processes }),
       state: isUnfinished ? "unfinished" : issue ? "blocked" : "ready",
       issue: issue ? { code: issue.code, message: issue.message } : null,
       isLocked,
@@ -485,13 +500,6 @@ export class Worktrees {
       if (Date.now() >= end) throw new WorktreeError("busy", "Git is still finishing an operation that was interrupted. Try again in a moment.");
       await sleep(100);
     }
-  }
-
-  /** An agent of an Octave that crashed can outlive it. When no program is left inside, the next one may start without a question. */
-  async #settleWriter(record: WorktreeRecord) {
-    // Another folder at this path says nothing about the agent.
-    if (!isRealFolder(record.path) || record.inode !== inodeOf(record.path)) return;
-    if (this.#writerState(record) === "unconfirmed" && (await countProcessesInside(record.path)) === 0) this.#records.update(record, { writer: null });
   }
 
   async #reconcile(record: WorktreeRecord, report: Report): Promise<WorktreeRecord> {
@@ -555,7 +563,7 @@ export class Worktrees {
     const writer = this.#writerState(record);
     if (writer !== "none") blockers.push(writerError(writer));
     if (admin.lockReason !== undefined) blockers.push({ code: "checkout-locked", message: "Somebody locked this checkout. Run git worktree unlock when it is no longer needed." });
-    const processes = await countProcessesInside(record.path);
+    const processes = (await processesInside(record.path))?.length;
     if (processes === undefined) blockers.push({ code: "use-unknown", message: "Octave cannot find out whether a program works in this checkout. Install lsof, then try again." });
     else if (processes > 0) blockers.push({ code: "process-inside", count: processes, message: "A program works in this checkout, such as a terminal. Close it or change its folder." });
     return [...blockers, ...(await findUnsavedWork(record.path, admin.folder))].map(({ code, message, count }) => ({ code, message, ...(count !== undefined && { count }) }));

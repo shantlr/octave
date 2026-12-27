@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   branchNameOf,
@@ -591,10 +590,15 @@ const submissionIdOf = ({ id }: Pick<StoredImplementation, "id">) => `launch-${i
 const keyOf = ({ id, worktreeRepositoryId }: StoredImplementation): ImplementationKey | undefined => (worktreeRepositoryId === null ? undefined : { repositoryId: worktreeRepositoryId, implementationId: id });
 
 /** Undefined when an agent may work there. */
-function problemOf({ state, issue, writer, binding }: WorktreeInspection): ImplementationIssue | undefined {
+function problemOf({ state, issue, writer, binding, processes }: WorktreeInspection): ImplementationIssue | undefined {
   if (state === "removed") return { code: "removed", message: `The checkout was cleaned up. Its commits are on ${binding.branch}.` };
   if (state !== "ready") return issue ? issueOf(issue) : unexpected;
-  if (writer === "unconfirmed") return { code: "writer-unconfirmed", message: `Octave ended while something worked in this checkout, and a program is still inside ${existsSync(binding.path) ? binding.path : "it"}. Close it, then check again.` };
+  if (writer === "unconfirmed") {
+    const code = "writer-unconfirmed";
+    if (!processes) return { code, message: "Octave could not check which programs are using this checkout. Check again before continuing." };
+    if (!processes.length) return { code, message: "No programs were found. Check again to unlock the checkout." };
+    return { code, processes, message: "Wait for the programs using this checkout to finish or close them, then check again. Your previous message will not be sent again." };
+  }
   return undefined;
 }
 
