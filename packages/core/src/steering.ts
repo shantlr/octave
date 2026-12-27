@@ -65,9 +65,9 @@ export interface Link {
   stopTimer: NodeJS.Timeout | undefined;
 }
 
-export function createLink(discussionId: string, runId: string, origin: AgentRun["origin"], autoPermissions?: boolean): Link {
+export function createLink(discussionId: string, runId: string, origin: AgentRun["origin"], autoPermissions?: boolean, id: string = randomUUID()): Link {
   return {
-    id: randomUUID(), discussionId, origin, ...(autoPermissions !== undefined && { autoPermissions }),
+    id, discussionId, origin, ...(autoPermissions !== undefined && { autoPermissions }),
     runId, part: 1, connection: undefined, state: "open", stopTimer: undefined,
     get isStopped() { return this.stopTimer !== undefined; },
   };

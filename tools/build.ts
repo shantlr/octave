@@ -72,7 +72,7 @@ function processConfig(outDir: string, watch: boolean, input: Record<string, str
 
 function processConfigs(outDir: string, watch: boolean) {
   return [
-    processConfig(outDir, watch, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
+    processConfig(outDir, watch, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts"), runner: join(source, "core/runner.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
     // A sandboxed preload script must be a single CommonJS file.
     processConfig(outDir, watch, { preload: join(source, "preload/preload.ts") }, { format: "cjs", entryFileNames: "preload.cjs" }),
   ];

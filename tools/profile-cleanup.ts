@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, realpathSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Launch } from "../apps/desktop/src/main/launch.ts";
 import { prepareProfile, readProfileMarker } from "../apps/desktop/src/main/profile.ts";
 import { developmentProfileId, developmentProfilesFolder, repositoryRoot } from "./launch.ts";
@@ -41,6 +41,33 @@ function lastWrite(root: string, cutoff: number): number {
   return latest;
 }
 
+/** The desktop lock disappears on quit. A runner may still be waiting for permission. */
+export function hasRunnerJournals(root: string) {
+  const folder = join(root, "data/runners");
+  const info = lstatSync(folder, { throwIfNoEntry: false });
+  return !!info && (!info.isDirectory() || readdirSync(folder).some(name => name.endsWith(".db")));
+}
+
+/** Remove only output retired by this profile. Another dev server may still be starting. */
+export function releaseDevBuild(profile: Launch["profile"], outDir: string) {
+  const marker = ".waiting-for-runners";
+  if (hasRunnerJournals(profile.root)) {
+    writeFileSync(join(outDir, marker), profile.root, { mode: 0o600 });
+    return;
+  }
+  rmSync(outDir, { recursive: true, force: true });
+  const parent = dirname(outDir);
+  const prefix = profile.id + "-";
+  for (const entry of readdirSync(parent, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith(prefix) || !/^[0-9a-f]{8}$/.test(entry.name.slice(prefix.length))) continue;
+    const directory = join(parent, entry.name);
+    const file = join(directory, marker);
+    if (lstatSync(file, { throwIfNoEntry: false })?.isFile() && readFileSync(file, "utf8") === profile.root) {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+}
+
 export function profileStatus(root: string, id: string, registered: string[], now = Date.now()) {
   const stat = (name: string) => lstatSync(join(root, name), { throwIfNoEntry: false });
   if (!lstatSync(root).isDirectory() || !stat("octave-profile.json")?.isFile()) return;
@@ -49,6 +76,7 @@ export function profileStatus(root: string, id: string, registered: string[], no
   if (id.endsWith("-personal") || stat(".keep")) return "Protected";
   if (!stat("data")?.isDirectory() || !stat("user-data")?.isDirectory()) return "Unknown";
   if (stat("user-data/SingletonLock")) return "Locked";
+  if (hasRunnerJournals(root)) return "Runners";
   // A checkout may contain uncommitted changes even if the controlling app is long gone.
   const implementations = stat("data/implementations");
   if (implementations && (!implementations.isDirectory() || readdirSync(join(root, "data/implementations")).length)) return "Implementations";

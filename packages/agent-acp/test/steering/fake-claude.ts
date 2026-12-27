@@ -38,6 +38,7 @@ export class FakeClaude {
   /** What it may do without asking. */
   mode: unknown;
   refuseModeChange = false;
+  holdModeChange?: () => void;
   weeklyUsage: number | undefined;
   #total = 0;
   #answers = new Map<string, (response: Frame) => void>();
@@ -74,6 +75,7 @@ export class FakeClaude {
       this.#answers.get(response.request_id)?.(response.response);
     } else if (frame["type"] === "control_request") {
       const request = frame["request"] as Frame;
+      if (this.holdModeChange && request["subtype"] === "set_permission_mode") return this.holdModeChange();
       if (this.refuseModeChange && request["subtype"] === "set_permission_mode") {
         program.send({ type: "control_response", response: { subtype: "error", request_id: frame["request_id"], error: "Mode unavailable" } });
         return;

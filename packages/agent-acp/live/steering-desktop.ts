@@ -68,6 +68,7 @@ async function write(text: string) {
 async function openDiscussion(selection: AgentSelection) {
   await page.getByRole("button", { name: "New discussion" }).first().click();
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
+  await page.getByRole("dialog", { name: "New discussion" }).waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Agent for this discussion" }).click();
   await choose(page, "Agent", { value: `agent:${selection.backendId}` });
   if (selection.modelId) await choose(page, "Model", { value: selection.modelId }, 30_000);
@@ -81,6 +82,7 @@ const tokensOf = async (discussionId: string | undefined) => reportedTokens((awa
 /** One reply in a discussion of its own, counted before it starts. */
 async function converse(name: string, selection: AgentSelection, prompt: string, during: () => Promise<void>) {
   await openDiscussion(selection);
+  const previous = new Set((await workspace()).runs.map(run => run.discussionId));
   const attempt = await ledger?.reserve(selection.backendId, `steering in the app: ${name}`, tokenLimit);
   const startedAt = Date.now();
   let end = "error";
@@ -91,14 +93,14 @@ async function converse(name: string, selection: AgentSelection, prompt: string,
     await during();
     await stop().waitFor({ state: "hidden", timeout: 90_000 });
   } finally {
-    const run = await newest(selection.backendId).catch(() => undefined);
+    const run = await workspace().then(({ runs }) => runs.findLast(r => !previous.has(r.discussionId) && r.agent.backendId === selection.backendId)).catch(() => undefined);
     end = run?.failure ?? run?.status ?? end;
     tokens = await tokensOf(run?.discussionId).catch(() => null);
     if (attempt !== undefined) settle(ledger!, attempt, { end, elapsedMs: Date.now() - startedAt, tokens, costUsd: run?.usage?.costUsd ?? null });
     for (const pid of processTree(app!.process().pid!)) seen.add(pid);
   }
   const { runs, entries, steers } = await workspace();
-  const { discussionId } = runs.findLast(({ agent }) => agent.backendId === selection.backendId)!;
+  const { discussionId } = runs.find(r => !previous.has(r.discussionId) && r.agent.backendId === selection.backendId)!;
   const own = runs.filter((run) => run.discussionId === discussionId);
   const transcript = entries.filter((entry) => entry.discussionId === discussionId);
   console.log(`\n${name}: ${end}, ${own.length} run(s), ${tokens ?? "unknown"} tokens, ${Date.now() - startedAt} ms`);
@@ -236,7 +238,7 @@ try {
   else await converseInTurn();
 
   await app.close();
-  await wait(500);
+  for (const end = Date.now() + 7000; [...seen].some(isAlive) && Date.now() < end;) await wait(100);
   check(`none of ${seen.size} processes is left`, ![...seen].some(isAlive));
 } finally {
   await app?.close().catch(() => {});

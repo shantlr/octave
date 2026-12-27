@@ -31,6 +31,8 @@ export interface AgentConnection {
   answer(requestId: string, decision: Decision): void;
   /** Asks the agent to stop. The connection confirms with `cancelled`, or with another final message that came first. */
   cancel(): void;
+  /** Drop the observer on core shutdown. Only independent connections can outlive it. */
+  detach?: (() => void) | undefined;
   close(): void;
   /** The program that it started. Missing without one. */
   readonly processId?: number | undefined;
@@ -72,11 +74,14 @@ export interface AgentHandoff {
 }
 
 export interface AgentRun {
+  connectionId?: string;
+  resume?: { sequence: number; pending: string[]; restore(message: SteerableMessage): void };
   runId: string;
   discussionId: string;
   submissionId: string;
   /** What the agent reads. When a new session joins an existing discussion, the handoff comes before the user's message. */
   prompt: string;
+  titleMode?: "first" | "refine";
   titleInstruction?: string;
   /** `scenario` is sample data. It must never reach a live backend, whatever the selection says. */
   origin: "user" | "scenario";
@@ -104,6 +109,8 @@ export interface AgentRun {
  * `onMessage` is never called before `connect` returns.
  */
 export interface AgentConnector {
+  /** Returns the existing request for reattachment. Never starts or resends a prompt. */
+  resume?(connectionId: string): AgentRun | undefined;
   readonly catalog: AgentCatalog;
   onCatalogChange(listener: (catalog: AgentCatalog) => void): void;
   /** Called once at startup with the last known catalog. Must not start a process. */

@@ -50,6 +50,7 @@ function run(launch: Launch, paths: ProfilePaths) {
   let window: BrowserWindow | undefined;
   let core: CoreProcess | undefined;
   /** Known here as well, so quitting can ask without waiting for the core. */
+  const background = new Set<string>();
   const liveRuns = new Map<string, RunStatus>();
   let isStopping = false;
   let isAsking = false;
@@ -120,6 +121,8 @@ function run(launch: Launch, paths: ProfilePaths) {
       }
     }
     if (event.type === "run.changed") {
+      if (isLive(event.run.status) && (launch.agents?.mode === "live" || launch.agents?.mode === "stand-in") && ["claude-code", "codex"].includes(event.run.agent.backendId)) background.add(event.run.id);
+      else background.delete(event.run.id);
       if (isLive(event.run.status)) liveRuns.set(event.run.id, event.run.status);
       else liveRuns.delete(event.run.id);
     }
@@ -182,8 +185,8 @@ function run(launch: Launch, paths: ProfilePaths) {
 
   const askToQuit = async () => {
     isAsking = true;
-    const total = liveRuns.size;
-    const waiting = [...liveRuns.values()].filter((status) => status === "waiting").length;
+    const total = [...liveRuns.keys()].filter(id => !background.has(id)).length;
+    const waiting = [...liveRuns].filter(([id, status]) => !background.has(id) && status === "waiting").length;
     const { response } = await dialog.showMessageBox({
       type: "warning",
       message: total === 1 ? "1 agent is still active" : `${total} agents are still active`,
@@ -312,7 +315,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     // Also for a second quit, which would otherwise overtake the core while it closes the database.
     event.preventDefault();
     if (isStopping || isAsking) return;
-    if (liveRuns.size > 0 && (launch.askBeforeQuit ?? !launch.hidden)) void askToQuit();
+    if ([...liveRuns.keys()].some(id => !background.has(id)) && (launch.askBeforeQuit ?? !launch.hidden)) void askToQuit();
     else stopAndQuit();
   });
 
@@ -356,6 +359,8 @@ function run(launch: Launch, paths: ProfilePaths) {
     }
     if (!launch.hidden) app.dock?.setIcon(join(import.meta.dirname, "icon.png"));
 
+    // A hidden development launcher may exit while its supervised agents keep working.
+    const testOwner = Number(process.env["OCTAVE_TEST_OWNER"]);
     const starting = new CoreProcess(
       {
         profileId: profile.id,
@@ -366,6 +371,7 @@ function run(launch: Launch, paths: ProfilePaths) {
         logPath: join(paths.logs, "core.jsonl"),
         ...(launch.stepDelay !== undefined && { stepDelay: launch.stepDelay }),
         allowAgentControl: profile.kind === "test",
+        ...(profile.kind !== "personal" && Number.isSafeInteger(testOwner) && testOwner > 0 && { testOwner }),
         agentFolder: join(paths.data, "agent-folders"),
         implementationFolder: join(paths.data, "implementations"),
         ...(launch.agents && { agents: launch.agents }),
@@ -376,6 +382,7 @@ function run(launch: Launch, paths: ProfilePaths) {
         onEvent: receive,
         onExit: () => {
           record("core.stopped");
+          background.clear();
           liveRuns.clear();
           if (isStopping) return;
           window?.webContents.send(channels.coreStopped);

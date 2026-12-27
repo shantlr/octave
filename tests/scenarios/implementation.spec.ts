@@ -763,6 +763,7 @@ test("a crash repeats neither the setup nor the message", async ({ lab, agents }
   claude.says("I started.");
   write(claude.folder, { "src/half.ts": "export const half = 1;\n" });
   await expect(octave.reply.last()).toHaveText("I started.");
+  octave.crashRunner();
   await octave.crash();
 
   const messages = agents.claudes.flatMap(({ received }) => received).length;
@@ -994,4 +995,58 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   await claude.message(1);
   expect(claude.folder).not.toBe(root);
   expect((await workspace(octave)).implementations).toHaveLength(1);
+});
+
+test("reopening an active implementation keeps its checkout until the runner releases it", async ({ lab, agents }) => {
+  const original = await open(lab, agents, "active", createApp(lab));
+  await openQuickFix(original, "Check the currency");
+  await start(original);
+  const claude = await agents.claude((await workspace(original)).implementations[0]!.scope.markdown);
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  const finish = claude.startReply("Checking");
+  await expect(original.reply.last()).toHaveText("Checking");
+  await original.app.close();
+  finish(" the price.");
+  const again = await open(lab, agents, "active");
+  await row(again, "Check the currency").click();
+  await expect(again.reply.last()).toHaveText("Checking the price.");
+  await expect(issue(again)).toHaveCount(0);
+  claude.result([first], 100);
+  claude.idle();
+  await expect(button(again, "Stop")).toBeHidden();
+  await again.message.fill("Check tax too");
+  await again.message.press("ControlOrMeta+Enter");
+  const next = await agents.claude("Check tax too");
+  expect(next.folder).toBe(claude.folder);
+  expect(next.resumed).toBe(claude.sessionId);
+  await again.quit();
+});
+
+test("Stop reaches a runner while the agent is silent about a permission mode change", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "held", createApp(lab));
+  await openQuickFix(octave, "Check the currency");
+  await start(octave);
+  const claude = await agents.claude((await workspace(octave)).implementations[0]!.scope.markdown);
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  claude.says("Checking.");
+  await expect(octave.reply.last()).toHaveText("Checking.");
+  const held = Promise.withResolvers<void>();
+  claude.holdModeChange = held.resolve;
+  await choose(octave.page, "Permissions", { value: "auto" });
+  await held.promise;
+  await octave.message.fill("Also check tax");
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(octave.page.getByRole("group", { name: "Message on its way" })).toBeVisible();
+  await button(octave, "Stop").click();
+  await claude.interrupted();
+  claude.aborted([first], 50);
+  claude.idle();
+  await expect(octave.page.getByText("Stopped. What arrived until then is kept.")).toBeVisible();
+  await expect(octave.page.getByRole("region", { name: "Message not delivered" })).toContainText("Also check tax");
+  expect(claude.received).toHaveLength(1);
+  await octave.quit();
 });

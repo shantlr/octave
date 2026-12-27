@@ -214,7 +214,7 @@ export class Core {
     const age = Date.now() - Date.parse(this.#rates.observedAt);
     // A date in the future comes from a wrong clock, and would otherwise stop every update.
     this.#nextDownload = age < 0 ? 0 : Date.now() - age + day;
-    this.#links.recover();
+    this.#links.recover(id => this.#restore(id));
     const cached = this.#store.cachedCatalog();
     if (cached) options.agent.restoreCatalog(cached);
     options.agent.onCatalogChange((catalog) => {
@@ -242,6 +242,7 @@ export class Core {
       store: this.#store,
       record: options.record,
       catalog: () => options.agent.catalog,
+      runner: id => this.#links.get(id)?.connection?.ended,
       change: (work) => this.#change(work),
       submit: (message) => this.#submit({ ...message, origin: "user" }),
       countEdits: (path) => this.review.countChanges(path),
@@ -708,7 +709,7 @@ export class Core {
     this.#links.track(link);
 
     try {
-      const request: AgentRun = { runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
+      const request: AgentRun = { connectionId: link.id, runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
       const receive = (message: SteerableMessage) => this.#receive(link, message);
       if (implementation) {
         link.connection = connectInWorkspace({
@@ -720,29 +721,12 @@ export class Core {
         });
       } else {
         link.title = new DiscussionTitle(discussion.isTitleProvisional ? "first" : this.#store.canRefineTitle(discussionId) ? "refine" : undefined);
+        if (link.title.mode) request.titleMode = link.title.mode;
         if (link.title.instruction) request.titleInstruction = link.title.instruction;
         if (this.#options.projectsFolder) {
           const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussionId);
           request.brainstormFolder = folder;
-          const refresh = (final = false) => {
-            try {
-              this.#designs.sync(discussionId, scanStudio(folder), final);
-            } catch {
-              this.#options.record("studio.scan-failed", { discussionId });
-            }
-          };
-          let timer: NodeJS.Timeout | undefined;
-          const watcher = watch(folder, { recursive: true }, (_, name) => {
-            if (name && name !== "studio" && !name.startsWith("studio/")) return;
-            clearTimeout(timer);
-            timer = setTimeout(refresh, 300);
-          });
-          watcher.on("error", () => watcher.close());
-          link.closeStudio = () => {
-            watcher.close();
-            clearTimeout(timer);
-            if (!this.#isClosed) refresh(true);
-          };
+          this.#watchStudio(link, folder);
         }
         link.connection = this.#connect({ ...request, ...this.#store.discussionResearch(discussion) }, receive);
         this.#noteSource(runId, link.connection);
@@ -750,6 +734,75 @@ export class Core {
     } catch {
       this.#finish(run, "failed", { failure: "start-failed" });
     }
+  }
+
+  #watchStudio(link: Link, folder: string) {
+    const { discussionId } = link;
+    const refresh = (final = false) => {
+      try {
+        this.#designs.sync(discussionId, scanStudio(folder), final);
+      } catch {
+        this.#options.record("studio.scan-failed", { discussionId });
+      }
+    };
+    let timer: NodeJS.Timeout | undefined;
+    const watcher = watch(folder, { recursive: true }, (_, name) => {
+      if (name && name !== "studio" && !name.startsWith("studio/")) return;
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 300);
+    });
+    watcher.on("error", () => watcher.close());
+    link.closeStudio = () => {
+      watcher.close();
+      clearTimeout(timer);
+      if (!this.#isClosed) refresh(true);
+    };
+  }
+
+  #restore(id: string) {
+    const run = this.#store.findRun(id)!;
+    const request = this.#options.agent.resume?.(run.connectionId);
+    if (!request) return false;
+    const { discussionId, lastSequence } = run;
+    if (request.discussionId !== discussionId) throw Error("Runner discussion mismatch");
+    const link = createLink(discussionId, id, request.origin, request.workspace ? !!request.workspace.autoPermissions : undefined, run.connectionId);
+    if (request.brainstormFolder) {
+      try {
+        this.#watchStudio(link, request.brainstormFolder);
+      } catch {
+        this.#options.record("studio.scan-failed", { discussionId });
+      }
+    }
+    if (!request.workspace && request.runId === id) {
+      link.title = new DiscussionTitle(request.titleMode);
+    }
+    const parts = this.#store.replyIds(id).length;
+    link.part = Math.max(1, parts);
+    let split = false;
+    request.resume = {
+      sequence: lastSequence,
+      pending: this.#store.pendingSteers(discussionId).map(s => s.id),
+      restore: message => {
+        if (message.type === "text") {
+          link.title?.read(message.text);
+          split = false;
+        }
+        if (message.type === "permission") {
+          split = true;
+          // The core can have committed an answer just before losing its connection.
+          const saved = this.#store.findRequest(message.requestId);
+          if (saved?.status === "denied") link.connection?.answer(saved.id, "deny");
+          if (saved?.status === "allowed") link.connection?.answer(saved.id, saved.sessionApproval === "granted" ? "allow-session" : "allow");
+        }
+        if (message.type === "steer-read") split = true;
+        if (message.type === "session" && run.sessionId && !this.#store.hasProviderSession(run.sessionId)) this.#unprovenSessions.set(id, message.providerSessionId);
+        if ("sequence" in message && message.sequence === lastSequence && split && parts) link.part++;
+      },
+    };
+    this.#links.track(link);
+    link.connection = this.#connect(request, message => this.#receive(link, message));
+    if (run.status === "stopping") this.#links.cancel(id);
+    return true;
   }
 
   #connect(request: AgentRun, onMessage: (message: SteerableMessage) => void) {
@@ -1056,7 +1109,7 @@ export class Core {
 
   async #switchPermissions(link: Link, auto: boolean) {
     const applied = await link.connection?.setAutoPermissions?.(auto).catch(() => false);
-    if (this.#links.get(link.discussionId) !== link) return;
+    if (this.#isClosed || this.#links.get(link.discussionId) !== link) return;
     if (applied) {
       link.autoPermissions = auto;
       delete link.permissionChange;

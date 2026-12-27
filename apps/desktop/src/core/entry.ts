@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { isCompletionCommand, isImplementationRead, isReviewRead } from "@octave/contracts";
 import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
+import { supervise } from "./local-runs.ts";
 import { createAgents } from "./agents.ts";
 import { cleanAttachments } from "./attachments.ts";
 import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, ToCore } from "./protocol.ts";
@@ -25,6 +26,12 @@ async function start(settings: CoreSettings) {
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
     const agents = createAgents(agent, settings, record, (quota) => core.observeQuota(quota));
+    const prompts = supervise(agents.connector, settings, quota => core.observeQuota(quota), join(import.meta.dirname, "runner.js"));
+    const stats = agents.stats;
+    agents.stats = () => {
+      const current = stats();
+      return { ...current, prompts: current.prompts + prompts() };
+    };
     const core: Core = new Core({ databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
     try {
       cleanAttachments(dirname(settings.databasePath), () => core.referencedAttachments());

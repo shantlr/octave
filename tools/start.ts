@@ -13,7 +13,7 @@ const profile = developmentProfile(values.profile);
 markCheckout(profile);
 cleanupProfiles();
 const electron = spawn(electronPath({ hidden: values.hidden }), [main], {
-  env: launchEnvironment({ profile, launchId: newId(), branch: currentBranch(), scenario: parseScenario(values.scenario), hidden: values.hidden, ...parseAgents(values.agents), stepDelay: 700 }),
+  env: launchEnvironment({ profile, launchId: newId(), branch: currentBranch(), scenario: parseScenario(values.scenario), hidden: values.hidden, ...parseAgents(values.agents), stepDelay: 700 }, "persistent"),
   stdio: "inherit",
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => electron.kill("SIGTERM"));

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { LaunchError, parseLaunch } from "../src/main/launch.ts";
-import { developmentProfileId, isProfileName } from "../../../tools/launch.ts";
+import { developmentProfileId, isProfileName, launchEnvironment } from "../../../tools/launch.ts";
 import { personalLaunch, prepareProfile } from "../src/main/profile.ts";
 
 let parent: string;
@@ -92,4 +92,12 @@ test("the installed app has one persistent profile that development launchers ca
   expect(prepareProfile(personalLaunch(parent).profile)).toEqual(paths);
   expect(() => prepareProfile({ ...daily.profile, kind: "development" })).toThrow(LaunchError);
   expect(() => parseLaunch(JSON.stringify({ ...daily, agents: undefined }))).toThrow(LaunchError);
+});
+
+test("a hidden dev launcher owns its window but only a temporary launch owns its agents", () => {
+  const launch = { profile: profile("a"), launchId: "test", scenario: "empty" as const, branch: "", hidden: true };
+  const persistent = launchEnvironment(launch, "persistent");
+  expect(persistent["OCTAVE_RUNNER_PID"]).toBe(String(process.pid));
+  expect(persistent["OCTAVE_TEST_OWNER"]).toBeUndefined();
+  expect(launchEnvironment(launch)["OCTAVE_TEST_OWNER"]).toBe(String(process.pid));
 });

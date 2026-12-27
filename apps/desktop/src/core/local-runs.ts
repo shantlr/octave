@@ -1,0 +1,175 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { AgentQuota } from "@octave/contracts";
+import { StartupError, isSteerMessage, type AgentConnector, type AgentRun, type SteerableConnection, type SteerableMessage } from "@octave/core";
+import { Journal, leaseHeld, removeJournal, type Approvals } from "./journal.ts";
+import type { CoreSettings } from "./protocol.ts";
+
+export function supervise(connector: AgentConnector, settings: CoreSettings, quota: (value: AgentQuota) => void, entry: string) {
+  const folder = join(dirname(settings.databasePath), "runners");
+  const direct = connector.connectSteerable?.bind(connector);
+  const approvals = new Map<string, Approvals>();
+  let prompts = 0;
+  function path(id: string) {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("Invalid connection");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const file = join(folder, id + ".db");
+    if (realpathSync(folder) !== folder || (existsSync(file) && realpathSync(file) !== file)) throw Error("Invalid runner folder");
+    return file;
+  }
+  // Quit can land after the final workspace commit but before the last cleanup poll.
+  if (existsSync(folder) && realpathSync(folder) === folder) {
+    for (const name of readdirSync(folder)) {
+      if (!/^[a-f0-9-]{36}\.db$/.test(name)) continue;
+      const file = join(folder, name);
+      if (realpathSync(file) !== file || leaseHeld(file + ".lease") || leaseHeld(file + ".worker")) continue;
+      try {
+        const journal = new Journal(file);
+        const state = journal.state();
+        journal.db.close();
+        if (state.closed && state.done) removeJournal(file);
+      } catch {
+        // Leave unknown versions alone. A live connection checks compatibility below.
+      }
+    }
+  }
+  connector.resume = id => {
+    // Older stores also have connection IDs that predate supervised runs.
+    if (!/^[a-f0-9-]{36}$/.test(id)) return;
+    const file = path(id);
+    if (!existsSync(file)) return;
+    if (!settings.agents || settings.agents.mode === "replay") throw new StartupError("runner-incompatible");
+    const journal = new Journal(file);
+    try {
+      const job = journal.job();
+      if (job.settings.databasePath !== settings.databasePath || job.settings.profileId !== settings.profileId ||
+          job.settings.agents?.mode !== settings.agents?.mode || job.run.connectionId !== id) throw new StartupError("runner-incompatible");
+      const { tool: _tool, historyTools: _history, ...run } = job.run;
+      if (run.workspace) {
+        const mode = journal.db.prepare("SELECT body FROM commands WHERE result='true' ORDER BY id DESC LIMIT 1").get();
+        if (mode) run.workspace.autoPermissions = JSON.parse(String(mode["body"])).auto;
+      }
+      return run;
+    } finally {
+      journal.db.close();
+    }
+  };
+  if (!direct || !settings.agents || settings.agents.mode === "replay") return () => 0;
+  connector.connectSteerable = (run, receive) => {
+    if (!run.connectionId || run.origin !== "user" || !["codex", "claude-code"].includes(run.selection.backendId)) return direct(run, receive);
+    const file = path(run.connectionId);
+    const resume = run.resume;
+    if (!resume) prompts++;
+    const journal = new Journal(file, resume ? undefined : { run, settings, approvals: approvals.get(run.discussionId) });
+    approvals.delete(run.discussionId);
+    return attach(journal, file, run, receive);
+  };
+  return () => prompts;
+
+  function attach(journal: Journal, file: string, run: AgentRun, receive: (message: SteerableMessage) => void): SteerableConnection {
+    const { db } = journal;
+    const pending = new Set(run.resume?.pending);
+    const tools = [run.tool, ...run.historyTools ?? []];
+    const modes = new Map<number, (ok: boolean) => void>();
+    let cursor = 0;
+    let closed = false;
+    let detached = false;
+    let launches = 0;
+    let lastLaunch = 0;
+    const { promise: ended, resolve } = Promise.withResolvers<void>();
+    function launch() {
+      launches++;
+      lastLaunch = Date.now();
+      const child = spawn(process.execPath, [entry, "supervise", file], {
+        detached: true, stdio: "ignore", cwd: folder, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      });
+      child.on("error", () => {});
+      child.unref();
+      return child.pid;
+    }
+    const initial = journal.state();
+    const processId = initial.done || leaseHeld(file + ".lease") ? initial.supervisor : launch();
+    let lastCheck = Date.now();
+    function finish() {
+      clearInterval(timer);
+      for (const settle of modes.values()) settle(false);
+      db.close();
+      resolve();
+    }
+    function poll() {
+      const state = journal.state();
+      if (!state.done && Date.now() - lastCheck > 1000 && Date.now() - lastLaunch > 3000) {
+        lastCheck = Date.now();
+        if (!leaseHeld(file + ".lease")) {
+          if (launches < 3) launch();
+          else if (!leaseHeld(file + ".worker")) {
+            db.exec("UPDATE state SET done=1, closed=1");
+            if (!closed) receive({ type: "disconnected" });
+          }
+        }
+      }
+      if (closed) {
+        if (state.done && !leaseHeld(file + ".lease") && !leaseHeld(file + ".worker")) {
+          finish();
+          removeJournal(file);
+        }
+        return;
+      }
+      for (const [id, settle] of modes) {
+        const result = db.prepare("SELECT result FROM commands WHERE id=?").get(id)?.["result"];
+        if (result) {
+          settle(result === "true");
+          modes.delete(id);
+        }
+      }
+      const rows = journal.read("output", cursor);
+      for (const { id, body, result } of rows) {
+        cursor = id;
+        if (body.type === "message") {
+          const message = body.message;
+          const unsettled = isSteerMessage(message) && pending.has(message.submissionId);
+          if (!unsettled && "sequence" in message && message.sequence <= (run.resume?.sequence ?? 0)) {
+            run.resume?.restore(message);
+            continue;
+          }
+          if (isSteerMessage(message)) pending.delete(message.submissionId);
+          receive(message);
+          if (closed || detached) return;
+        } else if (body.type === "approvals") {
+          if (!run.resume) approvals.set(run.discussionId, body.approvals);
+        } else if (body.type === "quota") quota(body.quota);
+        else if (!result) {
+          const tool = tools.find(t => t?.name === body.name);
+          const answer = body.type === "call" ? tool?.call(body.input) : tool?.onOffered();
+          db.prepare("UPDATE output SET result=? WHERE id=?").run(JSON.stringify(answer ?? { text: "Unavailable", isError: true }), id);
+        }
+      }
+      if (state.done && !rows.length) receive({ type: "disconnected" });
+    }
+    const timer = setInterval(poll, 40);
+    return {
+      source: settings.agents?.mode === "live" ? "live" : "replay",
+      processId, ended,
+      get pendingSteers() { return [...pending]; },
+      steer(id, text) {
+        journal.send("commands", { type: "steer", id, text });
+        pending.add(id);
+      },
+      setAutoPermissions: auto => new Promise(resolve => modes.set(journal.send("commands", { type: "auto", auto }), resolve)),
+      answer(id, decision) {
+        const sent = db.prepare("SELECT 1 FROM commands WHERE json_extract(body, '$.type')='answer' AND json_extract(body, '$.id')=?").get(id);
+        if (!sent) journal.send("commands", { type: "answer", id, decision });
+      },
+      cancel() { db.exec("UPDATE state SET cancelled=1"); },
+      close() {
+        db.exec("UPDATE state SET closed=1");
+        closed = true;
+      },
+      detach() {
+        detached = true;
+        finish();
+      },
+    };
+  }
+}
