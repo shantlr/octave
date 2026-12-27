@@ -73,6 +73,7 @@ Finished work is always tried with real agents too, as [AGENTS.md](AGENTS.md) sa
     pnpm live:research                                         # both agents read a fresh sample value in chat and drafts, supports --rehearse
     pnpm live:brief <scenario>                                 # one draft of a brief, `settled --save` records it
     pnpm live:brief-desktop                                    # a draft beside a reply in a hidden Octave
+    pnpm live:canvas --brainstorm                              # conversational interactive mockup, supports --rehearse
     pnpm live:canvas                                           # mockups on the canvas by both agents, `--rehearse` uses nothing
     pnpm live:capture                                          # what both agents report to the memory, `--rehearse` uses nothing
     pnpm live:evidence                                         # what agents know about merged and reverted work, `--rehearse` uses nothing

@@ -6,6 +6,7 @@ const viewports: Record<Viewport, number | null> = { pane: null, desktop: 1280, 
 
 interface PreviewProps {
   revisionId: string;
+  digest?: string | undefined;
   title: string;
   viewport: Viewport;
   /** Only a picture of it, inside a button. */
@@ -15,11 +16,11 @@ interface PreviewProps {
 }
 
 /**
- * Shows markup from an agent or the clipboard. The empty sandbox gives the frame an origin of its own and takes away scripts, forms,
- * windows and everything automatic. The policy inside the page takes away the network and files. Never add a permission here.
+ * Only the open workspace page may run scripts. Thumbnails, pasted HTML and replies stay static.
  */
-export function Preview({ revisionId, title, viewport, isThumbnail = false, children }: PreviewProps) {
-  const html = useMarkup(revisionId);
+export function Preview({ revisionId, digest, title, viewport, isThumbnail = false, children }: PreviewProps) {
+  const interactive = digest && !isThumbnail;
+  const html = useMarkup(interactive ? undefined : revisionId, digest);
   const design = useMemo(() => (typeof html === "string" ? prepareDesign(html) : undefined), [html]);
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
@@ -39,14 +40,15 @@ export function Preview({ revisionId, title, viewport, isThumbnail = false, chil
     <>
       <div ref={area} className="preview">
         {html === null && <p role={isThumbnail ? undefined : "alert"}>This design could not be read.</p>}
-        {design && size && (
+        {(design || interactive) && size && (
           <iframe
             // A new frame for each revision, so nothing of the last one stays, such as its scroll position.
             key={revisionId}
             title={title}
-            sandbox=""
+            sandbox={interactive ? "allow-scripts" : ""}
             referrerPolicy="no-referrer"
-            srcDoc={design.preview}
+            src={interactive ? `octave-studio://preview/${revisionId}/${digest}` : undefined}
+            srcDoc={design?.preview}
             tabIndex={isThumbnail ? -1 : undefined}
             style={{ left, width, height: size.height / scale, transform: `scale(${scale})` }}
           />

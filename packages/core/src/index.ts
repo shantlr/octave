@@ -1,3 +1,4 @@
+export { verifyRepository } from "./review/git.ts";
 export { Core, type CoreOptions } from "./core.ts";
 export type { MemoryOptions } from "./memory/capture/capture.ts";
 export * from "./agent.ts";

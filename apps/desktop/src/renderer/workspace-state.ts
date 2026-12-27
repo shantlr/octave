@@ -158,6 +158,7 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
     case "brief.draft-changed":
     case "brief.approved":
       return { ...next, briefWork: applyBriefChange(workspace.briefWork, event) };
+    case "design.synced":
     case "design.added":
     case "design.approved":
       return { ...next, designs: applyDesignsChange(workspace.designs, event) };

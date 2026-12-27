@@ -4,8 +4,8 @@ import { writeFileSync } from "node:fs";
 import { Notification } from "electron";
 import { notificationFor, parseSettings, readSettings } from "./notifications.ts";
 import { join } from "node:path";
-import { app, clipboard, dialog, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
-import { attachment, channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
+import { app, clipboard, dialog, protocol, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
+import { designPolicy, attachment, channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
 import { imageTypeOf } from "@octave/core/image";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { attachmentMarker } from "../core/attachments.ts";
@@ -333,6 +333,19 @@ function run(launch: Launch, paths: ProfilePaths) {
     }
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
+    // A separate response policy allows scripts in an opaque sandbox without relaxing the app's script policy.
+    protocol.handle("octave-studio", async ({ url }) => {
+      const match = /^octave-studio:\/\/preview\/(studio-[a-f0-9]{64})\/([a-f0-9]{64})$/.exec(url);
+      if (!core || !match) return new Response(null, { status: 404 });
+      const result = await core.handle({ type: "design.get", revisionId: match[1]! });
+      if (result.status !== "loaded" || result.design.studio?.digest !== match[2]) return new Response(null, { status: 404 });
+      return new Response(result.design.html, { headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": designPolicy + "; sandbox allow-scripts; script-src 'unsafe-inline' data:; worker-src 'none'; frame-src 'none'",
+        "Cache-Control": "no-store",
+        "X-DNS-Prefetch-Control": "off",
+      } });
+    });
     // Electron's own menu also has a File menu, whose only entry on macOS is Close Window with ⌘W. Octave has one window
     // and no tabs, so that key would mostly be pressed by habit.
     if (process.platform === "darwin") {

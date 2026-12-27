@@ -29,26 +29,25 @@ interface StudioOptions {
 const markup = new Map<string, string>();
 
 async function readMarkup(revisionId: string) {
-  const known = markup.get(revisionId);
+  const known = revisionId ? markup.get(revisionId) : undefined;
   if (known !== undefined) return known;
   const result = await window.octave.designs.get(revisionId).catch(() => undefined);
   if (result?.status !== "loaded") return undefined;
-  markup.set(revisionId, result.design.html);
+  if (!result.design.studio) markup.set(revisionId, result.design.html);
   return result.design.html;
 }
 
-/** A revision never changes, so its markup is read once. `null` when it could not be read. */
-export function useMarkup(revisionId: string) {
+export function useMarkup(revisionId: string | undefined, digest?: string) {
   const [loaded, setLoaded] = useState<{ revisionId: string; html: string | null }>();
-  const known = markup.get(revisionId);
+  const known = revisionId ? markup.get(revisionId) : undefined;
   useEffect(() => {
     let isCurrent = true;
-    if (known === undefined) void readMarkup(revisionId).then((html) => isCurrent && setLoaded({ revisionId, html: html ?? null }));
+    if (revisionId && known === undefined) void readMarkup(revisionId).then((html) => isCurrent && setLoaded({ revisionId, html: html ?? null }));
     return () => {
       isCurrent = false;
     };
-  }, [revisionId, known]);
-  return known ?? (loaded?.revisionId === revisionId ? loaded.html : undefined);
+  }, [revisionId, known, digest]);
+  return known ?? (loaded && loaded.revisionId === revisionId ? loaded.html : undefined);
 }
 
 /** Everything about the Studio that outlives its pane. */
@@ -65,6 +64,17 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   useLayoutEffect(() => {
     latest.current = workspace;
   }, [workspace]);
+
+  // Discover new files even when the discussion was started outside Studio.
+  const seen = useRef<Set<string> | undefined>(undefined);
+  useEffect(() => {
+    if (!workspace) return;
+    const revisions = workspace.designs.revisions.filter(revision => revision.studio);
+    for (const revision of revisions) {
+      if (seen.current && !seen.current.has(revision.id) && !panes.isOpen(revision.discussionId, "studio")) panes.show(revision.discussionId, "studio");
+    }
+    seen.current = new Set(revisions.map(revision => revision.id));
+  }, [workspace, panes]);
 
   const change = (discussionId: string, next: View) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], notice: undefined, ...next } }));
   const problem = (discussionId: string, text: string) => change(discussionId, { notice: { text, isProblem: true } });
@@ -153,22 +163,24 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
       }),
     /** Only writes into the draft. Sending stays with the person and the composer. */
     ask: async (discussionId: string, ask: Exclude<Ask, { type: "changes" }> | DesignRevision) => {
+      if (!workspace) return;
+      const discussion = workspace.discussions.find(({ id }) => id === discussionId)!;
+      const project = workspace.projects.find(({ id }) => id === discussion.homeProjectId)!;
+      const receiver = workspace.runs.find((run) => run.discussionId === discussionId && isLive(run.status))?.agent ?? resolveAgent(workspace.defaultAgent, project, discussion);
+      const files = (receiver?.backendId === "codex" || receiver?.backendId === "claude-code") && !workspace.implementations.some(item => item.discussionId === discussionId);
       let request: Ask;
       if ("type" in ask) request = ask;
-      else {
-        if (!workspace) return;
+      else if (ask.studio) {
+        request = { type: "changes", title: ask.title, label: ask.studio.path };
+      } else {
         const designs = designsOf(workspace.designs, discussionId);
-        const discussion = workspace.discussions.find(({ id }) => id === discussionId)!;
-        const project = workspace.projects.find(({ id }) => id === discussion.homeProjectId)!;
-        // While an agent works, the message goes to that one.
-        const receiver = workspace.runs.find((run) => run.discussionId === discussionId && isLive(run.status))?.agent ?? resolveAgent(workspace.defaultAgent, project, discussion);
         const isKnown = isKnownToAgent(ask, designs, workspace, receiver?.backendId);
         const html = isKnown ? undefined : await readMarkup(ask.id);
         if (!isKnown && html === undefined) return problem(discussionId, "The design could not be read, so nothing was added to your message. Try again.");
         request = { type: "changes", title: ask.title, label: designs.label(ask), ...(html !== undefined && { html }) };
       }
       // Someone may have typed while the markup was read.
-      const { text, cursor: at } = askInDraft(latest.current?.drafts[discussionId] ?? "", request);
+      const { text, cursor: at } = askInDraft(latest.current?.drafts[discussionId] ?? "", request, files && ("type" in ask || !!ask.studio));
       if (text.length > maxMessageLength) return problem(discussionId, "This design is too long to send along with a message.");
       dispatch({ type: "draft", discussionId, text });
       setCursor({ discussionId, at });

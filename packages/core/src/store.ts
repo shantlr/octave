@@ -153,7 +153,14 @@ export class Store {
     if (!discussion) return [];
     const implementation = this.implementations.findByDiscussion(discussionId);
     if (implementation) return implementation.path ? [implementation.path] : [];
-    return [...new Set([discussion.homeProjectId, ...(discussion.researchProjectIds ?? [])].flatMap((id) => this.review.repositories(id).map(({ path }) => path)))];
+    return this.discussionResearch(discussion).researchRoots;
+  }
+
+  discussionResearch(discussion: Discussion) {
+    const paths = (id: string) => this.review.repositories(id).map(({ path }) => path);
+    const home = new Set(paths(discussion.homeProjectId));
+    const researchRoots = [...new Set([...home, ...(discussion.researchProjectIds ?? []).flatMap(paths)])];
+    return { researchRoots, homeRootCount: home.size };
   }
 
   hasDiscussion(id: string) {

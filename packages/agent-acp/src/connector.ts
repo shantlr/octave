@@ -6,7 +6,7 @@ import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHa
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
-import { drafting, isolated, providers, researching, writing, type Provider } from "./providers.ts";
+import { brainstorming, drafting, isolated, providers, researching, writing, type Provider } from "./providers.ts";
 import type { QuotaObservation } from "./quota-meters.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
@@ -97,11 +97,11 @@ export class AcpConnector implements AgentConnector {
   /** Like `connect`, for an owner that lets a person write while the agent works. */
   connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
     const { discussionId, workspace } = run;
-    const provider = workspace ? writing(providerOf(run), workspace) : providerOf(run);
+    const provider = workspace ? writing(providerOf(run), workspace) : run.brainstormFolder ? brainstorming(providerOf(run), run.brainstormFolder) : providerOf(run);
     return this.#open(run, onMessage, {
       provider,
       // Never a guess: without a checkout from the core, there is only the private folder.
-      cwd: workspace?.path ?? this.#folderFor(discussionId),
+      cwd: workspace?.path ?? run.brainstormFolder ?? this.#folderFor(discussionId),
       limits: this.#options.limits,
       released: this.#closing.get(discussionId),
       onClosing: (closing) => {
@@ -176,24 +176,25 @@ export class AcpConnector implements AgentConnector {
     const { promise: ended, resolve: reportEnd } = Promise.withResolvers<void>();
     const scope = JSON.stringify([run.session.id, backendId, provider.mode, cwd, run.workspace?.gitFolders]);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
-    const role = draft ? "draft" : provider.isIsolated || this.#options.source === "replay" ? undefined : run.workspace ? "implementation" : "discussion";
+    const role = draft ? "draft" : provider.isIsolated || this.#options.source === "replay" ? undefined : run.workspace ? "implementation" : run.brainstormFolder ? "brainstorm" : "discussion";
     const canRemember = role === "implementation" || (!draft && !provider.isIsolated && this.#options.source === "replay");
     let approvals = this.#approvals.get(run.discussionId);
     if (canRemember && (!run.session.providerSessionId || approvals?.scope !== scope)) {
       approvals = { scope, commands: new Set() };
       this.#approvals.set(run.discussionId, approvals);
     }
-    const research = role === "discussion" || role === "draft";
+    const research = role === "discussion" || role === "brainstorm" || role === "draft";
     const roots = research ? run.researchRoots : undefined;
     const adapter = this.#options.start(research ? researching(provider, roots) : provider, cwd, run);
     const session = new Session({
       ...(roots && { researchRoots: roots }),
+      ...(run.homeRootCount !== undefined && { homeRootCount: run.homeRootCount }),
       ...(role && { role }),
       ...(canRemember && approvals && { approvedCommands: approvals.commands }),
       provider,
       adapter,
       cwd,
-      prompt: roots && roots.length ? `Read-only project directories for this turn (ignore earlier directory lists). Use absolute paths when reading files: ${JSON.stringify(roots)}\n\n${run.prompt}` : run.prompt,
+      prompt: run.prompt,
       submissionId: run.submissionId,
       selection: { modelId: run.selection.modelId, thinkingId: run.selection.thinkingId },
       ...(run.session.providerSessionId !== null && { providerSessionId: run.session.providerSessionId }),

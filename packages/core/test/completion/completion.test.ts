@@ -154,6 +154,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
   // Whatever came after it goes as well, newest first.
+  database.exec("ALTER TABLE design_revisions DROP COLUMN studio_digest; ALTER TABLE design_revisions DROP COLUMN studio_path;");
   database.exec("ALTER TABLE brief_drafts DROP COLUMN research_incomplete; ALTER TABLE discussion_links DROP COLUMN research;");
   database.exec("DROP TABLE memory_withheld; DROP TABLE memory_older_decisions; DROP TABLE memory_settings; ALTER TABLE memory_tool_use DROP COLUMN started_at; ALTER TABLE memory_deliveries DROP COLUMN was_off;");
   database.exec(`ALTER TABLE runs DROP COLUMN finished_ms; ALTER TABLE runs DROP COLUMN started_ms; ALTER TABLE projects DROP COLUMN auto_permissions; DROP TABLE memory_lifecycle_items; DROP TABLE memory_lifecycle_events; DROP TABLE implementation_completions; DROP TABLE repository_delivery; ALTER TABLE implementations DROP COLUMN target_ref; PRAGMA user_version = ${at}`);

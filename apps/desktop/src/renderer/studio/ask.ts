@@ -25,9 +25,9 @@ function fence(html: string) {
 
 /** What the person wrote, without a request that an earlier click put around it. */
 function ownWords(draft: string) {
-  const [end, at] = [one, three].map((text) => [text, draft.indexOf(`\n\n${text}`)] as const).find(([, index]) => index >= 0) ?? [];
+  const [end, at] = [one, three, designRequest.file, designRequest.files].map((text) => [text, draft.indexOf(`\n\n${text}`)] as const).find(([, index]) => index >= 0) ?? [];
   if (end === undefined || at === undefined) return { start: "", words: draft.trim() === "" ? "" : draft.trimEnd() };
-  const start = /^(?:Mockups? of |Change the mockup “.*?” \([A-Z]+\d+\): )/.exec(draft)?.[0] ?? "";
+  const start = /^(?:Mockups? of |Change the mockup “.*?” \([\w/-]+\): )/.exec(draft)?.[0] ?? "";
   let after = draft.slice(at + 2 + end.length);
   if (after.startsWith(keep)) after = after.slice(keep.length);
   // The fence is longer than any in the page, so the first one that closes it is the right one.
@@ -36,8 +36,9 @@ function ownWords(draft: string) {
 }
 
 /** Puts the request around what is written already. It takes the place of an earlier request, because two would contradict each other. `cursor` is where the person goes on. */
-export function askInDraft(draft: string, ask: Ask): { text: string; cursor: number } {
-  const { start, end } = (parts[ask.type] as (ask: Ask) => { start: string; end: string })(ask);
+export function askInDraft(draft: string, ask: Ask, workspace = false): { text: string; cursor: number } {
+  const { start, end: original } = (parts[ask.type] as (ask: Ask) => { start: string; end: string })(ask);
+  const end = workspace ? original.replace(one, designRequest.file).replace(three, designRequest.files) : original;
   const own = ownWords(draft);
   // Words that stand on their own need no beginning, except to say which page is meant.
   const isStarted = ask.type === "changes" || own.start !== "" || own.words === "";

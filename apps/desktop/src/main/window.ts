@@ -34,7 +34,7 @@ export function createWindow(launch: Launch, onLoadFailed: () => void, { address
   });
   // The only frames inside the page are previews of mockups. A link in one must not take it anywhere.
   window.webContents.on("will-frame-navigate", (event) => {
-    if (!event.isMainFrame) event.preventDefault();
+    if (!event.isMainFrame && !/^octave-studio:\/\/preview\/studio-[a-f0-9]{64}\/[a-f0-9]{64}$/.test(event.url)) event.preventDefault();
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 

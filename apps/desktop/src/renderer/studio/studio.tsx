@@ -32,6 +32,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
     room: () => pane.current!.offsetWidth + pane.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - conversationWidth,
   });
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
+  const invalid = workspace.designs.invalidStudioPaths?.[id];
   const view = control.view(id);
   const base = designs.find(view.revisionId) ?? designs.newest;
   const screen = view.screen === "paste" || !base ? view.screen : (view.screen ?? (designs.directions.length > 1 ? "canvas" : "revision"));
@@ -60,6 +61,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
       <div className="divider studio-divider" {...dividerProps} />
       <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
         {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} onCanvas={toggleCanvas} />}
+        {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
         {view.notice && (
           <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
             {view.notice.text}
@@ -93,7 +95,7 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
         <button type="button" className="outline" disabled={disabled} onClick={() => control.startPaste(discussionId)}>
           Paste HTML
         </button>
-        <small>A request goes into your message, and you send it. When the reply is finished, open its design from there.</small>
+        <small>A request goes into your message, and you send it. Workspace designs appear here automatically. You can also open HTML from a reply.</small>
       </div>
     </>
   );
@@ -147,7 +149,7 @@ function Revision({ discussionId, designs, revision, control, disabled, onCanvas
         <CanvasButton onClick={onCanvas} />
         <CloseButton discussionId={discussionId} control={control} />
       </header>
-      <Preview revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport}>
+      <Preview digest={revision.studio?.digest} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport}>
         {(design) => (
           <div className="studio-facts">
             <span>

@@ -1,8 +1,15 @@
 import { directionLetter, isLive, type ArtifactReference, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type WorkspaceChange } from "@octave/contracts";
+import { createHash, randomUUID } from "node:crypto";
+import { dirname } from "node:path";
+import { branchStudio, openBrainstorm, scanStudio, type StudioPage } from "./workspace.ts";
 import type { Store } from "../store.ts";
 import type { DesignStore } from "./store.ts";
 
+const studioId = (discussionId: string, path: string) => "studio-" + createHash("sha256").update(JSON.stringify([discussionId, path])).digest("hex");
+const directionOf = (path: string) => /\/v[0-9]+$/.test(path) ? dirname(path) : path;
+
 interface DesignsOptions {
+  projectsFolder?: string | undefined;
   store: Store;
   /** Saves everything `work` does together, and then tells the windows. */
   accept: (work: () => WorkspaceChange[]) => { status: "accepted" };
@@ -18,6 +25,72 @@ export class Designs {
     this.#designs = options.store.designs;
   }
 
+  /** Reconcile one complete inventory. During saves, wait for the final scan before removing missing revisions. */
+  sync(discussionId: string, scan: ReturnType<typeof scanStudio>, final = true) {
+    const { pages, present, invalid } = scan;
+    const store = this.#designs;
+    const byPath = new Map(pages.map(page => [page.path, page]));
+    const ordered: StudioPage[] = [];
+    const visited = new Set<string>();
+    const visiting = new Set<string>();
+    const visit = (path: string): boolean => {
+      if (visited.has(path)) return true;
+      const page = byPath.get(path);
+      if (!page || visiting.has(path)) return false;
+      visiting.add(path);
+      const valid = !page.parent || visit(page.parent);
+      visiting.delete(path);
+      if (!valid) {
+        invalid.add(path);
+        return false;
+      }
+      ordered.push(page);
+      visited.add(path);
+      return true;
+    };
+    for (const page of pages) visit(page.path);
+
+    const previous = store.workspaceRevisions(discussionId);
+    const removed = final ? previous.filter(row => !present.has(row.studio!.path)) : [];
+    const errors = [...invalid];
+    const changedErrors = final && JSON.stringify(store.invalid.get(discussionId) ?? []) !== JSON.stringify(errors);
+    if (!ordered.length && !removed.length && !changedErrors) return;
+    this.#options.accept(() => {
+      let changed = changedErrors || removed.length > 0;
+      for (const row of removed) store.remove(row.id);
+      for (const page of ordered) {
+        const id = studioId(discussionId, page.path);
+        const existing = store.find(id);
+        const base = page.parent ? store.find(studioId(discussionId, page.parent)) : undefined;
+        const parentId = base?.id ?? null;
+        const iterate = base && directionOf(page.path) === directionOf(base.studio!.path);
+        const wasIteration = existing?.number !== undefined && existing.number > 1;
+        let directionId = iterate ? base.directionId : !wasIteration ? existing?.directionId : undefined;
+        if (!directionId) {
+          directionId = `direction-${randomUUID()}`;
+          store.addDirection({ id: directionId, discussionId, position: store.nextPosition(discussionId) });
+        }
+        const sameDirection = existing?.directionId === directionId;
+        if (sameDirection && existing.parentId === parentId && existing.studio?.digest === page.digest && existing.title === page.title) continue;
+        const number = sameDirection ? existing.number : store.lastNumber(directionId) + 1;
+        if (existing) {
+          store.move(id, parentId, directionId, number);
+        } else {
+          store.add({ id, discussionId, directionId, number, parentId, title: page.title, source: { kind: "paste" }, createdAt: new Date().toISOString() }, page.html);
+        }
+        store.refresh(id, page.title, page.html, page.path, page.digest);
+        changed = true;
+      }
+      if (!changed) return [];
+      store.pruneDirections(discussionId);
+      if (changedErrors) {
+        if (errors.length) store.invalid.set(discussionId, errors);
+        else store.invalid.delete(discussionId);
+      }
+      return [{ type: "design.synced", designs: store.snapshot() }];
+    });
+  }
+
   handle(command: DesignsCommand): DesignsResults[DesignsCommand["type"]] {
     switch (command.type) {
       case "design.add":
@@ -26,6 +99,20 @@ export class Designs {
         const { revisionId, fromId } = command;
         const from = this.#designs.find(fromId);
         if (!from) return { status: "rejected", reason: "unknown-base" };
+        if (from.studio) {
+          const discussion = this.#options.store.findDiscussion(from.discussionId);
+          if (!discussion || !this.#options.projectsFolder) return { status: "rejected", reason: "unknown-base" };
+          try {
+            const workspace = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussion.id);
+            const path = branchStudio(workspace, from.studio.path, revisionId);
+            this.sync(discussion.id, scanStudio(workspace), false);
+            const id = studioId(discussion.id, path);
+            if (this.#designs.find(id)?.parentId === fromId) return { status: "accepted", revisionId: id };
+          } catch {
+            // A missing source or an incomplete copy must not create a static fallback.
+          }
+          return { status: "rejected", reason: "copy-failed" };
+        }
         const existing = this.#designs.find(revisionId);
         if (existing) return existing.parentId === fromId && existing.source.kind === "branch" ? { status: "accepted", revisionId } : { status: "rejected", reason: "id-conflict" };
         return this.#save({ id: revisionId, discussionId: from.discussionId, title: from.title, source: { kind: "branch" }, html: this.#designs.html(fromId)!, place: { type: "branch", baseId: fromId } });
@@ -42,7 +129,7 @@ export class Designs {
     }
   }
 
-  /** The same for as long as the profile exists, whatever is made or approved later. Only `isApproved` can change. */
+  /** Reads the current contents, including edits made after approval. */
   find(revisionId: string): DesignDocument | undefined {
     const revision = this.#designs.find(revisionId);
     if (!revision) return undefined;
@@ -79,7 +166,7 @@ export class Designs {
   #save({ html, place, ...added }: Pick<DesignRevision, "id" | "discussionId" | "title" | "source"> & { html: string; place: DesignPlace }): { status: "accepted"; revisionId: string } {
     const base = place.type === "separate" ? undefined : this.#designs.find(place.baseId)!;
     this.#options.accept(() => {
-      const direction: DesignDirection | null = place.type === "iterate" ? null : { id: `direction-${added.id}`, discussionId: added.discussionId, position: this.#designs.directions(added.discussionId).length };
+      const direction: DesignDirection | null = place.type === "iterate" ? null : { id: `direction-${added.id}`, discussionId: added.discussionId, position: this.#designs.nextPosition(added.discussionId) };
       if (direction) this.#designs.addDirection(direction);
       const directionId = direction?.id ?? base!.directionId;
       const revision: DesignRevision = { ...added, directionId, number: this.#designs.lastNumber(directionId) + 1, parentId: base?.id ?? null, createdAt: new Date().toISOString() };

@@ -38,6 +38,7 @@ export type DiagnosticName =
   | "command.rejected"
   | "handoff.refused"
   | "handoff.renewed"
+  | "studio.scan-failed"
   | "memory.stale"
   | "brief.folder-exported"
   | "run.started"

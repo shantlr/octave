@@ -1,3 +1,6 @@
+import { watch } from "node:fs";
+import { join } from "node:path";
+import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
 import { randomUUID } from "node:crypto";
 import {
   findSelectionProblem,
@@ -67,6 +70,8 @@ export interface CoreOptions {
   downloadPrices?: () => Promise<string>;
   /** Holds the checkouts of all implementations of this profile, and nothing else. Without it, nothing can be implemented. */
   implementationFolder?: string;
+  /** Profile root for per-project Brainstorm workspaces. */
+  projectsFolder?: string;
   /** What a new profile starts with, and how requests in the background work. Without it, agents may report, and there are no such requests. */
   memory?: MemoryOptions;
   /** For a test that writes records by itself. It belongs to the core from then on. */
@@ -153,7 +158,7 @@ export class Core {
       noteFor: (...message) => this.#memory.previewNote(...message),
     });
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
-    this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
+    this.#designs = new Designs({ store: this.#store, projectsFolder: options.projectsFolder, accept: (work) => this.#accept(work) });
     this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId));
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     const ratesFor = (backendId: string, usage: RunUsage) => (usage.models ? pickRates(this.#rates, backendId, usage.models.map(({ modelId }) => modelId)) : null);
@@ -641,7 +646,29 @@ export class Core {
           onMessage: receive,
         });
       } else {
-        link.connection = this.#connect({ ...request, researchRoots: this.#store.researchRoots(discussionId) }, receive);
+        if (this.#options.projectsFolder) {
+          const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussionId);
+          request.brainstormFolder = folder;
+          const refresh = (final = false) => {
+            try {
+              this.#designs.sync(discussionId, scanStudio(folder), final);
+            } catch {
+              this.#options.record("studio.scan-failed", { discussionId });
+            }
+          };
+          let timer: NodeJS.Timeout | undefined;
+          const watcher = watch(join(folder, "studio"), { recursive: true }, () => {
+            clearTimeout(timer);
+            timer = setTimeout(refresh, 300);
+          });
+          watcher.on("error", () => watcher.close());
+          link.closeStudio = () => {
+            watcher.close();
+            clearTimeout(timer);
+            if (!this.#isClosed) refresh(true);
+          };
+        }
+        link.connection = this.#connect({ ...request, ...this.#store.discussionResearch(discussion) }, receive);
         this.#noteSource(runId, link.connection);
       }
     } catch {
@@ -939,6 +966,7 @@ export class Core {
 
   #closeLink(link: Link) {
     if (link.state !== "open") return;
+    link.closeStudio?.();
     link.state = "closing";
     clearTimeout(link.timer);
     link.connection?.close();

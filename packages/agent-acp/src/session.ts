@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
@@ -6,7 +6,7 @@ import {
   type ClientContext, type McpServerAcpDeclaration, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { Decision, RunFailure } from "@octave/contracts";
-import type { AgentTool } from "@octave/core";
+import { verifyRepository, type AgentTool } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
 import { promptBlocks, systemPrompt, type SessionRole } from "./instructions.ts";
@@ -17,14 +17,52 @@ import { Turn } from "./turn.ts";
 import { shortenPaths, Updates } from "./updates.ts";
 import { readUsage, TokenEstimate } from "./usage.ts";
 
-function isSharedFile(input: unknown, roots: string[] = []) {
-  if (!input || typeof input !== "object" || !("file_path" in input) || typeof input.file_path !== "string" || !isAbsolute(input.file_path)) return false;
+export function workspaceEdit(input: unknown, cwd: string) {
+  if (!input || typeof input !== "object" || !("file_path" in input) || typeof input.file_path !== "string") return false;
+  const path = input.file_path;
+  if (!path.startsWith(cwd + sep)) return false;
+  let current = cwd;
   try {
-    const file = realpathSync.native(input.file_path);
-    return statSync(file).isFile() && roots.some((root) => {
-      const path = relative(realpathSync.native(root), file);
-      return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
-    });
+    for (const part of path.slice(cwd.length + 1).split(sep)) {
+      if (!part || part === "." || part === "..") return false;
+      current += sep + part;
+      const info = lstatSync(current, { throwIfNoEntry: false });
+      if (info && !info.isDirectory() && !(current === path && info.isFile() && info.nlink === 1)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function validRepository(root: string) {
+  try {
+    if (realpathSync.native(root) !== root) return false;
+    await verifyRepository(root);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function sharedRead(name: string | null | undefined, input: unknown, roots: string[] = []) {
+  if (!input || typeof input !== "object") return false;
+  const search = name === "Glob" || name === "Grep";
+  const target = search && "path" in input ? input.path : name === "Read" && "file_path" in input ? input.file_path : undefined;
+  if (typeof target !== "string" || !isAbsolute(target)) return false;
+  // A directory grant only covers searches relative to that directory.
+  const glob = name === "Glob" && "pattern" in input ? input.pattern : name === "Grep" && "glob" in input ? input.glob : undefined;
+  if (glob !== undefined && (typeof glob !== "string" || isAbsolute(glob) || glob.includes("..") || glob.startsWith("~"))) return false;
+  try {
+    const file = realpathSync.native(target);
+    const info = statSync(file);
+    if (!info.isFile() && !(search && info.isDirectory())) return false;
+    for (const root of roots) {
+      const path = relative(root, file);
+      if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) continue;
+      if (await validRepository(root) && realpathSync.native(target) === file) return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -52,6 +90,7 @@ export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { 
 export interface SessionOptions {
   role?: SessionRole;
   researchRoots?: string[];
+  homeRootCount?: number;
   provider: Provider;
   adapter: Adapter;
   cwd: string;
@@ -280,11 +319,25 @@ export class Session {
     const { cwd, selection, providerSessionId, released, tool } = this.#options;
     const provider = server && tool ? offering(this.#options.provider, tool.name) : this.#options.provider;
     await released;
+    // Do not pass stale paths to either the adapter or the model, including on resume.
+    const { researchRoots, homeRootCount } = this.#options;
+    if (researchRoots) {
+      const valid = await Promise.all(researchRoots.map(validRepository));
+      const roots = researchRoots.filter((_, index) => valid[index]);
+      this.#options.researchRoots = roots;
+      const count = valid.slice(0, homeRootCount).filter(Boolean).length;
+      const directories = this.#options.role === "brainstorm" && homeRootCount !== undefined
+        ? { mainProject: roots.slice(0, count), linkedProjects: roots.slice(count) }
+        : roots;
+      if (researchRoots.length || providerSessionId) {
+        this.#options.prompt = `Read-only project directories for this turn (ignore earlier directory lists). Use absolute paths when reading files: ${JSON.stringify(directories)}\n\n${this.#options.prompt}`;
+      }
+    }
     const chosen = { [provider.options.mode]: provider.mode, ...(selection.modelId !== null && { [provider.options.model]: selection.modelId }), ...(selection.thinkingId !== null && { [provider.options.thinking]: selection.thinkingId }) };
     const { role } = this.#options;
     const settings = {
       cwd,
-      ...(this.#options.researchRoots?.length && { additionalDirectories: this.#options.researchRoots }),
+      ...(role !== "brainstorm" && this.#options.researchRoots?.length && { additionalDirectories: this.#options.researchRoots }),
       ...(role && { systemPrompt: systemPrompt(role) }),
       configOptions: Object.entries(chosen).map(([configId, value]) => ({ configId, type: "id" as const, value })),
       ...(provider.sessionMeta && { _meta: provider.sessionMeta }),
@@ -390,14 +443,17 @@ export class Session {
     const { approvedCommands, provider, cwd } = this.#options;
     // A read-only Codex command can ask to run outside its sandbox. Never offer
     // that decision, even for a resumed session, child or remembered command.
-    if (this.#options.role === "discussion" || this.#options.role === "draft") {
+    const brainstorm = this.#options.role === "brainstorm";
+    if (brainstorm || this.#options.role === "discussion" || this.#options.role === "draft") {
       const { subject } = request;
       const tool = provider.backendId === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
-      // Directory grants normally cover these. Only approve a specific, existing file if the adapter asks again.
-      if (this.#options.role === "draft" && allow && tool?.name === "Read" && isSharedFile(tool.rawInput, this.#options.researchRoots)) {
+      if (brainstorm && parent && allow && (tool?.name === "Write" || tool?.name === "Edit") && workspaceEdit(tool.rawInput, cwd)) {
         return { outcome: { outcome: "selected" as const, optionId: allow.optionId } };
       }
-      const reading = this.#options.role === "discussion" && researchTools.includes(tool?.name ?? "");
+      if (allow && tool && (brainstorm || (this.#options.role === "draft" && tool.name === "Read")) && await sharedRead(tool.name, tool.rawInput, this.#options.researchRoots) && !withdrawn.aborted && !this.#stopping()) {
+        return { outcome: { outcome: "selected" as const, optionId: allow.optionId } };
+      }
+      const reading = (brainstorm || this.#options.role === "discussion") && researchTools.includes(tool?.name ?? "");
       if (!reading) {
         this.stats.blockedPermissions++;
         if (this.#options.role === "draft") this.#emit({ type: "activity", activityId: "blocked", tool: "research", title: "Research blocked", status: "failed" });

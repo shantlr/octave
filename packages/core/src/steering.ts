@@ -46,6 +46,7 @@ export function isSteerMessage<Message extends { type: string }>(message: Messag
  * and can then go on with another run.
  */
 export interface Link {
+  closeStudio?: () => void;
   readonly autoPermissions?: boolean;
   /** Every run that the connection worked on has it. */
   readonly id: string;
