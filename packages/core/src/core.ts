@@ -707,6 +707,9 @@ export class Core {
     const { agent } = this.#options;
     const link = this.#links.get(request.discussionId)!;
     const offered = this.#memory.offer(request, link);
+    if (agent.offersTool?.(request.selection.backendId)) {
+      offered.historyTools = this.#store.historyTools(request.discussionId, () => link.state === "open");
+    }
     return this.#memory.attach(offered, link, agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage));
   }
 

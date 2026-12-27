@@ -52,6 +52,7 @@ export interface AgentWorkspace {
  * neither reach files nor allow anything, which is why an agent may use it without a question.
  */
 export interface AgentTool {
+  readOnly?: boolean;
   name: string;
   title: string;
   description: string;
@@ -93,6 +94,7 @@ export interface AgentRun {
   workspace?: AgentWorkspace;
   /** Ends with the connection. An adapter that cannot offer it runs without it, and says nothing. */
   tool?: AgentTool;
+  historyTools?: AgentTool[];
   /** The most tokens that an isolated request may use, as far as the adapter can estimate them. */
   tokenLimit?: number;
 }

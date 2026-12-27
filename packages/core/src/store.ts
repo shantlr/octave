@@ -1,3 +1,4 @@
+import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
@@ -545,6 +546,10 @@ export class Store {
 
   saveDefaultAgent(agent: AgentDefault) {
     this.#run(`INSERT INTO workspace_settings (only_row, default_agent) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET default_agent = excluded.default_agent`, toJson(agent));
+  }
+
+  historyTools(discussionId: string, active: () => boolean) {
+    return historyTools(this.#database, discussionId, active);
   }
 
   /** Rows are only ever added at the end, so a position keeps pointing at the same place. */

@@ -130,10 +130,10 @@ export function brainstorming(provider: Provider, path: string): Provider {
 export const toolServer = "octave";
 
 /** The same agent, which may call the tool of Octave without asking. Everything else asks as before. Codex reads that from the tool itself. */
-export function offering(provider: Provider, toolName: string): Provider {
+export function offering(provider: Provider, ...names: string[]): Provider {
   if (provider.backendId !== "claude-code") return provider;
   const { claudeCode } = provider.sessionMeta as { claudeCode: { options: Record<string, unknown> } };
-  return { ...provider, sessionMeta: { claudeCode: { options: { ...claudeCode.options, allowedTools: [`mcp__${toolServer}__${toolName}`] } } } };
+  return { ...provider, sessionMeta: { claudeCode: { options: { ...claudeCode.options, allowedTools: names.map(name => `mcp__${toolServer}__${name}`) } } } };
 }
 
 /** Additional roots are for reading. Never trust their local settings or start their servers. */

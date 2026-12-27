@@ -5,6 +5,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markd
 import remarkGfm from "remark-gfm";
 import { usePassageHighlights } from "./comments.tsx";
 
+export const OpenSession = createContext<((id: string) => void) | null>(null);
 const IsInLink = createContext(false);
 
 const components: Components = {
@@ -14,7 +15,17 @@ const components: Components = {
   h3: "h4",
   h4: "h5",
   h5: "h6",
-  a: ({ href, children }) => {
+  a: function Link({ href, children }) {
+    const open = useContext(OpenSession);
+    const session = href?.match(/^#session-([\w-]+)$/)?.[1];
+    if (session && open) return (
+      <IsInLink value={true}>
+        <a href={href} draggable={false} onClick={(event) => {
+          event.preventDefault();
+          open(session);
+        }}>{children}</a>
+      </IsInLink>
+    );
     const target = href && localTarget(href);
     if (target) return <FileLink target={target}><IsInLink value={true}>{children}</IsInLink></FileLink>;
     const address = href === undefined ? undefined : webAddress(href);

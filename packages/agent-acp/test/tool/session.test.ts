@@ -45,6 +45,7 @@ test.each([["a new", null, "new"], ["a resumed", "session-1", "resume"]])("%s se
       serverId = (fake.calls.find((call) => call.method === method)!.params as { mcpServers: { serverId: string }[] }).mcpServers[0]!.serverId;
       const input = { name: "report", arguments: { items: [] } };
       outcomes["list"] = await ask(client, serverId, "tools/list", {});
+      outcomes["history"] = await ask(client, serverId, "tools/call", { name: "search_sessions", arguments: {} }, "session-1");
       outcomes["own"] = await ask(client, serverId, "tools/call", input, "session-1");
       for (const [name, request] of Object.entries({
         "another session": () => ask(client, serverId, "tools/call", input, "session-2"),
@@ -58,11 +59,14 @@ test.each([["a new", null, "new"], ["a resumed", "session-1", "resume"]])("%s se
   });
   const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5 });
   const types: string[] = [];
-  const connection = connector.connect(run({ tool, session: { id: "row", providerSessionId } }), ({ type }) => types.push(type));
+  const history = { ...tool, name: "search_sessions", readOnly: true, onOffered() {}, call: () => ({ text: "Match", isError: false }) };
+  const connection = connector.connect(run({ tool, historyTools: [history], session: { id: "row", providerSessionId } }), ({ type }) => types.push(type));
   await vi.waitFor(() => expect(types).toContain("completed"), 3000);
   connection.close();
   await connector.closeAll();
   expect(JSON.stringify(outcomes["list"])).toContain(`"report"`);
+  expect(JSON.stringify(outcomes["list"])).toContain('"readOnlyHint":true');
+  expect(JSON.stringify(outcomes["history"])).toContain("Match");
   expect(JSON.stringify(outcomes["own"])).toContain("Received");
   expect(outcomes).toMatchObject({ "another session": "refused", "no session": "refused", "another tool": "refused", "another server": "refused", "another method": "refused" });
   expect(calls).toEqual([{ items: [] }]);

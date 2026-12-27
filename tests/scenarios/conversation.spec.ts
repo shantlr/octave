@@ -494,3 +494,19 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
+
+test("a session citation opens its closed discussion", async ({ lab }) => {
+  const octave = await openReplay(lab, "citation", "See [Parcel labels](#session-discussion-parcels) for the earlier decision.");
+  await octave.page.evaluate(async project => {
+    const { octave } = globalThis as unknown as Window;
+    await octave.createDiscussion("discussion-parcels", project, "Parcel labels");
+    await octave.closeDiscussion("discussion-parcels");
+  }, fixtureIds.octave);
+  await ask(octave, "Where did we discuss the label?");
+  const link = octave.reply.getByRole("link", { name: "Parcel labels" });
+  await expect(link).toBeVisible();
+  await octave.screenshot("session-citation");
+  await link.click();
+  await expect(octave.page.getByRole("heading", { name: "Parcel labels" })).toBeVisible();
+  await octave.screenshot("session-opened");
+});

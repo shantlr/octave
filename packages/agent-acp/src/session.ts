@@ -54,7 +54,7 @@ export interface SessionOptions {
   released?: Promise<void>;
   handoff?: string;
   /** Left out when the adapter cannot carry it. A reply matters more than the tool. */
-  tool?: AgentTool;
+  tools?: AgentTool[];
   limits?: Partial<Limits>;
   onEvent: (event: SessionEvent) => void;
   /** Each quota answer and update. No event, because it is about the account and not the run. May not throw, because the usage limit is checked after it. */
@@ -224,7 +224,7 @@ export class Session {
     }, this.#limits.start);
     try {
       const { app, initialize, requireSubscription } = connectClient();
-      const tools = this.#options.tool && new ToolServer(this.#options.tool);
+      const tools = this.#options.tools?.length ? new ToolServer(...this.#options.tools) : undefined;
       if (tools) app.onRequest(methods.client.mcp.message, tools.handleRequest);
       connection = app
         .onNotification(methods.client.session.update, ({ params }) => this.#receive(params.sessionId, params.update))
@@ -285,8 +285,8 @@ export class Session {
   }
 
   async #openSession(agent: ClientContext, server: McpServerAcpDeclaration | undefined) {
-    const { cwd, selection, providerSessionId, released, tool } = this.#options;
-    const provider = server && tool ? offering(this.#options.provider, tool.name) : this.#options.provider;
+    const { cwd, selection, providerSessionId, released, tools } = this.#options;
+    const provider = server && tools ? offering(this.#options.provider, ...tools.map(tool => tool.name)) : this.#options.provider;
     await released;
     // Do not pass stale paths to either the adapter or the model, including on resume.
     const { researchRoots, homeRootCount } = this.#options;

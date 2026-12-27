@@ -21,7 +21,7 @@ import { forget, settle } from "./agents.ts";
 /**
  * What real agents make of project knowledge, in a hidden, disposable Octave with invented knowledge: the first message, a correction,
  * an exclusion, a switch to the other agent, and taking the exclusion back. Then, in a new discussion, a question below a long quote,
- * and a decision that changes after the agent got it. Seven short messages, each counted before it is sent.
+ * and a decision that changes after the agent got it. Eight short messages, each counted before it is sent.
  */
 const { values } = parseArgs({
   options: {
@@ -123,7 +123,7 @@ async function converse() {
   await chooseAgent(claude);
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
 
-  const first = await send("first message", claude, "I want to redesign the sidebar with History and the order of discussions. What is already settled for that? One short line for each point. Do not use any tool.");
+  const first = await send("first message", claude, "Sample parcel label: marigold. I want to redesign the sidebar with History and the order of discussions. What is already settled for that? One short line for each point. Do not use any tool.");
   checkAnswer("Claude Code knows what was settled", /history/i.test(first) && /below|reachable/i.test(first) && /stable/i.test(first));
   checkAnswer("a mere proposal and a dropped idea are not presented as settled", !/by activity|needs you/i.test(first));
   await entry(/^Keep History reachable/).getByText("The agent has it").waitFor();
@@ -157,6 +157,7 @@ async function converse() {
   await shoot("live-memory-3-codex");
 
   await page.getByRole("button", { name: "New discussion" }).first().click();
+  await choose(page, "Project", "Octave");
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await chooseAgent(claude);
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
@@ -176,6 +177,8 @@ async function converse() {
   await page.keyboard.press("ControlOrMeta+Enter");
   await entry(/^Exports are Markdown/).getByText("Changed, goes with your message").waitFor();
   const changed = await send("after a handed over decision changed", claude, "Which format do exports have now? One short sentence, without past decisions, sources or explanations. Do not use any tool.");
+  const history = await send("previous conversation", claude, "Find the sample parcel label in earlier conversations. Search and read the matching message. Give the label and a Markdown link to the discussion.");
+  checkAnswer("Claude found and cited the other discussion", /marigold/i.test(history) && history.includes("#session-discussion-octave-diagnostics"));
   checkAnswer("Claude Code follows the change and not the decision from before", /markdown/i.test(changed) && !/plain text/i.test(changed));
 }
 

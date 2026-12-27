@@ -7,15 +7,15 @@ const codes = { unknownMethod: -32601, invalidParams: -32602 };
 const uncached = { ttlMs: 0, cacheScope: "private" };
 
 /**
- * Serves one tool over the connection that a session has anyway. There is no program, no port of Octave and no setting of the
- * person involved. The connection belongs to one run, so nobody else can call it, and no call can name another discussion.
+ * Serves Octave tools over the connection that a session has anyway. There is no program, no port of Octave and no setting of the
+ * person involved. The connection belongs to one run, so nobody else can call it, and core scopes access to history.
  */
 export class ToolServer {
   readonly #provider = new McpOverAcpProvider();
-  readonly #tool: AgentTool;
+  readonly #tools: AgentTool[];
 
-  constructor(tool: AgentTool) {
-    this.#tool = tool;
+  constructor(...tools: AgentTool[]) {
+    this.#tools = tools;
   }
 
   get handleRequest() {
@@ -35,17 +35,22 @@ export class ToolServer {
   }
 
   readonly #handle: McpRequestHandler = ({ method, params }) => {
-    const { name, title, description, inputSchema } = this.#tool;
     switch (method) {
       case "server/discover":
         return { result: { resultType: "complete", ...uncached, supportedVersions: [MCP_PROTOCOL_VERSION], capabilities: { tools: {} } } };
       case "tools/list":
-        this.#tool.onOffered();
+        for (const tool of this.#tools) tool.onOffered();
         // Codex asks the person first unless a tool says that it destroys nothing and stays on this computer.
-        return { result: { resultType: "complete", ...uncached, tools: [{ name, title, description, inputSchema, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }] } };
+        return { result: { resultType: "complete", ...uncached, tools: this.#tools.map(
+          ({ name, title, description, inputSchema, readOnly }) => ({
+            name, title, description, inputSchema,
+            annotations: { readOnlyHint: readOnly ?? false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+          }),
+        ) } };
       case "tools/call": {
-        if (params?.["name"] !== name) throw new McpProtocolError(codes.invalidParams, "Unknown tool");
-        const { text, isError } = this.#tool.call(params["arguments"]);
+        const tool = this.#tools.find(({ name }) => params?.["name"] === name);
+        if (!tool || !params) throw new McpProtocolError(codes.invalidParams, "Unknown tool");
+        const { text, isError } = tool.call(params["arguments"]);
         return { result: { resultType: "complete", content: [{ type: "text", text }], isError } };
       }
       default:

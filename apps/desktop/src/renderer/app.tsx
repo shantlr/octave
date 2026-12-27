@@ -1,3 +1,4 @@
+import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
 import { emptyBrief, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
 import { Fragment, useEffect, useState } from "react";
@@ -216,6 +217,9 @@ export function App() {
   const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
 
   return (
+    <OpenSession value={(id) => {
+      if (workspace?.discussions.some(d => d.id === id)) openDiscussion(id);
+    }}>
     <div className="app" data-list={isListShown || undefined}>
       <Sidebar
         initialWidth={workspace?.sidebarWidth ?? sidebarWidths.initial}
@@ -411,6 +415,7 @@ export function App() {
         </DialogPresence>
       ))}
     </div>
+    </OpenSession>
   );
 }
 
