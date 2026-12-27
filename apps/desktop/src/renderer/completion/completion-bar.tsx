@@ -51,11 +51,7 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
   const [confirmation, setConfirmation] = useState<string>();
   const merge = (approval: string) => void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, { removesCheckout, ignoredVersion: removesCheckout && ignored ? ignored.version : null }), explainMerge);
   const chooseMode = (mode: "local" | "manual") => void send(() => bridge.chooseMode(discussionId, mode), unlessRefused("That was not saved. Try again."));
-  const resolve = async () => {
-    const answer = await send(() => bridge.draftResolution(discussionId), unlessRefused("The branches have changed. Look at them again."));
-    // The draft is in the message field beside the review now.
-    if (answer?.status === "accepted") document.querySelector<HTMLElement>(".composer textarea")?.focus();
-  };
+  const targetCommit = target.commit;
 
   const options = branches.map((ref) => ({ value: ref, label: branchNameOf(ref) }));
   if (!branches.includes(target.ref)) options.unshift({ value: target.ref, label: name });
@@ -167,9 +163,19 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
               Ask agent to commit
             </button>
           )}
-          {blocked.code === "conflicts" && (
-            <button type="button" className="outline" disabled={isOff} title="Puts a message for the agent into the draft. You send it." onClick={() => void resolve()}>
-              Resolve in discussion
+          {blocked.code === "conflicts" && targetCommit && (
+            <button
+              type="button"
+              className="outline"
+              disabled={isOff}
+              onClick={() =>
+                void send(
+                  () => bridge.askResolution(discussionId, `resolve-${crypto.randomUUID()}`, targetCommit),
+                  (answer) => (answer?.status === "accepted" ? "The agent was asked to resolve the conflicts." : answer?.reason === "stale" ? "The branches have changed. Look at them again." : answer?.reason === "no-agent" ? "Choose an agent in the discussion first." : "The agent was not asked. Try again."),
+                )
+              }
+            >
+              Ask agent to resolve conflicts
             </button>
           )}
         </div>

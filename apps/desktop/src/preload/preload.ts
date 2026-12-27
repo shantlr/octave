@@ -111,7 +111,7 @@ const bridge: OctaveBridge = {
     cleanUp: (discussionId, ignoredVersion) => send({ type: "completion.clean-up", discussionId, ignoredVersion }),
     keep: (discussionId) => send({ type: "completion.keep", discussionId }),
     askCommit: (discussionId, submissionId, version) => send({ type: "completion.ask-commit", discussionId, submissionId, version }),
-    draftResolution: (discussionId) => send({ type: "completion.draft-resolution", discussionId }),
+    askResolution: (discussionId, submissionId, version) => send({ type: "completion.ask-resolution", discussionId, submissionId, version }),
   },
   saveAttachment: (name, bytes) => send({ type: "attachment.save", name, bytes }),
   copyText: (text) => send({ type: "text.copy", text }),

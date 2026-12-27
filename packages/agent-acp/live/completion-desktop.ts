@@ -192,10 +192,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   await says("changed the same places");
   await shoot(`${backendId}-conflict`);
   await converse(selection, "resolve the conflict", async () => {
-    await button("Resolve in discussion").click();
-    const message = page.getByLabel("Message", { exact: true });
-    await until("the draft", async () => (await message.inputValue()).includes(target), 20_000);
-    await message.press("ControlOrMeta+Enter");
+    await button("Ask agent to resolve conflicts").click();
     return discussionId;
   });
   const resolved = contentOf(branch!, file);

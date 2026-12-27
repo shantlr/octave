@@ -35,19 +35,24 @@ test("does not overwrite an ignored file of the person", async () => {
   expect(await merge(octave, discussionId)).toMatchObject({ status: "merged" });
 });
 
-test("shows a conflict without leaving one behind, and only drafts the request to resolve it", async () => {
+test("shows a conflict without leaving one behind, and asks the agent directly without changing the draft", async () => {
   const { octave, root, checkout, discussionId } = await prepared();
   const target = commit(root, { "price.txt": "20\n" });
   const before = [stateOf(root), stateOf(checkout)];
   expect(await octave.preview(discussionId)).toMatchObject({ token: null, result: null, blocked: { code: "conflicts", files: ["price.txt"], count: 1 } });
   expect([stateOf(root), stateOf(checkout)]).toEqual(before);
   const count = octave.agent.runs.length;
-  expect(await octave.complete({ type: "completion.draft-resolution", discussionId })).toEqual({ status: "accepted" });
-  await octave.complete({ type: "completion.draft-resolution", discussionId });
-  const draft = octave.workspace().drafts[discussionId]!;
-  expect(draft.split(target)).toHaveLength(2);
-  expect(draft).toContain("the one merge that I allow");
-  expect(octave.agent.runs).toHaveLength(count);
+  octave.handle({ type: "draft.save", discussionId, text: "For later" });
+  const ask = (version: string) => octave.complete({ type: "completion.ask-resolution", discussionId, submissionId: "resolve-1", version });
+  expect(await ask("outdated")).toEqual({ status: "rejected", reason: "stale" });
+  expect(await ask(target)).toMatchObject({ status: "accepted", duplicate: false });
+  expect(await ask(target)).toMatchObject({ status: "accepted", duplicate: true });
+  await eventually(() => octave.agent.runs.length === count + 1, "the agent");
+  const { prompt } = octave.agent.runs.at(-1)!;
+  expect(prompt).toContain(`Merge commit ${target} into this branch`);
+  expect(prompt).not.toContain("price.txt");
+  expect(prompt).not.toContain("For later");
+  expect(octave.workspace().drafts[discussionId]).toBe("For later");
 
   expect(() => git(checkout, "merge", "main")).toThrow();
   expect(await blockOf(octave, discussionId)).toBe("checkout-busy");

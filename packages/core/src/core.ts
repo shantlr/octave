@@ -240,7 +240,7 @@ export class Core {
       record: options.record,
       implementations: this.#implementations,
       change: (work) => this.#change(work),
-      submit: (message) => this.#submit({ ...message, origin: "user" }),
+      submit: (message) => this.#submit({ ...message, origin: "user", draft: { text: "", commentIds: [] } }),
       isBusy: (discussionId) => this.#isBusy(discussionId),
       afterStep: options.afterCompletionStep,
     });

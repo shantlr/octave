@@ -274,19 +274,17 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
   const target = commit(root, { "src/price.ts": "export const price = 9;\n" });
   let review = await openReview(octave);
 
-  await test.step("a conflict becomes a draft that the person sends", async () => {
+  await test.step("asking for resolution sends immediately and preserves the draft", async () => {
     await expect(completion(review)).toContainText("main and this branch changed the same places. Nothing was merged. src/price.ts");
     await expect(button(review, "Merge into main")).toBeDisabled();
     await shot(review, "10-conflict");
-    await button(review, "Resolve in discussion").click();
-    await expect(octave.message).toHaveValue(new RegExp(`Merge commit ${target}`));
-    await expect(octave.message).toBeFocused();
-    await octave.screenshot("11-resolution-draft");
-    await octave.message.press("ControlOrMeta+Enter");
-    await work(agents, "before anything is merged.", (checkout) => {
+    await octave.message.fill("For later");
+    await button(review, "Ask agent to resolve conflicts").click();
+    await work(agents, "Do not push or switch branches.", (checkout) => {
       expect(() => git(checkout, "merge", target)).toThrow();
       commit(checkout, { "src/price.ts": "export const price = 10;\n" }, "Merge main");
     });
+    await expect(octave.message).toHaveValue("For later");
     expect(head(root, "main")).toBe(target);
   });
 

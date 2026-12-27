@@ -129,8 +129,7 @@ export type CompletionCommand =
   | { type: "completion.clean-up"; discussionId: string; ignoredVersion: string | null }
   | { type: "completion.keep"; discussionId: string }
   | { type: "completion.ask-commit"; discussionId: string; submissionId: string; version: string }
-  /** Puts a message into the draft. The person sends it. */
-  | { type: "completion.draft-resolution"; discussionId: string };
+  | { type: "completion.ask-resolution"; discussionId: string; submissionId: string; version: string };
 
 type Refused<Reason extends string> = { status: "rejected"; reason: Reason };
 type Changed<Reason extends string> = { status: "accepted" } | Refused<Reason>;
@@ -153,7 +152,7 @@ export interface CompletionResults {
   "completion.clean-up": Changed<NoCompletion>;
   "completion.keep": Changed<NoCompletion>;
   "completion.ask-commit": SubmitResult | Refused<NoCompletion | "stale" | "no-agent">;
-  "completion.draft-resolution": Changed<NoCompletion>;
+  "completion.ask-resolution": CompletionResults["completion.ask-commit"];
 }
 
 export interface CompletionBridge {
@@ -169,7 +168,7 @@ export interface CompletionBridge {
   cleanUp(discussionId: string, ignoredVersion: string | null): Promise<CompletionResults["completion.clean-up"]>;
   keep(discussionId: string): Promise<CompletionResults["completion.keep"]>;
   askCommit(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-commit"]>;
-  draftResolution(discussionId: string): Promise<CompletionResults["completion.draft-resolution"]>;
+  askResolution(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-resolution"]>;
 }
 
 export function isCompletionCommand<Command extends { type: string }>(command: Command): command is Extract<Command, CompletionCommand> {
@@ -206,7 +205,6 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
     case "completion.check":
     case "completion.discard":
     case "completion.keep":
-    case "completion.draft-resolution":
       read.fields("discussionId");
       return { type: input["type"], discussionId: id("discussionId") };
     case "completion.file":
@@ -218,9 +216,10 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
     case "completion.clean-up":
       read.fields("discussionId", "ignoredVersion");
       return { type: "completion.clean-up", discussionId: id("discussionId"), ignoredVersion: ignoredVersion() };
+    case "completion.ask-resolution":
     case "completion.ask-commit":
       read.fields("discussionId", "submissionId", "version");
-      return { type: "completion.ask-commit", discussionId: id("discussionId"), submissionId: id("submissionId"), version: id("version") };
+      return { type: input["type"], discussionId: id("discussionId"), submissionId: id("submissionId"), version: id("version") };
     default:
       return undefined;
   }

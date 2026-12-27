@@ -2,9 +2,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   branchNameOf,
-  maxMessageLength,
   resolveAgent,
-  returnToDraft,
   type AgentSelection,
   type Completion,
   type CompletionCommand,
@@ -116,9 +114,8 @@ export class Completions {
       case "completion.keep":
         return this.#keep(implementation);
       case "completion.ask-commit":
-        return this.#askCommit(implementation, command);
-      case "completion.draft-resolution":
-        return this.#draftResolution(implementation);
+      case "completion.ask-resolution":
+        return this.#askAgent(implementation, command);
     }
   }
 
@@ -546,7 +543,7 @@ export class Completions {
 
   // Asking the agent
 
-  async #askCommit(implementation: StoredImplementation, { submissionId, version }: Extract<CompletionCommand, { type: "completion.ask-commit" }>): Promise<CompletionResults["completion.ask-commit"]> {
+  async #askAgent(implementation: StoredImplementation, { type, submissionId, version }: Extract<CompletionCommand, { type: "completion.ask-commit" | "completion.ask-resolution" }>): Promise<CompletionResults["completion.ask-commit"]> {
     const { store, submit } = this.#host;
     const access = this.#accessTo(implementation);
     if (!access || implementation.completion) return notApplicable;
@@ -555,33 +552,22 @@ export class Completions {
     const sent = store.findRunBySubmission(submissionId);
     if (sent) return sent.discussionId === discussionId ? { status: "accepted", runId: sent.id, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
     const { preview } = await this.#examine(implementation, await access.worktrees.inspect(access.key));
-    if (!preview.uncommitted) return notApplicable;
-    if (preview.uncommitted.version !== version) return { status: "rejected", reason: "stale" };
+    const { uncommitted, blocked, target } = preview;
+    let text: string;
+    if (type === "completion.ask-commit") {
+      if (!uncommitted) return notApplicable;
+      if (uncommitted.version !== version) return { status: "rejected", reason: "stale" };
+      text = askForCommit(uncommitted, preview.branch);
+    } else {
+      if (blocked?.code !== "conflicts" || !target.commit) return notApplicable;
+      if (target.commit !== version) return { status: "rejected", reason: "stale" };
+      text = askForResolution(target.commit);
+    }
     this.#requireOpen();
     const discussion = store.findDiscussion(discussionId)!;
     const selection = resolveAgent(store.defaultAgent(), store.findProject(discussion.homeProjectId)!, discussion);
     if (!selection) return { status: "rejected", reason: "no-agent" };
-    return submit({ discussionId, submissionId, text: askForCommit(preview.uncommitted, preview.branch), selection });
-  }
-
-  async #draftResolution(implementation: StoredImplementation): Promise<CompletionResults["completion.draft-resolution"]> {
-    const { store, change } = this.#host;
-    const access = this.#accessTo(implementation);
-    if (!access || implementation.completion) return notApplicable;
-    const { preview } = await this.#examine(implementation, await access.worktrees.inspect(access.key));
-    const { blocked, target } = preview;
-    if (blocked?.code !== "conflicts" || target.commit === null) return notApplicable;
-    this.#requireOpen();
-    const { discussionId } = implementation;
-    const text = askForResolution({ target: branchNameOf(target.ref), commit: target.commit, files: blocked.files, count: blocked.count });
-    const draft = store.draft(discussionId);
-    const joined = returnToDraft(text, draft);
-    if (draft.includes(text) || joined.length > maxMessageLength) return { status: "accepted" };
-    change(() => {
-      store.saveDraft(discussionId, joined);
-      return [{ type: "draft.returned", discussionId, text }];
-    });
-    return { status: "accepted" };
+    return submit({ discussionId, submissionId, text, selection });
   }
 
   // Starting again
