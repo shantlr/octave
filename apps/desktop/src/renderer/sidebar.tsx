@@ -69,7 +69,7 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
     <>
       <nav className="sidebar" aria-label="Workspace" style={{ width }}>
         <div className="brand">
-          <img src={mark} alt="" width="27" height="27" />
+          <img src={mark} alt="" width="36" height="22" />
           Octave
         </div>
         <button ref={newButton} className="new-discussion" aria-keyshortcuts={isMac ? "Meta+N" : "Control+N"} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>

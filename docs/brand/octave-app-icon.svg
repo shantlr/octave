@@ -1,23 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Octave app icon">
   <title>Octave app icon</title>
-  <rect x="64" y="64" width="896" height="896" rx="211" fill="#5945B6"/>
-  <svg x="195" y="195" width="634" height="634" viewBox="0 0 400 400">
-    <path fill="#FFFFFF" fill-rule="evenodd" d="
-      M 33.5 277.5
-      C 21 251 14 223 14 193
-      C 14 90 97 8 200 8
-      C 303 8 386 92 386 198
-      C 386 305 304 392 199 392
-      C 134 392 76 357 42 293
-      C 76 243 133 212 190 190
-      C 249 167 316 144 316 96
-      C 316 65 290 35 253 35
-      C 193 35 111 122 113 196
-      C 77 219 51 245 33.5 277.5 Z
-      M 94 305
-      C 98 264 164 216 218 201
-      C 260 189 290 208 290 246
-      C 290 296 239 345 180 360
-      C 133 372 89 352 94 305 Z"/>
+  <rect x="64" y="64" width="896" height="896" rx="211" fill="#390c49"/>
+  <svg x="152" y="291" width="720" height="442" viewBox="184 74 962 590">
+    <defs>
+      <linearGradient id="iris" gradientUnits="userSpaceOnUse" x1="595" y1="65" x2="746" y2="641">
+        <stop stop-color="#d5b5ff"/>
+        <stop offset=".37" stop-color="#b694fa"/>
+        <stop offset=".72" stop-color="#9070ed"/>
+        <stop offset="1" stop-color="#6046d8"/>
+      </linearGradient>
+    </defs>
+    <path id="manta" fill="url(#iris)" d="M188 336C188 281 243 244 305 251C362 257 409 278 470 240C541 196 559 78 704 78C827 78 861 177 913 229C965 281 1046 271 1056 204C1065 137 1141 147 1141 232C1141 347 1047 393 941 454C832 517 767 659 626 659C468 659 434 541 331 458C268 407 188 405 188 336Z"/>
+    <g id="face" fill="#390c49">
+      <circle cx="681.5" cy="249.5" r="26"/>
+      <circle cx="795.5" cy="232.5" r="26"/>
+      <path d="M721 302C735 314 760 313 774 296" fill="none" stroke="#390c49" stroke-width="14" stroke-linecap="round"/>
+    </g>
   </svg>
 </svg>
