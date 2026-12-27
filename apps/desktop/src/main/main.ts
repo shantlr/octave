@@ -1,12 +1,14 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { Notification } from "electron";
 import { notificationFor, parseSettings, readSettings } from "./notifications.ts";
-import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { app, clipboard, dialog, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
-import { channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
+import { attachment, channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
 import { imageTypeOf } from "@octave/core/image";
 import { createDiagnostics } from "@octave/core/diagnostics";
+import { attachmentMarker } from "../core/attachments.ts";
 import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
@@ -241,6 +243,17 @@ function run(launch: Launch, paths: ProfilePaths) {
       isShown = true;
       hasBeenReady = true;
       return null;
+    }
+    if (command.type === "attachment.save") {
+      const id = randomUUID();
+      const folder = join(paths.data, "attachments", id);
+      // Reserve the working copy's .gitignore for Octave.
+      const name = command.name.toLowerCase() === ".gitignore" ? "attached.gitignore" : command.name;
+      const file = join(folder, name);
+      return mkdir(folder, { recursive: true, mode: 0o700 })
+        .then(() => writeFile(join(folder, ".gitignore"), attachmentMarker(id), { flag: "wx" }))
+        .then(() => writeFile(file, command.bytes, { flag: "wx", mode: 0o600 }))
+        .then(() => attachment(id, name));
     }
     if (command.type === "text.copy") {
       clipboard.writeText(command.text);

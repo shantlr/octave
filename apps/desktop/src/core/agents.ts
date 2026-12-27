@@ -1,8 +1,10 @@
+import { dirname } from "node:path";
 import { createRequire } from "node:module";
 import { AcpConnector, replayConnector, RoutedConnector, startAgent, startStandIn, toAgentQuota, toObservation, type AcpConnectorOptions } from "@octave/agent-acp";
 import type { AgentQuota } from "@octave/contracts";
 import type { AgentConnector, ScriptedAgent } from "@octave/core";
 import type { Record as RecordDiagnostic } from "@octave/core/diagnostics";
+import { prepareAttachments } from "./attachments.ts";
 import type { CoreSettings } from "./protocol.ts";
 
 /** The only place that decides whether this Octave can reach a real agent. */
@@ -12,6 +14,7 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
 
   const options: Omit<AcpConnectorOptions, "start" | "source"> = {
     folder,
+    prepareAttachments: (cwd, text) => prepareAttachments(dirname(settings.databasePath), cwd, text),
     onQuota: (observation) => onQuota(toAgentQuota(observation)),
     onStats: ({ discussionId, runId, selection }, { startMs, firstTextMs, received, duplicates, blockedPermissions, instructionProfile }) =>
       record("adapter.finished", {

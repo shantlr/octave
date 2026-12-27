@@ -247,9 +247,13 @@ test("two agents implement in one repository at the same time, and a double clic
   const octave = await open(lab, agents, "two", root);
 
   await openQuickFix(octave, "Add a currency");
+  await dialog(octave, "Quick fix").locator('input[type="file"]').setInputFiles({ name: "example.txt", mimeType: "text/plain", buffer: Buffer.from("EUR") });
+  await expect(button(octave, "Remove example.txt")).toBeVisible();
   await octave.screenshot("09-quick-fix");
   await button(octave, "Start").dblclick();
-  const claude = await agents.claude("Add a currency");
+  await expect.poll(async () => (await workspace(octave)).implementations.length).toBe(1);
+  const goal = (await workspace(octave)).implementations[0]!.scope.markdown;
+  const claude = await agents.claude(goal);
   const one = await claude.message(1);
   expect((await workspace(octave)).implementations).toHaveLength(1);
 
@@ -268,6 +272,10 @@ test("two agents implement in one repository at the same time, and a double clic
   const two = await codex.started(1);
   const folder = codex.thread["cwd"] as string;
 
+  const relative = JSON.parse(goal.split("Attachment: ")[1]!) as string;
+  expect(readFileSync(join(claude.folder, relative), "utf8")).toBe("EUR");
+  expect(git(claude.folder, "status", "--porcelain")).toBe("");
+  expect(existsSync(join(folder, relative))).toBe(false);
   expect(folder).not.toBe(claude.folder);
   expect(git(folder, "branch", "--show-current")).not.toBe(git(claude.folder, "branch", "--show-current"));
   expect(JSON.stringify([codex.thread, codex.turn])).toMatch(/workspace-?[wW]rite/);

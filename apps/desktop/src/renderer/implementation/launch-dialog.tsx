@@ -1,3 +1,4 @@
+import { useAttachments } from "../attachments.tsx";
 import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type ImplementationResults, type LaunchSource, type ProjectRepository, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { AgentFields, describeAgent, problems } from "../agent-choice.tsx";
@@ -59,7 +60,9 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
   const [isSetupOpen, setIsSetupOpen] = useState(false);
   const [problem, setProblem] = useState("");
   const [isStarting, setIsStarting] = useState(false);
-  const canStart = !disabled && !isStarting && repository !== undefined && branch !== undefined && target !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
+  const goalField = useRef<HTMLTextAreaElement>(null);
+  const attachments = useAttachments(goalField, goal, maxGoalLength, setGoal, disabled || isStarting);
+  const canStart = !attachments.saving && !disabled && !isStarting && repository !== undefined && branch !== undefined && target !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
   const earlier = intent.type === "brief" ? workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === intent.revision.id) : [];
 
   const start = async () => {
@@ -100,7 +103,9 @@ export function LaunchDialog({ intent, agent, workspace, disabled, onLaunched, o
             <label className="field-label" htmlFor="launch-goal">
               Goal
             </label>
-            <textarea id="launch-goal" rows={3} autoFocus maxLength={maxGoalLength} placeholder="What should be different afterwards?" value={goal} onChange={({ target }) => setGoal(target.value)} onKeyDown={(event) => isSendShortcut(event) && void start()} />
+            <textarea ref={goalField} {...attachments.events} id="launch-goal" rows={3} autoFocus maxLength={attachments.maxLength} placeholder="What should be different afterwards?" value={attachments.body} onChange={({ target }) => attachments.edit(target.value)} onKeyDown={(event) => isSendShortcut(event) && void start()} />
+            {attachments.chips}
+            {attachments.controls}
           </>
         )}
         {earlier.length > 0 && <StartedFrom implementations={earlier} workspace={workspace} onOpen={onLaunched} />}

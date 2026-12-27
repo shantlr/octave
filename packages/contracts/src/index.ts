@@ -1,3 +1,5 @@
+import { validAttachmentName, type Attachment } from "./attachments.ts";
+export * from "./attachments.ts";
 export * from "./agents.ts";
 export * from "./brief.ts";
 export * from "./comments.ts";
@@ -231,7 +233,7 @@ export type CoreCommand =
 
 export const maxImageBytes = 10 * 1024 * 1024;
 
-export type Command = CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type Command = CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults, CompletionResults {
   "workspace.get": WorkspaceSnapshot;
@@ -261,6 +263,7 @@ export interface CommandResults extends IdeasResults, BriefResults, DesignsResul
   "comment.remove": ChangeResult<"unknown-discussion">;
   "instance.summary": InstanceSummary;
   "window.ready": null;
+  "attachment.save": Attachment;
   "text.copy": null;
   "link.open": { status: "opened" | "failed" };
   "image.export": { status: "saved" | "cancelled" | "failed" };
@@ -311,6 +314,7 @@ export interface OctaveBridge {
   review: ReviewBridge;
   memory: MemoryBridge;
   implementations: ImplementationBridge;
+  saveAttachment(name: string, bytes: Uint8Array): Promise<Attachment>;
   completion: CompletionBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
@@ -330,6 +334,7 @@ export const channels = {
   coreStopped: "octave:core-stopped",
 } as const;
 
+export const maxAttachmentBytes = 25 * 1024 * 1024;
 export const maxMessageLength = 100_000;
 export const maxTitleLength = 120;
 const maxListLength = 1000;
@@ -543,6 +548,13 @@ export function parseCommand(value: unknown): Command {
     case "comment.remove":
       fields("discussionId", "commentId");
       return { type: "comment.remove", discussionId: id("discussionId"), commentId: id("commentId") };
+    case "attachment.save": {
+      fields("name", "bytes");
+      const { name, bytes } = input;
+      if (!validAttachmentName(name)) throw new InvalidCommandError("Invalid attachment name");
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength > maxAttachmentBytes) throw new InvalidCommandError("Invalid attachment data");
+      return { type: "attachment.save", name, bytes };
+    }
     case "text.copy":
       fields("text");
       return { type: "text.copy", text: text() };

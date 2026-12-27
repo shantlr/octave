@@ -446,6 +446,10 @@ export class Core {
     });
   }
 
+  referencedAttachments() {
+    return this.#store.referencedAttachments();
+  }
+
   /** The last observations, also from before this start. */
   get quotas() {
     return this.#store.quotas();

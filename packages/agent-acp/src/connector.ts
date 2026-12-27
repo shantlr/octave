@@ -18,6 +18,7 @@ export type { SteerableConnection, SteerableMessage, SteerMessage };
 export interface AcpConnectorOptions {
   /** Each discussion gets a folder of its own in here. It starts empty, so there is no repository in reach by accident. */
   folder: string;
+  prepareAttachments?: (cwd: string, text: string) => void;
   start: (provider: Provider, cwd: string, run: AgentRun | undefined) => Adapter;
   /** Only `live` consumes anything. Has to be said, so a recording is never charged by accident. */
   source?: "live" | "replay";
@@ -167,6 +168,10 @@ export class AcpConnector implements AgentConnector {
     const requestId = (key: string) => `${run.runId}-permission-${key}`;
     const openKeys = new Map<string, string>();
 
+    const prepare = (text: string) => {
+      if (!provider.isIsolated) this.#options.prepareAttachments?.(cwd, text);
+    };
+    prepare(run.prompt);
     this.stats.prompts += 1;
     const { promise: ended, resolve: reportEnd } = Promise.withResolvers<void>();
     const scope = JSON.stringify([run.session.id, backendId, provider.mode, cwd, run.workspace?.gitFolders]);
@@ -222,7 +227,14 @@ export class AcpConnector implements AgentConnector {
         if (key !== undefined) session.answer(key, decision);
       },
       cancel: () => session.cancel(),
-      steer: (submissionId, text) => session.steer(submissionId, text),
+      steer: (submissionId, text) => {
+        try {
+          prepare(text);
+        } catch {
+          return send({ type: "steer-returned", submissionId });
+        }
+        session.steer(submissionId, text);
+      },
       get pendingSteers() {
         return session.pendingSteers;
       },

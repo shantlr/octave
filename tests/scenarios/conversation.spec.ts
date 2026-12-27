@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createApp, picture } from "../support/review-demo.ts";
 import { join } from "node:path";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
@@ -371,6 +372,48 @@ test("a narrow pane scrolls code and tables inside the reply", async ({ lab }) =
   expect(card.x + card.width).toBeLessThanOrEqual(760);
   await octave.screenshot("26-narrow-link");
   await octave.quit();
+});
+
+test("attachments preserve the draft and the bytes of pasted and picked files", async ({ lab }) => {
+  const octave = await openReplay(lab, "attachments");
+  const { message, page } = octave;
+  await message.fill("Compare these");
+  await message.evaluate((field) => {
+    const view = globalThis as any;
+    const clipboardData = new view.DataTransfer();
+    clipboardData.items.add(new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" }));
+    field.dispatchEvent(new view.ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+  });
+  await expect(page.getByRole("button", { name: "Remove image.png" })).toBeVisible();
+  await expect(message).toHaveValue("Compare these");
+  const choice = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach", exact: true }).click();
+  await (await choice).setFiles(["first", "second", "discard"].map((text) => ({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from(text) })));
+  const notes = page.getByRole("button", { name: "Remove notes.txt" });
+  await expect(notes).toHaveCount(3);
+  await notes.last().click();
+  await message.fill("Edited text  ");
+  const data = join(octave.launch.profile.root, "data");
+  const originals = () => readdirSync(join(data, "attachments"));
+  expect(originals()).toHaveLength(4);
+  await octave.quit();
+
+  const reopened = await openReplay(lab, "attachments");
+  expect(originals()).toHaveLength(3);
+  await expect(reopened.message).toHaveValue("Edited text  ");
+  await expect(reopened.page.getByRole("button", { name: "Remove notes.txt" })).toHaveCount(2);
+  const draft = await reopened.page.evaluate(async id => (await (globalThis as unknown as Window).octave.getWorkspace()).drafts[id]!, fixtureIds.diagnostics);
+  const paths = draft.split("\n").slice(1).map((line) => JSON.parse(line.slice("Attachment: ".length)) as string);
+  expect(paths.every((path) => path.startsWith(".octave/attachments/"))).toBe(true);
+  await send(reopened).click();
+  await expect(reopened.message).toHaveValue("");
+  await expect(reopened.page.locator(".attachment-list")).toHaveCount(0);
+  const folder = join(data, "agent-folders", createHash("sha256").update(fixtureIds.diagnostics).digest("hex").slice(0, 16));
+  await expect.poll(() => paths.map((path) => readFileSync(join(folder, path)))).toEqual([Buffer.from([137, 80, 78, 71]), Buffer.from("first"), Buffer.from("second")]);
+  await reopened.quit();
+  const afterSend = await openReplay(lab, "attachments");
+  expect(originals()).toHaveLength(3);
+  await afterSend.quit();
 });
 
 test("local file references open a side pane and image thumbnails enlarge", async ({ lab }) => {

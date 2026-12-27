@@ -1,7 +1,9 @@
+import { dirname } from "node:path";
 import { isCompletionCommand, isImplementationRead, isReviewRead } from "@octave/contracts";
 import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { createAgents } from "./agents.ts";
+import { cleanAttachments } from "./attachments.ts";
 import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, ToCore } from "./protocol.ts";
 
 const port = process.parentPort;
@@ -24,6 +26,11 @@ async function start(settings: CoreSettings) {
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
     const agents = createAgents(agent, settings, record, (quota) => core.observeQuota(quota));
     const core: Core = new Core({ databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
+    try {
+      cleanAttachments(dirname(settings.databasePath), () => core.referencedAttachments());
+    } catch {
+      // A file that cannot be cleaned up can wait until the next start.
+    }
     agents.restoreQuotas(core.quotas);
     running = { core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");

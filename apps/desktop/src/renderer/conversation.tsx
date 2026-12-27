@@ -1,3 +1,4 @@
+import { useAttachments } from "./attachments.tsx";
 import { MessageColumn, GeneratedImages, useGeneratedImages } from "./file-preview.tsx";
 import { Permissions } from "./implementation/permissions.tsx";
 import {
@@ -405,12 +406,13 @@ function Composer({ permissions, discussion, agent, projectAgent, catalog, quota
     );
   };
 
+  const attachments = useAttachments(message, draft, maxMessageLength, change, coreStopped || isEditing);
   const whole = renderMessage(draft, comments, codeComments);
   const isTooLong = whole.length > maxMessageLength;
   const isSettling = !live && pending.length > 0;
   /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
   const hasReceiver = live ? live.status !== "stopping" : blocked === undefined && !isSettling && agent !== null && !selectionProblem;
-  const canSend = whole.trim() !== "" && !isTooLong && !coreStopped && !isEditing && hasReceiver;
+  const canSend = !attachments.saving && whole.trim() !== "" && !isTooLong && !coreStopped && !isEditing && hasReceiver;
   const send = async () => {
     if (!canSend) return;
     const id = submissionFor(discussionId, whole);
@@ -451,15 +453,17 @@ function Composer({ permissions, discussion, agent, projectAgent, catalog, quota
         void send();
       }}
     >
+      {attachments.chips}
       <textarea
+        {...attachments.events}
         ref={message}
         aria-label="Message"
         placeholder={placeholder}
         autoFocus={isNew}
-        maxLength={maxMessageLength}
-        value={draft}
+        maxLength={attachments.maxLength}
+        value={attachments.body}
         readOnly={coreStopped || isEditing}
-        onChange={(event) => change(event.target.value)}
+        onChange={(event) => attachments.edit(event.target.value)}
         onKeyDown={(event: KeyboardEvent) => {
           if (!isSendShortcut(event)) return;
           event.preventDefault();
@@ -468,6 +472,7 @@ function Composer({ permissions, discussion, agent, projectAgent, catalog, quota
         }}
       />
       <div className="actions">
+        {attachments.controls}
         <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} quotas={quotas} workerName={live && workerName} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
         {permissions && <Permissions project={permissions} active={live?.autoPermissions} disabled={coreStopped || live !== undefined || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}

@@ -113,6 +113,7 @@ const bridge: OctaveBridge = {
     askCommit: (discussionId, submissionId, version) => send({ type: "completion.ask-commit", discussionId, submissionId, version }),
     draftResolution: (discussionId) => send({ type: "completion.draft-resolution", discussionId }),
   },
+  saveAttachment: (name, bytes) => send({ type: "attachment.save", name, bytes }),
   copyText: (text) => send({ type: "text.copy", text }),
   openLink: (address) => send({ type: "link.open", address }),
   exportImage: (fileName, data) => send({ type: "image.export", fileName, data }),

@@ -265,6 +265,21 @@ export class Store {
     return this.#all(`UPDATE passage_comments SET steer_id = NULL WHERE steer_id = ? AND run_id IS NULL RETURNING ${commentColumns}`, steerId) as PassageComment[];
   }
 
+  /** Include history outside the window, pending steering and goals awaiting a checkout. */
+  referencedAttachments() {
+    const ids = new Set<string>();
+    const rows = this.#all(`
+      SELECT text FROM drafts WHERE instr(text, '.octave/attachments/')
+      UNION ALL SELECT text FROM entries WHERE role = 'user' AND instr(text, '.octave/attachments/')
+      UNION ALL SELECT text FROM steers WHERE resolution IS NULL AND instr(text, '.octave/attachments/')
+      UNION ALL SELECT scope FROM implementations WHERE instr(scope, '.octave/attachments/')
+    `) as { text: string }[];
+    for (const { text } of rows) {
+      for (const match of text.matchAll(/\.octave\/attachments\/([a-f0-9-]+)\//g)) ids.add(match[1]!);
+    }
+    return ids;
+  }
+
   saveDraft(discussionId: string, text: string) {
     this.#run(
       `INSERT INTO drafts (discussion_id, text) VALUES (?, ?) ON CONFLICT (discussion_id) DO UPDATE SET text = excluded.text`,
