@@ -2,12 +2,14 @@ import type { Project } from "@octave/contracts";
 import { createContext, memo, useContext, useEffectEvent, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 const paths = {
+  pen: "M3 10 11.5 1.5l3 3L6 13l-4 1zM10 3l3 3",
   code: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5",
   plus: "M8 3v10M3 8h10",
   more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   close: "m4 4 8 8M12 4l-8 8",
   back: "M10 3 5 8l5 5",
   down: "m4 6 4 4 4-4",
+  file: "M9 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V6L9 1.5ZM9 2v4h4",
   check: "m3.5 8.5 3 3 6-7",
   send: "M8 13V3M3.5 7.5 8 3l4.5 4.5",
   comment: "M2.5 3h11v8h-6L4.5 13.5V11h-2z",
@@ -94,7 +96,7 @@ function isOutside({ currentTarget, clientX, clientY }: ReactMouseEvent) {
  * Closes on Escape and on a click outside. Text selected by dragging out of the dialog does not count as one.
  * With `isChanged`, a click outside does nothing, because a slip would lose what was entered.
  */
-export function Dialog({ label, className, isChanged = false, onClose, children }: { label: string; className?: string; isChanged?: boolean; onClose: () => void; children: ReactNode }) {
+export function Dialog({ label, className, isChanged = false, onClose, onKeyDown, children }: { label: string; className?: string; isChanged?: boolean; onKeyDown?: React.KeyboardEventHandler<HTMLDialogElement>; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const isPressedOutside = useRef(false);
   const { isLeaving, onGone } = useContext(Presence);
@@ -115,6 +117,7 @@ export function Dialog({ label, className, isChanged = false, onClose, children 
   return (
     <dialog
       ref={dialog}
+      onKeyDown={onKeyDown}
       className={`dialog ${className ?? ""}`}
       aria-label={label}
       inert={isLeaving}

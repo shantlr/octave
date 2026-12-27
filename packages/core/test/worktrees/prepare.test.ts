@@ -1,9 +1,11 @@
+import { freshFixture } from "./copies.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Records } from "../../src/worktrees/records.ts";
 import { Worktrees, WorktreeError, type WorktreeEvent, type WorktreesOptions } from "../../src/worktrees/index.ts";
-import { commitAll, createFixture, git, makeDirty, runWorker, stateOf, type Fixture } from "./fixture.ts";
+import { commitAll, git, makeDirty, runWorker, stateOf, type Fixture } from "./fixture.ts";
 
 // Each test starts many Git processes, and other test files run at the same time.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -12,7 +14,7 @@ let fixture: Fixture;
 let open: Worktrees[];
 
 beforeEach(() => {
-  fixture = createFixture();
+  fixture = freshFixture();
   open = [];
 });
 afterEach(() => {
@@ -291,10 +293,15 @@ test("records that cannot be read or are newer stop everything", async () => {
 
 test("records that another process is using are not called damaged", async () => {
   start();
-  const db = new DatabaseSync(join(fixture.root, "worktree-records", "records.db"));
-  db.exec("BEGIN IMMEDIATE");
-  expect(await codeOf(() => start())).toBe("busy");
-  db.close();
+  const folder = join(fixture.root, "worktree-records");
+  const db = new DatabaseSync(join(folder, "records.db"));
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    // This connection holds the lock for the entire check. Retrying cannot help.
+    expect(await codeOf(() => new Records(folder, 0).close())).toBe("busy");
+  } finally {
+    db.close();
+  }
 });
 
 test("a moved data root is refused, and works again at its place", async () => {

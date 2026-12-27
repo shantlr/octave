@@ -1,8 +1,9 @@
+import { freshFixture } from "./copies.ts";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Worktrees, WorktreeError, type WorktreeBinding, type WorktreeStep } from "../../src/worktrees/index.ts";
-import { commitAll, createFixture, git, makeDirty, runWorker, stateOf, type Fixture } from "./fixture.ts";
+import { commitAll, git, makeDirty, runWorker, stateOf, type Fixture } from "./fixture.ts";
 
 // Each test starts many Git processes, and other test files run at the same time.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -11,7 +12,7 @@ let fixture: Fixture;
 let worktrees: Worktrees;
 
 beforeEach(() => {
-  fixture = createFixture();
+  fixture = freshFixture();
   worktrees = new Worktrees({ root: fixture.root });
 });
 afterEach(() => {

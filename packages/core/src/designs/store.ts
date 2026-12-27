@@ -1,10 +1,10 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot } from "@octave/contracts";
 
-type RevisionRow = Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
+type RevisionRow = { path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
 
 const revisions = `
-  SELECT revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
+  SELECT studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
   FROM design_revisions AS revision JOIN design_directions AS direction ON direction.id = direction_id`;
 const approvals = `
   SELECT approval.id, discussion_id AS discussionId, revision_id AS revisionId, after_run_id AS afterRunId, approval.created_at AS createdAt
@@ -13,6 +13,7 @@ const approvals = `
 /** The Studio tables of a profile. The connection belongs to the store of the core. */
 export class DesignStore {
   readonly #database: DatabaseSync;
+  readonly invalid = new Map<string, string[]>();
 
   constructor(database: DatabaseSync) {
     this.#database = database;
@@ -41,6 +42,32 @@ export class DesignStore {
       block,
       createdAt,
     );
+  }
+
+  refresh(id: string, title: string, html: string, path: string, digest: string) {
+    this.#run("UPDATE design_revisions SET title = ?, html = ?, studio_path = ?, studio_digest = ? WHERE id = ?", title, html, path, digest, id);
+  }
+
+  workspaceRevisions(discussionId: string) {
+    return this.#revisions("WHERE discussion_id = ? AND studio_path IS NOT NULL", discussionId);
+  }
+
+  move(id: string, parent: string | null, direction: string, number: number) {
+    this.#run("UPDATE design_revisions SET parent_id = ?, direction_id = ?, number = ? WHERE id = ?", parent, direction, number, id);
+  }
+
+  remove(id: string) {
+    this.#run("UPDATE design_revisions SET parent_id = NULL WHERE parent_id = ?", id);
+    this.#run("DELETE FROM design_approvals WHERE revision_id = ?", id);
+    this.#run("DELETE FROM design_revisions WHERE id = ? AND studio_path IS NOT NULL", id);
+  }
+
+  pruneDirections(discussionId: string) {
+    this.#run("DELETE FROM design_directions WHERE discussion_id = ? AND NOT EXISTS (SELECT 1 FROM design_revisions WHERE direction_id = design_directions.id)", discussionId);
+  }
+
+  nextPosition(discussionId: string) {
+    return (this.directions(discussionId).at(-1)?.position ?? -1) + 1;
   }
 
   find(id: string) {
@@ -89,13 +116,14 @@ export class DesignStore {
       directions: this.#all(`SELECT id, discussion_id AS discussionId, position FROM design_directions ORDER BY rowid`) as DesignDirection[],
       revisions: this.#revisions(``),
       approvals: this.#all(`${approvals} ORDER BY approval.rowid`) as DesignApproval[],
+      ...(this.invalid.size && { invalidStudioPaths: Object.fromEntries(this.invalid) }),
       paneWidth: settings?.paneWidth ?? studioWidths.initial,
     };
   }
 
   #revisions(where: string, ...values: SQLInputValue[]) {
     const rows = this.#all(`${revisions} ${where} ORDER BY revision.rowid`, ...values) as RevisionRow[];
-    return rows.map(({ sourceKind, entryId, block, ...row }): DesignRevision => ({ ...row, source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
+    return rows.map(({ sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {

@@ -1,8 +1,10 @@
 import { currentApproval, directionLetter, fencedHtml, type DesignRevision, type DesignsChange, type DesignsSnapshot, type WorkspaceSnapshot } from "@octave/contracts";
-import { upsert } from "../workspace-state.ts";
+import { upsert } from "../upsert.ts";
 
 export function applyDesignsChange(designs: DesignsSnapshot, change: DesignsChange): DesignsSnapshot {
   switch (change.type) {
+    case "design.synced":
+      return change.designs;
     case "design.added":
       return { ...designs, directions: change.direction ? upsert(designs.directions, change.direction) : designs.directions, revisions: upsert(designs.revisions, change.revision) };
     case "design.approved":
@@ -26,7 +28,7 @@ export function designsOf(designs: DesignsSnapshot, discussionId: string) {
   const directions = designs.directions
     .filter((direction) => byDirection.has(direction.id))
     .map(({ id, position }): Direction => {
-      const own = byDirection.get(id)!;
+      const own = byDirection.get(id)!.sort((a, b) => a.number - b.number);
       return { id, letter: directionLetter(position), revisions: own, origin: revisions.find((revision) => revision.id === own[0]!.parentId) };
     });
   const directionOf = (revision: DesignRevision) => directions.find(({ id }) => id === revision.directionId)!;

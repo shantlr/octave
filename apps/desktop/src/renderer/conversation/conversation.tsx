@@ -1,0 +1,154 @@
+import { instructions } from "@octave/agent-acp/instructions";
+import { useThreadScroll } from "./use-thread-scroll.ts";
+import { MessageColumn } from "../file-preview.tsx";
+import { isPreparing, resolveAgent, type Discussion, type Implementation, type Project, type PassageComment, type WorkspaceSnapshot } from "@octave/contracts";
+import { useMemo, useRef, useState } from "react";
+import { CommentChips, useCommenting } from "../comments.tsx";
+import { commentsOf } from "../draft-message.ts";
+import { useSourceJump } from "../ideas/source-jump.ts";
+import { ConversationTools } from "../ideas/conversation-tools.tsx";
+import type { IdeasControl } from "../ideas/use-ideas.ts";
+import { ImplementationIntroduction, ImplementationState } from "../implementation/implementation-view.tsx";
+import { explainSilence } from "../implementation/words.ts";
+import type { DiscussionPanes } from "../panes.ts";
+import { Approvals } from "../studio/approvals.tsx";
+import { ReplyDesigns } from "../studio/reply-designs.tsx";
+import { StudioButton } from "../studio/studio-button.tsx";
+import type { StudioControl } from "../studio/use-studio.ts";
+import type { Action } from "../workspace-state.ts";
+import { Header, type HeaderActions } from "./header.tsx";
+import { CodeCommentChips, useDraftCodeComments } from "../review/draft-comments.tsx";
+import { UndeliveredMessages } from "../undelivered.tsx";
+import { Composer } from "./composer.tsx";
+import { MessageThread } from "./message-thread.tsx";
+import { useDiscussionActivity } from "./activity.ts";
+
+interface ConversationProps {
+  discussion: Discussion;
+  project: Project;
+  implementation: Implementation | undefined;
+  workspace: WorkspaceSnapshot;
+  dispatch: (action: Action) => void;
+  coreStopped: boolean;
+  isNew: boolean;
+  isListShown: boolean;
+  problem: string;
+  ideas: IdeasControl;
+  studio: StudioControl;
+  panes: DiscussionPanes;
+  actions: HeaderActions;
+  onPlanning: (discussionId: string) => void;
+  onOpenIdea: (id: string) => void;
+}
+
+export function Conversation({ discussion, project, implementation, workspace, dispatch, coreStopped, isNew, isListShown, problem, ideas, studio, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
+  const { id } = discussion;
+  const agent = resolveAgent(workspace.defaultAgent, project, discussion);
+  const blocked = implementation && explainSilence(implementation);
+  const activity = useDiscussionActivity(workspace, id);
+  const { runs, steers, live, isSettling, backendName } = activity;
+  /** Its text returns to the draft with events that can come after the answer, so the card has to be gone first. */
+  const [editedId, setEditedId] = useState<string>();
+  const isEditing = steers.some((steer) => steer.id === editedId);
+  const older = workspace.older[id] ?? null;
+  const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, onHistory: (page) => dispatch({ type: "history", discussionId: id, page }) });
+  // Text that arrives changes no order, but another number of entries can.
+  const comments = useMemo(() => commentsOf(workspace, id), [workspace.comments, workspace.entries.length, id]);
+  const codeComments = useDraftCodeComments(id, workspace.codeComments);
+  const message = useRef<HTMLTextAreaElement>(null);
+  const commenting = useCommenting({
+    discussionId: id, comments, thread, message, coreStopped,
+    onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
+  });
+  useSourceJump(thread, ideas.jump?.source.discussionId === id ? ideas.jump : undefined, ideas.clearJump);
+  const removeComment = (comment: PassageComment) => {
+    // The chip stays when this fails, so it always shows what will be sent.
+    void window.octave.removeComment(id, comment.id).catch(() => {});
+    message.current?.focus();
+  };
+
+  return (
+    <main className="conversation">
+      <Header
+        discussion={discussion}
+        workspace={workspace}
+        implementation={implementation}
+        panes={panes}
+        isWorking={live !== undefined || isSettling || (implementation !== undefined && isPreparing(implementation))}
+        isListShown={isListShown}
+        coreStopped={coreStopped}
+        problem={problem}
+        actions={actions}
+      />
+      <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
+        <MessageColumn discussionId={id} open={(target) => panes.show(id, { type: "file", target })}>
+          {older === null ? (
+            implementation ? (
+              <ImplementationIntroduction implementation={implementation} workspace={workspace} disabled={coreStopped} isUnderway={runs.length > 0} onScope={actions.onScope} onPlanning={onPlanning} />
+            ) : <h1>{discussion.title}</h1>
+          ) : (
+            <button className="quiet earlier" onClick={() => void thread.loadOlder()}>
+              Show earlier messages
+            </button>
+          )}
+          {runs.length === 0 && !implementation && discussion.isTitleProvisional && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
+          {older === null && (
+            <details className="system-prompt">
+              <summary onClick={thread.preservePosition}>System prompt</summary>
+              <p>{implementation ? instructions.implementation : instructions.discussion}</p>
+            </details>
+          )}
+          <MessageThread
+            discussionId={id}
+            workspace={workspace}
+            activity={activity}
+            thread={thread}
+            comments={comments}
+            agent={agent}
+            coreStopped={coreStopped}
+            blocked={blocked !== undefined}
+            afterReply={(entry) => <ReplyDesigns entry={entry} discussion={discussion} workspace={workspace} control={studio} disabled={coreStopped} />}
+            afterRun={(runId) => <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />}
+          />
+          <UndeliveredMessages
+            steers={steers.filter(({ status }) => status !== "pending")}
+            live={live}
+            agent={agent}
+            disabled={coreStopped || isSettling}
+            nameOf={(runId) => backendName(runs.find((run) => run.id === runId))}
+            onEditing={setEditedId}
+            onEdited={() => message.current?.focus()}
+          />
+          {commenting.note}
+        </MessageColumn>
+      </div>
+      <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments} onOpen={commenting.reveal} onRemove={removeComment}>
+        {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
+      </CommentChips>
+      {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
+      <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
+        <StudioButton discussion={discussion} control={studio} message={message} />
+      </ConversationTools>
+      <Composer
+        permissions={implementation ? project : undefined}
+        discussion={discussion}
+        agent={agent}
+        projectAgent={resolveAgent(workspace.defaultAgent, project, { agent: null })}
+        catalog={workspace.catalog}
+        quotas={workspace.quotas}
+        draft={workspace.drafts[id] ?? ""}
+        passageDraft={commenting.submission}
+        codeComments={codeComments}
+        message={message}
+        activity={activity}
+        isEditing={isEditing}
+        blocked={blocked}
+        placeholder={implementation ? "Write to the agent…" : "Capture a thought or decision…"}
+        coreStopped={coreStopped}
+        isNew={isNew}
+        onDraft={(text) => dispatch({ type: "draft", discussionId: id, text })}
+        onDraftSent={(text) => dispatch({ type: "draft-sent", discussionId: id, text })}
+      />
+    </main>
+  );
+}

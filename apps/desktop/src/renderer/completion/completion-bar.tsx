@@ -1,7 +1,8 @@
 import { branchNameOf, type CompletionResults, type MergePreview } from "@octave/contracts";
 import { useRef, useState } from "react";
-import { Dialog } from "../controls.tsx";
+import { CommitConfirmation } from "./commit-confirmation.tsx";
 import { Select } from "../select.tsx";
+import { mergeRules, type CleanupChoice, type Confirmation } from "./completion-rules.ts";
 import { Names } from "./outcome.tsx";
 
 /** `launch`: everything since the start, with edits that are not committed. `result`: what the destination would get, or got. */
@@ -21,15 +22,14 @@ const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${am
 
 /** Below the header of a review: where the work goes, what is in the way, and the one button that merges. The discussion beside it says what became of a merge. */
 export function CompletionBar({ discussionId, preview, source, disabled, onSource, onReport, onChanged }: CompletionBarProps) {
-  const { branch, target, branches, result, blocked, token, uncommitted, ignored, delivery, checkout } = preview;
+  const { branch, target, branches, result, blocked, uncommitted, ignored, checkout } = preview;
   const name = branchNameOf(target.ref);
   const [isSending, setIsSending] = useState(false);
   const isBusy = useRef(false);
-  // A consent is for the files that were on screen. When there are others, it has to be given again.
-  const version = ignored?.version ?? "";
-  const [wish, setWish] = useState<{ version: string; removesCheckout: boolean }>();
-  const personal = ignored?.personalCount ?? 0;
-  const removesCheckout = wish?.version === version ? wish.removesCheckout : (delivery?.removesCheckout ?? false) && personal === 0;
+  const [wish, setWish] = useState<CleanupChoice>();
+  const [confirmation, setConfirmation] = useState<Confirmation>();
+  const { cleanup, showMerge, showCleanup, direct, confirmationNeeded, canConfirm } = mergeRules(preview, wish, confirmation);
+  const { removesCheckout } = cleanup;
   const isOff = disabled || isSending;
 
   const send = async <Answer extends { status: string; reason?: string; message?: string }>(work: () => Promise<Answer>, explain: (answer: Answer | undefined) => string) => {
@@ -47,9 +47,7 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
   };
   const unlessRefused = (text: string) => (answer: { status: string } | undefined) => (answer?.status === "accepted" ? "" : text);
   const bridge = window.octave.completion;
-  const commitToken = uncommitted?.commitToken;
-  const [confirmation, setConfirmation] = useState<string>();
-  const merge = (approval: string) => void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, { removesCheckout, ignoredVersion: removesCheckout && ignored ? ignored.version : null }), explainMerge);
+  const merge = (approval: string) => void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, cleanup), explainMerge);
   const chooseMode = (mode: "local" | "manual") => void send(() => bridge.chooseMode(discussionId, mode), unlessRefused("That was not saved. Try again."));
   const targetCommit = target.commit;
 
@@ -80,42 +78,25 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
             </button>
           </div>
         )}
-        {delivery?.mode !== "manual" && (
-          <button type="button" className="primary" disabled={isOff || (!token && !commitToken)} onClick={() => token ? merge(token) : setConfirmation(commitToken ?? undefined)}>
+        {showMerge && (
+          <button type="button" className="primary" disabled={isOff || (!direct && !confirmationNeeded)} onClick={() => direct ? merge(direct) : setConfirmation(confirmationNeeded)}>
             Merge into {name}
           </button>
         )}
       </div>
       {confirmation && (
-        <Dialog label="Commit and merge" className="editor commit-merge" onClose={() => setConfirmation(undefined)}>
-          <form onSubmit={(event) => {
-            event.preventDefault();
-            if (isOff || confirmation !== commitToken) return;
+        <CommitConfirmation
+          branch={branch}
+          name={name}
+          uncommitted={canConfirm ? uncommitted : null}
+          removesCheckout={removesCheckout}
+          disabled={isOff}
+          onClose={() => setConfirmation(undefined)}
+          onConfirm={() => {
             setConfirmation(undefined);
-            merge(confirmation);
-          }}>
-            <h2>Commit and merge into {name}?</h2>
-            {confirmation === commitToken && uncommitted ? (
-              <>
-                <p className="lead">Octave will commit the current contents of {count(uncommitted.count, "file")} on <code>{branch}</code>, including staged, unstaged and new files. Ignored files stay out of the commit.</p>
-                {uncommitted.hasMixedEdits && (
-                  <label className="loss">
-                    <input type="checkbox" required /> Use the working copies for files with both staged and unstaged edits. This replaces their staged versions.
-                  </label>
-                )}
-                <ul>{uncommitted.files.map((file, index) => <li key={index}><code>{file}</code></li>)}
-                  {uncommitted.count > uncommitted.files.length && <li>And {uncommitted.count - uncommitted.files.length} more</li>}
-                </ul>
-                <p>If the merge fails, the commit stays on this branch.</p>
-                {removesCheckout && <p>After a successful merge, Octave will remove the worktree and its ignored files.</p>}
-              </>
-            ) : <p role="alert">The review changed. Cancel and check it again.</p>}
-            <footer>
-              <button type="button" className="quiet" autoFocus onClick={() => setConfirmation(undefined)}>Cancel</button>
-              <button className="primary" disabled={isOff || confirmation !== commitToken}>Commit and merge</button>
-            </footer>
-          </form>
-        </Dialog>
+            merge(confirmation.token);
+          }}
+        />
       )}
       {blocked && (
         <div className="completion-row blocked">
@@ -180,23 +161,23 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
           )}
         </div>
       )}
-      {(!blocked || commitToken) && (
+      {showCleanup && ignored && (
         <div className="completion-row cleanup">
           <label>
-            <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish({ version, removesCheckout: box.checked })} /> Remove worktree after merge
+            <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish({ version: ignored.version, removesCheckout: box.checked })} /> Remove worktree after merge
           </label>
           <small>
             {removesCheckout ? "The branch and the discussion are kept." : "The worktree is kept."}
-            {personal > 0 && (
+            {ignored.personalCount > 0 && (
               <span className="loss">
                 {removesCheckout ? " This also deletes " : " Removing it would delete "}
-                <Names files={ignored!.personal} count={personal} />, which Git cannot bring back.
+                <Names files={ignored.personal} count={ignored.personalCount} />, which Git cannot bring back.
               </span>
             )}
-            {removesCheckout && ignored!.rebuildable.length > 0 && (
+            {removesCheckout && ignored.rebuildable.length > 0 && (
               <>
                 {" "}
-                Ignored files that can be made again go too: <Names files={ignored!.rebuildable} count={ignored!.rebuildable.length} />.
+                Ignored files that can be made again go too: <Names files={ignored.rebuildable} count={ignored.rebuildable.length} />.
               </>
             )}
           </small>

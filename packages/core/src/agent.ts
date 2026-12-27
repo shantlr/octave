@@ -83,9 +83,12 @@ export interface AgentRun {
   session: { id: string; providerSessionId: string | null };
   /** Always `null` from the core, so that no adapter adds a second handoff to the one in `prompt`. */
   handoff: AgentHandoff | null;
-  /** Attached repositories for read-only research. Never a working directory. */
+  /** Private writable discussion folder, separate from implementation checkouts. */
+  brainstormFolder?: string;
+  /** Attached repositories for read-only research. Home project paths come first. */
   researchRoots?: string[];
-  /** Only for an implementation. Without it, the agent works in a private folder and cannot change files. */
+  homeRootCount?: number;
+  /** Only for an implementation. */
   workspace?: AgentWorkspace;
   /** Ends with the connection. An adapter that cannot offer it runs without it, and says nothing. */
   tool?: AgentTool;

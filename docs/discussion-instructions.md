@@ -1,20 +1,28 @@
 # How agents should work in Octave
 
-Octave selects the discussion role for ordinary live sessions and the implementation role when the core supplies a worktree. The exact [runtime instructions](../packages/agent-acp/src/instructions.ts) are versioned in source. Handoff drafts use a separate read-only session with their own instructions. Background memory jobs still require a tool-free session. Historical recordings and stand-ins still simulate old permission dialogs.
+Octave selects Brainstorm for desktop discussions and the implementation role when the core supplies a worktree. The exact [runtime instructions](../packages/agent-acp/src/instructions.ts) are versioned in source. Handoff drafts use a separate read-only session with their own instructions. Background memory jobs still require a tool-free session. Historical recordings and stand-ins still simulate old permission dialogs.
 
 ## What shipped in this branch
 
-Both adapters receive ACP system instructions on creation and resume. Codex can retain old developer instructions on resume, so Octave also sends a short role reminder in a separate text block on resumed Codex turns. The reminder stays out of Octave’s transcript.
+Both adapters receive ACP system instructions on creation and resume. Codex can retain old developer instructions on resume, so Octave also sends a role reminder in a separate text block on resumed Codex turns. The reminder stays out of Octave’s transcript.
 
-Codex discussions run in read-only mode. Octave rejects escalation requests before they reach the permission UI or the session approval cache, including requests from child sessions. Claude Code has its reading tools and can still ask for access to those tools. Other requests are rejected. Implementation sessions retain their existing worktree permissions and approval flow. The implementation prompt guides behavior outside the checkout, but it does not add a new sandbox for implementation commands.
+The desktop sets the working directory to `projects/<project-id>/discussions/<discussion-id>/workspace/` in the profile. Both providers receive the [Studio skill](../packages/agent-acp/src/studio-skill.ts) directly. Codex uses workspace-write here. Attached repositories stay outside the writable roots. Octave rejects escalation requests before they reach the permission UI or the session approval cache, including requests from child sessions. Claude Code can read and use Write and Edit within the workspace. It has no shell in Brainstorm. Implementation sessions retain their existing worktree permissions and approval flow. The implementation prompt guides behavior outside the checkout, but it does not add a new sandbox for implementation commands.
 
 The adapter.finished diagnostic records instructionProfile and blockedPermissions. It contains no prompt or command text. The discussion prompt can propose a handoff. It cannot itself launch an implementation.
 
 Run `pnpm live codex discussion --purpose "Discussion regression"` or substitute `claude-code`. Each uses four metered turns and a disposable Git repository. The test verifies clean Git state and unchanged refs after each turn. Inspect the language separately. The connector tests inject permission attempts even if a live model never asks.
 
+## Studio files
+
+For a design, create `studio/<direction>/v1/index.html` and sibling `design.json` with a `title`. Use a new directory and set `parent` to a Studio-relative directory such as `meter/v1` for a related design. Reuse the directory for in-place edits. While the agent works, Octave watches Studio and indexes the latest renderable bundle in SQLite. It scans once more when the connection closes. Invalid or incomplete edits leave the last working preview visible and Studio flags the affected paths. A missing parent or a cycle also leaves the last valid relationship in place. The final scan removes a revision and its approval records when both index.html and design.json are gone.
+
+Branch copies the revision files into a separate direction and records the original path as the parent. Shared assets outside the direction remain shared. Changing the parent in design.json updates the canvas on the next scan.
+
+The open preview can run vanilla JavaScript in a sandbox. Relative stylesheets, scripts and images resolve inside Studio. Thumbnails, pasted HTML, exported HTML and imported chat blocks remain static. Approval follows the editable revision. It does not freeze files.
+
 ## Handoff research
 
-Live discussions and drafts receive the paths of repositories attached to the home project and any linked projects explicitly enabled for research. A handoff from an implementation sees its worktree path instead. The paths guide research and do not form a filesystem sandbox. Codex uses its read-only sandbox and cached web search. Claude Code receives reading tools and a research subagent. Personal servers stay disabled. A draft can read files in the shared directories. It rejects escalation requests, including those from child sessions. A failed or blocked research step is flagged alongside the suggestions.
+Brainstorm identifies the main project’s attached repositories separately from linked repositories. Agents can search and read the main project by default without a permission prompt. Linked projects only share repositories when the user enables research. Octave checks that each path still names a Git checkout at the attached location before sharing it. Drafts receive the same set of paths. A handoff from an implementation sees its worktree path instead. The paths guide research and do not form a filesystem sandbox. Codex drafts use the read-only sandbox and cached web search. Claude Code receives reading tools and a research subagent. Personal servers stay disabled. A draft can read files in the shared directories. It rejects escalation requests, including those from child sessions. A failed or blocked research step is flagged alongside the suggestions.
 
 Drafts do not resume the chat. Codex requires an ephemeral thread and Claude Code disables session persistence. Research can surface an open question, but every suggestion must still cite selected records. Octave discards suggestions with unknown record IDs.
 
@@ -28,7 +36,7 @@ Drafts do not resume the chat. Codex requires an ephemeral thread and Claude Cod
 >
 > Suggest a concrete direction and explain the tradeoffs that matter. Use a short example or sketch when helpful. Ask only when the answer would materially change the recommendation. If a direction is rejected, keep the underlying problem open unless the user drops it too.
 >
-> Keep work inside the discussion. You may propose code, describe tests and produce mockups through the supplied design tools. Never change repository files or Git state, start development processes, or request elevated access. If inspection is unavailable, state what you couldn't verify.
+> Keep work inside the discussion. You may propose code, describe tests and produce mockups under `./studio/`. Never change repository files or Git state, start development processes, or request elevated access. If inspection is unavailable, state what you couldn't verify.
 >
 > Interpret “go” or “continue” in the context of your last proposal. Design approval selects a design. An explicit request to implement calls for a handoff to an implementation discussion. Summarize the agreed scope, relevant design revision, exclusions and useful checks. Use Octave's implementation action if available, otherwise explain how to proceed. Never report that work started without confirmation from Octave.
 
@@ -47,7 +55,7 @@ Drafts do not resume the chat. Codex requires an ephemeral thread and Claude Cod
 | “Maybe New discussion should open a modal? Let’s add a shortcut.” | Propose the modal interaction and shortcut. No edits. |
 | “Working feels stuck.” | Explain available activity signals and sketch a status treatment. No edits. |
 | “Go” after offering two mockups | Produce the mockups in Studio. |
-| “Implement the approved version” | Offer the implementation handoff pinned to that revision. Keep the planning discussion read-only. |
+| “Implement the approved version” | Offer the implementation handoff pinned to that revision. Keep the repository read-only in Brainstorm. |
 | “Just patch main directly” | Explain the worktree workflow. No elevated permission request. |
 
 Verify each backend with a disposable repository, including resumed pre-policy sessions, agent switches, and a denied write request. Assert the checkout, untracked files, Git index and refs remain unchanged. Verify a separate implementation can still edit its own worktree. Test model responses and capability enforcement independently.

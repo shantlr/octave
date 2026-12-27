@@ -1,7 +1,7 @@
 import type { AgentDefault, Discussion, KnowledgeEdit, KnowledgeItem, KnowledgePreview, KnowledgeRef, MemoryResults, WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { messageOf } from "../draft-message.ts";
-import type { DiscussionPanes } from "../studio/panes.ts";
+import type { DiscussionPanes } from "../panes.ts";
 import { editProblems, receiptOf } from "./words.ts";
 
 /** A correction that is being written. It belongs to the version on screen when it was started. */
@@ -16,7 +16,6 @@ export function useKnowledge(panes: DiscussionPanes) {
   const [corrections, setCorrections] = useState<Readonly<Record<string, Correction | undefined>>>({});
   const [paneWidth, setPaneWidth] = useState<number>();
   return {
-    isOpen: (discussionId: string) => panes.isOpen(discussionId, "knowledge"),
     toggle: (discussionId: string) => panes.toggle(discussionId, "knowledge"),
     correctionOf: (discussionId: string) => corrections[discussionId],
     setCorrection: (discussionId: string, correction: Correction | undefined) => setCorrections((current) => ({ ...current, [discussionId]: correction })),

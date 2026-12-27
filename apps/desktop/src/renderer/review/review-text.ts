@@ -1,4 +1,4 @@
-import type { ChangedFileStatus, CodeCommentState, FileContent, FileProblem, RepositoryProblem, ReviewNotice, ReviewView } from "@octave/contracts";
+import type { ChangedFileStatus, CodeCommentState, FileContent, FileProblem, RepositoryProblem, ReviewBase, ReviewNotice, ReviewView } from "@octave/contracts";
 
 export const viewNames: Record<ReviewView, string> = { unified: "Unified", split: "Side by side", current: "Current" };
 
@@ -69,3 +69,5 @@ export function explainContent(content: FileContent) {
 }
 
 export const sideNames = { original: "Original", current: "Current" };
+
+export const nameBase = ({ name, commit }: ReviewBase) => `${name} ${commit.slice(0, 7)}`;

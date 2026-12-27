@@ -1,3 +1,6 @@
+import { watch } from "node:fs";
+import { join } from "node:path";
+import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
 import { randomUUID } from "node:crypto";
 import {
   findSelectionProblem,
@@ -7,7 +10,6 @@ import {
   type AgentQuota,
   type AgentSelection,
   type AnswerResult,
-  type CancelResult,
   type ChangeResult,
   type CompletionCommand,
   type CommandResults,
@@ -51,7 +53,8 @@ import { describeReply, sumReplies } from "./pricing/usage.ts";
 import { Review } from "./review/review.ts";
 import type { Scenario } from "./scenarios.ts";
 import { sampleSelection } from "./sample-catalog.ts";
-import { createLink, isSteerMessage, pendingOf, replyIdOf, splitReply, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
+import { RunLinks } from "./run-links.ts";
+import { createLink, isSteerMessage, replyIdOf, splitReply, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
 import { Store, type StoredRun, type StoredSteer } from "./store.ts";
 
 export interface CoreOptions {
@@ -67,6 +70,8 @@ export interface CoreOptions {
   downloadPrices?: () => Promise<string>;
   /** Holds the checkouts of all implementations of this profile, and nothing else. Without it, nothing can be implemented. */
   implementationFolder?: string;
+  /** Profile root for per-project Brainstorm workspaces. */
+  projectsFolder?: string;
   /** What a new profile starts with, and how requests in the background work. Without it, agents may report, and there are no such requests. */
   memory?: MemoryOptions;
   /** For a test that writes records by itself. It belongs to the core from then on. */
@@ -131,9 +136,8 @@ export class Core {
   readonly #completions: Completions;
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
-  /** By discussion. A link is there while its run is live, and after that while a message to the agent has no verdict. */
   readonly #activity = new Map<string, NonNullable<Run["activity"]>>();
-  readonly #links = new Map<string, Link>();
+  readonly #links: RunLinks;
   readonly #steers: Steers;
   readonly #tallies = new Map<string, Tally>();
   /** Provider sessions by run, as long as nothing shows that they know the discussion. */
@@ -153,9 +157,17 @@ export class Core {
       noteFor: (...message) => this.#memory.previewNote(...message),
     });
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
-    this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
+    this.#designs = new Designs({ store: this.#store, projectsFolder: options.projectsFolder, accept: (work) => this.#accept(work) });
     this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId));
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
+    this.#links = new RunLinks({
+      store: this.#store,
+      steers: this.#steers,
+      cancelTimeout: options.cancelTimeout ?? 5000,
+      stopping: (id) => this.#change(() => [...this.#expireRequests(id), this.#setRunStatus(id, "stopping")]),
+      interrupt: (run, reason) => this.#finish(run, "interrupted", { reason }),
+      timedOut: (run) => this.#finish(run, "cancelled", { reason: "stop-timeout" }),
+    });
     const ratesFor = (backendId: string, usage: RunUsage) => (usage.models ? pickRates(this.#rates, backendId, usage.models.map(({ modelId }) => modelId)) : null);
     // Before anything changes, so it hears of every message, also of those that the last start left open.
     this.#memory = new Capture({
@@ -163,7 +175,7 @@ export class Core {
       agent: options.agent,
       record: options.record,
       change: (work) => this.#change(work),
-      isBusy: () => this.#links.size > 0 || this.#briefs.isAnyDrafting,
+      isBusy: () => this.#links.isBusy || this.#briefs.isAnyDrafting,
       ratesFor,
       onLive: () => void this.#refreshRates(),
       cancelTimeout: options.cancelTimeout ?? 5000,
@@ -199,10 +211,7 @@ export class Core {
     const age = Date.now() - Date.parse(this.#rates.observedAt);
     // A date in the future comes from a wrong clock, and would otherwise stop every update.
     this.#nextDownload = age < 0 ? 0 : Date.now() - age + day;
-    // Runs without a connection come from an app that quit or crashed. Sending them again could repeat work.
-    for (const run of this.#store.liveRuns()) this.#finish(run, "interrupted", { reason: "app-stopped" });
-    // The same holds for messages to them. Whether they arrived is not known any more.
-    this.#steers.giveUp();
+    this.#links.recover();
     const cached = this.#store.cachedCatalog();
     if (cached) options.agent.restoreCatalog(cached);
     options.agent.onCatalogChange((catalog) => {
@@ -271,12 +280,15 @@ export class Core {
       case "steer.resend":
         return this.#resend(command.steerId, command.selection);
       case "run.cancel":
-        return this.#cancel(command.runId);
+        return this.#links.cancel(command.runId);
       case "catalog.refresh":
         this.#options.agent.refreshCatalog();
         return null;
       case "request.answer":
         return this.#answer(command.runId, command.requestId, command.decision);
+      case "sidebar.order":
+        this.#store.saveSidebarOrder(command.projectId, command.discussionIds);
+        return null;
       case "sidebar.resize":
         this.#store.saveSidebarWidth(command.width);
         return null;
@@ -294,9 +306,11 @@ export class Core {
       case "project.permissions": {
         const { projectId, auto } = command;
         if (!this.#store.findProject(projectId)) return { status: "rejected", reason: "unknown-project" };
-        const link = command.runId && [...this.#links.values()].find((candidate) =>
-          candidate.runId === command.runId && candidate.autoPermissions !== undefined && candidate.state === "open" &&
-          this.#store.findDiscussion(candidate.discussionId)?.homeProjectId === projectId);
+        const run = command.runId ? this.#store.findRun(command.runId) : undefined;
+        const candidate = run && isLive(run.status) ? this.#links.get(run.discussionId) : undefined;
+        const link = candidate && candidate.runId === command.runId && candidate.autoPermissions !== undefined &&
+          candidate.state === "open" && this.#store.findDiscussion(candidate.discussionId)?.homeProjectId === projectId
+          ? candidate : undefined;
         const change = link && link.permissionChange !== "pending" && link.autoPermissions !== auto;
         const result = this.#accept(() => {
           this.#store.setProjectPermissions(projectId, auto);
@@ -473,7 +487,7 @@ export class Core {
     this.#lifecycle.close();
     this.review.close();
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
-    for (const link of [...this.#links.values()]) this.#closeLink(link);
+    this.#links.closeAll();
     this.#briefs.close();
     this.#completions.close();
     this.#implementations.close();
@@ -573,18 +587,20 @@ export class Core {
     return commentIds.map((id) => this.#store.review.findComment(id)?.comment.text).find((words) => words !== undefined) ?? "";
   }
 
+  /** A retry can switch between submit and steer. A steer that began a follow-up has its own run. */
+  #previousSubmission({ discussionId, submissionId, text }: Pick<Submission, "discussionId" | "submissionId" | "text">) {
+    const run = this.#store.findRunBySubmission(submissionId);
+    if (!run) return this.#steers.repeated({ discussionId, submissionId, text });
+    const isSame = run.discussionId === discussionId && this.#store.findEntry(`${run.id}-request`)?.text === text;
+    return { isSame, runId: run.id };
+  }
+
   #submit({ discussionId, submissionId, text, selection, origin, draft = { text, commentIds: [] }, replaces }: Submission): SubmitResult {
     const discussion = this.#store.findDiscussion(discussionId);
     if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
 
-    const existing = this.#store.findRunBySubmission(submissionId);
-    if (existing) {
-      const isSame = existing.discussionId === discussionId && this.#store.findEntry(`${existing.id}-request`)?.text === text;
-      return isSame ? { status: "accepted", runId: existing.id, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
-    }
-    // Sent to the working agent before, and the answer to that got lost.
-    const steered = this.#steers.repeated({ discussionId, submissionId, text });
-    if (steered) return steered.isSame ? { status: "accepted", runId: steered.runId, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
+    const previous = this.#previousSubmission({ discussionId, submissionId, text });
+    if (previous) return previous.isSame ? { status: "accepted", runId: previous.runId, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
     if (discussion.closedAt !== null) return { status: "rejected", reason: "discussion-closed" };
     if (this.#isBusy(discussionId)) return { status: "rejected", reason: "run-active" };
     if (this.#implementations?.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
@@ -640,7 +656,7 @@ export class Core {
     });
     if (context.session === "renewed") this.#options.record("handoff.renewed", { discussionId, agentRunId: runId });
     this.#runStarted(run);
-    this.#links.set(discussionId, link);
+    this.#links.track(link);
 
     try {
       const request: AgentRun = { runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
@@ -654,7 +670,29 @@ export class Core {
           onMessage: receive,
         });
       } else {
-        link.connection = this.#connect({ ...request, researchRoots: this.#store.researchRoots(discussionId) }, receive);
+        if (this.#options.projectsFolder) {
+          const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussionId);
+          request.brainstormFolder = folder;
+          const refresh = (final = false) => {
+            try {
+              this.#designs.sync(discussionId, scanStudio(folder), final);
+            } catch {
+              this.#options.record("studio.scan-failed", { discussionId });
+            }
+          };
+          let timer: NodeJS.Timeout | undefined;
+          const watcher = watch(join(folder, "studio"), { recursive: true }, () => {
+            clearTimeout(timer);
+            timer = setTimeout(refresh, 300);
+          });
+          watcher.on("error", () => watcher.close());
+          link.closeStudio = () => {
+            watcher.close();
+            clearTimeout(timer);
+            if (!this.#isClosed) refresh(true);
+          };
+        }
+        link.connection = this.#connect({ ...request, ...this.#store.discussionResearch(discussion) }, receive);
         this.#noteSource(runId, link.connection);
       }
     } catch {
@@ -682,18 +720,14 @@ export class Core {
 
   /** Also after the end of a run, while the agent may still read a message and go on. */
   #isBusy(discussionId: string) {
-    return this.#links.has(discussionId) || this.#store.hasLiveRun(discussionId);
+    return this.#links.get(discussionId) !== undefined || this.#store.hasLiveRun(discussionId);
   }
 
   #steer(request: SteerRequest): SteerResult {
-    const { discussionId, submissionId, text, runId } = request;
+    const { discussionId, runId } = request;
     if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
-    const known = this.#steers.repeated(request);
-    const started = known ? undefined : this.#store.findRunBySubmission(submissionId);
-    if (known || started) {
-      const isSame = known ? known.isSame : started!.discussionId === discussionId && this.#store.findEntry(`${started!.id}-request`)?.text === text;
-      return isSame ? { status: "accepted", duplicate: true } : { status: "rejected", reason: "submission-conflict" };
-    }
+    const previous = this.#previousSubmission(request);
+    if (previous) return previous.isSame ? { status: "accepted", duplicate: true } : { status: "rejected", reason: "submission-conflict" };
     return this.#steers.send(request, this.#links.get(discussionId), this.#store.findRun(runId));
   }
 
@@ -752,26 +786,6 @@ export class Core {
     }
   }
 
-  #cancel(runId: string): CancelResult {
-    const run = this.#store.findRun(runId);
-    if (!run) return { status: "rejected", reason: "unknown-run" };
-    const link = this.#links.get(run.discussionId);
-    const current = link && run.connectionId === link.id ? this.#store.findRun(link.runId) : undefined;
-    // Without `current`, this is about older work. Otherwise a follow-up can have begun just before the click, and it has to end too.
-    if (!link?.connection || !current) return { status: "rejected", reason: "already-finished" };
-    if (link.isStopped) return { status: "accepted" };
-
-    link.isStopped = true;
-    if (isLive(current.status)) this.#change(() => [...this.#expireRequests(current.id), this.#setRunStatus(current.id, "stopping")]);
-    link.timer = setTimeout(() => {
-      const latest = this.#store.findRun(link.runId)!;
-      if (isLive(latest.status)) this.#finish(latest, "cancelled", { reason: "stop-timeout" });
-      else this.#closeLink(link);
-    }, this.#options.cancelTimeout ?? 5000);
-    link.connection.cancel();
-    return { status: "accepted" };
-  }
-
   #answer(runId: string, requestId: string, decision: Decision): AnswerResult {
     const request = this.#store.findRequest(requestId);
     if (!request || request.runId !== runId) return { status: "rejected", reason: "unknown-request" };
@@ -807,16 +821,13 @@ export class Core {
       const isNext = message.sequence === run.lastSequence + 1;
       if (isNext) this.#store.setLastSequence(runId, message.sequence);
       this.#steers.receive(link, message);
-      if (link.state !== "open") return;
-      const isRunning = isLive(this.#store.findRun(link.runId)!.status);
-      if (!isNext && message.sequence > run.lastSequence && isRunning) this.#finish(this.#store.findRun(link.runId)!, "interrupted", { reason: "missing-event" });
-      else if (!isRunning && pendingOf(link).length === 0) this.#closeLink(link);
+      this.#links.afterVerdict(link, message.sequence > run.lastSequence + 1);
       return;
     }
     const isStale = link.state === "closed" || !isLive(run.status) || (link.state === "closing" && (message.type === "disconnected" || message.sequence !== run.lastSequence + 1));
     if (isStale) {
       this.#options.record("agent.event-ignored", { ...diagnostic, reason: "stale-connection" });
-      if (message.type === "disconnected") this.#closeLink(link);
+      if (message.type === "disconnected") this.#links.close(link);
       return;
     }
     if (message.type === "disconnected") {
@@ -926,7 +937,7 @@ export class Core {
     const link = this.#links.get(run.discussionId);
     this.#activity.delete(run.id);
     // Not the agent's own end, so nothing more is expected. Text that was on its way still counts, and so do verdicts.
-    if (link && sequence === undefined) this.#closeLink(link);
+    if (link && sequence === undefined) this.#links.close(link);
     this.#change(() => {
       if (sequence !== undefined) this.#store.setLastSequence(run.id, sequence);
       for (const id of this.#store.replyIds(run.id)) this.#store.finishEntry(id);
@@ -937,7 +948,7 @@ export class Core {
     });
     this.#unprovenSessions.delete(run.id);
     // A message without a verdict can still start the next run, or come back. The connection waits for that.
-    if (link && pendingOf(link).length === 0) this.#closeLink(link);
+    if (link && sequence !== undefined) this.#links.closeIfSettled(link);
 
     const { startedAt, ...counts } = this.#tallies.get(run.id) ?? {};
     this.#tallies.delete(run.id);
@@ -948,16 +959,6 @@ export class Core {
       ...(startedAt !== undefined && { durationMs: Date.now() - startedAt }),
       ...((failure ?? reason) !== undefined && { reason: (failure ?? reason)! }),
     });
-  }
-
-  #closeLink(link: Link) {
-    if (link.state !== "open") return;
-    link.state = "closing";
-    clearTimeout(link.timer);
-    link.connection?.close();
-    link.state = "closed";
-    this.#links.delete(link.discussionId);
-    this.#steers.giveUp(link.discussionId);
   }
 
   #expireRequests(runId: string) {

@@ -1,6 +1,8 @@
 import { maxMessageLength, type PassageComment } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useCommentDraft, type Note } from "./use-comment-draft.ts";
 import { Icon } from "./controls.tsx";
+import { bringIntoView, placeCard, type ThreadAccess } from "./passage-layout.ts";
 import { findPassage, paint, paintedAt, readText, selectedPassage } from "./passages.ts";
 import { isSendShortcut, sendKey } from "./shortcuts.ts";
 
@@ -37,22 +39,6 @@ export function usePassageHighlights(reply: RefObject<HTMLElement | null>, comme
 
 const commentsAt = (x: number, y: number) => [...new Set(paintedAt(x, y).flatMap((range) => (range && painted.get(range)) ?? []))];
 
-type Note =
-  | { type: "write"; comment: PassageComment; isNew: boolean }
-  /** Several comments on the place that was clicked. */
-  | { type: "choose"; comments: PassageComment[] };
-
-/** The conversation around the notes. */
-export interface ThreadAccess {
-  ref: RefObject<HTMLDivElement | null>;
-  /** Where older messages continue. `null` when all of them are here. */
-  older: number | null;
-  loadOlder: () => Promise<boolean>;
-  /** Keeps the text where it is, also when more arrives at the end. */
-  hold: (isHeld: boolean) => void;
-  scrollTo: (top: number) => void;
-}
-
 interface CommentingOptions {
   discussionId: string;
   comments: PassageComment[];
@@ -75,47 +61,10 @@ function rangeOf(thread: Element, comment: PassageComment) {
 
 /** One note at a time. Its words are never dropped silently: only Escape and Cancel throw them away. */
 export function useCommenting({ discussionId, comments, thread, message, coreStopped, onSaveIdea }: CommentingOptions) {
-  const [note, setNote] = useState<Note>();
-  const [problem, setProblem] = useState("");
+  const { note, current, text, edit, show, keep, problem, setProblem, isSaving, submission } = useCommentDraft(discussionId, comments);
   const [wanted, setWanted] = useState<PassageComment>();
-  const current = useRef<Note>(undefined);
-  const text = useRef("");
-  const saving = useRef<Promise<boolean>>(undefined);
   /** Whether the current press of the mouse changed the selection. An older one stays selected until after the click. */
   const hasSelected = useRef(false);
-
-  const show = (next: Note | undefined) => {
-    current.current = next;
-    text.current = next?.type === "write" ? next.comment.text : "";
-    setProblem("");
-    setNote(next);
-  };
-
-  /** The comment as it would be saved, if there is something new to save. */
-  const unsaved = () => {
-    const open = current.current;
-    const words = text.current.trim();
-    return open?.type === "write" && words !== "" && words !== open.comment.text ? { ...open.comment, text: words } : undefined;
-  };
-
-  /** Closes the note and keeps its words. It stays open when they could not be saved. */
-  const keep = (): Promise<boolean> => {
-    if (saving.current) return saving.current;
-    const comment = unsaved();
-    if (!comment) {
-      show(undefined);
-      return Promise.resolve(true);
-    }
-    const save = async () => {
-      const result = await window.octave.saveComment(comment).catch(() => undefined);
-      saving.current = undefined;
-      if (result?.status === "accepted") show(undefined);
-      else setProblem(result?.reason === "already-sent" ? "Already sent. Your change was not saved." : "Not saved. Try again.");
-      return result?.status === "accepted";
-    };
-    saving.current = save();
-    return saving.current;
-  };
 
   const saveIdea = async () => {
     const open = current.current;
@@ -140,9 +89,9 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
   };
 
   // The listeners stay, and always use what is on screen now.
-  const latest = useRef({ keep, openSelection, unsaved });
+  const latest = useRef({ keep, openSelection });
   useLayoutEffect(() => {
-    latest.current = { keep, openSelection, unsaved };
+    latest.current = { keep, openSelection };
   });
 
   useEffect(() => {
@@ -168,8 +117,7 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
       if (current.current && isOutside(target as Element) && target !== thread.ref.current) void latest.current.keep();
     };
     const leavePage = () => {
-      const comment = latest.current.unsaved();
-      if (comment && !saving.current) void window.octave.saveComment(comment).catch(() => {});
+      if (current.current) void latest.current.keep();
     };
     document.addEventListener("mousedown", press, true);
     document.addEventListener("mouseup", release, true);
@@ -211,6 +159,7 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
   }, [wanted, thread.older]);
 
   return {
+    submission,
     /** Belongs into the text column, so it moves along with its passage. */
     note: note && (
       <NoteCard
@@ -218,9 +167,11 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
         note={note}
         thread={thread.ref}
         problem={problem}
-        onText={(value) => (text.current = value)}
+        initialText={text.current}
+        isSaving={isSaving}
+        onText={edit}
         onChoose={(comment) => void open({ type: "write", comment, isNew: false })}
-        onSave={() => void keep().then((isDone) => isDone && message.current?.focus())}
+        onSave={() => void keep(true).then((isDone) => isDone && message.current?.focus())}
         onSaveIdea={() => void saveIdea()}
         onCancel={() => {
           const range = note.type === "write" && note.isNew ? rangeOf(thread.ref.current!, note.comment) : undefined;
@@ -243,50 +194,12 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
   };
 }
 
-const gap = 8;
-/** The chips lie over the end of the thread. */
-const chipSpace = 44;
-
-export function bringIntoView({ ref, scrollTo }: ThreadAccess, range: Range) {
-  const thread = ref.current!;
-  // Long lines of code, wide tables and long blocks of HTML scroll by themselves.
-  const box = range.startContainer.parentElement!.closest("pre, .table");
-  if (box && box.scrollHeight > box.clientHeight) {
-    const [area, place] = [box.getBoundingClientRect(), range.getBoundingClientRect()];
-    if (place.top < area.top + gap || place.bottom > area.bottom - gap) box.scrollTop += place.top - area.top - box.clientHeight * 0.3;
-  }
-  const view = thread.getBoundingClientRect();
-  const passage = range.getBoundingClientRect();
-  if (passage.top < view.top + gap || passage.bottom > view.bottom - chipSpace) scrollTo(thread.scrollTop + passage.top - view.top - thread.clientHeight * 0.3);
-  if (!box) return;
-  const { left, right } = box.getBoundingClientRect();
-  const start = range.getClientRects()[0]?.left ?? left;
-  if (start < left || start > right - gap) box.scrollLeft += start - left - 24;
-}
-
-/** Below the passage where there is room, otherwise above it, and never past the edges of what is visible. */
-function placeCard(card: HTMLElement, thread: HTMLElement, range: Range | undefined) {
-  const column = card.offsetParent!.getBoundingClientRect();
-  const pane = thread.getBoundingClientRect();
-  const lowest = pane.bottom - chipSpace - card.offsetHeight;
-  const passage = range?.getBoundingClientRect();
-  const isVisible = passage && passage.bottom > pane.top && passage.top < pane.bottom;
-  let top = lowest;
-  if (passage) {
-    const below = passage.bottom + gap;
-    const above = passage.top - gap - card.offsetHeight;
-    if (!isVisible || below <= lowest) top = below;
-    else if (above >= pane.top + gap) top = above;
-  }
-  const left = Math.max(0, Math.min((passage?.left ?? column.left) - column.left, column.width - card.offsetWidth));
-  card.style.left = `${left}px`;
-  card.style.top = `${top - column.top}px`;
-}
-
 interface NoteCardProps {
   note: Note;
   thread: RefObject<HTMLElement | null>;
   problem: string;
+  initialText: string;
+  isSaving: boolean;
   onText: (text: string) => void;
   onChoose: (comment: PassageComment) => void;
   onSave: () => void;
@@ -294,10 +207,10 @@ interface NoteCardProps {
   onCancel: () => void;
 }
 
-function NoteCard({ note, thread, problem, onText, onChoose, onSave, onSaveIdea, onCancel }: NoteCardProps) {
+function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoose, onSave, onSaveIdea, onCancel }: NoteCardProps) {
   const comment = note.type === "write" ? note.comment : note.comments[0]!;
   const card = useRef<HTMLFormElement>(null);
-  const [text, setText] = useState(comment.text);
+  const [text, setText] = useState(initialText);
   const [isLost, setIsLost] = useState(false);
 
   useLayoutEffect(() => {
@@ -328,7 +241,7 @@ function NoteCard({ note, thread, problem, onText, onChoose, onSave, onSaveIdea,
         if (text.trim() !== "") onSave();
       }}
       onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        if (isSaving || event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
         onCancel();
       }}
@@ -353,6 +266,7 @@ function NoteCard({ note, thread, problem, onText, onChoose, onSave, onSaveIdea,
           <textarea
             aria-label="Comment"
             placeholder="Comment on this passage…"
+            readOnly={isSaving}
             maxLength={maxMessageLength}
             value={text}
             onChange={({ target }) => {
@@ -374,15 +288,15 @@ function NoteCard({ note, thread, problem, onText, onChoose, onSave, onSaveIdea,
           />
           {problem && <p role="alert">{problem}</p>}
           <footer>
-            <button type="button" className="quiet" onClick={onCancel}>
+            <button type="button" className="quiet" disabled={isSaving} onClick={onCancel}>
               Cancel <kbd>Esc</kbd>
             </button>
             {note.isNew && (
-              <button type="button" className="quiet" title="Keep this passage in Ideas, outside of your message" onClick={onSaveIdea}>
+              <button type="button" className="quiet" disabled={isSaving} title="Keep this passage in Ideas, outside of your message" onClick={onSaveIdea}>
                 Save idea
               </button>
             )}
-            <button className="primary" disabled={text.trim() === ""}>
+            <button className="primary" disabled={isSaving || text.trim() === ""}>
               {note.isNew ? "Add comment" : "Update comment"} <kbd>{sendKey}</kbd>
             </button>
           </footer>

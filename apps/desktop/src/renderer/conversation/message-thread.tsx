@@ -1,0 +1,203 @@
+import type { useThreadScroll } from "./use-thread-scroll.ts";
+import { GeneratedImages, useGeneratedImages } from "../file-preview.tsx";
+import { isLive, type AgentDefault, type AgentSelection, type Decision, type Entry, type PassageComment, type PermissionRequest, type Run, type WorkspaceSnapshot } from "@octave/contracts";
+import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
+import icon from "../../../../../docs/brand/octave-app-icon.svg";
+import { describeAgent, explainRejection, failures } from "../agent-choice.tsx";
+import { Markdown } from "../markdown.tsx";
+import { ReplyDetails } from "../reply-details.tsx";
+import { MessageText } from "../review/message-text.tsx";
+import { PendingMessages } from "../undelivered.tsx";
+import type { DiscussionActivity } from "./activity.ts";
+
+interface ThreadProps {
+  discussionId: string;
+  workspace: WorkspaceSnapshot;
+  activity: DiscussionActivity;
+  thread: ReturnType<typeof useThreadScroll>;
+  comments: PassageComment[];
+  agent: AgentDefault;
+  coreStopped: boolean;
+  blocked: boolean;
+  afterReply: (entry: Entry) => ReactNode;
+  afterRun: (id: string | null) => ReactNode;
+}
+
+export function MessageThread({ discussionId: id, workspace, activity, thread, comments, agent, coreStopped, blocked, afterReply, afterRun }: ThreadProps) {
+  const { runs, pending, live, isSettling, backendName } = activity;
+  const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
+  const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), (request) => request.afterEntryId ?? entries.get(request.runId)?.[0]?.id), [workspace.requests, id, entries]);
+  const pictures = useGeneratedImages(id, runs.findLast((run) => run.agent.backendId === "codex" && !isLive(run.status))?.id, entries);
+  const commentsByEntry = useMemo(() => Map.groupBy(comments, ({ entryId }) => entryId), [comments]);
+
+  return (
+    <>
+      <GeneratedImages paths={pictures.get(null)} unassigned />
+      {thread.older === null && afterRun(null)}
+      {runs.map((run) => (
+        <Fragment key={run.id}>
+          <article data-run={run.id}>
+            {entries.get(run.id)?.map((entry, _index, all) => (
+              <Fragment key={entry.id}>
+                <EntryView entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
+                {entry.role === "agent" && !isLive(run.status) && afterReply(entry)}
+                {requests.get(entry.id)?.map((request) => (
+                  <Permission key={request.id} request={request} disabled={coreStopped} onToggle={thread.preservePosition} />
+                ))}
+              </Fragment>
+            ))}
+            <GeneratedImages paths={pictures.get(run.id)} />
+            {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
+            <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped || blocked} />
+          </article>
+          {afterRun(run.id)}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+interface EntryViewProps {
+  entry: Entry;
+  run: Run;
+  /** The end of the reply. The details of its usage cover all of its parts. */
+  isLast: boolean;
+  onHold: (isHeld: boolean, holder: string) => void;
+  comments: PassageComment[] | undefined;
+  agentName: string;
+  backendName: string;
+}
+
+/** Only the growing reply is drawn again while text arrives, however long the discussion is. */
+const EntryView = memo(function EntryView({ entry, run, isLast, onHold, comments, agentName, backendName }: EntryViewProps) {
+  if (entry.role === "user") {
+    return (
+      <div className="request" data-message={entry.id}>
+        <MessageText text={entry.text} />
+      </div>
+    );
+  }
+  const isFinished = !isLive(run.status);
+  return (
+    <div className="reply" data-testid="reply" data-message={entry.id}>
+      <div className="byline">
+        <img src={icon} alt="" width="24" height="24" /> <strong>Octave</strong> <small>{agentName}</small>
+        {isFinished && isLast && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}
+      </div>
+      <Markdown text={entry.text} entryId={entry.id} isFinished={isFinished} comments={comments} />
+    </div>
+  );
+});
+
+function Working({ activity }: { activity: Run["activity"] }) {
+  const current = activity?.find(({ status }) => status === "running");
+  const label = <span className="working-label" role="status">{current?.title ?? "Working…"}</span>;
+  if (!activity?.length) return <p className="status working">{label}</p>;
+
+  return (
+    <details className="run-activity">
+      <summary className="status working">
+        {label}
+        <span className="activity-toggle">Activity</span>
+      </summary>
+      <ul aria-label="Recent tool activity">
+        {activity.map(({ id, title, status }) => (
+          <li key={id} data-state={status}>
+            <span>{status === "running" ? "Running" : status === "completed" ? "Done" : "Failed"}</span>
+            <bdi>{title}</bdi>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+const outcomes = {
+  waiting: "Waiting for your answer",
+  stopping: "Stopping…",
+  cancelled: "Stopped. What arrived until then is kept.",
+  interrupted: "Interrupted before the reply was finished. Nothing was sent again.",
+};
+
+/** `text` is what to send again. Only the latest message has it. */
+function RunState({ run, isSettling, text, agent, coreStopped }: { run: Run; isSettling: boolean; text: string | undefined; agent: AgentDefault; coreStopped: boolean }) {
+  // Kept across a lost answer, so a second click cannot start a second run.
+  const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
+  const [problem, setProblem] = useState("");
+  if (run.status === "completed") return null;
+  if (run.status === "streaming") return <Working activity={run.activity} />;
+  const isProblem = run.status === "failed" || run.status === "interrupted";
+  const canRepeat = !isLive(run.status) && text !== undefined;
+
+  const repeat = async (selection: AgentSelection) => {
+    const result = await window.octave.submitMessage(run.discussionId, submissionId, text!, selection).catch(() => undefined);
+    if (result?.status === "accepted") return;
+    setProblem(result ? explainRejection(result) : "Your message was not sent.");
+  };
+
+  return (
+    <p className={`status ${isProblem ? "interrupted" : ""}`}>
+      {problem || (run.status === "failed" ? failures[run.failure ?? "backend-error"] : outcomes[run.status])}
+      {canRepeat && (
+        <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose an agent below first"} onClick={() => agent && void repeat(agent)}>
+          Send again
+        </button>
+      )}
+    </p>
+  );
+}
+
+const answers = { allowed: "Allowed once", denied: "Denied", expired: "Expired. The agent that asked is gone." };
+
+function Permission({ request, disabled, onToggle }: { request: PermissionRequest; disabled: boolean; onToggle: () => void }) {
+  const [isSending, setIsSending] = useState(false);
+  const canRemember = request.status === "pending" && request.sessionApproval === "available";
+  const answer = async (decision: Decision) => {
+    setIsSending(true);
+    // The outcome arrives as a workspace event, also when the answer came too late.
+    await window.octave.answerRequest(request.runId, request.id, decision).catch(() => {});
+    setIsSending(false);
+  };
+
+  const description = (
+    <>
+      <strong>{request.title}</strong>
+      <code>{request.detail}</code>
+    </>
+  );
+  if (request.status !== "pending") {
+    return (
+      <section className="permission resolved" aria-label="Permission request">
+        <details>
+          <summary onClick={onToggle}>
+            {request.sessionApproval === "granted" ? "Allowed for session" : answers[request.status]}
+            <span>{request.title}</span>
+          </summary>
+          {description}
+        </details>
+      </section>
+    );
+  }
+
+  return (
+    <section className="permission" aria-label="Permission request">
+      {description}
+      {canRemember && (
+        <small>Allow this exact command in this workspace until the agent session ends or Octave quits. Scripts may change between runs.</small>
+      )}
+      <div className="answers">
+        <button className={canRemember ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow")}>
+          Allow once
+        </button>
+        {canRemember && (
+          <button className="primary" disabled={disabled || isSending} onClick={() => void answer("allow-session")}>
+            Allow for session
+          </button>
+        )}
+        <button disabled={disabled || isSending} onClick={() => void answer("deny")}>
+          Deny
+        </button>
+      </div>
+    </section>
+  );
+}

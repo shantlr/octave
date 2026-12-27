@@ -1,3 +1,4 @@
+import { upsert } from "./upsert.ts";
 import { applyIdeasChange, type IdeasPlace } from "./ideas/ideas-state.ts";
 import { applyBriefChange } from "./handoff/brief-state.ts";
 import { applyDesignsChange } from "./studio/studio-state.ts";
@@ -158,6 +159,7 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
     case "brief.draft-changed":
     case "brief.approved":
       return { ...next, briefWork: applyBriefChange(workspace.briefWork, event) };
+    case "design.synced":
     case "design.added":
     case "design.approved":
       return { ...next, designs: applyDesignsChange(workspace.designs, event) };
@@ -180,10 +182,6 @@ function openDiscussion({ discussions }: WorkspaceSnapshot, selectedId: string |
 function prepend<Item extends { id: string }>(page: Item[], items: Item[]) {
   const known = new Set(items.map(({ id }) => id));
   return [...page.filter(({ id }) => !known.has(id)), ...items];
-}
-
-export function upsert<Item extends { id: string }>(items: Item[], item: Item) {
-  return items.some(({ id }) => id === item.id) ? items.map((other) => (other.id === item.id ? item : other)) : [...items, item];
 }
 
 function markUnread({ unread, selectedId, ideasAt }: WorkspaceState, event: WorkspaceEvent) {

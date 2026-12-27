@@ -188,6 +188,10 @@ test("a message that starts a run of its own gets its own reply and usage, on th
   expect(core.usageOf("run-a")).toMatchObject({ source: "live", report: "complete", leftOut: [], providerQuote: { replyUsd: expect.closeTo(0.05) } });
   // A late second answer to the same submission is the same run.
   expect(steer("a", "Two?")).toEqual({ status: "accepted", duplicate: true });
+  const retry = { type: "message.submit", discussionId: diagnostics, submissionId: "a", text: "Two?", selection: choice("codex") } as const;
+  expect(handle(retry)).toEqual({ status: "accepted", duplicate: true, runId: "run-a" });
+  expect(handle({ ...retry, text: "Different" })).toEqual({ status: "rejected", reason: "submission-conflict" });
+  expect(connections).toHaveLength(2);
   core.close();
 });
 
@@ -271,6 +275,41 @@ test("an agent that never confirms a stop between two runs is let go in time", (
   expect(steers()).toEqual(["a uncertain"]);
   expect(statuses()).toEqual(["run-one completed"]);
   core.close();
+});
+
+test("stopping twice has one deadline and cannot cancel the next connection", () => {
+  vi.useFakeTimers();
+  const { core, submit, handle, statuses } = start({ cancelTimeout: 100 });
+  const first = submit("one");
+  const stop = () => handle({ type: "run.cancel", runId: "run-one" });
+  expect(stop()).toEqual({ status: "accepted" });
+  vi.advanceTimersByTime(80);
+  expect(stop()).toEqual({ status: "accepted" });
+  expect(first.stops).toBe(1);
+  vi.advanceTimersByTime(20);
+  expect(first.isClosed).toBe(true);
+  const next = submit("two");
+  expect(stop()).toEqual({ status: "rejected", reason: "already-finished" });
+  first.tell({ type: "disconnected" });
+  vi.advanceTimersByTime(100);
+  expect(next.isClosed).toBe(false);
+  expect(statuses()).toEqual(["run-one cancelled", "run-two streaming"]);
+  core.close();
+});
+
+test("restarting during a stop preserves uncertainty without reconnecting", () => {
+  vi.useFakeTimers();
+  const first = start({ cancelTimeout: 100 });
+  first.submit("one");
+  first.steer("a", "One more");
+  first.handle({ type: "run.cancel", runId: "run-one" });
+  first.core.close();
+  const next = start();
+  vi.advanceTimersByTime(100);
+  expect(next.connections).toHaveLength(0);
+  expect(next.statuses()).toEqual(["run-one interrupted"]);
+  expect(next.steers()).toEqual(["a uncertain"]);
+  next.core.close();
 });
 
 test("a message answers no permission, and the request stays open", () => {

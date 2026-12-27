@@ -94,6 +94,7 @@ try {
     await page.keyboard.press("Escape");
     await button("Draft with agent").click();
     await button("Stop drafting").waitFor();
+    await button("Edit brief").click();
     await page.getByRole("textbox", { name: "Goal" }).fill("Typed while two agents work.");
     collect();
     await until("the draft", async () => !["running", "stopping"].includes((await latestDraft())?.status ?? "running"));
@@ -125,9 +126,15 @@ try {
   check("the reply beside it ended as usual, as one run", second!.status === "completed" && (await ownRuns()).length === 2);
 
   await button("Preview").click();
-  await button("Mark ready").click();
+  await button("Approve & implement").click();
+  await page.getByRole("dialog", { name: "Implement now" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await button("Handoff").click();
+  await button("Ready").click();
   const approved = await saveAs("approved.md");
   await shoot("live-brief-2-ready");
+  await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Changed afterwards.");
   const { discussionId } = second!;
   check("the discussion stayed on Claude Code", (await workspace()).discussions.find(({ id }) => id === discussionId)?.agent?.backendId === "claude-code");

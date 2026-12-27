@@ -1,16 +1,20 @@
-/** Messages without an answer from the core, by discussion. They live here because a composer goes away when another discussion opens. */
+import type { SteerResult, SubmitResult } from "@octave/contracts";
+
+/** A draft can be retried after switching discussions, or when the working agent has finished. */
 const open = new Map<string, { id: string; text: string }>();
 
-/** The same text keeps its ID until the core has answered, so a lost answer cannot turn into a second message. */
-export function submissionFor(discussionId: string, text: string) {
+export async function sendDraft<Result extends SubmitResult | SteerResult>(discussionId: string, text: string, send: (id: string) => Promise<Result>): Promise<Result> {
   const known = open.get(discussionId);
-  if (known?.text === text) return known.id;
-  const id = `submission-${crypto.randomUUID()}`;
+  const id = known?.text === text ? known.id : `submission-${crypto.randomUUID()}`;
   open.set(discussionId, { id, text });
-  return id;
+
+  // A lost answer or a temporary refusal leaves the same ID for the next attempt.
+  const result = await send(id);
+  if (result.status === "accepted" || result.reason === "submission-conflict") forgetSubmission(discussionId, id);
+  return result;
 }
 
-/** From here on, the same text is a new message. */
-export function forgetSubmission(discussionId: string) {
-  open.delete(discussionId);
+/** An answer to an older message must not clear a newer draft's retry ID. */
+export function forgetSubmission(discussionId: string, id: string) {
+  if (open.get(discussionId)?.id === id) open.delete(discussionId);
 }

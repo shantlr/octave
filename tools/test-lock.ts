@@ -21,11 +21,14 @@ export function tryTestLock(kind: "unit" | "e2e", folder: string) {
 
 export async function acquireTestLock(kind: "unit" | "e2e") {
   const folder = developmentFolder();
+  const start = performance.now();
   let release = tryTestLock(kind, folder);
-  if (!release) console.error("Waiting for another Octave test run to finish…");
+  if (release) return release;
+  console.error("Waiting for another Octave test run to finish…");
   while (!release) {
     await wait(250);
     release = tryTestLock(kind, folder);
   }
+  console.error(`Waited ${((performance.now() - start) / 1000).toFixed(1)} s for the ${kind} test lock.`);
   return release;
 }

@@ -101,6 +101,8 @@ export function isPreparing({ status }: Pick<Implementation, "status">) {
 }
 
 export interface BaseBranch {
+  /** An implementation branch can be a starting point, but cannot receive a merge. */
+  canReceive: boolean;
   /** The full name, such as `refs/heads/main`. */
   ref: string;
   name: string;

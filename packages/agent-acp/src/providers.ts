@@ -111,6 +111,21 @@ export function writing(provider: Provider, { path, gitFolders, autoPermissions 
   return { ...provider, mode: writingMode(provider, autoPermissions), env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, ...inCheckout }) } };
 }
 
+/** Never grant write access to additional research directories. Claude edits are checked by Session. */
+export function brainstorming(provider: Provider, path: string): Provider {
+  if (provider.backendId === "claude-code") {
+    return { ...provider, sessionMeta: { claudeCode: { options: { ...researchOptions, tools: [...researchTools, "Write", "Edit"] } } } };
+  }
+  const sandbox = writing(provider, { path, gitFolders: [] });
+  const config = JSON.parse(sandbox.env["CODEX_CONFIG"]!);
+  // Shell here-documents need scratch space, even when the target itself is writable.
+  const temp = `${path}/.tmp`;
+  config.shell_environment_policy = { set: { TMPDIR: temp, TMPPREFIX: `${temp}/zsh` } };
+  config.sandbox_workspace_write.exclude_tmpdir_env_var = true;
+  config.sandbox_workspace_write.exclude_slash_tmp = true;
+  return { ...sandbox, env: { ...sandbox.env, CODEX_CONFIG: JSON.stringify(config) } };
+}
+
 /** The name under which agents see the server that Octave offers itself. */
 export const toolServer = "octave";
 
@@ -125,7 +140,7 @@ export function offering(provider: Provider, toolName: string): Provider {
 export function researching(provider: Provider, roots: string[] = []): Provider {
   if (provider.backendId !== "codex") return provider;
   const config = JSON.parse(provider.env["CODEX_CONFIG"]!) as Record<string, unknown>;
-  const projects = Object.fromEntries(roots.map((root) => [root, { trust_level: "untrusted" }]));
+  const projects = { ...config["projects"] as object, ...Object.fromEntries(roots.map((root) => [root, { trust_level: "untrusted" }])) };
   return { ...provider, env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, web_search: "cached", projects }) } };
 }
 

@@ -1,5 +1,5 @@
 import type { Discussion, Idea, IdeasChange, IdeasSnapshot, IdeaSuggestion } from "@octave/contracts";
-import { upsert } from "../workspace-state.ts";
+import { upsert } from "../upsert.ts";
 
 /** Which notes are on screen, and which one is open. */
 export interface IdeasPlace {

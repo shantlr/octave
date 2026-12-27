@@ -25,6 +25,7 @@ const bridge: OctaveBridge = {
   cancelRun: (runId) => send({ type: "run.cancel", runId }),
   refreshCatalog: () => send({ type: "catalog.refresh" }),
   answerRequest: (runId, requestId, decision) => send({ type: "request.answer", runId, requestId, decision }),
+  saveSidebarOrder: (projectId, discussionIds) => send({ type: "sidebar.order", projectId, discussionIds }),
   saveSidebarWidth: (width) => send({ type: "sidebar.resize", width }),
   getHistory: (discussionId, before) => send({ type: "history.get", discussionId, before }),
   getUsage: (runId) => send({ type: "usage.get", runId }),

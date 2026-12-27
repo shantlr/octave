@@ -4,6 +4,8 @@ const rules = "Use a <style> element for all CSS. No scripts, external files or 
 export const designRequest = {
   one: `Reply with one complete HTML document in a single \`\`\`html block. ${rules}`,
   three: `Show three clearly different directions. Reply with three complete HTML documents, each in its own \`\`\`html block and with its own <title>. ${rules}`,
+  file: "Create this mockup in ./studio/ using the Studio skill.",
+  files: "Create three clearly different directions in ./studio/ using the Studio skill.",
   keep: " Keep what I did not mention as it is.",
 } as const;
 
@@ -12,6 +14,6 @@ export const designPageIntro = "\n\nThis is the mockup I mean:\n\n";
 
 /** A message with only the words of the person. */
 export function withoutDesignRequest(text: string) {
-  const { one, three, keep } = designRequest;
-  return [one + keep, one, three].reduce((rest, request) => rest.replaceAll(request, ""), text).replace(/\n{3,}/g, "\n\n").trim();
+  const { one, three, file, files, keep } = designRequest;
+  return [one + keep, one, three, file + keep, file, files].reduce((rest, request) => rest.replaceAll(request, ""), text).replace(/\n{3,}/g, "\n\n").trim();
 }

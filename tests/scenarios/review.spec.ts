@@ -68,6 +68,7 @@ async function start(lab: Lab, profile = "review", root = createApp(join(lab.roo
 }
 
 const tree = (page: Page) => page.getByRole("navigation", { name: "Changed files" });
+const viewed = (page: Page, path: string) => tree(page).getByRole("checkbox", { name: `Viewed ${path}`, exact: true });
 const fileRow = (page: Page, name: string) => tree(page).getByRole("button", { name: new RegExp(`^${name.replaceAll(".", "\\.")}`) });
 const code = (page: Page) => page.getByTestId("code");
 const codePane = (page: Page) => page.getByRole("region", { name: "Code" });
@@ -305,6 +306,13 @@ test("marked lines become feedback beside the draft, which stays as it is and is
     await expect(chips(octave).filter({ hasText: "Why not keep this line?" })).toHaveCount(1);
   });
 
+  await test.step("opening Review normally does not repeat the last comment jump", async () => {
+    await page.getByRole("button", { name: "Close review" }).click();
+    await openReview(octave);
+    await expect(page.getByRole("region", { name: "Comment on Original, line 9" })).toContainText("Why not keep this line?");
+    await expect(editor(page)).toHaveCount(0);
+  });
+
   await test.step("only the person's own Send sends them, with everything an agent needs", async () => {
     // Somebody still writes on one of them.
     await page.getByRole("region", { name: "Comment on Current, lines 2–3" }).getByRole("button", { name: "Edit" }).click();
@@ -386,9 +394,19 @@ test("a file that changes while it is read stays on the screen until the person 
   await dragLines(page, "  const expired = isExpired(request.expiresAt);", "  const expired = isExpired(request.expiresAt);");
   await page.keyboard.type("Name this better.");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await page.getByRole("button", { name: "Mark viewed" }).click();
-  await expect(page.getByRole("button", { name: "Viewed", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(fileRow(page, "ApprovalCard.tsx").getByRole("img", { name: "Viewed" })).toBeVisible();
+  const toggle = viewed(page, cardPath);
+  await fileRow(page, "long.txt").hover();
+  await expect(toggle).toHaveCSS("opacity", "0");
+  await fileRow(page, "ApprovalCard.tsx").hover();
+  await expect(toggle).toHaveCSS("opacity", "1");
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await fileRow(page, "long.txt").hover();
+  await expect(toggle).toHaveCSS("opacity", "1");
+  await viewed(page, "long.txt").click();
+  await expect(page.getByText("2/8 viewed")).toBeVisible();
+  await expect(fileRow(page, "ApprovalCard.tsx")).toHaveAttribute("aria-current", "true");
+  await viewed(page, "long.txt").click();
   await expect(page.getByText("1/8 viewed")).toBeVisible();
   await expect(chips(octave).filter({ hasText: "Outdated" })).toHaveCount(0);
 
@@ -401,6 +419,7 @@ test("a file that changes while it is read stays on the screen until the person 
     await expect(code(page)).not.toContainText("Somebody else");
     await expect(fileRow(page, "another.ts")).toBeVisible();
     await expect(fileRow(page, "ApprovalCard.tsx").getByRole("img", { name: "Changed since viewed" })).toBeVisible();
+    await expect(toggle).toBeDisabled();
     await expect(editor(page)).toHaveValue("Half a thou");
     await expect(editor(page)).toBeFocused();
     await expect(page.getByRole("region", { name: "Comment on Current, line 6" })).toContainText("These lines moved or changed since then.");
@@ -413,7 +432,8 @@ test("a file that changes while it is read stays on the screen until the person 
     await page.getByRole("button", { name: "Show the latest" }).click();
     await expect(code(page)).toContainText("// Somebody else was here");
     await expect(banner(page)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Mark viewed" })).toBeVisible();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).not.toBeChecked();
     const old = page.getByRole("region", { name: "Comment on Current, line 6" });
     await expect(old.locator("pre")).toHaveText("  const expired = isExpired(request.expiresAt);");
     await expect(page.getByRole("region", { name: "Comment on Current, lines 11–12" })).toContainText("Not in the draft yet");
@@ -422,7 +442,7 @@ test("a file that changes while it is read stays on the screen until the person 
 
   await test.step("content that was viewed before is viewed again, and a file can lose its changes", async () => {
     write(root, { [cardPath]: changedCard });
-    await expect(fileRow(page, "ApprovalCard.tsx").getByRole("img", { name: "Viewed" })).toBeVisible();
+    await expect(toggle).toBeChecked();
     await openFile(page, "another.ts");
     unlinkSync(join(root, "src/lib/another.ts"));
     await expect(banner(page)).toContainText("This file has no changes any more.");
@@ -447,7 +467,12 @@ test("a restart keeps the place, the marks, the draft and unfinished words", asy
   await octave.message.fill("My own words");
   await openFile(page, "long.txt");
   await view(page, "Side by side").click();
-  await page.getByRole("button", { name: "Mark viewed" }).click();
+  const toggle = viewed(page, "long.txt");
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  // Undo and immediately redo. The mark must also survive the restart below.
+  await toggle.dblclick();
+  await expect(toggle).toBeChecked();
   await dragLines(page, "line two hundred", "line 202", "code", '.half[data-side="current"]');
   await page.keyboard.type("Added before the restart");
   await page.keyboard.press("ControlOrMeta+Enter");
@@ -463,7 +488,7 @@ test("a restart keeps the place, the marks, the draft and unfinished words", asy
   const next = await openReview(again);
   await expect(fileRow(next, "long.txt")).toHaveAttribute("aria-current", "true");
   await expect(view(next, "Side by side")).toHaveAttribute("aria-pressed", "true");
-  await expect(next.getByRole("button", { name: "Viewed", exact: true })).toBeVisible();
+  await expect(viewed(next, "long.txt")).toBeChecked();
   const unfinished = next.getByRole("region", { name: "Comment on Current, lines 203–204" });
   await expect(unfinished).toContainText("Not in the draft yet");
   await unfinished.getByRole("button", { name: "Continue" }).click();
@@ -670,6 +695,15 @@ test("the file list and its folders slide instead of jumping", async ({ lab }) =
   isSmooth(await watch(page, ".folder", height), full, 0);
   await expect(fileRow(page, "legacy.ts")).toHaveCount(0);
   isSmooth(await watch(page, ".folder", height), 0, full);
+
+  const src = tree(page).getByRole("button", { name: /^src/ }).locator("..");
+  const components = src.getByRole("button", { name: /^components/ });
+  await openFile(page, "legacy.ts");
+  await components.click();
+  await expect(fileRow(page, "ApprovalCard.tsx")).toHaveCount(0);
+  await page.getByRole("button", { name: "Next file" }).click();
+  await expect(components).toHaveAttribute("aria-expanded", "true");
+  await expect(fileRow(page, "ApprovalCard.tsx")).toHaveAttribute("aria-current", "true");
 
   // The outline follows the view that D chooses.
   await view(page, "Unified").click();

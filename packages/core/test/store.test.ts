@@ -158,6 +158,7 @@ test("links alone never share repositories and unlinking revokes research access
   store.close();
   const reopened = new Store(path);
   expect(reopened.researchRoots("d")).toEqual(["/home-project", "/linked-project"]);
+  expect(reopened.discussionResearch(reopened.findDiscussion("d")!)).toEqual({ researchRoots: ["/home-project", "/linked-project"], homeRootCount: 1 });
   reopened.setLinks("d", [], ["q"]);
   reopened.setLinks("d", ["q"]);
   expect(reopened.researchRoots("d")).toEqual(["/home-project"]);

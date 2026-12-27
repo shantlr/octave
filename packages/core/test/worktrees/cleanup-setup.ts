@@ -1,8 +1,9 @@
+import { freshFixture } from "./copies.ts";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { Worktrees, WorktreeError, type WorktreeBinding } from "../../src/worktrees/index.ts";
-import { createFixture, type Fixture } from "./fixture.ts";
+import { type Fixture } from "./fixture.ts";
 
 // Shared by the test files beside it. Each file is a process of its own, so they run at the same time.
 
@@ -13,7 +14,7 @@ export let worktrees: Worktrees;
 export let binding: WorktreeBinding;
 
 beforeEach(async () => {
-  fixture = createFixture();
+  fixture = freshFixture();
   worktrees = new Worktrees({ root: fixture.root });
   binding = await worktrees.prepare(fixture.request);
 });

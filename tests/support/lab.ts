@@ -161,8 +161,8 @@ export class Lab {
   }
 
   /** Launches without Playwright and waits for the process to end. */
-  openAndWait(launch: Partial<Launch> | undefined, build = this.run.build) {
-    const env = launchEnvironment(launch as Launch);
+  openAndWait(launch: Launch | undefined, build = this.run.build) {
+    const env = launchEnvironment(launch ?? this.settings("missing"));
     if (!launch) delete env["OCTAVE_LAUNCH"];
     return spawnSync(electronPath({ hidden: !this.run.headed }), [join(build, "main.js")], { env, encoding: "utf8", timeout: 20_000 });
   }

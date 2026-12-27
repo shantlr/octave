@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, realpathSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -7,12 +8,13 @@ import { ScriptedAgent, type AgentMessage, type AgentRun } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AcpConnector, describeHandoff, type SteerableMessage } from "../src/connector.ts";
 import { RoutedConnector } from "../src/routed.ts";
+import { workspaceEdit } from "../src/session-permissions.ts";
 import type { Limits } from "../src/session.ts";
 import { fakeAdapter, run, textOf, typesOf, type FakeBehavior, type FakeTurn } from "./support.ts";
 
 let folder: string;
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "octave-acp-"));
+  folder = realpathSync(mkdtempSync(join(tmpdir(), "octave-acp-")));
 });
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
@@ -320,6 +322,20 @@ test("nothing arrives after closing", async () => {
   expect(messages).toHaveLength(count);
 });
 
+test("Stop during an automatic cancellation keeps the original failure and sends one cancel", async () => {
+  const interrupted = Promise.withResolvers<FakeTurn>();
+  const { connection, calls, ended } = connect({
+    ...subscription,
+    onPrompt: () => "open",
+    onCancel: (turn) => interrupted.resolve(turn),
+  }, {}, { progress: 50 });
+  const turn = await interrupted.promise;
+  connection.cancel();
+  await turn.end("cancelled");
+  expect(await ended()).toMatchObject({ type: "failed", code: "no-progress" });
+  expect(calls.filter(({ method }) => method === "cancel")).toHaveLength(1);
+});
+
 test("limits on starting, silence and tokens", async () => {
   expect(await connect({ isStuck: true }, {}, { start: 30 }).ended()).toMatchObject({ type: "failed", code: "start-timeout" });
   expect(await connect({ ...subscription, onPrompt: () => "open" }, {}, { progress: 30 }).ended()).toMatchObject({ type: "failed", code: "no-progress" });
@@ -588,6 +604,7 @@ test.each(["claude-code", "codex"] as const)("%s drafts can inspect attached roo
     },
   });
   const connector = new AcpConnector({ folder, start: () => fake.adapter });
+  execFileSync("git", ["init", "-q", folder]);
   const request = run({ selection: { backendId, modelId: "small", thinkingId: null }, researchRoots: [folder] });
   const messages: AgentMessage[] = [];
   expect(() => connector.connectDraft({ ...request, workspace: { path: folder, gitFolders: [] } }, () => {})).toThrow();
@@ -609,6 +626,7 @@ test.each(["claude-code", "codex"] as const)("%s drafts can inspect attached roo
 test("Claude drafts may read an attached file once, but not a symlink outside it", async () => {
   const root = join(folder, "shared");
   mkdirSync(root);
+  execFileSync("git", ["init", "-q", root]);
   const local = join(root, "note.txt");
   const outside = join(folder, "other.txt");
   writeFileSync(local, "local");
@@ -637,4 +655,74 @@ test("Claude drafts may read an attached file once, but not a symlink outside it
   expect(messages).toContainEqual(expect.objectContaining({ type: "activity", status: "failed" }));
   connection.close();
   await connector.closeAll();
+});
+
+test("Brainstorm permits editing new nested files but never follows links outside the workspace", () => {
+  const workspace = join(folder, "workspace");
+  mkdirSync(workspace);
+  symlinkSync(folder, join(workspace, "outside"));
+  const allowed = (file_path: string) => workspaceEdit({ file_path }, workspace);
+  expect(allowed(join(workspace, "studio/tree/v1/index.html"))).toBe(true);
+  expect(allowed(join(workspace, "outside/other.txt"))).toBe(false);
+  expect(allowed(workspace + "/../other.txt")).toBe(false);
+  expect(allowed(workspace + "-other/file")).toBe(false);
+});
+
+test("Codex Brainstorm keeps shell scratch files in the writable discussion workspace", async () => {
+  const { brainstorming, providers } = await import("../src/providers.ts");
+  const provider = brainstorming(providers.codex, folder);
+  expect(provider.mode).toBe("workspace-write");
+  expect(JSON.parse(provider.env["CODEX_CONFIG"]!)).toMatchObject({
+    shell_environment_policy: { set: { TMPDIR: join(folder, ".tmp"), TMPPREFIX: join(folder, ".tmp", "zsh") } },
+    sandbox_workspace_write: { writable_roots: [], exclude_tmpdir_env_var: true, exclude_slash_tmp: true },
+  });
+});
+
+test("Brainstorm searches and reads the main repository without asking and refuses edits", async () => {
+  const root = join(folder, "main");
+  const file_path = join(root, "note.txt");
+  mkdirSync(root);
+  execFileSync("git", ["init", "-q", root]);
+  writeFileSync(file_path, "sample");
+  const outcomes: unknown[] = [];
+  const { ended, messages } = connect({
+    ...subscription,
+    onPrompt: async ({ text, client, say }) => {
+      expect(text).toContain(JSON.stringify({ mainProject: [root], linkedProjects: [] }));
+      for (const [name, rawInput] of [
+        ["Glob", { path: root, pattern: "**/*.txt" }],
+        ["Grep", { path: root, pattern: "sample" }],
+        ["Read", { file_path }],
+        ["Edit", { file_path }],
+      ] as const) {
+        outcomes.push(await client.request(methods.client.session.requestPermission, {
+          sessionId: "session-1",
+          title: name,
+          subject: { type: "tool_call", toolCall: { sessionUpdate: "tool_call_update", toolCallId: name, name, kind: name === "Edit" ? "edit" : "read", rawInput } },
+          options: [{ optionId: "once", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Deny", kind: "reject_once" }],
+        }));
+      }
+      await say("Done");
+    },
+  }, { brainstormFolder: join(folder, "workspace"), researchRoots: [root], homeRootCount: 1 });
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(outcomes).toEqual(["once", "once", "once", "no"].map(optionId => ({ outcome: { outcome: "selected", optionId } })));
+  expect(messages.some(message => message.type === "permission")).toBe(false);
+});
+
+test("Brainstorm omits missing, redirected and non-checkout roots without dropping valid linked research", async () => {
+  const valid = join(folder, "valid");
+  execFileSync("git", ["init", "-q", valid]);
+  const redirected = join(folder, "redirected");
+  symlinkSync(valid, redirected);
+  const { ended, messages } = connect({
+    ...subscription,
+    onPrompt: async ({ text, say }) => {
+      expect(text).toContain(JSON.stringify({ mainProject: [], linkedProjects: [valid] }));
+      expect(text).not.toContain(redirected);
+      await say("Verified");
+    },
+  }, { brainstormFolder: folder, researchRoots: [join(folder, "missing"), redirected, folder, valid], homeRootCount: 3 });
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(textOf(messages)).toBe("Verified");
 });

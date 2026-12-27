@@ -11,6 +11,9 @@ import { sampleCatalog, sampleSelection } from "../../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../../src/scenarios.ts";
 import type { SteerableConnection, SteerableMessage } from "../../src/steering.ts";
 import { createRepository } from "./repository.ts";
+import { repositoryCopies } from "./repository-copies.ts";
+
+const copyRepository = repositoryCopies((root) => createRepository(root, { "price.txt": "10\n", "src/keep.txt": "keep\n" }));
 
 // Shared by the test files beside it. Each file is a process of its own, so they run at the same time.
 
@@ -150,7 +153,7 @@ export const idOf = (result: LaunchResult) => {
   return result.discussionId;
 };
 
-export const app = () => createRepository(join(folder, "app"), { "price.txt": "10\n", "src/keep.txt": "keep\n" });
+export const app = () => copyRepository(join(folder, "app"));
 export const until = (check: () => void) => vi.waitFor(check, { timeout: 20_000, interval: 20 });
 export const reaches = (octave: Octave, discussionId: string, status: Implementation["status"]) => until(() => expect(octave.found(discussionId).status).toBe(status));
 

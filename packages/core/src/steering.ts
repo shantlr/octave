@@ -46,6 +46,7 @@ export function isSteerMessage<Message extends { type: string }>(message: Messag
  * and can then go on with another run.
  */
 export interface Link {
+  closeStudio?: () => void;
   autoPermissions?: boolean;
   permissionChange?: "pending" | "next-run";
   /** Every run that the connection worked on has it. */
@@ -59,12 +60,16 @@ export interface Link {
   connection: AgentConnection | undefined;
   state: "open" | "closing" | "closed";
   /** The person stopped it. Whatever it may still start has to end at once. */
-  isStopped: boolean;
-  timer: NodeJS.Timeout | undefined;
+  readonly isStopped: boolean;
+  stopTimer: NodeJS.Timeout | undefined;
 }
 
 export function createLink(discussionId: string, runId: string, origin: AgentRun["origin"], autoPermissions?: boolean): Link {
-  return { id: randomUUID(), discussionId, origin, ...(autoPermissions !== undefined && { autoPermissions }), runId, part: 1, connection: undefined, state: "open", isStopped: false, timer: undefined };
+  return {
+    id: randomUUID(), discussionId, origin, ...(autoPermissions !== undefined && { autoPermissions }),
+    runId, part: 1, connection: undefined, state: "open", stopTimer: undefined,
+    get isStopped() { return this.stopTimer !== undefined; },
+  };
 }
 
 export function splitReply(store: Store, link: Link) {

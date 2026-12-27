@@ -2,7 +2,6 @@ import { maxTitleLength, projectColors, type Discussion, type Project, type Repo
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Tile } from "./controls.tsx";
-import { ownBranchesOf } from "./implementation/words.ts";
 import { RepositoriesField, type RepositoryChoice } from "./review/repositories-field.tsx";
 
 const colorNames = ["Purple", "Teal", "Orange", "Plum", "Blue", "Pink"];
@@ -61,7 +60,7 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
           value={agentOverride ? (agentOverride.selection ?? "ask") : "inherit"}
           onChange={(value) => setEdited({ ...edited, agentOverride: value === "inherit" ? null : { selection: typeof value === "string" ? null : value } })}
         />
-        <RepositoriesField repositories={repositories} ownBranches={ownBranchesOf(workspace)} onChange={setRepositories} />
+        <RepositoriesField repositories={repositories} onChange={setRepositories} />
         <footer>
           <span role="alert">{problem}</span>
           <button type="button" className="quiet" onClick={onClose}>

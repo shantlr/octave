@@ -11,6 +11,7 @@
     "./scenarios": "./src/scenarios.ts"
   },
   "dependencies": {
-    "@octave/contracts": "workspace:*"
+    "@octave/contracts": "workspace:*",
+    "parse5": "8.0.0"
   }
 }

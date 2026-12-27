@@ -119,6 +119,12 @@ export class ImplementationStore {
     return this.all().map(toView);
   }
 
+  /** Linked worktrees share refs even when registered as different project repositories. */
+  branchRefs(worktreeRepositoryId: string) {
+    const rows = this.#database.prepare("SELECT branch FROM implementations WHERE worktree_repository_id = ? AND branch IS NOT NULL").all(worktreeRepositoryId);
+    return new Set(rows.map(({ branch }) => `refs/heads/${branch}`));
+  }
+
   /** The command of the last launch in this repository, also when it was none. */
   lastSetupCommand(repositoryId: string) {
     const row = this.#database.prepare(`SELECT setup_command AS command FROM implementations WHERE repository_id = ? ORDER BY rowid DESC LIMIT 1`).get(repositoryId) as { command: string | null } | undefined;

@@ -5,8 +5,9 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
-import { fencedHtml, type AgentSelection, type OctaveBridge } from "@octave/contracts";
+import { designRequest, fencedHtml, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
+import { readDiagnostics } from "../../../tests/support/report.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { choose } from "../../../tests/support/select.ts";
 import { buildDesktop } from "../../../tools/build.ts";
@@ -20,7 +21,7 @@ import { forget, settle } from "./agents.ts";
  * three directions, a change to A1 while someone uses the canvas, and a change to a branch that was made there.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
-const { values } = parseArgs({ options: { save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { brainstorm: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 150_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -74,12 +75,19 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   const startedAt = Date.now();
   const newest = async () => (await workspace()).runs.find(({ id }) => !known.has(id));
   let hasAsked = false;
+  const logged = new Set<string>();
   try {
-    await message().press("ControlOrMeta+Enter");
+    if (values.brainstorm) await button("Send").click({ timeout: 8000 });
+    else await message().press("ControlOrMeta+Enter");
     await until("the start", async () => (await newest()) !== undefined, 30_000);
     await meanwhile?.();
     await until(purpose, async () => {
       const run = await newest();
+      if (values.brainstorm) for (const step of run?.activity ?? []) {
+        const key = step.id + step.status;
+        if (!logged.has(key)) console.log("     activity", step.status, step.title.slice(0, 130));
+        logged.add(key);
+      }
       if (run?.status === "waiting" && !hasAsked) {
         hasAsked = true;
         await page.evaluate((id) => (globalThis as unknown as Global).octave.cancelRun(id), run.id);
@@ -88,6 +96,7 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
     });
   } finally {
     const run = await newest().catch(() => undefined);
+    if (!run) console.log("No run started", await page.getByRole("alert").allTextContents(), "draft length", (await message().inputValue().catch(() => "")).length);
     const tokens = reportedTokens([run?.usage]);
     if (ledger && attempt !== undefined) settle(ledger, attempt, { end: run?.failure ?? run?.status ?? "error", elapsedMs: Date.now() - startedAt, tokens, costUsd: run?.usage?.costUsd ?? null });
     console.log(`     ${purpose}: ${run?.status}${run?.failure ? ` (${run.failure})` : ""}, ${JSON.stringify(run?.effectiveAgent)}, ${tokens ?? "unknown"} tokens, ${((Date.now() - startedAt) / 1000).toFixed(1)} s`);
@@ -96,6 +105,7 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   const reply = (await workspace()).entries.filter(({ runId, role }) => runId === run.id && role === "agent").map(({ text }) => text).join("\n");
   if (values.save) writeFileSync(join(values.save, `${who}-${purpose.replaceAll(" ", "-")}.md`), reply);
   check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
+  if (values.brainstorm) console.log("     reply", reply.slice(-400));
   return { run, pages: fencedHtml(reply) };
 }
 
@@ -116,7 +126,8 @@ const idea = "A screen that shows what the agents did in the last week. Each run
 async function run(who: string, selection: AgentSelection) {
   console.log(`--- ${who}`);
   await button("New discussion").first().click();
-  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
+  await button("Create discussion").click();
+  await button("Create discussion").waitFor({ state: "hidden" });
   if (!values.rehearse) {
     await button("Agent for this discussion").click();
     await choose(page, "Agent", { value: `agent:${selection.backendId}` });
@@ -124,9 +135,65 @@ async function run(who: string, selection: AgentSelection) {
     if (selection.thinkingId) await choose(page, "Thinking level", { value: selection.thinkingId });
     await page.keyboard.press("Escape");
   }
+  if (values.brainstorm) {
+    await message().fill("Can you make an actual interactive mockup of a counter? Just one button labeled 0. Clicking it changes its label to 1. Use vanilla HTML and JavaScript. Keep the reply short. If a write fails, report the exact error.");
+    const first = await send(who, "counter", selection, async () => {
+      if (!values.rehearse) return;
+      const state = await workspace();
+      const discussion = state.discussions.find(d => d.id === state.runs.at(-1)!.discussionId)!;
+      const dir = join(profile.root, "projects", discussion.homeProjectId, "discussions", discussion.id, "workspace", "studio", "counter", "v1");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "index.html"), '<button onclick="this.textContent=1">0</button>');
+      writeFileSync(join(dir, "design.json"), '{"title":"Counter"}');
+    });
+    const revision = (await workspace()).designs.revisions.find(r => r.discussionId === first.run.discussionId && r.studio);
+    check("conversational request produced a workspace design", !!revision);
+    if (!revision) {
+      for (const event of readDiagnostics(join(profile.root, "logs"))) {
+        if (event.name === "adapter.finished" || event.name === "studio.scan-failed") console.log("     diagnostic", event);
+      }
+      return;
+    }
+    // A descriptive aria-label can differ from the visible number.
+    const counter = studio().frameLocator("iframe").getByRole("button");
+    try {
+      await counter.waitFor({ timeout: 8000 });
+      console.log("     counter", await counter.evaluate(element => element.outerHTML.slice(0, 300)));
+      check("initial label is 0", (await counter.innerText()).trim() === "0");
+      await counter.click({ timeout: 8000 });
+      check("JavaScript changed the label", (await counter.innerText()).trim() === "1");
+    } catch (error) {
+      console.log("     Studio", await studio().count(), "frames", page.frames().map(frame => frame.url().split(":")[0]));
+      const result = await page.evaluate(id => (globalThis as unknown as Global).octave.designs.get(id), revision.id);
+      if (result.status === "loaded") console.log("     markup", result.design.html.slice(-900));
+      throw error;
+    }
+    await inStudio("Branch").click();
+    await inStudio("Approve B1").waitFor({ timeout: 8000 });
+    const state = await workspace();
+    const branch = state.designs.revisions.find(item => item.parentId === revision.id);
+    if (!branch?.studio) throw new Error("Missing file-backed branch");
+    check("branch started at 0", (await counter.innerText()).trim() === "0");
+    await counter.click();
+    check("branch kept its script", (await counter.innerText()).trim() === "1");
+    await inStudio("Ask for changes").click();
+    await page.keyboard.type("In this branch only, change the button to go from 0 to 2 on click. Edit in place. Keep your reply short.");
+    const draft = await message().inputValue();
+    check("toolbar targets the branch", draft.includes(branch.studio.path) && (values.rehearse || draft.includes(designRequest.file)));
+    await send(who, "edit branch", selection, async () => {
+      if (!values.rehearse) return;
+      const discussion = state.discussions.find(d => d.id === revision.discussionId)!;
+      const dir = join(profile.root, "projects", discussion.homeProjectId, "discussions", discussion.id, "workspace", "studio", branch.studio!.path);
+      writeFileSync(join(dir, "index.html"), '<button onclick="this.textContent=2">0</button>');
+    });
+    await counter.click({ timeout: 8000 });
+    check("branch changed independently", (await counter.innerText()).trim() === "2" &&
+      (await workspace()).designs.revisions.find(item => item.id === revision.id)?.studio?.digest === revision.studio?.digest);
+    return;
+  }
   await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
-  await message().fill(idea);
-  await inStudio("Ask for three directions").click();
+  // Explicit HTML requests exercise the legacy import path independently of workspace designs.
+  await message().fill(idea + "\n\n" + designRequest.three);
   const first = await send(who, "three directions", selection);
   const { discussionId } = first.run;
   const designs = async () => {

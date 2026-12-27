@@ -154,6 +154,8 @@ test("an implementation from before the upgrade suggests where it started, and k
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
   // Whatever came after it goes as well, newest first.
+  database.exec("ALTER TABLE projects DROP COLUMN sidebar_order;");
+  database.exec("ALTER TABLE design_revisions DROP COLUMN studio_digest; ALTER TABLE design_revisions DROP COLUMN studio_path;");
   database.exec("ALTER TABLE brief_drafts DROP COLUMN research_incomplete; ALTER TABLE discussion_links DROP COLUMN research;");
   database.exec("DROP TABLE memory_withheld; DROP TABLE memory_older_decisions; DROP TABLE memory_settings; ALTER TABLE memory_tool_use DROP COLUMN started_at; ALTER TABLE memory_deliveries DROP COLUMN was_off;");
   database.exec(`ALTER TABLE runs DROP COLUMN finished_ms; ALTER TABLE runs DROP COLUMN started_ms; ALTER TABLE projects DROP COLUMN auto_permissions; DROP TABLE memory_lifecycle_items; DROP TABLE memory_lifecycle_events; DROP TABLE implementation_completions; DROP TABLE repository_delivery; ALTER TABLE implementations DROP COLUMN target_ref; PRAGMA user_version = ${at}`);
@@ -169,4 +171,26 @@ test("an implementation from before the upgrade suggests where it started, and k
   expect(again.found(discussionId)).toMatchObject({ base: start, targetRef: "refs/heads/main" });
   expect(git(root, "status", "--porcelain")).toBe("");
   expect(projectId).toBeTruthy();
+});
+
+test("implementation branches are reserved within their Git repository, including linked worktrees", async () => {
+  const { octave, root, branch, discussionId } = await prepared();
+  const linked = join(folder, "linked");
+  const other = createRepository(join(folder, "garden"), { "flowers.txt": "rose" });
+  git(root, "worktree", "add", "--quiet", "-b", "garden-view", linked);
+  git(other, "branch", branch);
+  const [first, shared, separate] = await addRepository(octave, root, linked, other);
+  const targetRef = "refs/heads/" + branch;
+  const save = (repositoryId: string) => octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: "local", targetRef, removesCheckout: false } });
+  for (const id of [first!, shared!]) expect(await save(id)).toEqual({ status: "rejected", reason: "unknown-branch" });
+  expect(await save(separate!)).toEqual({ status: "accepted" });
+  for (const repositoryId of [first!, shared!, separate!]) {
+    const result = await octave.core.readImplementation({ type: "implementation.look", repositoryId });
+    if (result.status !== "found") throw new Error(result.reason);
+    expect(result.base.branches.find(({ ref }) => ref === targetRef)).toMatchObject({ canReceive: repositoryId === separate });
+  }
+  expect((await octave.preview(discussionId)).branches).not.toContain(targetRef);
+  const second = await launch(octave, separate!);
+  expect((await octave.preview(second.discussionId)).branches).toContain(targetRef);
+  expect(await octave.complete({ type: "completion.choose-target", discussionId: second.discussionId, targetRef })).toEqual({ status: "accepted" });
 });

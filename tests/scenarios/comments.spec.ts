@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { delayNextComment } from "../support/comment-save.ts";
 import { writeMarkdownRecordings } from "../support/markdown.ts";
 
 const claude: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
@@ -164,6 +165,8 @@ test("selected text opens a note at once, and nothing around it moves", async ({
   await test.step("Escape throws the note away and gives the selection back", async () => {
     await page.keyboard.press("Escape");
     await expect(card(octave)).toBeHidden();
+    await expect(thread(octave)).toBeFocused();
+    await expect(thread(octave)).toHaveCSS("outline-style", "none");
     expect(await selection(octave)).toBe("keep their price");
     await expect(chips(octave)).toHaveCount(0);
     // The scroll bar and buttons change no selection, so they open nothing.
@@ -385,6 +388,75 @@ test("passages cross formatting, code and tables, repeat, overlap, and go out in
     expect(entries.findLast(({ role }) => role === "user")?.text).toBe("> Half\n\nFree below two?");
     await expect(stop(octave)).toBeHidden({ timeout: 15_000 });
   });
+  await octave.quit();
+});
+
+test("Send waits for a failed comment edit and includes the retried words once", async ({ lab }) => {
+  const octave = await openReply(lab, "send-edited-comment");
+  await comment(octave, "helper", "Original");
+  const failSave = await delayNextComment(octave);
+  await click(octave, "helper");
+  await field(octave).fill("Changed");
+  await field(octave).press("ControlOrMeta+Enter");
+  await expect(field(octave)).not.toBeEditable();
+  await expect(send(octave)).toBeDisabled();
+  await expect(octave.page.getByRole("button", { name: "Remove comment: Original" })).toBeDisabled();
+  await failSave();
+  await expect(card(octave).getByRole("alert")).toHaveText("Not saved. Try again.");
+  await expect(send(octave)).toBeDisabled();
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(chips(octave)).toHaveText(["Original"]);
+  await expect(field(octave)).toHaveValue("Changed");
+  await field(octave).press("ControlOrMeta+Enter");
+  await expect(chips(octave)).toHaveText(["Changed"]);
+  await send(octave).click();
+  await expect(octave.page.locator(".bubble").nth(1)).toHaveText("> helper\n\nChanged", { useInnerText: true });
+  await expect(chips(octave)).toHaveCount(0);
+  await octave.quit();
+});
+
+test("returning before a comment save fails keeps the edit until cancelled", async ({ lab }) => {
+  const octave = await openReply(lab, "pending-edit");
+  await comment(octave, "helper", "Original");
+  const failSave = await delayNextComment(octave);
+  await click(octave, "helper");
+  await field(octave).fill("Changed");
+  await octave.row("OES", "Passenger types").click();
+  await expect(card(octave)).toBeHidden();
+  await octave.row("Octave", "Agent diagnostics").click();
+  await expect(field(octave)).toHaveValue("Changed");
+  await expect(field(octave)).not.toBeEditable();
+  await failSave();
+  await expect(field(octave)).toBeEditable();
+  await expect(card(octave).getByRole("alert")).toHaveText("Not saved. Try again.");
+  await octave.row("OES", "Passenger types").click();
+  await octave.row("Octave", "Agent diagnostics").click();
+  await expect(field(octave)).toHaveValue("Changed");
+  await field(octave).press("Escape");
+  await expect(card(octave)).toBeHidden();
+  await expect(chips(octave)).toHaveText(["Original"]);
+  await octave.quit();
+});
+
+test("a comment save that fails after switching discussions returns to its passage for retry", async ({ lab }) => {
+  const octave = await openReply(lab, "delayed-comment");
+  const failSave = await delayNextComment(octave);
+  await note(octave, "helper");
+  await field(octave).fill("Keep these words");
+  await octave.row("OES", "Passenger types").click();
+  await expect(card(octave)).toBeHidden();
+  await failSave();
+  await expect(chips(octave)).toHaveCount(0);
+  await octave.row("Octave", "Agent diagnostics").click();
+  await expect(field(octave)).toHaveValue("Keep these words");
+  await expect(card(octave).getByRole("alert")).toHaveText("Not saved. Try again.");
+  expect(await marked(octave, "comment-open")).toEqual(["helper"]);
+  await field(octave).press("ControlOrMeta+Enter");
+  await expect(chips(octave)).toHaveText(["Keep these words"]);
+  await octave.row("OES", "Passenger types").click();
+  await octave.row("Octave", "Agent diagnostics").click();
+  await expect(card(octave)).toBeHidden();
+  await expect(chips(octave)).toHaveCount(1);
   await octave.quit();
 });
 

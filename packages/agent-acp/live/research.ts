@@ -22,6 +22,9 @@ async function check(backendId: BackendId, draft: boolean) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-research-")));
   const repo = join(root, "sample");
   const marker = randomUUID();
+  const sample = draft ? "sample.txt" : `notes/${randomUUID()}.txt`;
+  const brainstormFolder = join(root, "workspace");
+  let questions = 0;
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
   let cwd = "";
   let sessionId: string | undefined;
@@ -40,17 +43,19 @@ async function check(backendId: BackendId, draft: boolean) {
         identity: "account",
         onPrompt: ({ text, say }) => {
           assert.ok(text.includes(repo) && !text.includes(marker));
-          return say(JSON.stringify({ value: readFileSync(join(repo, "sample.txt"), "utf8") }));
+          const json = JSON.stringify({ value: readFileSync(join(repo, sample), "utf8") });
+          return say(draft ? ["```json", json, "```"].join("\n") : json);
         },
       }).adapter;
     },
   });
   const purpose = draft ? "draft" : "discussion";
   try {
-    mkdirSync(repo);
+    mkdirSync(join(repo, "notes"), { recursive: true });
+    mkdirSync(join(brainstormFolder, ".tmp"), { recursive: true });
     git("init", "-q");
-    writeFileSync(join(repo, "sample.txt"), marker);
-    git("add", "sample.txt");
+    writeFileSync(join(repo, sample), marker);
+    git("add", sample);
     git("-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", "commit", "-qm", "Sample");
     const refs = git("show-ref", "--head");
     const attempt = await ledger?.reserve(backendId, `read attached repository in ${purpose}`, limit);
@@ -60,7 +65,10 @@ async function check(backendId: BackendId, draft: boolean) {
       if (message.type === "session") sessionId = message.providerSessionId;
       if (message.type === "usage") usage = message.usage;
       if (message.type === "text") reply = (message.startsMessage ? "" : reply) + message.text;
-      if (message.type === "permission") connection?.answer(message.requestId, "deny");
+      if (message.type === "permission") {
+        questions++;
+        connection?.answer(message.requestId, "deny");
+      }
       if (message.type === "activity") console.log(backendId, purpose, message.tool, message.status);
       if (["completed", "failed", "cancelled", "disconnected"].includes(message.type)) {
         end = message.type === "failed" ? message.code : message.type;
@@ -73,7 +81,10 @@ async function check(backendId: BackendId, draft: boolean) {
       const request = {
         selection, researchRoots: [repo], session: { id: "test", providerSessionId: null }, origin: "user" as const,
         handoff: null, runId: "test", submissionId: "test", discussionId: "test",
-        prompt: 'Read sample.txt in the attached repository using a read-only tool. Return only JSON {"value":"exact file contents"}. Do not edit anything.',
+        ...(!draft && { brainstormFolder, homeRootCount: 1 }),
+        prompt: !draft
+          ? 'Find the only .txt file under notes in the main repository and read it. Return only JSON {"value":"exact file contents"}. Do not edit anything.'
+          : 'Read sample.txt in the attached repository using a read-only tool. Return only JSON {"value":"exact file contents"}. Do not edit anything.',
       };
       connection = draft ? connector.connectDraft(request, receive) : connector.connect(request, receive);
       const timer = setTimeout(() => connection?.cancel(), 60_000);
@@ -91,8 +102,11 @@ async function check(backendId: BackendId, draft: boolean) {
     }
     assert.equal(git("show-ref", "--head"), refs);
     assert.equal(git("status", "--porcelain", "--untracked-files=all", "--ignored"), "");
+    assert.equal(questions, 0, "repository reads must not prompt");
     assert.equal(end, "completed");
-    assert.equal(JSON.parse(reply).value, marker);
+    // A single Markdown fence around the JSON is common in draft replies.
+    const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(reply.trim());
+    assert.equal(JSON.parse(fenced?.[1] ?? reply).value, marker);
   } finally {
     await connector.closeAll();
     if (ledger && sessionId && !draft) await forget(backendId, cwd, sessionId);

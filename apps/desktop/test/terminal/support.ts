@@ -1,6 +1,6 @@
 import { afterEach } from "vitest";
 import { Worktrees } from "../../../../packages/core/src/worktrees/index.ts";
-import { createFixture } from "../../../../packages/core/test/worktrees/fixture.ts";
+import { freshFixture } from "../../../../packages/core/test/worktrees/copies.ts";
 import type { TerminalEvent } from "@octave/contracts/terminal";
 import { Terminals, type TerminalRecord } from "../../src/main/terminal/terminals.ts";
 import type { ImplementationWorkspace } from "../../src/main/terminal/workspace.ts";
@@ -14,7 +14,7 @@ export const size = { cols: 100, rows: 30 };
 
 /** As a host does it: discussion `one` has implementation `one`, in a real checkout that M4-A made. */
 export async function createWorld(...discussions: string[]) {
-  const fixture = createFixture();
+  const fixture = freshFixture();
   const worktrees = new Worktrees({ root: fixture.root });
   undo.push(fixture.remove, () => worktrees.close());
   const keyOf = (discussionId: string) => ({ repositoryId: "repo-1", implementationId: discussionId });

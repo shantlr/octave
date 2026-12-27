@@ -1,8 +1,6 @@
-import { realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import {
-  BackgroundWork, client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, RequestPermissionSubject, SessionConfigOption, SessionUpdate, StateUpdate,
+  BackgroundWork, client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, SessionConfigOption, SessionUpdate, StateUpdate,
   type ClientContext, type McpServerAcpDeclaration, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { Decision, RunFailure } from "@octave/contracts";
@@ -10,25 +8,15 @@ import type { AgentTool } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
 import { promptBlocks, systemPrompt, type SessionRole } from "./instructions.ts";
-import { isPlanUsedUp, offering, researchTools, type Provider } from "./providers.ts";
+import { isPlanUsedUp, offering, type Provider } from "./providers.ts";
+import { SessionPermissions, validRepository } from "./session-permissions.ts";
 import { announcesSteering, Steering } from "./steering.ts";
 import { ToolServer } from "./tool-server.ts";
 import { Turn } from "./turn.ts";
-import { shortenPaths, Updates } from "./updates.ts";
+import { Updates } from "./updates.ts";
 import { readUsage, TokenEstimate } from "./usage.ts";
 
-function isSharedFile(input: unknown, roots: string[] = []) {
-  if (!input || typeof input !== "object" || !("file_path" in input) || typeof input.file_path !== "string" || !isAbsolute(input.file_path)) return false;
-  try {
-    const file = realpathSync.native(input.file_path);
-    return statSync(file).isFile() && roots.some((root) => {
-      const path = relative(realpathSync.native(root), file);
-      return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
-    });
-  } catch {
-    return false;
-  }
-}
+type StopRequest = Extract<SessionEnd, { type: "failed" | "cancelled" }>;
 
 export interface Limits {
   /** From the start of the program until the message can be sent. */
@@ -52,6 +40,7 @@ export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { 
 export interface SessionOptions {
   role?: SessionRole;
   researchRoots?: string[];
+  homeRootCount?: number;
   provider: Provider;
   adapter: Adapter;
   cwd: string;
@@ -121,46 +110,41 @@ export class Session {
   readonly #steering: Steering;
   readonly #updates: Updates;
   #tokens = new TokenEstimate();
-  readonly #open = new Map<string, (decision: Decision | undefined) => void>();
+  readonly #permissions: SessionPermissions;
   readonly #end = Promise.withResolvers<SessionEnd>();
   readonly #startedAt = performance.now();
   readonly ended = this.#end.promise;
   readonly stats: SessionStats = { startMs: null, firstTextMs: null, received: 0, duplicates: 0, ignored: 0, blockedPermissions: 0 };
   #isOver = false;
-  #isCancelled = false;
-  #isPrompted = false;
-  /** The agent has read the first message. */
-  #isInserted = false;
+  /** A prompt may be sent before the agent acknowledges it or begins work. */
+  #prompt: { connection: ClientConnection; sessionId: string; inserted: boolean } | undefined;
+  #stopRequest: StopRequest | undefined;
   #isWorking = false;
   /** How often the cost changed in this turn. Claude Code reports it once for each answer. */
   #answers = 0;
   #lastEnd: SessionEnd | undefined;
-  #stopReason: RunFailure | undefined;
   #startupMode: { value: string; resolve: (applied: boolean) => void } | undefined;
-  #agent: ClientContext | undefined;
-  #connection: ClientConnection | undefined;
   #sessionId: string | undefined;
   readonly #children = new Set<string>();
   #selection: Selection | undefined;
   #costUsd: number | null = null;
-  #nextKey = 0;
   #progressTimer: NodeJS.Timeout | undefined;
   #cancelTimer: NodeJS.Timeout | undefined;
   #settleTimer: NodeJS.Timeout | undefined;
 
   async setPermissionMode(value: string) {
-    if (this.#isPrompted) return this.#applyMode(value);
+    if (this.#prompt) return this.#applyMode(this.#prompt.connection.agent, this.#prompt.sessionId, value);
     const { promise, resolve } = Promise.withResolvers<boolean>();
     this.#startupMode?.resolve(false);
     this.#startupMode = { value, resolve };
     return Promise.race([promise, this.ended.then(() => false)]);
   }
 
-  async #applyMode(value: string) {
-    if (!this.#agent || !this.#sessionId || this.#isOver || this.#stopping()) return false;
+  async #applyMode(agent: ClientContext, sessionId: string, value: string) {
+    if (this.#isOver || this.#stopRequest) return false;
     const configId = this.#options.provider.options.mode;
-    const { configOptions } = await this.#agent.request(methods.agent.session.setConfigOption, {
-      sessionId: this.#sessionId, configId, type: "id", value,
+    const { configOptions } = await agent.request(methods.agent.session.setConfigOption, {
+      sessionId, configId, type: "id", value,
     });
     const mode = configOptions.find((option) => option.configId === configId);
     return currentValue(mode) === value;
@@ -168,6 +152,7 @@ export class Session {
 
   constructor(options: SessionOptions) {
     this.#options = options;
+    this.#permissions = new SessionPermissions(options, (event) => this.#emit(event));
     if (options.role) {
       const reminder = options.provider.backendId === "codex" && options.providerSessionId !== undefined;
       this.stats.instructionProfile = `${options.role}-v1-acp${reminder ? "-reminder" : ""}`;
@@ -196,7 +181,7 @@ export class Session {
     // This is the message that the session began with.
     if (submissionId === this.#options.submissionId) return;
     this.#steering.add(submissionId, text);
-    if (this.#isOver || !this.#turn || this.#stopping()) this.#steering.returnHeld();
+    if (this.#isOver || !this.#turn || this.#stopRequest) this.#steering.returnHeld();
     else this.#deliver();
   }
 
@@ -207,15 +192,11 @@ export class Session {
 
   /** Does nothing for a request that is no longer open. */
   answer(key: string, decision: Decision) {
-    const resolve = this.#open.get(key);
-    this.#open.delete(key);
-    resolve?.(decision);
+    this.#permissions.answer(key, decision);
   }
 
   cancel() {
-    if (this.#isOver || this.#isCancelled) return;
-    this.#isCancelled = true;
-    this.#stop();
+    this.#stop({ type: "cancelled" });
   }
 
   /** Ends the session here and waits until its programs are gone. */
@@ -232,8 +213,8 @@ export class Session {
       // Something it left behind can keep the output open, so this has a limit.
       if (how === "exited" && !this.#isOver) await Promise.race([connection?.closed, wait(drainTime)]);
       await wait(0);
-      if (this.#stopping()) this.#finish(this.#stopped());
-      else if (this.#isPrompted) this.#finish({ type: "disconnected" });
+      if (this.#stopRequest) this.#finish(this.#stopRequest);
+      else if (this.#prompt) this.#finish({ type: "disconnected" });
       else this.#fail(how === "not-started" ? "not-installed" : "start-failed");
     });
     let isAskingQuota = false;
@@ -251,8 +232,6 @@ export class Session {
         .onRequest(methods.client.session.requestPermission, ({ params, signal }) => this.#ask(params, signal))
         .connect(adapter.stream);
       const { agent } = connection;
-      this.#agent = agent;
-      this.#connection = connection;
       const { _meta: meta, capabilities } = await initialize(agent);
       this.#steering.isAnnounced = announcesSteering(meta);
       const server = capabilities?.session?.mcp?.acp ? tools?.register(agent, () => this.#sessionId) : undefined;
@@ -264,27 +243,27 @@ export class Session {
       // A session that is over broke the question off itself. That says nothing about the agent.
       else if (!this.#isOver) this.#options.onQuota?.({ type: "failed" });
       if (this.#isOver) return;
-      if (this.#isCancelled) return this.#finish({ type: "cancelled" });
+      if (this.#stopRequest) return this.#finish(this.#stopRequest);
 
       // A change during startup must be confirmed before the agent sees the prompt.
       while (this.#startupMode) {
         const { value, resolve } = this.#startupMode;
         this.#startupMode = undefined;
-        const applied = await this.#applyMode(value).catch(() => false);
+        const applied = await this.#applyMode(agent, sessionId, value).catch(() => false);
         resolve(applied);
         if (this.#isOver) return;
-        if (this.#stopping()) return this.#finish(this.#stopped());
+        if (this.#stopRequest) return this.#finish(this.#stopRequest);
         if (!applied) throw new SessionError("option-unavailable");
       }
       this.stats.startMs = this.#elapsed();
       clearTimeout(startTimer);
-      this.#isPrompted = true;
+      this.#prompt = { connection, sessionId, inserted: false };
       this.#sawProgress();
       const { prompt, handoff, submissionId, providerSessionId } = this.#options;
       const text = handoff !== undefined && providerSessionId === undefined ? `${handoff}\n\n${prompt}` : prompt;
       const resumedCodex = providerSessionId !== undefined && this.#options.provider.backendId === "codex";
       await agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, resumedCodex ? this.#options.role : undefined), idempotencyKey: submissionId });
-      this.#isInserted = true;
+      this.#prompt.inserted = true;
       this.#follow();
       this.#deliver();
       await this.ended;
@@ -292,12 +271,12 @@ export class Session {
       if (error instanceof SessionError) this.#fail(error.reason);
       else {
         // A stop also refuses a first message that the agent did not read yet.
-        if (this.#stopping()) return this.#finish(this.#stopped());
+        if (this.#stopRequest) return this.#finish(this.#stopRequest);
         // A lost program also breaks the open request. Its exit says so more precisely.
         const isLost = await Promise.race([adapter.exited.then(() => true), wait(200).then(() => false)]);
         if (isLost) await lost;
         const code = (error as { code?: unknown }).code;
-        this.#fail(code === codes.signIn ? "signed-out" : code === codes.quota ? "usage-limit" : this.#isPrompted ? "backend-error" : "start-failed");
+        this.#fail(code === codes.signIn ? "signed-out" : code === codes.quota ? "usage-limit" : this.#prompt ? "backend-error" : "start-failed");
       }
     } finally {
       clearTimeout(startTimer);
@@ -309,11 +288,25 @@ export class Session {
     const { cwd, selection, providerSessionId, released, tool } = this.#options;
     const provider = server && tool ? offering(this.#options.provider, tool.name) : this.#options.provider;
     await released;
+    // Do not pass stale paths to either the adapter or the model, including on resume.
+    const { researchRoots, homeRootCount } = this.#options;
+    if (researchRoots) {
+      const valid = await Promise.all(researchRoots.map(validRepository));
+      const roots = researchRoots.filter((_, index) => valid[index]);
+      this.#options.researchRoots = roots;
+      const count = valid.slice(0, homeRootCount).filter(Boolean).length;
+      const directories = this.#options.role === "brainstorm" && homeRootCount !== undefined
+        ? { mainProject: roots.slice(0, count), linkedProjects: roots.slice(count) }
+        : roots;
+      if (researchRoots.length || providerSessionId) {
+        this.#options.prompt = `Read-only project directories for this turn (ignore earlier directory lists). Use absolute paths when reading files: ${JSON.stringify(directories)}\n\n${this.#options.prompt}`;
+      }
+    }
     const chosen = { [provider.options.mode]: provider.mode, ...(selection.modelId !== null && { [provider.options.model]: selection.modelId }), ...(selection.thinkingId !== null && { [provider.options.thinking]: selection.thinkingId }) };
     const { role } = this.#options;
     const settings = {
       cwd,
-      ...(this.#options.researchRoots?.length && { additionalDirectories: this.#options.researchRoots }),
+      ...(role !== "brainstorm" && this.#options.researchRoots?.length && { additionalDirectories: this.#options.researchRoots }),
       ...(role && { systemPrompt: systemPrompt(role) }),
       configOptions: Object.entries(chosen).map(([configId, value]) => ({ configId, type: "id" as const, value })),
       ...(provider.sessionMeta && { _meta: provider.sessionMeta }),
@@ -412,57 +405,39 @@ export class Session {
     const deny = request.options.find(({ kind }) => kind === "reject_once");
     const turn = this.#turn;
     const parent = request.sessionId === this.#sessionId;
-    if (this.#isOver || !turn || this.#stopping() || withdrawn.aborted || (!parent && !this.#children.has(request.sessionId))) {
+    if (this.#isOver || !turn || this.#stopRequest || withdrawn.aborted || (!parent && !this.#children.has(request.sessionId))) {
       return { outcome: { outcome: "cancelled" as const } };
     }
 
-    const { approvedCommands, provider, cwd } = this.#options;
-    // A read-only Codex command can ask to run outside its sandbox. Never offer
-    // that decision, even for a resumed session, child or remembered command.
-    if (this.#options.role === "discussion" || this.#options.role === "draft") {
-      const { subject } = request;
-      const tool = provider.backendId === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
-      // Directory grants normally cover these. Only approve a specific, existing file if the adapter asks again.
-      if (this.#options.role === "draft" && allow && tool?.name === "Read" && isSharedFile(tool.rawInput, this.#options.researchRoots)) {
-        return { outcome: { outcome: "selected" as const, optionId: allow.optionId } };
-      }
-      const reading = this.#options.role === "discussion" && researchTools.includes(tool?.name ?? "");
-      if (!reading) {
-        this.stats.blockedPermissions++;
-        if (this.#options.role === "draft") this.#emit({ type: "activity", activityId: "blocked", tool: "research", title: "Research blocked", status: "failed" });
-        return { outcome: deny ? { outcome: "selected" as const, optionId: deny.optionId } : { outcome: "cancelled" as const } };
-      }
+    const policy = await this.#permissions.policy(request, parent, allow?.optionId);
+    if (withdrawn.aborted || this.#stopRequest || this.#isOver || turn !== this.#turn || (!parent && !this.#children.has(request.sessionId))) {
+      return { outcome: { outcome: "cancelled" as const } };
     }
-    const command = parent && allow && approvedCommands ? repeatableCommand(request, provider.backendId, cwd) : undefined;
+    if ("allow" in policy) return { outcome: { outcome: "selected" as const, optionId: policy.allow } };
+    if ("deny" in policy) {
+      this.stats.blockedPermissions++;
+      if (this.#options.role === "draft") this.#emit({ type: "activity", activityId: "blocked", tool: "research", title: "Research blocked", status: "failed" });
+      return { outcome: deny ? { outcome: "selected" as const, optionId: deny.optionId } : { outcome: "cancelled" as const } };
+    }
+    const { command } = policy;
+    const { approvedCommands } = this.#options;
     // Even an immediate answer can restart an idle agent. Keep the turn open in both cases.
     turn.requestOpened();
-    const decision = command && approvedCommands?.has(command.key)
-      ? "allow"
-      : await this.#promptPermission(request, withdrawn, command);
+    let decision: Decision | undefined;
+    if (command && approvedCommands?.has(command.key)) decision = "allow";
+    else {
+      clearTimeout(this.#progressTimer);
+      decision = await this.#permissions.prompt(request, withdrawn, command);
+    }
     turn.requestClosed();
     this.#sawProgress();
     // The adapter has to get the decision first. It handles one message after the other.
     setTimeout(() => this.#deliver(), 0);
     // Never select an adapter's persistent rule, even when remembering a command locally.
-    const remember = decision === "allow-session" && !withdrawn.aborted && !this.#stopping() && !this.#isOver && command;
+    const remember = decision === "allow-session" && !withdrawn.aborted && !this.#stopRequest && !this.#isOver && command;
     if (remember) approvedCommands?.add(remember.key);
     const option = decision === "allow" || remember ? allow : decision === "deny" ? deny : undefined;
     return { outcome: option ? { outcome: "selected" as const, optionId: option.optionId } : { outcome: "cancelled" as const } };
-  }
-
-  #promptPermission(request: RequestPermissionRequest, withdrawn: AbortSignal, command: ReturnType<typeof repeatableCommand>) {
-    const key = String(++this.#nextKey);
-    return new Promise<Decision | undefined>((resolve) => {
-      this.#open.set(key, resolve);
-      withdrawn.addEventListener("abort", () => this.#expire(key), { once: true });
-      clearTimeout(this.#progressTimer);
-      const description = this.#describe(request);
-      if (command) {
-        description.title = command.text;
-        description.detail = [description.detail, command.directory].filter(Boolean).join("\n");
-      }
-      this.#emit({ type: "permission", key, ...description, ...(command && { canAllowSession: true }) });
-    });
   }
 
   #receiveQuota(type: "answer" | "update", pools: QuotaPool[]) {
@@ -477,41 +452,36 @@ export class Session {
 
   #sawProgress() {
     clearTimeout(this.#progressTimer);
-    if (this.#isOver || !this.#turn || !this.#isPrompted || this.#open.size > 0) return;
+    if (this.#isOver || !this.#turn || !this.#prompt || this.#stopRequest || this.#permissions.pending) return;
     this.#progressTimer = setTimeout(() => this.#abort("no-progress"), this.#limits.progress);
   }
 
-  #stopping() {
-    return this.#isCancelled || this.#stopReason !== undefined;
-  }
-
-  /** Stops the agent for a reason of Octave's own. */
   #abort(reason: RunFailure) {
-    if (this.#isOver || this.#stopping()) return;
-    this.#stopReason = reason;
-    if (this.#isPrompted) this.#stop();
-    else this.#fail(reason);
+    this.#stop({ type: "failed", reason });
   }
 
-  #stop() {
-    this.#expireRequests();
+  /** The first stop owns the deadline and the failure reason, even if a person also clicks Stop. */
+  #stop(end: StopRequest) {
+    if (this.#isOver || this.#stopRequest) return;
+    this.#stopRequest = end;
+    if (!this.#prompt && end.type === "failed") return this.#finish(end);
+    this.#permissions.expireAll();
     this.#steering.returnHeld();
-    // Before the message is sent there is no work to stop, and #run sees the flag.
-    if (this.#isPrompted) void this.#agent?.notify(methods.agent.session.cancel, { sessionId: this.#sessionId! }).catch(() => {});
-    this.#cancelTimer = setTimeout(() => this.#finish(this.#stopped()), this.#limits.cancel);
-  }
-
-  #stopped(): SessionEnd {
-    return this.#stopReason ? { type: "failed", reason: this.#stopReason } : { type: "cancelled" };
+    // Before the prompt, #run observes the stop without sending anything.
+    if (this.#prompt) {
+      const { connection, sessionId } = this.#prompt;
+      void connection.agent.notify(methods.agent.session.cancel, { sessionId }).catch(() => {});
+    }
+    this.#cancelTimer = setTimeout(() => this.#finish(end), this.#limits.cancel);
   }
 
   /** Sends waiting messages, as soon as they can join the turn that runs. */
   #deliver() {
-    if (this.#isOver || !this.#turn || !this.#isInserted || !this.#isWorking || this.#stopping()) return;
+    if (this.#isOver || !this.#turn || !this.#prompt?.inserted || !this.#isWorking || this.#stopRequest) return;
     // A loss also takes back the permission that a message waited for. That may not send it into nowhere.
-    if (this.#connection?.signal.aborted) return;
-    if (this.#options.provider.holdsSteeringForPermission && this.#open.size > 0) return;
-    this.#steering.send(this.#agent!, this.#sessionId!);
+    if (this.#prompt.connection.signal.aborted) return;
+    if (this.#options.provider.holdsSteeringForPermission && this.#permissions.pending) return;
+    this.#steering.send(this.#prompt.connection.agent, this.#prompt.sessionId);
   }
 
   /** The agent read a message. When it was finished before, this message has started a turn. Returns whether it did. */
@@ -561,7 +531,7 @@ export class Session {
       const code = end.error?.code;
       return { type: "failed", reason: code === codes.quota ? "usage-limit" : code === codes.signIn ? "signed-out" : "backend-error" };
     }
-    if (this.#stopReason) return { type: "failed", reason: this.#stopReason };
+    if (this.#stopRequest?.type === "failed") return this.#stopRequest;
     if (IdleStateUpdate.isCancelled(end)) return { type: "cancelled" };
     return IdleStateUpdate.isEndTurn(end) || !end.stopReason ? { type: "completed" } : { type: "failed", reason: "stopped-early" };
   }
@@ -569,7 +539,7 @@ export class Session {
   #endTurn(end: SessionEnd) {
     const turn = this.#turn;
     if (!turn) return;
-    this.#expireRequests();
+    this.#permissions.expireAll();
     turn.dispose();
     clearTimeout(this.#progressTimer);
     this.#turn = undefined;
@@ -590,8 +560,8 @@ export class Session {
 
   #finish(how: SessionEnd) {
     if (this.#isOver) return;
-    const end: SessionEnd = !this.#isPrompted && (how.type === "failed" || how.type === "cancelled") ? { ...how, isUnsent: true } : how;
-    this.#expireRequests();
+    const end: SessionEnd = !this.#prompt && (how.type === "failed" || how.type === "cancelled") ? { ...how, isUnsent: true } : how;
+    this.#permissions.expireAll();
     this.#isOver = true;
     for (const timer of [this.#progressTimer, this.#cancelTimer, this.#settleTimer]) clearTimeout(timer);
     this.#steering.lost();
@@ -602,23 +572,6 @@ export class Session {
     }
     Object.assign(this.stats, this.#updates.counts);
     this.#end.resolve(end);
-  }
-
-  #expireRequests() {
-    for (const key of [...this.#open.keys()]) this.#expire(key);
-  }
-
-  #expire(key: string) {
-    const resolve = this.#open.get(key);
-    if (!resolve) return;
-    this.#open.delete(key);
-    this.#emit({ type: "permission-expired", key });
-    resolve(undefined);
-  }
-
-  #describe(request: RequestPermissionRequest) {
-    const { title, detail } = describe(request);
-    return { title: shortenPaths(title, this.#options.cwd), detail: shortenPaths(detail, this.#options.cwd) };
   }
 
   #emit(event: SessionEvent) {
@@ -636,51 +589,4 @@ export function listValues(option: SessionConfigOption) {
 
 export function currentValue(option: SessionConfigOption | undefined) {
   return option && SessionConfigOption.isSelect(option) ? option.currentValue : null;
-}
-
-// Display titles can omit arguments. Only the structured input can authorize a retry.
-function repeatableCommand({ subject, sessionId, title }: RequestPermissionRequest, backend: string, cwd: string) {
-  if (!subject) return;
-  let text: unknown;
-  let directory: unknown;
-  if (RequestPermissionSubject.isCommand(subject)) {
-    text = subject.command;
-    directory = subject.cwd;
-  } else if (RequestPermissionSubject.isToolCall(subject)) {
-    const { kind, name, rawInput } = subject.toolCall;
-    if (kind !== "execute" || !rawInput || typeof rawInput !== "object" || !("command" in rawInput)) return;
-    const codex = backend === "codex";
-    if (codex ? title !== "Run command?" : name !== "Bash") return;
-    const fields = codex ? ["command", "cwd"] : ["command", "description"];
-    if (Object.keys(rawInput).some((key) => !fields.includes(key))) return;
-    text = rawInput.command;
-    directory = "cwd" in rawInput ? rawInput.cwd : codex ? undefined : cwd;
-  }
-  if (typeof text !== "string" || typeof directory !== "string" || !isAbsolute(directory) || directory.includes("\0")) return;
-  // Recognize simple development invocations only. Keep the wrapper and every argument in the key.
-  const invocation = /^\/(?:usr\/)?bin\/(?:ba|z)?sh -l?c (['"])([^'"]+)\1$/.exec(text)?.[2] ?? text;
-  if (!/^[\w./:@=+ -]+$/.test(invocation)) return;
-  if (!/^(?:pnpm|npm|yarn) (?:run )?(?:test(?::[\w-]+)?|build|lint|typecheck|install)(?: |$)/.test(invocation)
-    && !/^(?:\/[\w./-]+\/)?node tools\/e2e\.ts(?: |$)/.test(invocation)) return;
-  // Resolve again on every retry. A symlink can change even when the command and cwd are identical.
-  try {
-    const root = realpathSync.native(cwd);
-    const target = realpathSync.native(directory);
-    const path = relative(root, target);
-    if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path) || !statSync(target).isDirectory()) return;
-    return { text, directory, key: JSON.stringify([sessionId, subject.type, text, directory, root, target]) };
-  } catch {
-    // When the directory cannot be verified, only offer a one-time decision.
-    return;
-  }
-}
-
-function describe({ title, description, subject }: RequestPermissionRequest) {
-  // Codex gives every command the same title, so the command itself comes first.
-  if (subject && RequestPermissionSubject.isCommand(subject)) return { title: subject.command, detail: [title, description].filter(Boolean).join("\n") };
-  if (subject && RequestPermissionSubject.isToolCall(subject)) {
-    const { name, title: call } = subject.toolCall;
-    return { title: call ?? title, detail: [name, title, description].filter((part) => part && part !== call).join("\n") };
-  }
-  return { title, detail: description ?? "" };
 }

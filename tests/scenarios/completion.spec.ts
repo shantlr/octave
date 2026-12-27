@@ -205,7 +205,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await expect(tree(review).getByRole("button", { name: /other|more/ })).toHaveCount(0);
     await tree(review).getByRole("button", { name: /^price/ }).click();
     await expect(review.getByText("export const price = 2;")).toBeVisible();
-    await expect(button(review, "Mark viewed")).toHaveCount(0);
+    await expect(review.getByRole("checkbox", { name: /^Viewed / })).toHaveCount(0);
     await shot(review, "05-merge-result");
   });
 

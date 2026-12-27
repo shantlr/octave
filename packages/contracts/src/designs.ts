@@ -16,7 +16,7 @@ export interface DesignDirection {
   position: number;
 }
 
-/** Never changes once it is saved. Its ID can be kept anywhere, also outside of the discussion. */
+/** Workspace revisions can change in place. Its ID can be kept anywhere, also outside of the discussion. */
 export interface DesignRevision {
   id: string;
   directionId: string;
@@ -27,6 +27,7 @@ export interface DesignRevision {
   parentId: string | null;
   title: string;
   source: DesignSource;
+  studio?: { path: string; digest: string };
   /** ISO time. */
   createdAt: string;
 }
@@ -49,6 +50,7 @@ export interface DesignsSnapshot {
   revisions: DesignRevision[];
   approvals: DesignApproval[];
   paneWidth: number;
+  invalidStudioPaths?: Record<string, string[]>;
 }
 
 /** What a later handoff needs. The letters and numbers in `label` are for people, and `id` is for programs. */
@@ -77,7 +79,7 @@ export const designPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-
 export const maxExportLength = 8 * maxDesignLength;
 export const maxDesignTitleLength = 120;
 
-export type DesignsChange = { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null } | { type: "design.approved"; approval: DesignApproval };
+export type DesignsChange = { type: "design.synced"; designs: DesignsSnapshot } | { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null } | { type: "design.approved"; approval: DesignApproval };
 
 export type DesignsCommand =
   | { type: "design.add"; revisionId: string; discussionId: string; title: string; html: string; source: Exclude<DesignSource, { kind: "branch" }>; place: DesignPlace }
@@ -92,7 +94,7 @@ type Added<Reason extends string> = { status: "accepted"; revisionId: string } |
 
 export interface DesignsResults {
   "design.add": Added<"unknown-discussion" | "unknown-source" | "unknown-base" | "id-conflict">;
-  "design.branch": Added<"unknown-base" | "id-conflict">;
+  "design.branch": Added<"unknown-base" | "id-conflict" | "copy-failed">;
   "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
   "design.get": { status: "loaded"; design: DesignDocument } | { status: "rejected"; reason: "unknown-revision" };
   "studio.resize": null;

@@ -1,3 +1,5 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { createTerminals, createWorld } from "./support.ts";
 import { until } from "./terminals-setup.ts";
@@ -49,15 +51,16 @@ describe("shells", () => {
   });
 
   test("a program and half a command survive a switch, and the screen comes back", async () => {
-    const { resolve } = await createWorld("one");
+    const { resolve, bindings } = await createWorld("one");
     const { terminals, show } = createTerminals(resolve);
     const first = await show("one");
-    first.type("for i in 1 2 3 4 5 6; do echo tick-$i; sleep 0.2; done\n");
+    first.type("for i in 1 2; do echo tick-$i; done; until test -f hidden; do sleep 0.02; done; for i in 3 4 5 6; do echo tick-$i; done; touch finished\n");
     await until(() => first.text().includes("tick-2"));
     first.type("echo typed-early-$((1+1))");
     terminals.hide(first.viewId);
     const seen = first.text();
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    writeFileSync(join(bindings[0]!.path, "hidden"), "");
+    await until(() => existsSync(join(bindings[0]!.path, "finished")));
     expect(first.text()).toBe(seen);
 
     const second = await show("one");
@@ -73,13 +76,14 @@ describe("shells", () => {
   });
 
   test("a program gets its answers also while nobody shows the terminal", async () => {
-    const { resolve } = await createWorld("one");
+    const { resolve, bindings } = await createWorld("one");
     const { terminals, show } = createTerminals(resolve);
     const first = await show("one");
-    first.type("sleep 0.5; printf '\\033[c'; read -s -t 3 -d c answer && echo answered-$((1+1))\n");
-    await until(() => first.text().includes("sleep"));
+    first.type("until test -f hidden; do sleep 0.02; done; printf '\\033[c'; read -s -t 3 -d c answer && echo answered-$((1+1)) && touch answered\n");
+    await until(() => first.text().includes("hidden"));
     terminals.hide(first.viewId);
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    writeFileSync(join(bindings[0]!.path, "hidden"), "");
+    await until(() => existsSync(join(bindings[0]!.path, "answered")));
     const second = await show("one");
     await until(() => second.text().includes("answered-2"));
   });
@@ -125,14 +129,14 @@ describe("shells", () => {
   });
 
   test("a page that went away does not hold back a program", async () => {
-    const { resolve } = await createWorld("one");
+    const { resolve, bindings } = await createWorld("one");
     const { terminals, show } = createTerminals(resolve);
     const owner = {};
     const slow = await show("one", { isSlow: true, owner });
-    slow.type("head -c 3000000 /dev/zero | tr '\\0' x; echo; echo all-$((1+1))\n");
+    slow.type("head -c 3000000 /dev/zero | tr '\\0' x; echo; echo all-$((1+1)); touch finished\n");
     await until(() => slow.received() > 400_000);
     terminals.hideAllOf(owner);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await until(() => existsSync(join(bindings[0]!.path, "finished")));
     const next = await show("one");
     await until(() => next.text().includes("all-2"));
   });

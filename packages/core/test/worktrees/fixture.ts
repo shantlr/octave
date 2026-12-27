@@ -28,16 +28,20 @@ export interface Fixture {
   remove: () => void;
 }
 
-/** A real repository with one commit. The spaces and the accent are there on purpose. */
-export function createFixture(parent = tmpdir()): Fixture {
-  const folder = realpathSync.native(mkdtempSync(join(parent, "octave worktrees é ")));
-  const repository = join(folder, "my repository");
+export function initializeRepository(repository: string) {
   mkdirSync(join(repository, "src"), { recursive: true });
   git(repository, "init", "--quiet", "--initial-branch=main");
   writeFileSync(join(repository, "price.txt"), "10\n");
   writeFileSync(join(repository, "src", "a file.txt"), "text\n");
   writeFileSync(join(repository, ".gitignore"), "ignored/\n");
   commitAll(repository, "First");
+}
+
+/** A real repository with one commit. The spaces and the accent are there on purpose. */
+export function createFixture(parent = tmpdir(), initialize = initializeRepository): Fixture {
+  const folder = realpathSync.native(mkdtempSync(join(parent, "octave worktrees é ")));
+  const repository = join(folder, "my repository");
+  initialize(repository);
   return {
     folder,
     repository,
@@ -82,8 +86,8 @@ export interface Job {
   resolution?: Resolution;
   /** The process kills itself here, so nothing can tidy up. */
   killAt?: WorktreeStep;
-  /** The process kills itself this long after the step, while Git works. */
-  killAfterMs?: number;
+  /** Let the next worktree command outlive the worker, waiting for the test to release it. */
+  pauseGit?: "move" | "remove";
 }
 
 export interface Answer {

@@ -4,6 +4,7 @@ import { InvalidCommandError, maxDesignLength, maxMessageLength, parseCommand } 
 test("valid commands pass unchanged", () => {
   const commands = [
     { type: "workspace.get" },
+    { type: "sidebar.order", projectId: "p", discussionIds: ["b", "a"] },
     { type: "draft.save", discussionId: "d", text: "" },
     { type: "message.submit", discussionId: "d", submissionId: "s", text: "Hello", selection: { backendId: "b", modelId: null, thinkingId: "high" } },
     { type: "run.cancel", runId: "r" },
@@ -50,6 +51,7 @@ test.each([
   { type: "draft.save", discussionId: "d\0", text: "" },
   { type: "usage.get" },
   { type: "usage.get", runId: "r", scope: "everything" },
+  { type: "sidebar.order", projectId: "p", discussionIds: ["a", ""] },
   { type: "sidebar.resize", width: 199 },
   { type: "sidebar.resize", width: 250.5 },
   { type: "idea.save", ideaId: "i", projectId: "p", text: "x" },

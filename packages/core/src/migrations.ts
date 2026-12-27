@@ -239,6 +239,9 @@ export const migrations: readonly string[] = [
   memorySettingsMigration,
   `ALTER TABLE discussion_links ADD COLUMN research INTEGER NOT NULL DEFAULT 0 CHECK (research IN (0, 1));
    ALTER TABLE brief_drafts ADD COLUMN research_incomplete INTEGER NOT NULL DEFAULT 0 CHECK (research_incomplete IN (0, 1));`,
+  `ALTER TABLE design_revisions ADD COLUMN studio_path TEXT;
+   ALTER TABLE design_revisions ADD COLUMN studio_digest TEXT;`,
+  `ALTER TABLE projects ADD COLUMN sidebar_order TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

@@ -41,7 +41,7 @@ Octave is a fresh start for [Jean-Claude](https://github.com/shantlr/jean-claude
 
 [Open Octave locally](docs/studio.html). The previously standalone design studio now lives inside a project workspace. This study supersedes the earlier navigation sketches. Everything runs in the browser. **Grid is the chosen layout.** Show alternatives together below the reply. See the [desktop](docs/previews/grid-brand.png) and [mobile](docs/previews/grid-mobile.png) examples. At phone widths the cards stack vertically.
 
-The first logo iteration uses the [mark](docs/brand/octave-mark.svg) beside Octave in the sidebar and the [app icon](docs/brand/octave-app-icon.svg) for replies and the favicon. The original [PNG](docs/brand/octave-app-icon.png) is available too. The prototype samples purple `#5945B6` from the mark. Placement and color are provisional.
+The logo uses the [mark](docs/brand/octave-mark.svg) beside Octave in the sidebar and the [app icon](docs/brand/octave-app-icon.svg) for replies and the favicon. The [PNG](docs/brand/octave-app-icon.png) is the app icon rendered at 1024 px, for the Dock and the macOS package. The icon tile uses `#390c49`, the color of the face in the mark. The prototype keeps purple `#5945B6`, sampled from the earlier mark, as its accent. Placement and color are provisional.
 
 ### Busy workspace
 

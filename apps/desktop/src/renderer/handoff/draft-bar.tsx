@@ -19,13 +19,12 @@ interface DraftBarProps {
   onDraft: () => void;
   onStop: () => void;
   onReview: () => void;
-  onSources: () => void;
 }
 
 const nothing = () => {};
 
 /** Keeps its height, whatever it says, so an answer that comes late moves nothing. */
-export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCount, problem, isStarting, onDraft, onStop, onReview, onSources }: DraftBarProps) {
+export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCount, problem, isStarting, onDraft, onStop, onReview }: DraftBarProps) {
   const id = useId();
   const [isOpen, setIsOpen] = useState(false);
   const { catalog } = workspace;
@@ -59,7 +58,7 @@ export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCoun
       </div>
       <div className="draft-status">
         <p role="status" className={problem || (!isBusy && (cannot || draft?.status === "failed" || draft?.researchIncomplete)) ? "problem" : ""}>
-          {problem || (isBusy ? `${draft?.status === "stopping" ? "Stopping" : "Drafting"}. You can go on writing, and nothing changes by itself.` : [...(hasNews ? [describeOutcome(draft, openCount, workspace)] : []), cannot].filter(Boolean).join(" "))}
+          {problem || (isBusy ? `${draft?.status === "stopping" ? "Stopping" : "Drafting"}. Your edits will be preserved.` : [...(hasNews ? [describeOutcome(draft, openCount)] : []), cannot].filter(Boolean).join(" "))}
         </p>
         <div className="draft-links">
           {openCount > 0 && !isBusy && (
@@ -68,10 +67,10 @@ export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCoun
             </button>
           )}
           {inspected && (
-            <button type="button" className="quiet" onClick={onSources}>
+            <span>
               Reads {describeInput(inspected.input)}
               {isShortened(inspected.input) && ", shortened"}
-            </button>
+            </span>
           )}
         </div>
       </div>
@@ -79,7 +78,7 @@ export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCoun
   );
 }
 
-function describeOutcome(draft: BriefDraft | undefined, openCount: number, workspace: WorkspaceSnapshot) {
+function describeOutcome(draft: BriefDraft | undefined, openCount: number) {
   switch (draft?.status) {
     case "failed":
       return `${describeFailure(draft.failure!)} Your brief did not change.`;
@@ -87,8 +86,7 @@ function describeOutcome(draft: BriefDraft | undefined, openCount: number, works
       return "Stopped. Your brief did not change.";
     case "completed": {
       if (draft.researchIncomplete) return "Some research was blocked or failed. Check the suggestions against their sources.";
-      const model = describeAgent(workspace.catalog, { ...draft.agent, modelId: draft.effectiveAgent?.modelId ?? draft.agent.modelId });
-      return openCount === 0 ? `Drafted by ${model}.` : `${openCount === 1 ? "1 section" : `${openCount} sections`} to review, drafted by ${model}.`;
+      return openCount === 0 ? "Review the brief before approving." : `${openCount === 1 ? "1 section" : `${openCount} sections`} to review.`;
     }
     default:
       return "The agent can research your project and the web. You decide what to keep.";

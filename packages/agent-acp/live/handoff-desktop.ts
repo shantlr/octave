@@ -145,7 +145,7 @@ async function claudeToFolder() {
 
   await button("Handoff").click();
   const design = page.getByRole("group", { name: "Design", exact: true });
-  await design.getByRole("checkbox").check();
+  await design.getByText(/A1 ·/).waitFor();
   const attempt = await ledger.reserve("claude-code", "studio in the app: brief beside designs", tokenLimit);
   const startedAt = Date.now();
   const latest = async () => (await workspace()).briefWork.drafts.findLast((draft) => draft.discussionId === discussionId);
@@ -165,14 +165,18 @@ async function claudeToFolder() {
   check("nor what the Studio asks for around the words of the person", !/web fonts|HTML document/i.test(draft.input.sources.filter(({ role }) => role === "user").map(({ text }) => text).join()));
   check("the draft is there", draft.status === "completed" && draft.proposal !== null);
   for (const [section, items] of Object.entries(draft.proposal ?? {})) for (const { text } of items) console.log(`     ${section.padEnd(16)} ${text}`);
-  if (draft.proposal) {
-    await button("Review suggestions").click();
-    await shoot("claude-5-suggestions");
-    await button("Add all").click();
-    await button("Preview").click();
+  await page.getByLabel("Brief preview").waitFor();
+  await shoot("claude-5-preview");
+  if (!draft.proposal?.goal.length) {
+    await button("Edit brief").click();
+    await page.getByRole("textbox", { name: "Goal" }).fill("Show the runs of the last week.");
   }
-  if ((await page.getByRole("textbox", { name: "Goal" }).inputValue()).trim() === "") await page.getByRole("textbox", { name: "Goal" }).fill("Show the runs of the last week.");
-  await button("Mark ready").click();
+  await button("Approve & implement").click();
+  await page.getByRole("dialog", { name: "Implement now" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await button("Handoff").click();
+  await button("Ready").click();
   const frozen = await page.getByLabel("Approved Markdown").textContent();
   await page.keyboard.press("Escape");
   if (changed.length === 1) await studio().getByRole("button", { name: "Approve A2", exact: true }).click();
@@ -183,7 +187,7 @@ async function claudeToFolder() {
   await open();
   await button(title).first().click();
   await button("Handoff").click();
-  if (changed.length === 1) check("the later approval is announced", await page.getByRole("group", { name: "Design", exact: true }).getByText("You approved A2 since. This brief still has A1.").isVisible());
+  if (changed.length === 1) check("the working brief uses A2", (await page.getByLabel("Brief preview").textContent())?.includes("- A2 (design") === true);
   await button("Ready").click();
   await app!.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });

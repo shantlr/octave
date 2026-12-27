@@ -136,8 +136,9 @@ test("a reply is readable Markdown, and nothing in it runs or loads", async ({ l
     await page.mouse.down();
     // To the right of the line, where people usually stop.
     await page.mouse.move(end.x + 160, end.y + 12, { steps: 5 });
-    await page.mouse.up();
+    // Mouseup can focus the passage comment editor and replace the browser selection.
     const selected = await page.evaluate(() => String((globalThis as unknown as { getSelection(): unknown }).getSelection()));
+    await page.mouse.up();
     expect(selected).toContain("What changes");
     expect(selected).toContain("Read the type from the booking.");
     expect(selected).toContain("Fall back to an adult.");
@@ -437,6 +438,23 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
   const pane = page.getByRole("complementary", { name: "File preview" });
   await reply.getByRole("button", { name: "the card" }).click();
   await expect(pane.locator("mark")).toContainText("isExpired");
+  await test.step("each discussion remembers its own file", async () => {
+    await page.evaluate(async ([project, agent]) => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      await bridge.createDiscussion("discussion-second", project, "Other files");
+      await bridge.chooseAgent("discussion-second", agent);
+    }, [fixtureIds.octave, claude] as const);
+    await octave.row("Octave", "Other files").click();
+    await expect(pane).toHaveCount(0);
+    await ask(octave, "Show me the readme");
+    await reply.getByRole("button", { name: "README.md" }).click();
+    await expect(pane.locator("pre")).toContainText("# App");
+    await octave.row("Octave", "Agent diagnostics").click();
+    await expect(pane.locator("mark")).toContainText("isExpired");
+    await octave.row("Octave", "Other files").click();
+    await expect(pane.locator("pre")).toContainText("# App");
+    await octave.row("Octave", "Agent diagnostics").click();
+  });
   await reply.getByRole("button", { name: "README.md" }).click();
   await expect(pane.locator("pre")).toContainText("# App");
   await reply.getByRole("button", { name: "src/lib/types.ts:1" }).click();
