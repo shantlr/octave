@@ -358,11 +358,26 @@ export class Core {
       }
       case "discussion.rename":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
-      case "discussion.close":
-        // Work nobody can see would keep running, so it has to be stopped first.
-        if (this.#isBusy(command.discussionId) || this.#implementations.isBusy(command.discussionId) || this.#completions.isBusy(command.discussionId)) return { status: "rejected", reason: "run-active" };
-        if (this.#briefs.isDrafting(command.discussionId)) return { status: "rejected", reason: "draft-active" };
-        return this.#changeDiscussion(command.discussionId, ({ id, closedAt }) => this.#store.setClosedAt(id, closedAt ?? new Date().toISOString()));
+      case "discussion.close": {
+        // Check the whole selection before changing anything. A run can start while the dialog is open.
+        const { discussionId, childIds = [] } = command;
+        for (const id of childIds) {
+          if (this.#store.implementations.findByDiscussion(id)?.planningDiscussionId !== discussionId) return { status: "rejected", reason: "unknown-discussion" };
+        }
+        const sessions: Discussion[] = [];
+        for (const id of new Set([discussionId, ...childIds])) {
+          const session = this.#store.findDiscussion(id);
+          if (!session) return { status: "rejected", reason: "unknown-discussion" };
+          if (this.#isBusy(id) || this.#implementations.isBusy(id) || this.#completions.isBusy(id)) return { status: "rejected", reason: "run-active" };
+          if (this.#briefs.isDrafting(id)) return { status: "rejected", reason: "draft-active" };
+          sessions.push(session);
+        }
+        const now = new Date().toISOString();
+        return this.#accept(() => sessions.map(({ id, closedAt }) => {
+          this.#store.setClosedAt(id, closedAt ?? now);
+          return { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! };
+        }));
+      }
       case "discussion.reopen":
         return this.#changeDiscussion(command.discussionId, discussion => {
           if (discussion.closedAt) this.#archives?.restore(discussion);

@@ -11,6 +11,7 @@ interface Props {
   order: string[] | undefined;
   onSelect: (id: string) => void;
   selectedId: string | undefined;
+  actions: (discussion: Discussion) => ReactNode;
   children: (discussion: Discussion, collapsed?: boolean) => ReactNode;
 }
 
@@ -36,7 +37,7 @@ function rowOffset(index: number, drag?: Drag) {
 function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || !event.key.startsWith("Arrow")) return;
   const target = event.target;
-  if (!(target instanceof HTMLButtonElement)) return;
+  if (!(target instanceof HTMLButtonElement) || !target.matches(".discussion, .session-toggle")) return;
   event.preventDefault();
   const group = target.closest(".sessions")?.parentElement ?? target.closest("li");
   const parent = group?.querySelector<HTMLButtonElement>(".discussion");
@@ -55,7 +56,7 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   }
 }
 
-export function DiscussionList({ onOrder, discussions, byDiscussion, order, selectedId, onSelect, children }: Props) {
+export function DiscussionList({ onOrder, discussions, byDiscussion, order, selectedId, onSelect, actions, children }: Props) {
   const positions = new Map(order?.map((id, index) => [id, index]));
   // Only rank current members. New discussions precede the saved order.
   const ordered = discussions.toSorted((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
@@ -117,7 +118,8 @@ export function DiscussionList({ onOrder, discussions, byDiscussion, order, sele
         return (
           <li key={discussion.id} className={held ? "held" : undefined} style={{ transform: shift ? `translateY(${shift}px)` : undefined }}>
             <SessionGroup
-              title={discussion.title}
+              parent={discussion}
+              actions={actions}
               sessions={sessions}
               active={active}
               selectedId={selectedId}

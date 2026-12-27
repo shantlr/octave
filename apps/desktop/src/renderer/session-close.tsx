@@ -1,0 +1,138 @@
+import type { Discussion, WorkspaceSnapshot } from "@octave/contracts";
+import { useEffect, useRef, useState } from "react";
+import { Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
+import { isMac, isSendShortcut } from "./shortcuts.ts";
+
+function busySessions(workspace?: WorkspaceSnapshot) {
+  const busy = new Set<string>();
+  for (const run of workspace?.runs ?? []) {
+    if (run.status === "streaming" || run.status === "stopping") busy.add(run.discussionId);
+  }
+  for (const work of workspace?.implementations ?? []) {
+    if (["preparing", "setting-up", "starting"].includes(work.status) || work.completion?.status === "merging") busy.add(work.discussionId);
+  }
+  for (const draft of workspace?.briefWork.drafts ?? []) {
+    if (draft.status === "running" || draft.status === "stopping") busy.add(draft.discussionId);
+  }
+  return busy;
+}
+
+interface Selection {
+  parent: Discussion;
+  children: Discussion[];
+  checked: Set<string>;
+}
+
+export function useSessionClose(workspace: WorkspaceSnapshot | undefined, stopped: boolean, status: (id: string) => string) {
+  const [selection, setSelection] = useState<Selection>();
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState("");
+  const generation = useRef(0);
+  const pending = useRef(false);
+  const busy = busySessions(workspace);
+
+  useEffect(() => {
+    const hide = () => document.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
+    window.addEventListener("resize", hide);
+    return () => window.removeEventListener("resize", hide);
+  }, []);
+
+  function dismiss() {
+    if (!pending.current) setLeaving(true);
+  }
+
+  async function close(parent: Discussion, childIds: string[]) {
+    if (pending.current) return;
+    pending.current = true;
+    try {
+      const result = await window.octave.closeDiscussion(parent.id, childIds);
+      if (result.status === "accepted") {
+        if (selection) setLeaving(true);
+      } else {
+        setError(result.reason === "run-active" || result.reason === "draft-active"
+          ? "Work is still running. Wait for it to finish, then try again."
+          : "Could not close the session. Try again.");
+      }
+    } catch {
+      setError("Could not close the session. Try again.");
+    } finally {
+      pending.current = false;
+    }
+  }
+
+  function request(parent: Discussion) {
+    if (!workspace || pending.current) return;
+    // A second menu can open before the previous dialog has finished fading.
+    generation.current++;
+    setLeaving(false);
+    setError("");
+    setSelection(undefined);
+    // A linked project's sidebar may show only part of the family.
+    const ids = new Set(workspace.implementations.filter(work => work.planningDiscussionId === parent.id).map(work => work.discussionId));
+    const children = workspace.discussions.filter(child => ids.has(child.id) && child.closedAt === null);
+    if (!children.length) return void close(parent, []);
+    setSelection({ parent, children, checked: new Set(children.filter(child => !busy.has(child.id)).map(child => child.id)) });
+  }
+
+  function actions(session: Discussion) {
+    const running = busy.has(session.id);
+    return (
+      <Menu label="Session actions" description={session.title} className="session-more" icon="•••">
+        <button ref={button => { if (button) button.autofocus = true; }} disabled={stopped || running} title={running ? "Stop the agent first" : undefined} onClick={() => request(session)}>
+          <Icon name="close" /> Close
+        </button>
+      </Menu>
+    );
+  }
+
+  const selected = [...(selection?.checked ?? [])].filter(id => !busy.has(id));
+  const disabled = stopped || !selection || busy.has(selection.parent.id);
+  const confirm = () => {
+    if (!disabled) void close(selection.parent, selected);
+  };
+  const key = generation.current;
+  const dialog = (selection || error) && (
+    <DialogPresence key={key} isLeaving={leaving} onGone={() => {
+      if (key !== generation.current) return;
+      setSelection(undefined);
+      setError("");
+      setLeaving(false);
+    }}>
+      <Dialog label="Close discussion" className="session-close" onClose={dismiss} onKeyDown={event => {
+        if (!isSendShortcut(event)) return;
+        event.preventDefault();
+        confirm();
+      }}>
+        <h2>{selection ? "Close discussion?" : "Session still open"}</h2>
+        {selection && <>
+          <p className="lead">{selection.parent.title}</p>
+          <h3>Also close</h3>
+          {selection.children.map(child => (
+            <label key={child.id}>
+              <input type="checkbox" disabled={busy.has(child.id)} checked={selected.includes(child.id)} onChange={event => {
+                const checked = new Set(selection.checked);
+                if (event.target.checked) checked.add(child.id);
+                else checked.delete(child.id);
+                setSelection({ ...selection, checked });
+              }} />
+              <span>{child.title}</span>
+              <small>{status(child.id)}</small>
+            </label>
+          ))}
+          <p className="session-note">
+            {selection.children.some(child => busy.has(child.id)) && "Running sessions stay open. "}
+            You can reopen closed sessions from history.
+          </p>
+        </>}
+        {error && <p role="alert">{error}</p>}
+        <footer>
+          <button className="quiet" onClick={dismiss}>{selection ? "Cancel" : "OK"}</button>
+          {selection && <button className="primary" disabled={disabled} onClick={confirm}>
+            {selected.length ? `Close ${selected.length + 1} sessions` : "Close discussion only"} <kbd>{isMac ? "⌘ ↵" : "Ctrl ↵"}</kbd>
+          </button>}
+        </footer>
+      </Dialog>
+    </DialogPresence>
+  );
+  return { actions, dialog };
+}

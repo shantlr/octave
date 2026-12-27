@@ -71,8 +71,8 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion[aria-current="true"] { background: var(--selected); color: var(--accent); }
 .discussion[aria-current="true"]::before { content: ""; position: absolute; left: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .discussion > svg { flex: none; color: var(--accent); }
-.discussion-list > li > .discussion > svg { position: absolute; left: 11px; }
-.discussion-list > li > .discussion:has(> svg)::before { content: none; }
+.discussion-list > li > .session-row > .discussion > svg { position: absolute; left: 11px; }
+.discussion-list > li > .session-row > .discussion:has(> svg)::before { content: none; }
 .discussion .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discussion small { display: flex; align-items: center; gap: 4px; flex: none; max-width: 85px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--accent); }
 .discussion .link { color: var(--sub); }
@@ -448,3 +448,25 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .storage-usage div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .storage-usage dd { margin: 0; font-variant-numeric: tabular-nums; }
 .storage-usage ~ p { color: var(--sub); line-height: 1.5; margin: 12px 0; }
+
+.session-row { position: relative; border-radius: 8px; }
+.session-more { position: absolute; right: 4px; top: 5px; height: 25px; width: 26px; padding: 0; opacity: 0; color: var(--sub); font-weight: bold; letter-spacing: 1px; line-height: 18px; }
+.session-row:is(:hover, :focus-within, :has(:popover-open)) { background: var(--bubble); }
+.session-row:is(:hover, :focus-within, :has(:popover-open)) .session-more { opacity: 1; }
+.session-row:is(:hover, :focus-within, :has(:popover-open)) .discussion { padding-right: 35px; }
+.session-more:hover, .session-more:has(+ :popover-open) { background: #dcddf6; color: var(--accent); }
+@media (hover: none) {
+  .session-more { opacity: 1; }
+  .session-row .discussion { padding-right: 35px; }
+}
+.session-row .menu { min-width: 154px; position-area: bottom span-left; }
+.session-row .menu button { display: flex; align-items: center; gap: 9px; }
+.session-row .menu svg { color: var(--sub); }
+.session-close { width: 432px; padding: 24px; overflow-wrap: anywhere; }
+.session-close > .close { display: none; }
+.session-close label { display: flex; align-items: center; gap: 10px; padding: 10px 0; font-size: 13px; cursor: pointer; }
+.session-close label span { flex: 1; }
+.session-close label small { color: #20735e; }
+.session-close label:has(:disabled) { color: var(--sub); cursor: default; }
+.session-close label:has(:disabled) small { color: var(--accent); }
+.session-note { color: var(--sub); font-size: 12px; margin-top: 12px; }

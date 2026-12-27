@@ -3,7 +3,8 @@ import { useId, useState, type ReactNode } from "react";
 import { Icon } from "./controls.tsx";
 
 interface Props {
-  title: string;
+  parent: Discussion;
+  actions: (discussion: Discussion) => ReactNode;
   sessions: Discussion[];
   active: Discussion[];
   selectedId: string | undefined;
@@ -12,30 +13,32 @@ interface Props {
   children: (collapsed?: boolean, representsSelection?: boolean) => ReactNode;
 }
 
-export function SessionGroup({ title, sessions, active, selectedId, onSelect, render, children }: Props) {
+export function SessionGroup({ parent, actions, sessions, active, selectedId, onSelect, render, children }: Props) {
   const id = useId();
   // A new launch or the last merge resets a manual toggle. Run updates do not.
   const key = active.map(({ id }) => id).sort().join(",");
   const [toggle, setToggle] = useState<{ key: string; open: boolean }>();
   if (toggle && toggle.key !== key) setToggle(undefined);
   const open = toggle?.open ?? active.length > 0;
-  if (!sessions.length) return children();
+  if (!sessions.length) return <div className="session-row">{children()}{actions(parent)}</div>;
   const current = sessions.some(({ id }) => id === selectedId);
   return (
     <>
-      <div className="session-parent">
-        <button className="session-toggle" aria-label="Implementation sessions" aria-description={title} aria-controls={id} aria-expanded={open} onClick={() => setToggle({ key, open: !open })}>
+      <div className="session-row session-parent">
+        <button className="session-toggle" aria-label="Implementation sessions" aria-description={parent.title} aria-controls={id} aria-expanded={open} onClick={() => setToggle({ key, open: !open })}>
           <Icon name="disclosure" />
         </button>
         {children(!open, !open && current)}
+        {actions(parent)}
       </div>
       <div id={id} className="sessions" inert={!open}>
         <ul>
           {sessions.map((session) => (
-            <li key={session.id}>
+            <li className="session-row" key={session.id}>
               <button className="discussion" aria-current={open && selectedId === session.id} onClick={() => onSelect(session.id)}>
                 {render(session)}
               </button>
+              {actions(session)}
             </li>
           ))}
         </ul>
