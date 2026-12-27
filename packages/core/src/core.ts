@@ -33,6 +33,7 @@ import {
   type UsageTotals,
   type WorkspaceChange,
   type WorkspaceEvent,
+  titleSource,
 } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
@@ -106,7 +107,7 @@ interface Tally {
 /** The first line of the first message, cut between words. */
 function titleFrom(text: string) {
   const limit = 60;
-  const line = text.trim().split("\n")[0]!.replace(/\s+/g, " ").trim();
+  const line = titleSource(text).trim().split("\n")[0]!.replace(/\s+/g, " ").trim();
   if (line.length <= limit) return line;
   const cut = line.slice(0, limit);
   return `${cut.slice(0, cut.lastIndexOf(" ") > limit / 2 ? cut.lastIndexOf(" ") : limit).trimEnd()}…`;

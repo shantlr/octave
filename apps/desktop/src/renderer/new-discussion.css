@@ -43,6 +43,15 @@
   .launch > p { overflow: auto; max-height: 54px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .launch-fields { clear: both; }
 
+  .attachments { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; padding: 0 24px 12px 18px; }
+  .attachments > button { flex: none; font-size: 12px; }
+  .attachments [role=alert] { order: 1; width: 100%; margin: 0; padding-left: 6px; }
+  .attachment-list { flex: 1; min-width: 0; margin: 0; }
+  .attachment-list:first-child { margin-left: 6px; }
+  .attachment-list button { max-width: 220px; padding: 0 8px; gap: 6px; }
+  .attachment-list button:has(img) { padding-left: 3px; }
+  .attachment-list img { flex: none; width: 20px; height: 20px; border-radius: 5px; }
+
   footer { margin-top: auto; padding: 12px; flex-wrap: wrap; justify-content: flex-start; gap: 1px; }
   footer label { position: relative; display: flex; align-items: center; max-width: 46%; gap: 5px; padding: 7px; border-radius: 8px; font-size: 12px; }
   footer strong { font-weight: 550; }

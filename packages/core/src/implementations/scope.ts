@@ -1,4 +1,4 @@
-import { branchNameOf, type ImplementationScope } from "@octave/contracts";
+import { branchNameOf, titleSource, type ImplementationScope } from "@octave/contracts";
 import { mockupPath } from "./mockup.ts";
 import type { StoredImplementation } from "./store.ts";
 
@@ -6,7 +6,7 @@ const words = (text: string) => text.trim().split("\n")[0]!.replace(/\s+/g, " ")
 
 /** The first line of a goal, cut between words. */
 export function titleOf(goal: string) {
-  const line = words(goal);
+  const line = words(titleSource(goal));
   if (line.length <= 60) return line;
   const cut = line.slice(0, 60);
   return `${cut.slice(0, cut.lastIndexOf(" ") > 30 ? cut.lastIndexOf(" ") : 60).trimEnd()}…`;

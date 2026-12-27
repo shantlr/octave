@@ -36,6 +36,12 @@ export function splitAttachments(draft: string) {
   return { body: body.join("\n"), files };
 }
 
+/** The words to name a message after. A message with only attachments is named after the first file. */
+export function titleSource(text: string) {
+  const { body, files } = splitAttachments(text);
+  return body.trim() || files[0]?.name || text;
+}
+
 export function withAttachments(body: string, files: Attachment[]) {
   return [body, ...files.map(({ path }) => `Attachment: ${JSON.stringify(path)}`)].filter(Boolean).join("\n");
 }

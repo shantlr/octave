@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { attachment, splitAttachments, withAttachments, InvalidCommandError, maxAttachmentBytes, parseCommand } from "../src/index.ts";
+import { attachment, splitAttachments, titleSource, withAttachments, InvalidCommandError, maxAttachmentBytes, parseCommand } from "../src/index.ts";
 
 const file = { type: "attachment.save", name: "notes.txt", bytes: new Uint8Array([0, 255]) };
 
@@ -18,4 +18,11 @@ test("attachment names and multiline text round trip independently", () => {
   for (const body of ["", "hello", "one\n\ntwo\n", "Attachment: unrelated prose"]) {
     expect(splitAttachments(withAttachments(body, files))).toEqual({ body, files });
   }
+});
+
+test("a message is named after its words, or its first file without any", () => {
+  const files = [attachment("4a1f0e2e-2d7f-4efb-8db9-7438c19bb999", "layout.png"), attachment("4a1f0e2e-2d7f-4efb-8db9-7438c19bb998", "notes.txt")];
+  expect(titleSource(withAttachments("Compare these", files))).toBe("Compare these");
+  expect(titleSource(withAttachments("", files))).toBe("layout.png");
+  expect(titleSource("Attachment: unrelated prose")).toBe("Attachment: unrelated prose");
 });

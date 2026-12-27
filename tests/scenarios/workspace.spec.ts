@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { channels, type OctaveBridge } from "@octave/contracts";
+import { channels, maxAttachmentBytes, splitAttachments, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance } from "../support/lab.ts";
+import type { Locator } from "@playwright/test";
 import { choose, field } from "../support/select.ts";
 
 const shortReply = 4;
@@ -709,6 +710,102 @@ test("new discussion keeps the initial prompt as a draft when the agent is unava
   await page.reload();
   await page.locator(".discussion").filter({ hasText: "New discussion" }).first().click();
   await expect(octave.message).toHaveValue("What should we check first?");
+});
+
+/** A real picture, drawn in the window, arrives like one from the clipboard or from a folder. */
+const give = (target: Locator, how: "paste" | "drop", name: string, size?: number) =>
+  target.evaluate(async (element, [how, name, size]) => {
+    const view = globalThis as any;
+    const canvas = new view.OffscreenCanvas(320, 200);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#5b5bd6";
+    context.fillRect(0, 0, 320, 200);
+    context.fillStyle = "#f5b83d";
+    context.fillRect(110, 50, 100, 100);
+    const data = new view.DataTransfer();
+    data.items.add(size ? new File([new Uint8Array(size)], name) : new File([await canvas.convertToBlob()], name, { type: "image/png" }));
+    const options = { bubbles: true, cancelable: true };
+    element.dispatchEvent(how === "paste" ? new view.ClipboardEvent("paste", { ...options, clipboardData: data }) : new view.DragEvent("drop", { ...options, dataTransfer: data }));
+  }, [how, name, size] as const);
+
+test("new discussion sends pasted, picked and dropped files with the first message", async ({ lab }) => {
+  const octave = await lab.open("initial-attachments");
+  const { page } = octave;
+  await page.locator(".new-discussion").click();
+  const dialog = page.locator("dialog");
+  const prompt = page.getByLabel("First message");
+  const remove = (name: string) => dialog.getByRole("button", { name: `Remove ${name}` });
+  await octave.screenshot("attachments-empty");
+  await prompt.fill("Compare these layouts.");
+  await give(prompt, "paste", "image.png");
+  await expect(remove("image.png").locator("img")).toHaveJSProperty("naturalWidth", 56);
+  await expect(prompt).toHaveValue("Compare these layouts.");
+  await expect(prompt).toBeFocused();
+
+  const choice = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+  await (await choice).setFiles(["notes.txt", "discard.txt"].map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(name) })));
+  await expect(remove("notes.txt")).toBeVisible();
+  await expect(remove("notes.txt").locator("img")).toHaveCount(0);
+  await remove("discard.txt").click();
+  await expect(remove("discard.txt")).toHaveCount(0);
+  // Anywhere in the dialog, not only on the text.
+  await give(dialog.locator("footer"), "drop", "a-much-longer-name-for-the-second-layout.png");
+  await expect(remove("a-much-longer-name-for-the-second-layout.png")).toBeVisible();
+  await octave.screenshot("attachments-added");
+
+  await give(prompt, "paste", "large.bin", maxAttachmentBytes + 1);
+  await expect(dialog.getByText("Choose files up to 25 MB each.")).toBeVisible();
+  await expect(dialog.locator(".attachment-list button")).toHaveCount(3);
+  await octave.screenshot("attachments-too-large");
+
+  await test.step("they stay across projects and the review of an implementation", async () => {
+    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.press("ControlOrMeta+ArrowUp");
+    await page.keyboard.press("ControlOrMeta+i");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(dialog.locator(".goal")).toHaveText("Compare these layouts.");
+    await expect(remove("image.png")).toBeDisabled();
+    await octave.screenshot("attachments-review");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(remove("image.png")).toBeEnabled();
+  });
+
+  await page.setViewportSize({ width: 480, height: 620 });
+  await octave.screenshot("attachments-narrow");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await prompt.press("ControlOrMeta+Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(octave.row("OES", "Compare these layouts.")).toHaveAttribute("aria-current", "true");
+  const sent = await page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).entries.filter(({ role, text }) => role === "user" && text.startsWith("Compare these layouts.")).map(({ text }) => text));
+  expect(sent).toHaveLength(1);
+  const { files } = splitAttachments(sent[0]!);
+  expect(files.map(({ name }) => name)).toEqual(["image.png", "notes.txt", "a-much-longer-name-for-the-second-layout.png"]);
+  const stored = files.map(({ id, name }) => readFileSync(join(octave.launch.profile.root, "data", "attachments", id, name)));
+  expect(stored[0]!.subarray(1, 4).toString()).toBe("PNG");
+  expect(stored[1]!.toString()).toBe("notes.txt");
+});
+
+test("a new discussion with only an image is named after it, and stays a draft without an agent", async ({ lab }) => {
+  const octave = await lab.open("attachment-only");
+  const { page } = octave;
+  const start = async () => {
+    await page.locator(".new-discussion").click();
+    await give(page.getByLabel("First message"), "paste", "image.png");
+    await expect(page.locator("dialog").getByRole("button", { name: "Remove image.png" })).toBeVisible();
+  };
+  await start();
+  await page.getByRole("button", { name: "Create and send" }).click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(octave.row("OES", "image.png")).toHaveAttribute("aria-current", "true");
+
+  await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
+  await start();
+  await page.getByRole("button", { name: "Create with draft" }).click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(octave.message).toHaveValue("");
+  await expect(page.locator(".composer").getByRole("button", { name: "Remove image.png" })).toBeVisible();
 });
 
 /** Stands between the window and the core for the next message only. "refuse" never asks the core, "lose" keeps its answer. */

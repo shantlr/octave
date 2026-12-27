@@ -2,28 +2,52 @@ import { maxAttachmentBytes, splitAttachments, withAttachments } from "@octave/c
 import { useRef, useState, type ClipboardEvent, type DragEvent, type RefObject } from "react";
 import { Icon } from "./controls.tsx";
 
+/** A small copy, so a large photo does not stay in memory. Files that are not images have none. */
+async function thumbnail(file: File) {
+  if (!file.type.startsWith("image/")) return undefined;
+  try {
+    const image = await createImageBitmap(file);
+    const size = 56;
+    const scale = size / Math.min(image.width, image.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    canvas.getContext("2d")!.drawImage(image, (size - image.width * scale) / 2, (size - image.height * scale) / 2, image.width * scale, image.height * scale);
+    image.close();
+    return canvas.toDataURL();
+  } catch {
+    return undefined;
+  }
+}
+
 /** Local agents can open these paths again on later turns, even after the original moves. */
-export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, draft: string, limit: number, change: (text: string) => void, disabled: boolean) {
+export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, draft: string, limit: number, change: (text: string) => void, disabled: boolean, hasThumbnails = false) {
   const { body, files: attached } = splitAttachments(draft);
   const picker = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [thumbnails, setThumbnails] = useState<ReadonlyMap<string, string>>(new Map());
 
   async function attach(files: File[]) {
     const target = field.current;
-    if (!target || disabled || saving || !files.length) return;
+    if (!target || disabled || !files.length) return;
+    if (saving) return setError("Still attaching the last files. Add these again in a moment.");
     if (files.some((file) => file.size > maxAttachmentBytes)) return setError("Choose files up to 25 MB each.");
     setSaving(true);
     setError("");
     try {
       const added = [];
+      const images = new Map(thumbnails);
       for (const file of files) {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        added.push(await window.octave.saveAttachment(file.name, bytes));
+        const saved = await window.octave.saveAttachment(file.name, bytes);
+        added.push(saved);
+        const image = hasThumbnails && await thumbnail(file);
+        if (image) images.set(saved.id, image);
       }
       if (!target.isConnected) return;
       const text = withAttachments(target.value, [...attached, ...added]);
       if (text.length > limit) return setError("Shorten the text before attaching files.");
+      setThumbnails(images);
       change(text);
       target.focus();
     } catch {
@@ -47,7 +71,7 @@ export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, dra
               change(withAttachments(body, attached.filter((_, i) => i !== index)));
               field.current?.focus();
             }}>
-            <span>{name}</span><Icon name="close" />
+            {thumbnails.has(id) && <img src={thumbnails.get(id)} alt="" />}<span>{name}</span><Icon name="close" />
           </button>
         ))}
       </div>
@@ -65,15 +89,15 @@ export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, dra
       </>
     ),
     events: {
-      onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+      onPaste(event: ClipboardEvent<HTMLElement>) {
         if (!event.clipboardData.files.length) return;
         event.preventDefault();
         void attach(Array.from(event.clipboardData.files));
       },
-      onDragOver(event: DragEvent<HTMLTextAreaElement>) {
+      onDragOver(event: DragEvent<HTMLElement>) {
         if (event.dataTransfer.types.includes("Files")) event.preventDefault();
       },
-      onDrop(event: DragEvent<HTMLTextAreaElement>) {
+      onDrop(event: DragEvent<HTMLElement>) {
         if (!event.dataTransfer.files.length) return;
         event.preventDefault();
         void attach(Array.from(event.dataTransfer.files));

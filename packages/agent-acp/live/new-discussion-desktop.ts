@@ -16,7 +16,7 @@ import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
 
-/** The first prompt goes out from the New discussion dialog, in a hidden, disposable Octave. One short message for each agent. */
+/** The first prompt goes out from the New discussion dialog with an attached note, in a hidden, disposable Octave. One short message for each agent. */
 const { values } = parseArgs({
   options: {
     /** Plays both agents instead, to try the script itself. Uses nothing. */
@@ -25,7 +25,8 @@ const { values } = parseArgs({
 });
 const isLive = !values.rehearse;
 const tokenLimit = 60_000;
-const prompt = "Suggest one short tip for growing basil indoors.";
+const prompt = "Suggest one short tip for growing basil indoors. End with the code word from the attached note.";
+const note = { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("The code word is saffron.") };
 const selections: AgentSelection[] = [
   { backendId: "claude-code", modelId: "haiku", thinkingId: null },
   { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" },
@@ -36,7 +37,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-new-discussion
 const build = join(desktopRoot, "out", "live", newId());
 const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
-if (standIns) standIns.onAgent = (agent) => playAlone(agent, 200, "[[octave-title:Growing basil indoors]]\nGive basil plenty of light.");
+if (standIns) standIns.onAgent = (agent) => playAlone(agent, 200, "[[octave-title:Growing basil indoors]]\nGive basil plenty of light. Saffron.");
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: isLive ? "development" : "test" };
 const agents: AgentAccess = standIns?.access ?? { mode: "live" };
 const seen = new Set<number>();
@@ -60,6 +61,8 @@ async function start(selection: AgentSelection) {
   await page.evaluate((agent) => (globalThis as unknown as Global).octave.saveDefaultAgent(agent), selection);
   await page.locator(".new-discussion").click();
   await page.getByLabel("First message").fill(prompt);
+  await page.locator("dialog input[type=file]").setInputFiles(note);
+  await page.getByRole("button", { name: `Remove ${note.name}` }).waitFor();
   // Nobody asked the agents yet, so the dialog has to do it.
   const send = page.getByRole("button", { name: "Create and send" });
   await send.waitFor({ timeout: 30_000 });
@@ -85,7 +88,8 @@ async function start(selection: AgentSelection) {
   const entries = (await workspace()).entries.filter(({ runId }) => runId === runs[0]!.id);
   const reply = entries.filter(({ role }) => role === "agent").map(({ text }) => text).join("\n");
   console.log(`\n${backendId}: ${runs[0]!.failure ?? runs[0]!.status}, ${runs[0]!.usage?.totalTokens ?? "unknown"} tokens, ${Date.now() - startedAt} ms, ${JSON.stringify(reply)}`);
-  check(`${backendId} got the prompt once and answered`, runs.length === 1 && runs[0]!.status === "completed" && entries.filter(({ role, text }) => role === "user" && text === prompt).length === 1 && reply !== "" && !reply.includes("octave-title"));
+  check(`${backendId} got the prompt once and answered`, runs.length === 1 && runs[0]!.status === "completed" && entries.filter(({ role, text }) => role === "user" && text.startsWith(`${prompt}\nAttachment: `)).length === 1 && reply !== "" && !reply.includes("octave-title"));
+  check(`${backendId} read the attached note`, /saffron/i.test(reply));
   const title = (await workspace()).discussions.find(({ id }) => id === runs[0]!.discussionId)?.title ?? "";
   check(`short generated sidebar title ${JSON.stringify(title)}`, /basil/i.test(title) && title !== prompt && title.length <= 60);
   check("the message box is empty and there is no warning", (await page.getByLabel("Message", { exact: true }).inputValue()) === "" && (await page.locator(".conversation > header [role=alert]").count()) === 0);
