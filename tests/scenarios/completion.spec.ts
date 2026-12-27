@@ -70,7 +70,7 @@ async function open(lab: Lab, agents: StandInAgents, repository?: string) {
 }
 
 /** Plays the agent for one message. */
-async function work(agents: StandInAgents, end: string, edit: (folder: string) => void) {
+async function work(agents: StandInAgents, end: Parameters<StandInAgents["claude"]>[0], edit: (folder: string) => void) {
   const claude = await agents.claude(end);
   const message = await claude.message(1);
   claude.takes(message);
@@ -192,7 +192,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await review.locator(".completion small code").click();
     expect(await review.evaluate<string>("String(getSelection())")).toBe(folder);
     await button(review, "Ask agent to commit").click();
-    const { text } = await work(agents, "Do not push, merge or switch branches.", (checkout) => void commit(checkout, { "src/price.ts": "export const price = 2;\n" }));
+    const { text } = await work(agents, (received) => received.includes("Commit the listed changes on "), (checkout) => void commit(checkout, { "src/price.ts": "export const price = 2;\n" }));
     expect(text).toContain('- "src/price.ts"');
     await expect(completion(review)).toContainText("2 commits · 2 files");
     await expect(mergeButton).toBeEnabled();

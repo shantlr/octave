@@ -26,7 +26,7 @@ export function implementAlone(agent: FakeClaude | FakeCodex, step = 3000) {
 
 /** What a review asks for before a merge. Undefined for any other message. */
 function prepareMerge(folder: string, text: string) {
-  if (text.includes("These are the files that I saw")) {
+  if (text.includes("Commit the listed changes on ")) {
     commit(folder, "Change one more line");
     return "I committed the files that you named, and left nothing out.";
   }

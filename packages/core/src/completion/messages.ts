@@ -6,13 +6,9 @@ function list(files: readonly string[], count: number) {
 }
 
 export function askForCommit({ files, count }: { files: readonly string[]; count: number }, branch: string) {
-  return `I looked at the edits that are not committed yet. Commit them on ${branch}, with a message that says what they do.
+  return `Commit the listed changes on ${branch} with a clear message. Skip generated artifacts. Don’t modify files or push.
 
-These are the files that I saw:
-
-${list(files, count)}
-
-Look at each of them first. Edits to code, tests and documents belong in the commit, also when they go beyond the first task or when I made them myself. Leave out only by-products, such as logs, debug output and other files that a tool made. Do not commit anything that is not in this list, and do not change or delete any file. Tell me at the end what you committed, and what you left out and why. Do not push, merge or switch branches.`;
+${list(files, count)}`;
 }
 
 export function askForResolution(commit: string) {
