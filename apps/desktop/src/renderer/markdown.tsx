@@ -1,6 +1,6 @@
 import { FileLink, localTarget } from "./file-preview.tsx";
 import { webAddress, type PassageComment } from "@octave/contracts";
-import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { usePassageHighlights } from "./comments.tsx";
@@ -167,14 +167,27 @@ function splitParts(text: string) {
 interface MarkdownProps {
   text: string;
   entryId: string;
-  /** Only the text of a finished reply stays the way it is, so only there can a comment refer to a passage. */
-  isFinished: boolean;
   comments: PassageComment[] | undefined;
 }
 
-export function Markdown({ text, entryId, isFinished, comments }: MarkdownProps) {
+export function Markdown({ text, entryId, comments }: MarkdownProps) {
   // Typing goes first. A long reply that still grows may skip a few steps.
-  const shown = useDeferredValue(text);
+  const deferred = useDeferredValue(text);
+  // Replacing a text node during a drag collapses the browser selection.
+  const [selecting, setSelecting] = useState<string>();
+  const shown = selecting ?? deferred;
+  useLayoutEffect(() => {
+    if (selecting === undefined) return;
+    const resume = () => setSelecting(undefined);
+    window.addEventListener("mouseup", resume);
+    window.addEventListener("dragend", resume);
+    window.addEventListener("blur", resume);
+    return () => {
+      window.removeEventListener("mouseup", resume);
+      window.removeEventListener("dragend", resume);
+      window.removeEventListener("blur", resume);
+    };
+  }, [selecting]);
   const card = useRef<HTMLDivElement>(null);
   const reply = useRef<HTMLDivElement>(null);
   usePassageHighlights(reply, comments, shown);
@@ -202,7 +215,16 @@ export function Markdown({ text, entryId, isFinished, comments }: MarkdownProps)
 
   return (
     <>
-      <div ref={reply} className="markdown" data-testid="reply-text" data-entry={isFinished && shown === text ? entryId : undefined} onClick={showAddress}>
+      <div
+        ref={reply}
+        className="markdown"
+        data-testid="reply-text"
+        data-entry={entryId}
+        onMouseDown={(event) => {
+          if (event.button === 0) setSelecting(shown);
+        }}
+        onClick={showAddress}
+      >
         {splitParts(shown).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && "\n"}

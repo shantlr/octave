@@ -531,13 +531,28 @@ test("a note survives older pages, a growing reply and a new size", async ({ lab
     expect(box.y + box.height).toBeLessThanOrEqual(pane.y + pane.height);
   };
 
-  await test.step("the reply that still grows takes no comment", async () => {
-    await octave.deliver(2);
+  await test.step("a passage in the growing reply stays selected while typing", async () => {
+    await octave.deliver(1);
+    await expect(octave.reply.last()).toContainText("passenger type");
+    const { left, right, startY } = await locate(octave, "passenger type");
+    const { mouse } = octave.page;
+    await mouse.move(left + 0.5, startY);
+    await mouse.down();
+    await mouse.move(right, startY, { steps: 4 });
+    await octave.deliver(1);
+    await mouse.up();
     await expect(octave.reply.last()).toContainText("no type");
-    await select(octave, "passenger type");
-    await octave.page.waitForTimeout(100);
-    expect(await selection(octave)).toBe("passenger type");
-    await expect(card(octave)).toBeHidden();
+    await expect(field(octave)).toBeFocused();
+    await octave.page.keyboard.type("Which types?");
+    await octave.deliver(1);
+    await expect(octave.reply.last()).toContainText("as an adult");
+    await expect(field(octave)).toBeFocused();
+    expect(await marked(octave, "comment-open")).toEqual(["passenger type"]);
+    await octave.screenshot("brainstorm-streaming");
+    await octave.page.keyboard.press("ControlOrMeta+Enter");
+    await expect(chips(octave)).toHaveText(["Which types?"]);
+    await octave.page.getByRole("button", { name: "Remove comment: Which types?" }).click();
+    await expect(chips(octave)).toHaveCount(0);
   });
 
   await test.step("text that arrives below does not move the passage or take the focus", async () => {
@@ -546,7 +561,7 @@ test("a note survives older pages, a growing reply and a new size", async ({ lab
     await octave.page.keyboard.type("While ");
     const passage = await locate(octave, "answer 125");
     const box = await boxOf(octave);
-    await octave.deliver(4);
+    await octave.deliver(3);
     await expect(octave.permission).toBeAttached();
     await octave.page.keyboard.type("it works");
     await expect(field(octave)).toHaveValue("While it works");

@@ -81,10 +81,8 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
     show(next);
   };
 
-  const openSelection = () => {
-    const passage = selectedPassage(thread.ref.current!);
-    if (!passage) return;
-    const existing = comments.find(({ entryId, start, end }) => entryId === passage.entryId && start === passage.start && end === passage.end);
+  const openSelection = (passage: NonNullable<ReturnType<typeof selectedPassage>>) => {
+    const existing = comments.find(({ entryId, start, end, quote }) => entryId === passage.entryId && start === passage.start && end === passage.end && quote === passage.quote);
     void open(existing ? { type: "write", comment: existing, isNew: false } : { type: "write", comment: { id: `comment-${crypto.randomUUID()}`, discussionId, text: "", ...passage }, isNew: true });
   };
 
@@ -109,8 +107,11 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
     const release = ({ button, detail }: globalThis.MouseEvent) => {
       if (button !== 0) return;
       clearTimeout(timer);
+      // Capture the visible words before streaming resumes and before the double-click delay.
+      const passage = selectedPassage(thread.ref.current!);
+      if (!passage) return;
       // A click still belongs to this release and comes first. It can have opened the address of a link.
-      timer = window.setTimeout(() => hasSelected.current && !document.querySelector(":popover-open") && latest.current.openSelection(), detail === 2 ? thirdClickDelay : 0);
+      timer = window.setTimeout(() => hasSelected.current && !document.querySelector(":popover-open") && latest.current.openSelection(passage), detail === 2 ? thirdClickDelay : 0);
     };
     const select = () => (hasSelected.current = true);
     const focus = ({ target }: FocusEvent) => {
@@ -214,11 +215,21 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
   const [isLost, setIsLost] = useState(false);
 
   useLayoutEffect(() => {
-    const range = rangeOf(thread.current!, comment);
-    setIsLost(range === undefined);
-    const clear = range && paint("comment-open", [range]);
+    let range: Range | undefined;
+    let clear: (() => void) | undefined;
     const place = () => placeCard(card.current!, thread.current!, range);
-    place();
+    // Streaming Markdown can replace the selected nodes even when the words stay put.
+    const refresh = () => {
+      clear?.();
+      range = rangeOf(thread.current!, comment);
+      setIsLost(range === undefined);
+      clear = range && paint("comment-open", [range]);
+      place();
+    };
+    refresh();
+    const reply = replyOf(thread.current!, comment);
+    const changes = new MutationObserver(refresh);
+    if (reply) changes.observe(reply, { subtree: true, childList: true, characterData: true });
     const field = card.current!.querySelector<HTMLElement>("textarea, button")!;
     field.focus({ preventScroll: true });
     if (field instanceof HTMLTextAreaElement) field.setSelectionRange(field.value.length, field.value.length);
@@ -226,6 +237,7 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
     for (const element of [thread.current!, card.current!, card.current!.offsetParent!]) observer.observe(element);
     return () => {
       observer.disconnect();
+      changes.disconnect();
       clear?.();
     };
   }, []);

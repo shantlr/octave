@@ -10,7 +10,7 @@ import { createRepository, fingerprint, git, write } from "../../packages/core/t
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { createShop, implementAlone } from "../support/implementers.ts";
 import { choose, field } from "../support/select.ts";
-import { StandInAgents } from "../support/stand-ins.ts";
+import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 
 /** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -101,6 +101,39 @@ const file = (page: Page, name: string) => tree(page).getByRole("button", { name
 const shot = async (page: Page, name: string) => {
   if (process.env["OCTAVE_SCREENSHOTS"]) await page.screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], `${name}.png`), animations: "disabled" });
 };
+
+test("a comment on a streaming implementation reply steers the same run", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "streaming-comment", createApp(lab));
+  await openQuickFix(octave, "Check the currency");
+  await start(octave);
+  const claude = await agents.claude((await workspace(octave)).implementations[0]!.scope.markdown);
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  const finishReply = claude.startReply("Checking [prices].");
+  const reply = octave.reply.last();
+  await expect(reply).toHaveText("Checking [prices].");
+  await reply.locator("p").click({ clickCount: 3 });
+  const field = octave.page.getByRole("textbox", { name: "Comment", exact: true });
+  await field.fill("Include tax?");
+  await octave.screenshot("implementation-streaming");
+  await field.press("ControlOrMeta+Enter");
+  await expect(field).toBeHidden();
+  await expect(button(octave, "Stop")).toBeVisible();
+  finishReply("\n\n[prices]: https://example.com/prices");
+  await expect(reply.getByRole("link")).toHaveText("prices");
+  await octave.page.getByRole("button", { name: "Edit comment: Include tax?", exact: true }).click();
+  await expect(octave.page.locator(".note blockquote")).toHaveText("Checking [prices].");
+  await octave.screenshot("implementation-quote");
+  await field.press("Escape");
+  await octave.message.press("ControlOrMeta+Enter");
+  const steer = await claude.message(2);
+  expect(withoutNote(steer.text)).toBe("> Checking [prices].\n\nInclude tax?");
+  claude.folds(steer);
+  claude.result([first, steer], 100);
+  await expect(button(octave, "Stop")).toBeHidden();
+  await octave.quit();
+});
 
 test("new discussion reviews the starting branch before launching an implementation", async ({ lab, agents }) => {
   const root = createApp(lab);

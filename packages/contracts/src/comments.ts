@@ -16,7 +16,7 @@ export interface Passage {
 export interface PassageComment extends Passage {
   id: string;
   discussionId: string;
-  /** Always a finished reply of the agent, so the text under the passage cannot change any more. */
+  /** The agent reply may still grow. The quote records what was visible at selection time. */
   entryId: string;
   text: string;
 }

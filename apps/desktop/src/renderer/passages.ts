@@ -39,7 +39,7 @@ export const findPassage = (rendered: RenderedText, passage: Passage) => (isInPl
 
 const withoutSpace = (text: string) => text.replace(/\s/g, "");
 
-/** What is selected, when all of it is in one finished reply. */
+/** What is selected, when all of it is in one agent reply. */
 export function selectedPassage(thread: Element): (Passage & { entryId: string }) | undefined {
   const selection = getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return undefined;

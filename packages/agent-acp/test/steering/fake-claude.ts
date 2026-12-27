@@ -202,16 +202,23 @@ export class FakeClaude {
 
   /** In pieces first, then once more as a whole message. */
   says(text: string) {
+    this.startReply(text)();
+  }
+
+  /** Leave a text block open until the test supplies the rest of the same reply. */
+  startReply(text: string) {
     const message = { id: randomUUID(), type: "message", role: "assistant", model, stop_reason: null, usage: {} };
-    const events = [
-      { type: "message_start", message: { ...message, content: [] } },
-      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-      { type: "content_block_stop", index: 0 },
-      { type: "message_stop" },
-    ];
-    for (const event of events) this.send({ type: "stream_event", parent_tool_use_id: null, event });
-    this.send({ type: "assistant", parent_tool_use_id: null, message: { ...message, content: [{ type: "text", text }] } });
+    const stream = (event: Frame) => this.send({ type: "stream_event", parent_tool_use_id: null, event });
+    const append = (words: string) => stream({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: words } });
+    stream({ type: "message_start", message: { ...message, content: [] } });
+    stream({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    append(text);
+    return (rest = "") => {
+      if (rest) append(rest);
+      stream({ type: "content_block_stop", index: 0 });
+      stream({ type: "message_stop" });
+      this.send({ type: "assistant", parent_tool_use_id: null, message: { ...message, content: [{ type: "text", text: text + rest }] } });
+    };
   }
 
   usesTool(id: string, { name, input }: { name: string; input: unknown } = webFetch) {

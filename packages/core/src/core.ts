@@ -569,12 +569,12 @@ export class Core {
     const { id, discussionId, entryId, start, end, quote } = comment;
     if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
     const entry = this.#store.findEntry(entryId);
-    const isFinishedReply = entry?.role === "agent" && entry.discussionId === discussionId && !isLive(this.#store.findRun(entry.runId)!.status);
+    const isAgentReply = entry?.role === "agent" && entry.discussionId === discussionId;
     const existing = this.#store.findComment(id);
     // A sent message has the note as it was, so a later change would only pretend to change it.
     if (existing?.isSent) return { status: "rejected", reason: "already-sent" };
     const isMoved = existing && (existing.comment.entryId !== entryId || existing.comment.start !== start || existing.comment.end !== end || existing.comment.quote !== quote);
-    if (!isFinishedReply || isMoved) return { status: "rejected", reason: "unknown-source" };
+    if (!isAgentReply || isMoved) return { status: "rejected", reason: "unknown-source" };
     return this.#accept(() => {
       this.#store.saveComment(comment);
       return [{ type: "comment.changed", comment: this.#store.findComment(id)!.comment }];

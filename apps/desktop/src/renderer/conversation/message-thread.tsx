@@ -84,7 +84,7 @@ const EntryView = memo(function EntryView({ entry, run, isLast, onHold, comments
         <img src={icon} alt="" width="24" height="24" /> <strong>Octave</strong> <small>{agentName}</small>
         {isFinished && isLast && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}
       </div>
-      <Markdown text={entry.text} entryId={entry.id} isFinished={isFinished} comments={comments} />
+      <Markdown text={entry.text} entryId={entry.id} comments={comments} />
     </div>
   );
 });

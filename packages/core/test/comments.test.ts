@@ -70,7 +70,7 @@ test("comments come back after a restart, and only their note changes", () => {
   again.core.close();
 });
 
-test("only a finished reply of the same discussion can have comments", () => {
+test("comments accept streaming and older agent replies in the same discussion", () => {
   const { core, save, submit, agent } = startWithReply();
   const rejected = { status: "rejected", reason: "unknown-source" };
   expect(save({ ...comment, discussionId: "missing" })).toEqual({ status: "rejected", reason: "unknown-discussion" });
@@ -79,7 +79,7 @@ test("only a finished reply of the same discussion can have comments", () => {
   expect(save({ ...comment, entryId: `${runIdFor("one")}-request` })).toEqual(rejected);
   submit("two", "More");
   agent.deliver(runIdFor("two"));
-  expect(save({ ...comment, entryId: `${runIdFor("two")}-reply` })).toEqual(rejected);
+  expect(save({ ...comment, id: "live", entryId: `${runIdFor("two")}-reply` })).toEqual({ status: "accepted" });
   // An older reply can be reviewed meanwhile.
   expect(save(comment)).toEqual({ status: "accepted" });
   core.close();
