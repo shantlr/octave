@@ -126,11 +126,23 @@ export function FilePane({ discussionId, target, onClose }: { discussionId: stri
     room: () => window.innerWidth - (document.querySelector<HTMLElement>(".conversation")?.offsetLeft ?? 0) - 320,
   });
   const path = target.replace(location, "");
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      // The browser closes these itself, after this event.
+      if (document.querySelector("dialog[open], :popover-open")) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [onClose]);
   return (
     <>
       <div className="divider" {...dividerProps} />
       <aside className="reference-pane" aria-label="File preview" style={{ width }}>
-        <header><strong title={path}>{path}</strong><button className="quiet" aria-label="Close file preview" onClick={onClose}><Icon name="close" /></button></header>
+        <header><strong title={path}>{path}</strong><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>
         <FileBody key={target} discussionId={discussionId} path={path} line={Number(location.exec(target)?.[1])} />
       </aside>
     </>

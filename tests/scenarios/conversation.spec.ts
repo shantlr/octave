@@ -479,6 +479,47 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
   await expect(pane).toContainText("File not found");
   await pane.getByRole("button", { name: "Close file preview" }).click();
   await expect(pane).toHaveCount(0);
+  await test.step("Escape closes the pane, after whatever is open in front of it", async () => {
+    await reply.getByRole("button", { name: "README.md" }).click();
+    await expect(pane.locator("pre")).toContainText("# App");
+    await octave.screenshot("file-pane-open");
+
+    await page.getByRole("button", { name: "Discussion menu" }).click();
+    await expect(page.locator(":popover-open")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(":popover-open")).toHaveCount(0);
+    await expect(pane).toBeVisible();
+
+    await page.getByRole("button", { name: "Discussion menu" }).click();
+    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Discussion name" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("textbox", { name: "Discussion name" })).toHaveCount(0);
+    await expect(pane).toBeVisible();
+
+    await reply.getByRole("button", { name: "Enlarge logo.png" }).click();
+    await expect(page.getByRole("dialog", { name: "Image preview" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Image preview" })).toHaveCount(0);
+    await expect(pane).toBeVisible();
+
+    const row = await octave.row("Octave", "Agent diagnostics").boundingBox();
+    await page.mouse.move(row!.x + 20, row!.y + row!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(row!.x + 20, row!.y + row!.height / 2 + 30, { steps: 5 });
+    await expect(page.locator(".discussion-list[data-moving]")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".discussion-list[data-moving]")).toHaveCount(0);
+    await page.mouse.up();
+    await expect(pane).toBeVisible();
+
+    await octave.message.fill("Keep these words");
+    await page.keyboard.press("Escape");
+    await expect(pane).toHaveCount(0);
+    await expect(octave.message).toHaveValue("Keep these words");
+    await expect(octave.message).toBeFocused();
+    await octave.screenshot("file-pane-closed-with-escape");
+  });
   await reply.getByRole("button", { name: "Enlarge logo.png" }).click();
   const dialog = page.getByRole("dialog", { name: "Image preview" });
   await expect(dialog.locator("img")).toHaveJSProperty("naturalWidth", 160);

@@ -76,12 +76,15 @@ export function DiscussionList({ onOrder, discussions, byDiscussion, order, sele
     if (!drag) return;
     const cancel = () => setDrag(undefined);
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") cancel();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      cancel();
     };
-    window.addEventListener("keydown", escape);
+    // Before an open pane, which would also close on this key.
+    window.addEventListener("keydown", escape, true);
     window.addEventListener("blur", cancel);
     return () => {
-      window.removeEventListener("keydown", escape);
+      window.removeEventListener("keydown", escape, true);
       window.removeEventListener("blur", cancel);
     };
   }, [drag?.pointer]);
