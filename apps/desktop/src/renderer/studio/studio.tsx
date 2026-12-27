@@ -1,5 +1,6 @@
-import { maxDesignLength, studioWidths, type DesignPlace, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { CommentLayer } from "./comment-layer.tsx";
 import { Icon, Menu } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
 import { useCanvasKeys } from "./canvas-keys.ts";
@@ -37,6 +38,9 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   const base = designs.find(view.revisionId) ?? designs.newest;
   const screen = view.screen === "paste" || !base ? view.screen : (view.screen ?? (designs.directions.length > 1 ? "canvas" : "revision"));
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
+  const comments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
+  /** The composer decides whether and what it sends, as with its own button. */
+  const sendDraft = () => pane.current!.parentElement!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
   const toggleCanvas = () => {
     if (!base || screen === "paste") return false;
     if (screen === "canvas") control.showRevision(id);
@@ -60,7 +64,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
     <>
       <div className="divider studio-divider" {...dividerProps} />
       <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
-        {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} onCanvas={toggleCanvas} />}
+        {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
         {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
         {view.notice && (
           <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
@@ -107,7 +111,9 @@ const viewportNames: Record<Viewport, { name: string; title: string }> = {
   phone: { name: "Phone", title: "390 pixels wide" },
 };
 
-function Revision({ discussionId, designs, revision, control, disabled, onCanvas }: ScreenProps & { revision: DesignRevision; onCanvas: () => void }) {
+function Revision({ discussionId, designs, revision, control, disabled, comments, onCanvas, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onCanvas: () => void; onSend: () => void }) {
+  const isCommenting = control.comments.isOn(discussionId) && !disabled;
+  const needsPage = comments.some(({ revisionId }) => revisionId === revision.id) && control.needsPage(revision);
   const label = designs.label(revision);
   const direction = designs.directionOf(revision);
   const newest = direction.revisions.at(-1)!;
@@ -146,10 +152,13 @@ function Revision({ discussionId, designs, revision, control, disabled, onCanvas
             </button>
           ))}
         </div>
+        <button type="button" className="outline comment-toggle" aria-label="Comment" aria-pressed={isCommenting} aria-keyshortcuts="C" title="Comment on parts of the mockup (C)" disabled={disabled} onClick={() => control.comments.setOn(discussionId, !isCommenting)}>
+          <Icon name="comment" /> <span>Comment</span>
+        </button>
         <CanvasButton onClick={onCanvas} />
         <CloseButton discussionId={discussionId} control={control} />
       </header>
-      <Preview digest={revision.studio?.digest} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport}>
+      <Preview digest={revision.studio?.digest} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} isReadable={isCommenting} layer={(view) => <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />}>
         {(design) => (
           <div className="studio-facts">
             <span>
@@ -160,6 +169,11 @@ function Revision({ discussionId, designs, revision, control, disabled, onCanvas
                 .filter(Boolean)
                 .join(" ")}
             </span>
+            {needsPage ? (
+              <button type="button" className="quiet" disabled={disabled} title="The agent does not have this page yet, only the parts with a comment" onClick={() => void control.ask(discussionId, revision)}>
+                Add the page to your message
+              </button>
+            ) : isCommenting && <small>Click an element. ↑ ↓ select around or inside it. Esc ends.</small>}
             {newest !== revision && (
               <button type="button" className="quiet" onClick={() => control.open(newest)}>
                 Go to {designs.label(newest)}, the newest

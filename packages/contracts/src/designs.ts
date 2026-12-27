@@ -1,3 +1,4 @@
+import { parseDesignComment, type DesignComment, type NewDesignComment } from "./design-comments.ts";
 import type { CommandReader } from "./ideas.ts";
 
 /** Where the markup of a revision came from. It never changes. */
@@ -81,12 +82,17 @@ export const maxDesignTitleLength = 120;
 
 export type DesignsChange = { type: "design.synced"; designs: DesignsSnapshot } | { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null } | { type: "design.approved"; approval: DesignApproval };
 
+/** Sent and removed ones leave with `comments.removed`. */
+export type DesignCommentChange = { type: "design-comment.changed"; comment: DesignComment };
+
 export type DesignsCommand =
   | { type: "design.add"; revisionId: string; discussionId: string; title: string; html: string; source: Exclude<DesignSource, { kind: "branch" }>; place: DesignPlace }
   /** Starts another direction with the markup of `fromId`. */
   | { type: "design.branch"; revisionId: string; fromId: string }
   | { type: "design.approve"; approvalId: string; revisionId: string }
   | { type: "design.get"; revisionId: string }
+  | { type: "design-comment.save"; comment: NewDesignComment }
+  | { type: "design-comment.remove"; discussionId: string; commentId: string }
   | { type: "studio.resize"; width: number };
 
 /** `revisionId` is an older one when the same block of a reply was opened before. */
@@ -97,6 +103,8 @@ export interface DesignsResults {
   "design.branch": Added<"unknown-base" | "id-conflict" | "copy-failed">;
   "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
   "design.get": { status: "loaded"; design: DesignDocument } | { status: "rejected"; reason: "unknown-revision" };
+  "design-comment.save": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "unknown-source" | "already-sent" };
+  "design-comment.remove": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
   "studio.resize": null;
 }
 
@@ -108,6 +116,8 @@ export interface DesignsBridge {
   get(revisionId: string): Promise<DesignsResults["design.get"]>;
   /** The person picks the file in a system dialog. */
   exportHtml(fileName: string, html: string): Promise<{ status: "saved" | "cancelled" | "failed" }>;
+  saveComment(comment: NewDesignComment): Promise<DesignsResults["design-comment.save"]>;
+  removeComment(discussionId: string, commentId: string): Promise<DesignsResults["design-comment.remove"]>;
   savePaneWidth(width: number): Promise<null>;
 }
 
@@ -176,6 +186,12 @@ export function parseDesignsCommand(input: Record<string, unknown>, read: Comman
     case "design.get":
       read.fields("revisionId");
       return { type: "design.get", revisionId: read.id(input["revisionId"], "revisionId") };
+    case "design-comment.save":
+      read.fields("comment");
+      return { type: "design-comment.save", comment: parseDesignComment(input["comment"], read) };
+    case "design-comment.remove":
+      read.fields("discussionId", "commentId");
+      return { type: "design-comment.remove", discussionId: read.id(input["discussionId"], "discussionId"), commentId: read.id(input["commentId"], "commentId") };
     case "studio.resize": {
       read.fields("width");
       const width = read.count(input["width"], "width", studioWidths.min);

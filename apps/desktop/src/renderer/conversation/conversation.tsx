@@ -12,6 +12,7 @@ import { ImplementationIntroduction, ImplementationState } from "../implementati
 import { explainSilence } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { Approvals } from "../studio/approvals.tsx";
+import { DesignCommentChips } from "../studio/comment-chips.tsx";
 import { ReplyDesigns } from "../studio/reply-designs.tsx";
 import { StudioButton } from "../studio/studio-button.tsx";
 import type { StudioControl } from "../studio/use-studio.ts";
@@ -55,11 +56,13 @@ export function Conversation({ discussion, project, implementation, workspace, d
   // Text that arrives changes no order, but another number of entries can.
   const comments = useMemo(() => commentsOf(workspace, id), [workspace.comments, workspace.entries.length, id]);
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
+  const designComments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   const message = useRef<HTMLTextAreaElement>(null);
   const commenting = useCommenting({
     discussionId: id, comments, thread, message, coreStopped,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
   });
+  const unsaved = studio.comments.unsaved(id);
   useSourceJump(thread, ideas.jump?.source.discussionId === id ? ideas.jump : undefined, ideas.clearJump);
   const removeComment = (comment: PassageComment) => {
     // The chip stays when this fails, so it always shows what will be sent.
@@ -123,7 +126,12 @@ export function Conversation({ discussion, project, implementation, workspace, d
         </MessageColumn>
       </div>
       <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments} onOpen={commenting.reveal} onRemove={removeComment}>
-        {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
+        {codeComments.length + designComments.length > 0 && (
+          <>
+            <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />
+            {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
+          </>
+        )}
       </CommentChips>
       {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
       <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
@@ -137,8 +145,9 @@ export function Conversation({ discussion, project, implementation, workspace, d
         catalog={workspace.catalog}
         quotas={workspace.quotas}
         draft={workspace.drafts[id] ?? ""}
-        passageDraft={commenting.submission}
+        passageDraft={commenting.submission.comments && unsaved ? { reason: unsaved } : commenting.submission}
         codeComments={codeComments}
+        designComments={designComments}
         message={message}
         activity={activity}
         isEditing={isEditing}

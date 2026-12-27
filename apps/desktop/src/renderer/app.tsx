@@ -431,12 +431,12 @@ function launchAgent({ defaultAgent, projects, discussions }: WorkspaceSnapshot,
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-function findUnused({ discussions, runs, drafts, codeComments, ideas, designs, implementations, briefs, briefWork, decisions }: WorkspaceSnapshot, projectId: string) {
+function findUnused({ discussions, runs, drafts, codeComments, designComments, ideas, designs, implementations, briefs, briefWork, decisions }: WorkspaceSnapshot, projectId: string) {
   return discussions.find(({ id, homeProjectId, closedAt, isTitleProvisional, agent, linkedProjectIds }) => {
     if (homeProjectId !== projectId || closedAt !== null || !isTitleProvisional || agent || linkedProjectIds.length) return false;
     if (drafts[id] || briefs[id]) return false;
     const belongsToDiscussion = (item: { discussionId: string }) => item.discussionId === id;
-    return ![runs, codeComments, decisions, ideas.links, designs.revisions, implementations, briefWork.drafts, briefWork.revisions].some((items) => items.some(belongsToDiscussion));
+    return ![runs, codeComments, designComments, decisions, ideas.links, designs.revisions, implementations, briefWork.drafts, briefWork.revisions].some((items) => items.some(belongsToDiscussion));
   });
 }
 

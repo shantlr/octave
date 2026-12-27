@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "rea
 import type { Action } from "../workspace-state.ts";
 import { askInDraft, type Ask } from "./ask.ts";
 import type { CanvasMemory } from "./canvas-layout.ts";
+import { useDesignComments } from "./use-design-comments.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { designFileName, designTitle, prepareDesign } from "./preview-document.ts";
 import { designsOf, isKnownToAgent } from "./studio-state.ts";
@@ -92,6 +93,12 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     change(discussionId, view);
     panes.show(discussionId, { type: "studio" });
   };
+  const comments = useDesignComments(workspace?.designComments, (revisionId, discussionId) => show(discussionId, { revisionId, screen: "revision" }));
+  const receiverOf = (workspace: WorkspaceSnapshot, discussionId: string) => {
+    const discussion = workspace.discussions.find(({ id }) => id === discussionId)!;
+    const project = workspace.projects.find(({ id }) => id === discussion.homeProjectId)!;
+    return workspace.runs.find((run) => run.discussionId === discussionId && isLive(run.status))?.agent ?? resolveAgent(workspace.defaultAgent, project, discussion);
+  };
   const add = async (discussionId: string, html: string, source: Exclude<DesignSource, { kind: "branch" }>, place: DesignPlace) => {
     const result = await window.octave.designs.add({ revisionId: `design-${crypto.randomUUID()}`, discussionId, title: designTitle(html), html, source, place }).catch(() => undefined);
     return result?.status === "accepted" ? result.revisionId : undefined;
@@ -164,9 +171,7 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     /** Only writes into the draft. Sending stays with the person and the composer. */
     ask: async (discussionId: string, ask: Exclude<Ask, { type: "changes" }> | DesignRevision) => {
       if (!workspace) return;
-      const discussion = workspace.discussions.find(({ id }) => id === discussionId)!;
-      const project = workspace.projects.find(({ id }) => id === discussion.homeProjectId)!;
-      const receiver = workspace.runs.find((run) => run.discussionId === discussionId && isLive(run.status))?.agent ?? resolveAgent(workspace.defaultAgent, project, discussion);
+      const receiver = receiverOf(workspace, discussionId);
       const files = (receiver?.backendId === "codex" || receiver?.backendId === "claude-code") && !workspace.implementations.some(item => item.discussionId === discussionId);
       let request: Ask;
       if ("type" in ask) request = ask;
@@ -185,6 +190,15 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
       dispatch({ type: "draft", discussionId, text });
       setCursor({ discussionId, at });
       await window.octave.saveDraft(discussionId, text).catch(() => problem(discussionId, "Your draft was not saved."));
+    },
+    comments,
+    /** Comments name a part of a page. The agent needs the page as well, unless it is a file or its own last answer. */
+    needsPage: (revision: DesignRevision) => {
+      if (!workspace || revision.studio) return false;
+      const { discussionId } = revision;
+      const designs = designsOf(workspace.designs, discussionId);
+      const isAdded = workspace.drafts[discussionId]?.startsWith(`Change the mockup “${revision.title}” (${designs.label(revision)}): `);
+      return !isAdded && !isKnownToAgent(revision, designs, workspace, receiverOf(workspace, discussionId)?.backendId);
     },
     cursor,
     clearCursor: () => setCursor(undefined),

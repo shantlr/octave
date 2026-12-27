@@ -1,6 +1,7 @@
 import { historyMigration } from "./session-history.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { completionMigration } from "./completion/migration.ts";
+import { designCommentsMigration } from "./designs/comment-store.ts";
 import { designsMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
 import { briefsMigration } from "./brief/migration.ts";
@@ -257,6 +258,7 @@ export const migrations: readonly string[] = [
      discussion TEXT PRIMARY KEY REFERENCES discussions(id) ON DELETE CASCADE,
      digest TEXT NOT NULL
    );`,
+  designCommentsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

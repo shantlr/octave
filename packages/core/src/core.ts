@@ -441,6 +441,8 @@ export class Core {
       case "design.branch":
       case "design.approve":
       case "design.get":
+      case "design-comment.save":
+      case "design-comment.remove":
       case "studio.resize":
         return this.#designs.handle(command);
       default:
@@ -627,10 +629,10 @@ export class Core {
     });
   }
 
-  /** The words of the person, without the code or the passages that they are about. */
+  /** The words of the person, without the code, the mockups or the passages that they are about. */
   #thoughtOf({ text, commentIds }: SubmittedDraft) {
     if (text.trim() !== "") return text;
-    return commentIds.map((id) => this.#store.review.findComment(id)?.comment.text).find((words) => words !== undefined) ?? "";
+    return commentIds.map((id) => (this.#store.designComments.find(id) ?? this.#store.review.findComment(id))?.comment.text).find((words) => words !== undefined) ?? "";
   }
 
   /** A retry can switch between submit and steer. A steer that began a follow-up has its own run. */

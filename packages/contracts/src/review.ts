@@ -1,3 +1,4 @@
+import { codeFence, readBlocks } from "./sent-blocks.ts";
 import type { RepositoryDelivery } from "./completion.ts";
 import type { CommandReader } from "./ideas.ts";
 
@@ -233,8 +234,7 @@ export function renderCodeComment({ path, side, repositoryName, revision, excerp
   const head = revision.head === null ? "no commit yet" : `HEAD ${revision.head.slice(0, 10)}`;
   const base = revision.base === undefined ? "" : `, base ${revision.base.slice(0, 10)}`;
   const where = side === "original" ? "original version" : "current version in the working tree";
-  // Longer than every fence inside, so the excerpt cannot end it.
-  const fence = "`".repeat(Math.max(3, ...[...excerpt.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+  const fence = codeFence(excerpt, 3);
   return `${name}, ${describeLines(range)} of the ${where} (repository ${repositoryName}, ${head}${base}, blob ${revision.version.slice(0, 10)}):\n\n${fence}\n${excerpt}\n${fence}\n\n${text}`;
 }
 
@@ -246,39 +246,18 @@ export interface SentCodeComment extends Pick<CodeComment, "path" | "side" | "st
 
 const sentComment = String.raw`(?:\x60([^\x60\r\n]+)\x60|("(?:[^"\\\r\n]|\\.)+")), lines? (\d+)(?:–(\d+))? of the (original version|current version in the working tree) \(repository ([^\r\n]+), (?:no commit yet|HEAD ([0-9a-f]{1,10}))(?:, base ([0-9a-f]{1,10}))?, blob ([^\s(),]{1,10})\):\n\n(\x60{3,})\n([\s\S]*?)\n\10\n\n`;
 
-/**
- * Reads the comments on code back out of a message from `renderMessage`, only to show them. `before` has the comments on replies, `text` what was typed.
- * Undefined without such a comment. Nothing is ever left out: whatever does not look like one stays part of the words around it.
- */
+/** Reads the comments on code back out of a message. `before` has the comments on replies and mockups. */
 export function readCodeComments(message: string): { before: string; comments: SentCodeComment[]; text: string } | undefined {
-  const next = new RegExp(`(?<=^|\n\n)${sentComment}`, "g");
-  const rule = "\n\n---\n\n";
-  let match = next.exec(message);
-  if (!match) return undefined;
-  const before = message.slice(0, match.index).replace(/\n\n$/, "");
-  const comments: SentCodeComment[] = [];
-  while (match) {
-    const [, plain, quoted, start, end, side, repositoryName, head, base, version, , excerpt] = match;
-    const from = next.lastIndex;
-    const following = next.exec(message);
-    const typed = message.indexOf(rule, from);
-    // Behind the rule are the person's own words, whatever they look like.
-    const isLast = !following || (typed !== -1 && typed < following.index);
-    const until = isLast ? (typed === -1 ? message.length : typed) : following.index - 2;
-    comments.push({
-      path: plain ?? readName(quoted!),
-      side: side === "original version" ? "original" : "current",
-      start: Number(start),
-      end: Number(end ?? start),
-      repositoryName: repositoryName!,
-      excerpt: excerpt!,
-      revision: { head: head ?? null, version: version!, ...(base !== undefined && { base }) },
-      text: message.slice(from, until),
-    });
-    if (isLast) return { before, comments, text: typed === -1 ? "" : message.slice(typed + rule.length) };
-    match = following;
-  }
-  return undefined;
+  return readBlocks(message, sentComment, ([, plain, quoted, start, end, side, repositoryName, head, base, version, , excerpt], text) => ({
+    path: plain ?? readName(quoted!),
+    side: side === "original version" ? "original" : "current",
+    start: Number(start),
+    end: Number(end ?? start),
+    repositoryName: repositoryName!,
+    excerpt: excerpt!,
+    revision: { head: head ?? null, version: version!, ...(base !== undefined && { base }) },
+    text,
+  }));
 }
 
 /** Someone can also type such a name by hand, with an escape that does not exist. */

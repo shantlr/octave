@@ -19,9 +19,10 @@ import { forget, settle } from "./agents.ts";
 /**
  * The canvas of the Studio with pages of real agents, in a hidden, disposable Octave. Three requests for each agent, each counted before it goes out:
  * three directions, a change to A1 while someone uses the canvas, and a change to a branch that was made there.
+ * `--comments` has one page made, comments on one part of a card, and checks that the agent finds and changes exactly that part.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
-const { values } = parseArgs({ options: { brainstorm: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { brainstorm: { type: "boolean" }, comments: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 150_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -69,7 +70,7 @@ async function until(what: string, isDone: () => Promise<boolean>, time = 240_00
 }
 
 /** Sends the draft that the Studio wrote. A permission request means that the agent does more than answer, so it is stopped. */
-async function send(who: string, purpose: string, { backendId }: AgentSelection, meanwhile?: () => Promise<void>) {
+async function send(who: string, purpose: string, { backendId }: AgentSelection, meanwhile?: (discussionId: string) => Promise<void>) {
   const known = new Set((await workspace()).runs.map(({ id }) => id));
   const attempt = await ledger?.reserve(backendId as BackendId, `canvas in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
@@ -80,7 +81,7 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
     if (values.brainstorm) await button("Send").click({ timeout: 8000 });
     else await message().press("ControlOrMeta+Enter");
     await until("the start", async () => (await newest()) !== undefined, 30_000);
-    await meanwhile?.();
+    await meanwhile?.((await newest())!.discussionId);
     await until(purpose, async () => {
       const run = await newest();
       if (values.brainstorm) for (const step of run?.activity ?? []) {
@@ -135,6 +136,7 @@ async function run(who: string, selection: AgentSelection) {
     if (selection.thinkingId) await choose(page, "Thinking level", { value: selection.thinkingId });
     await page.keyboard.press("Escape");
   }
+  if (values.comments) return comments(who, selection);
   if (values.brainstorm) {
     await message().fill("Can you make an actual interactive mockup of a counter? Just one button labeled 0. Clicking it changes its label to 1. Use vanilla HTML and JavaScript. Keep the reply short. If a write fails, report the exact error.");
     const first = await send(who, "counter", selection, async () => {
@@ -272,6 +274,54 @@ async function run(who: string, selection: AgentSelection) {
   await page.locator(".sidebar").getByRole("button", { name: title }).click();
   await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
   check("and the canvas shows it", JSON.stringify(await pictures()) === JSON.stringify(last));
+}
+
+/** A page with two cards that look alike, so the words of a comment alone do not say which one is meant. */
+async function comments(who: string, selection: AgentSelection) {
+  const make = (first: string) => `<!doctype html><title>Balances</title><style>div{padding:20px;margin:12px;background:#eef}b{display:block;width:max-content}</style><div data-label="Savings card">Savings<b>${first}</b></div><div data-label="Checking card">Checking<b>$300</b></div>`;
+  const rehearse = async (discussionId: string, html: string) => {
+    if (!values.rehearse) return;
+    const { homeProjectId } = (await workspace()).discussions.find(({ id }) => id === discussionId)!;
+    const dir = join(profile.root, "projects", homeProjectId, "discussions", discussionId, "workspace", "studio", "balances", "v1");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "index.html"), html);
+    writeFileSync(join(dir, "design.json"), '{"title":"Balances"}');
+  };
+  await message().fill("Make a small mockup in the Studio with exactly two cards, a Savings card with the amount $300 and a Checking card with the amount $300. Each amount is a <b> element of its own. Plain HTML, no JavaScript. Keep the reply short.");
+  const first = await send(who, "two cards", selection, (id) => rehearse(id, make("$300")));
+  const { discussionId } = first.run;
+  const page = async () => (await workspace()).designs.revisions.find((revision) => revision.discussionId === discussionId && revision.studio);
+  const before = await page();
+  check("the agent made a page", before !== undefined);
+  if (!before) return;
+  const amounts = studio().frameLocator("iframe").locator("b").filter({ hasText: "$300" });
+  await amounts.first().waitFor({ timeout: 8000 });
+  check(`two amounts, got ${await amounts.count()}`, (await amounts.count()) === 2);
+  await inStudio("Comment").click();
+  await clickAt(amounts.first());
+  await studio().getByRole("textbox", { name: "Comment on element" }).fill("Change this amount to $450");
+  await inStudio(/^Add comment/).click();
+  await firstChip().waitFor({ timeout: 8000 });
+  await shoot(`${who}-comment`);
+  await message().fill("Edit in place. Keep the reply short.");
+  await send(who, "a comment on one amount", selection, (id) => rehearse(id, make("$450")));
+  const request = (await workspace()).entries.filter((entry) => entry.discussionId === discussionId && entry.role === "user").at(-1)!.text;
+  console.log(`     the agent got\n${request.replace(/^/gm, "       | ")}`);
+  check("the comment went out with the file and the element", request.includes(`./studio/${before.studio!.path}/index.html`) && request.includes("$300"));
+  const all = studio().frameLocator("iframe").locator("b");
+  await until("the new page", async () => (await page())?.studio?.digest !== before.studio!.digest, 15_000).catch(() => {});
+  await wait(500);
+  const shown = (await all.allTextContents()).map((text) => text.trim());
+  console.log(`     amounts now: ${shown.join(", ")}`);
+  check("only the amount with the comment changed", shown.join() === "$450,$300");
+  check("no comment is left, and there is still one revision", (await workspace()).designComments.length === 0 && (await workspace()).designs.revisions.filter((revision) => revision.discussionId === discussionId).length === 1);
+  await shoot(`${who}-changed`);
+}
+const firstChip = () => page.locator(".design-chip").first();
+/** The layer for comments covers the page, so the click goes to a place and not to the element. */
+async function clickAt(element: ReturnType<Page["locator"]>) {
+  const { x, y, width, height } = (await element.boundingBox())!;
+  await page.mouse.click(x + width / 2, y + height / 2);
 }
 
 try {

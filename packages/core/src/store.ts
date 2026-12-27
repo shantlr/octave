@@ -3,6 +3,7 @@ import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
+import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
 import { StartupError } from "./errors.ts";
 import { IdeaStore } from "./ideas/store.ts";
@@ -61,6 +62,7 @@ export class Store {
   readonly briefs: BriefStore;
   readonly ideas: IdeaStore;
   readonly designs: DesignStore;
+  readonly designComments: DesignCommentStore;
   readonly review: ReviewStore;
   readonly implementations: ImplementationStore;
   readonly memory: MemoryStore;
@@ -90,6 +92,7 @@ export class Store {
     this.briefs = new BriefStore(this.#database);
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
+    this.designComments = new DesignCommentStore(this.#database);
     this.completions = new CompletionStore(this.#database);
     this.review = new ReviewStore(this.#database, this.completions);
     this.implementations = new ImplementationStore(this.#database, this.completions);
@@ -271,14 +274,14 @@ export class Store {
   /** Keeps their passages with the run, and takes them out of the draft. Returns the IDs of those that were in it. */
   markCommentsSent(discussionId: string, ids: string[], runId: string) {
     const rows = this.#all(`UPDATE passage_comments SET run_id = ? WHERE discussion_id = ? AND ${inDraft} AND id IN (SELECT value FROM json_each(?)) RETURNING id`, runId, discussionId, JSON.stringify(ids)) as { id: string }[];
-    return [...rows.map(({ id }) => id), ...this.review.markSent(discussionId, ids, runId)];
+    return [...rows.map(({ id }) => id), ...this.designComments.markSent(discussionId, ids, runId), ...this.review.markSent(discussionId, ids, runId)];
   }
 
   /** Keeps the comments with the message instead of the draft. Returns the IDs of those that were in it. */
   addSteer({ id, discussionId, runId, text }: Steer, draft: string, commentIds: string[]) {
     this.#run(`INSERT INTO steers (id, discussion_id, run_id, text, draft, status) VALUES (?, ?, ?, ?, ?, 'pending')`, id, discussionId, runId, text, draft);
     const rows = this.#all(`UPDATE passage_comments SET steer_id = ? WHERE discussion_id = ? AND ${inDraft} AND id IN (SELECT value FROM json_each(?)) RETURNING id`, id, discussionId, JSON.stringify(commentIds)) as { id: string }[];
-    return [...rows.map((row) => row.id), ...this.review.giveToSteer(discussionId, commentIds, id)];
+    return [...rows.map((row) => row.id), ...this.designComments.giveToSteer(discussionId, commentIds, id), ...this.review.giveToSteer(discussionId, commentIds, id)];
   }
 
   findSteer(id: string) {
@@ -298,6 +301,7 @@ export class Store {
   setSteerRead(id: string, runId: string) {
     this.#run(`UPDATE steers SET status = 'read', reader_run_id = ? WHERE id = ?`, runId, id);
     this.#run(`UPDATE passage_comments SET run_id = ? WHERE steer_id = ?`, runId, id);
+    this.designComments.setSteerRead(id, runId);
     this.review.setSteerRead(id, runId);
   }
 
@@ -305,7 +309,7 @@ export class Store {
     this.#run(`UPDATE steers SET resolution = ? WHERE id = ?`, resolution, id);
   }
 
-  /** Puts the comments of a message that was not read back into the draft. Those on code have `review.releaseComments`. */
+  /** Puts the comments of a message that was not read back into the draft. Those on code have `review.releaseComments`, those on mockups `designComments.release`. */
   releaseComments(steerId: string) {
     return this.#all(`UPDATE passage_comments SET steer_id = NULL WHERE steer_id = ? AND run_id IS NULL RETURNING ${commentColumns}`, steerId) as PassageComment[];
   }
@@ -619,6 +623,7 @@ export class Store {
       drafts: Object.fromEntries(drafts.map(({ discussionId, text }) => [discussionId, text])),
       comments: this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE ${inDraft} ORDER BY rowid`) as PassageComment[],
       codeComments: this.review.draftComments(),
+      designComments: this.designComments.drafts(),
       repositories: this.review.repositories(),
       implementations: this.implementations.snapshot(),
       steers: this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as Steer[],

@@ -1,4 +1,4 @@
-import { directionLetter, isLive, type ArtifactReference, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type WorkspaceChange } from "@octave/contracts";
+import { directionLetter, isLive, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { branchStudio, openBrainstorm, scanStudio, type StudioPage } from "./workspace.ts";
@@ -123,6 +123,14 @@ export class Designs {
         const design = this.find(command.revisionId);
         return design ? { status: "loaded", design } : { status: "rejected", reason: "unknown-revision" };
       }
+      case "design-comment.save":
+        return this.#saveComment(command.comment);
+      case "design-comment.remove": {
+        const { discussionId, commentId } = command;
+        const { store, accept } = this.#options;
+        if (!store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        return accept(() => (store.designComments.remove(discussionId, commentId) ? [{ type: "comments.removed", commentIds: [commentId] }] : []));
+      }
       case "studio.resize":
         this.#designs.savePaneWidth(command.width);
         return null;
@@ -174,6 +182,23 @@ export class Designs {
       return [{ type: "design.added", revision, direction }];
     });
     return { status: "accepted", revisionId: added.id };
+  }
+
+  /** Only the note changes later, never what it is about. That still works after the page has left the workspace. */
+  #saveComment(comment: NewDesignComment): DesignsResults["design-comment.save"] {
+    const { designComments } = this.#options.store;
+    const existing = designComments.find(comment.id);
+    // A sent message has the note as it was, so a later change would only pretend to change it.
+    if (existing?.isSent) return { status: "rejected", reason: "already-sent" };
+    const place = ({ discussionId, revisionId, digest, target }: NewDesignComment) => JSON.stringify([discussionId, revisionId, digest, target.trail, target.selector, target.words, target.point, target.snippet]);
+    if (existing && place(existing.comment) !== place(comment)) return { status: "rejected", reason: "unknown-source" };
+    const revision = this.#designs.find(comment.revisionId);
+    if (!existing && revision?.discussionId !== comment.discussionId) return { status: "rejected", reason: "unknown-revision" };
+    const saved: DesignComment = existing ? { ...existing.comment, text: comment.text } : { ...comment, label: this.#label(revision!), title: revision!.title.replace(/\s+/g, " "), path: revision!.studio?.path ?? null };
+    return this.#options.accept(() => {
+      designComments.save(saved);
+      return [{ type: "design-comment.changed", comment: saved }];
+    });
   }
 
   #approve({ approvalId, revisionId }: Extract<DesignsCommand, { type: "design.approve" }>): DesignsResults["design.approve"] {

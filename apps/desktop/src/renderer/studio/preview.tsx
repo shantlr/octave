@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { FrameView } from "./comment-layer.tsx";
 import { prepareDesign } from "./preview-document.ts";
 import { useMarkup, type Viewport } from "./use-studio.ts";
 
@@ -11,6 +12,10 @@ interface PreviewProps {
   viewport: Viewport;
   /** Only a picture of it, inside a button. */
   isThumbnail?: boolean;
+  /** The Studio reads the elements of a page without scripts. Such a page still runs nothing. */
+  isReadable?: boolean;
+  /** Over the page. */
+  layer?: (view: FrameView) => React.ReactNode;
   /** What the preview leaves out. */
   children?: (missing: { scripts: number; files: number } | undefined) => React.ReactNode;
 }
@@ -18,10 +23,13 @@ interface PreviewProps {
 /**
  * Only the open workspace page may run scripts. Thumbnails, pasted HTML and replies stay static.
  */
-export function Preview({ revisionId, digest, title, viewport, isThumbnail = false, children }: PreviewProps) {
-  const interactive = digest && !isThumbnail;
+export function Preview({ revisionId, digest, title, viewport, isThumbnail = false, isReadable = false, layer, children }: PreviewProps) {
+  const interactive = !!digest && !isThumbnail;
   const html = useMarkup(interactive ? undefined : revisionId, digest);
   const design = useMemo(() => (typeof html === "string" ? prepareDesign(html) : undefined), [html]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [loads, setLoads] = useState(0);
+  const canRead = isReadable && !interactive;
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
   useLayoutEffect(() => {
@@ -43,9 +51,12 @@ export function Preview({ revisionId, digest, title, viewport, isThumbnail = fal
         {(design || interactive) && size && (
           <iframe
             // A new frame for each revision, so nothing of the last one stays, such as its scroll position.
-            key={revisionId}
+            // The rights of a frame are settled when it loads, so other rights need a new one as well.
+            key={`${revisionId}${canRead ? " readable" : ""}`}
+            ref={frame}
+            onLoad={() => setLoads((count) => count + 1)}
             title={title}
-            sandbox={interactive ? "allow-scripts" : ""}
+            sandbox={interactive ? "allow-scripts" : canRead ? "allow-same-origin" : ""}
             referrerPolicy="no-referrer"
             src={interactive ? `octave-studio://preview/${revisionId}/${digest}` : undefined}
             srcDoc={design?.preview}
@@ -53,6 +64,7 @@ export function Preview({ revisionId, digest, title, viewport, isThumbnail = fal
             style={{ left, width, height: size.height / scale, transform: `scale(${scale})` }}
           />
         )}
+        {(design || interactive) && size && layer?.({ frame, hasScripts: interactive, loads, scale, left, area: size })}
       </div>
       {children?.(design)}
     </>

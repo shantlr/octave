@@ -69,6 +69,8 @@ const bridge: OctaveBridge = {
     approve: (approvalId, revisionId) => send({ type: "design.approve", approvalId, revisionId }),
     get: (revisionId) => send({ type: "design.get", revisionId }),
     exportHtml: (fileName, html) => send({ type: "design.export", fileName, html }),
+    saveComment: (comment) => send({ type: "design-comment.save", comment }),
+    removeComment: (discussionId, commentId) => send({ type: "design-comment.remove", discussionId, commentId }),
     savePaneWidth: (width) => send({ type: "studio.resize", width }),
   },
   review: {

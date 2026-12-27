@@ -5,6 +5,7 @@ import { Notification } from "electron";
 import { notificationFor, parseSettings, readSettings } from "./notifications.ts";
 import { join } from "node:path";
 import { app, clipboard, dialog, protocol, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
+import studioInspector from "virtual:studio-inspector";
 import { designPolicy, attachment, channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
 import { imageTypeOf } from "@octave/core/image";
 import { createDiagnostics } from "@octave/core/diagnostics";
@@ -339,7 +340,9 @@ function run(launch: Launch, paths: ProfilePaths) {
       if (!core || !match) return new Response(null, { status: 404 });
       const result = await core.handle({ type: "design.get", revisionId: match[1]! });
       if (result.status !== "loaded" || result.design.studio?.digest !== match[2]) return new Response(null, { status: 404 });
-      return new Response(result.design.html, { headers: {
+      // At the end, so the page has the same structure as without it. The script removes its own element.
+      const page = `${result.design.html}<script>${studioInspector.replaceAll("</script", "<\\/script")}</script>`;
+      return new Response(page, { headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": designPolicy + "; sandbox allow-scripts; script-src 'unsafe-inline' data:; worker-src 'none'; frame-src 'none'",
         "Cache-Control": "no-store",
