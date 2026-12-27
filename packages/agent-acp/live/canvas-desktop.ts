@@ -70,7 +70,7 @@ async function until(what: string, isDone: () => Promise<boolean>, time = 240_00
 /** Sends the draft that the Studio wrote. A permission request means that the agent does more than answer, so it is stopped. */
 async function send(who: string, purpose: string, { backendId }: AgentSelection, meanwhile?: () => Promise<void>) {
   const known = new Set((await workspace()).runs.map(({ id }) => id));
-  const attempt = ledger?.reserve(backendId as BackendId, `canvas in the app: ${purpose}`, tokenLimit);
+  const attempt = await ledger?.reserve(backendId as BackendId, `canvas in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const newest = async () => (await workspace()).runs.find(({ id }) => !known.has(id));
   let hasAsked = false;
@@ -99,14 +99,14 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   return { run, pages: fencedHtml(reply) };
 }
 
-/** What each picture on the canvas shows, read by the test driver. */
+/** The words and the styles of each picture on the canvas, read by the test driver. A change of colors alone is a change too. */
 async function pictures() {
   const texts: Record<string, string> = {};
   for (const item of await studio().locator(".canvas-card").all()) {
     const label = (await item.getAttribute("aria-label"))!;
-    const body = item.frameLocator("iframe").locator("body");
-    await body.waitFor({ state: "attached", timeout: 10_000 });
-    texts[label] = ((await body.textContent()) ?? "").replace(/\s+/g, " ").trim();
+    const frame = item.frameLocator("iframe");
+    await frame.locator("body").waitFor({ state: "attached", timeout: 10_000 });
+    texts[label] = ((await frame.locator("html").textContent()) ?? "").replace(/\s+/g, " ").trim();
   }
   return texts;
 }
@@ -168,6 +168,7 @@ async function run(who: string, selection: AgentSelection) {
   await button("Open as A2").click();
   await inStudio("Canvas").click();
   const both = await pictures();
+  console.log(`     cards ${Object.keys(both).join()}, A1 ${both["A1"] === shown["A1"] ? "as before" : "changed"}, A2 ${both["A2"] === both["A1"] ? "the same as A1" : "different"}`);
   check("A1 and A2 stand side by side", Object.keys(both).join() === "A1,A2,B1,C1" && both["A1"] === shown["A1"] && (values.rehearse || both["A2"] !== both["A1"]));
   await inStudio("Branch A1").click();
   await card("D1").waitFor();

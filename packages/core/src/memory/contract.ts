@@ -1,4 +1,4 @@
-// Proposed private core boundary. Copy unchanged into packages/core/src/memory/contract.ts.
+// Private boundary inside of the core.
 // No renderer imports. Only trusted core code chooses the discussion and provider session.
 export type MemoryScope =
   | { kind: "discussion"; discussionId: string }
@@ -23,7 +23,10 @@ export interface MemoryFrame {
   version: string; // Opaque concurrency token for this discussion's visible context.
   candidates: readonly MemoryItem[]; // Already scoped. B ranks and filters further.
   excludedIds: readonly string[];
-  sent: readonly MemoryRef[]; // Last known delivered set for this exact provider session.
+  sent: readonly MemoryRef[]; // Last known delivered set for this exact provider session. Also names what is not visible any more.
+  withheld: readonly string[]; // What this exact provider session was started without.
+  // Decisions that runs from before there was a record can have brought along, and those runs. Nobody knows which got which.
+  older: { ids: readonly string[]; runIds: readonly string[] };
 }
 
 export type MemoryEdit =
@@ -45,6 +48,7 @@ export interface MemoryPort {
     selected: readonly MemoryRef[];
     injected: readonly MemoryRef[];
     characters: number;
+    withheld?: readonly string[]; // Only for a new provider session.
   }): "staged" | "stale";
   manifest(discussionId: string, runId: string): { selected: readonly MemoryRef[]; injected: readonly MemoryRef[]; characters: number } | null;
 }

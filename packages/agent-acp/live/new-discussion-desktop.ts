@@ -65,7 +65,7 @@ async function start(selection: AgentSelection) {
   const send = page.getByRole("button", { name: "Create and send" });
   await send.waitFor({ timeout: 30_000 });
 
-  const attempt = ledger?.reserve(backendId, "new discussion: first prompt", tokenLimit);
+  const attempt = await ledger?.reserve(backendId, "new discussion: first prompt", tokenLimit);
   const startedAt = Date.now();
   const own = async () => {
     const { discussions, runs } = await workspace();

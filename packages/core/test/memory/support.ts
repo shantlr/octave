@@ -91,7 +91,7 @@ export function crash() {
   };
 }
 
-export function start({ memory = { capture: true }, offersTool = true, isOffered = true }: { memory?: MemoryOptions; offersTool?: boolean; isOffered?: boolean } = {}) {
+export function start({ memory = {}, offersTool = true, isOffered = true }: { memory?: MemoryOptions; offersTool?: boolean; isOffered?: boolean } = {}) {
   const connections: Connection[] = [];
   const isolated: Connection[] = [];
   const events: WorkspaceEvent[] = [];

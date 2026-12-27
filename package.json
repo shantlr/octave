@@ -21,6 +21,7 @@
     "measure:agents": "node --disable-warning=ExperimentalWarning tools/measure-agents.ts",
     "demo:memory": "node --disable-warning=ExperimentalWarning tools/memory-demo.ts",
     "live": "node packages/agent-acp/live/run.ts",
+    "live:all": "node --disable-warning=ExperimentalWarning tools/live-tests.ts",
     "live:brief": "node packages/agent-acp/live/brief.ts",
     "live:brief-desktop": "node packages/agent-acp/live/brief-desktop.ts",
     "live:canvas": "node packages/agent-acp/live/canvas-desktop.ts",
@@ -31,6 +32,7 @@
     "live:handoff": "node packages/agent-acp/live/handoff-desktop.ts",
     "live:implementation": "node packages/agent-acp/live/implementation-desktop.ts",
     "live:memory": "node packages/agent-acp/live/memory-desktop.ts",
+    "live:memory-settings": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/memory-settings-desktop.ts",
     "live:new-discussion": "node packages/agent-acp/live/new-discussion-desktop.ts",
     "live:review": "node packages/agent-acp/live/review-desktop.ts",
     "live:steering": "node packages/agent-acp/live/steering-desktop.ts"

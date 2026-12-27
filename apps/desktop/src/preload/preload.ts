@@ -85,6 +85,8 @@ const bridge: OctaveBridge = {
     removeComment: (discussionId, commentId) => send({ type: "code-comment.remove", discussionId, commentId }),
   },
   memory: {
+    saveSettings: (settings) => send({ type: "memory.save-settings", settings }),
+    getUsage: () => send({ type: "memory.usage" }),
     preview: (discussionId, text, agent) => send({ type: "memory.preview", discussionId, text, agent }),
     getSource: (discussionId, ref) => send({ type: "memory.source", discussionId, ref }),
     edit: (discussionId, version, ref, edit) => send({ type: "memory.edit", discussionId, version, ref, edit }),

@@ -1,11 +1,13 @@
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { Locator } from "@playwright/test";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
-import { repositoryRoot } from "../../tools/launch.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
+import { choose } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
-/** The real window, core and adapters. Played: the agents below their adapters, and the storage of knowledge where sample knowledge is needed. */
+/** The real window, core, adapters and storage. Played: the agents below their adapters. */
 const test = base.extend<{ agents: StandInAgents }>({
   agents: async ({}, use) => {
     const agents = await new StandInAgents().open();
@@ -16,7 +18,7 @@ const test = base.extend<{ agents: StandInAgents }>({
     }
   },
 });
-const memoryStandIn = join(repositoryRoot, "tests/support/memory-stand-in.ts");
+const scenario = "project-knowledge";
 const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
 const codexAgent: AgentSelection = { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" };
 type Window = { octave: OctaveBridge };
@@ -66,17 +68,18 @@ async function throughClaude(octave: Instance, agents: StandInAgents, text: stri
 }
 
 test("the pane shows what the agent gets, and a correction, an exclusion and a switch hold in the real payload", async ({ lab, agents }) => {
-  const octave = await lab.open("recall", { agents: agents.access, memoryStandIn });
+  const octave = await lab.open("recall", { agents: agents.access, scenario });
   await prepare(octave);
   await button(octave, "Knowledge").click();
   await octave.message.fill("Redesign the sidebar with History");
 
-  let shown = "";
+  let shown = { before: "", after: "" };
   await test.step("the preview has what applies, and what was dropped stands apart", async () => {
     await expect(entry(octave, /^Keep History reachable/)).toContainText("Goes with your message");
     await expect(entry(octave, /^Sort discussions/)).toHaveCount(0);
     await pane(octave).getByText(/^Exact text/).click();
-    shown = await pane(octave).locator("pre").innerText();
+    const part = async (name: string) => (await pane(octave).getByLabel(name).textContent())!;
+    shown = { before: await part("Before your message"), after: await part("After your message") };
     await octave.screenshot("memory-01-next");
     await button(octave, "Related history").click();
     await expect(entry(octave, /^Sort discussions/)).toContainText("Only proposed");
@@ -89,7 +92,7 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
 
   await test.step("the first message carries exactly that", async () => {
     const { prompt } = await throughClaude(octave, agents, "Redesign the sidebar with History", "Here is a plan");
-    expect(prompt).toBe(`${shown}\n\nThe person now writes:\n\nRedesign the sidebar with History`);
+    expect(prompt).toBe(`${shown.before}Redesign the sidebar with History${shown.after}`);
     expect(prompt).not.toMatch(/PRIVATE|eginald|by activity|Needs you|project-/);
     await expect(entry(octave, /^Keep History reachable/)).toContainText("The agent has it");
   });
@@ -161,7 +164,7 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
 });
 
 test("looking at knowledge uses no agent, in any project, and a source leads to its message", async ({ lab }) => {
-  const octave = await lab.open("free", { memoryStandIn });
+  const octave = await lab.open("free", { scenario });
   const before = await octave.controlAgent({ type: "stats" });
   const runs = (await workspace(octave)).runs.length;
   await button(octave, "Knowledge").click();
@@ -188,7 +191,7 @@ test("looking at knowledge uses no agent, in any project, and a source leads to 
 });
 
 test("a small window and long text leave the composer free", async ({ lab }) => {
-  const octave = await lab.open("small", { memoryStandIn });
+  const octave = await lab.open("small", { scenario });
   await octave.row("Octave", "Agent diagnostics").click();
   await button(octave, "Knowledge").click();
   await act(octave, /^Keep History/, "Correct for Octave…");
@@ -226,7 +229,7 @@ test("a small window and long text leave the composer free", async ({ lab }) => 
   await octave.quit();
 });
 
-test("the storage of Octave: a decision is knowledge at once, and a correction changes both", async ({ lab }) => {
+test("a decision is knowledge at once, and a correction changes both", async ({ lab }) => {
   const octave = await lab.open("real");
   await octave.row("Octave", "Agent diagnostics").click();
   await button(octave, "Knowledge").click();
@@ -239,5 +242,115 @@ test("the storage of Octave: a decision is knowledge at once, and a correction c
   expect((await workspace(octave)).decisions.find(({ id }) => id === "own")).toMatchObject({ text: "Exports are Markdown", status: "active" });
   await act(octave, /^Exports are Markdown/, /^Undo last change/);
   await expect(entry(octave, /^Exports are plain text/)).toBeVisible();
+  await octave.quit();
+});
+
+const settingsPage = async (octave: Instance) => {
+  await octave.page.keyboard.press("ControlOrMeta+,");
+  const dialog = octave.page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Memory" }).click();
+  return dialog;
+};
+const remember = (dialog: Locator) => dialog.getByRole("checkbox", { name: /^Remember what I settle/ });
+const chooseAllowance = (octave: Instance, tokens: number) => choose(octave.page, "Background requests", { value: String(tokens) });
+const saved = async (octave: Instance) => (await workspace(octave)).memorySettings;
+
+test("agents report without any choice, the preview shows that too, and what is chosen stays after a restart", async ({ lab, agents }) => {
+  // No test says anything about the memory at the start, as in the installed app.
+  let octave = await lab.open("settings", { agents: agents.access });
+  expect(await saved(octave)).toEqual({ isCapturing: true, backgroundTokens: 0 });
+  await prepare(octave);
+  await button(octave, "Knowledge").click();
+  const rule = "The header is always green";
+  await octave.message.fill(rule);
+  await pane(octave).getByText(/^Exact text/).click();
+  const after = pane(octave).getByLabel("After your message");
+  await expect(after).toContainText("report_knowledge");
+  const shown = await after.textContent();
+  await octave.screenshot("memory-07-exact-text");
+
+  await test.step("the message goes out as the preview said, and what the agent reports is there for other discussions", async () => {
+    await send(octave, rule);
+    const claude = await agents.claude((text) => text.startsWith(rule));
+    const message = await claude.message(1);
+    expect(message.text).toBe(`${rule}${shown}`);
+    claude.takes(message);
+    claude.init();
+    const report = { message: /m-[0-9a-f]{10}/.exec(message.text)![0], quote: rule, kind: "decision", status: "settled", reach: "project", topic: "Header", statement: rule, corrects: null, sharedWith: [] };
+    expect(await claude.callTool("octave", "report_knowledge", { items: [report] })).toContain("Received.");
+    claude.says("Green it is");
+    claude.result([message], 100);
+    claude.idle();
+    await expect(octave.reply.last()).toHaveText("Green it is");
+    await expect(entry(octave, /^The header is always green/)).toBeVisible();
+    const another = await octave.page.evaluate(async (projectId) => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      await bridge.createDiscussion("another", projectId);
+      return bridge.memory.preview("another", "", null);
+    }, fixtureIds.octave);
+    expect(another).toMatchObject({ status: "loaded", preview: { used: [{ item: { text: rule } }] } });
+  });
+
+  await test.step("the numbers of the reply are there, and nothing was asked in the background", async () => {
+    const dialog = await settingsPage(octave);
+    await expect(remember(dialog)).toBeChecked();
+    await expect(dialog).toContainText("1 report in 1 reply, 1 saved");
+    await expect(dialog).toContainText("0 requests");
+    await chooseAllowance(octave, 100_000);
+    await expect(dialog).toContainText("0 of 100,000 tokens");
+    await octave.screenshot("memory-08-settings");
+    await remember(dialog).click();
+    await expect(remember(dialog)).not.toBeChecked();
+    await expect(dialog.getByRole("combobox", { name: "Background requests" })).toBeDisabled();
+    await octave.page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  });
+
+  await test.step("while it is off, nothing is asked of the agent, and what is known still goes along", async () => {
+    await octave.row("Octave", "Agent diagnostics").click();
+    await octave.message.fill("And the footer");
+    await expect(entry(octave, /^The header is always green/)).toBeVisible();
+    await expect(after).toHaveCount(0);
+    await send(octave, "And the footer");
+    const sent = () => agents.claudes.flatMap(({ received }) => received.map(({ text }) => text)).filter((text) => text.includes("And the footer"));
+    await expect.poll(sent).toHaveLength(1);
+    expect(sent()[0]).toMatch(/And the footer$/);
+  });
+  await octave.quit();
+
+  octave = await lab.open("settings", { agents: agents.access });
+  expect(await saved(octave)).toEqual({ isCapturing: false, backgroundTokens: 100_000 });
+  await expect(remember(await settingsPage(octave))).not.toBeChecked();
+  await octave.quit();
+});
+
+test("the page shows what background requests used, and says so when nobody knows", async ({ lab }) => {
+  let octave = await lab.open("numbers");
+  await octave.quit();
+  const { root } = octave.launch.profile;
+  const database = new DatabaseSync(join(root, "data", "octave.db"));
+  const add = database.prepare("INSERT INTO memory_jobs (id, discussion_id, status, agent, watermark, submission_ids, token_limit, started_at, usage, outcomes) VALUES (?, ?, ?, ?, 0, '[]', 60000, ?, ?, ?)");
+  const usage = (totalTokens: number) => JSON.stringify({ inputTokens: null, outputTokens: null, reasoningTokens: null, cachedTokens: null, cacheWriteTokens: null, totalTokens, costUsd: null });
+  const hour = 3_600_000;
+  add.run("old", fixtureIds.diagnostics, "completed", JSON.stringify(claudeCode), Date.now() - 30 * hour, usage(5000), "[]");
+  add.run("done", fixtureIds.diagnostics, "completed", JSON.stringify(claudeCode), Date.now() - 2 * hour, usage(21_345), `["saved","saved","stale"]`);
+  add.run("silent", fixtureIds.checkout, "failed", JSON.stringify(claudeCode), Date.now() - hour, null, null);
+  database.close();
+
+  octave = await lab.open("numbers");
+  const dialog = await settingsPage(octave);
+  await chooseAllowance(octave, 200_000);
+  // A request that never said what it used counts with its whole limit, and one from yesterday does not count.
+  await expect(dialog).toContainText("81,345 of 200,000 tokens");
+  await expect(dialog).toContainText("2 requests");
+  const rows = dialog.getByRole("list", { name: "Latest background requests" }).getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Use unknown, counted as 60,000 tokens");
+  await expect(rows.nth(1)).toContainText("Completed, 2 saved");
+  await expect(rows.nth(1)).toContainText("21,345 tokens");
+  await octave.screenshot("memory-09-numbers");
+  await rows.last().scrollIntoViewIfNeeded();
+  await octave.screenshot("memory-10-requests");
+  expect(await dialog.locator(".settings-page").evaluate((page) => page.scrollWidth <= page.clientWidth)).toBe(true);
   await octave.quit();
 });

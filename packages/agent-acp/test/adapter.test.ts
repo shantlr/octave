@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { AgentMessage } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { adapterEnvironment, installedAdapter, startAdapter } from "../src/adapter.ts";
@@ -112,7 +113,7 @@ test("two launchers cannot take the last tokens", async () => {
   new Ledger(path).close();
   const script = `import { Ledger } from ${JSON.stringify(join(import.meta.dirname, "../src/ledger.ts"))};
     const ledger = new Ledger(${JSON.stringify(path)}, { tokensPerDay: 100 });
-    try { ledger.reserve("codex", "race", 100); console.log("reserved"); } catch { console.log("refused"); }`;
+    try { await ledger.reserve("codex", "race", 100); console.log("reserved"); } catch { console.log("refused"); }`;
   const launch = () => new Promise<string>((resolve) => {
     const child = spawn(process.execPath, ["--input-type=module", "-e", script]);
     let output = "";
@@ -122,42 +123,80 @@ test("two launchers cannot take the last tokens", async () => {
   expect((await Promise.all([launch(), launch()])).sort()).toEqual(["refused", "reserved"]);
 });
 
-test("the ledger counts unknown use as the most it could be, and a crash gives nothing back", () => {
+test("the ledger counts unknown use as the most it could be, and a crash gives nothing back", async () => {
   const ledger = new Ledger(join(folder, "ledger.db"), { tokensPerDay: 1000 });
-  const first = ledger.reserve("codex", "a", 400);
-  expect(() => ledger.reserve("codex", "b", 100)).toThrow("Another live test");
+  const first = await ledger.reserve("codex", "a", 400);
   ledger.finish(first, { end: "cancelled", elapsedMs: 1, tokens: null, costUsd: null });
   expect(ledger.today()).toEqual({ attempts: 1, tokens: 400, unreported: 1, assumedTokens: 400 });
-  expect(() => ledger.reserve("codex", "c", 700)).toThrow("beyond the allowance");
+  await expect(ledger.reserve("codex", "c", 700)).rejects.toThrow("beyond the allowance");
   ledger.close();
 });
 
-test("two agents at once count as two, and start both or not at all", () => {
+test("two agents at once count as two, and start both or not at all", async () => {
   const ledger = new Ledger(join(folder, "ledger.db"), { tokensPerDay: 1000 });
-  expect(() => ledger.reserveTogether(["claude-code", "codex"], "a", 600)).toThrow("beyond the allowance");
+  await expect(ledger.reserveTogether(["claude-code", "codex"], "a", 600)).rejects.toThrow("beyond the allowance");
   expect(ledger.today().attempts).toBe(0);
-  const ids = ledger.reserveTogether(["claude-code", "codex"], "b", 200);
+  const ids = await ledger.reserveTogether(["claude-code", "codex"], "b", 200);
   expect(ledger.today()).toMatchObject({ attempts: 2, tokens: 400 });
-  expect(() => ledger.reserve("codex", "c", 100)).toThrow("Another live test");
   for (const id of ids) ledger.finish(id, { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
   expect(ledger.today()).toEqual({ attempts: 2, tokens: 20, unreported: 0, assumedTokens: 0 });
   ledger.close();
 });
 
-test("any number of small tests may run, until their tokens are used up", () => {
+test("any number of small tests may run, until their tokens are used up", async () => {
   const ledger = new Ledger(join(folder, "ledger.db"), { tokensPerDay: 1000 });
-  for (let count = 0; count < 90; count += 1) ledger.finish(ledger.reserve("codex", "small", 100), { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
+  for (let count = 0; count < 90; count += 1) ledger.finish(await ledger.reserve("codex", "small", 100), { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
   expect(ledger.today()).toEqual({ attempts: 90, tokens: 900, unreported: 0, assumedTokens: 0 });
-  ledger.finish(ledger.reserve("codex", "last", 100), { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
-  expect(() => ledger.reserve("codex", "too much", 100)).toThrow("beyond the allowance");
+  ledger.finish(await ledger.reserve("codex", "last", 100), { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
+  await expect(ledger.reserve("codex", "too much", 100)).rejects.toThrow("beyond the allowance");
   ledger.close();
 });
 
-test.each([null, 0, -5, Number.NaN])("a report of %s tokens is no report", (tokens) => {
+test.each([null, 0, -5, Number.NaN])("a report of %s tokens is no report", async (tokens) => {
   const ledger = new Ledger(join(folder, "ledger.db"), { tokensPerDay: 1000 });
-  expect(ledger.finish(ledger.reserve("codex", "a", 300), { end: "completed", elapsedMs: 1, tokens, costUsd: null })).toEqual({ isReported: false });
+  expect(ledger.finish(await ledger.reserve("codex", "a", 300), { end: "completed", elapsedMs: 1, tokens, costUsd: null })).toEqual({ isReported: false });
   expect(ledger.today()).toMatchObject({ tokens: 300, unreported: 1 });
   ledger.close();
+});
+
+test("three tests may run at the same time, and the next one waits for a place or for tokens", async () => {
+  const path = join(folder, "ledger.db");
+  const ledger = new Ledger(path, { tokensPerDay: 1000 });
+  const database = new DatabaseSync(path);
+  const others = Array.from({ length: 3 }, () => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]));
+  const enter = (pid: number, startedAt = Date.now()) => database.prepare("INSERT INTO attempts (started_at, backend, purpose, pid, token_limit) VALUES (?, 'codex', 'other', ?, 200)").run(startedAt, pid).lastInsertRowid as number;
+  const end = (id: number) => ledger.finish(id, { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
+  try {
+    const [first, second] = [enter(others[0]!.pid!), enter(others[1]!.pid!)];
+    // Two agents of one test have one place.
+    const steer = enter(others[1]!.pid!);
+    end(ledger.tryReserve(["codex"], "third", 100)![0]!);
+    // All could use what they asked for, so this one has to wait, although it could have a place.
+    expect(ledger.tryReserve(["codex"], "large", 500)).toBeUndefined();
+    end(steer);
+    const last = enter(others[2]!.pid!);
+    expect(ledger.tryReserve(["codex"], "fourth", 100)).toBeUndefined();
+    let isIn = false;
+    const waiting = ledger.reserve("codex", "fourth", 100).then((id) => ((isIn = true), id));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(isIn).toBe(false);
+    end(first);
+    end(await waiting);
+    // Waiting would not help here.
+    await expect(ledger.reserve("codex", "too much", 1000)).rejects.toThrow("beyond the allowance");
+    end(second);
+    end(last);
+
+    // Somebody else has the ID of a dead test now, or a test hangs. Its tokens stay counted.
+    for (const { pid } of others) enter(pid!, Date.now() - 2 * 60 * 60_000);
+    const before = ledger.today().tokens;
+    end(ledger.tryReserve(["codex"], "after a hang", 100)![0]!);
+    expect(ledger.today().tokens).toBe(before + 10);
+  } finally {
+    for (const other of others) other.kill("SIGKILL");
+    database.close();
+    ledger.close();
+  }
 });
 
 test("a sum that would be too low is not given", () => {

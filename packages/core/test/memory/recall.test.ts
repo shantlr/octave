@@ -1,17 +1,16 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentCatalog, CoreCommand, WorkspaceEvent } from "@octave/contracts";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { maxKnowledgeLength, type AgentCatalog, type CoreCommand, type WorkspaceEvent } from "@octave/contracts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AgentRun } from "../../src/agent.ts";
 import { Core } from "../../src/core.ts";
 import { runIdFor } from "../../src/ids.ts";
-import type { MemoryPort } from "../../src/memory/contract.ts";
 import { fixtureIds, scenarios } from "../../src/scenarios.ts";
 import type { SteerableMessage } from "../../src/steering.ts";
 import { Recall } from "../../src/memory/recall/recall.ts";
 import { Store } from "../../src/store.ts";
-import { FakeMemory } from "./fake-memory.ts";
+import { Records } from "./records.ts";
 
 let folder: string;
 let core: Core | undefined;
@@ -31,30 +30,20 @@ type Agent = "claude-code" | "codex";
 const agentOf = (backendId: Agent) => ({ backendId, modelId: null, thinkingId: null });
 const inOctave = { kind: "project", projectId: octave } as const;
 
-/** `isReal` uses the storage of Octave. */
-function start({ isReal = false, wrap = (port: MemoryPort) => port, searches = false } = {}) {
+function start() {
   const connected: { run: AgentRun; send: (message: SteerableMessage) => void }[] = [];
   const events: WorkspaceEvent[] = [];
   const recorded: unknown[] = [];
-  let memory!: FakeMemory;
+  const databasePath = join(folder, "octave.db");
+  const store = new Store(databasePath);
+  const memory = new Records(store, diagnostics);
   const running = (core = new Core({
-    databasePath: join(folder, "octave.db"),
+    databasePath,
+    store,
     // Without the sample submission, only the test starts agents.
     scenario: { ...scenarios["busy-workspace"], submission: undefined as never },
     record: (name, details) => recorded.push({ name, ...details }),
     onEvent: (event) => events.push(event),
-    ...(!isReal && {
-      memoryPort: (store) => {
-        memory = new FakeMemory({
-          searches,
-          projectsOf: (id) => {
-            const { homeProjectId, linkedProjectIds } = store.findDiscussion(id)!;
-            return [homeProjectId, ...linkedProjectIds];
-          },
-        });
-        return wrap(memory);
-      },
-    }),
     agent: {
       catalog,
       onCatalogChange() {},
@@ -78,6 +67,7 @@ function start({ isReal = false, wrap = (port: MemoryPort) => port, searches = f
   };
   return {
     memory,
+    store,
     connected,
     events,
     recorded,
@@ -88,10 +78,9 @@ function start({ isReal = false, wrap = (port: MemoryPort) => port, searches = f
     submit: (id: string, text: string, agent: Agent = "claude-code", discussionId: string = diagnostics) => handle({ type: "message.submit", discussionId, submissionId: id, text, selection: agentOf(agent) }),
     /** The agent read the prompt and answered. */
     answer(text: string, providerSessionId = `${last().run.selection.backendId}-1`) {
-      const { run, send } = last();
+      const { send } = last();
       send({ type: "session", sequence: 1, providerSessionId, effective: null });
       send({ type: "text", sequence: 2, text });
-      if (!isReal) memory.deliver(run.runId);
       send({ type: "completed", sequence: 3 });
     },
     edit(id: string, edit: Extract<CoreCommand, { type: "memory.edit" }>["edit"], discussionId: string = diagnostics) {
@@ -103,7 +92,7 @@ function start({ isReal = false, wrap = (port: MemoryPort) => port, searches = f
 }
 
 test("with nothing recorded, a message goes out as it was written", () => {
-  const { submit, answer, prompt, last, handle } = start({ isReal: true });
+  const { submit, answer, prompt, last, handle } = start();
   submit("one", "First");
   expect(prompt()).toBe("First");
   answer("Yes");
@@ -236,7 +225,8 @@ test("a handoff to another agent carried the source, so that session starts over
   submit("two", "Continue", "codex");
   expect(prompt()).toContain("purple");
   answer("Continued");
-  memory.put({ id: "p", scope: inOctave, topic: "Color", text: "Everything is purple", state: "withdrawn" }, { excerpt: "purple", entryId: `${runIdFor("one")}-request` });
+  memory.put({ id: "p", scope: inOctave, topic: "Color", text: "Everything is purple" }, { excerpt: "purple", entryId: `${runIdFor("one")}-request` });
+  memory.put({ id: "p", scope: inOctave, text: "Everything is purple", state: "withdrawn" });
   submit("three", "Go", "codex");
   expect(last().run.session.providerSessionId).toBeNull();
   expect(prompt()).not.toContain("purple");
@@ -244,10 +234,10 @@ test("a handoff to another agent carried the source, so that session starts over
 
 test("knowledge that is not visible any more counts as taken back", () => {
   const { memory, submit, answer, last, prompt } = start();
-  memory.put({ id: "s", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Tickets use UTC" });
+  memory.put({ id: "s", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Tickets use UTC" }, { discussionId: checkout });
   submit("one", "First");
   answer("UTC it is");
-  memory.drop("s");
+  memory.unshare("s", octave);
   submit("two", "Second");
   expect(last().run.session.providerSessionId).toBeNull();
   expect(prompt()).not.toContain("UTC");
@@ -256,7 +246,7 @@ test("knowledge that is not visible any more counts as taken back", () => {
 test("a change between reading and sending is looked up again, before anything reaches an agent", () => {
   const { memory, submit, prompt, connected, handle, recorded } = start();
   memory.put({ id: "a", scope: inOctave, text: "Old rule" });
-  memory.beforeStage = () => memory.put({ id: "a", scope: inOctave, text: "New rule" });
+  memory.changeAfterNextRead(() => memory.put({ id: "a", scope: inOctave, text: "New rule" }));
   expect(submit("one", "First")).toMatchObject({ status: "accepted" });
   expect(connected).toHaveLength(1);
   expect(prompt()).toContain("New rule");
@@ -266,7 +256,8 @@ test("a change between reading and sending is looked up again, before anything r
 });
 
 test("knowledge that never settles stops the message and keeps the draft", () => {
-  const { submit, connected, handle } = start({ wrap: (memory) => ({ read: (...args) => memory.read(...args), source: (...args) => memory.source(...args), edit: (...args) => memory.edit(...args), manifest: (...args) => memory.manifest(...args), stage: () => "stale" }) });
+  const { submit, connected, handle, store } = start();
+  vi.spyOn(store.memory, "stage").mockReturnValue("stale");
   handle({ type: "draft.save", discussionId: diagnostics, text: "First" });
   const before = handle({ type: "workspace.get" });
   expect(submit("one", "First")).toEqual({ status: "rejected", reason: "knowledge-changed" });
@@ -277,8 +268,8 @@ test("knowledge that never settles stops the message and keeps the draft", () =>
 test("a shared fact crosses alone: no source, no name and no ID of another project", () => {
   const { memory, submit, prompt, last, handle, preview } = start();
   handle({ type: "project.create", projectId: "project-reginald", discussionId: "private-design", name: "Reginald", color: "#6d5bd0", agentOverride: null });
-  memory.put({ id: "compat", scope: { kind: "shared", projectIds: [octave, "project-reginald"] }, topic: "API", text: "Bookings accept a missing type" }, { excerpt: "PRIVATE quote", entryId: null, discussionIds: ["private-design"] });
-  memory.put({ id: "design", scope: { kind: "project", projectId: "project-reginald" }, text: "PRIVATE design" });
+  memory.put({ id: "compat", scope: { kind: "shared", projectIds: [octave, "project-reginald"] }, topic: "API", text: "Bookings accept a missing type" }, { excerpt: "PRIVATE quote", discussionId: "private-design" });
+  memory.put({ id: "design", scope: { kind: "project", projectId: "project-reginald" }, text: "PRIVATE design" }, { discussionId: "private-design" });
   submit("one", "How does the API treat bookings?");
   expect(prompt()).toContain("missing type");
   const { discussionId, runId, submissionId, session, ...payload } = last().run;
@@ -318,8 +309,7 @@ test("decisions, knowledge and messages share one limit, and decisions are never
 test("a decision excluded here stays out of the handoff too", () => {
   const { memory, submit, prompt, handle, edit } = start();
   handle({ type: "decision.save", decision: { id: "d1", discussionId: diagnostics, sourceEntryId: null, text: "Use Redis", rationale: "", status: "active" } });
-  memory.put({ id: "m", scope: { kind: "discussion", discussionId: diagnostics }, text: "Use Redis", decisionId: "d1" });
-  edit("m", { action: "exclude" });
+  edit(memory.itemOf("d1"), { action: "exclude" });
   submit("one", "First");
   expect(prompt()).not.toContain("Redis");
 });
@@ -342,7 +332,7 @@ test("a past message says what it brought, and hides what was taken back since",
 test("an old view cannot change anything, and a denied change says so", () => {
   const { memory, preview, handle, edit, events } = start();
   memory.put({ id: "a", scope: inOctave, text: "Rule A" });
-  memory.put({ id: "s", scope: { kind: "shared", projectIds: [octave] }, text: "Shared" });
+  memory.put({ id: "s", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Shared" }, { discussionId: checkout });
   const { version } = preview("");
   memory.put({ id: "c", scope: inOctave, text: "Rule C" });
   const before = events.length;
@@ -351,26 +341,29 @@ test("an old view cannot change anything, and a denied change says so", () => {
   expect(events).toHaveLength(before);
 });
 
-test("a source leads only to a discussion of a project that is shown here", () => {
+test("a source leads to its message inside of the project, and the words of another project stay there", () => {
   const { memory, submit, answer, handle } = start();
-  submit("one", "Original words", "claude-code", checkout);
+  submit("one", "Original words");
   answer("OK");
-  const entryId = `${runIdFor("one")}-request`;
-  memory.put({ id: "a", scope: inOctave, text: "Rule" }, { excerpt: "Original words", entryId });
-  const source = () => handle({ type: "memory.source", discussionId: diagnostics, ref: { id: "a", revision: 1 } });
-  expect(source()).toEqual({ status: "loaded", excerpt: "Original words", place: null });
-  handle({ type: "discussion.link", discussionId: diagnostics, projectIds: [oes] });
-  expect(source()).toEqual({ status: "loaded", excerpt: "Original words", place: { discussionId: checkout, entryId } });
+  submit("two", "Other words", "claude-code", checkout);
+  answer("OK");
+  memory.put({ id: "a", scope: inOctave, text: "Rule" }, { excerpt: "Original words", entryId: `${runIdFor("one")}-request` });
+  memory.put({ id: "b", scope: inOctave, text: "Rule B" }, { excerpt: "Other words", entryId: `${runIdFor("two")}-request`, discussionId: checkout });
+  handle({ type: "discussion.create", discussionId: "another", projectId: octave, title: "Another" });
+  const source = (id: string) => handle({ type: "memory.source", discussionId: "another", ref: { id, revision: 1 } });
+  expect(source("a")).toEqual({ status: "loaded", excerpt: "Original words", place: { discussionId: diagnostics, entryId: `${runIdFor("one")}-request` } });
+  handle({ type: "discussion.link", discussionId: "another", projectIds: [oes] });
+  expect(source("b")).toEqual({ status: "rejected", reason: "hidden" });
 });
 
 test("an approved scope stays word for word, and a later change of the project only stands beside it", () => {
   const store = new Store(join(folder, "scope.db"));
   store.addProject({ id: octave, name: "Octave", color: "#6d5bd0", agentOverride: null });
   store.addDiscussion({ id: "work", title: "Sidebar", isTitleProvisional: false, homeProjectId: octave, linkedProjectIds: [], closedAt: null, agent: null });
-  const memory = new FakeMemory({ projectsOf: () => [octave] });
+  const memory = new Records(store, "work");
   memory.put({ id: "h", scope: inOctave, topic: "Sidebar", text: "Build A2" });
   const scope = "The person approved this brief: A2, with the stable order.";
-  const recall = new Recall({ store, port: memory, change: () => {}, introductionFor: () => scope });
+  const recall = new Recall({ store, noteFor: () => "", change: () => {}, introductionFor: () => scope });
   const compose = () => {
     const context = recall.compose({ discussion: store.findDiscussion("work")!, text: "Go", backendId: "codex" });
     if (context.status !== "ready") throw new Error(context.status);
@@ -408,14 +401,13 @@ test("an agent can tell which decision of the handoff changed or ended", () => {
   const { memory, submit, answer, prompt, handle } = start();
   for (const [id, text] of [["d1", "Use Redis"], ["d2", "Use Grid"]] as const) {
     handle({ type: "decision.save", decision: { id, discussionId: diagnostics, sourceEntryId: null, text, rationale: "", status: "active" } });
-    memory.put({ id: `m-${id}`, scope: { kind: "discussion", discussionId: diagnostics }, text, decisionId: id });
   }
   submit("one", "First");
   const refOf = (id: string) => /"ref":"(\w+)"/.exec(prompt().split("\n").find((line) => line.includes(`"id":"${id}"`))!)![1]!;
   const [ended, changed] = [refOf("d1"), refOf("d2")];
   answer("OK");
-  memory.put({ id: "m-d1", scope: { kind: "discussion", discussionId: diagnostics }, text: "Use Redis", state: "superseded" });
-  memory.put({ id: "m-d2", scope: { kind: "discussion", discussionId: diagnostics }, text: "Use Flex" });
+  memory.put({ id: memory.itemOf("d1"), scope: { kind: "discussion", discussionId: diagnostics }, text: "Use Redis", state: "superseded" });
+  memory.put({ id: memory.itemOf("d2"), scope: { kind: "discussion", discussionId: diagnostics }, text: "Use Flex" });
   submit("two", "Second");
   expect(prompt()).toContain(`do not follow these refs: ${ended}`);
   expect(prompt()).toMatch(new RegExp(`"ref":"${changed}".*Use Flex`));
@@ -432,17 +424,16 @@ test("what was withdrawn elsewhere takes no message of this discussion along", (
 });
 
 test("a withdrawn decision is not in force for a session that continues either", () => {
-  const { memory, submit, answer, prompt, handle } = start();
+  const { submit, answer, prompt, handle } = start();
   submit("one", "First");
   answer("OK");
   handle({ type: "decision.save", decision: { id: "d1", discussionId: diagnostics, sourceEntryId: null, text: "Use Redis", rationale: "", status: "withdrawn" } });
-  memory.put({ id: "m", scope: { kind: "discussion", discussionId: diagnostics }, text: "Use Redis", decisionId: "d1" });
   submit("two", "Second");
   expect(prompt()).toBe("Second");
 });
 
-test("a storage that searches: another topic starts nothing over, and nothing counts as taken back", () => {
-  const { memory, submit, answer, last, handle } = start({ searches: true });
+test("another topic starts nothing over, and nothing counts as taken back", () => {
+  const { memory, submit, answer, last, handle } = start();
   memory.put({ id: "p", scope: inOctave, kind: "problem", topic: "Bookings", text: "Bookings without a type fail" });
   submit("one", "Look at bookings");
   expect(last().run.prompt).toContain("without a type");
@@ -450,4 +441,24 @@ test("a storage that searches: another topic starts nothing over, and nothing co
   submit("two", "Change the button color");
   expect(last().run).toMatchObject({ prompt: "Change the button color", session: { providerSessionId: "claude-code-1" } });
   expect(handle({ type: "memory.past", discussionId: diagnostics, runId: runIdFor("one") })).toMatchObject({ goneCount: 0, used: [{ item: { id: "p" } }] });
+});
+
+test("what was dropped can be looked at whatever the message says, and never goes out", () => {
+  const { memory, preview, submit, prompt } = start();
+  memory.put({ id: "panel", scope: inOctave, topic: "Blocked work", kind: "proposal", state: "abandoned", text: "Show a panel for it" });
+  memory.put({ id: "sort", scope: inOctave, topic: "Order", kind: "proposal", text: "Sort by activity" });
+  memory.put({ id: "slow", scope: inOctave, topic: "Speed", kind: "problem", text: "Exports take minutes" });
+  const { related, before } = preview("Paint the header");
+  expect(related.map(({ item, reason }) => [item.id, reason]).toSorted()).toEqual([["panel", "state"], ["slow", "unrelated"], ["sort", "state"]]);
+  expect(before).toBe("");
+  submit("one", "Paint the header");
+  expect(prompt()).toBe("Paint the header");
+});
+
+test("a correction may be as long as its field allows", () => {
+  const { memory, edit, preview } = start();
+  memory.put({ id: "grid", scope: inOctave, text: "Use Grid" });
+  const text = "x".repeat(maxKnowledgeLength);
+  expect(edit("grid", { action: "correct", text })).toEqual({ status: "accepted" });
+  expect(preview("Hello").used).toMatchObject([{ item: { text } }]);
 });

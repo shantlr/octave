@@ -65,7 +65,7 @@ function usedTokens() {
 }
 
 const ledger = new Ledger(sharedLedger);
-const attempt = ledger.reserve(backendId, `steering ${name}: ${values.purpose}`, tokenLimit);
+const attempt = await ledger.reserve(backendId, `steering ${name}: ${values.purpose}`, tokenLimit);
 const startedAt = performance.now();
 let end = "error";
 let client: SteeringClient | undefined;

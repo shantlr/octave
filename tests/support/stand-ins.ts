@@ -36,12 +36,13 @@ export class StandInAgents {
   }
 
   /** The Claude Code that got this message first. Others were only asked what they offer. */
-  async claude(text: string) {
-    return until(() => this.claudes.find(({ received }) => received[0]?.text.endsWith(text)), `a Claude Code with ${text}`);
+  async claude(text: string | ((received: string) => boolean)) {
+    const isIt = typeof text === "string" ? (received: string) => withoutNote(received).endsWith(text) : text;
+    return until(() => this.claudes.find(({ received }) => received[0] && isIt(received[0].text)), `a Claude Code with ${text}`);
   }
 
   async codex(text: string) {
-    return until(() => this.codexes.find(({ starts }) => starts[0]?.text.endsWith(text)), `a Codex with ${text}`);
+    return until(() => this.codexes.find(({ starts }) => starts[0] && withoutNote(starts[0].text).endsWith(text)), `a Codex with ${text}`);
   }
 
   async close() {
@@ -61,6 +62,9 @@ export class StandInAgents {
     return path;
   }
 }
+
+/** What stands below the message while agents may report about it. */
+export const withoutNote = (text: string) => text.replace(/\s*<octave-reference>[^<]*<\/octave-reference>$/, "");
 
 async function until<Value>(find: () => Value | undefined, what: string) {
   const deadline = performance.now() + 15_000;

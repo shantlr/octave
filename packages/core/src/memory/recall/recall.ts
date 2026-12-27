@@ -9,7 +9,8 @@ import { withhold, type Revoked } from "./withhold.ts";
 
 interface Host {
   store: Store;
-  port: MemoryPort;
+  /** What goes below a message, so that the agent can report about it. */
+  noteFor: (discussionId: string, text: string, backendId: string | null) => string;
   change: (work: () => WorkspaceChange[]) => void;
   /** What a new session of an implementation has to know first. */
   introductionFor: (discussionId: string) => string | undefined;
@@ -46,18 +47,13 @@ export class StaleKnowledge extends Error {
 /** The one place that decides what an agent is told besides the message. The preview and the message itself both come from here. */
 export class Recall {
   readonly #host: Host;
-  /**
-   * What each session was started without, so it is not started over for the same reason again.
-   * shortcut: gone after a restart, which can start a session over once more than needed. Keep it with the session if that shows.
-   */
-  readonly #withheld = new Map<string, ReadonlySet<string>>();
 
   constructor(host: Host) {
     this.#host = host;
   }
 
   compose({ discussion, text, backendId }: ContextRequest): Context | HandoffOverflow {
-    const { store, port, introductionFor } = this.#host;
+    const { store, introductionFor } = this.#host;
     const latest = store.latestSession(discussion.id);
     // Another backend has answered since then, so an older session would miss a part of the discussion.
     const previous = latest?.backendId === backendId && latest.providerSessionId !== null ? latest : undefined;
@@ -65,7 +61,7 @@ export class Recall {
     // Until the first message or the person names it, the title says nothing.
     const title = discussion.isTitleProvisional ? "" : discussion.title;
     const topic = topicOf(text, title);
-    const frame = port.read(discussion.id, latest?.id ?? null, buildQuery(text, title));
+    const frame = store.memory.read(discussion.id, latest?.id ?? null, buildQuery(text, title));
     if (previous && !this.#mustRenew(discussion.id, previous, frame)) {
       const selection = selectKnowledge({ ...sourceOf(frame), sent: sentOf(frame), decisions: this.#decisionsOf(frame), handedOver: [], topic, homeProjectId: discussion.homeProjectId, limit: knowledgeLimit });
       if (selection.untold.length === 0) {
@@ -75,7 +71,7 @@ export class Recall {
     }
 
     const records = store.handoffRecords(discussion.id);
-    const told = this.#told(discussion.id, records.entries);
+    const told = this.#told(discussion.id, records.entries, frame);
     const revoked = this.#revoked(discussion.id, frame, told, records.entries);
     const { decisions, entries: allowed } = withoutRevoked(records, frame, revoked);
     const handedOver = decisions.filter(({ status }) => status === "active");
@@ -105,7 +101,7 @@ export class Recall {
   stage({ session, knowledge }: Context, { discussionId, sessionId, runId }: { discussionId: string; sessionId: string; runId: string }) {
     const { used, frame, text } = knowledge;
     const refs = (items: Selected[]) => items.map(({ item: { id, revision } }) => ({ id, revision }));
-    const result = this.#host.port.stage({
+    const result = this.#host.store.memory.stage({
       discussionId,
       sessionId,
       runId,
@@ -115,14 +111,15 @@ export class Recall {
       // Everything that this message tells the agent, also that something holds no longer.
       injected: refs(used.filter(({ use }) => use !== "known")),
       characters: text.length,
+      ...(session !== "continued" && { withheld: [...knowledge.revokedIds] }),
     });
     if (result === "stale") throw new StaleKnowledge();
-    if (session !== "continued") this.#withheld.set(sessionId, knowledge.revokedIds);
   }
 
-  handle<Type extends MemoryCommand["type"]>(command: Extract<MemoryCommand, { type: Type }>): MemoryResults[Type];
-  handle(command: MemoryCommand): MemoryResults[MemoryCommand["type"]] {
-    const { port, store } = this.#host;
+  handle<Type extends KnowledgeCommand["type"]>(command: Extract<KnowledgeCommand, { type: Type }>): MemoryResults[Type];
+  handle(command: KnowledgeCommand): MemoryResults[KnowledgeCommand["type"]] {
+    const { store } = this.#host;
+    const port = store.memory;
     const discussion = store.findDiscussion(command.discussionId);
     switch (command.type) {
       case "memory.preview":
@@ -134,8 +131,8 @@ export class Recall {
         const outcome: { result: ReturnType<MemoryPort["edit"]> } = { result: "denied" };
         this.#host.change(() => {
           outcome.result = port.edit(discussion.id, command.version, command.ref, command.edit);
-          // The real storage reports this itself. Only the one that takes its place in a test does not.
-          return outcome.result === "saved" && port !== store.memory ? [{ type: "memory.changed" }] : [];
+          // The storage reports the change itself.
+          return [];
         });
         return outcome.result === "saved" ? { status: "accepted" } : { status: "rejected", reason: outcome.result };
       }
@@ -148,7 +145,7 @@ export class Recall {
     const context = this.compose(request);
     if (context.status !== "ready") return { status: "rejected", reason: "decisions-too-long", characters: context.requiredCharacters, limit: context.availableCharacters };
     const { used, related, text, frame } = context.knowledge;
-    const { discussion } = request;
+    const { discussion, backendId } = request;
     const excluded = new Set(frame.excludedIds);
     return {
       status: "loaded",
@@ -159,6 +156,9 @@ export class Recall {
         related: related.map(({ item, reason }) => ({ item: this.#view(discussion.id, item), reason })),
         excluded: frame.candidates.filter(({ id, state }) => excluded.has(id) && state !== "withdrawn").map((item) => this.#view(discussion.id, item)),
         context: text,
+        // The message itself always stands last.
+        before: context.prompt.slice(0, context.prompt.length - request.text.length),
+        after: this.#host.noteFor(discussion.id, request.text, backendId),
         limit: knowledgeLimit,
       },
     };
@@ -197,17 +197,20 @@ export class Recall {
   /** Fields are picked one by one, so nothing else that a record carries can reach a window. */
   #view(discussionId: string, { id, revision, scope, topic, kind, state, text, isEvidence }: MemoryItem): KnowledgeItem {
     const shown = scope.kind === "project" ? { kind: scope.kind, projectId: scope.projectId } : { kind: scope.kind };
-    return { id, revision, scope: shown, topic, kind, state, text, hasSource: this.#host.port.source(discussionId, { id, revision }) !== null, ...(isEvidence && { isEvidence }) };
+    return { id, revision, scope: shown, topic, kind, state, text, hasSource: this.#host.store.memory.source(discussionId, { id, revision }) !== null, ...(isEvidence && { isEvidence }) };
   }
 
   /** Nothing can be taken out of the history that a provider keeps. The only way is a session that never had it. */
   #mustRenew(discussionId: string, session: StoredSession, frame: MemoryFrame) {
-    const withheld = this.#withheld.get(session.id);
+    const withheld = new Set(frame.withheld);
     const sent = sentOf(frame);
     const taken = revokedIds(frame, sent.keys());
     if ([...taken].some((id) => sent.has(id))) return true;
+    // From before there was a record, so it may have been told any decision of that time.
+    const { older } = frame;
+    if ([...taken].some((id) => older.ids.includes(id)) && older.runIds.some((id) => this.#host.store.findRun(id)?.sessionId === session.id)) return true;
     const sources = [...taken].flatMap((id) => {
-      const entryId = withheld?.has(id) ? null : this.#entryOf(discussionId, frame, id);
+      const entryId = withheld.has(id) ? null : this.#entryOf(discussionId, frame, id);
       return entryId === null ? [] : [entryId];
     });
     if (sources.length === 0) return false;
@@ -218,11 +221,11 @@ export class Recall {
     return first !== -1 && entries.slice(from).some(({ id }) => sources.includes(id));
   }
 
-  /** What the messages of this discussion brought along, by ID. */
-  #told(discussionId: string, entries: readonly Entry[]) {
-    const told = new Map<string, Told>();
+  /** What the messages of this discussion brought along, by ID. A run from before the record can have brought any decision of that time. */
+  #told(discussionId: string, entries: readonly Entry[], { older }: MemoryFrame) {
+    const told = new Map<string, Told>(older.ids.map((id) => [id, { oldest: 1, runIds: new Set(older.runIds) }]));
     for (const runId of new Set(entries.map((entry) => entry.runId))) {
-      const manifest = this.#host.port.manifest(discussionId, runId);
+      const manifest = this.#host.store.memory.manifest(discussionId, runId);
       for (const { id, revision } of [...(manifest?.selected ?? []), ...(manifest?.injected ?? [])]) {
         const earlier = told.get(id);
         told.set(id, { oldest: Math.min(revision, earlier?.oldest ?? revision), runIds: new Set(earlier?.runIds).add(runId) });
@@ -250,9 +253,11 @@ export class Recall {
 
   #entryOf(discussionId: string, { candidates }: MemoryFrame, id: string) {
     const item = candidates.find((candidate) => candidate.id === id);
-    return (item && this.#host.port.source(discussionId, { id, revision: item.revision })?.entryId) ?? null;
+    return (item && this.#host.store.memory.source(discussionId, { id, revision: item.revision })?.entryId) ?? null;
   }
 }
+
+type KnowledgeCommand = Exclude<MemoryCommand, { type: "memory.save-settings" | "memory.usage" }>;
 
 interface Told {
   oldest: number;

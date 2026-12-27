@@ -158,7 +158,7 @@ async function agentSleep(path: string) {
 }
 
 try {
-  const attempts = isRehearsal ? [] : ledger.reserveTogether(chosen, "terminal: a person and an agent in one checkout", tokenLimit);
+  const attempts = isRehearsal ? [] : await ledger.reserveTogether(chosen, "terminal: a person and an agent in one checkout", tokenLimit);
   await Promise.all(
     chosen.map(async (id, index) => {
       const { path, branch, base } = await worktrees.prepare({ ...keyOf(id), location: repository, baseRef: "main" });

@@ -101,7 +101,7 @@ async function comment(review: Page, line: string, note: string, count: number) 
 
 /** One message, counted before it is sent. */
 async function converse(discussionId: string, backendId: string, purpose: string, text: string, during?: () => Promise<void>) {
-  const attempt = ledger?.reserve(backendId, `review in the app: ${purpose}`, tokenLimit);
+  const attempt = await ledger?.reserve(backendId, `review in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const known = (await workspace()).runs.map(({ id }) => id);
   const own = async () => (await workspace()).runs.filter((run) => run.discussionId === discussionId && !known.includes(run.id));

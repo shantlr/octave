@@ -64,7 +64,7 @@ const discussion = (id: string, homeProjectId: string) => ({ id, title: id, home
 const scenario = { projects: choices.map(({ backendId }) => project(backendId)), discussions: choices.flatMap(({ backendId }) => [discussion(backendId, backendId), discussion(`${backendId}-another`, backendId)]), script: () => [] };
 const codes: string[] = [];
 const databasePath = join(folder, "octave.db");
-const core = new Core({ databasePath, scenario, agent, onEvent: () => {}, record: (name, details) => name === "memory.checked" && codes.push(details!.reason!), memory: { capture: true, ...(values.gaps && { reconcile: { tokensPerDay: tokenLimit, tokensPerJob: tokenLimit, messages: 1, idleTime: 1000 } }) } });
+const core = new Core({ databasePath, scenario, agent, onEvent: () => {}, record: (name, details) => name === "memory.checked" && codes.push(details!.reason!), memory: values.gaps ? { defaults: { backgroundTokens: tokenLimit }, reconcile: { tokensPerJob: tokenLimit, messages: 1, idleTime: 1000 } } : {} });
 
 function check(what: string, isTrue: boolean) {
   console.log(`${isTrue ? "ok  " : "FAIL"} ${what}`);
@@ -79,7 +79,7 @@ async function say(selection: AgentSelection, name: string, text: string) {
   const { backendId } = selection;
   const submissionId = `${backendId}-${name}`;
   const find = () => core.handle({ type: "workspace.get" }).runs.find((run) => run.submissionId === submissionId);
-  const attempt = ledger?.reserve(backendId, `memory: ${name}`, tokenLimit);
+  const attempt = await ledger?.reserve(backendId, `memory: ${name}`, tokenLimit);
   const startedAt = Date.now();
   try {
     const result = core.handle({ type: "message.submit", discussionId: backendId, submissionId, text, selection });
@@ -99,7 +99,7 @@ async function lookAgain(selection: AgentSelection) {
   const { backendId } = selection;
   await say(selection, "without the tool", settled);
   check("nothing is known, and the gap is on record", known(backendId).length === 0 && core.memoryStatus(backendId).gaps[0]?.reason === "tool-unavailable");
-  const attempt = ledger?.reserve(backendId, "memory: gaps", tokenLimit);
+  const attempt = await ledger?.reserve(backendId, "memory: gaps", tokenLimit);
   const startedAt = Date.now();
   const job = () => core.memoryStatus(backendId).reconciler.jobs[0];
   try {

@@ -175,8 +175,9 @@ export class Terminals {
     const session = this.#shownBy(viewId);
     const view = session?.view;
     if (!session || !view) return;
-    view.isAsleep = !isVisible;
+    // While it still sleeps, or what waits in the batch would go to the old screen, right before the new one that has it too.
     if (isVisible && view.hasMissed) this.#show(session, session.screen, view);
+    view.isAsleep = !isVisible;
     this.#regulate(session);
   }
 

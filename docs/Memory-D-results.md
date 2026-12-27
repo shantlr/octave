@@ -58,7 +58,7 @@ Agreed with the session of Memory C on 2026-12-26.
 - `memory_revisions` was made again for one more cause, `observed`. Older revisions are kept row by row. New tables: `memory_lifecycle_events` and `memory_lifecycle_items`. Triggers refuse to change or delete an event.
 - `MemoryStore.known()` leaves evidence out. `edit` answers `denied` for everything but excluding and including it.
 - `Implementation` has `isDropped`, and there is a command `implementation.drop`.
-- The migration is number 19, the last one on today's main. Memory C adds one as well, and goes to the end of the list.
+- The migration is number 19. The one of [Memory C](Memory-C-results.md) comes after it.
 
 ### With M4-D
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { findSelectionProblem, type AgentQuota, type AgentSelection, type RunUsage, type WorkspaceChange } from "@octave/contracts";
+import { backgroundTokenLimits, findSelectionProblem, type AgentQuota, type AgentSelection, type BackgroundSkip, type MemoryUsage, type RunUsage, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage } from "../../agent.ts";
 import type { Record as RecordDiagnostic } from "../../diagnostics.ts";
 import type { RunRates } from "../../pricing/rates.ts";
@@ -10,10 +10,8 @@ import { guidance, inputSchema, readItems, remarkRefs } from "./proposal.ts";
 import type { KnownItem } from "./store.ts";
 
 export interface ReconcileOptions {
-  /** In any 24 hours, over all discussions. A request that does not say what it used counts with its whole limit. */
-  tokensPerDay: number;
-  /** The most that one request may use. */
-  tokensPerJob: number;
+  /** The most that one request may use. It gets less when less is left of the allowance. */
+  tokensPerJob?: number;
   /** Messages without a report that are worth a request. One open correction is always enough. */
   messages?: number;
   /** How long nothing may have happened in the discussion, in milliseconds. */
@@ -31,7 +29,9 @@ interface Options {
   ratesFor: (backendId: string, usage: RunUsage) => RunRates | null;
   onLive: () => void;
   cancelTimeout: number;
-  allowance: ReconcileOptions | undefined;
+  options: ReconcileOptions;
+  /** What all requests together may use in any 24 hours. Can change at any time. 0 allows none. */
+  tokensPerDay: () => number;
 }
 
 interface Job {
@@ -45,14 +45,13 @@ interface Job {
   lastSequence: number;
   reply: string;
   /** Why it is being stopped. */
-  stopReason: "yielded" | "used-tool" | "reply-too-long" | undefined;
+  stopReason: "yielded" | "switched-off" | "used-tool" | "reply-too-long" | undefined;
   timer: NodeJS.Timeout | undefined;
 }
 
-type Skip = "no-budget" | "limit-reached" | "unsupported-backend" | "backend-unavailable" | "nothing-usable";
-
-const day = 24 * 3_600_000;
-const defaults = { messages: 5, idleTime: 600_000 };
+export const day = 24 * 3_600_000;
+const defaults = { messages: 5, idleTime: 600_000, tokensPerJob: 60_000 };
+const latestCount = 5;
 const windowLimits = { messages: 12, characters: 12_000, start: 4000, end: 2000, reply: 1500, known: 40 } as const;
 const maxReplyLength = 60_000;
 
@@ -64,7 +63,7 @@ export class Reconciler {
   #isClosed = false;
   /** After a request that got no answer for a reason that has nothing to do with the messages. */
   #notBefore = 0;
-  #lastSkip: { discussionId: string; reason: Skip } | undefined;
+  #lastSkip: { discussionId: string; reason: BackgroundSkip } | undefined;
 
   constructor(options: Options) {
     this.#options = options;
@@ -91,6 +90,37 @@ export class Reconciler {
     job?.connection?.close();
   }
 
+  /** After a change of the allowance. A request that has no room in it any more ends. */
+  applyAllowance() {
+    this.#lastSkip = undefined;
+    if (this.#job && !this.#hasRoom()) this.#stop(this.#job, "switched-off");
+    else this.arm();
+  }
+
+  usage(): Omit<MemoryUsage, "replies"> {
+    const { ledger } = this.#options;
+    const since = Date.now() - day;
+    return {
+      background: { countedTokens: ledger.tokensSince(since), requests: ledger.jobsSince(since) },
+      latest: ledger.latestJobs(latestCount),
+      waitingMessages: ledger.discussionsWithGaps().reduce((sum, { count }) => sum + count, 0),
+      lastSkip: this.#lastSkip?.reason ?? null,
+    };
+  }
+
+  /** The request that runs now counts with its whole limit. */
+  #hasRoom() {
+    return this.#tokensPerDay > 0 && this.#options.ledger.tokensSince(Date.now() - day) <= this.#tokensPerDay;
+  }
+
+  get #tokensPerDay() {
+    return this.#options.tokensPerDay();
+  }
+
+  get #idleTime() {
+    return this.#options.options.idleTime ?? defaults.idleTime;
+  }
+
   /** Stops the request, so it cannot take anything from the work that begins now. */
   yield() {
     if (this.#job) this.#stop(this.#job, "yielded");
@@ -99,20 +129,19 @@ export class Reconciler {
   /** Sets one timer for the next discussion that has been quiet for long enough. There is no scan while nothing happens. */
   arm() {
     clearTimeout(this.#timer);
-    const { allowance } = this.#options;
-    if (!allowance || this.#isClosed || this.#job) return;
-    const due = this.#due(allowance).map(({ at }) => at);
+    if (this.#tokensPerDay === 0 || this.#isClosed || this.#job) return;
+    const due = this.#due().map(({ at }) => at);
     if (due.length > 0) this.#wait(Math.max(0, Math.min(...due) - Date.now()));
   }
 
   status(discussionId: string) {
-    const { store, ledger, allowance } = this.#options;
+    const { store, ledger } = this.#options;
     const jobs = store.memory.sql.all<{ status: string; reason: string | null; usage: string | null; tokenLimit: number; startedAt: number }>(
       `SELECT status, reason, usage, token_limit AS tokenLimit, started_at AS startedAt FROM memory_jobs WHERE discussion_id = ? ORDER BY rowid`,
       discussionId,
     );
     return {
-      hasAllowance: allowance !== undefined,
+      hasAllowance: this.#tokensPerDay > 0,
       tokensToday: ledger.tokensSince(Date.now() - day),
       lastSkip: this.#lastSkip?.discussionId === discussionId ? this.#lastSkip.reason : null,
       jobs: jobs.map(({ usage, ...job }) => ({ ...job, totalTokens: usage === null ? null : (JSON.parse(usage) as RunUsage).totalTokens })),
@@ -124,30 +153,37 @@ export class Reconciler {
     this.#timer.unref();
   }
 
-  #due({ messages = defaults.messages, idleTime = defaults.idleTime }: ReconcileOptions) {
-    return this.#options.ledger.discussionsWithGaps().filter(({ count, hasCorrection, idleSince }) => idleSince !== null && (count >= messages || hasCorrection)).map(({ discussionId, idleSince }) => ({ discussionId, at: Math.max(idleSince! + idleTime, this.#notBefore) }));
+  #due() {
+    const { messages = defaults.messages } = this.#options.options;
+    return this.#options.ledger.discussionsWithGaps().filter(({ count, hasCorrection, idleSince }) => idleSince !== null && (count >= messages || hasCorrection)).map(({ discussionId, idleSince }) => ({ discussionId, at: Math.max(idleSince! + this.#idleTime, this.#notBefore) }));
   }
 
   #run() {
-    const { allowance, isBusy } = this.#options;
-    if (!allowance || this.#isClosed || this.#job) return;
-    const due = this.#due(allowance);
+    if (this.#tokensPerDay === 0 || this.#isClosed || this.#job) return;
+    const due = this.#due();
     if (due.length === 0) return;
     // The next end of a run sets a new time. This is only for a connection that ends without one.
-    if (isBusy()) return this.#wait(allowance.idleTime ?? defaults.idleTime);
+    if (this.#options.isBusy()) return this.#wait(this.#idleTime);
+    const later = due.filter(({ at }) => at > Date.now()).map(({ at }) => at);
     for (const { discussionId } of due.filter(({ at }) => at <= Date.now())) {
-      const skip = this.#begin(discussionId, allowance);
+      const skip = this.#begin(discussionId);
       if (!skip) return;
-      // The gap stays as it is. Something has to happen before anyone looks again.
+      // The gap stays as it is. Something has to happen before anyone looks again. Only room in the allowance comes by itself.
+      const oldest = skip === "no-budget" ? this.#options.ledger.oldestJobSince(Date.now() - day) : null;
+      if (oldest !== null) later.push(oldest + day);
       this.#lastSkip = { discussionId, reason: skip };
+      // Someone may be looking at the numbers.
+      this.#options.change(() => {
+        this.#options.store.memory.touch();
+        return [];
+      });
       this.#options.record("memory.job-skipped", { discussionId, reason: skip });
     }
-    const later = due.filter(({ at }) => at > Date.now()).map(({ at }) => at);
     if (later.length > 0) this.#wait(Math.min(...later) - Date.now());
   }
 
-  #begin(discussionId: string, { tokensPerDay, tokensPerJob }: ReconcileOptions): Skip | undefined {
-    const { store, ledger, agent, record } = this.#options;
+  #begin(discussionId: string): BackgroundSkip | undefined {
+    const { store, ledger, agent, record, change } = this.#options;
     const deliveries = ledger.ofDiscussion(discussionId);
     const read = deliveries.filter(({ status, isGenerated }) => status === "read" && isGenerated === 0);
     const window = this.#takeWindow(read);
@@ -164,16 +200,22 @@ export class Reconciler {
     if (!agent.connectIsolated || !agent.canIsolate?.(selection.backendId)) return "unsupported-backend";
     if (findSelectionProblem(agent.catalog, selection)) return "backend-unavailable";
     if (store.quotas().some((quota) => quota.backendId === selection.backendId && isUsedUp(quota))) return "limit-reached";
-    if (ledger.tokensSince(Date.now() - day) + tokensPerJob > tokensPerDay) return "no-budget";
+    const { tokensPerJob = defaults.tokensPerJob } = this.#options.options;
+    const tokenLimit = Math.min(tokensPerJob, this.#tokensPerDay - ledger.tokensSince(Date.now() - day));
+    if (tokenLimit < Math.min(tokensPerJob, backgroundTokenLimits.least)) return "no-budget";
 
     const job: Job = { id: `memory-${randomUUID()}`, discussionId, submissionIds, watermark: read.at(-1)!.position, backendId: selection.backendId, isLive: false, connection: undefined, lastSequence: 0, reply: "", stopReason: undefined, timer: undefined };
     const prompt = this.#render(window, this.#knownIn(discussionId));
     // Counted before it starts, so a crash cannot give it back.
-    ledger.addJob({ id: job.id, discussionId, agent: selection, watermark: job.watermark, submissionIds, tokenLimit: tokensPerJob }, Date.now());
+    change(() => {
+      ledger.addJob({ id: job.id, discussionId, agent: selection, watermark: job.watermark, submissionIds, tokenLimit }, Date.now());
+      store.memory.touch();
+      return [];
+    });
     this.#job = job;
     this.#lastSkip = undefined;
     record("memory.job-started", { discussionId, backendId: selection.backendId, eventCount: submissionIds.length });
-    this.#connect(job, selection, prompt, tokensPerJob);
+    this.#connect(job, selection, prompt, tokenLimit);
     return undefined;
   }
 
@@ -248,7 +290,7 @@ export class Reconciler {
 
   #endStopped(job: Job, isFree = false) {
     if (this.#job !== job) return;
-    if (job.stopReason === undefined || job.stopReason === "yielded") this.#end(job, "cancelled", job.stopReason ?? "stopped", { isFree });
+    if (job.stopReason === undefined || job.stopReason === "yielded" || job.stopReason === "switched-off") this.#end(job, "cancelled", job.stopReason ?? "stopped", { isFree });
     else this.#end(job, "failed", job.stopReason);
   }
 
@@ -257,9 +299,10 @@ export class Reconciler {
     this.#job = undefined;
     clearTimeout(job.timer);
     job.connection?.close();
-    const isYielded = job.stopReason === "yielded";
-    if (isYielded || isFree) this.#notBefore = Date.now() + (this.#options.allowance?.idleTime ?? defaults.idleTime);
+    const isYielded = job.stopReason === "yielded" || job.stopReason === "switched-off";
+    if (isYielded || isFree) this.#notBefore = Date.now() + this.#idleTime;
     change(() => {
+      this.#options.store.memory.touch();
       if (items) {
         // The same check as for an agent at work. Whatever happened in the meantime counts more than this answer.
         const results = checker.check({ discussionId: job.discussionId, reporterId: job.id, readThrough: job.watermark, items });
@@ -324,6 +367,8 @@ export class Reconciler {
     let characters = 0;
     const window: Delivery[] = [];
     for (const delivery of read.toReversed()) {
+      // Sent while reporting was off, so nobody may read it. What came before it could be out of date.
+      if (delivery.wasOff === 1) break;
       characters += this.#recordsOf(delivery).reduce((sum, { text, about = "" }: { text: string; about?: string }) => sum + text.length + about.length, 0);
       // The latest one always fits, or nothing before it would ever be read.
       if (window.length === windowLimits.messages || (window.length > 0 && characters > windowLimits.characters)) break;
@@ -335,12 +380,14 @@ export class Reconciler {
   /** What the person was looking at. A short "the second one" needs it. */
   #replyBefore({ discussionId, entryId }: Delivery) {
     // One reply can be several entries, with the questions of the agent between them.
-    const parts = this.#options.store.memory.sql.all<{ text: string }>(
-      `WITH earlier AS (SELECT role, text, position FROM entries WHERE discussion_id = ?1 AND position < (SELECT position FROM entries WHERE id = ?2))
-       SELECT text FROM earlier WHERE role = 'agent' AND position > coalesce((SELECT max(position) FROM earlier WHERE role = 'user'), -1) ORDER BY position`,
+    const parts = this.#options.store.memory.sql.all<{ text: string; runId: string }>(
+      `WITH earlier AS (SELECT role, text, position, run_id AS runId FROM entries WHERE discussion_id = ?1 AND position < (SELECT position FROM entries WHERE id = ?2))
+       SELECT text, runId FROM earlier WHERE role = 'agent' AND position > coalesce((SELECT max(position) FROM earlier WHERE role = 'user'), -1) ORDER BY position`,
       discussionId,
       entryId,
     );
+    // A reply repeats what it answers, so it stays out when any of that was sent while reporting was off.
+    if ([...new Set(parts.map(({ runId }) => runId))].some((runId) => this.#options.ledger.ofRun(runId).some(({ wasOff }) => wasOff === 1))) return undefined;
     const reply = parts.map(({ text }) => text.trim()).join("\n\n");
     return reply === "" ? undefined : reply.slice(-windowLimits.reply);
   }

@@ -50,6 +50,10 @@ export interface KnowledgePreview {
   excluded: KnowledgeItem[];
   /** Exactly what is added in front of the message. Empty when nothing is. */
   context: string;
+  /** Everything that stands in front of the message, with `context` in it: also decisions and messages for a new session. */
+  before: string;
+  /** What Octave adds below the message, so that the agent can report about it. Empty when it cannot. */
+  after: string;
   limit: number;
 }
 
@@ -60,7 +64,51 @@ export type PastKnowledge =
   | { status: "loaded"; used: (UsedKnowledge & { /** Shows the text of now, which is not what the agent got. */ isChangedSince: boolean })[]; /** Taken back since, so only their number is left. */ goneCount: number; characters: number }
   | { status: "rejected"; reason: "not-recorded" | "unknown-run" };
 
+/** For the whole profile. What is known already stays, and goes along with messages, whatever these say. */
+export interface MemorySettings {
+  /** Agents may report what the person settles. Otherwise nothing is read out of new messages, also not later. */
+  isCapturing: boolean;
+  /** The most tokens that requests in the background may use in any 24 hours. 0 allows none. They also need `isCapturing`. */
+  backgroundTokens: number;
+}
+
+/** Reporting is part of a reply. Requests of their own begin only once the person gives them an allowance. */
+export const defaultMemorySettings: Readonly<MemorySettings> = { isCapturing: true, backgroundTokens: 0 };
+
+/** Less is not enough for one request. */
+export const backgroundTokenLimits = { least: 20_000, most: 5_000_000 } as const;
+
+/** Why messages that wait are not looked at. `limit-reached` is about the subscription, and `no-budget` about the allowance. */
+export type BackgroundSkip = "no-budget" | "limit-reached" | "unsupported-backend" | "backend-unavailable" | "nothing-usable";
+
+export interface BackgroundRequest {
+  id: string;
+  discussionId: string;
+  /** In milliseconds. */
+  startedAt: number;
+  status: "running" | "completed" | "cancelled" | "failed" | "uncertain";
+  /** `null` when the agent never said it. */
+  tokens: number | null;
+  /** What it takes from the allowance: its whole limit when nobody knows what it used. */
+  countedTokens: number;
+  savedCount: number;
+}
+
+/** The last 24 hours, in counts. */
+export interface MemoryUsage {
+  background: { countedTokens: number; requests: number };
+  /** The latest requests, newest first, also from before. */
+  latest: BackgroundRequest[];
+  /** Messages that no agent could report on. */
+  waitingMessages: number;
+  lastSkip: BackgroundSkip | null;
+  /** Of agents at work. Their tokens are a part of the reply, and no agent reports them apart. */
+  replies: { replies: number; reports: number; savedCount: number };
+}
+
 export type MemoryCommand =
+  | { type: "memory.save-settings"; settings: MemorySettings }
+  | { type: "memory.usage" }
   /** Reads only. `text` is the message as it would be sent now. */
   | { type: "memory.preview"; discussionId: string; text: string; agent: AgentDefault }
   | { type: "memory.source"; discussionId: string; ref: KnowledgeRef }
@@ -68,6 +116,8 @@ export type MemoryCommand =
   | { type: "memory.past"; discussionId: string; runId: string };
 
 export interface MemoryResults {
+  "memory.save-settings": { status: "accepted" };
+  "memory.usage": MemoryUsage;
   "memory.preview":
     | { status: "loaded"; preview: KnowledgePreview }
     | { status: "rejected"; reason: "unknown-discussion" }
@@ -81,6 +131,8 @@ export interface MemoryResults {
 }
 
 export interface MemoryBridge {
+  saveSettings(settings: MemorySettings): Promise<MemoryResults["memory.save-settings"]>;
+  getUsage(): Promise<MemoryUsage>;
   preview(discussionId: string, text: string, agent: AgentDefault): Promise<MemoryResults["memory.preview"]>;
   getSource(discussionId: string, ref: KnowledgeRef): Promise<MemoryResults["memory.source"]>;
   edit(discussionId: string, version: string, ref: KnowledgeRef, edit: KnowledgeEdit): Promise<MemoryResults["memory.edit"]>;
@@ -88,7 +140,7 @@ export interface MemoryBridge {
 }
 
 /** Says nothing about what changed or where, because a window can show another project. */
-export type MemoryChange = { type: "memory.changed" };
+export type MemoryChange = { type: "memory.changed" } | { type: "memory-settings.changed"; settings: MemorySettings };
 
 /** Longer than any statement should be, and short enough to fit into a message together with others. */
 export const maxKnowledgeLength = 1000;
@@ -101,6 +153,16 @@ export function parseMemoryCommand(input: Record<string, unknown>, read: Command
     return { id: read.id(id, "id"), revision: read.count(revision, "revision", 0) };
   };
   switch (input["type"]) {
+    case "memory.save-settings": {
+      read.fields("settings");
+      const { isCapturing, backgroundTokens } = read.object(input["settings"], "isCapturing", "backgroundTokens");
+      const tokens = read.count(backgroundTokens, "backgroundTokens", 0);
+      if (typeof isCapturing !== "boolean" || (tokens !== 0 && tokens < backgroundTokenLimits.least) || tokens > backgroundTokenLimits.most) return read.refuse("Invalid settings");
+      return { type: "memory.save-settings", settings: { isCapturing, backgroundTokens: tokens } };
+    }
+    case "memory.usage":
+      read.fields();
+      return { type: "memory.usage" };
     case "memory.preview":
       read.fields("discussionId", "text", "agent");
       return { type: "memory.preview", discussionId: discussionId(), text: read.text(input["text"], "text"), agent: parseAgent(input["agent"]) };

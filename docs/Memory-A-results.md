@@ -1,6 +1,6 @@
 # Memory A results · capture and persistence
 
-Agents can report what a person settled while they answer. Octave checks each report against the person's own words, decides who may see it, and keeps it in SQLite. It was tried with the real Claude Code and Codex, see [What was really tried](#what-was-really-tried). Reporting is off by default. The window and the messages come from [Memory B](Memory-B-results.md), which uses this storage.
+Agents can report what a person settled while they answer. Octave checks each report against the person's own words, decides who may see it, and keeps it in SQLite. It was tried with the real Claude Code and Codex, see [What was really tried](#what-was-really-tried). Since [Memory C](Memory-C-results.md) it is on by default. The window and the messages come from [Memory B](Memory-B-results.md), which uses this storage.
 
     person writes ──▶ prompt + reference m-4f…  ──▶ agent ──▶ report_knowledge(items)
                       (the discussion never                       │
@@ -29,10 +29,9 @@ Agents can report what a person settled while they answer. Octave checks each re
 
 | | |
 | --- | --- |
-| Agents may report | `pnpm dev --agents live --memory capture` |
-| Also look at gaps again, with requests of their own | add `--memory-tokens 200000`, for any 24 hours. One request gets at most 60,000 |
-| Installed app | Agents report nothing there. The Knowledge pane has the decisions that the person wrote down |
-| In code | `new Core({ …, memory: { capture: true, reconcile: { tokensPerDay, tokensPerJob } } })` |
+| Agents may report | On by default, also in the installed app. Settings › Memory turns it off |
+| Also look at gaps again, with requests of their own | Settings › Memory › Background requests, "None" by default |
+| In code | `new Core({ …, memory: { defaults: { isCapturing, backgroundTokens }, reconcile: { tokensPerJob } } })` |
 
 Off, prompts are as they were. What was sent to an agent and whether it was read is on record either way, because B needs it.
 
@@ -116,7 +115,7 @@ What the live runs changed:
 
 - An agent that had the tool and finished counts as done, also when it reported nothing. Nobody looks again at what it overlooked. In one of the runs, Haiku put a decision into its note about a doubt, and it was not kept as a decision.
 - A report makes its turn about twice as large, because the agent has to be asked once more. Most of that comes from the cache.
-- The check proves where words come from, not what they mean. A model that calls a passing remark a decision is believed, if the person really wrote it. That is why undo has to be in the window before this is on by default.
+- The check proves where words come from, not what they mean. A model that calls a passing remark a decision is believed, if the person really wrote it. That is why the window has undo.
 - "Agent words" compares sentences of five words or more. A shorter repetition passes.
 - An uncertain message blocks reports about everything before it in that discussion.
 - The definition of the tool adds about 2,500 characters to each session, and a reference about 360 to each message. Providers do not report those tokens apart. `core.memoryStatus(discussionId)` has the characters, calls, gaps and requests.

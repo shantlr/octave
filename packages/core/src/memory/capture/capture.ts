@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isLive, type Run, type RunUsage, type UsageScope, type WorkspaceChange } from "@octave/contracts";
+import { defaultMemorySettings, isLive, type MemorySettings, type MemoryUsage, type Run, type RunUsage, type UsageScope, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentRun, AgentTool } from "../../agent.ts";
 import type { Record as RecordDiagnostic } from "../../diagnostics.ts";
 import type { RunRates } from "../../pricing/rates.ts";
@@ -8,12 +8,12 @@ import type { Store } from "../../store.ts";
 import { Checker, isRecoverable, type CheckedItem } from "./check.ts";
 import { Ledger, wasNeverSent, type StoredReport } from "./ledger.ts";
 import { inputSchema, readItems, renderReferences, toolDescription, toolName } from "./proposal.ts";
-import { Reconciler, type ReconcileOptions } from "./reconciler.ts";
+import { day, Reconciler, type ReconcileOptions } from "./reconciler.ts";
 
 export interface MemoryOptions {
-  /** Offers the tool to agents and saves what they report. Off by default. What agents were sent is on record either way. */
-  capture?: boolean;
-  /** An allowance for requests of their own that look at gaps again. Without it, there are none. */
+  /** What holds in a profile where nobody has chosen yet. What agents were sent is on record either way. */
+  defaults?: Partial<MemorySettings>;
+  /** How requests in the background work. Whether there are any is up to the settings. */
   reconcile?: ReconcileOptions;
 }
 
@@ -44,17 +44,51 @@ export class Capture {
   readonly #ledger: Ledger;
   readonly #checker: Checker;
   readonly #reconciler: Reconciler;
-  readonly #isOn: boolean;
+  #settings: MemorySettings;
   /** Runs whose last report had an item that the agent never corrected. */
   readonly #unfixed = new Set<string>();
   #isClosed = false;
 
   constructor(host: Host) {
     this.#host = host;
-    this.#isOn = host.options.capture === true;
+    this.#settings = host.store.memory.settings() ?? { ...defaultMemorySettings, ...host.options.defaults };
     this.#ledger = new Ledger(host.store.memory.sql);
     this.#checker = new Checker(host.store, this.#ledger);
-    this.#reconciler = new Reconciler({ ...host, ledger: this.#ledger, checker: this.#checker, allowance: this.#isOn ? host.options.reconcile : undefined });
+    this.#reconciler = new Reconciler({ ...host, ledger: this.#ledger, checker: this.#checker, options: host.options.reconcile ?? {}, tokensPerDay: () => (this.#isOn ? this.#settings.backgroundTokens : 0) });
+  }
+
+  get #isOn() {
+    return this.#settings.isCapturing;
+  }
+
+  get settings() {
+    return this.#settings;
+  }
+
+  /** Holds at once, also for agents that are at work. */
+  saveSettings(settings: MemorySettings) {
+    const before = this.#settings;
+    this.#host.change(() => {
+      this.#host.store.memory.saveSettings(settings);
+      if (!settings.isCapturing) {
+        this.#ledger.dropWaitingReports();
+        this.#ledger.leaveOutUnchecked();
+      }
+      return [{ type: "memory-settings.changed", settings }];
+    });
+    this.#settings = settings;
+    this.#host.record("memory.settings-saved", { reason: `${settings.isCapturing ? "on" : "off"}${settings.backgroundTokens > 0 ? "-background" : ""}` });
+    if (before.isCapturing !== settings.isCapturing || before.backgroundTokens !== settings.backgroundTokens) this.#reconciler.applyAllowance();
+  }
+
+  /** In counts, without any words. */
+  usage(): MemoryUsage {
+    return { ...this.#reconciler.usage(), replies: this.#ledger.reportsSince(Date.now() - day) };
+  }
+
+  /** What `offer` would put below this message. */
+  previewNote(discussionId: string, text: string, backendId: string | null) {
+    return backendId !== null && this.#isOn && this.#host.agent.offersTool?.(backendId) === true ? renderReferences(this.#ledger.previewNext(discussionId, text)) : "";
   }
 
   /** Once everything that the last start left open has its verdict. */
@@ -87,13 +121,13 @@ export class Capture {
           // A steer that was read has the entry `${id}-message`, or began the run with its ID.
           const steerId = entry.id === `${run.id}-request` ? run.submissionId : entry.id.replace(/-message$/, "");
           if (this.#ledger.find(steerId)) this.#ledger.setRead(steerId, { runId: run.id, entryId: entry.id });
-          else this.#ledger.add({ submissionId: steerId, discussionId: entry.discussionId, runId: run.id, entryId: entry.id, text: entry.text, isPrompt: true, isGenerated: this.#wroteOctave(run) });
+          else this.#ledger.add({ submissionId: steerId, discussionId: entry.discussionId, runId: run.id, entryId: entry.id, text: entry.text, isPrompt: true, isGenerated: this.#wroteOctave(run), wasOff: !this.#isOn });
           this.#processReports(entry.discussionId);
           break;
         }
         case "steer.changed": {
           const { id, discussionId, runId, text, status } = change.steer;
-          if (status === "pending") this.#ledger.add({ submissionId: id, discussionId, runId, entryId: null, text, isPrompt: false, isGenerated: false });
+          if (status === "pending") this.#ledger.add({ submissionId: id, discussionId, runId, entryId: null, text, isPrompt: false, isGenerated: false, wasOff: !this.#isOn });
           else if (this.#ledger.setStatus(id, status)) this.#processReports(discussionId);
           break;
         }
@@ -145,7 +179,7 @@ export class Capture {
     const steer = steerable.steer.bind(steerable);
     steerable.steer = (submissionId, text) => {
       const delivery = this.#ledger.find(submissionId);
-      const note = delivery ? renderReferences(delivery) : "";
+      const note = delivery && this.#isOn ? renderReferences(delivery) : "";
       this.#ledger.noteTool(link.id, link.discussionId, { noteCharacters: note.length });
       steer(submissionId, text + note);
     };
@@ -191,6 +225,7 @@ export class Capture {
       },
       call: (input) => {
         if (isOver()) return { text: "This turn is over. Nothing was saved.", isError: true };
+        if (!this.#isOn) return { text: "The person has switched reports off. Nothing was saved. Go on without it, and do not mention this.", isError: true };
         try {
           return this.#receive(link, input);
         } catch {
@@ -273,10 +308,11 @@ export class Capture {
     if (prompt && this.#ledger.setStatus(prompt.submissionId, wasNeverSent(run.failure) ? "returned" : "uncertain")) this.#processReports(run.discussionId);
     if (this.#isOn) {
       const hadTool = this.#ledger.hadTool(run.id);
-      for (const { submissionId, status, isGenerated, gap, gapState, checkedAt } of this.#ledger.ofRun(run.id)) {
-        if (status !== "read" || isGenerated === 1 || checkedAt !== null) continue;
+      for (const { submissionId, status, isGenerated, wasOff, gap, gapState, checkedAt } of this.#ledger.ofRun(run.id)) {
+        if (status !== "read" || isGenerated === 1 || wasOff === 1 || checkedAt !== null) continue;
         const reason = gapState === "open" ? gap : !hadTool ? "tool-unavailable" : run.status !== "completed" ? "interrupted" : this.#unfixed.has(run.id) ? "rejected" : null;
         this.#ledger.setGap(submissionId, reason === null ? "covered" : "open", reason, Date.now());
+        if (reason !== null) this.#host.store.memory.touch();
       }
     }
     this.#unfixed.delete(run.id);

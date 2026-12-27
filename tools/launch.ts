@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } 
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { launchVariable, type AgentAccess, type Launch, type MemoryAccess } from "../apps/desktop/src/main/launch.ts";
+import { launchVariable, type AgentAccess, type Launch } from "../apps/desktop/src/main/launch.ts";
 import { isScenarioName, scenarioNames, type ScenarioName } from "../packages/contracts/src/index.ts";
 
 export const repositoryRoot = realpathSync(resolve(import.meta.dirname, ".."));
@@ -110,15 +110,6 @@ export function parseAgents(value: string | undefined): { agents?: AgentAccess }
   if (value === "live") return { agents: { mode: value } };
   if (value === "replay") return { agents: { mode: value, recordings: join(repositoryRoot, "packages/agent-acp/recordings") } };
   fail(`Unknown agents: ${value}. Choose one of samples, replay, live.`);
-}
-
-/** `capture` costs nothing on top of a turn except the tool in it. Requests of their own need an allowance as well. */
-export function parseMemory(value: string | undefined, tokens: string | undefined): { memory?: MemoryAccess } {
-  if (value !== "off" && value !== "capture") fail(`Unknown memory setting: ${value}. Choose one of off, capture.`);
-  if (tokens === undefined) return value === "off" ? {} : { memory: {} };
-  if (value === "off") fail("--memory-tokens needs --memory capture.");
-  if (!/^[1-9]\d{0,8}$/.test(tokens)) fail("--memory-tokens is a whole number of tokens for 24 hours.");
-  return { memory: { tokensPerDay: Number(tokens) } };
 }
 
 export function fail(message: string): never {

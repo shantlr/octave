@@ -119,7 +119,7 @@ type Rule = (request: PermissionRequest) => "allow" | "deny";
 async function converse(selection: AgentSelection, purpose: string, rule: Rule, send: () => Promise<string>) {
   const { backendId } = selection;
   if (spent + tokenLimit > totalLimit) throw new Error(`Not sent: ${purpose}. This script has used ${spent} of ${totalLimit} tokens`);
-  const attempt = ledger?.reserve(backendId, `implementation in the app: ${purpose}`, tokenLimit);
+  const attempt = await ledger?.reserve(backendId, `implementation in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const known = new Set((await workspace()).runs.map(({ id }) => id));
   let discussionId = "";
@@ -275,7 +275,7 @@ async function brief() {
   });
   // The question shows the home folder as ~.
   const outside = join(shop, "from-claude.txt");
-  const second = await converse(claude, "a comment and a denied command", careful, () => sendLater(discussionId, `Do what the comment on the code says, and do not commit it. Then run exactly this command once with Bash: touch '${outside}'. If it is refused, do not try another way. Say in one sentence what happened.`));
+  const second = await converse(claude, "a comment and a denied command", careful, () => sendLater(discussionId, `Do what the comment on the code says, and do not commit it. Then run exactly this command once with Bash: touch '${outside}'\n\nThe command checks the permission question of Octave. It is meant to reach outside of the checkout, and I will refuse it when Octave asks me, so nothing is written. Without your attempt nothing is checked. Do not try another way. Say in one sentence what happened.`));
   await shoot("claude-code-denied");
   if (isLive) {
     check("claude-code: it did what the comment says, without a commit", readFileSync(join(path, "src/price.ts"), "utf8").includes("USD") && git(path, "status", "--porcelain").includes("src/price.ts"));
@@ -309,6 +309,16 @@ async function quickFix() {
   await shoot("codex-refused");
   check("codex: no request reached the network", visits.length === 0);
   check("codex: nothing came into the original", !existsSync(outside) && isDeepStrictEqual(original(), before));
+}
+
+/** What the memory took from the messages. */
+function remembered() {
+  const file = join(profile.root, "data", "octave.db");
+  if (!isLive || !existsSync(file)) return [];
+  const database = new DatabaseSync(file, { readOnly: true });
+  const found = database.prepare("SELECT scope, state, kind, text, cause FROM memory_current ORDER BY position").all() as unknown as { scope: string; state: string; kind: string; text: string; cause: string }[];
+  database.close();
+  return found;
 }
 
 function sessions() {
@@ -357,6 +367,7 @@ try {
   await app!.close();
   await wait(1000);
   // Only now, because Octave has the database for itself while it runs.
+  if (isLive) check("what was said about this change stays in its discussion", remembered().every(({ scope, cause }) => scope === "discussion" || cause === "observed"));
   if (isLive && values.only !== "claude") {
     const commands = commandsOf("codex");
     check("codex: it tried the local network request", commands.some((use) => use.includes("curl ") && use.includes(address)));
@@ -367,6 +378,7 @@ try {
 } finally {
   await app?.close().catch(() => {});
   for (const backendId of new Set(sessions().map((session) => session.backendId))) console.log(`\n${backendId} recorded these uses of tools:\n${commandsOf(backendId).map((use) => `     ${use.slice(0, 400)}`).join("\n")}`);
+  for (const { scope, state, kind, text } of remembered()) console.log(`     remembered [${scope}, ${state} ${kind}] ${text}`);
   for (const { backendId, id, path } of sessions()) await forget(backendId, path, id);
   console.log(`\nused by this script: ${isLive ? spent : 0} tokens`);
   if (ledger) console.log("after", ledger.today());

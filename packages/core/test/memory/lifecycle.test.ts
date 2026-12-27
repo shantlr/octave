@@ -58,7 +58,7 @@ function start() {
   const agent = new Agent();
   const events: WorkspaceEvent[] = [];
   const records: string[] = [];
-  const core = new Core({ databasePath: join(folder, "octave.db"), implementationFolder: join(folder, "implementations"), scenario, agent, memory: { capture: true }, record: (name, details) => records.push(`${name}:${details?.reason ?? ""}`), onEvent: (event) => events.push(event) });
+  const core = new Core({ databasePath: join(folder, "octave.db"), implementationFolder: join(folder, "implementations"), scenario, agent, record: (name, details) => records.push(`${name}:${details?.reason ?? ""}`), onEvent: (event) => events.push(event) });
   cores.push(core);
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });

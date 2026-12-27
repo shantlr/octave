@@ -7,6 +7,7 @@ import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.t
 import { implementationsMigration } from "./implementations/migration.ts";
 import { lifecycleMigration } from "./memory/lifecycle/migration.ts";
 import { memoryMigration } from "./memory/capture/migration.ts";
+import { memorySettingsMigration } from "./memory/capture/settings-migration.ts";
 import { reviewMigration } from "./review/migration.ts";
 
 /** Append only. The position in this list is the schema version. */
@@ -235,6 +236,7 @@ export const migrations: readonly string[] = [
   lifecycleMigration,
   `ALTER TABLE runs ADD COLUMN started_ms INTEGER;
    ALTER TABLE runs ADD COLUMN finished_ms INTEGER;`,
+  memorySettingsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

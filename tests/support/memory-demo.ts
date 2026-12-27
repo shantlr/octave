@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildDesktop } from "../../tools/build.ts";
-import { currentBranch, desktopRoot, electronPath, launchEnvironment, newId, repositoryRoot } from "../../tools/launch.ts";
+import { currentBranch, desktopRoot, electronPath, launchEnvironment, newId } from "../../tools/launch.ts";
 import { playAlone } from "./self-playing.ts";
 import { StandInAgents } from "./stand-ins.ts";
 
@@ -15,7 +15,7 @@ agents.onAgent = (agent) => playAlone(agent, 700);
 await buildDesktop(build);
 const hidden = process.argv.includes("--hidden");
 const profile = { id: "knowledge", root: join(folder, "knowledge"), kind: "test" } as const;
-const launch = { profile, launchId: newId(), branch: currentBranch(), scenario: "busy-workspace", hidden, agents: agents.access, memoryStandIn: join(repositoryRoot, "tests/support/memory-stand-in.ts") } as const;
+const launch = { profile, launchId: newId(), branch: currentBranch(), scenario: "project-knowledge", hidden, agents: agents.access } as const;
 const electron = spawn(electronPath({ hidden }), [join(build, "main.js")], { env: launchEnvironment(launch), stdio: "inherit" });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => electron.kill("SIGTERM"));
 electron.once("exit", (code) => {

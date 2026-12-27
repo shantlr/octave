@@ -61,7 +61,7 @@ test("profile names are used in full or refused", () => {
 test("a launch needs complete and valid settings", () => {
   const valid = { profile: profile("a"), launchId: "l", branch: "main", scenario: "empty", hidden: true };
   expect(parseLaunch(JSON.stringify(valid))).toEqual(valid);
-  for (const memory of [{}, { tokensPerDay: 100_000 }]) expect(parseLaunch(JSON.stringify({ ...valid, memory }))).toEqual({ ...valid, memory });
+  for (const memory of [{}, { isCapturing: false, backgroundTokens: 100_000 }]) expect(parseLaunch(JSON.stringify({ ...valid, memory }))).toEqual({ ...valid, memory });
   const invalid = [
     undefined,
     "{",
@@ -72,12 +72,11 @@ test("a launch needs complete and valid settings", () => {
       { ...valid, profile: { ...valid.profile, kind: "daily" } },
       { ...valid, scenario: "unknown" },
       { ...valid, memory: "capture" },
-      { ...valid, memory: { tokensPerDay: 0 } },
-      { ...valid, memory: { tokensPerDay: "all" } },
+      { ...valid, memory: { backgroundTokens: -1 } },
+      { ...valid, memory: { isCapturing: "all" } },
       { ...valid, rendererUrl: "http://127.0.0.1:1234/" },
       { ...valid, profile: { ...valid.profile, kind: "development" }, rendererUrl: "https://example.com/" },
-      { ...valid, memoryStandIn: 1 },
-      { ...valid, profile: { ...valid.profile, kind: "personal" }, memoryStandIn: "/a.ts" },
+      { ...valid, profile: { ...valid.profile, kind: "personal" } },
     ].map((value) => JSON.stringify(value)),
   ];
   for (const json of invalid) expect(() => parseLaunch(json)).toThrow(LaunchError);
@@ -86,9 +85,8 @@ test("a launch needs complete and valid settings", () => {
 test("the installed app has one persistent profile that development launchers cannot select", () => {
   const daily = personalLaunch(parent);
   expect(daily).toMatchObject({ agents: { mode: "live" }, scenario: "empty", hidden: false });
-  // Agents report nothing there until that is decided.
+  // So it has the defaults, until the person changes them in Settings.
   expect(daily.memory).toBeUndefined();
-  expect(daily.memoryStandIn).toBeUndefined();
   expect(daily.profile.root).toBe(join(parent, "Octave", "personal"));
   const paths = prepareProfile(daily.profile);
   expect(prepareProfile(personalLaunch(parent).profile)).toEqual(paths);

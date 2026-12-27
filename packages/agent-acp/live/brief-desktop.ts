@@ -74,7 +74,7 @@ try {
   await choose(page, "Model", { value: "haiku" }, 30_000);
   await page.keyboard.press("Escape");
 
-  const attempts = ledger.reserveTogether(["claude-code", "claude-code", "claude-code"], "brief in the app: draft beside a reply", tokenLimit);
+  const attempts = await ledger.reserveTogether(["claude-code", "claude-code", "claude-code"], "brief in the app: draft beside a reply", tokenLimit);
   const startedAt = Date.now();
   try {
     await write("The runs screen should show every run of the last week. The result must be readable without opening a run. No charts, I dropped that idea. Export can come later. Reply with one short sentence and no question. Do not use a tool.");

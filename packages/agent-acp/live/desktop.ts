@@ -52,7 +52,7 @@ const collect = () => processTree(app.process().pid!).forEach((pid) => seen.add(
 
 async function send(purpose: string, text: string, selection: AgentSelection, whileRunning?: (run: Run, reply: string) => Promise<unknown>) {
   await chooseAgent(selection);
-  const attempt = ledger.reserve(selection.backendId, `desktop: ${purpose}`, tokenLimit);
+  const attempt = await ledger.reserve(selection.backendId, `desktop: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const known = (await workspace()).runs.map((run) => run.id);
   await page.getByLabel("Message", { exact: true }).fill(text);

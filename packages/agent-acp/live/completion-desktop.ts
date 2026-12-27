@@ -98,7 +98,7 @@ function answer({ title, detail }: PermissionRequest) {
 /** One message, counted before it goes out. */
 async function converse({ backendId }: AgentSelection, purpose: string, send: () => Promise<string>) {
   if (spent + tokenLimit > totalLimit) throw new Error(`Not sent: ${purpose}. This script has used ${spent} of ${totalLimit} tokens`);
-  const attempt = ledger?.reserve(backendId, `completion in the app: ${purpose}`, tokenLimit);
+  const attempt = await ledger?.reserve(backendId, `completion in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const known = new Set((await workspace()).runs.map(({ id }) => id));
   let discussionId = "";

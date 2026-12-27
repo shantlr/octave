@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { claim, crash, refsIn, start, usage } from "./support.ts";
 
 const minute = 60_000;
-const memory = { capture: true, reconcile: { tokensPerDay: 100_000, tokensPerJob: 40_000 } };
+const memory = { defaults: { backgroundTokens: 100_000 }, reconcile: { tokensPerJob: 40_000 } };
 const facts = ["Archived chats stay searchable", "Project order is stable", "Settings open in a window", "Drafts are kept per chat", "Icons have one colour"];
 
 beforeEach(() => {
@@ -42,8 +42,8 @@ test("five messages without a report become one request after a quiet time", () 
 });
 
 test.each([
-  ["no allowance", { capture: true }, "claude-code", null],
-  ["too little left for today", { capture: true, reconcile: { tokensPerDay: 39_999, tokensPerJob: 40_000 } }, "claude-code", "no-budget"],
+  ["no allowance", {}, "claude-code", null],
+  ["too little left for today", { defaults: { backgroundTokens: 19_999 } }, "claude-code", "no-budget"],
   ["an agent that cannot work without tools", memory, "codex", "unsupported-backend"],
 ])("no request with %s, and the gap stays", (_, options, agent, reason) => {
   const app = start({ memory: options, offersTool: false });

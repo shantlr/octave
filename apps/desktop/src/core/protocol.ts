@@ -1,6 +1,6 @@
-import type { CommandResults, CompletionCommand, CoreCommand, ImplementationReadCommand, InspectCommand, ReviewReadCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
+import type { CommandResults, CompletionCommand, CoreCommand, ImplementationReadCommand, InspectCommand, MemorySettings, ReviewReadCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
 import type { StartupErrorCode, Step } from "@octave/core";
-import type { AgentAccess, MemoryAccess } from "../main/launch.ts";
+import type { AgentAccess } from "../main/launch.ts";
 
 /** Private messages between the Electron main process and the core process. */
 export interface CoreSettings {
@@ -18,8 +18,7 @@ export interface CoreSettings {
   /** Holds the checkouts of all implementations. */
   implementationFolder: string;
   agents?: AgentAccess;
-  memory?: MemoryAccess;
-  memoryStandIn?: string;
+  memory?: Partial<MemorySettings>;
 }
 
 export type AgentControl = { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "set-available"; backendId: string; isAvailable: boolean } | { type: "set-next-draft"; steps: Step[] } | { type: "stats" };

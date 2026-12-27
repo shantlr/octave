@@ -6,7 +6,7 @@ import { refOf } from "../recall/render.ts";
 import { withOwnWords, type Delivery, type Ledger } from "./ledger.ts";
 import { parseProposal, remarkRefs, type Proposal } from "./proposal.ts";
 import type { KnownItem, MemoryStore } from "./store.ts";
-import { addsNothing, clearMatch, mentions, namesPartOf, plain, sharesWords, wordsOf } from "./words.ts";
+import { addsNothing, clearMatch, holdsInGeneral, mentions, namesPartOf, plain, sharesWords, wordsOf } from "./words.ts";
 
 export type Outcome =
   | "saved"
@@ -96,7 +96,7 @@ export class Checker {
   }
 
   #locate(discussionId: string, { message, quote }: Pick<Proposal, "message" | "quote">): { delivery: Delivery; commentId: string | null } | undefined {
-    const deliveries = this.#ledger.ofDiscussion(discussionId).filter(({ isGenerated }) => isGenerated === 0);
+    const deliveries = this.#ledger.ofDiscussion(discussionId).filter(({ isGenerated, wasOff }) => isGenerated === 0 && wasOff === 0);
     for (const delivery of deliveries) {
       if (delivery.ref === message) {
         if (delivery.comments.length === 0) return { delivery, commentId: null };
@@ -160,7 +160,7 @@ export class Checker {
       if (verdict!.status === "rejected") return verdict!.reason;
     }
 
-    const { scope, topic } = this.#place(discussionId, proposal, evidence);
+    const { scope, topic } = this.#place(discussionId, proposal, evidence, delivery.comments.find(({ id }) => id === commentId)?.text ?? entryById.get(messageId)!.text);
     const current = known.filter((item) => !hasEnded(item));
     const target = proposal.corrects === null ? (isNewState ? same : undefined) : findTarget(proposal, current);
     if (!target && proposal.corrects !== null && current.some((item) => sharesWords(`${item.topic} ${item.text}`, `${proposal.topic} ${statement}`))) return "unknown-target";
@@ -179,13 +179,17 @@ export class Checker {
     return isReplacing ? "replaced" : "saved";
   }
 
-  /** Who may see it. An agent only suggests how far it reaches, and whatever is in doubt stays in the project. */
-  #place(discussionId: string, { reach, kind, status, topic, statement, sharedWith }: Proposal, { excerpt }: DecisionEvidence): { scope: MemoryScope; topic: string } {
+  /**
+   * Who may see it. An agent only suggests how far it reaches, and whatever is in doubt stays in the project. Where an agent
+   * implements something, a message is mostly about that change, so there it stays in the discussion.
+   */
+  #place(discussionId: string, { reach, kind, status, topic, statement, sharedWith }: Proposal, { excerpt, start, end }: DecisionEvidence, words: string): { scope: MemoryScope; topic: string } {
     const home = this.#store.findDiscussion(discussionId)!.homeProjectId;
     if (reach === "discussion") return { scope: { kind: "discussion", discussionId }, topic };
+    const isLocal = this.#store.implementations.findByDiscussion(discussionId) !== undefined && !holdsInGeneral(words, { start, end }, reach === "personal");
     // Outside of the project, a topic could tell what else was going on here.
     const safeTopic = addsNothing(topic, statement) && !this.#memory.namesWork(topic) ? topic : "General";
-    if (reach === "personal" && kind === "preference" && status === "settled" && !this.#memory.namesWork(statement)) return { scope: { kind: "personal" }, topic: safeTopic };
+    if (!isLocal && reach === "personal" && kind === "preference" && status === "settled" && !this.#memory.namesWork(statement)) return { scope: { kind: "personal" }, topic: safeTopic };
     if (reach === "project" && sharedWith.length > 0) {
       const projects = this.#store.projects();
       const named = sharedWith.map((name) => projects.filter((project) => plain(project.name) === plain(name)));
@@ -193,7 +197,7 @@ export class Checker {
       const projectIds = [...new Set([home, ...named.flat().map(({ id }) => id)])];
       if (isClear && projectIds.length > 1 && addsNothing(statement, excerpt) && !this.#memory.namesWork(statement, projectIds)) return { scope: { kind: "shared", projectIds }, topic: safeTopic };
     }
-    return { scope: { kind: "project", projectId: home }, topic };
+    return { scope: isLocal ? { kind: "discussion", discussionId } : { kind: "project", projectId: home }, topic };
   }
 
   /** A shared statement also holds for others. Only its own project can end it, and only with something that reaches all of them. */

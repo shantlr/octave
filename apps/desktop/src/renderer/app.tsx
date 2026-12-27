@@ -414,6 +414,8 @@ export function App() {
               revision={instance?.buildRevision}
               page={panel.page}
               workspace={workspace}
+              memoryVersion={state.memoryVersion}
+              coreStopped={coreStopped}
               problem={problem}
               onPage={(page) => setPanel({ type: "settings", page })}
               onClose={close}

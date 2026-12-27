@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PrepareRequest, Resolution, WorktreeStep } from "../../src/worktrees/index.ts";
 
-/** Without the configuration of whoever runs this, such as signed commits. */
+/** Without the configuration of whoever runs this, such as signed commits, and without packing objects in the background. */
 const env = {
   PATH: process.env["PATH"],
   HOME: "/var/empty",
@@ -17,7 +17,7 @@ const env = {
 };
 
 export function git(folder: string, ...args: string[]) {
-  return execFileSync("git", ["-C", folder, ...args], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
+  return execFileSync("git", ["-C", folder, "-c", "gc.auto=0", "-c", "maintenance.auto=false", ...args], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
 }
 
 export interface Fixture {

@@ -67,7 +67,7 @@ async function runLive(name: string) {
   let providerSessionId: string | undefined;
 
   for (const [index, prompt] of prompts.entries()) {
-    const attempt = ledger.reserve(backendId, `${name}: ${values.purpose}`, Number(values.tokens));
+    const attempt = await ledger.reserve(backendId, `${name}: ${values.purpose}`, Number(values.tokens));
     const adapter = start();
     const frames: Frame[] = [];
     const startedAt = performance.now();

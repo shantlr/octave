@@ -1,10 +1,11 @@
 import { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import type { FakeCodex, Input } from "../../packages/agent-acp/test/steering/fake-codex.ts";
+import { withoutNote } from "./stand-ins.ts";
 
 /** An agent that nobody writes to waits for ever, which may not keep a script from ending. */
 const wait = (time: number) => new Promise<void>((resolve) => setTimeout(resolve, time).unref());
-const quote = (text: string) => `“${text.split("\n").join(" ")}”`;
-const lookingFor = (text: string, word: string) => new RegExp(`\\b${word}\\b`, "i").test(text.split("The person now writes:").at(-1)!);
+const quote = (text: string) => `“${withoutNote(text).split("\n").join(" ")}”`;
+const lookingFor = (text: string, word: string) => new RegExp(`\\b${word}\\b`, "i").test(withoutNote(text).split("The person now writes:").at(-1)!);
 const hours = (count: number) => Math.floor(Date.now() / 1000) + count * 3600;
 
 /**

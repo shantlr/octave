@@ -124,7 +124,9 @@ test("edits: a stale view is refused, and each undo goes back one step", () => {
   expect(app.core.knowledge.source("sidebar", first!)).toMatchObject({ excerpt: words });
   expect(app.core.knowledge.source("sidebar", green!)).toEqual({ excerpt: "Buttons are green", entryId: null });
   expect(app.edit(blue!, { action: "withdraw" })).toBe("saved");
-  expect(app.items()).toEqual([]);
+  // Its own discussion still hears that it was taken back.
+  expect(app.items()).toMatchObject([{ state: "withdrawn" }]);
+  expect(app.items("redesign")).toEqual([]);
   app.core.close();
 });
 
@@ -163,7 +165,7 @@ test.each([
   ["a first word", (tell: (type: "text" | "failed") => void) => tell("text"), 1],
   ["a failed start", (tell: (type: "text" | "failed") => void) => tell("failed"), 0],
 ])("delivery in a run that ends with %s", (_, end, delivered) => {
-  const app = start({ memory: {} });
+  const app = start({ memory: { defaults: { isCapturing: false } } });
   app.handle({ type: "decision.save", decision: { id: "manual", discussionId: "sidebar", sourceEntryId: null, text: "Buttons are blue", rationale: "", status: "active" } });
   const connection = app.submit("Hello");
   const frame = app.core.knowledge.read("sidebar", null);
@@ -206,7 +208,8 @@ test("diagnostics and events carry no words", () => {
   connection.complete();
   app.edit(app.items()[0]!, { action: "exclude" });
   expect(JSON.stringify(app.records)).not.toMatch(/secret/);
-  expect(app.events.filter(({ type }) => type === "memory.changed").map(({ sequence: _, ...event }) => event)).toEqual([{ type: "memory.changed" }, { type: "memory.changed" }]);
+  // What was saved, that the message waits because of the other item, and the exclusion.
+  expect(app.events.filter(({ type }) => type === "memory.changed").map(({ sequence: _, ...event }) => event)).toEqual(Array(3).fill({ type: "memory.changed" }));
   app.core.close();
 });
 

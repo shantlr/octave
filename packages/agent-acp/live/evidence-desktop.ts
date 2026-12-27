@@ -57,7 +57,7 @@ async function until(what: string, isDone: () => Promise<boolean>, time = 180_00
 /** One message, counted before it goes out. */
 async function converse(selection: AgentSelection, purpose: string, discussionOf: () => Promise<string>) {
   if (spent + tokenLimit > totalLimit) throw new Error(`Not sent: ${purpose}. This script has used ${spent} of ${totalLimit} tokens`);
-  const attempt = ledger?.reserve(selection.backendId as BackendId, `evidence in the memory: ${purpose}`, tokenLimit);
+  const attempt = await ledger?.reserve(selection.backendId as BackendId, `evidence in the memory: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const known = new Set((await workspace()).runs.map(({ id }) => id));
   let discussionId = "";

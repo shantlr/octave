@@ -18,7 +18,7 @@ const script = (): Step[] => [
   { type: "completed" },
 ];
 const agent = new ScriptedAgent({ script, usesTool: true });
-const open = () => new Core({ databasePath: join(folder, "octave.db"), scenario, agent, record: () => {}, onEvent: () => {}, memory: { capture: true } });
+const open = () => new Core({ databasePath: join(folder, "octave.db"), scenario, agent, record: () => {}, onEvent: () => {} });
 let core = open();
 
 const show = (title: string, value?: unknown) => console.log(`\n${title}${value === undefined ? "" : `\n${JSON.stringify(value, null, 2)}`}`);

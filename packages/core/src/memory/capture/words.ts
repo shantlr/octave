@@ -58,3 +58,18 @@ const place = /(?:^|[\s"'`(])(?:~|\.{1,2})?\/[\w.-]+|[a-z]:\\|\b[a-z][a-z0-9+.-]
 
 /** Names a project or a place, so it says something about the work in it. */
 export const isAboutWork = (text: string, names: readonly string[]) => place.test(text) || names.some((name) => mentions(text, name));
+
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+const standing = /\b(?:always|never|generally|in general|as a rule|from now on|in (?:the )?future|every project|(?:whole|entire|all of the) project|project[- ]wide|for (?:the|this) project|(?:other|all|later|future) discussions)\b/i;
+const passing = /\b(?:for now|this time|this once|just once|(?:for|in|on) this (?:change|fix|branch|commit|task|step|implementation|pull request|pr|one))\b/i;
+const taste = /\bI (?:(?:really|usually|also) )?(?:prefer|like|dislike|hate|don['’]t like)\b/i;
+
+/**
+ * Whether the sentences around these words say by themselves that they hold for more than the work at hand. A remark such as
+ * "Use euros here" does not, whatever an agent makes of it. Only knows English. Anything else is no.
+ */
+export function holdsInGeneral(text: string, { start, end }: { start: number; end: number }, isPersonal: boolean) {
+  const around = [...sentences.segment(text)].filter(({ index, segment }) => index < end && index + segment.length > start).map(({ segment }) => segment).join("");
+  if (passing.test(around)) return false;
+  return standing.test(around) || (isPersonal && taste.test(around) && !/\bhere\b/i.test(around));
+}

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { storableText, type DecisionRecord, type WorkspaceChange } from "@octave/contracts";
-import { decisionLimits, type DecisionEvidence, type QuotedPassage } from "../../decision-evidence.ts";
+import { maxKnowledgeLength, storableText, type DecisionRecord, type MemorySettings, type WorkspaceChange } from "@octave/contracts";
+import type { DecisionEvidence, QuotedPassage } from "../../decision-evidence.ts";
 import type { MemoryEdit, MemoryFrame, MemoryItem, MemoryPort, MemoryRef, MemoryScope } from "../contract.ts";
 import { Sql } from "./sql.ts";
 import { isAboutWork, wordsOf } from "./words.ts";
@@ -24,6 +24,10 @@ interface CurrentRow {
   cause: Cause;
   position: number;
   isEvidence: number;
+}
+
+export interface SampleKnowledge extends Pick<MemoryItem, "id" | "scope" | "topic" | "kind" | "state" | "text"> {
+  source: { discussionId: string; excerpt: string; entryId: string | null };
 }
 
 /** With what a report has to respect. */
@@ -97,22 +101,51 @@ export class MemoryStore implements MemoryPort {
     return changes;
   }
 
+  /** `undefined` while the person never chose anything. */
+  settings(): MemorySettings | undefined {
+    const row = this.#sql.get<{ isCapturing: number; backgroundTokens: number }>(`SELECT is_capturing AS isCapturing, background_tokens AS backgroundTokens FROM memory_settings`);
+    return row && { ...row, isCapturing: row.isCapturing === 1 };
+  }
+
+  saveSettings({ isCapturing, backgroundTokens }: MemorySettings) {
+    this.#sql.run(
+      `INSERT INTO memory_settings (only_row, is_capturing, background_tokens) VALUES (1, ?, ?) ON CONFLICT (only_row) DO UPDATE SET is_capturing = excluded.is_capturing, background_tokens = excluded.background_tokens`,
+      Number(isCapturing),
+      backgroundTokens,
+    );
+  }
+
+  /** Whoever shows what the memory has or uses should ask again. */
+  touch() {
+    this.#isChanged = true;
+  }
+
+  /** Knowledge of a sample workspace. What is there already stays as the person left it. */
+  addSample({ id, scope, topic, kind, state, text, source }: SampleKnowledge) {
+    if (this.#byId(id)) return;
+    this.#addItem(id, { scope, topic, kind, decisionId: null });
+    const sourceId = this.#addSource(id, source.discussionId, { excerpt: source.excerpt, entryId: source.entryId, position: this.#sql.tick() });
+    this.#append({ id, revision: 0, topic }, { state, text, sourceId, cause: "captured" });
+  }
+
   read(discussionId: string, sessionId: string | null, query = ""): MemoryFrame {
     const excludedIds = this.#excluded(discussionId);
     const sent = sessionId === null ? [] : this.#sent(discussionId, sessionId);
+    const older = this.#older(discussionId);
     const manifests = this.#sql.all<{ injected: string; selected: string }>(`SELECT injected, selected FROM memory_manifests WHERE discussion_id = ?`, discussionId);
     const known = manifests.flatMap(({ injected, selected }) => [...parseRefs(injected), ...parseRefs(selected)]);
     // What an agent was told stays readable, so a later "no longer in force" is no surprise.
-    const needed = [...new Set([...sent, ...known].map(({ id }) => id).concat(excludedIds))];
+    const needed = [...new Set([...sent, ...known].map(({ id }) => id).concat(excludedIds, older.ids, this.#takenBack(discussionId)))];
     const rows = [
       ...this.#search(discussionId, query),
       ...this.#current(discussionId, `item.state = 'active' AND item.kind IN ('decision', 'preference')`, readLimits.standing),
       ...this.#current(discussionId, `item.state = 'active' AND item.cause = 'corrected'`, readLimits.standing),
-      ...(query.trim() === "" ? this.#current(discussionId, `item.state <> 'withdrawn'`, readLimits.others) : []),
+      // Also without a word in common, so that the person sees what was dropped. What an agent gets of it is decided later.
+      ...this.#current(discussionId, `item.state <> 'withdrawn'`, readLimits.others),
       ...this.#sql.all<CurrentRow>(`SELECT ${currentColumns} FROM memory_current AS item WHERE item.id IN (SELECT value FROM json_each(?2)) AND ${visible}`, discussionId, JSON.stringify(needed)),
     ];
     const candidates = [...new Map(rows.map((row) => [row.id, toItem(row)])).values()];
-    return { version: this.#version(discussionId, excludedIds), candidates, excludedIds, sent };
+    return { version: this.#version(discussionId, excludedIds), candidates, excludedIds, sent, withheld: sessionId === null ? [] : this.#withheld(sessionId), older };
   }
 
   source(discussionId: string, ref: MemoryRef) {
@@ -152,7 +185,7 @@ export class MemoryStore implements MemoryPort {
     });
   }
 
-  stage({ discussionId, sessionId, runId, expectedVersion, selected, injected, characters }: Parameters<MemoryPort["stage"]>[0]): "staged" | "stale" {
+  stage({ discussionId, sessionId, runId, expectedVersion, selected, injected, characters, withheld = [] }: Parameters<MemoryPort["stage"]>[0]): "staged" | "stale" {
     return this.#sql.atomic(() => {
       const existing = this.#sql.get<{ deliveredAt: number | null }>(`SELECT delivered_at AS deliveredAt FROM memory_manifests WHERE run_id = ?`, runId);
       if (existing && existing.deliveredAt !== null) return "stale";
@@ -169,6 +202,7 @@ export class MemoryStore implements MemoryPort {
         renderRefs(injected),
         characters,
       );
+      for (const id of withheld) this.#sql.run(`INSERT INTO memory_withheld (session_id, item_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, sessionId, id);
       return "staged";
     });
   }
@@ -176,8 +210,8 @@ export class MemoryStore implements MemoryPort {
   manifest(discussionId: string, runId: string) {
     const row = this.#sql.get<{ selected: string; injected: string; characters: number }>(`SELECT selected, injected, characters FROM memory_manifests WHERE discussion_id = ? AND run_id = ?`, discussionId, runId);
     if (!row) return null;
-    const own = (refs: string) => parseRefs(refs).filter(({ id }) => this.#find(discussionId, id));
-    return { selected: own(row.selected), injected: own(row.injected), characters: row.characters };
+    // Only references, also of what the discussion may no longer see. Whoever cannot find one knows that it was taken away.
+    return { selected: parseRefs(row.selected), injected: parseRefs(row.injected), characters: row.characters };
   }
 
   /** The agent showed that it read the prompt of this run. */
@@ -320,7 +354,26 @@ export class MemoryStore implements MemoryPort {
   /** The latest revision of each item that this very session was given. */
   #sent(discussionId: string, sessionId: string) {
     const rows = this.#sql.all<{ injected: string }>(`SELECT injected FROM memory_manifests WHERE discussion_id = ? AND session_id = ? AND delivered_at IS NOT NULL ORDER BY delivered_at`, discussionId, sessionId);
-    return [...new Map(rows.flatMap(({ injected }) => parseRefs(injected)).map((ref) => [ref.id, ref])).values()].filter(({ id }) => this.#find(discussionId, id));
+    return [...new Map(rows.flatMap(({ injected }) => parseRefs(injected)).map((ref) => [ref.id, ref])).values()];
+  }
+
+  /** Came from a message of this discussion, so an agent can have read it there, even if no message ever brought it along. What was over from the start, such as an older decision, was never taken back. */
+  #takenBack(discussionId: string) {
+    return this.#sql
+      .all<{ id: string }>(`SELECT DISTINCT item.id FROM memory_sources AS source JOIN memory_current AS item ON item.id = source.item_id WHERE source.discussion_id = ? AND source.entry_id IS NOT NULL AND item.state = 'withdrawn' AND item.revision > 1`, discussionId)
+      .map(({ id }) => id);
+  }
+
+  #withheld(sessionId: string) {
+    return this.#sql.all<{ id: string }>(`SELECT item_id AS id FROM memory_withheld WHERE session_id = ? ORDER BY item_id`, sessionId).map(({ id }) => id);
+  }
+
+  /** A run without any delivery comes from before the record. One that a message to a working agent began has the delivery of that message. */
+  #older(discussionId: string): MemoryFrame["older"] {
+    const ids = this.#sql.all<{ id: string }>(`SELECT item.id FROM memory_older_decisions AS older JOIN memory_items AS item ON item.id = older.item_id WHERE item.discussion_id = ? ORDER BY item.id`, discussionId).map(({ id }) => id);
+    if (ids.length === 0) return { ids, runIds: [] };
+    const runIds = this.#sql.all<{ id: string }>(`SELECT id FROM runs WHERE discussion_id = ? AND session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM memory_deliveries WHERE run_id = runs.id) ORDER BY rowid`, discussionId).map(({ id }) => id);
+    return { ids: runIds.length === 0 ? [] : ids, runIds };
   }
 
   /** Changes with everything that this discussion can see, and with nothing else. */
@@ -334,7 +387,7 @@ export class MemoryStore implements MemoryPort {
     if (item.scope === "shared" && !this.isFromProjectOf(discussionId, item.id)) return undefined;
     if (edit.action === "correct") {
       const text = storableText(edit.text).trim();
-      if (text === "" || text.length > decisionLimits.text) return undefined;
+      if (text === "" || text.length > maxKnowledgeLength) return undefined;
       if ((item.scope === "shared" || item.scope === "personal") && this.namesWork(text)) return undefined;
       return { state: "active" as const, text, sourceId: this.#addSource(item.id, discussionId, { excerpt: text, entryId: null, position: this.#sql.tick() }), cause: "corrected" as const };
     }

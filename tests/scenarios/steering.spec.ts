@@ -8,7 +8,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { choose, field } from "../support/select.ts";
 import { playAlone } from "../support/self-playing.ts";
-import { StandInAgents } from "../support/stand-ins.ts";
+import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 
 /** The real adapters of Claude Code and Codex, above agents that the test plays frame by frame. No model, network or credential. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -103,7 +103,7 @@ test("two agents work at once, and each reads its own message in the middle of i
     await octave.screenshot("02-on-its-way");
   });
   const steer = await claude.message(2);
-  expect(steer.text).toBe("Only trains.\n\nNo buses.");
+  expect(withoutNote(steer.text)).toBe("Only trains.\n\nNo buses.");
   // It was sent, but not read. The discussion does not claim more.
   expect(await transcript(octave, fixtureIds.checkout)).toEqual(["user: Which fares need a type?", "agent: I am looking at the fares."]);
 
@@ -296,7 +296,7 @@ test("a message is delivered once, however often it is sent", async ({ lab, agen
   claude.result([first, ...steers], 100);
   claude.idle();
   await expect(stop(octave)).toBeHidden();
-  expect(claude.received.map(({ text }) => text.split("\n").at(-1))).toEqual(["Look at the page", "Once", "Lost"]);
+  expect(claude.received.map(({ text }) => withoutNote(text).split("\n").at(-1))).toEqual(["Look at the page", "Once", "Lost"]);
   expect(await transcript(octave, fixtureIds.checkout)).toEqual(["user: Look at the page", "user: Once", "user: Lost", "agent: Got both."]);
   await octave.quit();
 });

@@ -13,7 +13,7 @@ import { choose } from "../../../tests/support/select.ts";
 import { playAlone } from "../../../tests/support/self-playing.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId, repositoryRoot } from "../../../tools/launch.ts";
+import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -80,7 +80,7 @@ async function act(text: RegExp, action: string | RegExp) {
 async function send(purpose: string, { backendId }: AgentSelection, text: string) {
   const known = new Set((await workspace()).runs.map(({ id }) => id));
   const newest = async () => (await workspace()).runs.find(({ id }) => !known.has(id));
-  const attempt = ledger?.reserve(backendId, `knowledge in the app: ${purpose}`, tokenLimit);
+  const attempt = await ledger?.reserve(backendId, `knowledge in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   try {
     await page.getByLabel("Message", { exact: true }).fill(text);
@@ -164,26 +164,26 @@ async function converse() {
   await page.evaluate(async () => {
     const { octave } = globalThis as unknown as Global;
     const { discussions } = await octave.getWorkspace();
-    await octave.saveDecision({ id: "live-order", discussionId: discussions.at(-1)!.id, sourceEntryId: null, text: "Discussions keep a stable order.", rationale: "", status: "active" });
+    await octave.saveDecision({ id: "live-exports", discussionId: discussions.at(-1)!.id, sourceEntryId: null, text: "Exports are plain text.", rationale: "", status: "active" });
   });
-  await entry(/^Discussions keep/).getByText("Goes with the decisions").waitFor();
+  await entry(/^Exports are plain text/).getByText("Goes with the decisions").waitFor();
   const colors = "warm grey beside deep violet with pale cream borders soft amber highlights muted teal icons light coral badges dark navy headings faint silver lines bright white cards dusty rose tabs olive tags slate footers indigo links";
   const quoted = await send("a question below a long quote", claude, `> ${colors}\n\nForget the colors. Which open problem do we have with agents that wait for an answer? One short sentence. Do not use any tool.`);
   checkAnswer("Claude Code got the open problem", /see|notice|know|visib|aware|unclear/i.test(quoted) && !/unknown/i.test(quoted));
 
-  await act(/^Discussions keep/, /^Correct for/);
-  await pane().getByRole("textbox", { name: "Correction" }).fill("Discussions are sorted by name.");
+  await act(/^Exports are plain text/, /^Correct for/);
+  await pane().getByRole("textbox", { name: "Correction" }).fill("Exports are Markdown.");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await entry(/^Discussions are sorted by name/).getByText("Changed, goes with your message").waitFor();
-  const changed = await send("after a handed over decision changed", claude, "In which order do discussions stand now? One short sentence, without past decisions, sources or explanations. Do not use any tool.");
-  checkAnswer("Claude Code follows the change and not the decision from before", /name|alphabet/i.test(changed) && !/keep a stable/i.test(changed));
+  await entry(/^Exports are Markdown/).getByText("Changed, goes with your message").waitFor();
+  const changed = await send("after a handed over decision changed", claude, "Which format do exports have now? One short sentence, without past decisions, sources or explanations. Do not use any tool.");
+  checkAnswer("Claude Code follows the change and not the decision from before", /markdown/i.test(changed) && !/plain text/i.test(changed));
 }
 
 try {
   if (values.screenshots) mkdirSync(values.screenshots, { recursive: true });
   mkdirSync(build, { recursive: true });
   await buildDesktop(build);
-  const launch: Launch = { profile, launchId: newId(), branch: "live", scenario: "busy-workspace", hidden: true, agents, memoryStandIn: join(repositoryRoot, "tests/support/memory-stand-in.ts") };
+  const launch: Launch = { profile, launchId: newId(), branch: "live", scenario: "project-knowledge", hidden: true, agents };
   app = await _electron.launch({ executablePath: electronPath({ hidden: true }), args: [join(build, "main.js")], env: launchEnvironment(launch) });
   page = await app.firstWindow();
   await page.getByTestId("profile").waitFor();

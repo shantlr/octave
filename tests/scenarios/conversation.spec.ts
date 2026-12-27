@@ -157,7 +157,8 @@ test("a long reply follows the end, and leaves a reader, a selection and a draft
   const { page } = octave;
   await ask(octave, "Write something long");
   await expect(section(octave, 8)).toBeAttached({ timeout: 15_000 });
-  expect(await fromEnd(octave)).toBeLessThan(2);
+  // Text still arrives, and the thread follows it right before the next frame.
+  await expect.poll(() => fromEnd(octave)).toBeLessThan(2);
 
   await octave.message.focus();
   await page.keyboard.type("A draft");

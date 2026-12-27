@@ -341,6 +341,13 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .settings nav [aria-current="true"] { background: var(--selected); color: var(--accent); }
 .settings .notification-option { display: flex; align-items: flex-start; gap: 12px; padding: 14px 0; cursor: pointer; font-size: 13px; font-weight: 550; }
 .notification-option small { display: block; margin-top: 5px; color: var(--sub); font-size: 12px; font-weight: 400; }
+.memory-note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--sub); }
+.settings-page section h3 { margin-top: 24px; }
+.memory-usage { margin: 0; display: grid; grid-template-columns: 150px minmax(0, 1fr); font-size: 13px; }
+.memory-usage dt, .memory-usage dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.memory-usage dt { color: var(--sub); }
+.memory-usage dd { font-variant-numeric: tabular-nums; }
+.memory-usage small { display: block; margin-top: 3px; font-size: 12px; color: var(--sub); }
 .settings-page { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 28px 24px 28px 34px; }
 .rows { margin-top: 6px; }
 .rows li { border-bottom: 1px solid var(--line); }

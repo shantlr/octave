@@ -90,7 +90,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       if (action.event.sequence !== workspace.sequence + 1) return { ...state, isStale: true };
       const next = applyEvent(workspace, action.event);
       const hasArrived = isOpen(next, state.awaitedId);
-      return { ...state, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, ideasAt: hasArrived ? undefined : state.ideasAt, unread: markUnread(state, action.event) };
+      return { ...state, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, ideasAt: hasArrived ? undefined : state.ideasAt, unread: markUnread(state, action.event) };
     }
   }
 }
@@ -147,6 +147,8 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
       return { ...next, quotas: [...workspace.quotas.filter(({ backendId }) => backendId !== event.quota.backendId), event.quota] };
     case "memory.changed":
       return next;
+    case "memory-settings.changed":
+      return { ...next, memorySettings: event.settings };
     case "default-agent.changed":
       return { ...next, defaultAgent: event.defaultAgent };
     case "idea.changed":

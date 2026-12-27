@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import { resolveAgent, type NotificationSettings, type AgentDefault, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Icon, Tile } from "./controls.tsx";
+import { MemorySettingsPage } from "./knowledge/memory-settings.tsx";
 
-export type SettingsPage = { section: "notifications" } | { section: "agents" } | { section: "projects"; projectId?: string };
+export type SettingsPage = { section: "notifications" } | { section: "agents" } | { section: "memory" } | { section: "projects"; projectId?: string };
 
 interface SettingsProps {
   revision: string | undefined;
   page: SettingsPage;
   workspace: WorkspaceSnapshot;
+  memoryVersion: number;
+  coreStopped: boolean;
   problem: string;
   onPage: (page: SettingsPage) => void;
   onClose: () => void;
@@ -35,6 +38,9 @@ export function Settings(props: SettingsProps) {
         <button aria-current={page.section === "projects"} onClick={() => onPage({ section: "projects" })}>
           <Icon name="projects" /> Projects
         </button>
+        <button aria-current={page.section === "memory"} onClick={() => onPage({ section: "memory" })}>
+          <Icon name="knowledge" /> Memory
+        </button>
         <button aria-current={page.section === "notifications"} onClick={() => onPage({ section: "notifications" })}>
           <Icon name="bell" /> Notifications
         </button>
@@ -42,6 +48,7 @@ export function Settings(props: SettingsProps) {
       </nav>
       <div className="settings-page" key={`${page.section} ${project?.id}`}>
         {page.section === "notifications" && <Notifications />}
+        {page.section === "memory" && <MemorySettingsPage workspace={workspace} memoryVersion={props.memoryVersion} disabled={props.coreStopped} />}
         {page.section === "agents" && (
           <>
             <h2>Agents</h2>

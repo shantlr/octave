@@ -75,7 +75,7 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
 /** Sends the draft that the Studio wrote. A permission request means that the agent does more than answer, so it is stopped. */
 async function send(purpose: string, { backendId }: AgentSelection) {
   const known = new Set((await workspace()).runs.map(({ id }) => id));
-  const attempt = ledger.reserve(backendId, `studio in the app: ${purpose}`, tokenLimit);
+  const attempt = await ledger.reserve(backendId, `studio in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const newest = async () => (await workspace()).runs.find(({ id }) => !known.has(id));
   let hasAsked = false;
@@ -146,7 +146,7 @@ async function claudeToFolder() {
   await button("Handoff").click();
   const design = page.getByRole("group", { name: "Design", exact: true });
   await design.getByRole("checkbox").check();
-  const attempt = ledger.reserve("claude-code", "studio in the app: brief beside designs", tokenLimit);
+  const attempt = await ledger.reserve("claude-code", "studio in the app: brief beside designs", tokenLimit);
   const startedAt = Date.now();
   const latest = async () => (await workspace()).briefWork.drafts.findLast((draft) => draft.discussionId === discussionId);
   try {

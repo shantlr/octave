@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { designPageIntro, designRequest, renderMessage, withoutDesignRequest, type AgentSelection, type CodeComment, type Entry, type PassageComment, type RunFailure, type RunUsage, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { DeliveryStatus, ReviewComment, UserMessageDelivery } from "../../decision-evidence.ts";
 import type { RunRates } from "../../pricing/rates.ts";
@@ -19,6 +19,8 @@ export interface Delivery {
   status: DeliveryStatus;
   isPrompt: number;
   isGenerated: number;
+  /** Sent while reporting was off, so nothing may be read out of it. */
+  wasOff: number;
   comments: ReviewComment[];
   gap: GapReason | null;
   gapState: GapState;
@@ -46,10 +48,15 @@ export interface StoredJob {
 
 export type JobEnd = "completed" | "cancelled" | "failed" | "uncertain";
 
-const columns = `submission_id AS submissionId, ref, discussion_id AS discussionId, run_id AS runId, session_id AS sessionId, entry_id AS entryId, position, status, is_prompt AS isPrompt, is_generated AS isGenerated, comments,
+const columns = `submission_id AS submissionId, ref, discussion_id AS discussionId, run_id AS runId, session_id AS sessionId, entry_id AS entryId, position, status, is_prompt AS isPrompt, is_generated AS isGenerated, was_off AS wasOff, comments,
   gap, gap_state AS gapState, gap_attempts AS gapAttempts, checked_at AS checkedAt`;
 
 const maxAttempts = 2;
+
+/** The tokens of one request. Without a complete report, it counts with its whole limit. */
+const countedTokens = `iif(json_extract(usage, '$.totalTokens') IS NULL OR json_extract(usage, '$.leftOut') IS NOT NULL, max(token_limit, coalesce(json_extract(usage, '$.totalTokens'), 0)), json_extract(usage, '$.totalTokens'))`;
+
+const countSaved = (outcomes: string | null) => (JSON.parse(outcomes ?? "[]") as string[]).filter((outcome) => outcome === "saved" || outcome === "replaced").length;
 
 /** Can only happen before the prompt is sent. Others can come at any time, so the connection says it for those. */
 const unsentFailures: ReadonlySet<RunFailure> = new Set(["not-installed", "start-failed", "start-timeout", "billing-unclear", "option-unavailable", "session-lost", "workspace-unavailable"]);
@@ -84,12 +91,12 @@ export class Ledger {
     return this.#deliveries(`discussion_id = ?`, discussionId);
   }
 
-  add({ submissionId, discussionId, runId, entryId, text, isPrompt, isGenerated }: { submissionId: string; discussionId: string; runId: string; entryId: string | null; text: string; isPrompt: boolean; isGenerated: boolean }) {
+  add({ submissionId, discussionId, runId, entryId, text, isPrompt, isGenerated, wasOff }: { submissionId: string; discussionId: string; runId: string; entryId: string | null; text: string; isPrompt: boolean; isGenerated: boolean; wasOff: boolean }) {
     this.#sql.run(
-      `INSERT INTO memory_deliveries (submission_id, ref, discussion_id, run_id, session_id, entry_id, position, status, is_prompt, is_generated, comments)
-       VALUES (?, ?, ?, ?, (SELECT session_id FROM runs WHERE id = ?), ?, ?, 'pending', ?, ?, ?)`,
+      `INSERT INTO memory_deliveries (submission_id, ref, discussion_id, run_id, session_id, entry_id, position, status, is_prompt, is_generated, was_off, comments)
+       VALUES (?, ?, ?, ?, (SELECT session_id FROM runs WHERE id = ?), ?, ?, 'pending', ?, ?, ?, ?)`,
       submissionId,
-      `m-${randomBytes(5).toString("hex")}`,
+      this.#nextRef(discussionId),
       discussionId,
       runId,
       runId,
@@ -97,8 +104,20 @@ export class Ledger {
       this.#sql.tick(),
       Number(isPrompt),
       Number(isGenerated),
+      Number(wasOff),
       JSON.stringify(this.#commentsOf(isPrompt ? "run_id" : "steer_id", isPrompt ? runId : submissionId, text)),
     );
+  }
+
+  /** What the next message of the discussion would be called, with its remarks. The same as `add` gives it, so a preview can show it. */
+  previewNext(discussionId: string, text: string): Pick<Delivery, "ref" | "comments"> {
+    return { ref: this.#nextRef(discussionId), comments: this.#commentsOf("draft", discussionId, text) };
+  }
+
+  /** From the number of messages before it. It says nothing about the message, and only means something inside of the discussion. */
+  #nextRef(discussionId: string) {
+    const { count } = this.#sql.get<{ count: number }>(`SELECT count(*) AS count FROM memory_deliveries WHERE discussion_id = ?`, discussionId)!;
+    return `m-${createHash("sha256").update(JSON.stringify([discussionId, count])).digest("hex").slice(0, 10)}`;
   }
 
   setRead(submissionId: string, { runId, entryId }: { runId: string; entryId: string }) {
@@ -153,6 +172,16 @@ export class Ledger {
     return this.#sql.run(`INSERT INTO memory_reports (key, discussion_id, run_id, read_through, items, status) VALUES (?, ?, ?, ?, ?, 'waiting') ON CONFLICT (key) DO NOTHING`, key, discussionId, runId, readThrough, JSON.stringify(items)) > 0;
   }
 
+  /** Nobody may save them later, when reporting is on again. */
+  dropWaitingReports() {
+    this.#sql.run(`UPDATE memory_reports SET status = 'done', outcomes = '["switched-off"]' WHERE status = 'waiting'`);
+  }
+
+  /** Whoever switches reporting off during a reply means its messages too. Like those sent afterwards, they are never read later. */
+  leaveOutUnchecked() {
+    this.#sql.run(`UPDATE memory_deliveries SET was_off = 1 WHERE checked_at IS NULL`);
+  }
+
   waitingReports(discussionId: string): StoredReport[] {
     const rows = this.#sql.all<Omit<StoredReport, "items"> & { items: string }>(`SELECT id, discussion_id AS discussionId, run_id AS runId, read_through AS readThrough, items FROM memory_reports WHERE discussion_id = ? AND status = 'waiting' ORDER BY id`, discussionId);
     return rows.map((row) => ({ ...row, items: JSON.parse(row.items) as unknown[] }));
@@ -164,7 +193,7 @@ export class Ledger {
 
   noteTool(connectionId: string, discussionId: string, { isOffered = false, calls = 0, inputCharacters = 0, noteCharacters = 0 }) {
     this.#sql.run(
-      `INSERT INTO memory_tool_use (connection_id, discussion_id, is_offered, calls, input_characters, note_characters) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO memory_tool_use (connection_id, discussion_id, is_offered, calls, input_characters, note_characters, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (connection_id) DO UPDATE SET is_offered = max(is_offered, excluded.is_offered), calls = calls + excluded.calls,
          input_characters = input_characters + excluded.input_characters, note_characters = note_characters + excluded.note_characters`,
       connectionId,
@@ -173,6 +202,7 @@ export class Ledger {
       calls,
       inputCharacters,
       noteCharacters,
+      Date.now(),
     );
   }
 
@@ -224,9 +254,38 @@ export class Ledger {
   /** A request that did not say what it used counts as its whole limit. */
   tokensSince(time: number) {
     return this.#sql.get<{ tokens: number }>(
-      `SELECT coalesce(sum(iif(json_extract(usage, '$.totalTokens') IS NULL OR json_extract(usage, '$.leftOut') IS NOT NULL, max(token_limit, coalesce(json_extract(usage, '$.totalTokens'), 0)), json_extract(usage, '$.totalTokens'))), 0) AS tokens FROM memory_jobs WHERE started_at > ?`,
+      `SELECT coalesce(sum(${countedTokens}), 0) AS tokens FROM memory_jobs WHERE started_at > ?`,
       time,
     )!.tokens;
+  }
+
+  /** When the first request that still counts leaves the 24 hours. */
+  oldestJobSince(time: number) {
+    return this.#sql.get<{ at: number | null }>(`SELECT min(started_at) AS at FROM memory_jobs WHERE started_at > ? AND (usage IS NOT NULL OR token_limit > 0)`, time)!.at;
+  }
+
+  jobsSince(time: number) {
+    return this.#sql.get<{ count: number }>(`SELECT count(*) AS count FROM memory_jobs WHERE started_at > ?`, time)!.count;
+  }
+
+  /** Newest first. */
+  latestJobs(limit: number) {
+    return this.#sql
+      .all<{ id: string; discussionId: string; startedAt: number; status: JobEnd | "running"; tokens: number | null; countedTokens: number; outcomes: string | null }>(
+        `SELECT id, discussion_id AS discussionId, started_at AS startedAt, status, json_extract(usage, '$.totalTokens') AS tokens, ${countedTokens} AS countedTokens, outcomes FROM memory_jobs ORDER BY rowid DESC LIMIT ?`,
+        limit,
+      )
+      .map(({ outcomes, ...job }) => ({ ...job, savedCount: countSaved(outcomes) }));
+  }
+
+  /** What agents did with the tool while they answered. */
+  reportsSince(time: number) {
+    const { replies, reports } = this.#sql.get<{ replies: number; reports: number }>(`SELECT count(*) AS replies, coalesce(sum(calls > 0), 0) AS reports FROM memory_tool_use WHERE is_offered = 1 AND started_at > ?`, time)!;
+    const rows = this.#sql.all<{ outcomes: string | null }>(
+      `SELECT report.outcomes FROM memory_reports AS report JOIN runs AS run ON run.id = report.run_id JOIN memory_tool_use AS tool ON tool.connection_id = run.connection_id WHERE tool.started_at > ?`,
+      time,
+    );
+    return { replies, reports, savedCount: rows.reduce((sum, { outcomes }) => sum + countSaved(outcomes), 0) };
   }
 
   usageRecords(scope: UsageScope): UsageRecord[] {
@@ -242,11 +301,12 @@ export class Ledger {
   }
 
   /** A review is one message with several remarks. Each is kept apart from the passage that it is about. */
-  #commentsOf(column: "run_id" | "steer_id", id: string, text: string): ReviewComment[] {
-    const passages = this.#sql.all<PassageComment>(`SELECT id, entry_id AS entryId, quote, place, places, text FROM passage_comments WHERE ${column} = ? ORDER BY rowid`, id);
+  #commentsOf(owner: "run_id" | "steer_id" | "draft", id: string, text: string): ReviewComment[] {
+    const where = owner === "draft" ? `discussion_id = ? AND run_id IS NULL AND steer_id IS NULL` : `${owner} = ?`;
+    const passages = this.#sql.all<PassageComment>(`SELECT id, entry_id AS entryId, quote, place, places, text FROM passage_comments WHERE ${where} ORDER BY rowid`, id);
     const code = this.#sql
       .all<Omit<CodeComment, "revision" | "discussionId" | "repositoryId" | "isAdded"> & { head: string | null; base: string | null; version: string }>(
-        `SELECT id, path, side, start_line AS start, end_line AS "end", repository_name AS repositoryName, excerpt, head, base, version, text FROM code_comments WHERE ${column} = ? ORDER BY rowid`,
+        `SELECT id, path, side, start_line AS start, end_line AS "end", repository_name AS repositoryName, excerpt, head, base, version, text FROM code_comments WHERE ${where} ORDER BY rowid`,
         id,
       )
       .map(({ head, base, version, ...comment }) => ({ ...comment, revision: { head, version, ...(base !== null && { base }) } }));

@@ -81,7 +81,7 @@ const tokensOf = async (discussionId: string | undefined) => reportedTokens((awa
 /** One reply in a discussion of its own, counted before it starts. */
 async function converse(name: string, selection: AgentSelection, prompt: string, during: () => Promise<void>) {
   await openDiscussion(selection);
-  const attempt = ledger?.reserve(selection.backendId, `steering in the app: ${name}`, tokenLimit);
+  const attempt = await ledger?.reserve(selection.backendId, `steering in the app: ${name}`, tokenLimit);
   const startedAt = Date.now();
   let end = "error";
   let tokens: number | null = null;
@@ -162,7 +162,7 @@ async function converseInTurn() {
 async function converseTogether() {
   const isLiveRun = (run: { status: string } | undefined) => run !== undefined && ["streaming", "waiting"].includes(run.status);
   const both = ["claude-code", "codex"] as const;
-  const attempts = ledger?.reserveTogether([...both], "steering in the app: both at once", tokenLimit) ?? [];
+  const attempts = await ledger?.reserveTogether([...both], "steering in the app: both at once", tokenLimit) ?? [];
   const startedAt = Date.now();
   const begin = async (selection: AgentSelection, prompt: string) => {
     await openDiscussion(selection);

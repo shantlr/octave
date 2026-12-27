@@ -1,0 +1,134 @@
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { git, write } from "../support/repository.ts";
+import { commit, eventually, head, mergeAndDie } from "./fixture.ts";
+import { cleaned, close, folder, known, merge, open, parentsOf, prepared } from "./setup.ts";
+
+test("removes the checkout after the merge and keeps the branch, the history and the comparison", async () => {
+  const { octave, root, checkout, branch, discussionId, source } = await prepared();
+  write(checkout, { "node_modules/a.js": "1" });
+  expect(await merge(octave, discussionId, { removesCheckout: true })).toMatchObject({ status: "merged" });
+  await cleaned(octave, discussionId);
+  expect(octave.found(discussionId).completion!.cleanup).toEqual({ state: "removed", issue: null });
+  expect(existsSync(checkout)).toBe(false);
+  expect(git(root, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+  expect(head(root, branch)).toBe(source);
+  expect(octave.workspace().entries.some((entry) => entry.discussionId === discussionId)).toBe(true);
+  expect(await octave.complete({ type: "completion.files", discussionId })).toMatchObject({ status: "loaded", changes: { files: [{ path: "price.txt" }] } });
+  await close(octave);
+  const again = open();
+  await again.core.readImplementation({ type: "implementation.look", repositoryId: again.workspace().repositories[0]!.id });
+  await eventually(async () => (await again.look(discussionId)).status === "started", "the start");
+  expect(again.found(discussionId)).toMatchObject({ issue: null, completion: { status: "merged", cleanup: { state: "removed" } } });
+  expect(existsSync(checkout)).toBe(false);
+});
+
+test("keeps ignored files that may be the only copy until the person agrees to lose exactly those", async () => {
+  const { octave, root, checkout, discussionId } = await prepared();
+  write(checkout, { ".env": "secret\n", "node_modules/a.js": "1" });
+  const { ignored } = await octave.preview(discussionId);
+  expect(ignored).toMatchObject({ rebuildable: ["node_modules/"], personal: [".env"], personalCount: 1 });
+  expect(await merge(octave, discussionId, { removesCheckout: true })).toMatchObject({ status: "merged" });
+  await cleaned(octave, discussionId);
+  expect(octave.found(discussionId).completion).toMatchObject({ status: "merged", cleanup: { state: "pending", issue: { code: "ignored-files", message: expect.stringContaining(".env") } } });
+  expect(readFileSync(join(checkout, ".env"), "utf8")).toBe("secret\n");
+  const merged = head(root, "main");
+
+  expect(await octave.complete({ type: "completion.keep", discussionId })).toEqual({ status: "accepted" });
+  expect(octave.found(discussionId).completion!.cleanup.state).toBe("kept");
+  expect(await octave.complete({ type: "completion.clean-up", discussionId, ignoredVersion: ignored!.version })).toEqual({ status: "accepted" });
+  await cleaned(octave, discussionId);
+  expect(octave.found(discussionId).completion!.cleanup.state).toBe("removed");
+  expect(existsSync(checkout)).toBe(false);
+  expect(head(root, "main")).toBe(merged);
+});
+
+test("a program, new edits and new commits each stop the cleanup, and trying again never merges again", async () => {
+  const { octave, root, checkout, discussionId } = await prepared();
+  write(checkout, { ".env": "secret\n" });
+  const { version } = (await octave.preview(discussionId)).ignored!;
+  const terminal = spawn("/bin/sleep", ["60"], { cwd: checkout, stdio: "ignore" });
+  await new Promise((done) => terminal.once("spawn", done));
+  const issue = () => octave.found(discussionId).completion!.cleanup.issue?.code;
+  const retry = async () => {
+    await octave.complete({ type: "completion.clean-up", discussionId, ignoredVersion: null });
+    await cleaned(octave, discussionId);
+  };
+  try {
+    await merge(octave, discussionId, { removesCheckout: true, ignoredVersion: version });
+    await cleaned(octave, discussionId);
+    expect(issue()).toBe("process-inside");
+  } finally {
+    terminal.kill();
+  }
+  await new Promise((done) => (terminal.exitCode !== null || terminal.signalCode !== null ? done(null) : terminal.once("exit", done)));
+  const merged = head(root, "main");
+  write(checkout, { "late.txt": "1\n" });
+  await retry();
+  expect(issue()).toBe("untracked-files");
+  const late = commit(checkout, {});
+  await retry();
+  expect(issue()).toBe("branch-advanced");
+  git(checkout, "reset", "--quiet", "--hard", merged);
+  git(root, "reset", "--quiet", "--hard", `${merged}~1`);
+  await retry();
+  expect(issue()).toBe("not-integrated");
+  git(root, "reset", "--quiet", "--hard", merged);
+  await retry();
+  expect(octave.found(discussionId).completion!.cleanup.state).toBe("removed");
+  expect(head(root, "main")).toBe(merged);
+  expect(git(root, "cat-file", "-t", late).trim()).toBe("commit");
+});
+
+test.each(["recorded", "moved", "settled"] as const)("killed after “%s”, the next start finds out what happened and does not merge again", async (killAt) => {
+  const { octave, root, checkout, discussionId, source, start } = await prepared();
+  const target = commit(root, { "other.txt": "1\n" });
+  const { token } = await octave.preview(discussionId);
+  await close(octave);
+  const command = { type: "completion.merge", discussionId, operationId: "killed", token: token!, removesCheckout: true, ignoredVersion: null } as const;
+  expect(await mergeAndDie({ folder, killAt, command })).toBe("SIGKILL");
+  const after = head(root, "main");
+  expect(after === target).toBe(killAt === "recorded");
+
+  const again = open();
+  await eventually(() => again.found(discussionId).completion?.status !== "merging", "the look at Git");
+  if (killAt === "recorded") {
+    expect(again.found(discussionId).completion).toBeNull();
+    expect(existsSync(checkout)).toBe(true);
+    // The old click cannot come back.
+    expect(await again.complete(command)).toEqual({ status: "rejected", reason: "not-merged" });
+    expect(await merge(again, discussionId)).toMatchObject({ status: "merged" });
+  } else {
+    await cleaned(again, discussionId);
+    expect(again.found(discussionId).completion).toMatchObject({ status: "merged", result: after, cleanup: { state: "removed" } });
+    expect(await again.complete(command)).toEqual({ status: "merged", duplicate: true });
+    expect(head(root, "main")).toBe(after);
+  }
+  // Also when Octave was gone before it could write it down.
+  await eventually(() => known(again, discussionId).includes(`it is merged into main. Git shows commit ${source.slice(0, 7)} there.`), "the evidence");
+  expect(parentsOf(root, "main")).toEqual([target, source]);
+  expect(git(root, "rev-list", "--count", "--merges", `${start}..main`).trim()).toBe("1");
+  expect(git(root, "status", "--porcelain")).toBe("");
+});
+
+test("an outcome that Git cannot explain waits for the person", async () => {
+  const { octave, root, discussionId } = await prepared();
+  const { token } = await octave.preview(discussionId);
+  await close(octave);
+  await mergeAndDie({ folder, killAt: "recorded", command: { type: "completion.merge", discussionId, operationId: "killed", token: token!, removesCheckout: false, ignoredVersion: null } });
+  // As if Git had been stopped while it wrote the files.
+  writeFileSync(join(root, "price.txt"), "11\n");
+  const again = open();
+  await eventually(() => again.found(discussionId).completion?.status === "uncertain", "the look at Git");
+  expect(again.found(discussionId).completion!.issue!.code).toBe("files-uncertain");
+  expect(await merge(again, discussionId, { token: "any" })).toEqual({ status: "rejected", reason: "already-started" });
+  const moved = commit(root, { "price.txt": "10\n", "other.txt": "1\n" });
+  await again.complete({ type: "completion.check", discussionId });
+  expect(again.found(discussionId).completion!.issue!.code).toBe("target-moved");
+  await again.complete({ type: "completion.discard", discussionId });
+  expect(again.found(discussionId).completion).toBeNull();
+  expect(head(root, "main")).toBe(moved);
+  expect(await merge(again, discussionId)).toMatchObject({ status: "merged" });
+});

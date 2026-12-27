@@ -1,4 +1,4 @@
-import { isScenarioName, profileKinds, type ProfileKind, type ScenarioName } from "@octave/contracts";
+import { isScenarioName, profileKinds, type MemorySettings, type ProfileKind, type ScenarioName } from "@octave/contracts";
 
 /** `replay` plays recordings of real agents. `stand-in` runs the real adapters above agents that a test plays. Only `live` can use a subscription. */
 export type AgentAccess = { mode: "live" } | { mode: "replay"; recordings: string } | { mode: "stand-in"; bridge: string; home: string; sockets: Record<"claude-code" | "codex", string> };
@@ -21,15 +21,8 @@ export interface Launch {
   rendererUrl?: string;
   /** Without it, there are only sample agents. */
   agents?: AgentAccess;
-  /** Lets agents report knowledge. Missing means off. Only for development and tests. */
-  memory?: MemoryAccess;
-  /** A module that plays the storage of project knowledge. Only for tests and live tests. The installed app has no launch settings, so it cannot name one. */
-  memoryStandIn?: string;
-}
-
-export interface MemoryAccess {
-  /** An allowance for requests of their own in any 24 hours, which look again at what no agent reported. Without it, there are none. */
-  tokensPerDay?: number;
+  /** What a profile starts with where nobody has changed the settings of the memory. The installed app names nothing, and so has the defaults. */
+  memory?: Partial<MemorySettings>;
 }
 
 export const launchVariable = "OCTAVE_LAUNCH";
@@ -52,7 +45,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, memoryStandIn } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -67,10 +60,8 @@ export function parseLaunch(json: string | undefined): Launch {
   if (rendererUrl !== undefined && (kind !== "development" || typeof rendererUrl !== "string" || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(rendererUrl))) {
     throw new LaunchError("The renderer address is not valid");
   }
-  if (memoryStandIn !== undefined && typeof memoryStandIn !== "string") throw new LaunchError("The memory setting is not valid");
 
   return {
-    ...(memoryStandIn !== undefined && { memoryStandIn }),
     ...(agents !== undefined && { agents: parseAgents(agents, kind as ProfileKind) }),
     ...(memory !== undefined && { memory: parseMemory(memory) }),
     profile: { id, root, kind: kind as ProfileKind },
@@ -97,11 +88,11 @@ function parseAgents(value: unknown, kind: ProfileKind): AgentAccess {
   throw new LaunchError("The agent setting is not valid");
 }
 
-function parseMemory(value: unknown): MemoryAccess {
-  const { tokensPerDay } = object(value);
-  if (tokensPerDay === undefined) return {};
-  if (typeof tokensPerDay !== "number" || !Number.isSafeInteger(tokensPerDay) || tokensPerDay <= 0) throw new LaunchError("The allowance for the memory is not valid");
-  return { tokensPerDay };
+function parseMemory(value: unknown): Partial<MemorySettings> {
+  const { isCapturing, backgroundTokens } = object(value);
+  if (isCapturing !== undefined && typeof isCapturing !== "boolean") throw new LaunchError("The memory setting is not valid");
+  if (backgroundTokens !== undefined && (typeof backgroundTokens !== "number" || !Number.isSafeInteger(backgroundTokens) || backgroundTokens < 0)) throw new LaunchError("The allowance for the memory is not valid");
+  return { ...(isCapturing !== undefined && { isCapturing }), ...(backgroundTokens !== undefined && { backgroundTokens }) };
 }
 
 function object(value: unknown) {

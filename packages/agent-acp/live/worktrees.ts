@@ -150,7 +150,7 @@ const expect = (isTrue: boolean, text: string) => {
 try {
   console.log("— Both edit and commit at the same time");
   const bindings = await Promise.all(chosen.map((id) => worktrees.prepare({ ...keyOf(id), location: repository, baseRef: "main" })));
-  const attempts = ledger.reserveTogether(chosen, "worktrees: edit and commit", tokenLimit);
+  const attempts = await ledger.reserveTogether(chosen, "worktrees: edit and commit", tokenLimit);
   await Promise.all(
     chosen.map(async (backendId, index) => {
       const { path } = bindings[index]!;
@@ -203,7 +203,7 @@ console.log(problems.length === 0 ? "\nPassed." : `\n${problems.length} not as e
 process.exitCode = problems.length === 0 ? 0 : 1;
 
 async function crash(backendId: BackendId, path: string) {
-  const attempt = ledger.reserve(backendId, "worktrees: killed during a command", tokenLimit);
+  const attempt = await ledger.reserve(backendId, "worktrees: killed during a command", tokenLimit);
   const startedAt = performance.now();
   const prompt = "Run exactly this one command in the foreground and wait for it: sleep 25 && echo late >> price.txt";
   const holder = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", import.meta.filename, "--hold", JSON.stringify({ root, key: keyOf(backendId), backendId, prompt })], { stdio: ["ignore", "pipe", "inherit"] });

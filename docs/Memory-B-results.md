@@ -1,6 +1,6 @@
 # Memory B results
 
-A message can bring along what earlier discussions settled, and a Knowledge pane shows, corrects and excludes it. The storage is [Memory A](Memory-A-results.md). Most tests and the live test still use a stand-in with sample knowledge.
+A message can bring along what earlier discussions settled, and a Knowledge pane shows, corrects and excludes it. The storage is [Memory A](Memory-A-results.md). What is said about a stand-in below is history: since [Memory C](Memory-C-results.md) every test uses the real storage.
 
     your message ──► words ──► MemoryPort.read ──► choose ──┬─► preview in the pane
                                                             └─► the message itself (same code)
@@ -65,9 +65,7 @@ Sending changed for every message, so `pnpm live:desktop` (36,738 tokens) and `p
 
 ## Limits
 
-- Only a few tests use the real storage. The live test does not yet.
 - After an exclusion, every later change of the agent also leaves out replies that came after the fresh start, because nothing records when something was taken back.
-- A restart forgets what a session was started without. That can start a session fresh once more than needed.
 - Whether a message of yours says the same as an excluded entry is decided by two thirds of its words. Very different words get through.
 - An earlier message shows the words of now, marked "Changed since". The contract has no way to read the words of then.
 - The list is sorted again when a reply is complete. A menu that is open at that moment closes.
@@ -78,10 +76,4 @@ Sending changed for every message, so `pnpm live:desktop` (36,738 tokens) and `p
 
 It is connected since 2026-12-26: Octave always has a storage now, so the button is always there. Tests put A and B together in `end-to-end.test.ts` and `memory.spec.ts`. A decision that is saved while a session goes on reaches it with the next message.
 
-Still to do:
-
-1. Run `recall.test.ts`, the other scenarios and `live:memory` with the real storage, then remove `memoryStandIn` and `memoryPort`.
-2. A decision that an agent got before knowledge existed is not in its record, so excluding it does not start that session fresh. Handle this for sessions from before the merge.
-3. The storage leaves out of `sent` and `manifest` what a discussion may no longer see. Nothing can stop being shared today. Once it can, the session has to start fresh, so the storage must still name it.
-4. With capture switched on, a short reference note is added in `#connect`, which is not in "Exact text".
-5. A linked project gives no knowledge in the real storage. The stand-in does, so its tests are wider than that.
+The open points of this section are done, see [Memory C](Memory-C-results.md#what-memory-b-had-left-open).

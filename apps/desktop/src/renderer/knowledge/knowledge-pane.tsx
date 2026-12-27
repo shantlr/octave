@@ -92,12 +92,12 @@ export function KnowledgePane({ discussion, workspace, agent, memoryVersion, con
 const exception = "Something narrower on this topic holds here instead, where the two disagree.";
 
 function Next({ preview, discussionId, workspace, memoryVersion, actions }: { preview: KnowledgePreview; discussionId: string; workspace: WorkspaceSnapshot; memoryVersion: number; actions: ItemActions }) {
-  const { used, excluded, session, context, limit } = preview;
+  const { used, excluded, session, context, before, after, limit } = preview;
   const runs = workspace.runs.filter((run) => run.discussionId === discussionId);
   const isWorking = runs.some(({ status }) => isLive(status));
   return (
     <>
-      <p className="lead">{isWorking ? "The agent is working. A message to it now goes out as it is. This applies from the next reply." : describeSession(session, used)}</p>
+      <p className="lead">{isWorking ? "The agent is working. A message to it now brings no new knowledge. This applies from the next reply." : describeSession(session, used)}</p>
       <ul>
         {used.map(({ item, use, hasException }) => (
           <KnowledgeEntry key={item.id} item={item} status={uses[use]} note={hasException && exception} actions={actions} />
@@ -113,12 +113,15 @@ function Next({ preview, discussionId, workspace, memoryVersion, actions }: { pr
           </ul>
         </section>
       )}
-      {context !== "" && (
+      {(before !== "" || after !== "") && (
         <details>
-          <summary>
-            Exact text · {context.length.toLocaleString("en")} of {limit.toLocaleString("en")} characters
-          </summary>
-          <pre>{context}</pre>
+          <summary>Exact text · {(before.length + after.length).toLocaleString("en")} characters</summary>
+          <p>
+            Knowledge takes {context.length.toLocaleString("en")} of {limit.toLocaleString("en")} characters.
+          </p>
+          {before !== "" && <pre aria-label="Before your message">{before}</pre>}
+          <p className="message-place">Your message</p>
+          {after !== "" && <pre aria-label="After your message">{after}</pre>}
         </details>
       )}
       <Past runs={runs} discussionId={discussionId} workspace={workspace} memoryVersion={memoryVersion} actions={actions} />

@@ -521,7 +521,7 @@ export class Store {
     };
   }
 
-  snapshot(): Omit<WorkspaceSnapshot, "sequence" | "catalog"> {
+  snapshot(): Omit<WorkspaceSnapshot, "sequence" | "catalog" | "memorySettings"> {
     const discussions = this.#discussions();
     const pages = discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => ({ id, ...this.history(id, null) }));
     const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts`) as { discussionId: string; text: string }[];

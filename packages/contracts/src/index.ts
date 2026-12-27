@@ -19,13 +19,13 @@ import { parseCompletionCommand, type CompletionBridge, type CompletionCommand, 
 import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import { parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
-import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults } from "./memory.ts";
+import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
 import type { AgentQuota } from "./quota.ts";
 import { parseReviewCommand, type CodeComment, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ChooseRepositoryCommand } from "./review.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
 import type { ReplyUsage } from "./usage.ts";
 
-export const scenarioNames = ["empty", "busy-workspace", "interrupted-agent", "long-history"] as const;
+export const scenarioNames = ["empty", "busy-workspace", "project-knowledge", "interrupted-agent", "long-history"] as const;
 export type ScenarioName = (typeof scenarioNames)[number];
 
 export function isScenarioName(value: unknown): value is ScenarioName {
@@ -130,6 +130,7 @@ export interface WorkspaceSnapshot {
   sidebarWidth: number;
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
+  memorySettings: MemorySettings;
 }
 
 export type WorkspaceChange =

@@ -50,7 +50,7 @@ const connector = new AcpConnector({
 
 try {
   const selection = { backendId: "claude-code", modelId: values.model, thinkingId: null };
-  const attempt = ledger.reserve(selection.backendId, `brief: ${name}`, tokenLimit);
+  const attempt = await ledger.reserve(selection.backendId, `brief: ${name}`, tokenLimit);
   const startedAt = performance.now();
   let reply = "";
   let usage: RunUsage | undefined;

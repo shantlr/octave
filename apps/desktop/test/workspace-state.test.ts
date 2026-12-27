@@ -26,6 +26,7 @@ const workspace: WorkspaceSnapshot = {
   sidebarWidth: 246,
   catalog: { backends: [] },
   defaultAgent: null,
+  memorySettings: { isCapturing: true, backgroundTokens: 0 },
 };
 
 function play(...actions: (Action | WorkspaceChange)[]) {

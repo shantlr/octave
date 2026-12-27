@@ -31,7 +31,7 @@ test("an agent reports during its turn, and another discussion knows it without 
 });
 
 test("without the switch a prompt is as it was, and only what was sent is on record", () => {
-  const app = start({ memory: {} });
+  const app = start({ memory: { defaults: { isCapturing: false } } });
   const connection = app.submit(history);
   expect(connection.run.prompt).toBe(history);
   expect(connection.run.tool).toBeUndefined();
@@ -160,7 +160,9 @@ test("steering: a read message counts, an uncertain and a returned one never do,
   expect(app.edit(app.items()[0]!, { action: "undo" })).toBe("saved");
   for (const item of items) connection.report({ ...item, statement: `Again: ${item.statement}` });
   connection.complete();
-  expect(app.states("sidebar", "order search icon")).toEqual([]);
+  // Only its own discussion hears that it was taken back, because the agent there can have read the words.
+  expect(app.states("sidebar", "order search icon")).toEqual(["withdrawn: Keep the project order stable"]);
+  expect(app.states("redesign", "order search icon")).toEqual([]);
   expect(app.outcomes().filter((outcome) => outcome === "saved")).toHaveLength(1);
   app.core.close();
 });

@@ -10,7 +10,9 @@ interface Received {
 
 const model = "claude-haiku-5-5";
 const webFetch: { name: string; input: Frame } = { name: "WebFetch", input: { url: "https://example.com", prompt: "heading" } };
-const applied = { settings: "settings_applied", disallowedTools: "disallowed_tools_applied", additionalDirectories: "additional_directories_applied" };
+type Servers = Record<string, { url: string; headers: Record<string, string> }>;
+type Hooks = Record<string, { matcher?: string; hookCallbackIds: string[] }[]>;
+const applied = { settings: "settings_applied", disallowedTools: "disallowed_tools_applied", additionalDirectories: "additional_directories_applied", mcpServers: "mcp_servers_applied" };
 
 /**
  * Plays Claude Code below its adapter 0.119.2, one frame at a time. The order of frames is that of a real run
@@ -37,6 +39,9 @@ export class FakeClaude {
   mode: unknown;
   #total = 0;
   #answers = new Map<string, (response: Frame) => void>();
+  #servers: Servers = {};
+  #hooks: Hooks = {};
+  #listed: Promise<unknown> = Promise.resolve();
   #waiters: (() => void)[] = [];
 
   start(program: Program) {
@@ -78,6 +83,8 @@ export class FakeClaude {
   #answer(request: Frame): Frame {
     switch (request["subtype"]) {
       case "initialize":
+        this.#servers = (request["mcpServers"] ?? {}) as Servers;
+        this.#hooks = (request["hooks"] ?? {}) as Hooks;
         return {
           // The SDK ends the session when Claude Code does not confirm what the request carried.
           ...Object.fromEntries(Object.entries(applied).flatMap(([name, answer]) => (request[name] === undefined ? [] : [[answer, true]]))),
@@ -105,6 +112,38 @@ export class FakeClaude {
       default:
         return {};
     }
+  }
+
+  /** Calls a tool that Octave offers, over the connection that the adapter opened for it. */
+  async callTool(server: string, name: string, input: unknown) {
+    await this.#listed;
+    const id = randomUUID();
+    const tool = { name: `mcp__${server}__${name}`, input };
+    this.usesTool(id, tool);
+    // The adapter learns from these which session the call belongs to.
+    for (const { matcher, hookCallbackIds } of this.#hooks["PreToolUse"] ?? []) {
+      if (matcher && !new RegExp(`^(?:${matcher})$`).test(tool.name)) continue;
+      for (const callbackId of hookCallbackIds) {
+        const requestId = `hook-${callbackId}-${id}`;
+        const answered = new Promise((resolve) => this.#answers.set(requestId, resolve));
+        this.send({ type: "control_request", request_id: requestId, request: { subtype: "hook_callback", callback_id: callbackId, tool_use_id: id, input: { hook_event_name: "PreToolUse", session_id: this.sessionId, transcript_path: "/", cwd: "/", tool_name: tool.name, tool_input: input, tool_use_id: id } } });
+        await answered;
+      }
+    }
+    const answer = await this.#request(server, "tools/call", { name, arguments: input }, { "claudecode/toolUseId": id });
+    this.toolEnds(id);
+    return answer;
+  }
+
+  async #request(server: string, method: string, params: Frame, meta: Frame = {}) {
+    const { url, headers } = this.#servers[server]!;
+    const version = "2026-07-28";
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": version, "Mcp-Method": method, ...(typeof params["name"] === "string" && { "Mcp-Name": params["name"] }) },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}, ...meta } } }),
+    });
+    return response.text();
   }
 
   /** Waits until this many messages reached the agent. */
@@ -152,6 +191,7 @@ export class FakeClaude {
   }
 
   init() {
+    this.#listed = Promise.allSettled(Object.keys(this.#servers).map((server) => this.#request(server, "tools/list", {})));
     this.send({ type: "system", subtype: "init", model, permissionMode: "default", capabilities: ["msg_lifecycle_v1", "interrupt_receipt_v1", "interrupt_cancel_queued_v1"], tools: [], mcp_servers: [], slash_commands: [], skills: [], plugins: [], cwd: "/", apiKeySource: "none", output_style: "default" });
   }
 
@@ -169,7 +209,7 @@ export class FakeClaude {
     this.send({ type: "assistant", parent_tool_use_id: null, message: { ...message, content: [{ type: "text", text }] } });
   }
 
-  usesTool(id: string, { name, input } = webFetch) {
+  usesTool(id: string, { name, input }: { name: string; input: unknown } = webFetch) {
     this.send({ type: "assistant", parent_tool_use_id: null, message: { id: randomUUID(), type: "message", role: "assistant", model, content: [{ type: "tool_use", id, name, input }], stop_reason: null, usage: {} } });
   }
 

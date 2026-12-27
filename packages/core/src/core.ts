@@ -67,10 +67,10 @@ export interface CoreOptions {
   downloadPrices?: () => Promise<string>;
   /** Holds the checkouts of all implementations of this profile, and nothing else. Without it, nothing can be implemented. */
   implementationFolder?: string;
-  /** What agents may report, and what may be spent on it. Without it, nothing is captured. */
+  /** What a new profile starts with, and how requests in the background work. Without it, agents may report, and there are no such requests. */
   memory?: MemoryOptions;
-  /** Takes the place of the storage of project knowledge in a test. */
-  memoryPort?: (store: Store) => MemoryPort;
+  /** For a test that writes records by itself. It belongs to the core from then on. */
+  store?: Store;
   /** Runs when a step of a merge is on disk. Tests use it to stop there. */
   afterCompletionStep?: (step: CompletionStep) => void | Promise<void>;
 }
@@ -145,12 +145,12 @@ export class Core {
 
   constructor(options: CoreOptions) {
     this.#options = options;
-    this.#store = new Store(options.databasePath, undefined, options.backupBeforeMigration);
+    this.#store = options.store ?? new Store(options.databasePath, undefined, options.backupBeforeMigration);
     this.#recall = new Recall({
       store: this.#store,
-      port: options.memoryPort?.(this.#store) ?? this.#store.memory,
       change: (work) => this.#change(work),
       introductionFor: (discussionId) => this.#implementations?.introductionFor(discussionId),
+      noteFor: (...message) => this.#memory.previewNote(...message),
     });
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
     this.#designs = new Designs({ store: this.#store, accept: (work) => this.#accept(work) });
@@ -258,7 +258,7 @@ export class Core {
     switch (command.type) {
       case "workspace.get": {
         const snapshot = this.#store.snapshot();
-        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, runs: snapshot.runs.map((run) => this.#withLiveDetails(run)) };
+        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, memorySettings: this.#memory.settings, runs: snapshot.runs.map((run) => this.#withLiveDetails(run)) };
       }
       case "draft.save":
         return this.#saveDraft(command.discussionId, command.text);
@@ -352,6 +352,11 @@ export class Core {
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return this.#accept(() => (this.#store.removeComment(discussionId, commentId) ? [{ type: "comments.removed", commentIds: [commentId] }] : []));
       }
+      case "memory.save-settings":
+        this.#memory.saveSettings(command.settings);
+        return { status: "accepted" };
+      case "memory.usage":
+        return this.#memory.usage();
       case "memory.preview":
         this.#lifecycle.noteInterest();
         return this.#recall.handle(command);
@@ -498,7 +503,7 @@ export class Core {
   }
 
   #seed() {
-    const { projects, discussions, submission, defaultAgent, history } = this.#options.scenario;
+    const { projects, discussions, submission, defaultAgent, history, knowledge } = this.#options.scenario;
     this.#store.transaction(() => {
       projects.forEach((project, position) => this.#store.addProject(project, position));
       discussions.forEach(({ draft, ...discussion }, position) => {
@@ -509,6 +514,8 @@ export class Core {
       if (defaultAgent && !this.#store.hasDefaultAgent()) this.#store.saveDefaultAgent(defaultAgent);
     });
     if (submission) this.#submit({ ...submission, selection: sampleSelection, origin: "scenario" });
+    // Last, because it can come from that message.
+    if (knowledge) this.#store.transaction(() => knowledge.forEach((sample) => this.#store.memory.addSample(sample)));
   }
 
   #seedHistory(discussionId: string, turns: number) {
