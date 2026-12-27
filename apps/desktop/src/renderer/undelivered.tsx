@@ -54,7 +54,7 @@ function Undelivered({ steer, live, agent, disabled, nameOf, onEditing, onEdited
     const isDone = await attempt(() => window.octave.resolveSteer(steer.id, "edit"));
     if (!isDone) return onEditing(undefined);
     // The same words are a new message from now on.
-    forgetSubmission(steer.discussionId);
+    forgetSubmission(steer.discussionId, steer.id);
     onEdited();
   };
 

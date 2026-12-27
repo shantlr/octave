@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
-import { codex, home, model, octave, personal, server, talk } from "./launch-setup.ts";
+import { expect } from "vitest";
+import { codex, test } from "./launch-setup.ts";
 
-test("the other restrictions and the personal files stay", () => {
+test.concurrent("the other restrictions and the personal files stay", ({ launch }) => {
+  const { home, octave, personal, server } = launch;
   personal(server(), `[mcp_servers.web]\nurl = "http://127.0.0.1:9/mcp"`);
   const before = readFileSync(join(home, ".codex", "config.toml"), "utf8");
   const env = octave().env!;
@@ -14,12 +15,14 @@ test("the other restrictions and the personal files stay", () => {
   expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toBe(before);
 });
 
-test("Codex does not start when its servers cannot be read", () => {
+test.concurrent("Codex does not start when its servers cannot be read", ({ launch }) => {
+  const { octave, personal } = launch;
   personal("this is not = = toml");
   expect(octave).toThrow();
 });
 
-test("Codex delivers discussion instructions to the model on new sessions and on resume of older ones", async () => {
+test.concurrent("Codex delivers discussion instructions to the model on new sessions and on resume of older ones", async ({ launch }) => {
+  const { model, octave, personal, talk } = launch;
   personal();
   const { sessionId } = await talk(octave());
   const marker = "thinking and design partner in an Octave discussion";

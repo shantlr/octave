@@ -1,5 +1,6 @@
-import { branchNameOf, type ImplementationResults, type RepositoryDelivery } from "@octave/contracts";
-import { useEffect, useState } from "react";
+import { branchNameOf, type RepositoryDelivery } from "@octave/contracts";
+import { useState } from "react";
+import { useBase } from "../implementation/use-base.ts";
 import { Select } from "../select.tsx";
 import "./completion.css";
 
@@ -8,22 +9,11 @@ export const noDelivery: RepositoryDelivery = { mode: null, targetRef: null, rem
 const modeNames = { ask: "Ask at the first merge", local: "Direct local merge", manual: "Manual" };
 
 /** How finished work of one repository gets into a branch. Stands below the repository in the settings of its project. */
-export function DeliveryFields({ repositoryId, name, delivery, ownBranches, onChange }: { repositoryId: string; name: string; delivery: RepositoryDelivery; /** Of implementations, which cannot be a destination. */ ownBranches: ReadonlySet<string>; onChange: (delivery: RepositoryDelivery) => void }) {
+export function DeliveryFields({ repositoryId, name, delivery, onChange }: { repositoryId: string; name: string; delivery: RepositoryDelivery; onChange: (delivery: RepositoryDelivery) => void }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [look, setLook] = useState<ImplementationResults["implementation.look"]>();
-  useEffect(() => {
-    if (!isOpen) return;
-    let isCurrent = true;
-    void window.octave.implementations.look(repositoryId).then(
-      (found) => isCurrent && setLook(found),
-      () => {},
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [repositoryId, isOpen]);
+  const { look } = useBase(isOpen ? repositoryId : undefined);
   const { mode, targetRef, removesCheckout } = delivery;
-  const branches = look?.status === "found" ? look.base.branches.filter(({ ref }) => !ownBranches.has(ref)).map(({ ref }) => ref) : [];
+  const branches = look?.status === "found" ? look.base.branches.filter(({ canReceive }) => canReceive).map(({ ref }) => ref) : [];
   const isMissing = look?.status === "found" && targetRef !== null && !branches.includes(targetRef);
 
   return (
@@ -37,7 +27,7 @@ export function DeliveryFields({ repositoryId, name, delivery, ownBranches, onCh
           options={[{ value: "", label: "Ask at each start" }, ...(targetRef !== null && !branches.includes(targetRef) ? [{ value: targetRef, label: branchNameOf(targetRef) }] : []), ...branches.map((ref) => ({ value: ref, label: branchNameOf(ref) }))]}
           onChange={(value) => onChange({ ...delivery, targetRef: value || null })}
         />
-        {isMissing && <p role="alert">There is no local branch {branchNameOf(targetRef)} any more. Choose another one.</p>}
+        {isMissing && <p role="alert">The local branch {branchNameOf(targetRef)} is unavailable as a destination. Choose another one.</p>}
         <label>
           <input type="checkbox" checked={removesCheckout} onChange={({ target }) => onChange({ ...delivery, removesCheckout: target.checked })} /> Remove the worktree after a merge
         </label>

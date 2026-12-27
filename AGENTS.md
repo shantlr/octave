@@ -1,18 +1,29 @@
 # Working on Octave
 
-## Prefer deterministic fixes
+## Design and review changes
 
-When possible, prevent recurring problems in code through automation, validation or safeguards. Avoid relying on people or agents to remember a manual step. Use written instructions for decisions that need judgment or steps that cannot be automated.
+Use the [engineering principles and review checklist](docs/engineering-principles.md) when designing or reviewing a change. Split code where responsibilities or state lifetimes differ. Treat file size as a prompt to inspect the code. Check what happens to user input when an operation fails, arrives late or outlives its screen.
 
-## Always finish with live tests
+## Fix bugs at their source
 
-Before you report that work is ready, run it with the real Claude Code and Codex. Patrick has approved this for good, so do not ask first. Work that no agent run can reach, such as documents or pure styling, needs none. Say so in the report.
+Investigate the root cause of every bug. Reproduce the failure when possible, trace where the system first allowed the wrong behavior and check which other paths share that cause. After two unsuccessful fixes, add targeted logs before trying another fix.
 
-1. Pass `pnpm typecheck`, `pnpm test` and the end-to-end scenarios of the change first. They cost nothing. On macOS, run the full suite with process inspection allowed (`/bin/ps` and `lsof`).
-2. Run the live tests that touch the change. The list is in the [README](README.md#check). `pnpm live:all desktop memory` runs several side by side. `pnpm live:desktop` belongs to every change in how messages are sent, sessions continue or agents are switched.
-3. If none covers the new behavior, add one beside the others in `packages/agent-acp/live`. Give it `--rehearse`, which plays the agents, and rehearse before the real run.
-4. When one fails, find the cause before you run it again. After two fixes that did not help, add logs first.
-5. Report what ran, what the agents answered, the tokens, and what was not tried. Write "skipped" and why when a live test could not run.
+Prefer the smallest design change that prevents the whole class of failure. If several callers must remember the same check or sequence, reconsider who owns the state or operation. Redesign that boundary when it can make the mistake impossible. Keep necessary validation at the boundary. Reserve written guidance for decisions that require judgment.
+
+Add a regression check and report the root cause and how you verified the fix. If a change only limits the damage, describe it as a mitigation and explain what remains unresolved.
+
+## Match verification to the change
+
+For a UI check, run the affected Playwright scenarios in Electron. For example, `pnpm check --scenario workspace --grep "fades both ways"` checks motion and reduced motion. A request to inspect rendering, layout or animation can finish there. Use simulated agents for UI states. Screenshots disable animations, so verify motion during the transition.
+
+While editing, run focused test files and affected scenarios with `pnpm check`. Repeat only the failing checks while diagnosing a problem. For completed code changes, pass the affected scenarios, then run `pnpm check --finish` once after the last edit. This runs typecheck and the full suite. On macOS, allow process inspection (`/bin/ps` and `lsof`).
+
+Use real Claude Code and Codex when the change affects how Octave interacts with agents. Patrick has approved these runs, so do not ask first. Skip live tests for presentation, test tooling and other changes independent of real agent behavior.
+
+1. Add the relevant `--live` options to the finish command. For example, `pnpm check --finish --live desktop --live steering` runs both in parallel after the local checks pass. See the [README](README.md#check). Include desktop for changes to message delivery, session continuity or agent switching.
+2. If none covers the new behavior, add one beside the others in `packages/agent-acp/live`. Give it `--rehearse`, which plays the agents, and rehearse before the real run.
+3. When one fails, find the cause before you run it again.
+4. Report what ran, what the agents answered, the tokens, and what was not tried. Write "skipped" and why when a live test could not run.
 
 Limits that stay:
 

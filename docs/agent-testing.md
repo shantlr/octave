@@ -32,7 +32,7 @@ Historical [ACP session loading](https://agentclientprotocol.com/protocol/sessio
 
 ## Shared live allowance
 
-Since 2026-12-26, live tests are a fixed last step of every piece of work, without asking first. [AGENTS.md](../AGENTS.md) has the steps.
+Changes to agent behavior finish with relevant live tests, without asking first. UI checks can use Playwright with simulated agents. [AGENTS.md](../AGENTS.md) has the steps.
 
 The user wants more freedom to investigate real provider behavior. The previous two-attempt daily ceiling was too restrictive. Shared usage monitoring across worktrees is agreed. Distinguish interactive debugging from unattended maintenance. The limit is 30 million tokens in any 24 hours (5 million until 2026-12-26, 20 million until 2026-12-27), and there is none on the number of tests. In return, every test has to report truthfully what it used. Other numerical settings remain proposals.
 

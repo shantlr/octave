@@ -172,3 +172,25 @@ test("an implementation from before the upgrade suggests where it started, and k
   expect(git(root, "status", "--porcelain")).toBe("");
   expect(projectId).toBeTruthy();
 });
+
+test("implementation branches are reserved within their Git repository, including linked worktrees", async () => {
+  const { octave, root, branch, discussionId } = await prepared();
+  const linked = join(folder, "linked");
+  const other = createRepository(join(folder, "garden"), { "flowers.txt": "rose" });
+  git(root, "worktree", "add", "--quiet", "-b", "garden-view", linked);
+  git(other, "branch", branch);
+  const [first, shared, separate] = await addRepository(octave, root, linked, other);
+  const targetRef = "refs/heads/" + branch;
+  const save = (repositoryId: string) => octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: "local", targetRef, removesCheckout: false } });
+  for (const id of [first!, shared!]) expect(await save(id)).toEqual({ status: "rejected", reason: "unknown-branch" });
+  expect(await save(separate!)).toEqual({ status: "accepted" });
+  for (const repositoryId of [first!, shared!, separate!]) {
+    const result = await octave.core.readImplementation({ type: "implementation.look", repositoryId });
+    if (result.status !== "found") throw new Error(result.reason);
+    expect(result.base.branches.find(({ ref }) => ref === targetRef)).toMatchObject({ canReceive: repositoryId === separate });
+  }
+  expect((await octave.preview(discussionId)).branches).not.toContain(targetRef);
+  const second = await launch(octave, separate!);
+  expect((await octave.preview(second.discussionId)).branches).toContain(targetRef);
+  expect(await octave.complete({ type: "completion.choose-target", discussionId: second.discussionId, targetRef })).toEqual({ status: "accepted" });
+});

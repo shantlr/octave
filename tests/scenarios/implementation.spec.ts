@@ -333,6 +333,124 @@ test("two agents implement in one repository at the same time, and a double clic
   await octave.quit();
 });
 
+test("a renamed explicit start branch requires a new choice", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  git(root, "branch", "release");
+  const octave = await open(lab, agents, "renamed-start", root);
+  const { page } = octave;
+  await openQuickFix(octave, "Check the label");
+  await choose(page, "Start from", { value: "refs/heads/release" });
+  await expect(field(page, "Merge into")).toHaveText("release");
+  git(root, "branch", "-m", "release", "renamed");
+  await page.evaluate(() => (globalThis as any).dispatchEvent(new Event("focus")));
+  await expect(field(page, "Start from")).not.toContainText("release");
+  await expect(button(octave, "Start")).toBeDisabled();
+  await expect(dialog(octave, "Quick fix").getByRole("alert")).toContainText("release");
+  await expect(field(page, "Merge into")).toHaveText("Choose…");
+  await choose(page, "Start from", { value: "refs/heads/renamed" });
+  await expect(field(page, "Merge into")).toHaveText("renamed");
+  await expect(button(octave, "Start")).toBeEnabled();
+  await octave.quit();
+});
+
+async function twoRepositories(lab: Lab, agents: StandInAgents) {
+  const first = createApp(lab, "orchard");
+  const second = createApp(lab, "meadow");
+  const octave = await open(lab, agents, "setup-choice", first);
+  const { page } = octave;
+  await pick(octave, second);
+  const saved = await page.evaluate(async ([projectId, paths]) => {
+    const { review } = (globalThis as unknown as Window).octave;
+    await review.chooseRepository();
+    return review.saveRepositories(projectId, [...paths]);
+  }, [fixtureIds.octave, [first, second]] as const);
+  expect(saved).toEqual({ status: "accepted" });
+  await button(octave, "Discussion menu").click();
+  await button(octave, "Quick fix…").click();
+  await choose(page, "Repository", "orchard");
+  return { octave, page, first };
+}
+
+async function holdBranchLookups(octave: Instance) {
+  await octave.app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    const shared = globalThis as unknown as { held: Array<() => void> };
+    shared.held = [];
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", async (event, input) => {
+      if (input.type === "implementation.look") await new Promise<void>((resume) => shared.held.push(resume));
+      return original(event, input);
+    });
+  });
+  const held = () => octave.app.evaluate(() => (globalThis as any).held.length);
+  const releaseLast = () => octave.app.evaluate(() => (globalThis as any).held.pop()());
+  return { held, releaseLast };
+}
+
+test("refocusing Quick fix prevents launch until the current branch list arrives", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  git(root, "branch", "release");
+  const octave = await open(lab, agents, "focus-refresh", root);
+  const { page } = octave;
+  await openQuickFix(octave, "Check the label");
+  await choose(page, "Start from", { value: "refs/heads/release" });
+  await expect(button(octave, "Start")).toBeEnabled();
+  const { held, releaseLast } = await holdBranchLookups(octave);
+  const focus = () => page.evaluate(() => (globalThis as any).dispatchEvent(new Event("focus")));
+  await focus();
+  await expect.poll(held).toBe(1);
+  await expect(button(octave, "Start")).toBeDisabled({ timeout: 2000 });
+  await expect(field(page, "Merge into")).toHaveText("release");
+  await page.getByRole("textbox", { name: "Goal" }).press("ControlOrMeta+Enter");
+  await expect(dialog(octave, "Quick fix")).toBeVisible();
+  await releaseLast();
+  await expect(button(octave, "Start")).toBeEnabled();
+  git(root, "branch", "-m", "release", "renamed");
+  await focus();
+  await expect.poll(held).toBe(1);
+  await expect(button(octave, "Start")).toBeDisabled();
+  await releaseLast();
+  await expect(dialog(octave, "Quick fix").getByRole("alert")).toContainText("release");
+  await expect(button(octave, "Start")).toBeDisabled();
+  expect((await workspace(octave)).implementations).toHaveLength(0);
+  await octave.quit();
+});
+
+test("returning to a repository waits for its new branch list", async ({ lab, agents }) => {
+  const { octave, page, first } = await twoRepositories(lab, agents);
+  await page.getByRole("textbox", { name: "Goal" }).fill("Check the label");
+  await expect(button(octave, "Start")).toBeEnabled();
+  const { held, releaseLast } = await holdBranchLookups(octave);
+  await choose(page, "Repository", "meadow");
+  await expect.poll(held).toBe(1);
+  git(first, "branch", "-m", "main", "changed");
+  await choose(page, "Repository", "orchard");
+  await expect.poll(held).toBe(2);
+  await expect(button(octave, "Start")).toBeDisabled();
+  await expect(field(page, "Start from")).toHaveCount(0);
+  await releaseLast();
+  await expect(field(page, "Start from")).toContainText("changed · ");
+  await releaseLast();
+  await expect(button(octave, "Start")).toBeEnabled();
+  await expect(field(page, "Merge into")).toHaveText("changed");
+  await octave.quit();
+});
+
+test("setup edits stay with their repository when switching in Quick fix", async ({ lab, agents }) => {
+  const { octave, page } = await twoRepositories(lab, agents);
+  await setUp(octave, "echo orchard");
+  await choose(page, "Repository", "meadow");
+  await expect(field(page, "Start from")).toContainText("main · ");
+  const input = page.getByRole("textbox", { name: "Setup command" });
+  await expect(input).toHaveCount(0);
+  await setUp(octave, "echo meadow");
+  await choose(page, "Repository", "orchard");
+  await expect(input).toHaveValue("echo orchard");
+  await choose(page, "Repository", "meadow");
+  await expect(input).toHaveValue("echo meadow");
+  await octave.quit();
+});
+
 test("a failed setup waits for the person, and the agent starts only after that", async ({ lab, agents }) => {
   const root = createApp(lab);
   const before = original(root);

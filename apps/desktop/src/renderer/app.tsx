@@ -1,39 +1,27 @@
-import { FilePane } from "./file-preview.tsx";
-import { emptyBrief, isPreparing, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
-import { useEffect, useState } from "react";
+import { DiscussionPane } from "./discussion-pane.tsx";
+import { emptyBrief, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
+import { Fragment, useEffect, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
-import { forgetSubmission, submissionFor } from "./submissions.ts";
+import { sendDraft } from "./submissions.ts";
 import { NewDiscussionDialog } from "./new-discussion.tsx";
-import { Conversation } from "./conversation.tsx";
-import { DialogPresence, Icon } from "./controls.tsx";
+import { Conversation } from "./conversation/conversation.tsx";
+import { DialogPresence } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
 import { Handoff } from "./handoff.tsx";
-import { ConversationTools } from "./ideas/conversation-tools.tsx";
 import "./ideas/ideas.css";
-import { pendingOf } from "./ideas/ideas-state.ts";
 import { IdeasView } from "./ideas/ideas-view.tsx";
-import { LinkedNotes } from "./ideas/linked-notes.tsx";
-import { SuggestionsButton } from "./ideas/links.tsx";
 import { Suggestions } from "./ideas/suggestions.tsx";
 import { useIdeas } from "./ideas/use-ideas.ts";
-import { ImplementationIntroduction, ImplementationState, ScopeDialog } from "./implementation/implementation-view.tsx";
+import { ScopeDialog } from "./implementation/implementation-view.tsx";
 import { LaunchDialog, type LaunchIntent } from "./implementation/launch-dialog.tsx";
-import { explainSilence, scopeName } from "./implementation/words.ts";
-import { Approvals } from "./studio/approvals.tsx";
-import { useDiscussionPanes } from "./studio/panes.ts";
-import { ReplyDesigns } from "./studio/reply-designs.tsx";
-import { StudioButton } from "./studio/studio-button.tsx";
+import { useDiscussionPanes } from "./panes.ts";
 import "./studio/studio.css";
-import { Studio } from "./studio/studio.tsx";
 import { useStudio } from "./studio/use-studio.ts";
 import "./knowledge/knowledge.css";
-import { KnowledgePane } from "./knowledge/knowledge-pane.tsx";
 import { useKnowledge } from "./knowledge/use-knowledge.ts";
 import { LinksDialog, ProjectEditor } from "./project-editor.tsx";
 import "./review/associations.css";
-import { ReviewPane } from "./review/review-app.tsx";
 import "./review/review.css";
-import { ReviewButton } from "./review/draft-comments.tsx";
 import { Settings, type SettingsPage } from "./settings.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { useWorkspace } from "./workspace.ts";
@@ -145,8 +133,9 @@ export function App() {
     if (prompt) {
       // Saved first, because the core removes the draft together with accepting the message. Afterwards, a sent prompt could come back as a draft.
       const isSaved = await window.octave.saveDraft(discussionId, prompt).then(({ status }) => status === "saved", () => false);
-      const result = agent && (await window.octave.submitMessage(discussionId, submissionFor(discussionId, prompt), prompt, agent, { text: prompt, commentIds: [] }).catch(() => undefined));
-      if (result && (result.status === "accepted" || result.reason === "submission-conflict")) forgetSubmission(discussionId);
+      const result = agent && await sendDraft(discussionId, prompt, (id) =>
+        window.octave.submitMessage(discussionId, id, prompt, agent, { text: prompt, commentIds: [] }),
+      ).catch(() => undefined);
       if (result?.status !== "accepted") {
         dispatch({ type: "draft", discussionId, text: prompt });
         const reason = result ? explainRejection(result) : agent ? "Could not confirm sending. Check the discussion before retrying." : "";
@@ -172,10 +161,7 @@ export function App() {
     close();
     return true;
   };
-  const [reviewWidth, setReviewWidth] = useState<number>();
-  const [reviewTarget, setReviewTarget] = useState<{ discussionId: string; id: string }>();
   const panes = useDiscussionPanes();
-  const [fileTargets, setFileTargets] = useState<Record<string, string>>({});
   const knowledge = useKnowledge(panes);
   const studio = useStudio({ workspace, dispatch, panes });
   const ideas = useIdeas({ workspace, dispatch, panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
@@ -216,7 +202,6 @@ export function App() {
   const discussion = workspace?.discussions.find(({ id }) => id === selectedId);
   const project = workspace?.projects.find(({ id }) => id === discussion?.homeProjectId);
   const implementation = workspace?.implementations.find(({ discussionId }) => discussionId === selectedId);
-  const isUnderway = workspace?.runs.some(({ discussionId }) => discussionId === selectedId) ?? false;
   const quickFix = (projectIds: string[], discussionId: string | null) => {
     setProblem("");
     setPanel({ type: "launch", intent: { type: "goal", discussionId, projectIds } });
@@ -228,7 +213,6 @@ export function App() {
     if (workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt != null) void reopen(discussionId);
     else select(discussionId);
   };
-  const pending = workspace && project ? pendingOf(workspace.ideas, project.id) : [];
   const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
 
   return (
@@ -267,145 +251,51 @@ export function App() {
           onBack={discussion && (() => dispatch({ type: "ideas-closed" }))}
         />
       ) : workspace && discussion && project ? (
-        <Conversation
-          key={discussion.id}
-          discussion={discussion}
-          agent={resolveAgent(workspace.defaultAgent, project, discussion)}
-          projectAgent={resolveAgent(workspace.defaultAgent, project, { agent: null })}
-          workspace={workspace}
-          coreStopped={coreStopped}
-          isNew={discussion.id === createdId}
-          problem={problem || promptProblem(discussion.id) || ideas.unsentProblem(discussion.id)}
-          onDraft={(text) => dispatch({ type: "draft", discussionId: discussion.id, text })}
-          onDraftSent={(text) => dispatch({ type: "draft-sent", discussionId: discussion.id, text })}
-          onHistory={(page) => dispatch({ type: "history", discussionId: discussion.id, page })}
-          onRename={(title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title))}
-          onClose={() => void attempt(() => window.octave.closeDiscussion(discussion.id))}
-          onLinks={() => setPanel({ type: "links" })}
-          menuItems={
-            implementation ? (
-              <button disabled={coreStopped} title="Changes no file and no branch" onClick={() => void attempt(() => window.octave.implementations.drop(implementation.id, !implementation.isDropped))}>
-                {implementation.isDropped ? "Take this work up again" : "Drop this work"}
-              </button>
-            ) : (
-              <button disabled={coreStopped} onClick={() => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id)}>
-                Quick fix…
-              </button>
-            )
-          }
-          introduction={implementation && <ImplementationIntroduction isUnderway={isUnderway} implementation={implementation} workspace={workspace} disabled={coreStopped} onScope={() => setPanel({ type: "scope" })} onPlanning={openDiscussion} />}
-          blocked={implementation && explainSilence(implementation)}
-          isPreparing={implementation !== undefined && isPreparing(implementation)}
-          headerActions={
-            <>
-              {/* Only seen while a small window gives the place of the list to the Studio. */}
-              <button className="quiet show-discussions" aria-label="Show discussions" title="Show discussions" aria-expanded={isListShown} onClick={() => setIsListShown(true)}>
-                <Icon name="list" />
-              </button>
-              {pending.length > 0 && <SuggestionsButton count={pending.length} onOpen={() => setPanel({ type: "suggestions", projectId: project.id })} />}
-              {implementation ? (
-                <>
-                  {/* Reserved for M4-C: the terminal and "Open in", for this discussion alone. They ask the core where the checkout is. */}
-                  <div className="workspace-actions" />
-                  <button className="outline" onClick={() => setPanel({ type: "scope" })}>
-                    {scopeName(implementation)}
-                  </button>
-                </>
-              ) : (
-                <button className="outline" onClick={() => openIdeas(project.id)}>
-                  Ideas
-                </button>
-              )}
-              <button className="outline knowledge-button" aria-label="Knowledge" aria-pressed={knowledge.isOpen(discussion.id)} title="What the agent is told besides your message" onClick={() => knowledge.toggle(discussion.id)}>
-                <Icon name="knowledge" />
-                <span>Knowledge</span>
-              </button>
-              <ReviewButton
-                discussion={discussion}
-                repositories={workspace.repositories}
-                implementation={implementation}
-                disabled={coreStopped}
-                isOpen={panes.isOpen(discussion.id, "review")}
-                onOpen={() => {
-                  setReviewTarget(undefined);
-                  panes.toggle(discussion.id, "review");
-                }}
-              />
-              {!implementation && (
-                <button className="primary" disabled={coreStopped} onClick={() => setPanel({ type: "handoff" })}>
-                  Handoff
-                </button>
-              )}
-            </>
-          }
-          tools={(message) => (
-            <>
-              {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={isUnderway} onContinue={() => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id)} />}
-              <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)}>
-                <StudioButton discussion={discussion} control={studio} message={message} />
-              </ConversationTools>
-            </>
-          )}
-          afterReply={(entry) => <ReplyDesigns entry={entry} discussion={discussion} workspace={workspace} control={studio} disabled={coreStopped} />}
-          afterRun={(runId) => <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />}
-          onSaveIdea={({ id, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${id}`, words || quote, { discussionId: discussion.id, entryId, quote, start })}
-          jump={ideas.jump?.source.discussionId === discussion.id ? ideas.jump : undefined}
-          onOpenFile={(target) => {
-            setFileTargets((current) => ({ ...current, [discussion.id]: target }));
-            panes.show(discussion.id, "file");
-          }}
-          onReviewComment={(id) => {
-            setReviewTarget({ discussionId: discussion.id, id });
-            panes.show(discussion.id, "review");
-          }}
-          onJumped={ideas.clearJump}
-        />
+        <Fragment key={discussion.id}>
+          <Conversation
+            discussion={discussion}
+            project={project}
+            implementation={implementation}
+            workspace={workspace}
+            dispatch={dispatch}
+            coreStopped={coreStopped}
+            isNew={discussion.id === createdId}
+            isListShown={isListShown}
+            problem={problem || promptProblem(discussion.id) || ideas.unsentProblem(discussion.id)}
+            ideas={ideas}
+            studio={studio}
+            panes={panes}
+            onOpenIdea={(id) => openIdeas(project.id, id)}
+            onPlanning={openDiscussion}
+            actions={{
+              onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
+              onClose: () => void attempt(() => window.octave.closeDiscussion(discussion.id)),
+              onLinks: () => setPanel({ type: "links" }),
+              onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
+              onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
+              onScope: () => setPanel({ type: "scope" }),
+              onShowList: () => setIsListShown(true),
+              onSuggestions: () => setPanel({ type: "suggestions", projectId: project.id }),
+              onIdeas: () => openIdeas(project.id),
+              onHandoff: () => setPanel({ type: "handoff" }),
+            }}
+          />
+          <DiscussionPane
+            discussion={discussion}
+            project={project}
+            workspace={workspace}
+            coreStopped={coreStopped}
+            memoryVersion={state.memoryVersion}
+            panes={panes}
+            ideas={ideas}
+            studio={studio}
+            knowledge={knowledge}
+            onOpenIdea={(id) => openIdeas(project.id, id)}
+            onHideList={() => setIsListShown(false)}
+          />
+        </Fragment>
       ) : (
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={() => setPanel({ type: "project" })} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
-      )}
-      {workspace && discussion && project && !ideasProject && ideas.isPaneOpen(discussion.id) && (
-        <LinkedNotes key={`notes-${discussion.id}`} discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={(ideaId) => openIdeas(project.id, ideaId)} />
-      )}
-      {workspace && discussion && project && !ideasProject && panes.isOpen(discussion.id, "file") && (
-        <>
-          <FilePane key={discussion.id} discussionId={discussion.id} target={fileTargets[discussion.id]!} onClose={() => panes.toggle(discussion.id, "file")} />
-          <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
-        </>
-      )}
-      {workspace && discussion && project && !ideasProject && panes.isOpen(discussion.id, "review") && (
-        <>
-          <ReviewPane
-            key={`review-${discussion.id}`}
-            discussionId={discussion.id}
-            initialWidth={reviewWidth ?? Math.round(window.innerWidth * 0.56)}
-            onWidth={setReviewWidth}
-            wantedId={reviewTarget?.discussionId === discussion.id ? reviewTarget.id : undefined}
-            onHandled={() => setReviewTarget(undefined)}
-            onClose={() => panes.toggle(discussion.id, "review")}
-          />
-          <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
-        </>
-      )}
-      {workspace && discussion && project && !ideasProject && studio.isOpen(discussion.id) && (
-        <>
-          <Studio key={`studio-${discussion.id}`} discussion={discussion} workspace={workspace} control={studio} coreStopped={coreStopped} />
-          <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
-        </>
-      )}
-      {workspace && discussion && project && !ideasProject && knowledge.isOpen(discussion.id) && (
-        <>
-          <KnowledgePane
-            key={`knowledge-${discussion.id}`}
-            discussion={discussion}
-            workspace={workspace}
-            agent={resolveAgent(workspace.defaultAgent, project, discussion)}
-            memoryVersion={state.memoryVersion}
-            control={knowledge}
-            coreStopped={coreStopped}
-            onShow={({ discussionId, entryId }, excerpt) => void ideas.goTo({ discussionId, entryId, quote: excerpt, start: null })}
-          />
-          <button className="hide-discussions" aria-label="Hide discussions" onClick={() => setIsListShown(false)} />
-        </>
       )}
 
       {opened.map(({ id, panel, isLeaving }) => (

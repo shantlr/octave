@@ -227,6 +227,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .composer textarea::placeholder { color: var(--sub); }
 .actions { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--sub); }
 .actions [role="status"] { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions [role="status"].problem { white-space: normal; overflow-wrap: anywhere; }
 .actions .implementation-permissions .field { display: flex; }
 .actions .implementation-permissions .field > span { position: absolute; clip-path: inset(50%); }
 .actions .implementation-permissions .select { height: 32px; }

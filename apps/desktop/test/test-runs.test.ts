@@ -4,16 +4,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { checkPlan } from "../../../tools/check.ts";
 import { tryTestLock } from "../../../tools/test-lock.ts";
-import { isFullRun } from "../../../tools/unit-tests.ts";
+import { runKind } from "../../../tools/unit-tests.ts";
 
-test("only full runs need process inspection and exclusive access", () => {
-  expect(isFullRun(["run"])).toBe(true);
-  expect(isFullRun(["run", "--maxWorkers=6", "--reporter=json"])).toBe(true);
+test("full and integration runs need process inspection and exclusive access", () => {
+  expect(runKind(["run"])).toBe("full");
+  expect(runKind(["run", "--project", "fast"])).toBe("fast");
+  expect(runKind(["run", "--project", "integration"])).toBe("full");
+  expect(runKind(["run", "--project", "fast", "--project", "integration"])).toBe("full");
+  expect(runKind(["run", "--maxWorkers=6", "--reporter=json"])).toBe("full");
   for (const args of [["-t", "one test"], ["--testNamePattern=one"], ["one.test.ts"], ["--exclude", "one.test.ts"], ["--changed"]]) {
-    expect(isFullRun(["run", ...args])).toBe(false);
+    expect(runKind(["run", ...args])).toBe("focused");
   }
-  expect(isFullRun(["watch"])).toBe(false);
+  expect(runKind(["watch"])).toBe("focused");
 });
 
 test("Electron runs share access until the last one finishes", () => {
@@ -55,4 +59,24 @@ test("a full run excludes both kinds of run until its process dies", async () =>
     await exited;
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("iteration runs only the requested files and one Electron build", () => {
+  expect(checkPlan(["a.test.ts", "--scenario", "smoke", "--scenario", "workspace", "--grep", "draft"])).toEqual([
+    ["test", "a.test.ts"],
+    ["test:e2e", "--scenario", "smoke", "--scenario", "workspace", "--grep", "draft"],
+  ]);
+  expect(checkPlan(["--scenario", "smoke"])).toEqual([["test:e2e", "--scenario", "smoke"]]);
+  expect(checkPlan(["--grep", "fades", "--headed"])).toEqual([["test:e2e", "--grep", "fades", "--headed"]]);
+  expect(() => checkPlan([])).toThrow("pnpm check");
+  expect(() => checkPlan(["--grep", ""])).toThrow("nonempty");
+});
+
+test("finish runs the full suite once before one parallel live batch", () => {
+  expect(checkPlan(["--finish"])).toEqual([["typecheck"], ["test"]]);
+  expect(checkPlan(["a.test.ts", "--scenario", "smoke", "--finish", "--live", "desktop", "--live", "desktop", "--live", "implementation --auto"])).toEqual([
+    ["test", "a.test.ts"], ["test:e2e", "--scenario", "smoke"], ["typecheck"], ["test"], ["live:all", "desktop", "implementation --auto"],
+  ]);
+  expect(() => checkPlan(["--live", "desktop"])).toThrow("--finish");
+  expect(() => checkPlan(["--finish", "--live", "all"])).toThrow("Unknown live check");
 });

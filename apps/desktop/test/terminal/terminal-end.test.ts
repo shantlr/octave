@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { createTerminals, createWorld, isAlive } from "./support.ts";
-import { pidIn, until } from "./terminals-setup.ts";
+import { pidIn, until, waitForShell } from "./terminals-setup.ts";
 
 describe("the end of a shell", () => {
   test("it stays ended until the person asks for a new one", async () => {
@@ -138,6 +138,7 @@ describe("the checkout", () => {
     const { bindings, resolve } = await createWorld("one");
     const { terminals, show } = createTerminals(resolve);
     const one = await show("one");
+    await waitForShell(one);
     terminals.hide(one.viewId);
     const { path } = bindings[0]!;
     renameSync(path, `${path}-old`);

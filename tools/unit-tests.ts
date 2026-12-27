@@ -5,13 +5,16 @@ import { join } from "node:path";
 import { parseCLI } from "vitest/node";
 import { acquireTestLock } from "./test-lock.ts";
 
-export function isFullRun(args: string[]) {
+export function runKind(args: string[]) {
   const { filter, options } = parseCLI(["vitest", ...args]);
-  return !options.watch && !filter.length && !options.testNamePattern && !options.exclude?.length && !options.changed && !options.related;
+  if (options.project?.length === 1 && options.project[0] === "fast") return "fast";
+  return !options.watch && !filter.length && !options.testNamePattern && !options.exclude?.length && !options.changed && !options.related ? "full" : "focused";
 }
 
 export default async function setup() {
-  const full = isFullRun(process.argv.slice(2));
+  const kind = runKind(process.argv.slice(2));
+  if (kind === "fast") return;
+  const full = kind === "full";
 
   // Fail before starting workers when the sandbox blocks process inspection.
   // Individual files that don't need ps can still run in the sandbox.

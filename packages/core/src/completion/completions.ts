@@ -15,7 +15,6 @@ import {
   type WorkspaceChange,
 } from "@octave/contracts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
-import { listBranches } from "../implementations/branches.ts";
 import type { Implementations } from "../implementations/implementations.ts";
 import { toView, type StoredImplementation } from "../implementations/store.ts";
 import { RepositoryError } from "../review/git.ts";
@@ -157,13 +156,8 @@ export class Completions {
   }
 
   async #canReceive(repositoryPath: string, ref: string) {
-    const branches = await listBranches(repositoryPath);
-    return "found" in branches && branches.found.some((branch) => branch.ref === ref) && !this.#ownBranches().has(ref);
-  }
-
-  /** The branches of all implementations. Merging one into another would go behind the back of its agent. */
-  #ownBranches() {
-    return new Set(this.#host.store.implementations.all().flatMap(({ branch }) => (branch === null ? [] : [`refs/heads/${branch}`])));
+    const branches = await this.#host.implementations.branches(repositoryPath);
+    return "found" in branches && branches.found.some((branch) => branch.ref === ref && branch.canReceive);
   }
 
   async #chooseTarget({ id, repositoryPath }: StoredImplementation, targetRef: string): Promise<CompletionResults["completion.choose-target"]> {
@@ -207,7 +201,7 @@ export class Completions {
     const targetRef = implementation.targetRef ?? baseRef;
     const targetName = branchNameOf(targetRef);
     const delivery = store.completions.delivery(repositoryId);
-    const own = this.#ownBranches();
+    const own = store.implementations.branchRefs(binding.repository.id);
     const isReachable = !["repository-missing", "repository-replaced", "root-moved"].includes(inspection.issue?.code ?? "");
     const target = isReachable ? await commitOf(commonDir, targetRef) : undefined;
     const branches = isReachable ? (await git(commonDir, ["for-each-ref", "--sort=-committerdate", "--count=1000", "--format=%(refname)", "refs/heads"])).output.split("\n").filter((ref) => ref !== "" && !own.has(ref)) : [];

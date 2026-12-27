@@ -7,7 +7,7 @@ import { repositoryProblems } from "./review-text.ts";
 export type RepositoryChoice = Pick<ProjectRepository, "path" | "name"> & Partial<Pick<ProjectRepository, "id" | "delivery">>;
 
 /** The local checkouts of a project. Nothing is saved here. The form around it does that. */
-export function RepositoriesField({ repositories, ownBranches, onChange }: { repositories: RepositoryChoice[]; ownBranches: ReadonlySet<string>; onChange: (repositories: RepositoryChoice[]) => void }) {
+export function RepositoriesField({ repositories, onChange }: { repositories: RepositoryChoice[]; onChange: (repositories: RepositoryChoice[]) => void }) {
   const [problem, setProblem] = useState("");
   const [isChoosing, setIsChoosing] = useState(false);
   const add = async () => {
@@ -40,7 +40,7 @@ export function RepositoriesField({ repositories, ownBranches, onChange }: { rep
               {id === undefined ? (
                 <small className="delivery">Save first. Then you can choose here how finished work is merged.</small>
               ) : (
-                <DeliveryFields repositoryId={id} name={name} delivery={delivery ?? noDelivery} ownBranches={ownBranches} onChange={(next) => onChange(repositories.map((other) => (other.path === path ? { ...other, delivery: next } : other)))} />
+                <DeliveryFields repositoryId={id} name={name} delivery={delivery ?? noDelivery} onChange={(next) => onChange(repositories.map((other) => (other.path === path ? { ...other, delivery: next } : other)))} />
               )}
             </li>
           ))}

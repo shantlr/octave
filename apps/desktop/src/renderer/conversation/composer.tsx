@@ -1,0 +1,163 @@
+import { useAttachments } from "../attachments.tsx";
+import { Permissions } from "../implementation/permissions.tsx";
+import { findSelectionProblem, maxMessageLength, renderMessage, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { useId, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { AgentFields, describeAgent, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
+import { Icon } from "../controls.tsx";
+import { isMac, isSendShortcut, sendKey } from "../shortcuts.ts";
+import { sendDraft } from "../submissions.ts";
+import { Subscriptions } from "../subscriptions.tsx";
+import type { PassageDraft } from "../use-comment-draft.ts";
+import type { DiscussionActivity } from "./activity.ts";
+
+interface ComposerProps {
+  permissions: WorkspaceSnapshot["projects"][number] | undefined;
+  discussion: Discussion;
+  agent: AgentDefault;
+  projectAgent: AgentDefault;
+  catalog: AgentCatalog;
+  draft: string;
+  passageDraft: PassageDraft;
+  codeComments: CodeComment[];
+  message: RefObject<HTMLTextAreaElement | null>;
+  activity: DiscussionActivity;
+  /** A message is on its way back into the draft. */
+  isEditing: boolean;
+  blocked: string | undefined;
+  placeholder: string;
+  quotas: AgentQuota[];
+  coreStopped: boolean;
+  isNew: boolean;
+  onDraft: (text: string) => void;
+  onDraftSent: (text: string) => void;
+}
+
+export function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+  const discussionId = discussion.id;
+  const { live, pending, workerName, isSettling } = activity;
+  const [problem, setProblem] = useState("");
+  const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
+
+  const change = (text: string) => {
+    onDraft(text);
+    window.octave.saveDraft(discussionId, text).then(
+      () => setProblem(""),
+      () => setProblem("Your last change was not saved."),
+    );
+  };
+
+  const attachments = useAttachments(message, draft, maxMessageLength, change, coreStopped || isEditing);
+  const { comments } = passageDraft;
+  const whole = comments ? renderMessage(draft, comments, codeComments) : "";
+  const isTooLong = whole.length > maxMessageLength;
+  /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
+  const hasReceiver = live ? live.status !== "stopping" : blocked === undefined && !isSettling && agent !== null && !selectionProblem;
+  const canSend = comments !== undefined && !attachments.saving && whole.trim() !== "" && !isTooLong && !coreStopped && !isEditing && hasReceiver;
+  const send = async () => {
+    if (!canSend) return;
+    const parts = { text: draft, commentIds: [...comments, ...codeComments].map((comment) => comment.id) };
+    try {
+      if (live) {
+        const result = await sendDraft(discussionId, whole, (id) => window.octave.steerRun(discussionId, live.id, id, whole, parts));
+        if (result.status === "rejected") return setProblem(explainSteer(result));
+      } else if (agent) {
+        const result = await sendDraft(discussionId, whole, (id) => window.octave.submitMessage(discussionId, id, whole, agent, parts));
+        if (result.status === "rejected") return setProblem(explainRejection(result));
+      } else return;
+      setProblem("");
+      onDraftSent(draft);
+    } catch {
+      setProblem("Your message was not sent.");
+    }
+  };
+
+  const stoppable = live?.id ?? pending[0]?.runId;
+  const hint = () => {
+    if (coreStopped) return `Octave stopped working. Quit and start it again. ${problem || "Your work is saved."}`;
+    if (!comments) return passageDraft.reason;
+    if (problem) return problem;
+    if (live?.status === "stopping") return "Stopping. Your text stays here.";
+    if (isSettling) return `Checking whether ${workerName} read your message`;
+    if (!live && blocked !== undefined) return blocked;
+    if (!live && !agent) return "Choose an agent to send";
+    if (!live && selectionProblem) return problems[selectionProblem];
+    if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
+    const count = comments.length + codeComments.length;
+    const what = count === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
+    if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
+    return live ? `${what || "Goes"} to ${workerName} while it works` : what;
+  };
+
+  return (
+    <form
+      className="composer"
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      {attachments.chips}
+      <textarea
+        {...attachments.events}
+        ref={message}
+        aria-label="Message"
+        placeholder={placeholder}
+        autoFocus={isNew}
+        maxLength={attachments.maxLength}
+        value={attachments.body}
+        readOnly={coreStopped || isEditing}
+        onChange={(event) => attachments.edit(event.target.value)}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (!isSendShortcut(event)) return;
+          event.preventDefault();
+          // A key that is still down from saving a comment must not send it as well.
+          if (!event.repeat) void send();
+        }}
+      />
+      <div className="actions">
+        {attachments.controls}
+        <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} quotas={quotas} workerName={live && workerName} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
+        {permissions && <Permissions project={permissions} active={live?.autoPermissions} disabled={coreStopped || live !== undefined || isSettling} />}
+        {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
+        <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void window.octave.cancelRun(stoppable).catch(() => {})}>
+          Stop
+        </button>
+        <span role="status" className={problem ? "problem" : undefined} title={hint()}>
+          {hint()}
+        </span>
+        <button className="send" aria-label="Send" title={`Send (${sendKey})`} aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"} disabled={!canSend}>
+          <Icon name="send" />
+          <kbd>{sendKey}</kbd>
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function AgentChoice({ discussion, agent, projectAgent, catalog, quotas, workerName, isMissing, disabled }: Pick<ComposerProps, "discussion" | "agent" | "projectAgent" | "catalog" | "quotas"> & { /** Set while an agent works. */ workerName: string | undefined; isMissing: boolean; disabled: boolean }) {
+  const id = useId();
+  const [isOpen, setIsOpen] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
+  const choose = (value: AgentSelection | string) => {
+    window.octave.chooseAgent(discussion.id, typeof value === "string" ? null : value).then(
+      ({ status }) => setHasFailed(status !== "accepted"),
+      () => setHasFailed(true),
+    );
+  };
+  return (
+    <>
+      <button type="button" className={`quiet agent ${isMissing ? "missing" : ""}`} aria-label="Agent for this discussion" popoverTarget={id} disabled={disabled}>
+        <span>{agent ? describeAgent(catalog, agent) : "Choose an agent"}</span>
+        <Icon name="down" />
+      </button>
+      <div id={id} popover="auto" className="popover agent-popover" onToggle={(event) => setIsOpen(event.newState === "open")}>
+        {/* Asks the backends what they offer, so it exists only while it is open. */}
+        {isOpen && (
+          <AgentFields catalog={catalog} value={discussion.agent ?? "project"} others={[{ value: "project", label: projectAgent ? `Project default · ${describeAgent(catalog, projectAgent)}` : "Choose an agent" }]} onChange={choose} />
+        )}
+        <small>{hasFailed ? "The choice was not saved. Try again." : workerName ? `Applies from the next reply. Until then, your messages go to ${workerName}.` : "Applies from the next message in this discussion."}</small>
+        {isOpen && <Subscriptions catalog={catalog} quotas={quotas} backendId={agent?.backendId} />}
+      </div>
+    </>
+  );
+}

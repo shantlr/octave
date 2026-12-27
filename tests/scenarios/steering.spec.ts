@@ -7,6 +7,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { choose, field } from "../support/select.ts";
+import { delayNextComment } from "../support/comment-save.ts";
 import { playAlone } from "../support/self-playing.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 
@@ -360,11 +361,23 @@ test("a crash of Octave during a steer keeps the message, its comment and the ne
     const { octave: bridge } = globalThis as unknown as Window;
     const { entries } = await bridge.getWorkspace();
     const entry = entries.find(({ text }) => text === "The log has names.")!;
-    await bridge.saveComment({ id: "comment-1", discussionId, entryId: entry.id, quote: "names", start: 12, end: 17, place: 1, places: 1, text: "Which ones?" });
+    await bridge.saveComment({ id: "comment-1", discussionId, entryId: entry.id, quote: "names", start: 12, end: 17, place: 1, places: 1, text: "First version" });
   }, fixtureIds.diagnostics);
   const chips = (octave: Instance) => octave.page.getByRole("list", { name: "Comments in this draft" }).getByRole("listitem");
   await expect(chips(first)).toHaveCount(1);
   await first.message.fill("Please answer");
+  const failSave = await delayNextComment(first);
+  await first.page.getByRole("button", { name: "Edit comment: First version" }).click();
+  const edit = first.page.getByRole("textbox", { name: "Comment", exact: true });
+  await edit.fill("Which ones?");
+  await edit.press("ControlOrMeta+Enter");
+  await expect(edit).not.toBeEditable();
+  await failSave();
+  await expect(edit).toBeEditable();
+  await expect(button(first, "Send")).toBeDisabled();
+  await first.message.press("ControlOrMeta+Enter");
+  await expect(first.message).toHaveValue("Please answer");
+  await edit.press("ControlOrMeta+Enter");
   await expect(hint(first)).toContainText("Sends with 1 comment to Codex while it works");
   await first.message.press("ControlOrMeta+Enter");
   expect((await next.steered(1)).text).toContain("Which ones?");
@@ -438,7 +451,9 @@ test("the agent choice says what is left of each subscription, and never sells a
 });
 
 test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
-  agents.onAgent = (agent) => playAlone(agent, 2500);
+  // Advance the demo after the agent has received the message, even on a busy machine.
+  let advance = Promise.withResolvers<void>();
+  agents.onAgent = (agent) => playAlone(agent, () => advance.promise);
   const octave = await lab.open("walkthrough", { agents: agents.access });
   const { page } = octave;
   const chooseAgent = async (agent: string) => {
@@ -454,31 +469,44 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await expect(octave.reply.last()).toContainText("You can write to me while I work.");
   await write(octave, "Only errors");
   await expect(pending(octave)).toBeVisible();
-  await expect(octave.reply.last()).toContainText("I read “Only errors”", { timeout: 15_000 });
+  await (await agents.codex("Read the log")).steered(1);
+  advance.resolve();
+  await expect(octave.reply.filter({ hasText: "I read “Only errors”" })).toBeVisible({ timeout: 15_000 });
   await expect(stop(octave)).toBeHidden({ timeout: 15_000 });
 
   await button(octave, "New discussion").first().click();
   await octave.page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await chooseAgent("Claude Code");
+  advance = Promise.withResolvers<void>();
   await write(octave, "Please ask first");
   await expect(octave.permission).toBeVisible({ timeout: 15_000 });
   await write(octave, "Yes, go on");
   await expect(pending(octave)).toContainText("It does not answer the request.");
   await octave.permission.getByRole("button", { name: "Allow once" }).click();
+  await (await agents.claude("Please ask first")).message(2);
+  advance.resolve();
   await expect(octave.reply.filter({ hasText: "I read “Yes, go on”" })).toBeVisible({ timeout: 15_000 });
   await expect(stop(octave)).toBeHidden({ timeout: 15_000 });
 
-  await write(octave, "Now a long one");
-  await expect(octave.reply.last()).toContainText("You can write to me while I work.", { timeout: 15_000 });
+  async function startClaude(text: string) {
+    advance = Promise.withResolvers<void>();
+    const greetings = octave.reply.filter({ hasText: "You can write to me while I work." });
+    const previous = await greetings.count();
+    await write(octave, text);
+    await expect(greetings.nth(previous)).toBeVisible({ timeout: 15_000 });
+  }
+  await startClaude("Now a long one");
   await write(octave, "Too late");
+  await expect(pending(octave)).toBeVisible();
   await stop(octave).click();
   await expect(returned(octave)).toContainText("Too late");
   await returned(octave).getByRole("button", { name: "Discard" }).click();
   await expect(returned(octave)).toHaveCount(0);
 
-  await write(octave, "Now lose the connection");
-  await expect(octave.reply.last()).toContainText("You can write to me while I work.", { timeout: 15_000 });
+  await startClaude("Now lose the connection");
   await write(octave, "Did you get this?");
+  await (await agents.claude("Now lose the connection")).message(2);
+  advance.resolve();
   await expect(uncertain(octave)).toContainText("Did you get this?", { timeout: 15_000 });
 
   await page.getByRole("button", { name: "Agent for this discussion" }).click();

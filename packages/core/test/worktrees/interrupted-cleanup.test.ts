@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { git, runWorker } from "./fixture.ts";
 import { adminFolder, asideFolder, binding, fixture, worktrees, write, reopen } from "./cleanup-setup.ts";
 
@@ -57,18 +57,30 @@ test.each(["octave-token", "gitdir", "HEAD"])("Git was stopped while it deleted 
   expect((await worktrees.recover(request, "recreate")).state).toBe("ready");
 });
 
-test.each([0, 15, 30, 45, 60, 90])("Git that outlives a killed cleanup by %i ms cannot reach new work", async (killAfterMs) => {
+test.each([
+  ["move", "removal-recorded"],
+  ["remove", "checkout-set-aside"],
+] as const)("recovery waits for git worktree %s after the worker dies", async (pauseGit, killAt) => {
   const { root, request } = fixture;
-  mkdirSync(join(binding.path, "ignored"));
-  for (let index = 0; index < 5000; index++) write(`ignored/${index}`, "");
-  await runWorker({ root, request, action: "cleanup", killAt: "removal-recorded", killAfterMs });
-  const { state } = await worktrees.recover(request);
-  expect(["ready", "removed"]).toContain(state);
-  if (state === "removed") expect((await worktrees.recover(request, "recreate")).state).toBe("ready");
+  const result = join(root, "result");
+  const worker = await runWorker({ root, request, action: "cleanup", killAt, pauseGit });
+  worktrees.close();
+  reopen({ lockTimeoutMs: 0 });
+  try {
+    expect(worker.signal).toBe("SIGKILL");
+    expect(await worktrees.recover(request)).toMatchObject({ state: "blocked", issue: { code: "busy" } });
+    expect(existsSync(result)).toBe(false);
+  } finally {
+    writeFileSync(join(root, "release"), "");
+  }
+  await vi.waitFor(() => expect(readFileSync(result, "utf8").trim()).toBe("0"), { timeout: 5000 });
+  worktrees.close();
+  reopen({});
+  expect((await worktrees.recover(request)).state).toBe("removed");
+  expect((await worktrees.recover(request, "recreate")).state).toBe("ready");
   write("work.txt");
-  await new Promise((done) => setTimeout(done, 300));
-  expect(existsSync(join(binding.path, "work.txt"))).toBe(true);
   expect((await worktrees.inspect(request)).state).toBe("ready");
+  expect(readFileSync(join(binding.path, "work.txt"), "utf8")).toBe("text\n");
 });
 
 test("a file that appears at the last moment brings the checkout back", async () => {

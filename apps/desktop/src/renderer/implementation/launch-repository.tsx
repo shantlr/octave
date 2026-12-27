@@ -1,0 +1,120 @@
+import type { ProjectRepository, WorkspaceSnapshot } from "@octave/contracts";
+import { useRef, useState } from "react";
+import { Icon } from "../controls.tsx";
+import { repositoryProblems } from "../review/review-text.ts";
+import { Select } from "../select.tsx";
+import { launchBranches, type BranchChoices } from "./launch-branches.ts";
+import { useBase } from "./use-base.ts";
+import { shortCommit } from "./words.ts";
+
+const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+export function useLaunchRepository(workspace: WorkspaceSnapshot, projectIds: string[]) {
+  const repositories = workspace.repositories.filter(({ projectId }) => projectIds.includes(projectId));
+  const [chosenId, setChosenId] = useState(() => workspace.implementations.findLast(({ repositoryId }) => repositories.some(({ id }) => id === repositoryId))?.repositoryId);
+  const repository = repositories.length === 1 ? repositories[0] : repositories.find(({ id }) => id === chosenId);
+  const { look, refreshing } = useBase(repository?.id);
+  const base = look?.status === "found" ? look.base : undefined;
+  const [choices, setChoices] = useState(() => new Map<string, BranchChoices>());
+  const choose = (change: BranchChoices) => {
+    if (!repository) return;
+    setChoices((current) => new Map(current).set(repository.id, { ...current.get(repository.id), ...change }));
+  };
+  const branches = launchBranches(base?.branches ?? [], repository?.delivery?.targetRef ?? null, repository && choices.get(repository.id));
+  const { branch, target } = branches;
+  const launch = !refreshing && repository && branch && target
+    ? { repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, targetRef: target.ref }
+    : undefined;
+  return { repositories, repository, look, base, ...branches, refreshing, launch, setChosenId, choose };
+}
+
+export function LaunchRepositoryFields({ choice, projectId }: { choice: ReturnType<typeof useLaunchRepository>; projectId: string }) {
+  const { repositories, repository, look, base, branch, targets, target, setChosenId, choose } = choice;
+  return (
+    <>
+      {repositories.length === 0 ? (
+        <AddRepository projectId={projectId} />
+      ) : repositories.length === 1 ? (
+        <div className="field">
+          <span>Repository</span>
+          <span className="fixed" title={repository!.path}>
+            {repository!.name}
+          </span>
+        </div>
+      ) : (
+        <Select label="Repository" value={repository?.id ?? ""} options={[...(repository ? [] : [{ value: "", label: "Choose…", disabled: true }]), ...repositories.map((option) => ({ value: option.id, label: nameOf(option, repositories), description: option.path }))]} onChange={setChosenId} />
+      )}
+      {repository && (
+        <div>
+          {base && (
+            <Select
+              label="Start from"
+              value={branch?.ref ?? ""}
+              options={[...(branch ? [] : [{ value: "", label: "Choose…", disabled: true }]), ...base.branches.map(({ ref, name, commit, subject }) => ({ value: ref, label: `${name} · ${shortCommit(commit)}`, description: subject }))]}
+              onChange={(ref) => choose({ start: ref })}
+            />
+          )}
+          <div className="launch-base">
+            {look?.status === "rejected" && <p role="alert">{repositoryProblems[look.reason]}</p>}
+            {base?.branches.length === 0 && <p role="alert">This repository has no commit on a local branch yet. Commit something first.</p>}
+            {branch && base && (
+              <>
+                <p title={branch.subject}>
+                  {branch.subject} <small>{times.format(new Date(branch.committedAt))}</small>
+                </p>
+                <p className="stays-out">{describeEdits(base.editedFiles, repository.name)}</p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {repository && base && base.branches.length > 0 && (
+        <Select
+          label="Merge into"
+          value={target?.ref ?? ""}
+          options={[...(target ? [] : [{ value: "", label: "Choose…", disabled: true }]), ...targets.map(({ ref, name }) => ({ value: ref, label: name }))]}
+          onChange={(ref) => choose({ destination: ref })}
+        />
+      )}
+    </>
+  );
+}
+
+function describeEdits(count: number | null, name: string) {
+  const start = `Works on a branch and in a folder of its own. `;
+  if (count === null) return `${start}What is not committed in ${name} stays out.`;
+  if (count === 0) return `${start}Your checkout of ${name} stays as it is.`;
+  return `${start}${count === 1 ? "One file" : `${count} files`} in ${name} ${count === 1 ? "has" : "have"} changes that are not committed. They stay there, and the agent does not get them.`;
+}
+
+const nameOf = ({ id, name, path }: ProjectRepository, all: ProjectRepository[]) => (all.some((other) => other.id !== id && other.name === name) ? path.split("/").slice(-2).join("/") : name);
+
+/** A project without a repository can still get one here, so nobody has to start again from the settings. */
+function AddRepository({ projectId }: { projectId: string }) {
+  const [problem, setProblem] = useState("");
+  const isChoosing = useRef(false);
+  const add = async () => {
+    if (isChoosing.current) return;
+    isChoosing.current = true;
+    const found = await window.octave.review.chooseRepository().catch(() => ({ status: "rejected", reason: "failed" }) as const);
+    if (found.status === "rejected") setProblem(repositoryProblems[found.reason]);
+    if (found.status === "found") {
+      const saved = await window.octave.review.saveRepositories(projectId, [found.path]).catch(() => undefined);
+      setProblem(saved?.status === "accepted" ? "" : "The repository was not saved. Try again.");
+    }
+    isChoosing.current = false;
+  };
+  return (
+    <div>
+      <div className="field">
+        <span>Repository</span>
+        <button type="button" className="outline" onClick={() => void add()}>
+          <Icon name="plus" /> Choose repository…
+        </button>
+      </div>
+      <p className="launch-hint" role={problem ? "alert" : undefined}>
+        {problem || "The project has none yet. The one you choose is added to it."}
+      </p>
+    </div>
+  );
+}

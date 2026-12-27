@@ -2,47 +2,7 @@ import type { ChangedFile } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { statuses } from "./review-text.ts";
-
-/** A file with changes, or one that only has comments left. */
-export interface TreeFile {
-  path: string;
-  change: ChangedFile | undefined;
-  commentCount: number;
-}
-
-export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-
-interface Folder {
-  path: string;
-  files: TreeFile[];
-  folders: Folder[];
-  count: number;
-}
-
-const compare = (a: string, b: string) => a.localeCompare(b, "en") || (a < b ? -1 : a > b ? 1 : 0);
-
-export function buildTree(rows: TreeFile[], path = ""): Folder {
-  const files: TreeFile[] = [];
-  const children = new Map<string, TreeFile[]>();
-  for (const row of rows) {
-    const slash = row.path.indexOf("/", path ? path.length + 1 : 0);
-    if (slash < 0) files.push(row);
-    else {
-      const folder = row.path.slice(0, slash);
-      const group = children.get(folder);
-      if (group) group.push(row);
-      else children.set(folder, [row]);
-    }
-  }
-  files.sort((a, b) => compare(nameOf(a.path), nameOf(b.path)));
-  const folders = [...children.keys()].sort(compare).map((child) => buildTree(children.get(child)!, child));
-  return { path, files, folders, count: rows.length };
-}
-
-/** Navigation visits direct files first, then each subtree, including collapsed folders. */
-export function treeOrder(folder: Folder): TreeFile[] {
-  return folder.files.concat(folder.folders.flatMap(treeOrder));
-}
+import { nameOf, type Folder, type TreeFile } from "./review-files.ts";
 
 interface Actions {
   stalePath: string | undefined;

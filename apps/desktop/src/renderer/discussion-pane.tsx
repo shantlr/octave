@@ -1,0 +1,73 @@
+import { resolveAgent, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { FilePane } from "./file-preview.tsx";
+import { LinkedNotes } from "./ideas/linked-notes.tsx";
+import type { IdeasControl } from "./ideas/use-ideas.ts";
+import { KnowledgePane } from "./knowledge/knowledge-pane.tsx";
+import type { KnowledgeControl } from "./knowledge/use-knowledge.ts";
+import type { DiscussionPanes } from "./panes.ts";
+import { ReviewPane } from "./review/review-app.tsx";
+import { Studio } from "./studio/studio.tsx";
+import type { StudioControl } from "./studio/use-studio.ts";
+
+interface Props {
+  discussion: Discussion;
+  project: Project;
+  workspace: WorkspaceSnapshot;
+  coreStopped: boolean;
+  memoryVersion: number;
+  panes: DiscussionPanes;
+  ideas: IdeasControl;
+  studio: StudioControl;
+  knowledge: KnowledgeControl;
+  onOpenIdea: (id: string) => void;
+  onHideList: () => void;
+}
+
+export function DiscussionPane({ discussion, project, workspace, coreStopped, memoryVersion, panes, ideas, studio, knowledge, onOpenIdea, onHideList }: Props) {
+  const { id } = discussion;
+  const pane = panes.active(id);
+  if (!pane) return null;
+  const close = () => panes.close(id);
+  let content;
+  switch (pane.type) {
+    case "ideas":
+      return <LinkedNotes discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
+    case "file":
+      content = <FilePane discussionId={id} target={pane.target} onClose={close} />;
+      break;
+    case "review":
+      content = (
+        <ReviewPane
+          discussionId={id}
+          initialWidth={panes.reviewWidth ?? Math.round(window.innerWidth * 0.56)}
+          onWidth={panes.setReviewWidth}
+          wantedId={panes.jump?.discussionId === id ? panes.jump.id : undefined}
+          onHandled={panes.clearJump}
+          onClose={close}
+        />
+      );
+      break;
+    case "studio":
+      content = <Studio discussion={discussion} workspace={workspace} control={studio} coreStopped={coreStopped} />;
+      break;
+    case "knowledge":
+      content = (
+        <KnowledgePane
+          discussion={discussion}
+          workspace={workspace}
+          agent={resolveAgent(workspace.defaultAgent, project, discussion)}
+          memoryVersion={memoryVersion}
+          control={knowledge}
+          coreStopped={coreStopped}
+          onShow={({ discussionId, entryId }, excerpt) => void ideas.goTo({ discussionId, entryId, quote: excerpt, start: null })}
+        />
+      );
+      break;
+  }
+  return (
+    <>
+      {content}
+      <button className="hide-discussions" aria-label="Hide discussions" onClick={onHideList} />
+    </>
+  );
+}

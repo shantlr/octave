@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "rea
 import type { Action } from "../workspace-state.ts";
 import { askInDraft, type Ask } from "./ask.ts";
 import type { CanvasMemory } from "./canvas-layout.ts";
-import type { DiscussionPanes } from "./panes.ts";
+import type { DiscussionPanes } from "../panes.ts";
 import { designFileName, designTitle, prepareDesign } from "./preview-document.ts";
 import { designsOf, isKnownToAgent } from "./studio-state.ts";
 
@@ -71,7 +71,7 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     if (!workspace) return;
     const revisions = workspace.designs.revisions.filter(revision => revision.studio);
     for (const revision of revisions) {
-      if (seen.current && !seen.current.has(revision.id) && !panes.isOpen(revision.discussionId, "studio")) panes.show(revision.discussionId, "studio");
+      if (seen.current && !seen.current.has(revision.id) && !panes.isOpen(revision.discussionId, "studio")) panes.show(revision.discussionId, { type: "studio" });
     }
     seen.current = new Set(revisions.map(revision => revision.id));
   }, [workspace, panes]);
@@ -90,7 +90,7 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   };
   const show = (discussionId: string, view: View) => {
     change(discussionId, view);
-    panes.show(discussionId, "studio");
+    panes.show(discussionId, { type: "studio" });
   };
   const add = async (discussionId: string, html: string, source: Exclude<DesignSource, { kind: "branch" }>, place: DesignPlace) => {
     const result = await window.octave.designs.add({ revisionId: `design-${crypto.randomUUID()}`, discussionId, title: designTitle(html), html, source, place }).catch(() => undefined);

@@ -671,6 +671,10 @@ for (const { how, warning } of [
     const alert = page.locator(".conversation > header [role=alert]");
     await expect(alert).toHaveText(warning);
     await expect(octave.message).toHaveValue(text);
+    // A lost acknowledgement must survive the composer being unmounted.
+    await octave.row("Octave", "Agent diagnostics").click();
+    await page.getByRole("button", { name: /^Second try/ }).first().click();
+    await expect(octave.message).toHaveValue(text);
 
     await octave.message.press("ControlOrMeta+Enter");
     await expect(octave.message).toHaveValue("");

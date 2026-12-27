@@ -43,7 +43,8 @@ async function check(backendId: BackendId, draft: boolean) {
         identity: "account",
         onPrompt: ({ text, say }) => {
           assert.ok(text.includes(repo) && !text.includes(marker));
-          return say(JSON.stringify({ value: readFileSync(join(repo, sample), "utf8") }));
+          const json = JSON.stringify({ value: readFileSync(join(repo, sample), "utf8") });
+          return say(draft ? ["```json", json, "```"].join("\n") : json);
         },
       }).adapter;
     },
@@ -103,9 +104,9 @@ async function check(backendId: BackendId, draft: boolean) {
     assert.equal(git("status", "--porcelain", "--untracked-files=all", "--ignored"), "");
     assert.equal(questions, 0, "repository reads must not prompt");
     assert.equal(end, "completed");
-    // Accept the same single JSON fence as the handoff parser.
-    const json = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(reply.trim())?.[1] ?? reply;
-    assert.equal(JSON.parse(json).value, marker);
+    // A single Markdown fence around the JSON is common in draft replies.
+    const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(reply.trim());
+    assert.equal(JSON.parse(fenced?.[1] ?? reply).value, marker);
   } finally {
     await connector.closeAll();
     if (ledger && sessionId && !draft) await forget(backendId, cwd, sessionId);

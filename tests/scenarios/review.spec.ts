@@ -306,6 +306,13 @@ test("marked lines become feedback beside the draft, which stays as it is and is
     await expect(chips(octave).filter({ hasText: "Why not keep this line?" })).toHaveCount(1);
   });
 
+  await test.step("opening Review normally does not repeat the last comment jump", async () => {
+    await page.getByRole("button", { name: "Close review" }).click();
+    await openReview(octave);
+    await expect(page.getByRole("region", { name: "Comment on Original, line 9" })).toContainText("Why not keep this line?");
+    await expect(editor(page)).toHaveCount(0);
+  });
+
   await test.step("only the person's own Send sends them, with everything an agent needs", async () => {
     // Somebody still writes on one of them.
     await page.getByRole("region", { name: "Comment on Current, lines 2–3" }).getByRole("button", { name: "Edit" }).click();

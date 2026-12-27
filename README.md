@@ -54,17 +54,33 @@ Hidden windows on macOS use a changed copy of Electron, `background-electron-<ve
 
 ## Check
 
+`pnpm check` runs only the files and Electron scenarios you select. Repeat `--scenario` to share one build. Add `--headed` to watch the windows. The dialog test below checks the transition itself and reduced motion. Saved screenshots disable animation.
+
+    pnpm check --scenario workspace --grep "fades both ways"
+    pnpm check test-runs.test.ts --scenario smoke --scenario failure-report
+
+After the affected checks pass, finish code changes with typecheck and one full suite. Choose one finish command. Only explicit `--live` jobs use your subscription. They run together after all local checks pass.
+
+    pnpm check --finish
+    pnpm check --finish --live desktop --live steering
+
+For quick feedback across the repository, `pnpm test:fast` runs logic and local storage tests without waiting for other worktrees. The fast project checks for calls to Node’s child process helpers. The integration project includes Git worktrees, shells and agent adapters. The [Vitest configuration](vitest.config.ts) selects fast files and assigns the rest to integration. Both run in the full suite.
+
+Individual commands are also available.
+
     pnpm typecheck
-    pnpm test                                     # core and profile rules, without Electron
+    pnpm test:fast                                # quick local checks
+    pnpm test:integration                         # integration checks without Electron
+    pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
     pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, comments, ideas, memory, studio, canvas, brief, handoff, review, implementation, terminal, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances
 
-`pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Electron runs can overlap because each has its own build and temporary folder. A full `pnpm test` runs alone across worktrees. It waits for active Electron tests and other full runs, and they wait for it. Targeted unit tests can run at any time. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
+`pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Electron runs can overlap because each has its own build and temporary folder. A full `pnpm test` or `pnpm test:integration` runs alone across worktrees. Each waits for active Electron tests and other full runs, and they wait for it. Targeted unit tests can run at any time. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
 
-Finished work is always tried with real agents too, as [AGENTS.md](AGENTS.md) says. `pnpm live` and the `live:` scripts use your subscription. Together they may use 30 million tokens in 24 hours, in any number of tests, at most three at the same time, and they delete their sessions afterwards. A test that cannot say all that it used counts as its whole token limit, and fails if it completed:
+For changes to agent behavior, choose the relevant real agents as described in [AGENTS.md](AGENTS.md). `pnpm live` and the `live:` scripts use your subscription. Together they may use 30 million tokens in 24 hours, in any number of tests, at most three at the same time, and they delete their sessions afterwards. A test that cannot say all that it used counts as its whole token limit, and fails if it completed:
 
     pnpm live <claude-code|codex> <scenario> --purpose "why"   # one agent without a window, --save records it
     pnpm live:desktop                                          # four short messages in a hidden Octave
@@ -101,6 +117,8 @@ Do not use a top-level `await` in `apps/desktop/src/main`. Electron would wait f
 
 - [Product notebook](BRAINSTORM.md)
 - [Desktop architecture](docs/architecture.md)
+- [Engineering principles and review checklist](docs/engineering-principles.md)
+- [Code quality audit and refactoring history](docs/code-quality-audit.md)
 - [Projects and discussions](docs/domain.md)
 - [Agent testing strategy](docs/agent-testing.md)
 - [First working discussion](docs/core.md)

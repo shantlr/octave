@@ -112,11 +112,20 @@ export class Implementations {
     return command.type === "implementation.launch" ? this.#launch(command) : this.#decide(command.implementationId, command.choice);
   }
 
+  branches(path: string) {
+    return listBranches(path, async () => {
+      // Without checkout storage we can still show the starting branches, but cannot verify ownership.
+      if (!this.#worktrees) return undefined;
+      const id = await this.#worktrees.repositoryIdFor(path);
+      return this.#host.store.implementations.branchRefs(id);
+    });
+  }
+
   async read({ repositoryId }: ImplementationReadCommand): Promise<ImplementationResults["implementation.look"]> {
     const { store, countEdits } = this.#host;
     const repository = store.review.repositories().find(({ id }) => id === repositoryId);
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
-    const [branches, edits] = await Promise.all([listBranches(repository.path), countEdits(repository.path)]);
+    const [branches, edits] = await Promise.all([this.branches(repository.path), countEdits(repository.path)]);
     if ("problem" in branches) return { status: "rejected", reason: branches.problem };
     return { status: "found", base: { branches: branches.found, editedFiles: edits ?? null, setupCommand: store.implementations.lastSetupCommand(repositoryId) } };
   }

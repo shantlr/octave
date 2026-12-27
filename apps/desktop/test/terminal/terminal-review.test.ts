@@ -6,7 +6,7 @@ import { describe, expect, test, vi } from "vitest";
 import { drawScreen, splitOpenSequence } from "../../src/main/terminal/screen.ts";
 import { SerializeAddon } from "../../src/main/terminal/serialize-addon.js";
 import { createTerminals, createWorld, isAlive } from "./support.ts";
-import { pidIn, until } from "./terminals-setup.ts";
+import { pidIn, until, waitForShell } from "./terminals-setup.ts";
 
 describe("what a review found", () => {
   test("what is typed while the checkout is checked reaches the shell, in order", async () => {
@@ -80,15 +80,28 @@ describe("what a review found", () => {
     const pid = pidIn(one.text());
     // As the system answers for a program that runs with sudo.
     const kill = process.kill.bind(process);
+    // Advance only the simulated process's grace periods. Real children still exit on their own.
+    const now = Date.now;
+    let elapsed = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + elapsed);
     const spy = vi.spyOn(process, "kill").mockImplementation((target, signal) => {
-      if (target === pid) throw Object.assign(new Error("not permitted"), { code: "EPERM" });
-      return kill(target, signal);
+      if (target !== pid) return kill(target, signal);
+      if (signal === 0) elapsed += 1500;
+      throw Object.assign(new Error("not permitted"), { code: "EPERM" });
     });
     try {
-      await expect(terminals.holdClosed(keyOf("one"))).rejects.toThrow("could not be stopped");
+      const attempt = async () => {
+        elapsed = 0;
+        spy.mockClear();
+        await expect(terminals.holdClosed(keyOf("one"))).rejects.toThrow("could not be stopped");
+        const signals = spy.mock.calls.filter(([target, signal]) => target === pid && signal !== 0).map(([, signal]) => signal);
+        expect(signals).toEqual(["SIGHUP", "SIGCONT", "SIGTERM", "SIGCONT", "SIGKILL", "SIGKILL"]);
+      };
+      await attempt();
       expect(await terminals.useOf(keyOf("one"))).toMatchObject({ foreground: null, background: 1 });
-      await expect(terminals.holdClosed(keyOf("one"))).rejects.toThrow("could not be stopped");
+      await attempt();
     } finally {
+      clock.mockRestore();
       spy.mockRestore();
     }
     (await terminals.holdClosed(keyOf("one")))();
@@ -99,7 +112,9 @@ describe("what a review found", () => {
   test("another discussion of the same implementation can stop a shell whose folder was replaced", async () => {
     const { bindings, resolve } = await createWorld("one");
     const { terminals, show } = createTerminals(() => resolve("one"));
-    terminals.hide((await show("first")).viewId);
+    const first = await show("first");
+    await waitForShell(first);
+    terminals.hide(first.viewId);
     const { path } = bindings[0]!;
     renameSync(path, `${path}-old`);
     cpSync(`${path}-old`, path, { recursive: true });

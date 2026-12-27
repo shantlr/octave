@@ -1,4 +1,4 @@
-import { branchNameOf, choicesFor, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult, type WorkspaceSnapshot } from "@octave/contracts";
+import { branchNameOf, choicesFor, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult } from "@octave/contracts";
 import { describeAgent, problems } from "../agent-choice.tsx";
 
 /** For the row in the list. After the start, the runs of the discussion say more. */
@@ -39,8 +39,6 @@ export function explainSilence({ status, issue, completion }: Implementation) {
 }
 
 export const shortCommit = (commit: string) => commit.slice(0, 7);
-/** The full names of the branches of all implementations. None of them can be a destination. */
-export const ownBranchesOf = ({ implementations }: Pick<WorkspaceSnapshot, "implementations">) => new Set(implementations.flatMap(({ branch }) => (branch === null ? [] : [`refs/heads/${branch}`])));
 export const scopeName = ({ scope }: Pick<Implementation, "scope">) => (scope.type === "brief" ? "Approved brief" : "Goal");
 
 const titles: Record<string, string> = {

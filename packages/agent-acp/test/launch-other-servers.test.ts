@@ -2,10 +2,11 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, test } from "vitest";
-import { home, log, notesServer, octave, personal, project, runCodex, server, steps, talk, unprotected } from "./launch-setup.ts";
+import { expect } from "vitest";
+import { notesServer, test } from "./launch-setup.ts";
 
-test("the servers of a project stay out as well, although the adapter trusts its folder", async () => {
+test.concurrent("the servers of a project stay out as well, although the adapter trusts its folder", async ({ launch }) => {
+  const { log, octave, personal, project, server, steps, talk, unprotected } = launch;
   personal();
   writeFileSync(join(project, ".codex", "config.toml"), server());
   await talk(unprotected(), { send: false });
@@ -15,7 +16,8 @@ test("the servers of a project stay out as well, although the adapter trusts its
   expect(steps()).toEqual([]);
 }, 20_000);
 
-test("a plugin with a server neither starts it nor keeps Codex from starting", async () => {
+test.concurrent("a plugin with a server neither starts it nor keeps Codex from starting", async ({ launch }) => {
+  const { home, log, octave, personal, runCodex, steps, talk } = launch;
   personal();
   const files = {
     ".agents/plugins/marketplace.json": { name: "local", plugins: [{ name: "plug", source: { source: "local", path: "./plug" }, policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" }, category: "Productivity" }] },
@@ -33,7 +35,8 @@ test("a plugin with a server neither starts it nor keeps Codex from starting", a
   expect(steps()).toEqual([]);
 }, 20_000);
 
-test("a server on the web is not contacted", async () => {
+test.concurrent("a server on the web is not contacted", async ({ launch }) => {
+  const { log, octave, personal, steps, talk, unprotected } = launch;
   // In a program of its own, because reading the names holds up this one.
   const web = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { require("fs").appendFileSync(${JSON.stringify(log)}, q.url + "\\n"); r.writeHead(404).end(); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); })`]);
   try {
@@ -48,7 +51,8 @@ test("a server on the web is not contacted", async () => {
   }
 }, 20_000);
 
-test("a server that is removed or added after the start changes nothing", async () => {
+test.concurrent("a server that is removed or added after the start changes nothing", async ({ launch }) => {
+  const { octave, personal, server, steps, talk } = launch;
   personal(server());
   const command = octave();
   personal();

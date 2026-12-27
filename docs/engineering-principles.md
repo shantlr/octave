@@ -1,0 +1,78 @@
+# Engineering principles
+
+Use these questions when changing Octave. The [architecture](architecture.md) describes the process boundaries. The [code quality audit](code-quality-audit.md) records the refactors that informed this guidance.
+
+## What made the bug possible?
+
+Start with the observed failure. Trace it back to the earliest point where the system allowed something that should never happen. State the rule in plain language, then look for every path that relies on it. If the evidence is incomplete, say what is still unknown and gather evidence before choosing a fix.
+
+For example, a setup command typed for one repository must never run in another. Quick Fix once held a single draft for the entire dialog. Clearing the field on a repository click would lose the first draft and depend on every way of changing repositories remembering to clear it.
+
+```text
+One shared draft                  Drafts keyed by repository
+In A → type "echo A"              In A → type "echo A"
+In B → see "echo A"               In B → see B’s own setup
+In B → type "echo B"              In B → type "echo B"
+Back in A → see "echo B"          Back in A → see "echo A"
+```
+
+The [dialog](../apps/desktop/src/renderer/implementation/launch-dialog.tsx) now looks up edits by repository ID. The [regression test](../tests/scenarios/implementation.spec.ts) switches both ways and checks that each draft returns intact.
+
+A local fix is enough when one implementation violates a sound design. Repeated guards, duplicated cleanup and comments telling every caller to follow the same sequence are signs to reconsider the design. Put the guarantee where all callers share it. For example, the core can reject a duplicate operation even if a caller bypasses the button that normally starts it.
+
+## What belongs together?
+
+Let a page compose features and coordinate what they share. When two parts change for different reasons, look for a boundary you can name and test. A long list of protocol cases can be cohesive. A short dialog can mix several independent decisions. File length and branch counts help locate code worth reading. They are poor pass or fail criteria.
+
+For example, the launch dialog uses the same branch selection for display and submission.
+
+```text
+launchBranches          resolves defaults and eligible destinations
+       ↓
+useLaunchRepository     owns the selection
+       ├──→ LaunchRepositoryFields   displays the choices
+       └──→ LaunchDialog             submits the launch request
+```
+
+Keep decisions that depend only on inputs in [plain functions](../apps/desktop/src/renderer/implementation/launch-branches.ts). Use a hook for state and effects that share a lifetime. Extract a component when it owns a recognizable piece of the interface. If an extraction just forwards arguments and leaves the same decisions in the caller, keep the code together.
+
+## Who owns the state, and for how long?
+
+Identify the smallest owner that survives every transition the user expects. Store related values together so invalid combinations are hard to represent.
+
+| State | Owner and lifetime |
+| --- | --- |
+| [File pane](../apps/desktop/src/renderer/panes.ts) | The discussion owns its active pane. Only a file pane carries a file target. |
+| [Setup command](../apps/desktop/src/renderer/implementation/launch-dialog.tsx) | The open dialog keeps edits by repository. Switching back restores the edit, including an explicit empty command. |
+| [Pending comment](../apps/desktop/src/renderer/use-comment-draft.ts) | The window keeps the passage and edited words by discussion until acceptance or dismissal. This covers navigation. Reloading the window clears in-memory recovery data. |
+
+Keep unsaved input recoverable when a save fails. Give the user a visible way to retry or discard it. Test both a new draft and an edit to saved content.
+
+## What can happen while we wait?
+
+- **Refreshes.** A repository ID alone cannot distinguish two lookups for the same repository. Only the latest request may update the view. [Resolve requests out of order in a test.](../apps/desktop/test/launch-branches.test.ts)
+- **Retries.** A lost reply leaves the outcome unknown. Reuse the [submission ID](../apps/desktop/src/renderer/submissions.ts) for the same pending message. A late reply may clear only its own ID.
+- **Destructive actions.** Bind [confirmation](../apps/desktop/src/renderer/completion/completion-rules.ts) to the reviewed changes and cleanup terms. Recheck them at execution. A double-click guard in the renderer complements [duplicate handling in core](../packages/core/test/completion/completion.test.ts).
+
+## How will we catch a regression?
+
+Reproduce the failure at the smallest layer that can observe it. Control the order of events directly. The [interrupted cleanup tests](../packages/core/test/worktrees/interrupted-cleanup.test.ts) pause Git at a known step. The [comment scenarios](../tests/scenarios/comments.spec.ts) reject a save before or after the user returns. Neither race needs a guessed delay.
+
+Measure elapsed time and total worker time when optimizing tests. Preserve the behavior that made the test valuable. Follow the [verification workflow](../AGENTS.md#match-verification-to-the-change) and use the [check commands](../README.md#check).
+
+## Review checklist
+
+- [ ] What allowed the failure, and where does the fix prevent it across all affected paths?
+- [ ] Could a new caller make the same mistake by forgetting a check or a step?
+- [ ] Can you name the owner of each changed decision and the state it needs?
+- [ ] What happens on a switch, a late reply, a second click or a failed save?
+- [ ] Could a retry duplicate work or a changed preview reuse stale consent?
+- [ ] Which check would fail if the original bug returned?
+
+Report concrete findings with the triggering action, user impact and evidence. Label untested risks separately. For a bug fix, explain the root cause and the check that verified it.
+
+## What to automate
+
+The [renderer build test](../apps/desktop/test/renderer-imports.test.ts) catches circular runtime imports. The [fast test setup](../tools/fast-tests.ts) detects calls to Node child process helpers. Keep responsibility boundaries and readability in human review.
+
+Two candidates for further automation are a syntax check for top-level `await` in Electron main, which can stall startup, and a check for broken local links in changed Markdown files. Neither is currently enforced by these tests.

@@ -71,10 +71,10 @@ const select = `
 export class Records {
   readonly #db: DatabaseSync;
 
-  constructor(folder: string) {
+  constructor(folder: string, timeout = 5000) {
     const path = join(folder, "records.db");
     try {
-      this.#db = new DatabaseSync(path, { timeout: 5000 });
+      this.#db = new DatabaseSync(path, { timeout });
       chmodSync(path, 0o600);
       this.#db.exec("PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA foreign_keys = ON");
       this.#transaction(() => {

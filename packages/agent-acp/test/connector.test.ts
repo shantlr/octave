@@ -8,7 +8,8 @@ import { ScriptedAgent, type AgentMessage, type AgentRun } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AcpConnector, describeHandoff, type SteerableMessage } from "../src/connector.ts";
 import { RoutedConnector } from "../src/routed.ts";
-import { workspaceEdit, type Limits } from "../src/session.ts";
+import { workspaceEdit } from "../src/session-permissions.ts";
+import type { Limits } from "../src/session.ts";
 import { fakeAdapter, run, textOf, typesOf, type FakeBehavior, type FakeTurn } from "./support.ts";
 
 let folder: string;
@@ -319,6 +320,20 @@ test("nothing arrives after closing", async () => {
   const count = messages.length;
   await wait(100);
   expect(messages).toHaveLength(count);
+});
+
+test("Stop during an automatic cancellation keeps the original failure and sends one cancel", async () => {
+  const interrupted = Promise.withResolvers<FakeTurn>();
+  const { connection, calls, ended } = connect({
+    ...subscription,
+    onPrompt: () => "open",
+    onCancel: (turn) => interrupted.resolve(turn),
+  }, {}, { progress: 50 });
+  const turn = await interrupted.promise;
+  connection.cancel();
+  await turn.end("cancelled");
+  expect(await ended()).toMatchObject({ type: "failed", code: "no-progress" });
+  expect(calls.filter(({ method }) => method === "cancel")).toHaveLength(1);
 });
 
 test("limits on starting, silence and tokens", async () => {

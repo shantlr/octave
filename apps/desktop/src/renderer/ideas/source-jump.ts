@@ -1,6 +1,6 @@
 import type { IdeaSource } from "@octave/contracts";
 import { useEffect, useRef } from "react";
-import { bringIntoView, type ThreadAccess } from "../comments.tsx";
+import { bringIntoView, type ThreadAccess } from "../passage-layout.ts";
 import { paint, rangeBetween, readText, type RenderedText } from "../passages.ts";
 import type { SourceJump } from "./use-ideas.ts";
 

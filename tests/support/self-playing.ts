@@ -8,15 +8,17 @@ const quote = (text: string) => `â€œ${withoutNote(text).split("\n").join(" ")}â€
 const lookingFor = (text: string, word: string) => new RegExp(`\\b${word}\\b`, "i").test(withoutNote(text).split("The person now writes:").at(-1)!);
 const hours = (count: number) => Math.floor(Date.now() / 1000) + count * 3600;
 
+type Step = number | (() => Promise<void>);
+
 /**
  * Stand-ins that work by themselves, for trying things by hand. They take three steps, and read what was written between two of them.
  * "ask" in the first message brings a permission request, and "lose" ends the agent in the middle.
  */
-export function playAlone(agent: FakeClaude | FakeCodex, step = 6000, greeting = "I am on it. You can write to me while I work.") {
+export function playAlone(agent: FakeClaude | FakeCodex, step: Step = 6000, greeting = "I am on it. You can write to me while I work.") {
   void (agent instanceof FakeClaude ? playClaude(agent, step, greeting) : playCodex(agent, step, greeting));
 }
 
-async function playClaude(claude: FakeClaude, step: number, greeting: string) {
+async function playClaude(claude: FakeClaude, step: Step, greeting: string) {
   while (claude.received.length === 0) await wait(50);
   const [first] = claude.received;
   const read = [first!];
@@ -30,7 +32,7 @@ async function playClaude(claude: FakeClaude, step: number, greeting: string) {
       const answer = await Promise.race([claude.asks("tool-1"), stopped(claude)]);
       if (answer) claude.says(answer["behavior"] === "allow" ? "Thanks for allowing it." : "Then I go on without it.");
     }
-    await Promise.race([wait(step), stopped(claude)]);
+    await Promise.race([typeof step === "number" ? wait(step) : step(), stopped(claude)]);
     if (claude.interrupts.length > 0) {
       claude.aborted(read, 400);
       return claude.idle();
@@ -49,7 +51,7 @@ async function playClaude(claude: FakeClaude, step: number, greeting: string) {
   claude.idle();
 }
 
-async function playCodex(codex: FakeCodex, step: number, greeting: string) {
+async function playCodex(codex: FakeCodex, step: Step, greeting: string) {
   codex.rateLimits = { ...codex.rateLimits, primary: { usedPercent: 9, windowDurationMins: 300, resetsAt: hours(1) }, secondary: { usedPercent: 12, windowDurationMins: 10_080, resetsAt: hours(100) } };
   while (codex.starts.length === 0) await wait(50);
   const [first] = codex.starts as [Input];
@@ -63,7 +65,7 @@ async function playCodex(codex: FakeCodex, step: number, greeting: string) {
       const answer = await Promise.race([codex.asks(turnId, "command-1"), stopped(codex)]);
       if (answer) codex.says(turnId, answer["decision"] === "accept" ? "Thanks for allowing it." : "Then I go on without it.");
     }
-    await Promise.race([wait(step), stopped(codex)]);
+    await Promise.race([typeof step === "number" ? wait(step) : step(), stopped(codex)]);
     if (codex.interrupts.length > 0) return codex.completes(turnId, "interrupted");
     if (count === 2 && lookingFor(first.text, "lose")) return codex.crash();
     codex.commandEnds(turnId, `command-${count}`);

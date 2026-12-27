@@ -1,7 +1,7 @@
 import { resolveAgent, type IdeaSource, type IdeasResults, type WorkspaceSnapshot } from "@octave/contracts";
 import { useRef, useState, type Dispatch } from "react";
-import { forgetSubmission, submissionFor } from "../submissions.ts";
-import type { DiscussionPanes } from "../studio/panes.ts";
+import { sendDraft } from "../submissions.ts";
+import type { DiscussionPanes } from "../panes.ts";
 import type { Action } from "../workspace-state.ts";
 import { ensureSaved } from "./written-notes.ts";
 
@@ -65,10 +65,10 @@ export function useIdeas({ workspace, dispatch, panes, onProblem, onShow, onReop
       const created = await window.octave.ideas.start(discussionId, projectId, ideaIds).catch(() => undefined);
       if (created?.status !== "accepted") return onProblem((created && refusals[created.reason]) ?? "No discussion was started. Try again.");
       const agent = resolveAgent(workspace.defaultAgent, project, { agent: null });
-      const sent = agent ? await window.octave.submitMessage(discussionId, submissionFor(discussionId, created.text), created.text, agent).catch(() => undefined) : undefined;
+      const sent = agent && await sendDraft(discussionId, created.text, (id) =>
+        window.octave.submitMessage(discussionId, id, created.text, agent),
+      ).catch(() => undefined);
       const isSent = sent?.status === "accepted";
-      // Without an answer, the ID stays for the draft. The core then knows the message when it is sent again.
-      if (isSent) forgetSubmission(discussionId);
       dispatch({ type: "draft", discussionId, text: isSent ? "" : created.text });
       setChecked((current) => without(current, ideaIds));
       onShow(discussionId);
