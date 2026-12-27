@@ -68,9 +68,9 @@ export class BriefStore {
     this.#run(`UPDATE brief_drafts SET choices = ? WHERE id = ?`, JSON.stringify(choices), id);
   }
 
-  addRevision({ id, discussionId, number, title, markdown, evidence, decisions, artifacts, approvedAt }: BriefRevision) {
+  addRevision({ id, discussionId, number, title, markdown, evidence, decisions, artifacts, approvedAt }: BriefRevision, mockup: string | null) {
     this.#run(
-      `INSERT INTO brief_revisions (id, discussion_id, number, title, markdown, evidence, decisions, artifacts, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO brief_revisions (id, discussion_id, number, title, markdown, evidence, decisions, artifacts, approved_at, mockup_html) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       discussionId,
       number,
@@ -80,7 +80,13 @@ export class BriefStore {
       JSON.stringify(decisions),
       JSON.stringify(artifacts),
       approvedAt,
+      mockup,
     );
+  }
+
+  mockup(id: string) {
+    const row = this.#all("SELECT mockup_html FROM brief_revisions WHERE id = ?", id)[0] as { mockup_html: string | null };
+    return row.mockup_html;
   }
 
   findRevision(id: string) {

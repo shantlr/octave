@@ -10,6 +10,7 @@ export interface StoredImplementation extends Implementation {
   repositoryPath: string;
   worktreeRepositoryId: string | null;
   path: string | null;
+  mockupExported: number | null;
 }
 
 /** Everything that may change after the launch. */
@@ -18,6 +19,7 @@ export interface Progress {
   worktreeRepositoryId: string;
   branch: string;
   path: string;
+  mockupExported: 0 | 1;
   status: ImplementationStatus;
   setupState: SetupState;
   setupExitCode: number | null;
@@ -31,6 +33,7 @@ const columnOf: Record<keyof Progress, string> = {
   worktreeRepositoryId: "worktree_repository_id",
   branch: "branch",
   path: "path",
+  mockupExported: "mockup_exported",
   status: "status",
   setupState: "setup_state",
   setupExitCode: "setup_exit_code",
@@ -41,7 +44,7 @@ const columnOf: Record<keyof Progress, string> = {
 
 const select = `
   SELECT i.id, i.request, i.discussion_id AS discussionId, i.planning_discussion_id AS planningDiscussionId, i.repository_id AS repositoryId, r.path AS repositoryPath,
-    i.scope, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
+    i.scope, i.mockup_exported AS mockupExported, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
     i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue, i.target_ref AS targetRef,
     (SELECT kind FROM memory_lifecycle_events WHERE implementation_id = i.id AND kind IN ('dropped', 'resumed') ORDER BY id DESC LIMIT 1) IS 'dropped' AS isDropped
   FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id`;

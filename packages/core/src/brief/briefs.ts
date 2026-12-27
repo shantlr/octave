@@ -321,7 +321,9 @@ export class Briefs {
         approvedAt: new Date().toISOString(),
       };
       this.#briefs.save(discussionId, brief);
-      this.#briefs.addRevision(revision);
+      // Studio can replace a page in place without changing its revision ID.
+      const design = briefDesign(brief);
+      this.#briefs.addRevision(revision, design ? store.designs.html(design.revision!)! : null);
       return [{ type: "brief.approved", revision }];
     });
     record("brief.approved", { discussionId });

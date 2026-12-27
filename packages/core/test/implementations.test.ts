@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { emptyBrief, renderBrief, type LaunchRequest } from "@octave/contracts";
+import { DatabaseSync } from "node:sqlite";
+import { designReference, emptyBrief, renderBrief, type LaunchRequest } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { createRepository, fingerprint, git, write } from "./support/repository.ts";
@@ -54,6 +55,43 @@ test("an approved brief goes to an agent in a checkout of its own, and the origi
   expect(git(root, "rev-parse", "main")).toBe(git(root, "rev-parse", "HEAD"));
   // The planning discussion did not change either.
   expect(octave.workspace().runs.filter((run) => run.discussionId === diagnostics)).toEqual([]);
+});
+
+test.each([false, true])("hands the agent the approved HTML before its first turn (blocked path: %s)", async (blocked) => {
+  const { octave, request, crew } = await prepared();
+  const html = "<main>Approved view</main>";
+  octave.handle({ type: "design.add", discussionId: diagnostics, revisionId: "page", title: "Page", html, source: { kind: "paste" }, place: { type: "separate" } });
+  octave.handle({ type: "design.approve", approvalId: "mark", revisionId: "page" });
+  const design = octave.core.designOf("page")!;
+  const brief = { ...emptyBrief, goal: "Build the page", artifacts: [designReference(design, design.label)] };
+  const { discussions, projects } = octave.workspace();
+  const markdown = renderBrief({ discussion: discussions.find(({ id }) => id === diagnostics)!, projects, decisions: [], brief });
+  expect(octave.handle({ type: "brief.approve", discussionId: diagnostics, revisionId: "ready", brief, markdown })).toMatchObject({ status: "accepted" });
+  // Studio edits can change the stored HTML without changing the revision ID.
+  octave.core.close();
+  const database = new DatabaseSync(join(folder, "octave.db"));
+  database.exec("UPDATE design_revisions SET html = '<main>Changed</main>' WHERE id = 'page'");
+  database.close();
+
+  const reopened = start(crew);
+  const discussionId = idOf(reopened.launch(request({ source: { type: "brief", revisionId: "ready" }, setupCommand: blocked ? "ln -s . .octave" : null })));
+  await reaches(reopened, discussionId, "started");
+  await until(() => expect(crew.workers).toHaveLength(1));
+  const worker = crew.workers[0]!;
+  const path = ".octave/mockups/approved.html";
+  expect(worker.run.prompt).toContain(path);
+  expect(worker.run.prompt).toContain("Explicitly report");
+  if (blocked) {
+    expect(worker.run.prompt).toContain("could not export");
+    expect(existsSync(join(worker.folder, "mockups"))).toBe(false);
+  } else {
+    expect(worker.run.prompt).toContain("Inspect it before implementing");
+    expect(worker.run.prompt).toContain("Compare the finished UI");
+    expect(readFileSync(join(worker.folder, path), "utf8")).toBe(html);
+    expect(git(worker.folder, "check-ignore", path).trim()).toBe(path);
+    expect(git(worker.folder, "status", "--porcelain")).toBe("");
+  }
+  worker.reply();
 });
 
 test("project permissions are captured for each implementation run, including a resumed one", async () => {

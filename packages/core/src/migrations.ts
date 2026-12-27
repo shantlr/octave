@@ -243,6 +243,8 @@ export const migrations: readonly string[] = [
    ALTER TABLE design_revisions ADD COLUMN studio_digest TEXT;`,
   `ALTER TABLE projects ADD COLUMN sidebar_order TEXT;`,
   `ALTER TABLE discussions ADD COLUMN agent_title TEXT CHECK (agent_title IN ('first', 'refine'));`,
+  `ALTER TABLE brief_revisions ADD COLUMN mockup_html TEXT;
+   ALTER TABLE implementations ADD COLUMN mockup_exported INTEGER CHECK (mockup_exported IN (0, 1));`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

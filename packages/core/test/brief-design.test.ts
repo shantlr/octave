@@ -136,7 +136,7 @@ test("a stored brief whose design is gone or belongs elsewhere gives no design",
   octave.freeze("ready", withArtifacts());
   octave.core.close();
   const database = new DatabaseSync(join(folder, "octave.db"));
-  const insert = database.prepare(`INSERT INTO brief_revisions SELECT ?, discussion_id, ?, title, markdown, evidence, decisions, ?, approved_at FROM brief_revisions WHERE id = 'ready'`);
+  const insert = database.prepare(`INSERT INTO brief_revisions SELECT ?, discussion_id, ?, title, markdown, evidence, decisions, ?, approved_at, NULL FROM brief_revisions WHERE id = 'ready'`);
   insert.run("gone", 2, JSON.stringify([{ ...own, revision: "deleted" }]));
   insert.run("elsewhere", 3, JSON.stringify([foreign]));
   database.close();

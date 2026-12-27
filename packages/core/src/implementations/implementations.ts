@@ -26,6 +26,7 @@ import type { Store } from "../store.ts";
 import { WorktreeError, Worktrees, type ImplementationKey, type Resolution, type WorktreeBinding, type WorktreeInspection, type WorktreeWriter } from "../worktrees/index.ts";
 import { commitOfBranch, listBranches } from "./branches.ts";
 import type { OpenedWorkspace } from "./connection.ts";
+import { approvedMockup, exportMockup } from "./mockup.ts";
 import { OwnedProcesses } from "./owned-processes.ts";
 import { firstMessage, introduce, titleOf } from "./scope.ts";
 import { runSetup, type SetupRun } from "./setup.ts";
@@ -346,8 +347,17 @@ export class Implementations {
     if (!hasStarted) this.#save(id, { status: "preparing", issue: null, ...(needsSetup && { setupState: "waiting", setupExitCode: null, setupOutput: "" }) });
     await this.recovered;
     const binding = await this.#checkOut(id, resolution, () => needsSetup && this.#save(id, { setupState: "done", setupExitCode: setup.exitCode, setupOutput: setup.output }));
+    if (!hasStarted && !(await this.#setUp(id, binding))) return;
+    if (!hasStarted || resolution === "recreate") {
+      const mockup = approvedMockup(this.#host.store, this.#find(id).scope);
+      if (mockup) {
+        const exported = await exportMockup(binding.path, mockup.html);
+        this.#requireOpen();
+        this.#save(id, { mockupExported: exported ? 1 : 0 });
+      }
+    }
     if (hasStarted) return this.#setIssue(id, null);
-    if (await this.#setUp(id, binding)) this.#start(id);
+    this.#start(id);
   }
 
   /** Makes the checkout, or finds out whether the one that is there can be used. */

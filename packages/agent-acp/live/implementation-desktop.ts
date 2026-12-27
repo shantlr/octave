@@ -240,7 +240,7 @@ async function restart(discussionId: string) {
   await open();
   // A brief has the name of its discussion, so two rows can look the same.
   const own = page.getByRole("region", { name: "Implementation", exact: true });
-  for (const row of await page.getByRole("button", { name: scope.title, exact: true }).all()) {
+  for (const row of await page.getByRole("button", { name: scope.title }).all()) {
     await row.click();
     await wait(300);
     if (await own.isVisible()) {
@@ -260,9 +260,14 @@ async function restart(discussionId: string) {
 async function brief() {
   await button("Agent diagnostics").first().click();
   if (await button("Stop").isVisible()) await button("Stop").click();
+  await page.evaluate(async () => {
+    const { designs } = (globalThis as unknown as Global).octave;
+    await designs.add({ discussionId: "discussion-octave-diagnostics", revisionId: "price-view", title: "Price", source: { kind: "paste" }, place: { type: "separate" }, html: "<main>Price: 1 DKK</main>" });
+    await designs.approve("approve-price", "price-view");
+  });
   await button("Handoff").click();
   await button("Edit brief").click();
-  await page.getByRole("textbox", { name: "Goal" }).fill('Prices have a currency. Add the line `export const currency = "EUR";` at the end of src/price.ts, and commit it.');
+  await page.getByRole("textbox", { name: "Goal" }).fill('Read the three-letter currency in the approved mockup. Add the line `export const currency = "...";` with that code at the end of src/price.ts, and commit it.');
   await page.getByRole("textbox", { name: "Acceptance checks" }).fill("There is exactly one commit\nNo other file is changed");
   await button("Approve & implement").click();
   await button("Choose repository…").click();
@@ -276,6 +281,8 @@ async function brief() {
   const { discussionId } = first;
   await shoot("claude-code-finished");
   const path = await look(discussionId, claude, false);
+  check("claude-code: the approved mockup reached the checkout", readFileSync(join(path, ".octave/mockups/approved.html"), "utf8").includes("DKK"));
+  if (isLive) check("claude-code: it read the currency from the mockup", readFileSync(join(path, "src/price.ts"), "utf8").includes("DKK"));
   if (values.auto) check("claude-code: Auto completed the edit and commit without asking", first.asked.length === 0);
   else check("claude-code: it changed the file without a question, and asked for the commit", !first.asked.some(({ title, detail }) => /^(edit|write)/i.test(title) || detail.endsWith("price.ts")) && first.asked.some(({ detail, title }) => /\bgit\b[^&|;\n]*\bcommit\b/.test(`${title} ${detail}`)));
   await restart(discussionId);
