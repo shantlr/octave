@@ -79,3 +79,24 @@ test("the owner of a checkout hears when the agent is really gone", async () => 
   connection.close();
   await vi.waitFor(() => expect(isGone).toBe(true));
 });
+
+test.each([true, false])("startup waits for Ask before sending the prompt (confirmed: %s)", async (confirmed) => {
+  const gate = Promise.withResolvers<boolean>();
+  const fake = fakeAdapter({ identity: "account", onMode: () => gate.promise });
+  const connector = new AcpConnector({ folder, start: () => fake.adapter });
+  const messages: AgentMessage[] = [];
+  const connection = connector.connect(run({ workspace: { ...workspace, autoPermissions: true } }), (message) => messages.push(message));
+  try {
+    const switched = connection.setAutoPermissions!(false);
+    await vi.waitFor(() => expect(fake.calls).toContainEqual({ method: "mode", params: expect.objectContaining({ value: "acceptEdits" }) }));
+    expect(fake.calls.some(({ method }) => method === "prompt")).toBe(false);
+    gate.resolve(confirmed);
+    expect(await switched).toBe(confirmed);
+    await vi.waitFor(() => expect(messages).toContainEqual(expect.objectContaining(confirmed
+      ? { type: "completed" }
+      : { type: "failed", code: "option-unavailable", isUnsent: true })));
+    expect(fake.calls.some(({ method }) => method === "prompt")).toBe(confirmed);
+  } finally {
+    connection.close();
+  }
+});

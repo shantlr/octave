@@ -36,6 +36,7 @@ export interface FakeBehavior {
   /** Runs for each later message, before the answer that says it was read. Sends nothing by itself. */
   onSteer?: (turn: FakeTurn) => Promise<unknown> | unknown;
   onCancel?: (turn: FakeTurn) => void;
+  onMode?: () => Promise<boolean>;
   onResume?: () => void;
   /** Uses this model, whatever Octave asks for. */
   forcedModel?: string;
@@ -59,7 +60,7 @@ export interface FakeTurn {
 }
 
 /** An adapter inside the test, with the real protocol over real bytes, and no process. */
-export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, forcedModel, pools = [], onQuota, isStuck, carriesTools }: FakeBehavior = {}) {
+export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, onMode, forcedModel, pools = [], onQuota, isStuck, carriesTools }: FakeBehavior = {}) {
   const calls: { method: string; params: unknown }[] = [];
   const up = new TransformStream<Uint8Array, Uint8Array>();
   const down = new TransformStream<Uint8Array, Uint8Array>();
@@ -99,6 +100,10 @@ export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, f
     .onRequest(methods.agent.session.options, ({ params }) => (log("options", params), { configOptions: options() }))
     .onRequest(methods.agent.session.new, ({ params }) => (log("new", params), { sessionId: "session-1", configOptions: options(params.configOptions as never) }))
     .onRequest(methods.agent.session.resume, ({ params }) => (log("resume", params), onResume?.(), { configOptions: options(params.configOptions as never) }))
+    .onRequest(methods.agent.session.setConfigOption, async ({ params }) => {
+      log("mode", params);
+      return { configOptions: options(await onMode?.() ? [params] : []) };
+    })
     .onRequest(methods.agent.session.setTitle, ({ params }) => (log("title", params), { title: params.title }))
     .onRequest(methods.agent.quota.status, async ({ client }) => ({ pools: onQuota ? await onQuota(client) : pools.map((pool) => ({ ...pool, meters: [] })) }))
     .onRequest(methods.agent.session.prompt, async ({ params, client }) => {

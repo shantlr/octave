@@ -70,6 +70,11 @@ test("project permissions are captured for each implementation run, including a 
   expect(octave.workspace().projects.some((project) => project.autoPermissions)).toBe(false);
   expect(octave.workspace().runs.find((run) => run.discussionId === discussionId)?.autoPermissions).toBe(true);
   expect(crew.workers[0]!.run.workspace?.autoPermissions).toBe(true);
+  const runId = crew.workers[0]!.run.runId;
+  octave.handle({ type: "project.permissions", projectId: octaveProject, auto: false, runId });
+  await until(() => expect(octave.workspace().runs.find((run) => run.id === runId)).toMatchObject({
+    autoPermissions: true, permissionChange: "next-run",
+  }));
   crew.workers[0]!.reply();
   await until(() => expect(octave.submit(discussionId, "later", "Check the change")).toMatchObject({ status: "accepted" }));
   await until(() => expect(crew.workers).toHaveLength(2));

@@ -125,6 +125,7 @@ export interface RunUsage {
 export interface Run {
   /** The permission mode of the live implementation connection, independent of later project changes. */
   autoPermissions?: boolean;
+  permissionChange?: "pending" | "next-run";
   /** Recent tool updates, newest first. Only available while the run is live. */
   activity?: readonly { id: string; title: string; status: "running" | "completed" | "failed" }[];
   id: string;

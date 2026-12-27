@@ -127,6 +127,18 @@ async function converse(selection: AgentSelection, purpose: string, rule: Rule, 
   const asked: (PermissionRequest & { answer: string })[] = [];
   try {
     discussionId = await send();
+    if (values.auto && send === launch) {
+      await until("active session", async () => !!(await newest())?.effectiveAgent, 30_000);
+      for (const value of ["ask", "auto"]) {
+        await choose(page, "Permissions", { value });
+        await until("permission switch to " + value, async () => {
+          const run = await newest();
+          if (run?.permissionChange === "next-run") throw new Error(backendId + " refused the switch");
+          return run?.autoPermissions === (value === "auto") && !run.permissionChange;
+        }, 10_000);
+        console.log(backendId + " switched to " + value + " while working");
+      }
+    }
     await until(purpose, async () => {
       const run = await newest();
       if (!run) {

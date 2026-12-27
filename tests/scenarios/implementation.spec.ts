@@ -553,8 +553,28 @@ test("cancel leaves Ask intact and a project change cannot relabel a running Aut
   claude.init();
   claude.says("Checking prices.");
   await expect(octave.reply.last()).toContainText("Checking prices.");
-  await expect(mode).toBeDisabled();
+  await expect(mode).toBeEnabled();
   await expect(mode).toHaveText("Auto");
+  const push = { name: "Bash", input: { command: "git push origin HEAD" } };
+  claude.usesTool("push", push);
+  const asked = claude.asks("push", push);
+  await expect(octave.permission).toBeVisible();
+  for (const value of ["ask", "auto", "ask"]) {
+    await choose(page, "Permissions", { value });
+    await expect(mode).toHaveText(value === "auto" ? "Auto" : "Ask");
+    expect(claude.mode).toBe(value === "auto" ? "auto" : "acceptEdits");
+    await expect(octave.permission).toBeVisible();
+  }
+  await octave.permission.getByRole("button", { name: "Deny" }).click();
+  expect(await asked).toMatchObject({ behavior: "deny" });
+  claude.toolEnds("push");
+  claude.refuseModeChange = true;
+  await choose(page, "Permissions", { value: "auto" });
+  await expect(page.getByText("Auto applies next run.")).toBeVisible();
+  await expect(mode).toHaveText("Ask");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("Auto applies next run.")).toHaveCount(0);
+  expect(claude.mode).toBe("acceptEdits");
   claude.result([first], 300);
   claude.idle();
   await expect(mode).toBeEnabled();

@@ -27,6 +27,7 @@ export type AgentMessage =
 export interface AgentConnection {
   /** Without it, the run counts as a sample. Only `live` runs are ever priced. */
   source?: UsageSource;
+  setAutoPermissions?(auto: boolean): Promise<boolean>;
   answer(requestId: string, decision: Decision): void;
   /** Asks the agent to stop. The connection confirms with `cancelled`, or with another final message that came first. */
   cancel(): void;

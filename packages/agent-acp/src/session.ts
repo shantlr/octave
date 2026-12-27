@@ -136,6 +136,7 @@ export class Session {
   #answers = 0;
   #lastEnd: SessionEnd | undefined;
   #stopReason: RunFailure | undefined;
+  #startupMode: { value: string; resolve: (applied: boolean) => void } | undefined;
   #agent: ClientContext | undefined;
   #connection: ClientConnection | undefined;
   #sessionId: string | undefined;
@@ -146,6 +147,24 @@ export class Session {
   #progressTimer: NodeJS.Timeout | undefined;
   #cancelTimer: NodeJS.Timeout | undefined;
   #settleTimer: NodeJS.Timeout | undefined;
+
+  async setPermissionMode(value: string) {
+    if (this.#isPrompted) return this.#applyMode(value);
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    this.#startupMode?.resolve(false);
+    this.#startupMode = { value, resolve };
+    return Promise.race([promise, this.ended.then(() => false)]);
+  }
+
+  async #applyMode(value: string) {
+    if (!this.#agent || !this.#sessionId || this.#isOver || this.#stopping()) return false;
+    const configId = this.#options.provider.options.mode;
+    const { configOptions } = await this.#agent.request(methods.agent.session.setConfigOption, {
+      sessionId: this.#sessionId, configId, type: "id", value,
+    });
+    const mode = configOptions.find((option) => option.configId === configId);
+    return currentValue(mode) === value;
+  }
 
   constructor(options: SessionOptions) {
     this.#options = options;
@@ -247,6 +266,16 @@ export class Session {
       if (this.#isOver) return;
       if (this.#isCancelled) return this.#finish({ type: "cancelled" });
 
+      // A change during startup must be confirmed before the agent sees the prompt.
+      while (this.#startupMode) {
+        const { value, resolve } = this.#startupMode;
+        this.#startupMode = undefined;
+        const applied = await this.#applyMode(value).catch(() => false);
+        resolve(applied);
+        if (this.#isOver) return;
+        if (this.#stopping()) return this.#finish(this.#stopped());
+        if (!applied) throw new SessionError("option-unavailable");
+      }
       this.stats.startMs = this.#elapsed();
       clearTimeout(startTimer);
       this.#isPrompted = true;

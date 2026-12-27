@@ -16,9 +16,9 @@ From the main checkout, run `pnpm update:app` after merging. It uses local main,
 
 ### Implementation permissions
 
-Choose **Ask** (the default) or **Auto** at launch or beside the message box between runs. Starting an implementation saves the choice for the repository’s project. Cancelling leaves it unchanged. The composer shows the active run’s mode and saves changes immediately between runs. It applies to future implementation runs, including resumed sessions. Discussions stay read-only.
+Choose **Ask** (the default) or **Auto** at launch or beside the message box, even while the agent works. Starting an implementation saves the choice for the repository’s project. Cancelling leaves it unchanged. The composer saves your choice for future runs in the project, including resumed sessions. During a run it also asks that agent to switch and shows the mode the agent confirmed. If a working agent declines the switch, the new choice applies next run. Choose **Undo** to restore the current mode as the project default. Pending requests still need your answer. Discussions stay read-only.
 
-Ask shows requests the agent sends to Octave. Auto lets Claude Code or Codex review actions and approve or deny them without asking you. You still answer any requests they forward. Use Auto only for projects you trust. If the agent cannot confirm the selected mode, Octave stops before sending the prompt. Switch to Ask or choose a supported model.
+Ask shows requests the agent sends to Octave. Auto lets Claude Code or Codex review actions and approve or deny them without asking you. You still answer any requests they forward. Use Auto only for projects you trust. At launch, if the agent cannot confirm the selected mode, Octave stops before sending the prompt. Switch to Ask or choose a supported model.
 
 ## Develop
 
@@ -80,7 +80,7 @@ Finished work is always tried with real agents too, as [AGENTS.md](AGENTS.md) sa
     pnpm live:memory-settings                                  # the memory as installed, `--packaged` uses a copy of the packaged app, `--rehearse` nothing
     pnpm live:new-discussion                                   # the first prompt from the dialog to both agents, `--rehearse` uses nothing
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
-    pnpm live:implementation --auto                           # start in Auto and resume in Ask with both agents
+    pnpm live:implementation --auto                           # switch modes while both agents work and resume in Ask
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing
     node packages/agent-acp/live/terminal.ts --live            # a terminal beside each agent, `--rehearse` uses nothing
     pnpm live usage                                            # today's count

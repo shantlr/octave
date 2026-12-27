@@ -11,6 +11,7 @@ export interface OpenedWorkspace {
 }
 
 interface Options {
+  initialMode: boolean | undefined;
   open: () => Promise<OpenedWorkspace>;
   connect: (workspace: AgentWorkspace, onMessage: (message: SteerableMessage) => void) => AgentConnection;
   onConnected: (connection: AgentConnection) => void;
@@ -23,7 +24,7 @@ type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, 
  * A connection for an agent that works in a checkout. The checkout is looked at first, which takes a moment, and nothing starts
  * when it cannot be used. What a person writes or stops until then is kept here.
  */
-export function connectInWorkspace({ open, connect, onConnected, onMessage }: Options): SteerableConnection {
+export function connectInWorkspace({ initialMode, open, connect, onConnected, onMessage }: Options): SteerableConnection {
   let inner: AgentConnection | undefined;
   let opened: OpenedWorkspace | undefined;
   /** No agent was started, and none will be. */
@@ -56,7 +57,7 @@ export function connectInWorkspace({ open, connect, onConnected, onMessage }: Op
     }
     if (isOver) return opened.release();
     try {
-      inner = connect(opened.workspace, onMessage);
+      inner = connect(initialMode ? { ...opened.workspace, autoPermissions: true } : opened.workspace, onMessage);
     } catch {
       opened.release();
       return fail("start-failed");
@@ -76,6 +77,11 @@ export function connectInWorkspace({ open, connect, onConnected, onMessage }: Op
   void start();
 
   return {
+    setAutoPermissions: async (auto) => {
+      if (inner) return inner.setAutoPermissions?.(auto) ?? false;
+      initialMode = auto;
+      return !isOver;
+    },
     answer: (requestId, decision) => inner?.answer(requestId, decision),
     cancel: () => {
       if (inner) return inner.cancel();

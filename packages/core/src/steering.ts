@@ -46,7 +46,8 @@ export function isSteerMessage<Message extends { type: string }>(message: Messag
  * and can then go on with another run.
  */
 export interface Link {
-  readonly autoPermissions?: boolean;
+  autoPermissions?: boolean;
+  permissionChange?: "pending" | "next-run";
   /** Every run that the connection worked on has it. */
   readonly id: string;
   readonly discussionId: string;

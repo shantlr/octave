@@ -474,7 +474,7 @@ function Composer({ permissions, discussion, agent, projectAgent, catalog, quota
       <div className="actions">
         {attachments.controls}
         <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} quotas={quotas} workerName={live && workerName} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
-        {permissions && <Permissions project={permissions} active={live?.autoPermissions} disabled={coreStopped || live !== undefined || isSettling} />}
+        {permissions && <Permissions project={permissions} active={live} disabled={coreStopped || live?.status === "stopping" || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
         <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void window.octave.cancelRun(stoppable).catch(() => {})}>
           Stop

@@ -1,11 +1,11 @@
-import type { Project } from "@octave/contracts";
+import type { Project, Run } from "@octave/contracts";
 import { useState } from "react";
 import { Select } from "../select.tsx";
 
 interface PermissionsProps {
   project: Project;
   disabled: boolean;
-  active?: boolean | undefined;
+  active?: Run | undefined;
   draft?: boolean | undefined;
   onDraft?: (auto: boolean) => void;
 }
@@ -17,24 +17,30 @@ export function Permissions({ project, disabled, active, draft, onDraft }: Permi
   async function change(value: string) {
     if (onDraft) return onDraft(value === "auto");
     setSaving(true);
-    const result = await window.octave.setProjectPermissions(project.id, value === "auto").catch(() => undefined);
+    const result = await window.octave.setProjectPermissions(project.id, value === "auto", active?.id).catch(() => undefined);
     setFailed(result?.status !== "accepted");
     setSaving(false);
   }
 
   return (
-    <div className="implementation-permissions" title={active !== undefined ? "Permissions for this run" : `Permissions for new implementation runs in ${project.name}`}>
+    <div className="implementation-permissions" title={active !== undefined ? "Permissions for this run and new runs in this project" : `Permissions for new implementation runs in ${project.name}`}>
       <Select
         label="Permissions"
         showDescriptions
-        value={(active ?? draft ?? project.autoPermissions) ? "auto" : "ask"}
-        disabled={active !== undefined || disabled || saving}
+        value={(active?.autoPermissions ?? draft ?? project.autoPermissions) ? "auto" : "ask"}
+        disabled={active?.permissionChange === "pending" || disabled || saving}
         options={[
           { value: "ask", label: "Ask", description: "You review permission requests for this project." },
-          { value: "auto", label: "Auto", description: "The agent can approve actions without asking you. Applies to new runs across this project." },
+          { value: "auto", label: "Auto", description: "The agent can approve actions without asking you. Also used for future runs across this project." },
         ]}
         onChange={(value) => void change(value)}
       />
+      {active?.permissionChange === "next-run" && active.autoPermissions !== !!project.autoPermissions && (
+        <small role="status">
+          {project.autoPermissions ? "Auto" : "Ask"} applies next run.{" "}
+          <button type="button" className="quiet" disabled={disabled || saving} onClick={() => void change(active.autoPermissions ? "auto" : "ask")}>Undo</button>
+        </small>
+      )}
       {failed && <small role="alert">Couldn’t save permissions. Try again.</small>}
     </div>
   );

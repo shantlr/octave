@@ -29,7 +29,7 @@ const bridge: OctaveBridge = {
   getHistory: (discussionId, before) => send({ type: "history.get", discussionId, before }),
   getUsage: (runId) => send({ type: "usage.get", runId }),
   createProject: ({ id: projectId, name, color, agentOverride }, discussionId) => send({ type: "project.create", projectId, discussionId, name, color, agentOverride }),
-  setProjectPermissions: (projectId, auto) => send({ type: "project.permissions", projectId, auto }),
+  setProjectPermissions: (projectId, auto, runId) => send({ type: "project.permissions", projectId, auto, ...(runId !== undefined && { runId }) }),
   updateProject: ({ id: projectId, name, color, agentOverride }) => send({ type: "project.update", projectId, name, color, agentOverride }),
   createDiscussion: (discussionId, projectId, title) => send({ type: "discussion.create", discussionId, projectId, ...(title !== undefined && { title }) }),
   renameDiscussion: (discussionId, title) => send({ type: "discussion.rename", discussionId, title }),

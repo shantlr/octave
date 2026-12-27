@@ -83,6 +83,11 @@ const codex: Provider = {
 
 export const providers: Record<BackendId, Provider> = { "claude-code": claudeCode, codex };
 
+export function writingMode(provider: Provider, auto = false) {
+  if (provider.backendId === "claude-code") return auto ? "auto" : "acceptEdits";
+  return auto ? "agent" : "workspace-write";
+}
+
 /**
  * The same agent for a checkout that was made for its work. Auto delegates review to the adapter. Octave still asks about any request the adapter forwards.
  * Settings of the person stay out, and so do servers and hooks of the repository, because those run without a question.
@@ -91,7 +96,7 @@ export function writing(provider: Provider, { path, gitFolders, autoPermissions 
   if (provider.backendId === "claude-code") {
     return {
       ...provider,
-      mode: autoPermissions ? "auto" : "acceptEdits",
+      mode: writingMode(provider, autoPermissions),
       sessionMeta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [...readingTools, "Edit", "Write", "Bash"] } } },
     };
   }
@@ -103,7 +108,7 @@ export function writing(provider: Provider, { path, gitFolders, autoPermissions 
     // Otherwise the adapter trusts the checkout, and Codex starts the servers that a `.codex/config.toml` in it names.
     projects: { [path]: { trust_level: "untrusted" } },
   };
-  return { ...provider, mode: autoPermissions ? "agent" : "workspace-write", env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, ...inCheckout }) } };
+  return { ...provider, mode: writingMode(provider, autoPermissions), env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, ...inCheckout }) } };
 }
 
 /** The name under which agents see the server that Octave offers itself. */

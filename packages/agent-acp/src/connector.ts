@@ -6,7 +6,7 @@ import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHa
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
-import { drafting, isolated, providers, researching, writing, type Provider } from "./providers.ts";
+import { drafting, isolated, providers, researching, writing, writingMode, type Provider } from "./providers.ts";
 import type { QuotaObservation } from "./quota-meters.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
@@ -174,7 +174,8 @@ export class AcpConnector implements AgentConnector {
     prepare(run.prompt);
     this.stats.prompts += 1;
     const { promise: ended, resolve: reportEnd } = Promise.withResolvers<void>();
-    const scope = JSON.stringify([run.session.id, backendId, provider.mode, cwd, run.workspace?.gitFolders]);
+    const scopeFor = (mode: string) => JSON.stringify([run.session.id, backendId, mode, cwd, run.workspace?.gitFolders]);
+    const scope = scopeFor(provider.mode);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
     const role = draft ? "draft" : provider.isIsolated || this.#options.source === "replay" ? undefined : run.workspace ? "implementation" : "discussion";
     const canRemember = role === "implementation" || (!draft && !provider.isIsolated && this.#options.source === "replay");
@@ -226,6 +227,17 @@ export class AcpConnector implements AgentConnector {
         const key = openKeys.get(id);
         if (key !== undefined) session.answer(key, decision);
       },
+      ...(run.workspace && {
+        setAutoPermissions: async (auto: boolean) => {
+          const mode = writingMode(provider, auto);
+          if (!await session.setPermissionMode(mode)) return false;
+          if (approvals) {
+            approvals.commands.clear();
+            approvals.scope = scopeFor(mode);
+          }
+          return true;
+        },
+      }),
       cancel: () => session.cancel(),
       steer: (submissionId, text) => {
         try {

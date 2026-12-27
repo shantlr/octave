@@ -294,10 +294,22 @@ export class Core {
       case "project.permissions": {
         const { projectId, auto } = command;
         if (!this.#store.findProject(projectId)) return { status: "rejected", reason: "unknown-project" };
-        return this.#accept(() => {
+        const link = command.runId && [...this.#links.values()].find((candidate) =>
+          candidate.runId === command.runId && candidate.autoPermissions !== undefined && candidate.state === "open" &&
+          this.#store.findDiscussion(candidate.discussionId)?.homeProjectId === projectId);
+        const change = link && link.permissionChange !== "pending" && link.autoPermissions !== auto;
+        const result = this.#accept(() => {
           this.#store.setProjectPermissions(projectId, auto);
-          return [{ type: "project.changed", project: this.#store.findProject(projectId)! }];
+          const changes: WorkspaceChange[] = [{ type: "project.changed", project: this.#store.findProject(projectId)! }];
+          if (link && (change || link.permissionChange === "next-run")) {
+            if (change) link.permissionChange = "pending";
+            else delete link.permissionChange;
+            changes.push(this.#runChanged(link.runId));
+          }
+          return changes;
         });
+        if (link && change) void this.#switchPermissions(link, auto);
+        return result;
       }
       case "project.update": {
         const { projectId: id, name, color, agentOverride } = command;
@@ -635,8 +647,9 @@ export class Core {
       const receive = (message: SteerableMessage) => this.#receive(link, message);
       if (implementation) {
         link.connection = connectInWorkspace({
+          initialMode: auto,
           open: () => this.#implementations.open(discussionId, runId),
-          connect: (workspace, onMessage) => this.#connect({ ...request, workspace: auto ? { ...workspace, autoPermissions: true } : workspace }, onMessage),
+          connect: (workspace, onMessage) => this.#connect({ ...request, workspace }, onMessage),
           onConnected: (connection) => this.#noteSource(runId, connection),
           onMessage: receive,
         });
@@ -971,11 +984,23 @@ export class Core {
     return this.#runChanged(runId);
   }
 
+  async #switchPermissions(link: Link, auto: boolean) {
+    const applied = await link.connection?.setAutoPermissions?.(auto).catch(() => false);
+    if (this.#links.get(link.discussionId) !== link) return;
+    if (applied) {
+      link.autoPermissions = auto;
+      delete link.permissionChange;
+    } else {
+      link.permissionChange = "next-run";
+    }
+    this.#change(() => [this.#runChanged(link.runId)]);
+  }
+
   #withLiveDetails(run: Run, connection = this.#links.get(run.discussionId)): Run {
     if (!isLive(run.status)) return run;
     const activity = this.#activity.get(run.id);
     const autoPermissions = connection?.autoPermissions;
-    return { ...run, ...(activity && { activity }), ...(autoPermissions !== undefined && { autoPermissions }) };
+    return { ...run, ...(connection?.permissionChange && { permissionChange: connection.permissionChange }), ...(activity && { activity }), ...(autoPermissions !== undefined && { autoPermissions }) };
   }
 
   #runChanged(runId: string): WorkspaceChange {
