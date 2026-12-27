@@ -8,7 +8,7 @@ import { Select } from "../select.tsx";
 import { isMac } from "../shortcuts.ts";
 import { CodeView, linesOfFile } from "./code-view.tsx";
 import { buildRows, countChanges, type LineRange } from "./diff.ts";
-import { compareFiles, FileTree, type TreeFile } from "./file-tree.tsx";
+import { buildTree, FileTree, treeOrder } from "./file-tree.tsx";
 import { ImagePreview } from "./image-view.tsx";
 import { useNotes } from "./notes.tsx";
 import { explainContent, notices, repositoryProblems, statuses, viewNames } from "./review-text.ts";
@@ -101,19 +101,21 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
       ? { key: `result ${repositoryId}`, getFiles: () => result.getFiles(discussionId), getFile: (path) => result.getFile(discussionId, path) }
       : { key: `launch ${repositoryId}`, getFiles: () => launch.getFiles(discussionId, repositoryId), getFile: (path) => launch.getFile(discussionId, repositoryId, path) };
   }, [discussionId, repositoryId, source, isKnown]);
-  const { look, lookNow } = useLook(code);
+  const { look, lookNow, markViewed } = useLook(code);
   // A result has other lines than the checkout, so the comments do not fit to it.
   const comments = useMemo(() => (isResult ? [] : review.comments.filter((comment) => comment.repositoryId === repositoryId)), [review.comments, repositoryId, isResult]);
   const states = useCommentStates(discussionId, look?.changes, review.comments);
 
-  const files = useMemo((): TreeFile[] => {
+  const rootFolder = useMemo(() => {
     const changes = look?.changes?.files ?? [];
     /** The old path of a renamed file belongs to its row. */
     const rowOf = ({ path, side }: CodeComment) => (side === "original" ? changes.find(({ oldPath }) => oldPath === path)?.path : undefined) ?? path;
     const counts = Map.groupBy(comments, rowOf);
     const others = [...counts.keys()].filter((path) => !changes.some((change) => change.path === path));
-    return [...changes.map((change) => ({ path: change.path, change, commentCount: counts.get(change.path)?.length ?? 0 })), ...others.map((path) => ({ path, change: undefined, commentCount: counts.get(path)!.length }))].sort(compareFiles);
+    return buildTree([...changes.map((change) => ({ path: change.path, change, commentCount: counts.get(change.path)?.length ?? 0 })), ...others.map((path) => ({ path, change: undefined, commentCount: counts.get(path)!.length }))]);
   }, [look?.changes, comments]);
+
+  const files = useMemo(() => treeOrder(rootFolder), [rootFolder]);
 
   // The first file opens by itself, but an open one stays open when its changes are gone.
   const [openedPath, setOpenedPath] = useState<string>();
@@ -122,7 +124,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
   useEffect(() => {
     if (openedPath === undefined && path !== undefined) setOpenedPath(path);
   }, [openedPath, path]);
-  const { shown, show, markShown } = useShownFile(code, path);
+  const { shown, show } = useShownFile(code, path);
 
   const notes = useNotes({ reload, onReport: setReport, onAdded: () => {
     setReport(`Added to the draft of “${review.discussion.title}”. Nothing was sent.`);
@@ -289,7 +291,16 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
             {/* Always there, so it can slide in and out, and it keeps its place and its closed folders. */}
             <div className="tree-slot" data-open={isTreeOpen} style={{ "--tree-width": `${width}px` } as CSSProperties}>
               <div className="tree-pane">
-                <FileTree files={files} path={path} onOpen={(next) => void openFile(next)} />
+                <FileTree
+                  root={rootFolder}
+                  path={path}
+                  onOpen={(next) => void openFile(next)}
+                  stalePath={shown?.file && shown.file.version !== change?.version ? shown.path : undefined}
+                  onViewed={isResult ? undefined : (file, isViewed) => markViewed(file, isViewed, async () => {
+                    const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed).catch(() => undefined);
+                    if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
+                  })}
+                />
                 {look.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
               </div>
               <div className="divider" {...dividerProps} />
@@ -309,12 +320,6 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
                   // Without its row in the tree, there is nothing left to show.
                   if (outdated === "gone" && files.length > 0 && files.every((file) => file.path !== shown.path)) step(1);
                   else if (await notes.keep()) await show();
-                }}
-                onViewed={isResult ? undefined : async (file, isViewed) => {
-                  const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed).catch(() => undefined);
-                  if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
-                  markShown(isViewed);
-                  lookNow();
                 }}
                 onSelect={(file, { side, start, end }, excerpt) => {
                   if (isResult) return setReport(isStarted ? "This work was merged, so it takes no comments any more." : "Comments belong to the changes since launch. Switch to them first.");
@@ -360,14 +365,12 @@ interface OpenFileProps {
   states: ReturnType<typeof useCommentStates>;
   notes: ReturnType<typeof useNotes>;
   onRefresh: () => Promise<void>;
-  /** Missing when nothing can be marked. */
-  onViewed: ((file: ReviewFile, isViewed: boolean) => Promise<void>) | undefined;
   onSelect: (file: ReviewFile, range: LineRange, excerpt: string) => Promise<void> | void;
 }
 
 const noLines = { original: undefined, current: undefined };
 
-function OpenFile({ shown, base, view, problem, outdated, comments, states, notes, onRefresh, onViewed, onSelect }: OpenFileProps) {
+function OpenFile({ shown, base, view, problem, outdated, comments, states, notes, onRefresh, onSelect }: OpenFileProps) {
   const { file, path } = shown;
   // The same content keeps its lines, so marking a file as viewed does not compare it again.
   const lines = useMemo(() => (file ? linesOfFile(file) : noLines), [file?.version]);
@@ -395,11 +398,6 @@ function OpenFile({ shown, base, view, problem, outdated, comments, states, note
           <span className="counts">
             <ins>+{counts.added}</ins> <del>−{counts.removed}</del>
           </span>
-        )}
-        {file && onViewed && (
-          <button className="mark-viewed" aria-pressed={file.isViewed} onClick={() => void onViewed(file, !file.isViewed)}>
-            {file.isViewed && <Icon name="check" />} {file.isViewed ? "Viewed" : "Mark viewed"}
-          </button>
         )}
       </div>
       {problem && file && (

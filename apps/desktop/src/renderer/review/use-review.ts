@@ -1,4 +1,4 @@
-import type { CodeCommentState, RepositoryChanges, ReviewFile, ReviewResults, ReviewState } from "@octave/contracts";
+import type { ChangedFile, CodeCommentState, RepositoryChanges, ReviewFile, ReviewResults, ReviewState } from "@octave/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRepeatedLook } from "../looking.ts";
 
@@ -53,15 +53,33 @@ export interface CodeSource {
 export function useLook(source: CodeSource | null) {
   const [look, setLook] = useState<Look>();
   const key = source?.key ?? null;
+  const writes = useRef(Promise.resolve());
   const lookNow = useRepeatedLook(key, async () => {
+    const pending = writes.current;
+    await pending;
     const at = performance.now();
     const result = await source!.getFiles().catch(() => undefined);
     const [changes, problem] = result?.status === "loaded" ? [result.changes, undefined] : [undefined, result?.reason ?? "failed"];
+    // A newer click already updated the tree and requested another look.
+    if (pending !== writes.current) return () => {};
     // An equal list keeps its identity, so nothing is drawn again for it.
     return () => setLook((last) => ({ key: key!, at, problem, changes: last?.key === key && JSON.stringify(changes) === JSON.stringify(last.changes) ? last.changes : changes }));
   });
+  // Show each click immediately. Persist clicks in order, then reconcile with disk even on rejection.
+  const markViewed = (file: ChangedFile, viewed: boolean, save: () => Promise<void>) => {
+    setLook((last) => {
+      if (last?.key !== key || !last?.changes) return last;
+      const files = last.changes.files.map((row): ChangedFile =>
+        row.path === file.path && row.version === file.version ? { ...row, viewed: viewed ? "yes" : "no" } : row,
+      );
+      return { ...last, changes: { ...last.changes, files } };
+    });
+    writes.current = writes.current.then(save);
+    lookNow();
+  };
+
   // Right after a switch, the last answer is still that of the other source.
-  return { look: look?.key === key ? look : undefined, lookNow };
+  return { look: look?.key === key ? look : undefined, lookNow, markViewed };
 }
 
 /** Reads the file at a path once. The last one stays on the screen until the next one is there. */
@@ -79,7 +97,7 @@ export function useShownFile(source: CodeSource | null, path: string | undefined
   }, [source, path]);
 
   useEffect(() => void show(), [show]);
-  return { shown: shown?.key === source?.key ? shown : undefined, show, markShown: (isViewed: boolean) => setShown((current) => current && { ...current, file: current.file && { ...current.file, isViewed } }) };
+  return { shown: shown?.key === source?.key ? shown : undefined, show };
 }
 
 /** Compares the comments with the disk whenever one of these values changes. Asks one question at a time, however slow the disk is. */
