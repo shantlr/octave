@@ -69,7 +69,15 @@ export function ReviewPane(props: PaneProps) {
 function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, narrow }: PaneProps & { narrow: boolean; review: ReviewState; reload: () => Promise<void>; isStopped: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState("");
-  const { width, dividerProps } = useResizableWidth({ label: "Resize files", initial: review.treeWidth, limits: reviewTreeWidths, side: "left", leftOffset: () => root.current!.getBoundingClientRect().left, save: (next) => window.octave.review.saveTreeWidth(next) });
+  const { width, dividerProps } = useResizableWidth({
+    label: "Resize files",
+    initial: review.treeWidth,
+    limits: reviewTreeWidths,
+    side: "left",
+    leftOffset: () => root.current!.getBoundingClientRect().left,
+    room: () => Math.floor(root.current!.clientWidth * (narrow ? 0.85 : 0.6)),
+    save: (next) => window.octave.review.saveTreeWidth(next),
+  });
 
   const notes = useNotes({ reload, onReport: setReport, onAdded: () => {
     setReport(`Added to the draft of “${review.discussion.title}”. Nothing was sent.`);
@@ -125,7 +133,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
         <>
           <div className="toolbar">
             <button className="quiet files-button" aria-expanded={navigation.isTreeOpen} onClick={navigation.toggleTree}>
-              Files · {changeCount}
+              <Icon name="panel" /> Files · {changeCount}
             </button>
             <div className="views" role="group" aria-label="View">
               {reviewViews.map((view) => (

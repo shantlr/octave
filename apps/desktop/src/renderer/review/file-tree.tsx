@@ -1,5 +1,5 @@
 import type { ChangedFile } from "@octave/contracts";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../controls.tsx";
 import { statuses } from "./review-text.ts";
 import { nameOf, type Folder, type TreeFile } from "./review-files.ts";
@@ -34,9 +34,9 @@ export function FileTree({ root, path, ...actions }: Actions & { root: Folder; p
     };
   }, [path]);
 
-  function contents(folder: Folder) {
+  function contents(folder: Folder, depth = 0) {
     return (
-      <ul>
+      <ul style={{ "--depth": depth } as CSSProperties}>
         {folder.files.map((file) => (
           <li key={file.path} className="file-row">
             <FileRow file={file} isCurrent={file.path === path} {...actions} />
@@ -48,6 +48,7 @@ export function FileTree({ root, path, ...actions }: Actions & { root: Folder; p
             <li key={child.path + "/"}>
               <button
                 className="folder"
+                data-active={isClosed && path?.startsWith(child.path + "/")}
                 aria-expanded={!isClosed}
                 title={child.path}
                 onClick={() => {
@@ -57,11 +58,12 @@ export function FileTree({ root, path, ...actions }: Actions & { root: Folder; p
                 }}
               >
                 <Icon name="down" />
+                <Icon name="folder" />
                 <span>{nameOf(child.path)}</span>
                 <small>{child.count}</small>
               </button>
               <div className="folder-files" data-open={!isClosed} inert={isClosed}>
-                {contents(child)}
+                {contents(child, depth + 1)}
               </div>
             </li>
           );
@@ -88,7 +90,7 @@ function FileRow({ file: { path, change, commentCount }, isCurrent, stalePath, o
           title={path === stalePath ? "Show the latest version before changing its viewed status" : viewed ? "Mark as unviewed" : "Mark as viewed"}
           onClick={() => onViewed(change, !viewed)}
         >
-          <span>{viewed && <Icon name="check" />}</span>
+          <span><Icon name="check" /></span>
         </button>
       )}
       <button className={`file ${change?.status === "deleted" ? "deleted" : ""}`} aria-current={isCurrent} title={change?.oldPath ? `${change.oldPath} → ${path}` : path} onClick={() => onOpen(path)}>
@@ -106,7 +108,7 @@ function FileRow({ file: { path, change, commentCount }, isCurrent, stalePath, o
             Changed
           </span>
         )}
-        <span className="letter" role="img" aria-label={status.name} title={status.name}>
+        <span className="letter" data-status={change?.status} role="img" aria-label={status.name} title={status.name}>
           {status.letter}
         </span>
       </button>

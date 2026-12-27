@@ -397,12 +397,21 @@ test("a file that changes while it is read stays on the screen until the person 
   const toggle = viewed(page, cardPath);
   await fileRow(page, "long.txt").hover();
   await expect(toggle).toHaveCSS("opacity", "0");
+  const name = fileRow(page, "ApprovalCard.tsx").locator(".name");
+  const left = (await name.boundingBox())!.x;
   await fileRow(page, "ApprovalCard.tsx").hover();
   await expect(toggle).toHaveCSS("opacity", "1");
-  await toggle.click();
+  expect((await name.boundingBox())!.x).toBe(left);
+  await screenshot(page, "20-tree-hover");
+  await toggle.hover();
+  await page.mouse.down();
+  await expect.poll(async () => (await toggle.locator("span").boundingBox())!.width).toBeLessThan(16);
+  await page.mouse.up();
   await expect(toggle).toBeChecked();
   await fileRow(page, "long.txt").hover();
   await expect(toggle).toHaveCSS("opacity", "1");
+  expect((await name.boundingBox())!.x).toBe(left);
+  await screenshot(page, "21-tree-viewed");
   await viewed(page, "long.txt").click();
   await expect(page.getByText("2/8 viewed")).toBeVisible();
   await expect(fileRow(page, "ApprovalCard.tsx")).toHaveAttribute("aria-current", "true");
@@ -694,6 +703,8 @@ test("the file list and its folders slide instead of jumping", async ({ lab }) =
   const full = Math.round((await page.evaluate(height)) as number);
   isSmooth(await watch(page, ".folder", height), full, 0);
   await expect(fileRow(page, "legacy.ts")).toHaveCount(0);
+  await expect(tree(page).locator(".folder").first()).toHaveCSS("background-color", "rgb(232, 232, 253)");
+  await screenshot(page, "22-tree-collapsed");
   isSmooth(await watch(page, ".folder", height), 0, full);
 
   const src = tree(page).getByRole("button", { name: /^src/ }).locator("..");
@@ -732,6 +743,10 @@ test("a narrow window has everything within reach", async ({ lab }) => {
   await screenshot(page, "13-narrow-side-by-side");
   await page.getByRole("button", { name: /^Files/ }).click();
   await expect(tree(page)).toBeVisible();
+  const divider = page.getByRole("separator", { name: "Resize files" });
+  for (let i = 0; i < 4; i++) await divider.press("ArrowLeft");
+  await expect(tree(page)).toHaveCSS("width", "176px");
+  await expect(tree(page).locator(".folder svg + svg").first()).toHaveCSS("width", "0px");
   await screenshot(page, "14-narrow-files");
   await fileRow(page, "expiry.ts").click();
   await expect(tree(page)).toHaveCount(0);
