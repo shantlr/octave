@@ -4,6 +4,12 @@
 
 Use the [engineering principles and review checklist](docs/engineering-principles.md) when designing or reviewing a change. Split code where responsibilities or state lifetimes differ. Treat file size as a prompt to inspect the code. Check what happens to user input when an operation fails, arrives late or outlives its screen.
 
+Before finishing any Octave implementation, including resumed work, review the full diff against the request. Include commits, uncommitted changes and new files. Look for bugs, regressions, missed edge cases and gaps in test coverage.
+
+Fix in-scope findings without waiting for another request or approval. Preserve the user's edits and leave unrelated issues untouched. Select and run the [checks that apply](#match-verification-to-the-change) automatically. Review each fix and rerun affected checks until they pass and no in-scope findings remain, or a genuine blocker prevents progress.
+
+Ask the user only when a decision is needed. Report what you fixed, which checks passed or failed, what you skipped and why, and anything unresolved.
+
 ## Fix bugs at their source
 
 Investigate the root cause of every bug. Reproduce the failure when possible, trace where the system first allowed the wrong behavior and check which other paths share that cause. After two unsuccessful fixes, add targeted logs before trying another fix.
@@ -13,6 +19,8 @@ Prefer the smallest design change that prevents the whole class of failure. If s
 Add a regression check and report the root cause and how you verified the fix. If a change only limits the damage, describe it as a mitigation and explain what remains unresolved.
 
 ## Match verification to the change
+
+Run relevant unit and integration tests for logic changes. For UI changes, run the affected Electron scenarios. For changes to agent interactions, include the relevant live tests. Combine these checks when a change spans multiple areas.
 
 For a UI check, run the affected Playwright scenarios in Electron. For example, `pnpm check --scenario workspace --grep "fades both ways"` checks motion and reduced motion. A request to inspect rendering, layout or animation can finish there. Use simulated agents for UI states. Screenshots disable animations, so verify motion during the transition.
 
