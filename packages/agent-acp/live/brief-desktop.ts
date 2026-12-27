@@ -74,7 +74,7 @@ try {
   await choose(page, "Model", { value: "haiku" }, 30_000);
   await page.keyboard.press("Escape");
 
-  const attempts = await ledger.reserveTogether(["claude-code", "claude-code", "claude-code"], "brief in the app: draft beside a reply", tokenLimit);
+  const attempts = await ledger.reserveTogether(["claude-code", "claude-code", "codex"], "brief in the app: draft beside a reply", tokenLimit);
   const startedAt = Date.now();
   try {
     await write("The runs screen should show every run of the last week. The result must be readable without opening a run. No charts, I dropped that idea. Export can come later. Reply with one short sentence and no question. Do not use a tool.");
@@ -87,6 +87,11 @@ try {
 
     await button("Handoff").click();
     await page.getByText("Reads 2 messages").waitFor();
+    await button("Agent for the draft").click();
+    await choose(page, "Agent", { value: "agent:codex" });
+    await choose(page, "Model", { value: "gpt-6-luna" }, 30_000);
+    await choose(page, "Thinking level", { value: "low" });
+    await page.keyboard.press("Escape");
     await button("Draft with agent").click();
     await button("Stop drafting").waitFor();
     await page.getByRole("textbox", { name: "Goal" }).fill("Typed while two agents work.");
@@ -95,7 +100,9 @@ try {
     const draft = (await latestDraft())!;
     const second = (await ownRuns())[1]!;
     console.log(`     draft ${draft.status}${draft.failure ? ` (${draft.failure})` : ""}, reply beside it ${second.status}`);
+    check("Codex drafted the brief", draft.agent.backendId === "codex");
     check("the draft is there", draft.status === "completed" && draft.proposal !== null);
+    check("the English goal stays in English", /\bruns?\b/i.test(draft.proposal?.goal[0]?.text ?? ""));
     check("it was made while the other agent wrote", second.status === "streaming");
     console.log(`     read ${draft.input.sources.length}, left out ${JSON.stringify(draft.input.omitted)}`);
     check("the reply that is still written is not in it", draft.input.sources.length === 2 && draft.input.omitted.unfinishedMessages === 2);
@@ -123,12 +130,7 @@ try {
   await shoot("live-brief-2-ready");
   await page.getByRole("textbox", { name: "Goal" }).fill("Changed afterwards.");
   const { discussionId } = second!;
-  const sessions = (await workspace()).runs.length;
-  await button("Agent for the draft").click();
-  await choose(page, "Agent", { value: "agent:codex" });
-  await page.keyboard.press("Escape");
-  await page.getByText("This agent cannot work without tools").waitFor();
-  check("Codex is refused, and nothing starts", (await workspace()).runs.length === sessions);
+  check("the discussion stayed on Claude Code", (await workspace()).discussions.find(({ id }) => id === discussionId)?.agent?.backendId === "claude-code");
   await app!.close();
 
   await open();

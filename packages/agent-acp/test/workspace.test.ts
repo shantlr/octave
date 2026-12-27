@@ -56,6 +56,7 @@ test("Codex works in the checkout, and its sandbox covers only that and what a c
   const { cwd, provider } = await start({ workspace, selection: { backendId: "codex", modelId: "small", thinkingId: null } });
   expect(cwd).toBe(workspace.path);
   expect(provider.mode).toBe("workspace-write");
+  expect(codexConfig(provider)).not.toHaveProperty("web_search");
   expect(codexConfig(provider)).toEqual({ ...codexConfig(providers.codex), sandbox_workspace_write: { writable_roots: workspace.gitFolders, network_access: false, exclude_tmpdir_env_var: false, exclude_slash_tmp: false },
     projects: { [workspace.path]: { trust_level: "untrusted" } },
   });
@@ -64,7 +65,8 @@ test("Codex works in the checkout, and its sandbox covers only that and what a c
 test.each(["claude-code", "codex"] as const)("%s keeps to its private folder and its reading tools without a checkout", async (backendId) => {
   const { cwd, provider } = await start({ selection: { backendId, modelId: "small", thinkingId: null } });
   expect(cwd.startsWith(folder)).toBe(true);
-  expect(provider).toBe(providers[backendId]);
+  if (backendId === "codex") expect(codexConfig(provider)["web_search"]).toBe("cached");
+  else expect(provider).toBe(providers[backendId]);
   expect(JSON.stringify(provider)).not.toMatch(/Bash|Write|writable_roots|acceptEdits|workspace-write/);
 });
 

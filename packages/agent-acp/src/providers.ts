@@ -30,6 +30,16 @@ export interface Provider {
 
 export const readingTools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"];
 
+export const researchTools = [...readingTools, "Agent"];
+const researchOptions = {
+  settingSources: [],
+  strictMcpConfig: true,
+  tools: researchTools,
+  agents: {
+    researcher: { description: "Investigate a factual question without changing anything.", prompt: "Read only. Report evidence and uncertainties to the parent. Never publish or modify anything.", tools: readingTools },
+  },
+};
+
 const claudeCode: Provider = {
   backendId: "claude-code",
   packageName: "@agentclientprotocol/claude-agent-acp",
@@ -42,13 +52,7 @@ const claudeCode: Provider = {
   hidesFailedQuota: true,
   sessionMeta: {
     claudeCode: {
-      options: {
-        // No personal hooks, plugins, memories or approvals. Those can run commands and allow tools without asking.
-        settingSources: [],
-        strictMcpConfig: true,
-        // Enough to think and to look something up. There is no tool that changes a file or runs a command.
-        tools: readingTools,
-      },
+      options: researchOptions,
     },
   },
   isolatedMeta: {
@@ -110,6 +114,22 @@ export function offering(provider: Provider, toolName: string): Provider {
   if (provider.backendId !== "claude-code") return provider;
   const { claudeCode } = provider.sessionMeta as { claudeCode: { options: Record<string, unknown> } };
   return { ...provider, sessionMeta: { claudeCode: { options: { ...claudeCode.options, allowedTools: [`mcp__${toolServer}__${toolName}`] } } } };
+}
+
+/** Additional roots are for reading. Never trust their local settings or start their servers. */
+export function researching(provider: Provider, roots: string[] = []): Provider {
+  if (provider.backendId !== "codex") return provider;
+  const config = JSON.parse(provider.env["CODEX_CONFIG"]!) as Record<string, unknown>;
+  const projects = Object.fromEntries(roots.map((root) => [root, { trust_level: "untrusted" }]));
+  return { ...provider, env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, web_search: "cached", projects }) } };
+}
+
+/** A fresh handoff has no history to resume. Codex rejects creation if it cannot be ephemeral. */
+export function drafting(provider: Provider): Provider {
+  const sessionMeta = provider.backendId === "codex"
+    ? { codex: { ephemeral: true } }
+    : { claudeCode: { options: { ...researchOptions, allowedTools: ["WebSearch", "Agent(researcher)"], persistSession: false } } };
+  return { ...provider, sessionMeta };
 }
 
 /** The same agent without tools. Undefined when it cannot work like that. */

@@ -140,7 +140,7 @@ export class Store {
       position ?? null,
     );
     if (added === 0) return false;
-    this.setLinks(discussion.id, discussion.linkedProjectIds);
+    this.setLinks(discussion.id, discussion.linkedProjectIds, discussion.researchProjectIds);
     return true;
   }
 
@@ -148,13 +148,21 @@ export class Store {
     return this.#discussions(`WHERE id = ?`, id)[0];
   }
 
+  researchRoots(discussionId: string): string[] {
+    const discussion = this.findDiscussion(discussionId);
+    if (!discussion) return [];
+    const implementation = this.implementations.findByDiscussion(discussionId);
+    if (implementation) return implementation.path ? [implementation.path] : [];
+    return [...new Set([discussion.homeProjectId, ...(discussion.researchProjectIds ?? [])].flatMap((id) => this.review.repositories(id).map(({ path }) => path)))];
+  }
+
   hasDiscussion(id: string) {
     return this.#get(`SELECT 1 FROM discussions WHERE id = ?`, id) !== undefined;
   }
 
-  setLinks(discussionId: string, projectIds: string[]) {
+  setLinks(discussionId: string, projectIds: string[], researchProjectIds: string[] = []) {
     this.#run(`DELETE FROM discussion_links WHERE discussion_id = ?`, discussionId);
-    for (const projectId of projectIds) this.#run(`INSERT INTO discussion_links (discussion_id, project_id) VALUES (?, ?)`, discussionId, projectId);
+    for (const projectId of projectIds) this.#run(`INSERT INTO discussion_links (discussion_id, project_id, research) VALUES (?, ?, ?)`, discussionId, projectId, Number(researchProjectIds.includes(projectId)));
   }
 
   renameDiscussion(id: string, title: string) {
@@ -558,8 +566,16 @@ export class Store {
 
   #discussions(where = "", ...values: SQLInputValue[]) {
     const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as (Omit<Discussion, "agent" | "linkedProjectIds" | "isTitleProvisional"> & { agent: string | null; isTitleProvisional: number })[];
-    const links = Map.groupBy(this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId FROM discussion_links ORDER BY rowid`) as { discussionId: string; projectId: string }[], ({ discussionId }) => discussionId);
-    return rows.map((row): Discussion => ({ ...row, isTitleProvisional: Boolean(row.isTitleProvisional), agent: parseJson<AgentSelection>(row.agent), linkedProjectIds: (links.get(row.id) ?? []).map(({ projectId }) => projectId) }));
+    const links = Map.groupBy(this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId, research FROM discussion_links ORDER BY rowid`) as { discussionId: string; projectId: string; research: number }[], ({ discussionId }) => discussionId);
+    return rows.map((row): Discussion => {
+      const linked = links.get(row.id) ?? [];
+      const researchProjectIds = linked.filter(({ research }) => research).map(({ projectId }) => projectId);
+      return {
+        ...row, isTitleProvisional: Boolean(row.isTitleProvisional), agent: parseJson<AgentSelection>(row.agent),
+        linkedProjectIds: linked.map(({ projectId }) => projectId),
+        ...(researchProjectIds.length && { researchProjectIds }),
+      };
+    });
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {

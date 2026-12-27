@@ -467,8 +467,8 @@ export function App() {
               discussion={discussion}
               projects={workspace.projects}
               problem={problem}
-              onSave={async (projectIds) => {
-                if (await attempt(() => window.octave.linkDiscussion(discussion.id, projectIds))) close();
+              onSave={async (projectIds, researchProjectIds) => {
+                if (await attempt(() => window.octave.linkDiscussion(discussion.id, projectIds, researchProjectIds))) close();
               }}
               onClose={close}
             />

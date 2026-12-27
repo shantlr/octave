@@ -15,6 +15,7 @@ export function replayConnector(recordings: string, options: Omit<AcpConnectorOp
       return replay(readRecording(readFileSync(join(recordings, `${backendId}-${name}.jsonl`), "utf8")), cwd, { pace, acceptAnyChoice: true });
     },
   });
+  connector.canResearchDraft = () => false;
   const canIsolate = connector.canIsolate.bind(connector);
   // A draft can be played only when one was recorded with `pnpm live:brief --save`.
   connector.canIsolate = (backendId) => canIsolate(backendId) && existsSync(join(recordings, `${backendId}-brief.jsonl`));

@@ -109,6 +109,9 @@ test("a discussion linked to another project stays one discussion", async ({ lab
   await octave.row("OES", "Passenger types").click();
   await menu(octave, "Discussion menu", "Show in other projects…")();
   await page.getByRole("checkbox", { name: "Reginald" }).check();
+  const research = page.getByRole("group", { name: "Reginald", exact: true }).getByRole("checkbox", { name: "Allow repository research" });
+  await expect(research).not.toBeChecked();
+  await research.check();
   await octave.screenshot("09-links");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await octave.deliver(6);
@@ -117,6 +120,10 @@ test("a discussion linked to another project stays one discussion", async ({ lab
   await expect(octave.needsYou).toHaveText("1");
   await expect(page.getByRole("region", { name: "Permission request" })).toHaveCount(1);
   await octave.screenshot("10-shared-request");
+  await menu(octave, "Discussion menu", "Show in other projects…")();
+  await onlyDialog(octave, "Show in other projects");
+  await expect(research).toBeChecked();
+  await page.keyboard.press("Escape");
   // Work in progress has to be stopped before its discussion can be closed.
   await page.getByRole("button", { name: "Discussion menu" }).click();
   await expect(page.getByRole("button", { name: "Close discussion" })).toBeDisabled();

@@ -1,6 +1,7 @@
-import { rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
-import { log, model, octave, personal, server, steps, talk, unprotected } from "./launch-setup.ts";
+import { home, log, model, octave, personal, server, steps, talk, unprotected } from "./launch-setup.ts";
 
 // These two show what the protection is for. When one fails after an update, Codex may have changed what it shares.
 test("unprotected, a session alone starts a personal server and reads its tools", async () => {
@@ -29,6 +30,20 @@ test("in Octave a personal server is not started, not offered and cannot be call
   await talk(octave(), { resume: sessionId });
   expect(model.offered()).not.toContain("mcp__notes");
   expect(steps()).toEqual([]);
+}, 20_000);
+
+test("a real Codex draft can research without starting a personal server or saving a conversation", async () => {
+  personal(server());
+  const additionalDirectories = [join(home, "attached")];
+  const config = join(home, "attached", ".codex");
+  mkdirSync(config, { recursive: true });
+  writeFileSync(join(config, "config.toml"), server("attached"));
+  const { sessionId } = await talk(octave(additionalDirectories), { draft: true, additionalDirectories });
+  expect(model.offered()).toContain("exec_command");
+  expect(model.results()).toContain("unsupported call");
+  expect(steps()).toEqual([]);
+  const sessions = join(home, ".codex", "sessions");
+  if (existsSync(sessions)) expect(readdirSync(sessions, { recursive: true }).join(" ")).not.toContain(sessionId);
 }, 20_000);
 
 test("a session that once had a personal server does not bring it back", async () => {

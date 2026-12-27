@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import { installedAdapter, startAdapter, type AdapterCommand } from "../src/adapter.ts";
 import { promptBlocks, systemPrompt } from "../src/instructions.ts";
 import { agentCommand } from "../src/launch.ts";
-import { providers } from "../src/providers.ts";
+import { drafting, providers, researching } from "../src/providers.ts";
 import { connectClient } from "../src/session.ts";
 import { startLocalModel } from "./mcp/local-model.ts";
 
@@ -42,7 +42,7 @@ export const personal = (...parts: string[]) =>
 
 export const server = (name = "notes") => `[mcp_servers."${name}"]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${JSON.stringify([notesServer, log, name])}`;
 export const steps = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
-export const octave = () => agentCommand(codex, import.meta.url, project, { HOME: home });
+export const octave = (roots?: string[]) => agentCommand(roots ? researching(codex, roots) : codex, import.meta.url, project, { HOME: home });
 
 /** Octave's settings as they were before servers were turned off by name. */
 export const unprotected = () => {
@@ -51,7 +51,7 @@ export const unprotected = () => {
 };
 
 /** Opens or resumes a session, and sends one message unless told otherwise. */
-export async function talk(command: AdapterCommand, { resume, send = true, beforeMessage, discussion }: { discussion?: boolean; resume?: string; send?: boolean; beforeMessage?: () => void } = {}) {
+export async function talk(command: AdapterCommand, { resume, send = true, beforeMessage, discussion, draft, additionalDirectories }: { additionalDirectories?: string[]; draft?: boolean; discussion?: boolean; resume?: string; send?: boolean; beforeMessage?: () => void } = {}) {
   const adapter = startAdapter(command, project);
   const { app, initialize } = connectClient();
   const idle = Promise.withResolvers<void>();
@@ -72,13 +72,15 @@ export async function talk(command: AdapterCommand, { resume, send = true, befor
     await initialize(connection.agent);
     const settings = {
       cwd: project,
+      ...(additionalDirectories && { additionalDirectories }),
+      ...(draft && { systemPrompt: systemPrompt("draft"), _meta: drafting(codex).sessionMeta! }),
       ...(discussion && { systemPrompt: systemPrompt("discussion") }),
       configOptions: [{ configId: codex.options.mode, type: "id" as const, value: codex.mode }],
     };
     let sessionId = resume;
     if (sessionId === undefined) ({ sessionId } = await connection.agent.request(methods.agent.session.new, settings));
     else await connection.agent.request(methods.agent.session.resume, { ...settings, sessionId });
-    if (resume === undefined) await connection.agent.request(methods.agent.session.setTitle, { sessionId, title: "Test" });
+    if (!draft && resume === undefined) await connection.agent.request(methods.agent.session.setTitle, { sessionId, title: "Test" });
     beforeMessage?.();
     if (send) {
       running = false;

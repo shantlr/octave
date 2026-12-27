@@ -325,7 +325,7 @@ export class Core {
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setClosedAt(id, null));
       case "discussion.link":
         if (command.projectIds.some((id) => !this.#store.findProject(id))) return { status: "rejected", reason: "unknown-project" };
-        return this.#changeDiscussion(command.discussionId, ({ id, homeProjectId }) => this.#store.setLinks(id, command.projectIds.filter((projectId) => projectId !== homeProjectId)));
+        return this.#changeDiscussion(command.discussionId, ({ id, homeProjectId }) => this.#store.setLinks(id, command.projectIds.filter((projectId) => projectId !== homeProjectId), command.researchProjectIds));
       case "discussion.choose-agent":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setDiscussionAgent(id, command.agent));
       case "default-agent.save":
@@ -637,7 +637,7 @@ export class Core {
           onMessage: receive,
         });
       } else {
-        link.connection = this.#connect(request, receive);
+        link.connection = this.#connect({ ...request, researchRoots: this.#store.researchRoots(discussionId) }, receive);
         this.#noteSource(runId, link.connection);
       }
     } catch {

@@ -10,12 +10,25 @@ import type { AgentTool } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
 import { promptBlocks, systemPrompt, type SessionRole } from "./instructions.ts";
-import { isPlanUsedUp, offering, readingTools, type Provider } from "./providers.ts";
+import { isPlanUsedUp, offering, researchTools, type Provider } from "./providers.ts";
 import { announcesSteering, Steering } from "./steering.ts";
 import { ToolServer } from "./tool-server.ts";
 import { Turn } from "./turn.ts";
 import { shortenPaths, Updates } from "./updates.ts";
 import { readUsage, TokenEstimate } from "./usage.ts";
+
+function isSharedFile(input: unknown, roots: string[] = []) {
+  if (!input || typeof input !== "object" || !("file_path" in input) || typeof input.file_path !== "string" || !isAbsolute(input.file_path)) return false;
+  try {
+    const file = realpathSync.native(input.file_path);
+    return statSync(file).isFile() && roots.some((root) => {
+      const path = relative(realpathSync.native(root), file);
+      return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+    });
+  } catch {
+    return false;
+  }
+}
 
 export interface Limits {
   /** From the start of the program until the message can be sent. */
@@ -38,6 +51,7 @@ export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { 
 
 export interface SessionOptions {
   role?: SessionRole;
+  researchRoots?: string[];
   provider: Provider;
   adapter: Adapter;
   cwd: string;
@@ -270,6 +284,7 @@ export class Session {
     const { role } = this.#options;
     const settings = {
       cwd,
+      ...(this.#options.researchRoots?.length && { additionalDirectories: this.#options.researchRoots }),
       ...(role && { systemPrompt: systemPrompt(role) }),
       configOptions: Object.entries(chosen).map(([configId, value]) => ({ configId, type: "id" as const, value })),
       ...(provider.sessionMeta && { _meta: provider.sessionMeta }),
@@ -301,7 +316,7 @@ export class Session {
       if (!isListed || currentValue(option) !== value) throw new SessionError("option-unavailable");
     }
     // Without a title, Codex asks a model for one in a second session, which does not have the restrictions of Octave.
-    if (providerSessionId === undefined) await agent.request(methods.agent.session.setTitle, { sessionId, title: sessionTitle });
+    if (providerSessionId === undefined && !(role === "draft" && provider.backendId === "codex")) await agent.request(methods.agent.session.setTitle, { sessionId, title: sessionTitle });
     this.#reportSelection(options ?? []);
     return sessionId;
   }
@@ -375,12 +390,17 @@ export class Session {
     const { approvedCommands, provider, cwd } = this.#options;
     // A read-only Codex command can ask to run outside its sandbox. Never offer
     // that decision, even for a resumed session, child or remembered command.
-    if (this.#options.role === "discussion") {
+    if (this.#options.role === "discussion" || this.#options.role === "draft") {
       const { subject } = request;
-      const reading = provider.backendId === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject)
-        && readingTools.includes(subject.toolCall.name ?? "");
+      const tool = provider.backendId === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
+      // Directory grants normally cover these. Only approve a specific, existing file if the adapter asks again.
+      if (this.#options.role === "draft" && allow && tool?.name === "Read" && isSharedFile(tool.rawInput, this.#options.researchRoots)) {
+        return { outcome: { outcome: "selected" as const, optionId: allow.optionId } };
+      }
+      const reading = this.#options.role === "discussion" && researchTools.includes(tool?.name ?? "");
       if (!reading) {
         this.stats.blockedPermissions++;
+        if (this.#options.role === "draft") this.#emit({ type: "activity", activityId: "blocked", tool: "research", title: "Research blocked", status: "failed" });
         return { outcome: deny ? { outcome: "selected" as const, optionId: deny.optionId } : { outcome: "cancelled" as const } };
       }
     }

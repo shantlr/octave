@@ -146,3 +146,20 @@ test("personal upgrades snapshot the previous schema and WAL data once", () => {
     old.close();
   }
 });
+
+test("links alone never share repositories and unlinking revokes research access", () => {
+  const store = createStore();
+  store.addProject({ ...project, id: "q" }, 1);
+  store.review.setRepositories("p", ["/home-project"]);
+  store.review.setRepositories("q", ["/linked-project"]);
+  store.setLinks("d", ["q"]);
+  expect(store.researchRoots("d")).toEqual(["/home-project"]);
+  store.setLinks("d", ["q"], ["q"]);
+  store.close();
+  const reopened = new Store(path);
+  expect(reopened.researchRoots("d")).toEqual(["/home-project", "/linked-project"]);
+  reopened.setLinks("d", [], ["q"]);
+  reopened.setLinks("d", ["q"]);
+  expect(reopened.researchRoots("d")).toEqual(["/home-project"]);
+  reopened.close();
+});

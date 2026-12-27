@@ -35,7 +35,7 @@ const bridge: OctaveBridge = {
   renameDiscussion: (discussionId, title) => send({ type: "discussion.rename", discussionId, title }),
   closeDiscussion: (discussionId) => send({ type: "discussion.close", discussionId }),
   reopenDiscussion: (discussionId) => send({ type: "discussion.reopen", discussionId }),
-  linkDiscussion: (discussionId, projectIds) => send({ type: "discussion.link", discussionId, projectIds }),
+  linkDiscussion: (discussionId, projectIds, researchProjectIds = []) => send({ type: "discussion.link", discussionId, projectIds, researchProjectIds }),
   chooseAgent: (discussionId, agent) => send({ type: "discussion.choose-agent", discussionId, agent }),
   saveDefaultAgent: (agent) => send({ type: "default-agent.save", agent }),
   saveDecision: (decision) => send({ type: "decision.save", decision }),

@@ -165,7 +165,7 @@ test("a repository is optional, joins a project in its settings, and is never wr
     await expect(code(review).locator("code")).toHaveText("/etc/hosts");
     await expect(review.locator(".status-name")).toHaveText(["New", "Link"]);
     await screenshot(review, "10-link");
-    // The person's agents still work in their own folder. No part of Octave hands them a repository.
+    // Research paths belong to the adapter request and stay out of the transcript.
     expect(JSON.stringify(await bridge(octave.page, (it) => it.getWorkspace().then(({ runs, entries }) => ({ runs, entries }))))).not.toContain(root);
   });
   await octave.quit();

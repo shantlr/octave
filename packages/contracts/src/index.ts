@@ -49,6 +49,8 @@ export interface Discussion {
   isTitleProvisional: boolean;
   homeProjectId: string;
   linkedProjectIds: string[];
+  /** Linked projects explicitly shared for repository research. */
+  researchProjectIds?: string[];
   /** ISO time. A closed discussion keeps everything and only leaves the sidebar. */
   closedAt: string | null;
   /** Chosen for this discussion. `null` follows the project, then the global default. */
@@ -214,7 +216,7 @@ export type CoreCommand =
   | { type: "discussion.rename"; discussionId: string; title: string }
   | { type: "discussion.close"; discussionId: string }
   | { type: "discussion.reopen"; discussionId: string }
-  | { type: "discussion.link"; discussionId: string; projectIds: string[] }
+  | { type: "discussion.link"; discussionId: string; projectIds: string[]; researchProjectIds?: string[] }
   | { type: "discussion.choose-agent"; discussionId: string; agent: AgentSelection | null }
   | { type: "default-agent.save"; agent: AgentDefault }
   | { type: "decision.save"; decision: DecisionRecord }
@@ -296,7 +298,7 @@ export interface OctaveBridge {
   renameDiscussion(discussionId: string, title: string): Promise<CommandResults["discussion.rename"]>;
   closeDiscussion(discussionId: string): Promise<CommandResults["discussion.close"]>;
   reopenDiscussion(discussionId: string): Promise<CommandResults["discussion.reopen"]>;
-  linkDiscussion(discussionId: string, projectIds: string[]): Promise<CommandResults["discussion.link"]>;
+  linkDiscussion(discussionId: string, projectIds: string[], researchProjectIds?: string[]): Promise<CommandResults["discussion.link"]>;
   chooseAgent(discussionId: string, agent: AgentSelection | null): Promise<CommandResults["discussion.choose-agent"]>;
   saveDefaultAgent(agent: AgentDefault): Promise<CommandResults["default-agent.save"]>;
   saveDecision(decision: DecisionRecord): Promise<CommandResults["decision.save"]>;
@@ -524,8 +526,8 @@ export function parseCommand(value: unknown): Command {
       fields("discussionId");
       return { type: input["type"], discussionId: id("discussionId") };
     case "discussion.link":
-      fields("discussionId", "projectIds");
-      return { type: "discussion.link", discussionId: id("discussionId"), projectIds: parseIds(input["projectIds"], "projectIds") };
+      fields("discussionId", "projectIds", "researchProjectIds");
+      return { type: "discussion.link", discussionId: id("discussionId"), projectIds: parseIds(input["projectIds"], "projectIds"), ...("researchProjectIds" in input && { researchProjectIds: parseIds(input["researchProjectIds"], "researchProjectIds") }) };
     case "discussion.choose-agent":
       fields("discussionId", "agent");
       return { type: "discussion.choose-agent", discussionId: id("discussionId"), agent: parseAgent(input["agent"]) };

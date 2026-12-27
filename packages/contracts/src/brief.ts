@@ -107,6 +107,7 @@ export interface BriefDraft {
   status: DraftStatus;
   /** Only set for `failed`. */
   failure: DraftFailure | null;
+  researchIncomplete?: boolean;
   agent: AgentSelection;
   effectiveAgent: AgentSelection | null;
   usage: RunUsage | null;

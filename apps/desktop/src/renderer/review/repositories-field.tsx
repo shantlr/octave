@@ -25,7 +25,7 @@ export function RepositoriesField({ repositories, ownBranches, onChange }: { rep
       <span className="field-label">
         Repositories <small>optional</small>
       </span>
-      <p>For reviews and implementations. Agents work in a checkout of their own. Yours only changes when you merge.</p>
+      <p>Chat and handoff agents can read these repositories. Implementations use a separate checkout.</p>
       {repositories.length > 0 && (
         <ul>
           {repositories.map(({ path, name, id, delivery }) => (

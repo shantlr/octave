@@ -28,6 +28,8 @@ interface BriefsOptions {
 interface LiveDraft {
   id: string;
   discussionId: string;
+  research: boolean;
+  researchIncomplete?: boolean;
   isLive: boolean;
   connection: AgentConnection | undefined;
   lastSequence: number;
@@ -134,6 +136,11 @@ export class Briefs {
     return buildDraftInput({ discussionId, decisions, messages: this.#briefs.messages(discussionId), notes: this.#briefs.notes(discussionId, includedNoteIds), excludedDecisionIds });
   }
 
+  #canResearch(backendId: string) {
+    const { agent } = this.#options;
+    return !!agent.connectDraft && agent.canResearchDraft?.(backendId) === true;
+  }
+
   #problemWith(selection: AgentSelection | null, { input, overflow }: BuiltInput): DraftProblem | null {
     const { agent } = this.#options;
     if (overflow) return { reason: "too-long", ...overflow };
@@ -141,7 +148,7 @@ export class Briefs {
     if (!selection) return { reason: "no-agent" };
     // Said first, because signing in or another model would not help.
     const isKnown = agent.catalog.backends.some(({ id }) => id === selection.backendId);
-    if (isKnown && !(agent.connectIsolated && agent.canIsolate?.(selection.backendId))) return { reason: "drafting-unsupported" };
+    if (isKnown && !this.#canResearch(selection.backendId) && !(agent.connectIsolated && agent.canIsolate?.(selection.backendId))) return { reason: "drafting-unsupported" };
     const reason = findSelectionProblem(agent.catalog, selection);
     return reason ? { reason } : null;
   }
@@ -159,7 +166,8 @@ export class Briefs {
 
     const { input } = built;
     const base = Object.fromEntries(briefSections.map((section) => [section, brief[section]])) as Record<BriefSection, string>;
-    const live: LiveDraft = { id: draftId, discussionId, isLive: false, connection: undefined, lastSequence: 0, reply: "", problem: undefined, timer: undefined, startedAt: Date.now() };
+    const research = this.#canResearch(selection.backendId);
+    const live: LiveDraft = { research, id: draftId, discussionId, isLive: false, connection: undefined, lastSequence: 0, reply: "", problem: undefined, timer: undefined, startedAt: Date.now() };
     change(() => {
       this.#briefs.save(discussionId, brief);
       this.#briefs.addDraft({ id: draftId, discussionId, status: "running", failure: null, agent: selection, effectiveAgent: null, usage: null, input, base, proposal: null, droppedItems: 0, choices: {}, startedAt: new Date().toISOString() });
@@ -168,8 +176,11 @@ export class Briefs {
     this.#live.set(draftId, live);
     record("brief.started", { discussionId, agentRunId: draftId, backendId: selection.backendId });
     try {
-      const request = { runId: draftId, discussionId, submissionId: draftId, prompt: renderDraftPrompt(input), origin: "user" as const, selection, session: { id: draftId, providerSessionId: null }, handoff: null };
-      live.connection = agent.connectIsolated!(request, (message) => this.#receive(live, message));
+      const request = { runId: draftId, discussionId, submissionId: draftId, prompt: renderDraftPrompt(input, research), origin: "user" as const, selection, session: { id: draftId, providerSessionId: null }, handoff: null };
+      const receive = (message: AgentMessage) => this.#receive(live, message);
+      live.connection = research
+        ? agent.connectDraft!({ ...request, researchRoots: store.researchRoots(discussionId) }, receive)
+        : agent.connectIsolated!(request, receive);
       const source = live.connection.source ?? "sample";
       live.isLive = source === "live";
       this.#briefs.setSource(draftId, source);
@@ -224,14 +235,20 @@ export class Briefs {
           return [this.#changed(live.id)];
         });
       case "text":
+        // Research can produce a progress message before the final JSON.
+        if (live.research && message.startsMessage) live.reply = "";
         live.reply += message.text;
         if (live.reply.length > maxReplyLength) this.#abort(live, "unreadable-reply");
         return;
-      // It was started without tools, so this should not exist. If it does, nothing of it is trusted.
+      // A draft never grants additional permissions.
       case "permission":
         live.connection?.answer(message.requestId, "deny");
         return this.#abort(live, "used-tool");
       case "activity":
+        if (live.research) {
+          if (message.status === "failed") live.researchIncomplete = true;
+          return;
+        }
         return this.#abort(live, "used-tool");
       case "completed":
         if (live.timer) return this.#end(live);
@@ -260,7 +277,7 @@ export class Briefs {
   #complete(live: LiveDraft) {
     const read = readProposal(live.reply, this.#briefs.findDraft(live.id)!.input);
     if (read.status === "failed") return this.#finish(live, "failed", read.failure, { detail: read.detail });
-    this.#finish(live, "completed", null, { save: () => this.#briefs.setProposal(live.id, read.proposal, read.droppedItems) });
+    this.#finish(live, "completed", null, { save: () => this.#briefs.setProposal(live.id, read.proposal, read.droppedItems, !!live.researchIncomplete) });
   }
 
   #finish(live: LiveDraft, status: "completed" | "cancelled" | "failed", failure: DraftFailure | null, { save, detail }: { save?: () => void; detail?: string } = {}) {

@@ -29,7 +29,7 @@ const excluded = (scenario.excluded ?? []).map(({ text, message }, index) => dec
 const decisions = [...(scenario.decisions ?? []).map((text, index) => decision(`kept-${index}`, text, null)), ...excluded];
 
 const { input } = buildDraftInput({ discussionId, decisions, messages, notes: [], excludedDecisionIds: excluded.map(({ id }) => id) });
-const prompt = renderDraftPrompt(input);
+const prompt = renderDraftPrompt(input, true);
 if (scenario.absent?.some((word) => prompt.includes(word))) throw new Error("Something that has to stay out is in the request, so nothing was sent");
 console.log(`${name}: ${input.sources.length} records, ${prompt.length} characters, left out ${JSON.stringify(input.omitted)}`);
 
@@ -57,8 +57,9 @@ try {
   let model: unknown;
   let others = 0;
   const end = await new Promise<AgentMessage>((resolve) => {
-    const connection = connector.connectIsolated({ runId: `live-${attempt}`, discussionId, submissionId: `live-${attempt}`, prompt, origin: "user", selection, session: { id: "live", providerSessionId: null }, handoff: null }, (message) => {
+    const connection = connector.connectDraft({ runId: `live-${attempt}`, discussionId, submissionId: `live-${attempt}`, prompt, origin: "user", selection, session: { id: "live", providerSessionId: null }, handoff: null }, (message) => {
       if (message.type === "text") {
+        if (message.startsMessage) reply = "";
         reply += message.text;
         if (scenario.cancelAfter !== undefined && reply.length >= scenario.cancelAfter) connection.cancel();
       }
@@ -82,7 +83,7 @@ try {
   console.log(`end    ${JSON.stringify(end)}, ${elapsedMs} ms, ${others} tool calls`);
   console.log(`model  ${JSON.stringify(model)}`);
   console.log(`usage  ${JSON.stringify(usage)}`);
-  check("no tool was used", others === 0);
+
   if (scenario.cancelAfter !== undefined) check("it stopped", end.type === "cancelled");
   else {
     const read = readProposal(reply, input);

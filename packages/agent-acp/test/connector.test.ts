@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -574,4 +574,67 @@ test("implementation instructions are tied to the checkout", async () => {
   expect(calls.find(({ method }) => method === "new")?.params).toMatchObject({
     systemPrompt: { mode: "append", content: [{ type: "text", text: expect.stringContaining("assigned worktree") }] },
   });
+});
+
+test.each(["claude-code", "codex"] as const)("%s drafts can inspect attached roots but neither parent nor child can escalate", async (backendId) => {
+  const outcomes: unknown[] = [];
+  const fake = fakeAdapter({
+    ...subscription,
+    onPrompt: async ({ client, update, say }) => {
+      outcomes.push(await ask({ client }));
+      await update({ sessionUpdate: "subagent_update", sessionId: "child" });
+      outcomes.push(await askTest(client, folder, "child"));
+      await say("{}");
+    },
+  });
+  const connector = new AcpConnector({ folder, start: () => fake.adapter });
+  const request = run({ selection: { backendId, modelId: "small", thinkingId: null }, researchRoots: [folder] });
+  const messages: AgentMessage[] = [];
+  expect(() => connector.connectDraft({ ...request, workspace: { path: folder, gitFolders: [] } }, () => {})).toThrow();
+  expect(() => connector.connectDraft({ ...request, session: { id: "old", providerSessionId: "old" } }, () => {})).toThrow();
+  const connection = connector.connectDraft(request, (message) => messages.push(message));
+  await vi.waitFor(() => expect(messages.at(-1)?.type).toBe("completed"));
+  expect(outcomes).toEqual([{ outcome: { outcome: "selected", optionId: "no" } }, { outcome: { outcome: "cancelled" } }]);
+  expect(messages.some(({ type }) => type === "permission")).toBe(false);
+  const settings = fake.calls.find(({ method }) => method === "new")!.params;
+  expect(settings).toMatchObject({ additionalDirectories: [folder] });
+  expect(settings).toMatchObject(backendId === "codex"
+    ? { _meta: { codex: { ephemeral: true } }, configOptions: expect.arrayContaining([expect.objectContaining({ configId: "mode", value: "read-only" })]) }
+    : { additionalDirectories: [folder], _meta: { claudeCode: { options: { persistSession: false, strictMcpConfig: true, settingSources: [] } } } });
+  expect(JSON.stringify(fake.calls.find(({ method }) => method === "prompt")!.params)).toContain(folder);
+  connection.close();
+  await connector.closeAll();
+});
+
+test("Claude drafts may read an attached file once, but not a symlink outside it", async () => {
+  const root = join(folder, "shared");
+  mkdirSync(root);
+  const local = join(root, "note.txt");
+  const outside = join(folder, "other.txt");
+  writeFileSync(local, "local");
+  writeFileSync(outside, "other");
+  symlinkSync(outside, join(root, "link"));
+  const outcomes: unknown[] = [];
+  const fake = fakeAdapter({
+    ...subscription,
+    onPrompt: async ({ client, say }) => {
+      for (const file_path of [local, outside, join(root, "link")]) {
+        outcomes.push(await client.request(methods.client.session.requestPermission, {
+          sessionId: "session-1",
+          title: "Read file?",
+          subject: { type: "tool_call", toolCall: { sessionUpdate: "tool_call_update", toolCallId: "read", name: "Read", kind: "read", rawInput: { file_path } } },
+          options: [{ optionId: "once", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Deny", kind: "reject_once" }],
+        }));
+      }
+      await say("{}");
+    },
+  });
+  const messages: AgentMessage[] = [];
+  const connector = new AcpConnector({ folder, start: () => fake.adapter });
+  const connection = connector.connectDraft(run({ researchRoots: [root] }), (message) => messages.push(message));
+  await vi.waitFor(() => expect(messages.at(-1)?.type).toBe("completed"));
+  expect(outcomes).toEqual(["once", "no", "no"].map((optionId) => ({ outcome: { outcome: "selected", optionId } })));
+  expect(messages).toContainEqual(expect.objectContaining({ type: "activity", status: "failed" }));
+  connection.close();
+  await connector.closeAll();
 });

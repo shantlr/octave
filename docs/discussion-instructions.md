@@ -1,6 +1,6 @@
 # How agents should work in Octave
 
-Octave selects the discussion role for ordinary live sessions and the implementation role when the core supplies a worktree. The exact [runtime instructions](../packages/agent-acp/src/instructions.ts) are versioned in source. Isolated brief generation keeps its own instructions. Historical recordings and stand-ins still simulate old permission dialogs.
+Octave selects the discussion role for ordinary live sessions and the implementation role when the core supplies a worktree. The exact [runtime instructions](../packages/agent-acp/src/instructions.ts) are versioned in source. Handoff drafts use a separate read-only session with their own instructions. Background memory jobs still require a tool-free session. Historical recordings and stand-ins still simulate old permission dialogs.
 
 ## What shipped in this branch
 
@@ -11,6 +11,12 @@ Codex discussions run in read-only mode. Octave rejects escalation requests befo
 The adapter.finished diagnostic records instructionProfile and blockedPermissions. It contains no prompt or command text. The discussion prompt can propose a handoff. It cannot itself launch an implementation.
 
 Run `pnpm live codex discussion --purpose "Discussion regression"` or substitute `claude-code`. Each uses four metered turns and a disposable Git repository. The test verifies clean Git state and unchanged refs after each turn. Inspect the language separately. The connector tests inject permission attempts even if a live model never asks.
+
+## Handoff research
+
+Live discussions and drafts receive the paths of repositories attached to the home project and any linked projects explicitly enabled for research. A handoff from an implementation sees its worktree path instead. The paths guide research and do not form a filesystem sandbox. Codex uses its read-only sandbox and cached web search. Claude Code receives reading tools and a research subagent. Personal servers stay disabled. A draft can read files in the shared directories. It rejects escalation requests, including those from child sessions. A failed or blocked research step is flagged alongside the suggestions.
+
+Drafts do not resume the chat. Codex requires an ephemeral thread and Claude Code disables session persistence. Research can surface an open question, but every suggestion must still cite selected records. Octave discards suggestions with unknown record IDs.
 
 ## Design notes
 

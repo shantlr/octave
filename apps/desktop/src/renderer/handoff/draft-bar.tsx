@@ -58,7 +58,7 @@ export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCoun
         {draft?.usage && !isBusy && <ReplyDetails label="Draft details" run={draft} backendName={backendName} onHold={nothing} />}
       </div>
       <div className="draft-status">
-        <p role="status" className={problem || (!isBusy && (cannot || draft?.status === "failed")) ? "problem" : ""}>
+        <p role="status" className={problem || (!isBusy && (cannot || draft?.status === "failed" || draft?.researchIncomplete)) ? "problem" : ""}>
           {problem || (isBusy ? `${draft?.status === "stopping" ? "Stopping" : "Drafting"}. You can go on writing, and nothing changes by itself.` : [...(hasNews ? [describeOutcome(draft, openCount, workspace)] : []), cannot].filter(Boolean).join(" "))}
         </p>
         <div className="draft-links">
@@ -86,10 +86,11 @@ function describeOutcome(draft: BriefDraft | undefined, openCount: number, works
     case "cancelled":
       return "Stopped. Your brief did not change.";
     case "completed": {
+      if (draft.researchIncomplete) return "Some research was blocked or failed. Check the suggestions against their sources.";
       const model = describeAgent(workspace.catalog, { ...draft.agent, modelId: draft.effectiveAgent?.modelId ?? draft.agent.modelId });
       return openCount === 0 ? `Drafted by ${model}.` : `${openCount === 1 ? "1 section" : `${openCount} sections`} to review, drafted by ${model}.`;
     }
     default:
-      return "The agent suggests, and you decide what goes into the brief.";
+      return "The agent can research your project and the web. You decide what to keep.";
   }
 }

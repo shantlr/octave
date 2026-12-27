@@ -76,28 +76,41 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
   );
 }
 
-export function LinksDialog({ discussion, projects, problem, onSave, onClose }: { discussion: Discussion; projects: Project[]; problem: string; onSave: (projectIds: string[]) => void; onClose: () => void }) {
+export function LinksDialog({ discussion, projects, problem, onSave, onClose }: { discussion: Discussion; projects: Project[]; problem: string; onSave: (projectIds: string[], researchProjectIds: string[]) => void; onClose: () => void }) {
   const [linked, setLinked] = useState(discussion.linkedProjectIds);
-  const isChanged = linked.length !== discussion.linkedProjectIds.length || linked.some((id) => !discussion.linkedProjectIds.includes(id));
+  const original = discussion.researchProjectIds ?? [];
+  const [research, setResearch] = useState(original);
+  const isChanged = research.length !== original.length || research.some((id) => !original.includes(id)) || linked.length !== discussion.linkedProjectIds.length || linked.some((id) => !discussion.linkedProjectIds.includes(id));
   const others = projects.filter(({ id }) => id !== discussion.homeProjectId);
   return (
     <Dialog label="Show in other projects" className="editor" isChanged={isChanged} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          onSave(linked);
+          onSave(linked, research);
         }}
       >
         <h2>Show in other projects</h2>
-        <p className="lead">It stays one discussion. Each project only refers to it.</p>
+        <p className="lead">Showing a discussion here only adds a link. Allow research separately to share a project’s repositories with chat and handoff agents.</p>
         <div className="link-list">
           {others.length === 0 && <p>There is no other project yet.</p>}
           {others.map((project) => (
-            <label key={project.id}>
-              <input type="checkbox" checked={linked.includes(project.id)} onChange={({ target }) => setLinked(target.checked ? [...linked, project.id] : linked.filter((id) => id !== project.id))} />
-              <Tile {...project} />
-              <span>{project.name}</span>
-            </label>
+            <div key={project.id} role="group" aria-label={project.name}>
+              <label>
+                <input type="checkbox" checked={linked.includes(project.id)} onChange={({ target }) => {
+                  setLinked(target.checked ? [...linked, project.id] : linked.filter((id) => id !== project.id));
+                  if (!target.checked) setResearch(research.filter((id) => id !== project.id));
+                }} />
+                <Tile {...project} />
+                <span>{project.name}</span>
+              </label>
+              {linked.includes(project.id) && (
+                <label className="research-access">
+                  <input type="checkbox" checked={research.includes(project.id)} onChange={({ target }) => setResearch(target.checked ? [...research, project.id] : research.filter((id) => id !== project.id))} />
+                  Allow repository research
+                </label>
+              )}
+            </div>
           ))}
         </div>
         <footer>

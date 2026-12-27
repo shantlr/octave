@@ -108,7 +108,7 @@ export class FakeCodex {
   }
 
   #thread(cwd: unknown) {
-    return { id: threadId, preview: "", ephemeral: false, historyMode: "legacy", modelProvider: "openai", model, createdAt: 1, updatedAt: 1, status: { type: "idle" }, path: null, cwd, cliVersion: "0.179.0", source: "appServer", name: null, turns: [] };
+    return { id: threadId, preview: "", ephemeral: this.thread["ephemeral"] === true, historyMode: "legacy", modelProvider: "openai", model, createdAt: 1, updatedAt: 1, status: { type: "idle" }, path: null, cwd, cliVersion: "0.179.0", source: "appServer", name: null, turns: [] };
   }
 
   async started(count: number) {

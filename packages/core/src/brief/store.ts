@@ -3,7 +3,7 @@ import { emptyBrief, type AgentSelection, type Brief, type BriefDraft, type Brie
 import type { RunRates } from "../pricing/rates.ts";
 import type { UsageRecord } from "../pricing/usage.ts";
 
-const draftColumns = `id, discussion_id AS discussionId, status, failure, agent, effective_agent AS effectiveAgent, usage, input, base, proposal, dropped_items AS droppedItems, choices, started_at AS startedAt`;
+const draftColumns = `id, discussion_id AS discussionId, status, failure, agent, effective_agent AS effectiveAgent, usage, input, base, proposal, research_incomplete AS researchIncomplete, dropped_items AS droppedItems, choices, started_at AS startedAt`;
 const revisionColumns = `id, discussion_id AS discussionId, number, title, markdown, evidence, decisions, artifacts, approved_at AS approvedAt`;
 
 /** The brief tables of a profile. The connection belongs to the store of the core. */
@@ -60,8 +60,8 @@ export class BriefStore {
     this.#run(`UPDATE brief_drafts SET usage = ?, rates = ? WHERE id = ?`, JSON.stringify(usage), rates && JSON.stringify(rates), id);
   }
 
-  setProposal(id: string, proposal: BriefDraft["proposal"], droppedItems: number) {
-    this.#run(`UPDATE brief_drafts SET proposal = ?, dropped_items = ? WHERE id = ?`, JSON.stringify(proposal), droppedItems, id);
+  setProposal(id: string, proposal: BriefDraft["proposal"], droppedItems: number, researchIncomplete: boolean) {
+    this.#run(`UPDATE brief_drafts SET proposal = ?, dropped_items = ?, research_incomplete = ? WHERE id = ?`, JSON.stringify(proposal), droppedItems, Number(researchIncomplete), id);
   }
 
   setChoices(id: string, choices: Partial<Record<BriefSection, SuggestionChoice>>) {
@@ -134,10 +134,11 @@ export class BriefStore {
   }
 
   #drafts(where: string, ...values: SQLInputValue[]) {
-    const rows = this.#all(`SELECT ${draftColumns} FROM brief_drafts ${where} ORDER BY rowid`, ...values) as (Pick<BriefDraft, "id" | "discussionId" | "status" | "failure" | "droppedItems" | "startedAt"> & Record<"agent" | "input" | "base" | "choices", string> & Record<"effectiveAgent" | "usage" | "proposal", string | null>)[];
+    const rows = this.#all(`SELECT ${draftColumns} FROM brief_drafts ${where} ORDER BY rowid`, ...values) as ({ researchIncomplete: number } & Pick<BriefDraft, "id" | "discussionId" | "status" | "failure" | "droppedItems" | "startedAt"> & Record<"agent" | "input" | "base" | "choices", string> & Record<"effectiveAgent" | "usage" | "proposal", string | null>)[];
     return rows.map(
-      ({ agent, effectiveAgent, usage, input, base, proposal, choices, ...row }): BriefDraft => ({
+      ({ agent, effectiveAgent, usage, input, base, proposal, choices, researchIncomplete, ...row }): BriefDraft => ({
         ...row,
+        ...(researchIncomplete && { researchIncomplete: true }),
         agent: JSON.parse(agent) as AgentSelection,
         effectiveAgent: parse(effectiveAgent),
         usage: parse(usage),

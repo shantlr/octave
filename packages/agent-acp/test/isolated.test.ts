@@ -78,7 +78,7 @@ async function ask({ packageName, sessionMeta }: Provider, url: string) {
   }
 }
 
-test("the real Claude Code offers its model no tool for a draft, asks once and keeps nothing", { timeout: 40_000 }, async () => {
+test("the real Claude Code offers its model no tool for isolated work, asks once and keeps nothing", { timeout: 40_000 }, async () => {
   const model = await startModel();
   const sessions = join(folder, ".claude", "projects");
   try {
@@ -93,7 +93,9 @@ test("the real Claude Code offers its model no tool for a draft, asks once and k
     // The settings of a discussion do offer some, so the check above can fail.
     model.requests.length = 0;
     await ask(providers["claude-code"], model.url);
-    expect(model.requests[0]!.tools!.map(({ name }) => name)).toContain("Read");
+    const names = model.requests[0]!.tools!.map(({ name }) => name);
+    expect(names).toEqual(expect.arrayContaining(["Read", "Agent", "WebSearch"]));
+    for (const name of ["Write", "Edit", "Bash"]) expect(names).not.toContain(name);
   } finally {
     await model.stop();
   }
@@ -139,7 +141,7 @@ test.each([
   await connector.closeAll();
 });
 
-test("Codex cannot work without tools, so it is never started for a draft", () => {
+test("Codex is never started for tool-free background work", () => {
   let starts = 0;
   const live = new AcpConnector({ folder, start: () => ((starts += 1), fakeAdapter().adapter) });
   const routed = new RoutedConnector(new ScriptedAgent({ script: () => [] }), live);

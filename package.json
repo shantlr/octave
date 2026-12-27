@@ -34,6 +34,7 @@
     "live:memory": "node packages/agent-acp/live/memory-desktop.ts",
     "live:memory-settings": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/memory-settings-desktop.ts",
     "live:new-discussion": "node packages/agent-acp/live/new-discussion-desktop.ts",
+    "live:research": "node packages/agent-acp/live/research.ts",
     "live:review": "node packages/agent-acp/live/review-desktop.ts",
     "live:steering": "node packages/agent-acp/live/steering-desktop.ts"
   },

@@ -42,6 +42,17 @@ export class RoutedConnector implements AgentConnector {
     return this.#owning(backendId).offersTool?.(backendId) === true;
   }
 
+  canResearchDraft(backendId: string) {
+    const owner = this.#owning(backendId);
+    return !!owner.connectDraft && owner.canResearchDraft?.(backendId) === true;
+  }
+
+  connectDraft(run: AgentRun, onMessage: (message: AgentMessage) => void) {
+    const owner = this.#for(run);
+    if (!owner.connectDraft || !owner.canResearchDraft?.(run.selection.backendId)) throw new Error("Research unavailable");
+    return owner.connectDraft(run, onMessage);
+  }
+
   canIsolate(backendId: string) {
     return this.#owning(backendId).canIsolate(backendId);
   }

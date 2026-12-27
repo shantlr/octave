@@ -82,6 +82,8 @@ export interface AgentRun {
   session: { id: string; providerSessionId: string | null };
   /** Always `null` from the core, so that no adapter adds a second handoff to the one in `prompt`. */
   handoff: AgentHandoff | null;
+  /** Attached repositories for read-only research. Never a working directory. */
+  researchRoots?: string[];
   /** Only for an implementation. Without it, the agent works in a private folder and cannot change files. */
   workspace?: AgentWorkspace;
   /** Ends with the connection. An adapter that cannot offer it runs without it, and says nothing. */
@@ -106,11 +108,14 @@ export interface AgentConnector {
   connectSteerable?(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection;
   /** Whether runs of this backend can offer an `AgentTool`. Without this method, none can. */
   offersTool?(backendId: string): boolean;
+  /** User-requested handoffs can research in a separate read-only session. */
+  canResearchDraft?(backendId: string): boolean;
+  connectDraft?(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
   /** Whether this backend can be started so that its model is offered no tool at all. Asking a model not to use them is not enough. */
   canIsolate?(backendId: string): boolean;
   /**
    * One request without tools, files or a stored session, apart from everything else in its discussion. Throws for a backend
-   * that cannot do that. Without this method, nothing can be drafted.
+   * that cannot do that. Background memory requires this guarantee.
    */
   connectIsolated?(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
 }

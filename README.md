@@ -70,6 +70,7 @@ Finished work is always tried with real agents too, as [AGENTS.md](AGENTS.md) sa
     pnpm live:desktop                                          # four short messages in a hidden Octave
     pnpm live:steering                                         # three replies, with a message in the middle of each
     pnpm live:all desktop memory "implementation --auto"       # several of these side by side, `--rehearse` uses nothing
+    pnpm live:research                                         # both agents read a fresh sample value in chat and drafts, supports --rehearse
     pnpm live:brief <scenario>                                 # one draft of a brief, `settled --save` records it
     pnpm live:brief-desktop                                    # a draft beside a reply in a hidden Octave
     pnpm live:canvas                                           # mockups on the canvas by both agents, `--rehearse` uses nothing

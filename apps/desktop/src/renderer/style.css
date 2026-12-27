@@ -329,6 +329,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .colors input:checked { outline: 1.5px solid; outline-offset: 3px; }
 .link-list { min-height: 90px; max-height: 300px; overflow-y: auto; }
 .link-list label { min-height: 40px; display: flex; align-items: center; gap: 10px; }
+.link-list .research-access { margin-left: 26px; min-height: 30px; color: var(--sub); font-size: 13px; }
 .link-list span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .settings { width: 810px; height: 560px; grid-template-columns: 194px minmax(0, 1fr); }

@@ -16,7 +16,7 @@ export function SourcesPanel({ input, brief, workspace, onShow }: { input: Draft
       <h4>What the agent reads</h4>
       {input && (
         <>
-          <p className="none">The next draft gets {describeInput(input)}, and nothing else. No drafts, comments, files or tools, and no HTML of mockups.</p>
+          <p className="none">The next draft gets {describeInput(input)}. Live agents can also inspect attached repositories, search the web and consult research subagents. Suggestions must cite the selected records.</p>
           {describeOmitted(input).map((note) => (
             <p key={note} className="none">
               {note}

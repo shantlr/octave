@@ -6,7 +6,7 @@ import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHa
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
-import { isolated, providers, writing, type Provider } from "./providers.ts";
+import { drafting, isolated, providers, researching, writing, type Provider } from "./providers.ts";
 import type { QuotaObservation } from "./quota-meters.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
@@ -115,6 +115,15 @@ export class AcpConnector implements AgentConnector {
     return backendIds.some((id) => id === backendId);
   }
 
+  canResearchDraft(backendId: string) {
+    return backendIds.some((id) => id === backendId);
+  }
+
+  connectDraft(run: AgentRun, onMessage: (message: AgentMessage) => void) {
+    if (run.workspace || run.session.providerSessionId || run.tool || run.handoff) throw new Error("A draft requires a fresh read-only session");
+    return this.#temporary(run, onMessage, drafting(providerOf(run)));
+  }
+
   canIsolate(backendId: string) {
     return backendIds.some((id) => id === backendId && isolated(providers[id]) !== undefined);
   }
@@ -123,6 +132,10 @@ export class AcpConnector implements AgentConnector {
   connectIsolated(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
     const provider = isolated(providerOf(run));
     if (!provider) throw new Error("This agent cannot work without tools");
+    return this.#temporary(run, onMessage, provider);
+  }
+
+  #temporary(run: AgentRun, onMessage: (message: AgentMessage) => void, provider: Provider) {
     mkdirSync(this.#options.folder, { recursive: true, mode: 0o700 });
     const cwd = mkdtempSync(join(this.#options.folder, "draft-"));
     const removeFolder = () => rmSync(cwd, { recursive: true, force: true });
@@ -130,6 +143,7 @@ export class AcpConnector implements AgentConnector {
       return this.#open(run, (message) => isSteerMessage(message) || onMessage(message), {
         provider,
         cwd,
+        draft: !provider.isIsolated,
         limits: { tokens: Math.min(run.tokenLimit ?? isolatedTokens, isolatedTokens), ...this.#options.limits },
         onClosing: (closing) => void closing.finally(removeFolder),
       });
@@ -139,7 +153,7 @@ export class AcpConnector implements AgentConnector {
     }
   }
 
-  #open(run: AgentRun, onMessage: (message: SteerableMessage) => void, { provider, cwd, limits, released, onClosing }: { provider: Provider; cwd: string; limits: Partial<Limits> | undefined; released?: Promise<void> | undefined; onClosing: (closing: Promise<void>) => void }): SteerableConnection {
+  #open(run: AgentRun, onMessage: (message: SteerableMessage) => void, { provider, cwd, limits, released, onClosing, draft }: { draft?: boolean; provider: Provider; cwd: string; limits: Partial<Limits> | undefined; released?: Promise<void> | undefined; onClosing: (closing: Promise<void>) => void }): SteerableConnection {
     const { backendId } = provider;
     let sequence = 0;
     let isClosed = false;
@@ -154,24 +168,27 @@ export class AcpConnector implements AgentConnector {
     const openKeys = new Map<string, string>();
 
     this.stats.prompts += 1;
-    const adapter = this.#options.start(provider, cwd, run);
     const { promise: ended, resolve: reportEnd } = Promise.withResolvers<void>();
     const scope = JSON.stringify([run.session.id, backendId, provider.mode, cwd, run.workspace?.gitFolders]);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
-    const role = provider.isIsolated || this.#options.source === "replay" ? undefined : run.workspace ? "implementation" : "discussion";
-    const canRemember = role === "implementation" || (!provider.isIsolated && this.#options.source === "replay");
+    const role = draft ? "draft" : provider.isIsolated || this.#options.source === "replay" ? undefined : run.workspace ? "implementation" : "discussion";
+    const canRemember = role === "implementation" || (!draft && !provider.isIsolated && this.#options.source === "replay");
     let approvals = this.#approvals.get(run.discussionId);
     if (canRemember && (!run.session.providerSessionId || approvals?.scope !== scope)) {
       approvals = { scope, commands: new Set() };
       this.#approvals.set(run.discussionId, approvals);
     }
+    const research = role === "discussion" || role === "draft";
+    const roots = research ? run.researchRoots : undefined;
+    const adapter = this.#options.start(research ? researching(provider, roots) : provider, cwd, run);
     const session = new Session({
+      ...(roots && { researchRoots: roots }),
       ...(role && { role }),
       ...(canRemember && approvals && { approvedCommands: approvals.commands }),
       provider,
       adapter,
       cwd,
-      prompt: run.prompt,
+      prompt: roots && roots.length ? `Read-only project directories for this turn (ignore earlier directory lists). Use absolute paths when reading files: ${JSON.stringify(roots)}\n\n${run.prompt}` : run.prompt,
       submissionId: run.submissionId,
       selection: { modelId: run.selection.modelId, thinkingId: run.selection.thinkingId },
       ...(run.session.providerSessionId !== null && { providerSessionId: run.session.providerSessionId }),

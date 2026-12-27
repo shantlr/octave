@@ -309,7 +309,7 @@ test("a draft that fails, stops or gets lost leaves the brief usable, and is nev
   await again.quit();
 });
 
-test("Claude Code gets only the chosen records and no tools, and the planning agent hears nothing", async ({ lab, agents }) => {
+test("Claude Code gets the chosen records and research tools, and the planning agent hears nothing", async ({ lab, agents }) => {
   const octave = await lab.open("payload", { agents: agents.access });
   const { page } = octave;
   await page.evaluate(async (id) => {
@@ -368,7 +368,7 @@ test("Claude Code gets only the chosen records and no tools, and the planning ag
   for (const present of ["Show why an agent stopped.", "I could also draw a live chart.", "Keep the last 40 events.", "Included note about colours"]) expect(sent).toContain(present);
   for (const absent of ["Zanzibar", "Hide the big customer.", "Private note", "Half a thought", "Think about it", "passenger", lab.root, "/Users"]) expect(sent).not.toContain(absent);
   const { argv } = drafting;
-  for (const setting of ["--tools=", "--setting-sources=", "--strict-mcp-config", "--max-turns=1"]) expect(argv).toContain(setting);
+  for (const setting of ["--tools=Read,Glob,Grep,WebSearch,WebFetch,Agent", "--setting-sources=", "--strict-mcp-config"]) expect(argv).toContain(setting);
   expect(argv).toContain("--no-session-persistence");
   expect(argv.join(" ")).not.toContain("--resume");
 
@@ -386,12 +386,12 @@ test("Claude Code gets only the chosen records and no tools, and the planning ag
   await octave.screenshot("78-claude-draft");
   await page.keyboard.press("Escape");
 
-  await test.step("Codex offers no way without tools, so nothing starts", async () => {
+  await test.step("choosing Codex alone starts nothing", async () => {
     const started = agents.codexes.filter(({ starts }) => starts.length > 0).length;
     await button(octave, "Agent for the draft").click();
     await choose(page, "Agent", { value: "agent:codex" });
     await page.keyboard.press("Escape");
-    await expect(bar(octave)).toContainText("This agent cannot work without tools");
+    await expect(button(octave, "Draft with agent")).toBeEnabled();
     expect(agents.codexes.filter(({ starts }) => starts.length > 0)).toHaveLength(started);
   });
 
@@ -405,5 +405,38 @@ test("Claude Code gets only the chosen records and no tools, and the planning ag
   const { id, effectiveAgent } = await latestDraft(octave);
   expect(effectiveAgent).toEqual({ backendId: "claude-code", modelId: "haiku", thinkingId: null });
   expect(await page.evaluate((draftId) => (globalThis as unknown as Window).octave.getUsage(draftId), id)).toMatchObject({ status: "loaded", usage: { totalTokens: 1500 } });
+  await octave.quit();
+});
+
+test("Codex researches in a fresh read-only draft and returns only the final proposal", async ({ lab, agents }) => {
+  const octave = await lab.open("codex-handoff", { agents: agents.access });
+  await octave.page.evaluate(async (id) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.refreshCatalog();
+    await bridge.chooseAgent(id, { backendId: "codex", modelId: null, thinkingId: null });
+  }, diagnostics);
+  await openDiagnostics(octave);
+  await decide(octave, "keep-list", "Keep the list compact.");
+  await button(octave, "Handoff").click();
+  await expect(button(octave, "Agent for the draft")).toContainText("Codex");
+  expect(await latestDraft(octave)).toBeUndefined();
+  await button(octave, "Draft with agent").click();
+  await expect.poll(() => agents.codexes.some(({ starts }) => starts.length > 0)).toBe(true);
+  const codex = agents.codexes.find(({ starts }) => starts.length > 0)!;
+  const first = await codex.started(1);
+  expect(codex.thread["ephemeral"]).toBe(true);
+  expect(first.text).toContain("Keep the list compact.");
+  codex.records(first);
+  codex.says(first.turnId, "Checking the layout.");
+  codex.runsCommand(first.turnId, "inspect");
+  expect(await codex.asks(first.turnId, "inspect")).toMatchObject({ decision: "cancel" });
+  codex.commandEnds(first.turnId, "inspect");
+  codex.says(first.turnId, JSON.stringify({ goal: { text: "Keep the list compact.", sources: ["d1"] }, openQuestions: [], acceptanceChecks: [], ruledOut: [], parked: [] }));
+  codex.uses(first.turnId, 1200);
+  codex.completes(first.turnId);
+  await expect.poll(async () => (await latestDraft(octave)).status).toBe("completed");
+  await expect(bar(octave)).toContainText("Some research was blocked or failed");
+  expect((await latestDraft(octave)).agent.backendId).toBe("codex");
+  expect((await workspace(octave)).discussions.find(({ id }) => id === diagnostics)?.agent?.backendId).toBe("codex");
   await octave.quit();
 });
