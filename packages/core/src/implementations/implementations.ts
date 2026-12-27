@@ -276,10 +276,10 @@ export class Implementations {
     const id = `${slug(scope.title)}-${randomUUID().slice(0, 8)}`;
     const discussion: Discussion = { id: `discussion-${randomUUID()}`, title: scope.title, isTitleProvisional: false, homeProjectId: repository.projectId, linkedProjectIds: [], closedAt: null, agent: selection };
     change(() => {
-      store.addDiscussion(discussion);
+      const created = store.createDiscussion(discussion, planningDiscussionId === null ? "first" : "last");
       store.setDiscussionAgent(discussion.id, selection);
       store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: request.setupCommand, base: request.base, targetRef: request.targetRef ?? null });
-      const changes: WorkspaceChange[] = [{ type: "discussion.changed", discussion }, this.#changed(id)];
+      const changes: WorkspaceChange[] = [created, this.#changed(id)];
       if (request.autoPermissions !== undefined) {
         store.setProjectPermissions(repository.projectId, request.autoPermissions);
         changes.push({ type: "project.changed", project: store.findProject(repository.projectId)! });

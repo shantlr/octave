@@ -130,15 +130,21 @@ export class Store {
     this.#run(`UPDATE projects SET name = ?, color = ?, agent_override = ? WHERE id = ?`, name, color, toJson(agentOverride), id);
   }
 
+  createDiscussion(discussion: Discussion, placement: "first" | "last" = "first") {
+    this.addDiscussion(discussion, { position: placement });
+    return { type: "discussion.changed", discussion, placement } as const;
+  }
+
   /** Returns false when the discussion already exists. */
-  addDiscussion(discussion: Discussion, { position }: { position?: number } = {}) {
+  addDiscussion(discussion: Discussion, { position = "first" }: { position?: number | "first" | "last" } = {}) {
+    const next = position === "first" ? "coalesce(min(position), 0) - 1" : "coalesce(max(position), -1) + 1";
     const added = this.#run(
-      `INSERT INTO discussions (id, title, home_project_id, title_is_provisional, position) VALUES (?, ?, ?, ?, coalesce(?, (SELECT coalesce(max(position), -1) + 1 FROM discussions))) ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO discussions (id, title, home_project_id, title_is_provisional, position) VALUES (?, ?, ?, ?, coalesce(?, (SELECT ${next} FROM discussions))) ON CONFLICT (id) DO NOTHING`,
       discussion.id,
       discussion.title,
       discussion.homeProjectId,
       Number(discussion.isTitleProvisional),
-      position ?? null,
+      typeof position === "number" ? position : null,
     );
     if (added === 0) return false;
     this.setLinks(discussion.id, discussion.linkedProjectIds, discussion.researchProjectIds);

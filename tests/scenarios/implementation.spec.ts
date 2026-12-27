@@ -882,6 +882,10 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   expect((await workspace(octave)).implementations).toHaveLength(2);
   await expect(button(octave, "Stop")).toBeHidden();
   expect(original(shop)).toEqual(before);
+  const project = page.getByRole("region", { name: "Octave", exact: true });
+  await expect(project.locator(".discussion .title").first()).toHaveText("Tidy the price");
+  await expect(project.locator(".session-parent .title")).toHaveText("Agent diagnostics");
+  await octave.screenshot("quick-fix-first");
   await octave.quit();
 
   const again = await lab.open("walkthrough", { agents: agents.access });

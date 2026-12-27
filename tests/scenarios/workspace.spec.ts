@@ -765,6 +765,7 @@ test("an explicit default title stays distinct from a reusable placeholder", asy
   await expect(octave.row("OES", "New discussion")).toHaveCount(2);
   await create("Separate topic");
   await expect(octave.row("OES", "New discussion")).toHaveCount(2);
+  await expect(rows(octave, "OES").first()).toHaveText("Separate topic");
   await expect(octave.row("OES", "Separate topic")).toHaveAttribute("aria-current", "true");
 });
 
@@ -827,5 +828,20 @@ test("reorder discussions within one project without opening them", async ({ lab
   await expect(rows(again, "Octave")).toHaveText(original.toReversed());
   await bottom.press("Alt+ArrowUp");
   await expect(rows(again, "Octave")).toHaveText(original);
+
+  await bottom.press("Alt+ArrowDown");
+  for (const title of ["First topic", "Second topic"]) {
+    await again.page.getByRole("button", { name: "Octave menu" }).click();
+    await again.page.getByRole("region", { name: "Octave" }).getByRole("button", { name: "New discussion" }).click();
+    await again.page.locator("#discussion-title").fill(title);
+    await again.page.getByRole("button", { name: "Create discussion" }).click();
+    await expect(again.page.locator("dialog")).toHaveCount(0);
+    await expect(rows(again, "Octave").first()).toHaveText(title);
+  }
+  const expected = ["Second topic", "First topic", ...original.toReversed()];
+  await expect(rows(again, "Octave")).toHaveText(expected);
+  await again.page.reload();
+  await expect(rows(again, "Octave")).toHaveText(expected);
+  await again.screenshot("new-discussions-first");
   await again.quit();
 });

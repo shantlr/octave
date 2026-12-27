@@ -145,7 +145,7 @@ export type WorkspaceChange =
   | { type: "request.changed"; request: PermissionRequest }
   | { type: "catalog.changed"; catalog: AgentCatalog }
   | { type: "project.changed"; project: Project }
-  | { type: "discussion.changed"; discussion: Discussion }
+  | { type: "discussion.changed"; discussion: Discussion; placement?: "first" | "last" }
   | { type: "decision.changed"; decision: DecisionRecord }
   | { type: "comment.changed"; comment: PassageComment }
   /** Removed by the user, or sent. Also those on code. */

@@ -57,7 +57,23 @@ test("the first message names a discussion, and a name the user gave stays", () 
   handle({ type: "discussion.create", discussionId: "e", projectId: "p" });
   handle({ type: "discussion.rename", discussionId: "e", title: "Mine" });
   submit("e", "three");
-  expect(workspace().discussions[1]?.title).toBe("Mine");
+  expect(workspace().discussions).toMatchObject([{ id: "e", title: "Mine" }, { id: "d" }]);
+  core.close();
+});
+
+test("messages and replies leave new discussions first without changing the saved order", () => {
+  const { core, handle, workspace, submit, finish } = start();
+  handle(newProject);
+  handle({ type: "discussion.create", discussionId: "e", projectId: "p" });
+  handle({ type: "sidebar.order", projectId: "p", discussionIds: ["d", "e"] });
+  handle({ type: "discussion.create", discussionId: "f", projectId: "p" });
+  const order = () => workspace().discussions.map(({ id }) => id);
+  expect(order()).toEqual(["f", "e", "d"]);
+  submit("d", "one");
+  expect(order()).toEqual(["f", "e", "d"]);
+  finish("one");
+  expect(order()).toEqual(["f", "e", "d"]);
+  expect(workspace().sidebarOrders).toEqual({ p: ["d", "e"] });
   core.close();
 });
 
@@ -90,7 +106,7 @@ test("links refer to one discussion and never include its home", () => {
   handle({ type: "discussion.link", discussionId: checkout, projectIds: [] });
   core.close();
   const again = start("busy-workspace");
-  expect(again.workspace().discussions[0]?.linkedProjectIds).toEqual([]);
+  expect(again.workspace().discussions.find(({ id }) => id === checkout)?.linkedProjectIds).toEqual([]);
   again.core.close();
 });
 

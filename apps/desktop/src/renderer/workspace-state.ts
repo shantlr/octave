@@ -124,7 +124,8 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
       return { ...next, projects: upsert(workspace.projects, event.project) };
     case "discussion.changed": {
       const isNew = !workspace.discussions.some(({ id }) => id === event.discussion.id);
-      return { ...next, discussions: upsert(workspace.discussions, event.discussion), ...(isNew && { older: { ...workspace.older, [event.discussion.id]: null } }) };
+      const discussions = isNew && event.placement === "first" ? [event.discussion, ...workspace.discussions] : upsert(workspace.discussions, event.discussion);
+      return { ...next, discussions, ...(isNew && { older: { ...workspace.older, [event.discussion.id]: null } }) };
     }
     case "decision.changed":
       return { ...next, decisions: upsert(workspace.decisions, event.decision) };

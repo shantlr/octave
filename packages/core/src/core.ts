@@ -515,8 +515,7 @@ export class Core {
 
   #addDiscussion(id: string, homeProjectId: string, title?: string): WorkspaceChange {
     const discussion: Discussion = { id, title: title ?? "New discussion", isTitleProvisional: title === undefined, homeProjectId, linkedProjectIds: [], closedAt: null, agent: null };
-    this.#store.addDiscussion(discussion);
-    return { type: "discussion.changed", discussion };
+    return this.#store.createDiscussion(discussion);
   }
 
   #changeDiscussion(id: string, work: (discussion: Discussion) => void): ChangeResult<"unknown-discussion"> {
