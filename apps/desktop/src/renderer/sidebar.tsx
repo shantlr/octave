@@ -17,6 +17,7 @@ interface SidebarProps {
   unread: ReadonlySet<string>;
   coreStopped: boolean;
   onSelect: (discussionId: string) => void;
+  newDialogOpen: boolean;
   onNewProject: () => void;
   onNewDiscussion: (projectId: string) => void;
   onSettings: (page: SettingsPage) => void;
@@ -25,7 +26,7 @@ interface SidebarProps {
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, workspace, selectedId, projectId, unread, coreStopped, onSelect, newDialogOpen, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas, onQuickFix }: SidebarProps) {
   const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
   const { projects = [], requests = [], implementations = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
@@ -42,11 +43,14 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
     const start = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== "n" || event.metaKey !== isMac || event.ctrlKey === isMac || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
       event.preventDefault();
-      if (!event.repeat && !document.querySelector("dialog[open]")) newButton.current?.click();
+      if (event.repeat) return;
+      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (!dialog) newButton.current?.click();
+      else if (newDialogOpen) dialog.requestClose();
     };
     window.addEventListener("keydown", start);
     return () => window.removeEventListener("keydown", start);
-  }, []);
+  }, [newDialogOpen]);
 
   const row = (discussion: Discussion, home?: string) => (
     <li key={discussion.id}>

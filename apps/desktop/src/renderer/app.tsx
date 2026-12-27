@@ -245,6 +245,7 @@ export function App() {
           ideas.clearJump();
           select(discussionId);
         }}
+        newDialogOpen={panel?.type === "discussion" || (panel?.type === "project" && !panel.project && !workspace?.projects.length)}
         onNewProject={() => setPanel({ type: "project" })}
         onNewDiscussion={openNewDiscussion}
         onSettings={(page) => setPanel({ type: "settings", page })}

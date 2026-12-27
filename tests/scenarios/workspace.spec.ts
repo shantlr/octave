@@ -24,6 +24,10 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
   const octave = await lab.open("empty", { scenario: "empty" });
   const { page } = octave;
   await octave.screenshot("01-empty");
+  await page.keyboard.press("ControlOrMeta+n");
+  await onlyDialog(octave, "New project");
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(page.locator("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Create your first project" }).click();
   await page.getByRole("textbox", { name: "Project name" }).fill("Octave");
   await octave.screenshot("02-new-project");
@@ -590,6 +594,11 @@ test("new discussion waits for confirmation from the sidebar or shortcut", async
   await page.locator(".new-discussion").click();
   await onlyDialog(octave, "New discussion");
   await page.keyboard.press("Escape");
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator(".discussion")).toHaveCount(before);
+  await page.keyboard.press("ControlOrMeta+n");
+  await onlyDialog(octave, "New discussion");
+  await page.keyboard.press("ControlOrMeta+n");
   await expect(page.locator("dialog")).toHaveCount(0);
   await expect(page.locator(".discussion")).toHaveCount(before);
   await page.keyboard.press("ControlOrMeta+n");
