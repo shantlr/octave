@@ -1,3 +1,4 @@
+import { instructions } from "@octave/agent-acp/instructions";
 import { useAttachments } from "./attachments.tsx";
 import { MessageColumn, GeneratedImages, useGeneratedImages } from "./file-preview.tsx";
 import { Permissions } from "./implementation/permissions.tsx";
@@ -124,6 +125,12 @@ export function Conversation({ discussion, agent, projectAgent, workspace, coreS
             </button>
           )}
           {runs.length === 0 && !introduction && discussion.isTitleProvisional && <p className="first-thought">Write down the first thought. It names the discussion, and you can rename it at any time.</p>}
+          {older === null && (
+            <details className="system-prompt">
+              <summary onClick={thread.preservePosition}>System prompt</summary>
+              <p>{introduction ? instructions.implementation : instructions.discussion}</p>
+            </details>
+          )}
           <GeneratedImages paths={pictures.get(null)} unassigned />
           {older === null && afterRun(null)}
           {runs.map((run) => (
@@ -664,12 +671,12 @@ function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadS
     hold,
     preservePosition: () => {
       // The native summary click changes the layout before the next resize observation.
-      hold(true, "permission");
+      hold(true, "details");
       requestAnimationFrame(() => {
         if (!ref.current) return;
         // This height change was requested by the reader, so count it as seen.
         seenHeight.current = ref.current.scrollHeight;
-        hold(false, "permission");
+        hold(false, "details");
       });
     },
     scrollTo: (top: number) => {

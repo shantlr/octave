@@ -100,6 +100,10 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .column { position: relative; padding: 34px 0 28px; }
 .column h1, .blank h1 { font-size: 28px; line-height: 1.25; letter-spacing: -1px; margin-bottom: 24px; overflow-wrap: anywhere; }
 .earlier { display: flex; margin: 0 auto 24px; padding: 0 12px; font-size: 13px; }
+.system-prompt { margin: 12px 0 24px; font-size: 13px; }
+.system-prompt summary { width: fit-content; cursor: pointer; color: var(--sub); font-weight: 550; }
+.system-prompt summary:hover { color: var(--accent); }
+.system-prompt p { margin: 10px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--side); white-space: pre-wrap; line-height: 1.6; user-select: text; }
 .first-thought { margin-top: -14px; color: var(--sub); font-size: 15px; }
 article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .request { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 24px; }

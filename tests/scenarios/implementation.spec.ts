@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { AgentSelection, Implementation, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
+import { instructions } from "../../packages/agent-acp/src/instructions.ts";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { createShop, implementAlone } from "../support/implementers.ts";
@@ -100,6 +101,28 @@ const file = (page: Page, name: string) => tree(page).getByRole("button", { name
 const shot = async (page: Page, name: string) => {
   if (process.env["OCTAVE_SCREENSHOTS"]) await page.screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], `${name}.png`), animations: "disabled" });
 };
+
+test("the transcript expands the system prompt for the current session", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "prompts", createApp(lab));
+  const checkPrompt = async (expected: string) => {
+    const thread = octave.page.getByTestId("thread");
+    const summary = thread.getByText("System prompt", { exact: true });
+    const prompt = thread.getByText(expected, { exact: true });
+    await expect(summary).toBeVisible();
+    await expect(prompt).toBeHidden();
+    await summary.click();
+    await expect(prompt).toBeVisible();
+    await expect(summary).toBeInViewport();
+    await summary.press("Enter");
+    await expect(prompt).toBeHidden();
+  };
+
+  await checkPrompt(instructions.discussion);
+  await openQuickFix(octave, "Show the currency");
+  await start(octave);
+  await expect(button(octave, "Goal")).toBeVisible();
+  await checkPrompt(instructions.implementation);
+});
 
 test("an approved brief becomes commits in a checkout of its own, and a review leads back to its agent", async ({ lab, agents }) => {
   test.setTimeout(120_000);
