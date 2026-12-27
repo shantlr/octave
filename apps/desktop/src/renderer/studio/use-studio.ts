@@ -13,6 +13,7 @@ export type Viewport = "pane" | "desktop" | "phone";
 interface View {
   /** The next revision continues from here. Without a choice, that is the newest one. */
   revisionId?: string;
+  replyRunId?: string | undefined;
   screen?: "canvas" | "revision" | "paste" | undefined;
   /** Kept while another pane or discussion is open. */
   pasted?: string;
@@ -66,17 +67,6 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     latest.current = workspace;
   }, [workspace]);
 
-  // Discover new files even when the discussion was started outside Studio.
-  const seen = useRef<Set<string> | undefined>(undefined);
-  useEffect(() => {
-    if (!workspace) return;
-    const revisions = workspace.designs.revisions.filter(revision => revision.studio);
-    for (const revision of revisions) {
-      if (seen.current && !seen.current.has(revision.id) && !panes.isOpen(revision.discussionId, "studio")) panes.show(revision.discussionId, { type: "studio" });
-    }
-    seen.current = new Set(revisions.map(revision => revision.id));
-  }, [workspace, panes]);
-
   const change = (discussionId: string, next: View) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], notice: undefined, ...next } }));
   const problem = (discussionId: string, text: string) => change(discussionId, { notice: { text, isProblem: true } });
   /** A second click while the first is being saved would make the same design twice. */
@@ -102,9 +92,10 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   return {
     view: (discussionId: string): View => views[discussionId] ?? {},
     isOpen: (discussionId: string) => panes.isOpen(discussionId, "studio"),
+    close: panes.close,
     toggle: (discussionId: string) => panes.toggle(discussionId, "studio"),
     /** Shows a revision as it was, whatever came after it. */
-    open: (revision: DesignRevision) => show(revision.discussionId, { revisionId: revision.id, screen: "revision" }),
+    open: (revision: DesignRevision, replyRunId?: string) => show(revision.discussionId, { revisionId: revision.id, replyRunId, screen: "revision" }),
     showCanvas: (discussionId: string) => change(discussionId, { screen: "canvas" }),
     showRevision: (discussionId: string) => change(discussionId, { screen: "revision" }),
     /** What each discussion looked at in its canvas, until the window reloads. */

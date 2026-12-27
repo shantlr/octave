@@ -101,14 +101,16 @@ test("the memory takes the words of the person, and never the page", () => {
   app.core.close();
 });
 
-test("a profile from the version before keeps its data and can have comments", () => {
+test.each(["comments", "reply links"])("a profile with only %s keeps its draft and gains both tables", feature => {
   const path = join(folder, "old.db");
-  const old = new Store(path, migrations.slice(0, -1));
+  const previous = migrations.slice(0, -1);
+  if (feature === "reply links") previous[previous.length - 1] = migrations.at(-1)! + " DROP TABLE design_comments;";
+  const old = new Store(path, previous);
   old.addProject({ id: "p", name: "P", color: "#000000", agentOverride: null });
   old.addDiscussion({ id: "d", title: "D", isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null });
   old.saveDraft("d", "kept");
   old.close();
   const store = new Store(path);
-  expect(store.snapshot()).toMatchObject({ drafts: { d: "kept" }, designComments: [] });
+  expect(store.snapshot()).toMatchObject({ drafts: { d: "kept" }, designComments: [], designs: { replyDesigns: [] } });
   store.close();
 });

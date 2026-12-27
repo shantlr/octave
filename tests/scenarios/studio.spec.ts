@@ -98,6 +98,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
 
   await test.step("the files of the agent appear side by side by themselves", async () => {
     await send(octave, designSteps);
+    await expect(window.locator(".reply-designs button")).toHaveText([/Created · A1/, /Created · B1/, /Created · C1/]);
     await expect(cards(octave)).toHaveText([/A1.*Calm list/, /B1.*Bold cards/, /C1.*Dense table/]);
     await expect(studio(octave).frameLocator("iframe").nth(1).locator("h1")).toHaveText("Bold cards");
     // Each picture shows the whole width of its page, and stays inside its card.
@@ -119,6 +120,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await expect(octave.message).not.toHaveValue(/This is the mockup I mean/);
     await window.keyboard.type("warmer colors");
     await send(octave, designSteps);
+    await expect(window.locator(".reply-designs button").last()).toContainText("Created · A2");
     await inStudio(octave, "Go to A2, the newest").click();
     await expect(preview(octave, "A2").getByRole("heading")).toHaveText("Calm list, warmer");
     await octave.screenshot("63-revision");
@@ -384,8 +386,8 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     expect(await width(octave, ".conversation")).toBeGreaterThanOrEqual(320);
   });
 
-  await test.step("at 760 × 480, the list of discussions gives way and comes back on request", async () => {
-    await resize(octave, 760, 480);
+  await test.step("at 840 × 480, the list of discussions gives way and comes back on request", async () => {
+    await resize(octave, 840, 480);
     await expect(window.getByRole("navigation", { name: "Workspace" })).toBeHidden();
     expect(await width(octave, ".conversation")).toBeGreaterThanOrEqual(320);
     expect(await width(octave, ".studio")).toBeGreaterThanOrEqual(400);
@@ -436,6 +438,7 @@ test("a request says which page it means, and a passage in a long page can be fo
     const reply = window.getByTestId("reply").last();
     await expect(reply.locator("pre code.language-html")).toContainText("<title>Calm list</title>");
     await expect(reply.getByText("Sample agent")).toBeVisible();
+    await expect(window.locator("article[data-run]").last().locator(".reply-designs")).toHaveCount(0);
     await expect(window.getByRole("region", { name: /Designs? in this reply/ })).toHaveCount(0);
     await expect(window.locator(".thread").getByRole("button", { name: /^Open (as|in Studio|\d)|New direction/ })).toHaveCount(0);
     expect((await workspace(octave)).designs).toEqual(before);
@@ -448,7 +451,7 @@ test("a request says which page it means, and a passage in a long page can be fo
       ([discussionId, projectId, entry]) => (globalThis as unknown as Window).octave.ideas.save("idea-far", projectId!, "Rules", { discussionId: discussionId!, entryId: entry!, quote: "Fare rules", start: null }),
       [fixtureIds.diagnostics, fixtureIds.octave, entryId],
     );
-    await resize(octave, 760, 480);
+    await resize(octave, 840, 480);
     await button(octave, "Show discussions").click();
     await button(octave, "Octave menu").click();
     await window.locator(".sidebar").getByRole("button", { name: "Ideas", exact: true }).click();
@@ -499,17 +502,24 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   script("First");
   await octave.message.fill("Make an interactive meter");
   await send(octave, 4);
+  await expect(studio(octave)).toHaveCount(0);
+  const rows = octave.page.locator(".reply-designs button");
+  await expect(rows).toHaveText([/MeterCreated · A1/]);
+  await rows.first().click();
   const frame = preview(octave, "A1");
   const button = frame.locator("button");
   await expect(button).toHaveCSS("color", "rgb(1, 2, 3)");
   await expect(frame.locator("img")).toHaveJSProperty("naturalWidth", 12);
+  await button.click({ trial: true });
   await button.click();
   await expect(button).toHaveText("First undefined");
   await inStudio(octave, "Approve A1").click();
   script("Second");
   await octave.message.fill("Change the button");
   await send(octave, 4);
+  await expect(rows).toHaveText([/Created · A1/, /Updated · A1/]);
   await expect(button).toHaveText("Check");
+  await button.click({ trial: true });
   await button.click();
   await expect(button).toHaveText("Second undefined");
   const { designs } = await workspace(octave);
@@ -518,6 +528,7 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   await inStudio(octave, "Branch").click();
   const copy = preview(octave, "B1");
   await expect(copy.locator("img")).toHaveJSProperty("naturalWidth", 12);
+  await copy.locator("button").click({ trial: true });
   await copy.locator("button").click();
   await expect(copy.locator("button")).toHaveText("Second undefined");
   const path = (await workspace(octave)).designs.revisions.at(-1)!.studio!.path;
@@ -533,4 +544,96 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   await expect(inStudio(octave, "A1 is approved")).toBeVisible();
   await expect(studio(octave).getByRole("alert")).toHaveCount(0);
   expect((await workspace(octave)).designs.revisions).toHaveLength(1);
+});
+
+test("reply mockups open on demand and keep the preview across layout changes", async ({ lab }) => {
+  const octave = await lab.open("mockups");
+  await openDiagnostics(octave);
+  const { page: window } = octave;
+  const root = join(lab.root, "profiles", "mockups", "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "studio");
+  const save = (name: string, title: string, value: string) => {
+    const dir = join(root, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "design.json"), JSON.stringify({ title }));
+    writeFileSync(join(dir, "index.html"), `<style>body{background:#eef0f7;display:grid;place-items:center}main{background:white;border-radius:20px;padding:48px;font:32px system-ui}input{display:block;margin-top:24px;padding:16px}</style><main>${title}<input value="${value}"></main>`);
+  };
+  await resize(octave, 1440, 900);
+  save("modal", "New discussion modal", "First");
+  await octave.message.fill("Show a modal");
+  await send(octave, 4);
+  await octave.message.fill("Make it compact and add a panel");
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(window.locator(".bubble")).toHaveCount(2);
+  save("modal", "New discussion modal", "Second");
+  save("panel", "Discussion side panel", "Panel");
+  await octave.finishLatest(2);
+  await expect(window.locator(".reply-designs button")).toHaveCount(1);
+  await octave.finishLatest(2);
+  const rows = window.locator(".reply-designs button");
+  await expect(rows).toHaveText([/Created · A1/, /Updated · A1/, /Created · B1/]);
+  await expect(studio(octave)).toHaveCount(0);
+  for (const row of await rows.all()) await expect(row.frameLocator("iframe").locator("main")).toBeVisible();
+  await octave.screenshot("mockups-closed");
+  await rows.last().click();
+  await expect(preview(octave, "B1").locator("input")).toHaveValue("Panel");
+  await expect(rows.last()).toHaveAttribute("aria-current", "true");
+  await octave.screenshot("mockups-split");
+  await rows.nth(1).click();
+  const field = preview(octave, "A1").locator("input");
+  await expect(field).toHaveValue("Second");
+  await field.fill("Kept");
+  await expect(window.locator(".reply-designs [aria-current]")).toHaveCount(1);
+  const overlay = window.locator(".studio-shell[open]");
+  // The sidebar alone can take the layout across the threshold.
+  await resize(octave, 1060, 700);
+  await expect(overlay).toHaveCount(0);
+  await window.getByRole("separator", { name: "Resize sidebar" }).press("ArrowRight");
+  await expect(overlay).toBeVisible();
+  await expect(field).toHaveValue("Kept");
+  await resize(octave, 900, 600);
+  await expect(overlay).toHaveCount(0);
+  await resize(octave, 760, 600);
+  await expect(overlay).toBeVisible();
+  await expect(field).toHaveValue("Kept");
+  await expect(overlay).toHaveCSS("animation-name", "studio-enter");
+  await octave.screenshot("mockups-overlay");
+  // Exercise the same narrow viewport as the design reference in this disposable window.
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setMinimumSize(640, 480));
+  await resize(octave, 640, 600);
+  await expect(overlay).toBeVisible();
+  await octave.screenshot("mockups-small");
+  await resize(octave, 1440, 900);
+  await expect(overlay).toHaveCount(0);
+  await expect(field).toHaveValue("Kept");
+  await resize(octave, 760, 600);
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toHaveCSS("transform", "none");
+  await field.focus();
+  await expect(field).toBeFocused();
+  await window.keyboard.press("Escape");
+  await expect(studio(octave)).toHaveCount(0);
+  const slide = window.evaluate(`new Promise(resolve => document.addEventListener("animationstart", function check(event) {
+    if (event.animationName !== "studio-enter") return;
+    document.removeEventListener("animationstart", check);
+    resolve(new DOMMatrix(getComputedStyle(event.target).transform).m41);
+  }))`);
+  await rows.last().click();
+  expect(await slide).toBeGreaterThan(0);
+  await expect(overlay).toBeVisible();
+  await window.mouse.click(30, 200);
+  await expect(studio(octave)).toHaveCount(0);
+  await rows.first().click();
+  await inStudio(octave, "Close Design Studio").press("Escape");
+  await expect(studio(octave)).toHaveCount(0);
+  await rows.first().click();
+  await inStudio(octave, "Close Design Studio").click();
+  await expect(studio(octave)).toHaveCount(0);
+  await rows.last().click();
+  await inStudio(octave, "Ask for changes").click();
+  await expect(octave.message).toBeFocused();
+  await expect(octave.message).toHaveValue(/Discussion side panel/);
+  await octave.quit();
+  const again = await lab.open("mockups");
+  await openDiagnostics(again);
+  await expect(again.page.locator(".reply-designs button")).toHaveText([/Created · A1/, /Updated · A1/, /Created · B1/]);
 });

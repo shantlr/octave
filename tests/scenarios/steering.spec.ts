@@ -637,6 +637,11 @@ test("an independent runner keeps one reply and permission across core restarts"
   await expect(original.reply.last()).toHaveText("Before.");
   const run = (await runsOf(original, fixtureIds.checkout)).at(-1)!;
   await original.app.close();
+  // A file written while the UI is down belongs to the resumed reply.
+  writeFiles(join(original.launch.profile.root, "projects", fixtureIds.oes, "discussions", fixtureIds.checkout, "workspace", "studio", "summary", "v1"), {
+    "design.json": '{"title":"Summary"}',
+    "index.html": "<h1>Summary</h1>",
+  });
   claude.says("After.");
   claude.usesTool("tool-1");
   const decision = claude.asks("tool-1");
@@ -656,6 +661,7 @@ test("an independent runner keeps one reply and permission across core restarts"
   await expect(stop(again)).toBeHidden();
   expect(await transcript(again, fixtureIds.checkout)).toEqual(["user: Check the page", "agent: Before.", "agent: After.", "agent: Done."]);
   expect(claude.received).toHaveLength(1);
+  await expect(again.page.locator(`[data-run="${run.id}"] .reply-designs button`)).toHaveText(/SummaryCreated · A1/);
   await again.quit();
 });
 

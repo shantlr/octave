@@ -24,13 +24,48 @@ interface StudioProps {
 /** Mockups beside their discussion. */
 export function Studio({ discussion: { id }, workspace, control, coreStopped }: StudioProps) {
   const pane = useRef<HTMLElement>(null);
+  const shell = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = shell.current!;
+    const app = dialog.parentElement!;
+    const conversation = app.querySelector<HTMLElement>(".conversation")!;
+    const escape = (event: MessageEvent) => {
+      if (!dialog.open || event.data !== "studio-escape") return;
+      const frame = dialog.querySelector("iframe");
+      if (frame && frame === document.activeElement && event.source === frame.contentWindow) dialog.requestClose();
+    };
+    window.addEventListener("message", escape);
+    // Measure the entire content area independently of the current split.
+    const layout = () => {
+      const room = app.getBoundingClientRect().right - conversation.getBoundingClientRect().left;
+      if (room < 800) {
+        if (!dialog.open) {
+          dialog.role = "dialog";
+          dialog.showModal();
+        }
+      } else {
+        if (dialog.open) dialog.close();
+        dialog.role = "group";
+      }
+    };
+    layout();
+    const observer = new ResizeObserver(layout);
+    observer.observe(app);
+    observer.observe(conversation);
+    observer.observe(app.querySelector(".sidebar")!);
+    return () => {
+      window.removeEventListener("message", escape);
+      observer.disconnect();
+      dialog.close();
+    };
+  }, []);
   const { width, dividerProps } = useResizableWidth({
     label: "Resize Design Studio",
     initial: control.paneWidth ?? workspace.designs.paneWidth,
     limits: studioWidths,
     side: "right",
     save: control.savePaneWidth,
-    room: () => pane.current!.offsetWidth + pane.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - conversationWidth,
+    room: () => pane.current!.offsetWidth + shell.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - conversationWidth,
   });
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const invalid = workspace.designs.invalidStudioPaths?.[id];
@@ -40,7 +75,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
   const comments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   /** The composer decides whether and what it sends, as with its own button. */
-  const sendDraft = () => pane.current!.parentElement!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
+  const sendDraft = () => shell.current!.parentElement!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
   const toggleCanvas = () => {
     if (!base || screen === "paste") return false;
     if (screen === "canvas") control.showRevision(id);
@@ -61,7 +96,10 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   }, [screen]);
 
   return (
-    <>
+    <dialog ref={shell} className="studio-shell" aria-label="Studio" closedby="any" onCancel={event => {
+      event.preventDefault();
+      control.close(id);
+    }}>
       <div className="divider studio-divider" {...dividerProps} />
       <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
         {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
@@ -72,7 +110,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
           </p>
         )}
       </aside>
-    </>
+    </dialog>
   );
 }
 

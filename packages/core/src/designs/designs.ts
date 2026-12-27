@@ -26,7 +26,7 @@ export class Designs {
   }
 
   /** Reconcile one complete inventory. During saves, wait for the final scan before removing missing revisions. */
-  sync(discussionId: string, scan: ReturnType<typeof scanStudio>, final = true) {
+  sync(discussionId: string, scan: ReturnType<typeof scanStudio>, final = true, runId?: string) {
     const { pages, present, invalid } = scan;
     const store = this.#designs;
     const byPath = new Map(pages.map(page => [page.path, page]));
@@ -79,6 +79,7 @@ export class Designs {
           store.add({ id, discussionId, directionId, number, parentId, title: page.title, source: { kind: "paste" }, createdAt: new Date().toISOString() }, page.html);
         }
         store.refresh(id, page.title, page.html, page.path, page.digest);
+        if (runId) store.recordChange(runId, id, !existing);
         changed = true;
       }
       if (!changed) return [];

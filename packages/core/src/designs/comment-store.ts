@@ -3,7 +3,7 @@ import type { DesignComment, DesignTarget } from "@octave/contracts";
 
 /** Without a reference to the revision: a page can leave the workspace while a comment on it waits or was sent. */
 export const designCommentsMigration = `
-  CREATE TABLE design_comments (
+  CREATE TABLE IF NOT EXISTS design_comments (
     id TEXT PRIMARY KEY,
     discussion_id TEXT NOT NULL REFERENCES discussions (id),
     revision_id TEXT NOT NULL,
@@ -17,7 +17,7 @@ export const designCommentsMigration = `
     run_id TEXT REFERENCES runs (id),
     steer_id TEXT REFERENCES steers (id)
   ) STRICT;
-  CREATE INDEX unsent_design_comments ON design_comments (discussion_id) WHERE run_id IS NULL AND steer_id IS NULL;
+  CREATE INDEX IF NOT EXISTS unsent_design_comments ON design_comments (discussion_id) WHERE run_id IS NULL AND steer_id IS NULL;
 `;
 
 const columns = `id, discussion_id AS discussionId, revision_id AS revisionId, digest, label, title, path, target, text`;

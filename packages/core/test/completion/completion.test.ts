@@ -154,7 +154,8 @@ test("an implementation from before the upgrade suggests where it started, and k
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
   // Whatever came after it goes as well, newest first.
-  database.exec("DROP TABLE design_comments; DROP TABLE transcript_images; DROP TABLE discussion_archives;");
+  database.exec("DROP TABLE reply_designs; DROP TABLE design_comments;");
+  database.exec("DROP TABLE transcript_images; DROP TABLE discussion_archives;");
   database.exec("DROP TRIGGER index_message; DROP TRIGGER forget_message; DROP TRIGGER reindex_message; DROP TABLE session_text;");
   database.exec("ALTER TABLE implementations DROP COLUMN mockup_exported; ALTER TABLE brief_revisions DROP COLUMN mockup_html;");
   database.exec("ALTER TABLE discussions DROP COLUMN agent_title;");

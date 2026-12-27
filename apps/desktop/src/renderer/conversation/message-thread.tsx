@@ -19,10 +19,11 @@ interface ThreadProps {
   agent: AgentDefault;
   coreStopped: boolean;
   blocked: boolean;
+  afterReply: (runId: string) => ReactNode;
   afterRun: (id: string | null) => ReactNode;
 }
 
-export function MessageThread({ discussionId: id, workspace, activity, thread, comments, agent, coreStopped, blocked, afterRun }: ThreadProps) {
+export function MessageThread({ discussionId: id, workspace, activity, thread, comments, agent, coreStopped, blocked, afterReply, afterRun }: ThreadProps) {
   const { runs, pending, live, isSettling, backendName } = activity;
   const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
   const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), (request) => request.afterEntryId ?? entries.get(request.runId)?.[0]?.id), [workspace.requests, id, entries]);
@@ -44,6 +45,7 @@ export function MessageThread({ discussionId: id, workspace, activity, thread, c
                 ))}
               </Fragment>
             ))}
+            {!isLive(run.status) && afterReply(run.id)}
             <GeneratedImages paths={pictures.get(run.id)} />
             {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
             <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped || blocked} />

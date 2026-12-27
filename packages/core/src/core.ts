@@ -740,7 +740,7 @@ export class Core {
     const { discussionId } = link;
     const refresh = (final = false) => {
       try {
-        this.#designs.sync(discussionId, scanStudio(folder), final);
+        this.#designs.sync(discussionId, scanStudio(folder), final, link.runId);
       } catch {
         this.#options.record("studio.scan-failed", { discussionId });
       }

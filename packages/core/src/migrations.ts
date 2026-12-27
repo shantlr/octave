@@ -259,6 +259,15 @@ export const migrations: readonly string[] = [
      digest TEXT NOT NULL
    );`,
   designCommentsMigration,
+  // Both parent branches used the preceding version, one for comments and one for reply links.
+  // Ensure either profile gets the missing table without replacing its existing data.
+  `${designCommentsMigration}
+   CREATE TABLE IF NOT EXISTS reply_designs (
+     run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+     revision_id TEXT NOT NULL REFERENCES design_revisions(id) ON DELETE CASCADE,
+     change TEXT NOT NULL,
+     PRIMARY KEY (run_id, revision_id)
+   );`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

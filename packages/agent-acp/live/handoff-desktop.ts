@@ -186,7 +186,7 @@ async function claudeToFolder() {
   // The handoff can stay open below it, and both fade out.
   await until("the dialogs to close", async () => {
     await wait(400);
-    if ((await page.locator("dialog").count()) === 0) return true;
+    if ((await page.getByRole("dialog").count()) === 0) return true;
     await page.keyboard.press("Escape");
     return false;
   }, 10_000);

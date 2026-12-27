@@ -51,6 +51,8 @@ export interface DesignsSnapshot {
   revisions: DesignRevision[];
   approvals: DesignApproval[];
   paneWidth: number;
+  /** A workspace revision can be edited in place by many runs. */
+  replyDesigns?: { runId: string; revisionId: string; change: "Created" | "Updated" }[];
   invalidStudioPaths?: Record<string, string[]>;
 }
 

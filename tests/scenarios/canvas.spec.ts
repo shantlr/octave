@@ -466,6 +466,7 @@ test("many directions stay light, and a narrow pane keeps what someone looks at"
     await isAllInReach();
     await window.keyboard.press("0");
     await picture(octave, "75-canvas-small-all");
+    await resize(octave, 840, 480);
     const divider = window.getByRole("separator", { name: "Resize Design Studio" });
     await drag(octave, await middleOf(divider), 400, 0);
     await expect.poll(async () => (await studio(octave).boundingBox())!.width).toBeCloseTo(280, 0);

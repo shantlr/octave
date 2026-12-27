@@ -12,7 +12,7 @@ export function useStudioKeys<Command>(read: (event: KeyboardEvent) => Command |
     if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]")) return;
     // A key that is meant for a preview can still arrive here, with the body as its target.
     if (document.activeElement instanceof HTMLIFrameElement) return;
-    if (document.querySelector("dialog[open], :popover-open")) return;
+    if (document.querySelector("dialog[open]:not(.studio-shell), :popover-open")) return;
     if (run(command)) event.preventDefault();
   });
   useEffect(() => {

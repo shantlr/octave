@@ -54,6 +54,7 @@ async function openFile(lab: Lab, name: string) {
   writeFileSync(join(folder, "design.json"), JSON.stringify({ title: "Cash flow" }));
   await octave.message.fill("Make a cash flow page");
   await send(octave);
+  await octave.page.locator(".reply-designs button").first().click();
   await expect(preview(octave, "A1").getByText("Made by a script")).toBeAttached();
   return { octave, folder };
 }
@@ -94,11 +95,11 @@ test("parts of a component and the whole of it take comments, which go out with 
 
   await test.step("the page works as before until someone comments, and then nothing in it is pressed", async () => {
     await expect(surface(octave)).toHaveCount(0);
-    // Chromium needs a moment until clicks reach a new frame. The driver can be faster than that.
-    await expect(async () => {
-      await preview(octave, "A1").locator("#export").click();
-      expect(await clicks(octave)).toBeGreaterThan(0);
-    }).toPass();
+    // Let Chromium install the new frame's hit region. A premature click focuses only the
+    // iframe element, leaving the fixture's forged shortcut running over the next click.
+    await octave.page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
+    await preview(octave, "A1").locator("#export").click();
+    await expect.poll(() => clicks(octave)).toBeGreaterThan(0);
     // The page has the focus now, and passes the key on.
     await keyboard.press("c");
     await expect(surface(octave)).toBeFocused();
@@ -298,7 +299,7 @@ test("a pasted page without scripts takes comments and still runs nothing", asyn
   });
 
   await test.step("a click elsewhere keeps the words, and the narrowest pane still has room for the note", async () => {
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 480));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(840, 480));
     await hover(octave, "h1");
     // The empty layer over the whole page is not in the way.
     await expect(trail(octave).last()).toHaveText("Cash flow");

@@ -147,10 +147,10 @@ async function run(who: string, selection: AgentSelection) {
   if (values.comments) return comments(who, selection);
   if (values.brainstorm) {
     await message().fill("Can you make an actual interactive mockup of a counter? Just one button labeled 0. Clicking it changes its label to 1. Use vanilla HTML and JavaScript. Keep the reply short. If a write fails, report the exact error.");
-    const first = await send(who, "counter", selection, async () => {
+    const first = await send(who, "counter", selection, async discussionId => {
       if (!values.rehearse) return;
       const state = await workspace();
-      const discussion = state.discussions.find(d => d.id === state.runs.at(-1)!.discussionId)!;
+      const discussion = state.discussions.find(d => d.id === discussionId)!;
       const dir = join(profile.root, "projects", discussion.homeProjectId, "discussions", discussion.id, "workspace", "studio", "counter", "v1");
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "index.html"), '<button onclick="this.textContent=1">0</button>');
@@ -164,6 +164,7 @@ async function run(who: string, selection: AgentSelection) {
       }
       return;
     }
+    await page.locator(".reply-designs button").first().click();
     // A descriptive aria-label can differ from the visible number.
     const counter = studio().frameLocator("iframe").getByRole("button");
     try {
@@ -316,10 +317,11 @@ async function comments(who: string, selection: AgentSelection) {
   await message().fill("Make a small mockup in the Studio with exactly two cards, a Savings card with the amount $300 and a Checking card with the amount $300. Each amount is a <b> element of its own. Plain HTML, no JavaScript. Keep the reply short.");
   const first = await send(who, "two cards", selection, (id) => rehearse(id, make("$300")));
   const { discussionId } = first.run;
-  const page = async () => (await workspace()).designs.revisions.find((revision) => revision.discussionId === discussionId && revision.studio);
-  const before = await page();
+  const revision = async () => (await workspace()).designs.revisions.find((revision) => revision.discussionId === discussionId && revision.studio);
+  const before = await revision();
   check("the agent made a page", before !== undefined);
   if (!before) return;
+  await page.locator(".reply-designs button").first().click();
   const amounts = studio().frameLocator("iframe").locator("b").filter({ hasText: "$300" });
   await amounts.first().waitFor({ timeout: 8000 });
   check(`two amounts, got ${await amounts.count()}`, (await amounts.count()) === 2);
@@ -335,7 +337,7 @@ async function comments(who: string, selection: AgentSelection) {
   console.log(`     the agent got\n${request.replace(/^/gm, "       | ")}`);
   check("the comment went out with the file and the element", request.includes(`./studio/${before.studio!.path}/index.html`) && request.includes("$300"));
   const all = studio().frameLocator("iframe").locator("b");
-  await until("the new page", async () => (await page())?.studio?.digest !== before.studio!.digest, 15_000).catch(() => {});
+  await until("the new page", async () => (await revision())?.studio?.digest !== before.studio!.digest, 15_000).catch(() => {});
   await wait(500);
   const shown = (await all.allTextContents()).map((text) => text.trim());
   console.log(`     amounts now: ${shown.join(", ")}`);
