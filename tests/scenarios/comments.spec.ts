@@ -165,6 +165,8 @@ test("selected text opens a note at once, and nothing around it moves", async ({
   await test.step("Escape throws the note away and gives the selection back", async () => {
     await page.keyboard.press("Escape");
     await expect(card(octave)).toBeHidden();
+    await expect(thread(octave)).toBeFocused();
+    await expect(thread(octave)).toHaveCSS("outline-style", "none");
     expect(await selection(octave)).toBe("keep their price");
     await expect(chips(octave)).toHaveCount(0);
     // The scroll bar and buttons change no selection, so they open nothing.

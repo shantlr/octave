@@ -108,7 +108,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 }
 /* The page keeps its own place when older messages are added, so the browser must not correct it as well. */
 .thread { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; }
-.thread:focus-visible { outline-offset: -2px; }
+.thread:focus-visible { outline: none; }
 .column, .composer { width: min(810px, 100% - 48px); margin-inline: auto; }
 .column { position: relative; padding: 34px 0 28px; }
 .column h1, .blank h1 { font-size: 28px; line-height: 1.25; letter-spacing: -1px; margin-bottom: 24px; overflow-wrap: anywhere; }
