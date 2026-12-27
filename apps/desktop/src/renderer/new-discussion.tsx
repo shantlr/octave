@@ -6,6 +6,7 @@ import { DiscussionModel } from "./discussion-model.tsx";
 import { DiscussionProjects, modifier } from "./discussion-projects.tsx";
 import { LaunchRepositoryFields, useLaunchRepository } from "./implementation/launch-repository.tsx";
 import { explainLaunch } from "./implementation/words.ts";
+import { Select } from "./select.tsx";
 import { isMac, isSendShortcut } from "./shortcuts.ts";
 import "./new-discussion.css";
 
@@ -46,7 +47,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
 
   useEffect(() => { void window.octave.refreshCatalog().catch(() => {}); }, []);
   useLayoutEffect(() => {
-    if (review) input.current?.form?.querySelector<HTMLElement>(".launch-fields button:enabled, .branch-row select")?.focus();
+    if (review) input.current?.form?.querySelector<HTMLElement>(".launch-fields button:enabled, .branch-row .select")?.focus();
     else input.current?.focus();
   }, [review, implementation, projectId, compactReview]);
 
@@ -94,16 +95,12 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
     const key = event.key.toUpperCase();
     if (event.shiftKey) {
       if (key !== "M" && key !== "L") return;
-      const menu = event.currentTarget.querySelector<HTMLSelectElement>(`select[data-shortcut="${key}"]`);
+      const menu = event.currentTarget.querySelector<HTMLButtonElement>(`[data-shortcut="${key}"]`);
       if (!menu) return;
       event.preventDefault();
       if (!event.repeat) {
         menu.focus();
-        try {
-          menu.showPicker?.();
-        } catch {
-          // A native picker can require a user gesture. The focused select still accepts arrow keys.
-        }
+        menu.click();
       }
       return;
     }
@@ -115,7 +112,8 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
     else if (key === "I") {
       if (!event.repeat) edit(!implementation);
     } else if (isSendShortcut(event)) {
-      if (!event.repeat) submit.current?.click();
+      // An open list still shows a choice that is not made.
+      if (!event.repeat && !event.currentTarget.querySelector(".options:popover-open")) submit.current?.click();
     } else return;
     event.preventDefault();
   }
@@ -152,9 +150,13 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
                   {compactReview && (
                     <>
                       <strong title={repo.repository?.path}>{repo.repository?.name}</strong> from
-                      <select aria-label="Starting branch" value={repo.branch?.ref} onChange={(event) => repo.choose({ start: event.target.value })}>
-                        {repo.base?.branches.map(({ ref, name }) => <option key={ref} value={ref}>{name}</option>)}
-                      </select>
+                      <Select
+                        label="Starting branch"
+                        compact={{}}
+                        value={repo.branch?.ref ?? ""}
+                        options={repo.base?.branches.map(({ ref, name }) => ({ value: ref, label: name })) ?? []}
+                        onChange={(start) => repo.choose({ start })}
+                      />
                     </>
                   )}
                   <button type="button" className="quiet" onClick={() => edit(true)}>Edit goal</button>

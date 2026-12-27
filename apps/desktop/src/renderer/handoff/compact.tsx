@@ -122,7 +122,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
       {design && <DesignChoice {...design} inline />}
     </article>
     <footer>
-      {!editing && <fieldset disabled={locked}><Settings catalog={workspace.catalog} agent={selection} choose={(value) => {
+      {!editing && <fieldset><Settings catalog={workspace.catalog} agent={selection} disabled={locked} choose={(value) => {
         choose(value);
         if (empty && !busy) drafting.choose(value);
       }} auto={permissions ?? !!project?.autoPermissions} permissions={(auto) => project && setPermissions({ projectId: project.id, auto })} /></fieldset>}

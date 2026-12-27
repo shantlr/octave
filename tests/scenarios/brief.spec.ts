@@ -4,7 +4,7 @@ import { briefSections, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
-import { choose } from "../support/select.ts";
+import { choose, field as select } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
 /** The sample agent drafts by fixed rules. In one test, the real adapter of Claude Code does, above an agent that the test plays. */
@@ -501,6 +501,45 @@ test("Codex researches in a fresh read-only draft and returns only the final pro
   await octave.quit();
 });
 
+test("compact handoff keeps its lists in view in a narrow window, and locks an open one when the core stops", async ({ lab }) => {
+  const octave = await lab.open("compact-lock");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await say(octave, Object.values(words).join(" "));
+  await button(octave, "Handoff").click();
+  await octave.app.evaluate(({ BrowserWindow }) => {
+    const [window] = BrowserWindow.getAllWindows();
+    // The room that the smallest window has left at 150%.
+    window!.setMinimumSize(1, 1);
+    window!.setSize(507, 320);
+  });
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(507);
+  for (const label of ["Implementation model", "Thinking", "Project permissions"]) {
+    await select(page, label).click();
+    const list = page.getByRole("listbox", { name: label, exact: true });
+    await expect(list).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("End");
+    await expect(list.locator("[data-active]")).toBeInViewport({ ratio: 0.98 });
+    await octave.screenshot(`compact-small-${label.split(" ").at(-1)!.toLowerCase()}`);
+    await page.keyboard.press("Escape");
+  }
+
+  const model = select(page, "Implementation model");
+  const before = await model.textContent();
+  await model.click();
+  const list = page.getByRole("listbox", { name: "Implementation model", exact: true });
+  await expect(list).toBeVisible();
+  const core = await octave.app.evaluate(({ app }) => app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid);
+  process.kill(core, "SIGKILL");
+  await expect(model).toBeDisabled();
+  await expect(model).toHaveCSS("opacity", "0.45");
+  await expect(list).toBeHidden();
+  for (const label of ["Thinking", "Project permissions"]) await expect(select(page, label)).toBeDisabled();
+  await expect(model).toHaveText(before!);
+  await octave.screenshot("compact-locked");
+  await octave.quit();
+});
+
 test("compact handoff generates, previews and edits one document", async ({ lab }) => {
   const octave = await lab.open("compact");
   const { page } = octave;
@@ -523,8 +562,12 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
   await expect(preview(octave)).toContainText(words.goal);
   await expect(page.getByRole("dialog", { name: "Handoff" })).toBeFocused();
   await octave.screenshot("compact-review");
-  const permissions = page.getByLabel("Project permissions", { exact: true });
-  await permissions.selectOption("auto");
+  const permissions = select(page, "Project permissions");
+  await permissions.click();
+  await octave.screenshot("compact-permissions");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await choose(page, "Project permissions", { value: "auto" });
   await button(octave, "Edit brief").click();
   const editor = field(octave, "Brief");
   const edited = (await editor.inputValue()).replace(words.goal, "Explain each stop.");
@@ -538,8 +581,11 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
   await expect(editor).toHaveValue(edited);
   await page.keyboard.press("Meta+Enter");
   await expect(preview(octave)).toContainText("Explain each stop.");
-  await expect(permissions).toHaveValue("auto");
-  await permissions.selectOption("ask");
+  await expect(permissions).toHaveText("Auto");
+  await choose(page, "Project permissions", "Ask");
+  await select(page, "Implementation model").click();
+  await octave.screenshot("compact-model");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Meta+Enter");
   await expect(page.getByRole("dialog", { name: "Implement now" })).toBeVisible();
   await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.markdown).toContain("revision card");

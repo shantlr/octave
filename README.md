@@ -59,7 +59,7 @@ Hidden windows on macOS use a changed copy of Electron, `background-electron-<ve
     pnpm check --scenario workspace --grep "fades both ways"
     pnpm check test-runs.test.ts --scenario smoke --scenario failure-report
 
-After the affected checks pass, finish code changes with typecheck and one full suite. Choose one finish command. Only explicit `--live` jobs use your subscription. They run together after all local checks pass.
+After the affected checks pass, finish code changes with lint, typecheck and one full suite. Choose one finish command. Only explicit `--live` jobs use your subscription. They run together after all local checks pass.
 
     pnpm check --finish
     pnpm check --finish --live desktop --live steering
@@ -68,6 +68,7 @@ For quick feedback across the repository, `pnpm test:fast` runs logic and local 
 
 Individual commands are also available.
 
+    pnpm lint                                     # rules in .oxlintrc.json
     pnpm typecheck
     pnpm test:fast                                # quick local checks
     pnpm test:integration                         # integration checks without Electron
@@ -111,8 +112,6 @@ For changes to agent behavior, choose the relevant real agents as described in [
     packages/contracts   data, commands and events that all parts share
     tools                build, development launcher, test runner and baseline
     tests                scenarios against real windows
-
-Do not use a top-level `await` in `apps/desktop/src/main`. Electron would wait for the file to finish, the file would wait for Electron, and Playwright would hang.
 
 ## Documents
 

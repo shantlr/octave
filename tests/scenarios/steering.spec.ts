@@ -551,6 +551,8 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
 
   await button(octave, "New discussion").first().click();
   await octave.page.getByRole("button", { name: "Create discussion", exact: true }).click();
+  // It has a Model field too, until it has faded out.
+  await expect(page.locator("dialog")).toHaveCount(0);
   await chooseAgent("Claude Code");
   advance = Promise.withResolvers<void>();
   await write(octave, "Please ask first");

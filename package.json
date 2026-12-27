@@ -15,6 +15,7 @@
     "build": "node tools/build.ts",
     "start": "node tools/start.ts",
     "check": "node tools/check.ts",
+    "lint": "oxlint --deny-warnings",
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/desktop/src/renderer/tsconfig.json",
     "test": "vitest run",
     "test:fast": "vitest run --project fast",
@@ -48,6 +49,7 @@
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",
     "@vitejs/plugin-react": "6.4.0",
+    "oxlint": "1.99.0",
     "typescript": "7.1.2",
     "vite": "8.4.6",
     "vitest": "5.1.2"

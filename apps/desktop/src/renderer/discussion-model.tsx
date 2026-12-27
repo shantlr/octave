@@ -1,33 +1,11 @@
 import { thinkingLevelsFor, type AgentCatalog, type AgentDefault } from "@octave/contracts";
-import type { ReactNode } from "react";
-import { Icon } from "./controls.tsx";
-import { isMac } from "./shortcuts.ts";
+import { Select } from "./select.tsx";
 
 interface Props {
   catalog: AgentCatalog;
   preferred: AgentDefault;
   choice: AgentDefault | undefined;
   onChange: (choice: AgentDefault | undefined) => void;
-}
-
-function Picker({ label, letter, text, value, onChange, children }: {
-  label: string;
-  letter: string;
-  text: string;
-  value: string;
-  onChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  const hint = (isMac ? "⌘⇧" : "Ctrl+Shift+") + letter;
-  return (
-    <label title={label + " (" + hint + ")"}>
-      <strong>{text}</strong><Icon name="down" /><kbd>{hint}</kbd>
-      <select aria-label={label} data-shortcut={letter} aria-keyshortcuts={isMac ? "Meta+Shift+" + letter : "Control+Shift+" + letter}
-        value={value} onChange={(event) => onChange(event.target.value)}>
-        {children}
-      </select>
-    </label>
-  );
 }
 
 export function DiscussionModel({ catalog, preferred, choice, onChange }: Props) {
@@ -53,21 +31,29 @@ export function DiscussionModel({ catalog, preferred, choice, onChange }: Props)
   }
   return (
     <>
-      <Picker label="Model" letter="M" text={name(selection) ?? "Choose model"} value={choice === undefined ? "default" : String(index)} onChange={pick}>
-        <option value="default">Project default · {name(preferred) ?? "Choose later"}</option>
-        {catalog.backends.map((source) => (
-          <optgroup key={source.id} label={source.name} disabled={source.availability.status !== "available"}>
-            {models.map((model, i) => model.source === source && <option key={i} value={i}>{model.label}</option>)}
-          </optgroup>
-        ))}
-        <option value="-1">Choose later</option>
-      </Picker>
+      <Select
+        label="Model"
+        compact={{ text: name(selection) ?? "Choose model", shortcut: "M" }}
+        value={choice === undefined ? "default" : String(index)}
+        options={[
+          { value: "default", label: `Project default · ${name(preferred) ?? "Choose later"}` },
+          ...catalog.backends.map((source) => ({
+            label: source.name,
+            disabled: source.availability.status !== "available",
+            options: models.flatMap((model, i) => (model.source === source ? { value: String(i), label: model.label } : [])),
+          })),
+          { value: "-1", label: "Choose later" },
+        ]}
+        onChange={pick}
+      />
       {selection && levels.length > 0 && (
-        <Picker label="Thinking level" letter="L" text={levels.find(({ id }) => id === thinking)?.name ?? "Default"}
-          value={selection.thinkingId ?? ""} onChange={(value) => onChange({ ...selection, thinkingId: value || null })}>
-          <option value="">Default</option>
-          {levels.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-        </Picker>
+        <Select
+          label="Thinking level"
+          compact={{ text: levels.find(({ id }) => id === thinking)?.name ?? "Default", shortcut: "L" }}
+          value={selection.thinkingId ?? ""}
+          options={[{ value: "", label: "Default" }, ...levels.map(({ id, name }) => ({ value: id, label: name }))]}
+          onChange={(value) => onChange({ ...selection, thinkingId: value || null })}
+        />
       )}
     </>
   );

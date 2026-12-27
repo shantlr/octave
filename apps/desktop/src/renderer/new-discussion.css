@@ -14,7 +14,7 @@
   nav kbd { margin-left: auto; }
   nav button, .mode-row button { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; }
   nav button { width: 100%; padding: 9px; margin-bottom: 4px; }
-  nav button span:not(.tile), footer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  nav button span:not(.tile) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   nav button:hover, .mode-row button:hover { background: var(--bubble); }
   nav button[aria-pressed=true] { color: var(--accent); background: var(--selected); }
   nav button kbd { background: #ffffff80; }
@@ -36,8 +36,10 @@
   .launch { min-height: 156px; margin: 22px 0 10px; width: auto; }
   .branch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .branch-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 40%; }
-  .branch-row select { field-sizing: content; height: 30px; cursor: pointer; max-width: 40%; font: inherit; font-size: 13px; font-weight: 550; color: inherit; background: var(--side); padding: 5px 8px; border: 0; border-radius: 8px; }
-  .branch-row button { margin-left: auto; height: 32px; padding: 6px 9px; color: var(--ink); font-size: 13px; font-weight: 550; }
+  .branch-row .select { height: 30px; max-width: 40%; font-size: 13px; font-weight: 550; background: var(--side); padding: 5px 8px; }
+  /* The review moves the focus here, which the browser would not show after a shortcut. */
+  .branch-row .select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .branch-row .quiet { margin-left: auto; height: 32px; padding: 6px 9px; color: var(--ink); font-size: 13px; font-weight: 550; }
   .launch > .goal { margin-bottom: 12px; font-size: 16px; }
   .launch > p:not(.goal) { margin-top: 12px; font-size: 13px; color: var(--sub); }
   .launch > p { overflow: auto; max-height: 54px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -53,17 +55,14 @@
   .attachment-list img { flex: none; width: 20px; height: 20px; border-radius: 5px; }
 
   footer { margin-top: auto; padding: 12px; flex-wrap: wrap; justify-content: flex-start; gap: 1px; }
-  footer label { position: relative; display: flex; align-items: center; max-width: 46%; gap: 5px; padding: 7px; border-radius: 8px; font-size: 12px; }
-  footer strong { font-weight: 550; }
-  footer label + label { color: var(--sub); }
-  footer label:is(:hover,:focus-within) { color: var(--accent); background: var(--bubble); }
-  footer label:focus-within { outline: 2px solid; }
-  footer svg { width: 14px; }
-  footer select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+  footer .select { max-width: 46%; font-size: 12px; font-weight: 550; }
+  footer .select ~ .select { color: var(--sub); }
+  footer .select:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--accent); background: var(--bubble); }
+  footer .select svg { width: 14px; color: inherit; }
   .primary { display: flex; align-items: center; gap: 8px; margin-left: auto; height: auto; padding: 9px 10px; border-radius: 10px; white-space: nowrap; }
   .primary kbd { background: #ffffff20; padding: 2px 5px; color: white; font-size: 13px; letter-spacing: 1px; }
 
-  @container (max-width: 500px) { footer label kbd { display: none; } }
+  @container (max-width: 500px) { footer .select kbd { display: none; } }
   @container (max-width: 450px) {
     .mode-row [role=group] button { padding: 6px; }
     .mode-row svg { display: none; }
