@@ -82,8 +82,8 @@ test("a crash of B during a reply leaves A streaming, and B recovers without sen
   await openCheckout(b);
   await b.deliver(stepsUntilRequest);
   await expect(b.permission).toBeVisible();
-  await expect(b.needsYou).toHaveText("1");
-  await expect(a.needsYou).toHaveText("0");
+  await expect(b.row("OES", "Passenger types")).toContainText("Question");
+  await expect(a.row("OES", "Passenger types")).not.toContainText("Question");
   expect(await answerDirectly(a)).toEqual({ status: "rejected", reason: "unknown-request" });
   const partialReply = await b.reply.innerText();
 
@@ -122,7 +122,7 @@ test("background replies keep the draft, the cursor and the focus", async ({ lab
   await expect(octave.row("OES", checkout)).toContainText("Working");
   await octave.page.keyboard.type("two ");
   await octave.deliver(stepsUntilRequest - 1);
-  await expect(octave.needsYou).toHaveText("1");
+  await expect(octave.row("OES", "Passenger types")).toContainText("Question");
   await octave.page.keyboard.type("and ");
 
   await expect(octave.message).toHaveValue("One two and three");
@@ -140,9 +140,8 @@ test("a shared discussion is one discussion, and its request expires once", asyn
   await expect(octave.message).toHaveValue("Written from OES");
 
   await octave.deliver(stepsUntilRequest);
-  await expect(octave.needsYou).toHaveText("1");
-  await expect(octave.row("OES", checkout)).toContainText("Needs you");
-  await expect(octave.row("Octave", checkout)).not.toContainText("Needs you");
+  await expect(octave.row("OES", checkout)).toContainText("Question");
+  await expect(octave.row("Octave", checkout)).not.toContainText("Question");
   const reply = await octave.reply.innerText();
 
   await octave.controlAgent({ type: "replay-last", runId: checkoutRun });
@@ -150,7 +149,7 @@ test("a shared discussion is one discussion, and its request expires once", asyn
   await octave.controlAgent({ type: "replay-last", runId: checkoutRun });
   await expect(octave.permission).toHaveCount(1);
   await expect(octave.permission).toContainText("Expired");
-  await expect(octave.needsYou).toHaveText("0");
+  await expect(octave.row("OES", "Passenger types")).not.toContainText("Question");
   await expect(octave.reply).toHaveText(reply);
   expect(await answerDirectly(octave)).toEqual({ status: "rejected", reason: "expired" });
   expect(await octave.controlAgent({ type: "stats" })).toMatchObject({ connections: 1, answers: 0 });

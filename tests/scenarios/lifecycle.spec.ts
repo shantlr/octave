@@ -24,7 +24,7 @@ test("quitting with active work asks first, and Stay open changes nothing", asyn
   await octave.message.fill("Also running");
   await octave.message.press("ControlOrMeta+Enter");
   await octave.deliver(6);
-  await expect(octave.needsYou).toHaveText("1");
+  await expect(octave.row("OES", "Passenger types")).toContainText("Question");
 
   await answerQuit(octave, 0);
   await requestQuit(octave);

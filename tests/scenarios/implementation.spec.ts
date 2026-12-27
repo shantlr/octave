@@ -169,7 +169,64 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     expect(existsSync(join(checkout, "notes.txt"))).toBe(false);
     expect(readFileSync(join(checkout, "README.md"), "utf8")).toBe("# Shop\n");
     await expect(octave.page.getByRole("region", { name: "Implementation", exact: true })).toContainText(`octave/`);
-    await expect(row(octave, title).filter({ hasText: "Working" })).toHaveCount(1);
+    await expect(page.locator(".sessions .discussion")).toContainText("Working");
+  });
+
+  await test.step("the brainstorm stays anchored as its sessions fold and unfold", async () => {
+    const toggle = button(octave, "Implementation sessions");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const parent = page.locator(".session-parent .discussion");
+    await expect(parent).toContainText(title);
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion });
+      for (const expanding of [false, true]) {
+        const sample = await toggle.evaluate(async (control) => {
+          const group = control.parentElement!.nextElementSibling!;
+          const top = control.getBoundingClientRect().top;
+          const before = group.getBoundingClientRect().height;
+          control.click();
+          await Promise.resolve();
+          const animations = [...group.getAnimations(), ...control.querySelector("svg")!.getAnimations()];
+          for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = 50;
+          }
+          const middle = group.getBoundingClientRect().height;
+          const shift = control.getBoundingClientRect().top - top;
+          for (const animation of animations) animation.finish();
+          return { before, middle, shift, count: animations.length, after: group.getBoundingClientRect().height };
+        });
+        expect(sample.shift).toBe(0);
+        expect(sample.count).toBe(reducedMotion === "reduce" ? 0 : 3);
+        expect(sample.after).toBe(expanding ? 35 : 0);
+        if (sample.count) {
+          expect(sample.middle).toBeGreaterThan(Math.min(sample.before, sample.after));
+          expect(sample.middle).toBeLessThan(Math.max(sample.before, sample.after));
+        }
+        await expect(parent.locator("small")).toHaveAttribute("aria-hidden", String(expanding));
+        await expect(parent).toHaveAttribute("aria-current", String(!expanding));
+        if (!expanding) await expect(parent).toContainText("Working");
+      }
+    }
+    const child = page.locator(".sessions .discussion");
+    await parent.press("ArrowLeft");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await parent.press("ArrowRight");
+    await expect(child).toBeFocused();
+    await child.press("ArrowLeft");
+    await expect(parent).toBeFocused();
+    await parent.press("ArrowDown");
+    await expect(child).toBeFocused();
+    await child.press("ArrowUp");
+    await expect(parent).toBeFocused();
+    const divider = page.getByRole("separator", { name: "Resize sidebar" });
+    for (let i = 0; i < 3; i++) await divider.press("ArrowLeft");
+    await expect(divider).toHaveAttribute("aria-valuenow", "200");
+    const status = (await child.locator("small").boundingBox())!;
+    const bounds = (await parent.boundingBox())!;
+    expect(status.x + status.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    for (let i = 0; i < 3; i++) await divider.press("ArrowRight");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
   });
 
   await test.step("it commits, with a permission for the command", async () => {
@@ -181,7 +238,11 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     claude.usesTool("commit", commit);
     const asked = claude.asks("commit", commit);
     await expect(octave.permission).toContainText("git commit");
-    await expect(octave.needsYou).toHaveText("1");
+    await expect(page.locator(".sessions .discussion")).toContainText("Question");
+    const toggle = button(octave, "Implementation sessions");
+    await toggle.click();
+    await expect(page.locator(".session-parent .discussion")).toContainText("Question");
+    await toggle.click();
     await octave.screenshot("03-permission");
     await octave.permission.getByRole("button", { name: "Allow once" }).click();
     expect(await asked).toMatchObject({ behavior: "allow" });
@@ -280,17 +341,25 @@ test("two agents implement in one repository at the same time, and a double clic
   const one = await claude.message(1);
   expect((await workspace(octave)).implementations).toHaveLength(1);
 
+  const toggle = button(octave, "Implementation sessions");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await test.step("the same command again names the same one, and a changed one is refused", async () => {
-    const answers = await octave.page.evaluate(async ([repositoryId, base_, selection]) => {
+    const answers = await octave.page.evaluate(async ([repositoryId, base_, selection, planningId]) => {
       const { octave: bridge } = globalThis as unknown as Window;
-      const request = { launchId: "launch-again", source: { type: "goal", goal: "Remove what is old", discussionId: null }, repositoryId, baseRef: "refs/heads/main", base: base_, selection, setupCommand: null } as const;
+      const request = { launchId: "launch-again", source: { type: "goal", goal: "Remove what is old", discussionId: planningId }, repositoryId, baseRef: "refs/heads/main", base: base_, selection, setupCommand: null } as const;
       const results = await Promise.all([bridge.implementations.launch(request), bridge.implementations.launch(request)]);
       return [...results, await bridge.implementations.launch({ ...request, setupCommand: "true" })];
-    }, [(await workspace(octave)).repositories[0]!.id, before.head.trim(), codexAgent] as const);
+    }, [(await workspace(octave)).repositories[0]!.id, before.head.trim(), codexAgent, fixtureIds.diagnostics] as const);
     expect(answers[1]).toEqual({ ...answers[0], duplicate: true });
     expect(answers[2]).toEqual({ status: "rejected", reason: "launch-conflict" });
     expect((await workspace(octave)).implementations).toHaveLength(2);
   });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const group = octave.page.locator(".sessions .title");
+  await expect(group).toHaveText(["Add a currency", "Remove what is old"]);
+  await row(octave, "Agent diagnostics").press("Alt+ArrowDown");
+  await expect(octave.page.locator(".discussion-list > li:last-child .sessions .title")).toHaveCount(2);
   const codex = await agents.codex("Remove what is old");
   const two = await codex.started(1);
   const folder = codex.thread["cwd"] as string;
@@ -460,7 +529,6 @@ test("a failed setup waits for the person, and the agent starts only after that"
   await expect(issue(octave)).toContainText("The setup failed with exit code 7");
   await expect(octave.page.getByLabel("Output of the setup")).toContainText("cannot find module shop");
   await expect(row(octave, "Fix the setup")).toContainText("Setup failed");
-  await expect(octave.needsYou).toHaveText("1");
   await octave.message.fill("Are you there?");
   await expect(hint(octave)).toHaveText("You can write to the agent after it has started.");
   await expect(button(octave, "Send")).toBeDisabled();

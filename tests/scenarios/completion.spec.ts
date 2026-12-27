@@ -165,7 +165,10 @@ test("from the settings of the repository to a merge, a clean folder and the nex
   });
 
   await test.step("a new implementation starts there, and shows its destination before it starts", async () => {
-    await openQuickFix(octave, "Add a currency");
+    await octave.row("Octave", "Agent diagnostics").click();
+    await button(page, "Discussion menu").click();
+    await button(page, "Quick fix…").click();
+    await page.getByRole("textbox", { name: "Goal" }).fill("Add a currency");
     await expect(field(page, "Start from")).toContainText("develop · ");
     await expect(field(page, "Merge into")).toHaveText("develop");
     await octave.screenshot("02-launch");
@@ -249,6 +252,10 @@ test("from the settings of the repository to a merge, a clean folder and the nex
   await test.step("the discussion says so, takes no more messages, and leads to the next implementation", async () => {
     await button(page, "Close review").click();
     await expect(completion(page)).toContainText("Merged into develop");
+    await expect(octave.row("Octave", "Agent diagnostics")).toContainText("Merged");
+    const sessions = button(page, "Implementation sessions");
+    await expect(sessions).toHaveAttribute("aria-expanded", "false");
+    await sessions.click();
     await expect(octave.row("Octave", "Add a currency")).toContainText("Merged");
     await expect(page.locator(".composer")).toContainText("Start a new implementation to go on.");
     await octave.screenshot("09-discussion");
@@ -322,7 +329,6 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
       await shot(review, "14-cleanup-pending");
       await button(review, "Close review").click();
       await expect(octave.row("Octave", "Raise the price")).toContainText("Cleanup pending");
-      await expect(octave.needsYou).toHaveText("1");
       await expect(button(octave.page, "Retry cleanup")).toBeEnabled();
       await octave.screenshot("15-cleanup-pending-discussion");
       await resize(octave, 760, 480);

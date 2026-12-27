@@ -50,7 +50,6 @@ export class Instance {
 
   get message() { return this.page.getByRole("textbox", { name: "Message" }); }
   get reply() { return this.page.getByTestId("reply-text"); }
-  get needsYou() { return this.page.getByTestId("needs-you-count"); }
   get permission() { return this.page.getByRole("region", { name: "Permission request" }); }
 
   /** The row in a project's list. A shared discussion has one in each of its projects. */

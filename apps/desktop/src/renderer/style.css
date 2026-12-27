@@ -38,14 +38,10 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 
 .sidebar { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; background: var(--side); }
 .brand { height: 60px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.7px; }
-.needs-you { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: var(--paper); border: 1px solid var(--line); font-weight: 550; }
-.needs-you:disabled { color: var(--sub); opacity: 1; }
-.new-discussion { height: 40px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 11px; background: var(--paper); border: 1px solid var(--line); font-weight: 550; }
-.new-discussion small { margin-left: auto; color: var(--sub); font-weight: 400; }
+.new-discussion { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 11px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); font-weight: 550; }
+.new-discussion small { font-size: 12px; margin-left: auto; color: var(--sub); font-weight: 400; }
 .new-discussion:hover:enabled { background: var(--bubble); }
-.count { min-width: 20px; padding: 0 6px; border-radius: 10px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--sub); }
-.needs-you:enabled .count { background: var(--accent); color: white; }
-.projects-heading { flex: none; height: 28px; margin-bottom: -10px; display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 8px; font-size: 12px; font-weight: 600; color: var(--sub); }
+.projects-heading { flex: none; height: 28px; margin-bottom: -12px; display: flex; align-items: center; justify-content: space-between; padding: 6px 0 0 8px; font-size: 12px; font-weight: 600; color: var(--sub); }
 /* The plus and the menus stay quiet until the pointer or the keyboard gets there. Touch has neither. */
 @media (hover: hover) {
   .projects-heading:not(:hover) > .quiet:not(:focus-visible),
@@ -53,7 +49,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .reply:not(:hover) > .byline > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
 }
 .projects { flex: 1; min-height: 0; overflow-y: auto; }
-.project-heading { display: flex; align-items: center; padding: 8px 0 2px; }
+.project-heading { display: flex; align-items: center; padding: 7px 0 1px; }
 .projects h2 { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 4px 8px; font-size: 14px; font-weight: 620; }
 .projects h2 span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: white; background: var(--tile); }
@@ -70,13 +66,36 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 @media (prefers-reduced-motion: no-preference) {
   .discussion-list[data-moving] > li:not(.held) { transition: transform 150ms var(--ease-out); }
 }
-.discussion { width: 100%; height: 35px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 36px; position: relative; font-size: 13px; color: var(--sub); text-align: left; }
+.discussion { width: 100%; height: 35px; display: flex; align-items: center; gap: 6px; padding: 0 7px 0 36px; position: relative; font-size: 13px; color: var(--sub); text-align: left; }
 .discussion:hover { background: var(--bubble); }
 .discussion[aria-current="true"] { background: var(--selected); color: var(--accent); }
 .discussion[aria-current="true"]::before { content: ""; position: absolute; left: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .discussion .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.discussion small { flex: none; max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--accent); }
+.discussion small { display: flex; align-items: center; gap: 4px; flex: none; max-width: 85px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--accent); }
 .discussion .link { color: var(--sub); }
+.discussion svg, .session-toggle svg { width: 13px; height: 13px; }
+.discussion svg path, .session-toggle svg path { stroke-width: 1.6; }
+.discussion small[data-status="Merged"] { color: #20735e; }
+.discussion small[data-status="Question"] { color: var(--warning); }
+.session-parent { position: relative; }
+.session-parent .discussion::before { display: none; }
+.session-parent small[aria-hidden="true"] { opacity: 0; max-width: 0; margin-left: -6px; }
+.session-toggle { position: absolute; z-index: 1; inset: 0 auto 0 0; width: 36px; display: grid; place-items: center; color: var(--sub); }
+.session-parent:has([aria-current="true"]) .session-toggle { color: var(--accent); }
+.session-parent:hover .discussion:not([aria-current="true"]) { background: var(--bubble); }
+.session-toggle:hover { background: #dedff5; color: var(--accent); }
+.session-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.sessions { display: grid; grid-template-rows: 1fr; opacity: 1; }
+.sessions[inert] { grid-template-rows: 0fr; opacity: 0; }
+.sessions > ul { min-width: 0; min-height: 0; overflow: clip; }
+.sessions .discussion { outline-offset: -2px; }
+.sessions[inert] .discussion { transform: translateY(-5px); }
+.sessions .discussion::before { content: ""; position: absolute; left: 17px; top: -3px; width: 12px; height: 20px; border: solid #c3c6d9; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; background: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .sessions { transition: grid-template-rows 190ms var(--ease-out), opacity 130ms ease; }
+  .session-toggle svg, .sessions .discussion { transition: transform 190ms var(--ease-out); }
+  .session-parent small { transition: opacity 130ms ease, max-width 190ms ease, margin-left 190ms ease; }
+}
 .open-settings { flex: none; height: 34px; margin-bottom: -4px; display: flex; align-items: center; gap: 9px; padding: 0 8px; font-weight: 550; color: var(--sub); }
 .open-settings:hover:enabled { background: var(--bubble); }
 .open-settings kbd { margin-left: auto; }

@@ -121,7 +121,7 @@ test("a discussion linked to another project stays one discussion", async ({ lab
   await octave.deliver(6);
   await expect(rows(octave, "Reginald")).toHaveText(["New discussion", "Passenger types"]);
   await expect(rows(octave, "Octave")).toHaveText(["Agent diagnostics", "Passenger types"]);
-  await expect(octave.needsYou).toHaveText("1");
+  await expect(octave.row("OES", "Passenger types")).toContainText("Question");
   await expect(page.getByRole("region", { name: "Permission request" })).toHaveCount(1);
   await octave.screenshot("10-shared-request");
   await menu(octave, "Discussion menu", "Show in other projects…")();
@@ -134,7 +134,7 @@ test("a discussion linked to another project stays one discussion", async ({ lab
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByText("Stopped. What arrived until then is kept.")).toBeVisible();
-  await expect(octave.needsYou).toHaveText("0");
+  await expect(octave.row("OES", "Passenger types")).not.toContainText("Question");
   await octave.quit();
 });
 

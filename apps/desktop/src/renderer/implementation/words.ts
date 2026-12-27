@@ -1,4 +1,4 @@
-import { branchNameOf, choicesFor, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult } from "@octave/contracts";
+import { branchNameOf, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult } from "@octave/contracts";
 import { describeAgent, problems } from "../agent-choice.tsx";
 
 /** For the row in the list. After the start, the runs of the discussion say more. */
@@ -13,6 +13,10 @@ const statusWords: Record<Exclude<ImplementationStatus, "started">, string> = {
   "agent-refused": "No agent",
 };
 
+export function isActiveImplementation(work: Implementation) {
+  return !work.isDropped && work.completion?.status !== "merged";
+}
+
 /** Undefined when nothing is left to say about its checkout. */
 export function describeStatus({ status, issue, isDropped, completion }: Implementation) {
   if (completion?.status === "merging") return "Merging";
@@ -21,13 +25,6 @@ export function describeStatus({ status, issue, isDropped, completion }: Impleme
   if (isDropped) return "Dropped";
   if (status !== "started") return statusWords[status];
   return issue ? "Blocked" : undefined;
-}
-
-/** It does not go on by itself. */
-export function needsPerson(implementation: Implementation) {
-  const { completion } = implementation;
-  if (completion) return completion.status === "uncertain" || (completion.cleanup.state === "pending" && completion.cleanup.issue !== null);
-  return !implementation.isDropped && implementation.status !== "setting-up" && choicesFor(implementation).length > 0;
 }
 
 /** Why its agent gets nothing now. Undefined when it does. */

@@ -57,7 +57,7 @@ test("rebuilding and restarting A leaves B and its draft alone", async ({ lab })
   await b.message.fill("B is in the middle of this");
   await b.deliver();
 
-  edit(folderA, sidebar, "Needs you\n", "Changed in A\n");
+  edit(folderA, sidebar, "New discussion</span>", "Changed in A</span>");
   build(folderA);
   await a.quit();
   const changed = await lab.open(idA, { build: buildOf(folderA) });
@@ -102,7 +102,7 @@ test("two development launchers reload only their own worktree", async ({ lab })
     const outDir = join(a.folder, "apps/desktop/out/dev");
     const viewer = await lab.open("viewer", { kind: "development", build: join(outDir, readdirSync(outDir)[0]!), rendererUrl: address(a) });
     await viewer.message.fill("Typed before the reload");
-    edit(a.folder, sidebar, "Needs you\n", "Changed in A\n");
+    edit(a.folder, sidebar, "New discussion</span>", "Changed in A</span>");
     await expect(viewer.page.getByRole("button", { name: "Changed in A" })).toBeVisible();
     await expect(viewer.message).toHaveValue("Typed before the reload");
     await viewer.quit();
