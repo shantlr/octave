@@ -11,7 +11,9 @@ export function readText(reply: Element): RenderedText {
   const nodes: RenderedText["nodes"] = [];
   let text = "";
   let previous: Element | null = null;
-  const walker = document.createTreeWalker(reply, NodeFilter.SHOW_TEXT);
+  // What was removed from a brief is only shown beside its text, and is no part of it.
+  const walker = document.createTreeWalker(reply, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
+    node instanceof Text ? NodeFilter.FILTER_ACCEPT : (node as Element).hasAttribute("data-removed") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP);
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
     // Nothing stands between two cells, so their words would run together in a quote.
@@ -39,12 +41,12 @@ export const findPassage = (rendered: RenderedText, passage: Passage) => (isInPl
 
 const withoutSpace = (text: string) => text.replace(/\s/g, "");
 
-/** What is selected, when all of it is in one agent reply. */
-export function selectedPassage(thread: Element): (Passage & { entryId: string }) | undefined {
+/** What is selected, when all of it is in one agent reply or in the brief. */
+export function selectedPassage(thread: Element): (Passage & { entryId: string | null }) | undefined {
   const selection = getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return undefined;
   const range = selection.getRangeAt(0);
-  for (const reply of thread.querySelectorAll<HTMLElement>("[data-entry]")) {
+  for (const reply of thread.querySelectorAll<HTMLElement>("[data-entry], [data-brief]")) {
     if (!range.intersectsNode(reply)) continue;
     const rendered = readText(reply);
     let start: number | undefined;
@@ -64,7 +66,7 @@ export function selectedPassage(thread: Element): (Passage & { entryId: string }
     // The selection also has words of something else, such as the next message.
     if (withoutSpace(selection.toString()) !== withoutSpace(quote)) return undefined;
     start += selected.length - selected.trimStart().length;
-    return { entryId: reply.dataset["entry"]!, start, end: start + quote.length, quote, ...describePlace({ text: rendered.text, quote, start }) };
+    return { entryId: reply.dataset["entry"] ?? null, start, end: start + quote.length, quote, ...describePlace({ text: rendered.text, quote, start }) };
   }
   return undefined;
 }

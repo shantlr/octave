@@ -4,8 +4,10 @@ import { compareCodeComments, renderMessage, type WorkspaceSnapshot } from "@oct
 export function commentsOf({ comments, entries }: Pick<WorkspaceSnapshot, "comments" | "entries">, discussionId: string) {
   const own = comments.filter((comment) => comment.discussionId === discussionId);
   if (own.length < 2) return own;
+  // Those on the brief come last, because it is what the discussion led to.
   const positions = new Map(entries.map((entry, index) => [entry.id, index]));
-  return own.sort((one, other) => (positions.get(one.entryId) ?? -1) - (positions.get(other.entryId) ?? -1) || one.start - other.start);
+  const place = ({ entryId }: (typeof own)[number]) => (entryId === null ? entries.length : (positions.get(entryId) ?? -1));
+  return own.sort((one, other) => place(one) - place(other) || one.start - other.start);
 }
 
 /** The whole message that would be sent now, with its comments. */

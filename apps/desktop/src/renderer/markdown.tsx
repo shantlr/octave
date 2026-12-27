@@ -1,8 +1,9 @@
 import { ImageEntry, FileLink, localTarget } from "./file-preview.tsx";
 import { pathPattern, webAddress, type PassageComment } from "@octave/contracts";
-import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { briefPlugin } from "./brief/marks.ts";
 import { usePassageHighlights } from "./comments.tsx";
 
 export const OpenSession = createContext<((id: string) => void) | null>(null);
@@ -126,10 +127,11 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { ha
 }
 
 /** Builds elements from the text and never HTML. Tags in the text are shown as they were written. */
-const Rendered = memo(function Rendered({ text }: { text: string }) {
+const Rendered = memo(function Rendered({ text, brief, before }: { text: string; brief: boolean; before: string | undefined }) {
+  const marks = useMemo(() => brief ? [briefPlugin(text, before)] : [], [text, brief, before]);
   return (
     <PlainOnError text={text}>
-      <ReactMarkdown urlTransform={(url) => localTarget(url) ? url : defaultUrlTransform(url)} remarkPlugins={plugins} components={components}>
+      <ReactMarkdown urlTransform={(url) => localTarget(url) ? url : defaultUrlTransform(url)} remarkPlugins={plugins} rehypePlugins={marks} components={components}>
         {text}
       </ReactMarkdown>
     </PlainOnError>
@@ -165,11 +167,14 @@ function splitParts(text: string) {
 
 interface MarkdownProps {
   text: string;
-  entryId: string;
+  /** `null` for the brief of the discussion. */
+  entryId: string | null;
+  /** An earlier text of the brief. What changed since is marked, and no comment loses its place. */
+  before?: string | undefined;
   comments: PassageComment[] | undefined;
 }
 
-export function Markdown({ text, entryId, comments }: MarkdownProps) {
+export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
   // Typing goes first. A long reply that still grows may skip a few steps.
   const deferred = useDeferredValue(text);
   // Replacing a text node during a drag collapses the browser selection.
@@ -218,16 +223,16 @@ export function Markdown({ text, entryId, comments }: MarkdownProps) {
         ref={reply}
         className="markdown"
         data-testid="reply-text"
-        data-entry={entryId}
+        {...(entryId === null ? { "data-brief": "" } : { "data-entry": entryId })}
         onMouseDown={(event) => {
           if (event.button === 0) setSelecting(shown);
         }}
         onClick={showAddress}
       >
-        {splitParts(shown).map((part, index) => (
+        {(entryId === null ? [shown] : splitParts(shown)).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && "\n"}
-            <ImageEntry value={entryId}><Rendered text={part} /></ImageEntry>
+            <ImageEntry value={entryId ?? undefined}><Rendered text={part} brief={entryId === null} before={before} /></ImageEntry>
           </Fragment>
         ))}
       </div>

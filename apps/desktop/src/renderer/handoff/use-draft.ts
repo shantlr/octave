@@ -69,7 +69,7 @@ export function useDraft({ discussionId, workspace, brief, agent, draft, onGener
       const result = await window.octave.briefs.draft(discussionId, id, selection, brief);
       if (result.status === "accepted") return;
       const { reason } = result.problem;
-      setProblem(reason === "draft-active" ? "A draft is already on its way." : reason === "unknown-design" ? "This design cannot be part of the brief, so the draft did not start. Check the approved design and try again." : reason === "unknown-discussion" || reason === "id-conflict" ? "The draft did not start. Try again." : describeProblem(result.problem as Parameters<typeof describeProblem>[0]));
+      setProblem(reason === "draft-active" ? "A draft is already on its way." : reason === "out-of-date" ? "The agent changed the brief just now. Look at it again before you draft." : reason === "unknown-design" ? "This design cannot be part of the brief, so the draft did not start. Check the approved design and try again." : reason === "unknown-discussion" || reason === "id-conflict" ? "The draft did not start. Try again." : describeProblem(result.problem as Parameters<typeof describeProblem>[0]));
     } catch {
       setProblem("The draft did not start. Try again.");
     } finally {

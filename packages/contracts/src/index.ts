@@ -1,7 +1,10 @@
+import { maxMessageLength } from "./limits.ts";
 import { validAttachmentName, type Attachment } from "./attachments.ts";
 export * from "./attachments.ts";
 export * from "./agents.ts";
 export * from "./brief.ts";
+export * from "./brief-document.ts";
+export * from "./limits.ts";
 export * from "./comments.ts";
 export * from "./completion.ts";
 export * from "./design-request.ts";
@@ -344,7 +347,6 @@ export const channels = {
 } as const;
 
 export const maxAttachmentBytes = 25 * 1024 * 1024;
-export const maxMessageLength = 100_000;
 export const maxTitleLength = 120;
 const maxListLength = 1000;
 const maxIdLength = 200;
@@ -437,7 +439,7 @@ function parseComment(value: unknown): PassageComment {
   const place = parseCount(input["place"], "place", 1);
   const text = parseText(input["text"], "text").trim();
   if (quote.trim() === "" || quote.length !== end - start || text === "") throw new InvalidCommandError("Invalid comment");
-  return { id: parseId(input["id"], "id"), discussionId: parseId(input["discussionId"], "discussionId"), entryId: parseId(input["entryId"], "entryId"), start, end, quote, place, places: parseCount(input["places"], "places", place), text };
+  return { id: parseId(input["id"], "id"), discussionId: parseId(input["discussionId"], "discussionId"), entryId: input["entryId"] === null ? null : parseId(input["entryId"], "entryId"), start, end, quote, place, places: parseCount(input["places"], "places", place), text };
 }
 
 function parseSubmittedDraft(value: unknown): SubmittedDraft {

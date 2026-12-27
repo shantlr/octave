@@ -1,4 +1,6 @@
-import { resolveAgent, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { resolveAgent, type Brief, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { BriefPane } from "./brief/brief-pane.tsx";
+import type { BriefControl } from "./brief/use-brief.ts";
 import { FilePane } from "./file-preview.tsx";
 import { LinkedNotes } from "./ideas/linked-notes.tsx";
 import type { IdeasControl } from "./ideas/use-ideas.ts";
@@ -18,12 +20,15 @@ interface Props {
   panes: DiscussionPanes;
   ideas: IdeasControl;
   studio: StudioControl;
+  brief: BriefControl;
+  onBrief: (brief: Brief) => void;
+  onHandoff: () => void;
   knowledge: KnowledgeControl;
   onOpenIdea: (id: string) => void;
   onHideList: () => void;
 }
 
-export function DiscussionPane({ discussion, project, workspace, coreStopped, memoryVersion, panes, ideas, studio, knowledge, onOpenIdea, onHideList }: Props) {
+export function DiscussionPane({ discussion, project, workspace, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, onOpenIdea, onHideList }: Props) {
   const { id } = discussion;
   const pane = panes.active(id);
   if (!pane) return null;
@@ -49,6 +54,9 @@ export function DiscussionPane({ discussion, project, workspace, coreStopped, me
       break;
     case "studio":
       content = <Studio discussion={discussion} workspace={workspace} control={studio} coreStopped={coreStopped} />;
+      break;
+    case "brief":
+      content = <BriefPane discussion={discussion} workspace={workspace} control={brief} studio={studio} panes={panes} coreStopped={coreStopped} onBrief={onBrief} onHandoff={onHandoff} />;
       break;
     case "knowledge":
       content = (

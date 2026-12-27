@@ -35,6 +35,7 @@
     "live:evidence": "node packages/agent-acp/live/evidence-desktop.ts",
     "live:handoff": "node packages/agent-acp/live/handoff-desktop.ts",
     "live:implementation": "node packages/agent-acp/live/implementation-desktop.ts",
+    "live:living-brief": "node packages/agent-acp/live/living-brief-desktop.ts",
     "live:memory": "node packages/agent-acp/live/memory-desktop.ts",
     "live:memory-settings": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/memory-settings-desktop.ts",
     "live:new-discussion": "node packages/agent-acp/live/new-discussion-desktop.ts",

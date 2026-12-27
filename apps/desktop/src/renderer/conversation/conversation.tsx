@@ -2,7 +2,9 @@ import { instructions } from "@octave/agent-acp/instructions";
 import { useThreadScroll } from "./use-thread-scroll.ts";
 import { MessageColumn } from "../file-preview.tsx";
 import { isPreparing, resolveAgent, type Discussion, type Implementation, type Project, type PassageComment, type WorkspaceSnapshot } from "@octave/contracts";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { BriefButton, BriefNotice } from "../brief/brief-notice.tsx";
+import type { BriefControl } from "../brief/use-brief.ts";
 import { CommentChips, useCommenting } from "../comments.tsx";
 import { commentsOf } from "../draft-message.ts";
 import { useSourceJump } from "../ideas/source-jump.ts";
@@ -35,13 +37,14 @@ interface ConversationProps {
   problem: string;
   ideas: IdeasControl;
   studio: StudioControl;
+  brief: BriefControl;
   panes: DiscussionPanes;
   actions: HeaderActions;
   onPlanning: (discussionId: string) => void;
   onOpenIdea: (id: string) => void;
 }
 
-export function Conversation({ discussion, project, implementation, workspace, dispatch, coreStopped, isNew, isListShown, problem, ideas, studio, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
+export function Conversation({ discussion, project, implementation, workspace, dispatch, coreStopped, isNew, isListShown, problem, ideas, studio, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
   const { id } = discussion;
   const agent = resolveAgent(workspace.defaultAgent, project, discussion);
   const blocked = implementation && explainSilence(implementation);
@@ -55,11 +58,13 @@ export function Conversation({ discussion, project, implementation, workspace, d
   // Text that arrives changes no order, but another number of entries can.
   const comments = useMemo(() => commentsOf(workspace, id), [workspace.comments, workspace.entries.length, id]);
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
-  const message = useRef<HTMLTextAreaElement>(null);
+  const { message } = brief;
   const commenting = useCommenting({
     discussionId: id, comments, thread, message, coreStopped,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
   });
+  // A note on the brief that is still open holds up the message in the same way.
+  const passageDraft = commenting.submission.comments && brief.noteProblem ? { reason: brief.noteProblem } : commenting.submission;
   useSourceJump(thread, ideas.jump?.source.discussionId === id ? ideas.jump : undefined, ideas.clearJump);
   const removeComment = (comment: PassageComment) => {
     // The chip stays when this fails, so it always shows what will be sent.
@@ -108,7 +113,12 @@ export function Conversation({ discussion, project, implementation, workspace, d
             coreStopped={coreStopped}
             blocked={blocked !== undefined}
             afterReply={(entry) => <ReplyDesigns entry={entry} discussion={discussion} workspace={workspace} control={studio} disabled={coreStopped} />}
-            afterRun={(runId) => <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />}
+            afterRun={(runId) => (
+              <>
+                <BriefNotice discussionId={id} runId={runId} workspace={workspace} control={brief} />
+                <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />
+              </>
+            )}
           />
           <UndeliveredMessages
             steers={steers.filter(({ status }) => status !== "pending")}
@@ -122,11 +132,12 @@ export function Conversation({ discussion, project, implementation, workspace, d
           {commenting.note}
         </MessageColumn>
       </div>
-      <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments} onOpen={commenting.reveal} onRemove={removeComment}>
+      <CommentChips comments={comments} disabled={coreStopped || !passageDraft.comments} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment}>
         {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
       </CommentChips>
       {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
       <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
+        {!implementation && <BriefButton discussionId={id} control={brief} />}
         <StudioButton discussion={discussion} control={studio} message={message} />
       </ConversationTools>
       <Composer
@@ -137,7 +148,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
         catalog={workspace.catalog}
         quotas={workspace.quotas}
         draft={workspace.drafts[id] ?? ""}
-        passageDraft={commenting.submission}
+        passageDraft={passageDraft}
         codeComments={codeComments}
         message={message}
         activity={activity}

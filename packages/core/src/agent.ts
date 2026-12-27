@@ -78,6 +78,8 @@ export interface AgentRun {
   /** What the agent reads. When a new session joins an existing discussion, the handoff comes before the user's message. */
   prompt: string;
   titleInstruction?: string;
+  /** What the person changed in the brief file after the agent did. The file alone does not say whose words are whose. */
+  briefEdit?: string;
   /** `scenario` is sample data. It must never reach a live backend, whatever the selection says. */
   origin: "user" | "scenario";
   selection: AgentSelection;

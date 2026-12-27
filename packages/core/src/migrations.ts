@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { completionMigration } from "./completion/migration.ts";
 import { designsMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
-import { briefsMigration } from "./brief/migration.ts";
+import { briefsMigration, livingBriefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
 import { implementationsMigration } from "./implementations/migration.ts";
 import { lifecycleMigration } from "./memory/lifecycle/migration.ts";
@@ -257,6 +257,7 @@ export const migrations: readonly string[] = [
      discussion TEXT PRIMARY KEY REFERENCES discussions(id) ON DELETE CASCADE,
      digest TEXT NOT NULL
    );`,
+  livingBriefsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

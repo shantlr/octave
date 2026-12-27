@@ -42,6 +42,8 @@ export type DiagnosticName =
   | "images.backfill-failed"
   | "images.capture-failed"
   | "studio.scan-failed"
+  | "brief.file-failed"
+  | "brief.file-unreadable"
   | "memory.stale"
   | "brief.folder-exported"
   | "run.started"

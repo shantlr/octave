@@ -40,19 +40,21 @@ export function usePassageHighlights(reply: RefObject<HTMLElement | null>, comme
 const commentsAt = (x: number, y: number) => [...new Set(paintedAt(x, y).flatMap((range) => (range && painted.get(range)) ?? []))];
 
 interface CommentingOptions {
+  /** What the passages are from. Each has an open note of its own. */
+  surface?: "replies" | "brief";
   discussionId: string;
   comments: PassageComment[];
   thread: ThreadAccess;
   message: RefObject<HTMLTextAreaElement | null>;
   coreStopped: boolean;
   /** Keeps a passage outside of the draft, with the words of the note if there are any. */
-  onSaveIdea: (passage: PassageComment, words: string) => Promise<boolean>;
+  onSaveIdea?: (passage: PassageComment, words: string) => Promise<boolean>;
 }
 
 /** People select a word with two clicks and a paragraph with three. A note after the second one would be in the way of the third. */
 const thirdClickDelay = 250;
 
-const replyOf = (thread: Element, { entryId }: PassageComment) => thread.querySelector(`[data-entry="${CSS.escape(entryId)}"]`);
+const replyOf = (thread: Element, { entryId }: PassageComment) => thread.querySelector(entryId === null ? "[data-brief]" : `[data-entry="${CSS.escape(entryId)}"]`);
 
 function rangeOf(thread: Element, comment: PassageComment) {
   const reply = replyOf(thread, comment);
@@ -60,15 +62,15 @@ function rangeOf(thread: Element, comment: PassageComment) {
 }
 
 /** One note at a time. Its words are never dropped silently: only Escape and Cancel throw them away. */
-export function useCommenting({ discussionId, comments, thread, message, coreStopped, onSaveIdea }: CommentingOptions) {
-  const { note, current, text, edit, show, keep, problem, setProblem, isSaving, submission } = useCommentDraft(discussionId, comments);
+export function useCommenting({ surface = "replies", discussionId, comments, thread, message, coreStopped, onSaveIdea }: CommentingOptions) {
+  const { note, current, text, edit, show, keep, problem, setProblem, isSaving, submission } = useCommentDraft(discussionId, comments, surface);
   const [wanted, setWanted] = useState<PassageComment>();
   /** Whether the current press of the mouse changed the selection. An older one stays selected until after the click. */
   const hasSelected = useRef(false);
 
   const saveIdea = async () => {
     const open = current.current;
-    if (open?.type !== "write") return;
+    if (open?.type !== "write" || !onSaveIdea) return;
     const isSaved = await onSaveIdea(open.comment, text.current.trim());
     if (current.current !== open) return;
     if (!isSaved) return setProblem("Not saved. Try again.");
@@ -173,7 +175,7 @@ export function useCommenting({ discussionId, comments, thread, message, coreSto
         onText={edit}
         onChoose={(comment) => void open({ type: "write", comment, isNew: false })}
         onSave={() => void keep(true).then((isDone) => isDone && message.current?.focus())}
-        onSaveIdea={() => void saveIdea()}
+        onSaveIdea={onSaveIdea && (() => void saveIdea())}
         onCancel={() => {
           const range = note.type === "write" && note.isNew ? rangeOf(thread.ref.current!, note.comment) : undefined;
           show(undefined);
@@ -204,7 +206,7 @@ interface NoteCardProps {
   onText: (text: string) => void;
   onChoose: (comment: PassageComment) => void;
   onSave: () => void;
-  onSaveIdea: () => void;
+  onSaveIdea: (() => void) | undefined;
   onCancel: () => void;
 }
 
@@ -272,7 +274,7 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
           {isLost && (
             <>
               <blockquote>{comment.quote}</blockquote>
-              <small>This passage is not in its place any more, so it is not marked. The comment is still sent with these words.</small>
+              <small>{comment.entryId === null ? "From an earlier version of the brief." : "This passage is not in its place any more, so it is not marked."} The comment is still sent with these words.</small>
             </>
           )}
           <textarea
@@ -303,7 +305,7 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
             <button type="button" className="quiet" disabled={isSaving} onClick={onCancel}>
               Cancel <kbd>Esc</kbd>
             </button>
-            {note.isNew && (
+            {note.isNew && onSaveIdea && (
               <button type="button" className="quiet" disabled={isSaving} title="Keep this passage in Ideas, outside of your message" onClick={onSaveIdea}>
                 Save idea
               </button>
@@ -345,7 +347,7 @@ export function CommentChips({ comments, disabled, onOpen, onRemove, children }:
           <li key={comment.id}>
             <button type="button" aria-label={`Edit comment: ${comment.text}`} title={comment.quote.slice(0, 300)} disabled={disabled} onClick={() => onOpen(comment)}>
               <Icon name="comment" />
-              <span>{comment.text}</span>
+              <span>{comment.entryId === null && "Brief · "}{comment.text}</span>
             </button>
             <button type="button" aria-label={`Remove comment: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => onRemove(comment)}>
               <Icon name="close" />

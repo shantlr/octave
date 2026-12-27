@@ -39,7 +39,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
     case "loaded": {
       // Text on screen is newer than a snapshot that repairs a gap.
-      const workspace = { ...action.workspace, drafts: { ...action.workspace.drafts, ...state.workspace?.drafts, ...returnedDrafts(state.workspace, action.workspace) }, briefs: { ...action.workspace.briefs, ...state.workspace?.briefs } };
+      const workspace = { ...action.workspace, drafts: { ...action.workspace.drafts, ...state.workspace?.drafts, ...returnedDrafts(state.workspace, action.workspace) }, briefs: newestBriefs(state.workspace?.briefs, action.workspace.briefs) };
       return { ...state, workspace, isStale: false, memoryVersion: state.memoryVersion + 1, selectedId: openDiscussion(workspace, state.selectedId) };
     }
     case "selected": {
@@ -65,7 +65,8 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       return { ...state, workspace: { ...state.workspace, drafts: { ...state.workspace.drafts, [action.discussionId]: "" } } };
     }
     case "brief": {
-      if (!state.workspace) return state;
+      // The agent can have changed it while the answer to a save was on its way.
+      if (!state.workspace || action.brief.agentVersion < (state.workspace.briefs[action.discussionId]?.agentVersion ?? 0)) return state;
       return { ...state, workspace: { ...state.workspace, briefs: { ...state.workspace.briefs, [action.discussionId]: action.brief } } };
     }
     case "history": {
@@ -105,6 +106,12 @@ function returnedDrafts(shown: WorkspaceSnapshot | undefined, saved: WorkspaceSn
       return after !== "" && (before.trim() === "" || after.endsWith(`\n\n${before}`)) ? [[discussionId, after]] : [];
     }),
   );
+}
+
+/** What is on screen is newer than a snapshot, unless the agent changed the brief since. */
+function newestBriefs(shown: WorkspaceSnapshot["briefs"] = {}, saved: WorkspaceSnapshot["briefs"]) {
+  const newer = Object.entries(shown).filter(([id, brief]) => brief.agentVersion >= (saved[id]?.agentVersion ?? 0));
+  return { ...saved, ...Object.fromEntries(newer) };
 }
 
 function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): WorkspaceSnapshot {
@@ -160,6 +167,8 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
     case "brief.draft-changed":
     case "brief.approved":
       return { ...next, briefWork: applyBriefChange(workspace.briefWork, event) };
+    case "brief.changed":
+      return { ...next, briefWork: applyBriefChange(workspace.briefWork, event), ...(event.brief && { briefs: { ...workspace.briefs, [event.update.discussionId]: event.brief } }) };
     case "design.synced":
     case "design.added":
     case "design.approved":

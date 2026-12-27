@@ -12,6 +12,16 @@ The adapter.finished diagnostic records instructionProfile and blockedPermission
 
 Run `pnpm live codex discussion --purpose "Discussion regression"` or substitute `claude-code`. Each uses four metered turns and a disposable Git repository. The test verifies clean Git state and unchanged refs after each turn. Inspect the language separately. The connector tests inject permission attempts even if a live model never asks.
 
+## Brief file
+
+The brief of a discussion is `brief/brief.md` in its workspace, next to `studio/`. The [Brief skill](../packages/agent-acp/src/brief-skill.ts) tells both providers when to write it. A vague idea gets questions first. A clear direction or an explicit request gets a brief in the same reply. "Start the brief" and "let's keep exploring" override that judgment. There is no separate generation step. Handoff still offers one while the goal is empty.
+
+Octave reads the file while the agent works and once more when the run ends. It keeps the text before and after each run, so the pane can show what changed. Edits by the person go into the file, and the agent reads it again before every change. With the next message, Octave also tells the agent which lines the person changed, because the file does not say whose words are whose. The transcript does not show that note. When both changed it, the first save is refused and the person sees both versions. A file that is a link, too long or unreadable changes nothing and leaves a diagnostic.
+
+A comment on the brief keeps the words that it was made on. Only the person can approve, in Handoff. An approved revision is a copy in SQLite, so later changes of the file never reach it.
+
+Project knowledge can name approved briefs of other discussions. The skill keeps those out of this one. `pnpm live:living-brief` checks all of this with both agents.
+
 ## Studio files
 
 For a design, create `studio/<direction>/v1/index.html` and sibling `design.json` with a `title`. Use a new directory and set `parent` to a Studio-relative directory such as `meter/v1` for a related design. Reuse the directory for in-place edits. While the agent works, Octave watches Studio and indexes the latest renderable bundle in SQLite. It scans once more when the connection closes. Invalid or incomplete edits leave the last working preview visible and Studio flags the affected paths. A missing parent or a cycle also leaves the last valid relationship in place. The final scan removes a revision and its approval records when both index.html and design.json are gone.

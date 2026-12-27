@@ -228,6 +228,8 @@ export class Core {
     this.#briefs = new Briefs({
       store: this.#store,
       designs: this.#designs,
+      projectsFolder: options.projectsFolder,
+      liveRunId: (discussionId) => this.#links.get(discussionId)?.runId ?? null,
       agent: options.agent,
       record: options.record,
       change: (work) => this.#change(work),
@@ -436,6 +438,7 @@ export class Core {
       case "brief.choose":
       case "brief.approve":
       case "brief.bundle":
+      case "brief.changes":
         return this.#briefs.handle(command);
       case "design.add":
       case "design.branch":
@@ -614,13 +617,13 @@ export class Core {
   #saveComment(comment: PassageComment): CommandResults["comment.save"] {
     const { id, discussionId, entryId, start, end, quote } = comment;
     if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
-    const entry = this.#store.findEntry(entryId);
-    const isAgentReply = entry?.role === "agent" && entry.discussionId === discussionId;
+    const entry = entryId === null ? undefined : this.#store.findEntry(entryId);
+    const hasSource = entryId === null ? this.#store.briefs.find(discussionId) !== undefined : entry?.role === "agent" && entry.discussionId === discussionId;
     const existing = this.#store.findComment(id);
     // A sent message has the note as it was, so a later change would only pretend to change it.
     if (existing?.isSent) return { status: "rejected", reason: "already-sent" };
     const isMoved = existing && (existing.comment.entryId !== entryId || existing.comment.start !== start || existing.comment.end !== end || existing.comment.quote !== quote);
-    if (!isAgentReply || isMoved) return { status: "rejected", reason: "unknown-source" };
+    if (!hasSource || isMoved) return { status: "rejected", reason: "unknown-source" };
     return this.#accept(() => {
       this.#store.saveComment(comment);
       return [{ type: "comment.changed", comment: this.#store.findComment(id)!.comment }];
@@ -721,16 +724,21 @@ export class Core {
         if (this.#options.projectsFolder) {
           const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussionId);
           request.brainstormFolder = folder;
+          this.#briefs.prepareFile(discussionId);
+          const briefEdit = this.#briefs.describeEdit(discussionId);
+          if (briefEdit) request.briefEdit = briefEdit;
           const refresh = (final = false) => {
+            this.#briefs.syncFile(discussionId);
             try {
               this.#designs.sync(discussionId, scanStudio(folder), final);
             } catch {
               this.#options.record("studio.scan-failed", { discussionId });
             }
           };
-          let timer: NodeJS.Timeout | undefined;
+          // macOS starts the watcher a moment later and does not tell what was written until then, so one look follows in any case.
+          let timer = setTimeout(refresh, 1000);
           const watcher = watch(folder, { recursive: true }, (_, name) => {
-            if (name && name !== "studio" && !name.startsWith("studio/")) return;
+            if (name && !/^(?:studio|brief)(?:\/|$)/.test(name)) return;
             clearTimeout(timer);
             timer = setTimeout(refresh, 300);
           });

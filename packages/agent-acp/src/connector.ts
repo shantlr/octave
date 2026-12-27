@@ -229,7 +229,7 @@ export class AcpConnector implements AgentConnector {
       provider,
       adapter,
       cwd,
-      prompt: run.titleInstruction ? `[Octave context] ${run.titleInstruction}\n\n${run.prompt}` : run.prompt,
+      prompt: [...[run.titleInstruction, run.briefEdit].flatMap((note) => (note ? [`[Octave context] ${note}`] : [])), run.prompt].join("\n\n"),
       submissionId: run.submissionId,
       selection: { modelId: run.selection.modelId, thinkingId: run.selection.thinkingId },
       ...(run.session.providerSessionId !== null && { providerSessionId: run.session.providerSessionId }),

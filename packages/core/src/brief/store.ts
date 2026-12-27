@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { emptyBrief, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type BriefSection, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
+import { emptyBrief, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type BriefSection, type BriefUpdate, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { RunRates } from "../pricing/rates.ts";
 import type { UsageRecord } from "../pricing/usage.ts";
 
@@ -21,6 +21,37 @@ export class BriefStore {
   find(discussionId: string): Brief | undefined {
     const [row] = this.#all(`SELECT content FROM briefs WHERE discussion_id = ?`, discussionId) as { content: string }[];
     return row && { ...emptyBrief, ...(JSON.parse(row.content) as Partial<Brief>) };
+  }
+
+  /** What the brief file had when Octave last read or wrote it. */
+  fileDigest(discussionId: string) {
+    return (this.#all(`SELECT file_digest AS digest FROM briefs WHERE discussion_id = ?`, discussionId)[0] as { digest: string | null } | undefined)?.digest ?? null;
+  }
+
+  /** The brief has to be saved already. */
+  setFileDigest(discussionId: string, digest: string) {
+    this.#run(`UPDATE briefs SET file_digest = ? WHERE discussion_id = ?`, digest, discussionId);
+  }
+
+  /** Extends the last change when the same run, or the person again, wrote it. */
+  addUpdate({ id, discussionId, runId, author, updatedAt }: Omit<BriefUpdate, "isFirst">, before: string, text: string): BriefUpdate {
+    const last = this.#updates(`WHERE discussion_id = ? ORDER BY rowid DESC LIMIT 1`, discussionId)[0];
+    if (last && last.author === author && last.runId === runId) {
+      this.#run(`UPDATE brief_updates SET text = ?, updated_at = ? WHERE id = ?`, text, updatedAt, last.id);
+      return { ...last, updatedAt };
+    }
+    this.#run(`INSERT INTO brief_updates (id, discussion_id, run_id, author, before_text, text, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, discussionId, runId, author, before, text, updatedAt);
+    return { id, discussionId, runId, author, isFirst: before === "", updatedAt };
+  }
+
+  /** The last change, if the person made it to a brief that was there. */
+  lastEdit(discussionId: string) {
+    const last = this.#updates(`WHERE discussion_id = ? ORDER BY rowid DESC LIMIT 1`, discussionId)[0];
+    return last?.author === "user" && !last.isFirst ? this.changes(last.id) : undefined;
+  }
+
+  changes(updateId: string) {
+    return this.#all(`SELECT before_text AS before, text FROM brief_updates WHERE id = ?`, updateId)[0] as { before: string; text: string } | undefined;
   }
 
   addDraft({ id, discussionId, status, agent, input, base, startedAt }: BriefDraft) {
@@ -136,7 +167,12 @@ export class BriefStore {
   }
 
   snapshot(): BriefWork {
-    return { drafts: this.#drafts(`WHERE rowid IN (SELECT max(rowid) FROM brief_drafts GROUP BY discussion_id UNION SELECT max(rowid) FROM brief_drafts WHERE proposal IS NOT NULL GROUP BY discussion_id)`), revisions: this.#revisions() };
+    return { updates: this.#updates(`ORDER BY rowid`), drafts: this.#drafts(`WHERE rowid IN (SELECT max(rowid) FROM brief_drafts GROUP BY discussion_id UNION SELECT max(rowid) FROM brief_drafts WHERE proposal IS NOT NULL GROUP BY discussion_id)`), revisions: this.#revisions() };
+  }
+
+  #updates(rest: string, ...values: SQLInputValue[]) {
+    const rows = this.#all(`SELECT id, discussion_id AS discussionId, run_id AS runId, author, before_text = '' AS isFirst, updated_at AS updatedAt FROM brief_updates ${rest}`, ...values) as (Omit<BriefUpdate, "isFirst"> & { isFirst: number })[];
+    return rows.map((row): BriefUpdate => ({ ...row, isFirst: row.isFirst === 1 }));
   }
 
   #drafts(where: string, ...values: SQLInputValue[]) {

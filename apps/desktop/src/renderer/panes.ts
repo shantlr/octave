@@ -1,11 +1,12 @@
 import { useState } from "react";
 
-type TogglePane = "ideas" | "studio" | "review" | "knowledge";
+type TogglePane = "ideas" | "studio" | "review" | "knowledge" | "brief";
 type Pane = { type: TogglePane } | { type: "file"; target: string };
 
 /** One pane per discussion, remembered until the window reloads. */
 export function useDiscussionPanes() {
   const [open, setOpen] = useState<Readonly<Record<string, Pane | undefined>>>({});
+  const [briefWidth, setBriefWidth] = useState<number>();
   const [reviewWidth, setReviewWidth] = useState<number>();
   // Only the latest jump is pending, even when the discussion changes.
   const [jump, setJump] = useState<{ discussionId: string; id: string }>();
@@ -23,6 +24,8 @@ export function useDiscussionPanes() {
       setJump({ discussionId, id });
       show(discussionId, { type: "review" });
     },
+    briefWidth,
+    setBriefWidth,
     reviewWidth,
     setReviewWidth,
     jump,

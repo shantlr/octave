@@ -1,0 +1,43 @@
+.column > .quiet.brief-notice { margin: -24px 0 26px -7px; padding: 5px 7px; font-size: 13px; font-weight: 550; color: var(--accent); }
+
+.brief-pane { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; background: var(--side); font-size: 14px; line-height: 1.55; }
+.brief-pane > header { flex: none; height: 60px; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 16px; white-space: nowrap; }
+.brief-pane > header h2 { flex: 1; min-width: 0; font-size: 14px; font-weight: 620; }
+.brief-pane > header button { flex: none; font-size: 12px; font-weight: 550; }
+.brief-pane > header [aria-pressed="true"] { background: var(--selected); color: var(--accent); }
+.brief-page { flex: 1; min-height: 0; margin: 0 12px; padding: 24px clamp(16px, 2.4vw, 32px); overflow-y: auto; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
+.brief-page:last-child { margin-bottom: 12px; }
+/* The card of a comment stands inside of it. */
+.brief-column { position: relative; min-height: 100%; overflow-wrap: anywhere; display: flow-root; }
+.brief-column > small { display: block; font-size: 12px; color: var(--sub); }
+.brief-column h1 { margin: 12px 0; font-size: 21px; line-height: 1.25; letter-spacing: -.5px; }
+.brief-pane .markdown { font-size: 14px; line-height: 1.55; }
+/* The headings of the document are one level lower, because the title comes first. */
+.brief-pane .markdown :is(h2, h3, h4), .brief-decisions h2 { margin: 24px 0 8px; font-size: 14px; line-height: 1.55; font-weight: 620; letter-spacing: normal; }
+.brief-pane .markdown :is(h2, h3, h4) + :is(ul, ol, p) { margin-top: 8px; }
+.brief-pane .markdown li { margin: 0; padding: 4px 0; }
+.brief-pane .markdown li > p { margin: 0; }
+.brief-pane .markdown .checks { padding: 0; list-style: none; }
+.brief-pane .markdown .checks > li { position: relative; padding-left: 20px; }
+.brief-pane .markdown .checks > li::before { content: ""; position: absolute; left: 1px; top: 10px; width: 10px; height: 10px; border: 1.5px solid #acafc5; border-radius: 3px; }
+/* Only as wide as its words, and next to the marker of an item. */
+.brief-pane .added:not(li), .brief-pane li.added > p { width: fit-content; }
+.brief-pane .added:not(li), .brief-pane li.added > * { color: #226044; background: #e8f7ef; border-radius: 4px; }
+.brief-pane [data-removed] { user-select: none; }
+.brief-pane del { color: #984149; background: #fff0ee; border-radius: 4px; }
+.brief-decisions ul { padding-left: 20px; list-style: disc; }
+.brief-decisions li { padding: 4px 0; }
+.brief-column textarea[aria-label="Edit brief"] { display: block; width: 100%; min-height: calc(100vh - 210px); padding: 10px 12px; resize: vertical; border: 1px solid #aaa4d3; border-radius: 8px; font: 13px/1.7 ui-monospace, Menlo, monospace; field-sizing: content; }
+.brief-column .problem { margin-bottom: 12px; font-size: 13px; color: var(--warning); }
+.brief-empty { max-width: 330px; margin: 18vh auto 0; text-align: center; color: var(--sub); }
+.brief-empty h1 { color: var(--ink); }
+.brief-empty p { margin-bottom: 10px; }
+.brief-design-row { width: 100%; margin-top: 24px; padding: 16px 0 4px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); border-radius: 0; text-align: left; font-size: 13px; }
+.brief-design-row > span { flex: 1; min-width: 0; }
+.brief-design-row strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief-design-row:hover strong { color: var(--accent); }
+.brief-design-row small { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); }
+.brief-design-row .thumbnail { flex: none; width: 54px; height: 39px; margin: 0; }
+.brief-pane > footer { flex: none; min-height: 58px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 12px; color: var(--sub); }
+.brief-pane .pending { font-size: 12px; font-weight: 550; color: var(--accent); background: var(--bubble); }
+.brief-pane > footer .primary { margin-left: auto; }

@@ -1,6 +1,6 @@
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
-import { emptyBrief, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
+import { resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
 import { Fragment, useEffect, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
@@ -16,6 +16,7 @@ import { useIdeas } from "./ideas/use-ideas.ts";
 import { ScopeDialog } from "./implementation/implementation-view.tsx";
 import { LaunchDialog, type LaunchIntent } from "./implementation/launch-dialog.tsx";
 import { useDiscussionPanes } from "./panes.ts";
+import { useBrief } from "./brief/use-brief.ts";
 import "./studio/studio.css";
 import { useStudio } from "./studio/use-studio.ts";
 import "./knowledge/knowledge.css";
@@ -165,6 +166,7 @@ export function App() {
   };
   const panes = useDiscussionPanes();
   const knowledge = useKnowledge(panes);
+  const brief = useBrief(panes);
   const studio = useStudio({ workspace, dispatch, panes });
   const ideas = useIdeas({ workspace, dispatch, panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
 
@@ -269,6 +271,7 @@ export function App() {
             problem={problem || promptProblem(discussion.id) || ideas.unsentProblem(discussion.id)}
             ideas={ideas}
             studio={studio}
+            brief={brief}
             panes={panes}
             onOpenIdea={(id) => openIdeas(project.id, id)}
             onPlanning={openDiscussion}
@@ -295,6 +298,9 @@ export function App() {
             panes={panes}
             ideas={ideas}
             studio={studio}
+            brief={brief}
+            onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
+            onHandoff={() => setPanel({ type: "handoff" })}
             knowledge={knowledge}
             onOpenIdea={(id) => openIdeas(project.id, id)}
             onHideList={() => setIsListShown(false)}
@@ -377,7 +383,6 @@ export function App() {
               disabled={coreStopped}
               discussion={discussion}
               workspace={workspace}
-              brief={workspace.briefs[discussion.id] ?? emptyBrief}
               agent={resolveAgent(workspace.defaultAgent, project, discussion)}
               onBrief={(brief) => dispatch({ type: "brief", discussionId: discussion.id, brief })}
               onDecide={(decision) => {

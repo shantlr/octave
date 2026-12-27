@@ -18,10 +18,10 @@ interface CommentSave {
 
 // A switch replaces the editor. Keep the original passage and edited words in this window
 // until the core accepts them or the person dismisses the failed edit.
+// Replies and the brief each have an editor of their own, so the key names both.
 const saves = new Map<string, CommentSave>();
 
-function save(note: CommentSave["note"], words: string) {
-  const { discussionId } = note.comment;
+function save(key: string, note: CommentSave["note"], words: string) {
   const problem = window.octave.saveComment({ ...note.comment, text: words.trim() }).then(
     (result) => {
       if (result.status === "accepted") return "";
@@ -30,11 +30,12 @@ function save(note: CommentSave["note"], words: string) {
     () => "Not saved. Try again.",
   );
   const entry = { note, words, problem };
-  saves.set(discussionId, entry);
+  saves.set(key, entry);
   return entry;
 }
 
-export function useCommentDraft(discussionId: string, comments: PassageComment[]) {
+export function useCommentDraft(discussionId: string, comments: PassageComment[], surface: "replies" | "brief") {
+  const key = `${surface}:${discussionId}`;
   const [note, setNote] = useState<Note>();
   const [problem, setProblem] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -51,7 +52,7 @@ export function useCommentDraft(discussionId: string, comments: PassageComment[]
   };
 
   const show = (next: Note | undefined) => {
-    if (!next && current.current && saves.get(discussionId)?.note === current.current) saves.delete(discussionId);
+    if (!next && current.current && saves.get(key)?.note === current.current) saves.delete(key);
     current.current = next;
     edit(next?.type === "write" ? next.comment.text : "");
     setProblem("");
@@ -74,12 +75,12 @@ export function useCommentDraft(discussionId: string, comments: PassageComment[]
   };
 
   useLayoutEffect(() => {
-    const entry = saves.get(discussionId);
+    const entry = saves.get(key);
     if (!entry) return;
     show(entry.note);
     edit(entry.words);
     void follow(entry);
-  }, [discussionId]);
+  }, [key]);
 
   // The IPC answer and the workspace change can arrive in either order. The composer
   // needs the saved words in the same snapshot it uses to build the message.
@@ -92,9 +93,9 @@ export function useCommentDraft(discussionId: string, comments: PassageComment[]
     const open = current.current;
     // Focus, mouse and unmount can all ask for the same save. A failed edit waits for
     // an explicit retry or new words, even if another discussion opens.
-    if (!retry && saves.get(discussionId)?.words === text.current) return Promise.resolve(false);
+    if (!retry && saves.get(key)?.words === text.current) return Promise.resolve(false);
     const words = text.current.trim();
-    if (open?.type === "write" && words && words !== open.comment.text) return follow(save(open, text.current));
+    if (open?.type === "write" && words && words !== open.comment.text) return follow(save(key, open, text.current));
     show(undefined);
     return Promise.resolve(true);
   };

@@ -107,7 +107,7 @@ test("a window cannot put a design into a brief that does not belong there", () 
     expect(octave.handle({ type: "brief.draft", discussionId: diagnostics, draftId: "draft", selection: sampleSelection, brief }), name).toEqual({ status: "rejected", problem: { reason: "unknown-design" } });
   }
   expect(octave.brief()?.artifacts ?? []).toEqual([]);
-  expect(octave.handle({ type: "workspace.get" }).briefWork).toEqual({ drafts: [], revisions: [] });
+  expect(octave.handle({ type: "workspace.get" }).briefWork).toEqual({ updates: [], drafts: [], revisions: [] });
   expect(octave.bundle("ready")).toEqual({ status: "rejected", reason: "unknown-brief" });
   octave.core.close();
 });

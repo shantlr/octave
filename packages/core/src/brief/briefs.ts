@@ -1,17 +1,29 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { briefDesign, briefSections, currentEvidence, findSelectionProblem, includedDecisions, renderBrief, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
+import { briefDesign, briefSections, currentEvidence, documentText, emptyBrief, findSelectionProblem, includedDecisions, readDocument, renderBrief, storableText, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage } from "../agent.ts";
 import type { Designs } from "../designs/designs.ts";
+import { brainstormPath, openBrainstorm } from "../designs/workspace.ts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
 import type { RunRates } from "../pricing/rates.ts";
 import type { Store } from "../store.ts";
+import { readBriefFile, writeBriefFile } from "./file.ts";
 import { buildDraftInput, renderDraftPrompt, type BuiltInput } from "./input.ts";
 import { maxReplyLength, readProposal } from "./proposal.ts";
 import type { BriefStore } from "./store.ts";
 
+/** The file has the whole text. A longer edit is only mentioned. */
+const maxEditLength = 4000;
+
 interface BriefsOptions {
   store: Store;
   designs: Designs;
+  /** Holds the workspaces with the brief files. Without it, briefs are only in the database. */
+  projectsFolder: string | undefined;
+  /** The run whose agent can write to the workspace of a discussion now. */
+  liveRunId: (discussionId: string) => string | null;
   agent: AgentConnector;
   record: RecordDiagnostic;
   /** Saves everything `work` does together, and then tells the windows. */
@@ -68,7 +80,8 @@ export class Briefs {
       case "brief.save":
         if (!store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         if (!this.#mayKeepDesign(command.discussionId, command.brief)) return { status: "rejected", reason: "unknown-design" };
-        this.#briefs.save(command.discussionId, command.brief);
+        if (this.#isOutOfDate(command.discussionId, command.brief)) return { status: "rejected", reason: "out-of-date" };
+        this.#options.change(() => this.#save(command.discussionId, command.brief));
         return { status: "accepted" };
       case "brief.inspect": {
         const { discussionId, selection } = command;
@@ -86,11 +99,12 @@ export class Briefs {
         if (!draft) return { status: "rejected", reason: "unknown-draft" };
         if (!draft.proposal?.[section].length) return { status: "rejected", reason: "not-offered" };
         if (!this.#mayKeepDesign(draft.discussionId, brief)) return { status: "rejected", reason: "unknown-design" };
+        if (this.#isOutOfDate(draft.discussionId, brief)) return { status: "rejected", reason: "out-of-date" };
         this.#options.change(() => {
           const { [section]: _, ...others } = draft.choices;
-          this.#briefs.save(draft.discussionId, brief);
+          const saved = this.#save(draft.discussionId, brief);
           this.#briefs.setChoices(draftId, choice === null ? others : { ...others, [section]: choice });
-          return [this.#changed(draftId)];
+          return [...saved, this.#changed(draftId)];
         });
         return { status: "accepted" };
       }
@@ -98,7 +112,102 @@ export class Briefs {
         return this.#approve(command);
       case "brief.bundle":
         return this.#bundle(command.revisionId);
+      case "brief.changes": {
+        const changes = this.#briefs.changes(command.updateId);
+        return changes ? { status: "loaded", ...changes } : { status: "rejected", reason: "unknown-update" };
+      }
     }
+  }
+
+  /** Takes over what an agent wrote into the brief file. Without a change, nothing happens. */
+  syncFile(discussionId: string, runId = this.#options.liveRunId(discussionId)) {
+    try {
+      const workspace = this.#workspaceOf(discussionId);
+      if (workspace) this.#readFile(discussionId, workspace, runId);
+    } catch {
+      this.#options.record("brief.file-failed", { discussionId });
+    }
+  }
+
+  /** Before an agent starts: the file has the brief that the person sees, also one from before there were files. */
+  prepareFile(discussionId: string) {
+    this.syncFile(discussionId, null);
+    try {
+      const workspace = this.#workspaceOf(discussionId);
+      const saved = this.#briefs.find(discussionId);
+      if (!workspace || !saved) return;
+      const text = documentText(saved);
+      const file = readBriefFile(workspace);
+      const hasSameText = file ? textOf(saved, file.text) === text : text === "";
+      if (!hasSameText) this.#briefs.setFileDigest(discussionId, writeBriefFile(workspace, text));
+    } catch {
+      this.#options.record("brief.file-failed", { discussionId });
+    }
+  }
+
+  /** For the agent. Otherwise it can take a line of the person for an old one, and replace it with what it knows from elsewhere. */
+  describeEdit(discussionId: string) {
+    const edit = this.#briefs.lastEdit(discussionId);
+    if (!edit) return undefined;
+    const [before, after] = [edit.before.split("\n"), edit.text.split("\n")];
+    const only = (lines: string[], others: string[]) => lines.filter((line) => line.trim() && !others.includes(line)).map((line) => `> ${line}`);
+    const [added, removed] = [only(after, before), only(before, after)];
+    const lines = [...(added.length ? ["They wrote:", ...added] : []), ...(removed.length ? ["They removed:", ...removed] : [])].join("\n");
+    const rule = "The person edited ./brief/brief.md after your last change of it. Their edit is a decision. Keep it, also where project knowledge or another line of the brief says something else, until they decide otherwise in this discussion.";
+    // They can also have put everything back.
+    if (!lines) return undefined;
+    return lines.length <= maxEditLength ? `${rule}\n${lines}` : rule;
+  }
+
+  /** The folder is never created here. A closed discussion can be in an archive, and a new folder would stand in its way. */
+  #workspaceOf(discussionId: string) {
+    const { projectsFolder, store } = this.#options;
+    const discussion = store.findDiscussion(discussionId);
+    if (!projectsFolder || !discussion || discussion.closedAt !== null) return undefined;
+    const parts = brainstormPath(projectsFolder, discussion.homeProjectId, discussionId);
+    return parts && existsSync(join(dirname(projectsFolder), ...parts)) ? openBrainstorm(projectsFolder, discussion.homeProjectId, discussionId) : undefined;
+  }
+
+  #readFile(discussionId: string, workspace: string, runId: string | null) {
+    const file = readBriefFile(workspace);
+    // An agent can empty or remove the file before it writes a new one. The brief stays until there are other words.
+    if (!file || file.text.trim() === "" || file.digest === this.#briefs.fileDigest(discussionId)) return;
+    const saved = this.#briefs.find(discussionId) ?? emptyBrief;
+    const next = readDocument(saved, contentOf(file.text));
+    if (!next) return this.#options.record("brief.file-unreadable", { discussionId });
+    const [before, text] = [documentText(saved), documentText(next)];
+    this.#options.change(() => {
+      const brief = before === text ? saved : { ...next, agentVersion: saved.agentVersion + 1 };
+      this.#briefs.save(discussionId, brief);
+      this.#briefs.setFileDigest(discussionId, file.digest);
+      if (before === text) return [];
+      return [{ type: "brief.changed", update: this.#addUpdate(discussionId, runId, "agent", before, text), brief }];
+    });
+  }
+
+  /** What a window saves is based on the brief that it shows. The file comes first, because the agent can have changed it a moment ago. */
+  #isOutOfDate(discussionId: string, { agentVersion }: Brief) {
+    this.syncFile(discussionId);
+    return agentVersion !== (this.#briefs.find(discussionId) ?? emptyBrief).agentVersion;
+  }
+
+  /** Every change by the person goes through here, so the agent always finds it in the file. */
+  #save(discussionId: string, brief: Brief): WorkspaceChange[] {
+    const [before, text] = [documentText(this.#briefs.find(discussionId) ?? emptyBrief), documentText(brief)];
+    this.#briefs.save(discussionId, brief);
+    if (before === text) return [];
+    try {
+      const workspace = this.#workspaceOf(discussionId);
+      if (workspace) this.#briefs.setFileDigest(discussionId, writeBriefFile(workspace, text));
+    } catch {
+      // The database has it, and the next run writes the file again.
+      this.#options.record("brief.file-failed", { discussionId });
+    }
+    return [{ type: "brief.changed", update: this.#addUpdate(discussionId, null, "user", before, text), brief: null }];
+  }
+
+  #addUpdate(discussionId: string, runId: string | null, author: "agent" | "user", before: string, text: string) {
+    return this.#briefs.addUpdate({ id: `update-${randomUUID()}`, discussionId, runId, author, updatedAt: new Date().toISOString() }, before, text);
   }
 
   isDrafting(discussionId: string) {
@@ -159,6 +268,7 @@ export class Briefs {
     const existing = this.#briefs.findDraft(draftId);
     if (existing) return existing.discussionId === discussionId ? { status: "accepted", duplicate: true } : { status: "rejected", problem: { reason: "id-conflict" } };
     if (!this.#mayKeepDesign(discussionId, brief)) return { status: "rejected", problem: { reason: "unknown-design" } };
+    if (this.#isOutOfDate(discussionId, brief)) return { status: "rejected", problem: { reason: "out-of-date" } };
     if (this.isDrafting(discussionId)) return { status: "rejected", problem: { reason: "draft-active" } };
     const built = this.#read(discussionId, brief);
     const problem = this.#problemWith(selection, built);
@@ -169,9 +279,9 @@ export class Briefs {
     const research = this.#canResearch(selection.backendId);
     const live: LiveDraft = { research, id: draftId, discussionId, isLive: false, connection: undefined, lastSequence: 0, reply: "", problem: undefined, timer: undefined, startedAt: Date.now() };
     change(() => {
-      this.#briefs.save(discussionId, brief);
+      const saved = this.#save(discussionId, brief);
       this.#briefs.addDraft({ id: draftId, discussionId, status: "running", failure: null, agent: selection, effectiveAgent: null, usage: null, input, base, proposal: null, droppedItems: 0, choices: {}, startedAt: new Date().toISOString() });
-      return [this.#changed(draftId)];
+      return [...saved, this.#changed(draftId)];
     });
     this.#live.set(draftId, live);
     record("brief.started", { discussionId, agentRunId: draftId, backendId: selection.backendId });
@@ -305,6 +415,7 @@ export class Briefs {
     if (existing) return existing.discussionId === discussionId && existing.markdown === markdown ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
     if (brief.goal.trim() === "") return { status: "rejected", reason: "goal-missing" };
     if (!this.#hasOwnDesign(discussionId, brief)) return { status: "rejected", reason: "unknown-design" };
+    if (this.#isOutOfDate(discussionId, brief)) return { status: "rejected", reason: "out-of-date" };
     const { decisions } = store.handoffRecords(discussionId);
     // The user approves what is on screen. A window that is behind would approve something else.
     if (renderBrief({ discussion, projects: store.projects(), decisions, brief }) !== markdown) return { status: "rejected", reason: "out-of-date" };
@@ -320,11 +431,11 @@ export class Briefs {
         artifacts: brief.artifacts,
         approvedAt: new Date().toISOString(),
       };
-      this.#briefs.save(discussionId, brief);
+      const saved = this.#save(discussionId, brief);
       // Studio can replace a page in place without changing its revision ID.
       const design = briefDesign(brief);
       this.#briefs.addRevision(revision, design ? store.designs.html(design.revision!)! : null);
-      return [{ type: "brief.approved", revision }];
+      return [...saved, { type: "brief.approved", revision }];
     });
     record("brief.approved", { discussionId });
     return { status: "accepted" };
@@ -333,4 +444,12 @@ export class Briefs {
   #changed(draftId: string): WorkspaceChange {
     return { type: "brief.draft-changed", draft: this.#briefs.findDraft(draftId) as BriefDraft };
   }
+}
+
+/** Agents like to start with a title. The discussion has one already. */
+const contentOf = (text: string) => storableText(text).replace(/^\s*#[ \t].*(?:\n|$)/, "");
+
+function textOf(saved: Brief, file: string) {
+  const brief = readDocument(saved, contentOf(file));
+  return brief && documentText(brief);
 }

@@ -1,11 +1,13 @@
-import { branchNameOf, briefLines, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
 import { LaunchDialog } from "../implementation/launch-dialog.tsx";
 import { useLaunchRepository } from "../implementation/launch-repository.tsx";
 import { explainLaunch } from "../implementation/words.ts";
+import { Markdown } from "../markdown.tsx";
 import { DesignChoice } from "./design-choice.tsx";
-import { documentText, lists, readDocument } from "./document.ts";
+import { lists } from "./document.ts";
+import { conflictText, saveDocument } from "./save-document.ts";
 import { Settings } from "./settings.tsx";
 import type { useDraft } from "./use-draft.ts";
 import { describeFailure, describeProblem, sectionNames } from "./words.ts";
@@ -25,12 +27,12 @@ interface Props {
   pending: boolean;
   status: string;
   onApprove: (after: (revision: BriefRevision) => void) => Promise<void>;
-  onSave: (brief: Brief) => void;
+  onBrief: (brief: Brief) => void;
   onOpen: (id: string) => void;
   onClose: () => void;
 }
 
-export function CompactHandoff({ discussion, workspace, brief, agent, design, latest, ready, drafting, busy, pending, disabled, status, onApprove, onSave, onOpen, onClose }: Props) {
+export function CompactHandoff({ discussion, workspace, brief, agent, design, latest, ready, drafting, busy, pending, disabled, status, onApprove, onBrief, onOpen, onClose }: Props) {
   const projectIds = [discussion.homeProjectId, ...discussion.linkedProjectIds];
   const { repository, branch, base, launch, refreshing } = useLaunchRepository(workspace, projectIds);
   const project = workspace.projects.find(({ id }) => id === (repository?.projectId ?? discussion.homeProjectId));
@@ -44,9 +46,12 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
   const [launchId] = useState(() => `launch-${crypto.randomUUID()}`);
   const [text, edit] = useState<string>();
   const pen = useRef<HTMLButtonElement>(null);
+  /** The brief that the text started from. */
+  const startedFrom = useRef(0);
+  const [saving, setSaving] = useState(false);
   const editing = text !== undefined;
   const empty = !brief.goal.trim();
-  const locked = starting || pending || disabled;
+  const locked = starting || pending || saving || disabled;
   const decisions = includedDecisions({ discussion, decisions: workspace.decisions, brief });
   const repositoryName = repository && branch ? repository.name + " / " + branchNameOf(branch.ref) : "";
   const configure = !launch || !selection || findSelectionProblem(workspace.catalog, selection);
@@ -57,19 +62,30 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
   ));
   const cannotSubmit = busy || locked || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing);
 
+  // The text field takes the focus with it, and the shortcuts of the dialog need the focus inside.
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editing) pen.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   const cancel = () => {
     edit(undefined);
     setProblem("");
-    requestAnimationFrame(() => pen.current?.focus());
   };
   const submit = () => {
     if (cannotSubmit) return;
     setProblem("");
     if (editing) {
-      const next = readDocument(brief, text);
-      if (!next?.goal) return setProblem(next ? "Enter the goal before the first heading." : "A section is too long. Shorten it before saving.");
-      onSave(next);
-      cancel();
+      setSaving(true);
+      void saveDocument(discussion.id, brief, text, startedFrom.current).then((result) => {
+        setSaving(false);
+        if (result.status === "saved") {
+          onBrief(result.brief);
+          return cancel();
+        }
+        if (result.status === "conflict") startedFrom.current = result.agentVersion;
+        setProblem(result.status === "conflict" ? conflictText : result.problem);
+      });
     } else if (empty) {
       void drafting.start();
     } else {
@@ -102,16 +118,19 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
     <header>
       <strong>Handoff</strong>
       {repositoryName && <small title={"New worktree from " + repositoryName}><svg width="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="4" r="2"/><path d="M5 6v8M15 6c0 7-10 2-10 8"/></svg>{repositoryName}</small>}
-      {!busy && !editing && <button ref={pen} className="quiet" title="Edit brief" aria-label="Edit brief" disabled={locked} onClick={() => edit(documentText(brief))}><Icon name="pen" /></button>}
+      {!busy && !editing && <button ref={pen} className="quiet" title="Edit brief" aria-label="Edit brief" disabled={locked} onClick={() => {
+        startedFrom.current = brief.agentVersion;
+        edit(documentText(brief));
+      }}><Icon name="pen" /></button>}
     </header>
     {editing && <nav><Icon name="sparkle" />Editing draft</nav>}
     <article>
       <h1>{discussion.title}</h1>
       {busy ? <div className="loading-brief" role="status" aria-label="Generating brief">
         {[97,58,29,73,61,68,51,21,44].map((width, i) => <i key={width} className={i === 2 || i === 7 ? "heading" : i > 2 && i < 7 ? "point" : ""} style={{width: width+"%"}} />)}
-      </div> : editing ? <textarea autoFocus aria-label="Brief" value={text} onChange={(event) => edit(event.target.value)} /> :
+      </div> : editing ? <textarea autoFocus aria-label="Brief" readOnly={saving} value={text} onChange={(event) => edit(event.target.value)} /> :
       <div aria-label="Brief preview">
-        <p>{brief.goal}</p>
+        <Markdown text={brief.goal} entryId={null} comments={undefined} />
         {lists.map((key) => briefLines(brief[key]).length > 0 && <Fragment key={key}>
           <h2>{sectionNames[key]}</h2>
           <ul>{briefLines(brief[key]).map((line, i) => <li key={i}>{line}</li>)}</ul>
@@ -129,7 +148,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
       {busy ? <><small>Drafting…</small><button className="quiet" disabled={drafting.isStarting || latest?.status === "stopping"} onClick={() => void drafting.stop()}>Stop</button></> : <>
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}
         <button className="primary" aria-keyshortcuts="Meta+Enter Control+Enter" disabled={cannotSubmit} onClick={submit}>
-          {editing ? "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : ready ? "Start implementation" : configure ? "Approve & configure" : "Approve & start"}<kbd aria-hidden>⌘↵</kbd>
+          {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : ready ? "Start implementation" : configure ? "Approve & configure" : "Approve & start"}<kbd aria-hidden>⌘↵</kbd>
         </button>
       </>}
     </footer>

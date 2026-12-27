@@ -1,6 +1,5 @@
-import { emptyBrief, maxMessageLength, type Brief, type BriefDraft } from "@octave/contracts";
+import { documentText, emptyBrief, maxMessageLength, readDocument, type Brief, type BriefDraft } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { documentText, readDocument } from "../src/renderer/handoff/document.ts";
 import { applyBriefChange, briefWorkOf } from "../src/renderer/handoff/brief-state.ts";
 import { addItems, openSections, replaceItems } from "../src/renderer/handoff/merge.ts";
 
@@ -31,7 +30,7 @@ test("a section is open while it has something new and no choice", () => {
 test("suggestions stay while a later request runs or fails", () => {
   const draft = (id: string, more: Partial<BriefDraft>) => ({ id, discussionId: "d", proposal: null, ...more }) as BriefDraft;
   const proposal = { goal: [], openQuestions: [], acceptanceChecks: [], ruledOut: [], parked: [] };
-  const work = [draft("one", { status: "completed", proposal }), draft("two", { status: "running" }), draft("two", { status: "failed" }), draft("three", { discussionId: "other" })].reduce((work, changed) => applyBriefChange(work, { type: "brief.draft-changed", draft: changed }), { drafts: [], revisions: [] } as Parameters<typeof applyBriefChange>[0]);
+  const work = [draft("one", { status: "completed", proposal }), draft("two", { status: "running" }), draft("two", { status: "failed" }), draft("three", { discussionId: "other" })].reduce((work, changed) => applyBriefChange(work, { type: "brief.draft-changed", draft: changed }), { updates: [], drafts: [], revisions: [] } as Parameters<typeof applyBriefChange>[0]);
   expect(briefWorkOf(work, "d")).toMatchObject({ latest: { id: "two", status: "failed" }, suggested: { id: "one" } });
 });
 

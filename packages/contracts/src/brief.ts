@@ -52,9 +52,11 @@ export interface Brief {
   includedNoteIds: string[];
   evidence: BriefEvidence[];
   artifacts: ArtifactReference[];
+  /** How often the agent changed the file so far. The core refuses a brief that is based on an older one, so neither side overwrites the other unseen. */
+  agentVersion: number;
 }
 
-export const emptyBrief: Brief = { goal: "", openQuestions: "", acceptanceChecks: "", ruledOut: "", parked: "", excludedDecisionIds: [], includedNoteIds: [], evidence: [], artifacts: [] };
+export const emptyBrief: Brief = { goal: "", openQuestions: "", acceptanceChecks: "", ruledOut: "", parked: "", excludedDecisionIds: [], includedNoteIds: [], evidence: [], artifacts: [], agentVersion: 0 };
 
 /** One record as the agent gets it. */
 export interface DraftSource extends BriefReference {
@@ -139,13 +141,30 @@ export interface BriefRevision {
   approvedAt: string;
 }
 
+/** One change of the text. What an agent writes during a run counts as one, unless the person edits in between. */
+export interface BriefUpdate {
+  id: string;
+  discussionId: string;
+  /** The run that wrote it. `null` for the person, and for a file that changed outside of a run. */
+  runId: string | null;
+  author: "agent" | "user";
+  /** There was no text before. */
+  isFirst: boolean;
+  /** ISO time. */
+  updatedAt: string;
+}
+
 export interface BriefWork {
+  /** Oldest first. Their text comes with `brief.changes`. */
+  updates: BriefUpdate[];
   /** Of each discussion the latest request, and the latest one with suggestions. A failed request leaves those alone. */
   drafts: BriefDraft[];
   revisions: BriefRevision[];
 }
 
-export type BriefChange = { type: "brief.draft-changed"; draft: BriefDraft } | { type: "brief.approved"; revision: BriefRevision };
+export type BriefChange = { type: "brief.draft-changed"; draft: BriefDraft } | { type: "brief.approved"; revision: BriefRevision }
+  /** `brief` is `null` when a window wrote it, because that window can be further ahead by now. */
+  | { type: "brief.changed"; update: BriefUpdate; brief: Brief | null };
 
 /** Why no draft can start. */
 export type DraftProblem =
@@ -168,7 +187,9 @@ export type BriefCommand =
   /** `markdown` is what the user sees. It is refused when it is not what the core would write. */
   | { type: "brief.approve"; discussionId: string; revisionId: string; brief: Brief; markdown: string }
   /** An approved brief with the design that it names, whatever was approved since. */
-  | { type: "brief.bundle"; revisionId: string };
+  | { type: "brief.bundle"; revisionId: string }
+  /** The whole text before and after one change. */
+  | { type: "brief.changes"; updateId: string };
 
 /** `design.html` is the page that the Studio exports, never the markup as it was written. The rest comes from the records of the core. */
 export interface BriefExportCommand {
@@ -188,14 +209,15 @@ type BundleProblem = { status: "rejected"; reason: "unknown-brief" | "missing-de
 type Result<Reason extends string> = { status: "accepted" } | { status: "rejected"; reason: Reason };
 
 export interface BriefResults {
-  /** `unknown-design`: a design of another discussion, one that was never approved, or none at all. */
-  "brief.save": Result<"unknown-discussion" | "unknown-design">;
+  /** `out-of-date`: the agent changed the brief since. `unknown-design`: a design of another discussion, one that was never approved, or none at all. */
+  "brief.save": Result<"unknown-discussion" | "unknown-design" | "out-of-date">;
   "brief.inspect": { status: "loaded"; input: DraftInput; problem: DraftProblem | null } | { status: "rejected"; reason: "unknown-discussion" };
-  "brief.draft": { status: "accepted"; duplicate: boolean } | { status: "rejected"; problem: DraftProblem | { reason: "unknown-discussion" | "unknown-design" | "draft-active" | "id-conflict" } };
+  "brief.draft": { status: "accepted"; duplicate: boolean } | { status: "rejected"; problem: DraftProblem | { reason: "unknown-discussion" | "unknown-design" | "out-of-date" | "draft-active" | "id-conflict" } };
   "brief.cancel-draft": Result<"unknown-draft" | "already-finished">;
-  "brief.choose": Result<"unknown-draft" | "not-offered" | "unknown-design">;
+  "brief.choose": Result<"unknown-draft" | "not-offered" | "unknown-design" | "out-of-date">;
   "brief.approve": Result<"unknown-discussion" | "goal-missing" | "out-of-date" | "unknown-design" | "id-conflict">;
   "brief.bundle": { status: "loaded"; bundle: BriefBundle } | BundleProblem;
+  "brief.changes": { status: "loaded"; before: string; text: string } | { status: "rejected"; reason: "unknown-update" };
   /** `folder` is the name of the new folder. `incomplete`: it could not be written, and what is there could not be removed. */
   "brief.export-folder": { status: "saved" | "incomplete"; folder: string } | { status: "cancelled" | "failed" } | BundleProblem;
 }
@@ -207,6 +229,7 @@ export interface BriefBridge {
   choose(draftId: string, section: BriefSection, choice: SuggestionChoice | null, brief: Brief): Promise<BriefResults["brief.choose"]>;
   approve(discussionId: string, revisionId: string, brief: Brief, markdown: string): Promise<BriefResults["brief.approve"]>;
   bundle(revisionId: string): Promise<BriefResults["brief.bundle"]>;
+  changes(updateId: string): Promise<BriefResults["brief.changes"]>;
   /** The person picks where the new folder goes in a system dialog. */
   exportFolder(revisionId: string, design: BriefExportCommand["design"]): Promise<BriefResults["brief.export-folder"]>;
 }
@@ -318,6 +341,9 @@ export function parseBriefCommand(input: Record<string, unknown>, read: CommandR
     case "brief.bundle":
       read.fields("revisionId");
       return { type: "brief.bundle", revisionId: id("revisionId") };
+    case "brief.changes":
+      read.fields("updateId");
+      return { type: "brief.changes", updateId: id("updateId") };
     case "brief.export-folder": {
       read.fields("revisionId", "design");
       if (input["design"] === null) return { type: "brief.export-folder", revisionId: id("revisionId"), design: null };
@@ -370,5 +396,6 @@ function parseBrief(value: unknown, read: CommandReader): Brief {
       const line = (part: unknown, name: string) => read.text(part, name).replace(/\s+/g, " ").trim() || read.refuse(`Invalid ${name}`);
       return { id: read.id(id, "id"), kind: line(kind, "kind"), label: line(label, "label"), revision: revision === null ? null : read.id(revision, "revision") };
     }),
+    agentVersion: typeof input["agentVersion"] === "number" && Number.isSafeInteger(input["agentVersion"]) && input["agentVersion"] >= 0 ? input["agentVersion"] : read.refuse("Invalid agentVersion"),
   };
 }

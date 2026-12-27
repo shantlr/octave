@@ -1,0 +1,260 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+
+type Window = { octave: OctaveBridge };
+const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+const pane = (octave: Instance) => octave.page.getByRole("complementary", { name: "Brief", exact: true });
+const inPane = (octave: Instance, name: string | RegExp) => pane(octave).getByRole("button", { name, exact: true });
+const toggle = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Brief", exact: true });
+const text = (octave: Instance) => pane(octave).locator("[data-brief]");
+const note = (octave: Instance) => pane(octave).getByRole("textbox", { name: "Comment", exact: true });
+const chips = (octave: Instance) => octave.page.getByRole("list", { name: "Comments in this draft" }).getByRole("listitem");
+const editor = (octave: Instance) => pane(octave).getByRole("textbox", { name: "Edit brief" });
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height] as const);
+const marked = (octave: Instance) => octave.page.evaluate(() => [...((globalThis as unknown as { CSS: { highlights: Map<string, Set<unknown>> } }).CSS.highlights.get("comment") ?? [])].map(String));
+
+const first = `Let people widen the file tree in Review to read long paths while keeping the diff visible.
+
+## Open questions
+- Should Review remember the width?
+
+## Acceptance checks
+- [ ] Drag the divider to resize the file tree.
+- [ ] Keep the diff visible at the widest setting.
+`;
+const second = `Let people widen the file tree in Review to read long paths while keeping the diff visible.
+
+## Acceptance checks
+- [ ] Drag the divider to resize the file tree.
+- [ ] Keep the diff visible at the widest setting.
+- [ ] Double-click the divider to restore the default width.
+
+## Parked for later
+- Remember the sidebar width between sessions.
+`;
+
+const fileOf = (lab: Lab, profile: string) => join(lab.root, "profiles", profile, "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "brief", "brief.md");
+
+async function start(octave: Instance, words: string) {
+  const count = await octave.page.locator(".bubble").count();
+  await octave.message.fill(words);
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(octave.page.locator(".bubble")).toHaveCount(count + 1);
+}
+
+function write(file: string, words: string) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, words);
+}
+
+/** One reply, in which the agent writes the brief. */
+async function reply(octave: Instance, file: string, words: string, brief: string) {
+  await start(octave, words);
+  write(file, brief);
+  await octave.finishLatest(4);
+  await expect(octave.message).toHaveValue("");
+}
+
+/** With the mouse, inside of one text node of the pane. */
+async function select(octave: Instance, words: string) {
+  const { left, right, y } = await pane(octave).locator(".brief-column").evaluate((column, wanted) => {
+    const { document } = globalThis as any;
+    const walker = document.createTreeWalker(column, 4);
+    while (walker.nextNode()) {
+      const at = walker.currentNode.data.indexOf(wanted);
+      if (at === -1) continue;
+      const range = document.createRange();
+      range.setStart(walker.currentNode, at);
+      range.setEnd(walker.currentNode, at + wanted.length);
+      const rect = range.getClientRects()[0];
+      return { left: rect.left, right: rect.right, y: rect.top + rect.height / 2 };
+    }
+    throw new Error(`Not in the brief: ${wanted}`);
+  }, words);
+  const { mouse } = octave.page;
+  await mouse.move(left + 0.5, y);
+  await mouse.down();
+  await mouse.move((left + right) / 2, y, { steps: 3 });
+  await mouse.move(right, y, { steps: 3 });
+  await mouse.up();
+}
+
+async function comment(octave: Instance, words: string, thought: string) {
+  await select(octave, words);
+  await expect(note(octave)).toBeFocused();
+  await octave.page.keyboard.type(thought);
+  await octave.page.keyboard.press("ControlOrMeta+Enter");
+  await expect(note(octave)).toHaveCount(0);
+}
+
+test("the brief grows with the discussion, takes comments and edits, and is approved by the person alone", async ({ lab }) => {
+  const octave = await lab.open("living-brief");
+  const file = fileOf(lab, "living-brief");
+  await resize(octave, 1440, 900);
+  await octave.row("Octave", "Agent diagnostics").click();
+
+  await test.step("without a brief, the pane says how one comes about", async () => {
+    await toggle(octave).click();
+    await expect(pane(octave)).toContainText("No brief yet");
+    await expect(inPane(octave, /Review handoff/)).toHaveCount(0);
+    await octave.screenshot("brief-1-empty");
+    await inPane(octave, "Close brief").click();
+  });
+
+  await test.step("the agent writes it during a reply", async () => {
+    await start(octave, "Long paths are cut off in Review. Let people drag the edge of the file tree.");
+    write(file, first);
+    const notice = octave.page.getByRole("button", { name: "Brief written · Open" });
+    // Already before the reply ends.
+    await expect(notice).toBeVisible();
+    await octave.finishLatest(4);
+    await notice.click();
+    await expect(text(octave)).toContainText("Should Review remember the width?");
+    await expect(pane(octave).locator(".checks > li")).toHaveCount(2);
+    await expect(inPane(octave, "Changes")).toHaveCount(0);
+    expect((await workspace(octave)).briefWork.revisions).toEqual([]);
+    await octave.screenshot("brief-2-written");
+  });
+
+  await test.step("a later decision changes parts of it, and the notice leads to them", async () => {
+    await reply(octave, file, "Double-click to reset too. Remembering the width can wait.", second);
+    await octave.page.getByRole("button", { name: "Brief updated · View changes" }).click();
+    await expect(pane(octave).locator(".added")).toHaveText(["Double-click the divider to restore the default width.", "Parked for later", "Remember the sidebar width between sessions."]);
+    await expect(pane(octave).locator("[data-removed]")).toHaveText(["Open questions", "Should Review remember the width?"]);
+    await octave.screenshot("brief-3-changes");
+  });
+
+  await test.step("passages take comments, with the changes marked as well as without", async () => {
+    await comment(octave, "restore the default width", "Which width is that?");
+    await expect(chips(octave)).toHaveText(["Brief · Which width is that?"]);
+    await inPane(octave, "Changes").click();
+    await expect(pane(octave).locator(".added")).toHaveCount(0);
+    expect(await marked(octave)).toEqual(["restore the default width"]);
+    await comment(octave, "file tree in Review", "Also in Studio?");
+    await expect(chips(octave)).toHaveText(["Brief · Also in Studio?", "Brief · Which width is that?"]);
+    expect((await marked(octave)).sort()).toEqual(["file tree in Review", "restore the default width"]);
+    await octave.screenshot("brief-4-comments");
+  });
+
+  await test.step("a message waits for a note that is still open", async () => {
+    await select(octave, "Drag the divider");
+    await expect(note(octave)).toBeFocused();
+    await octave.page.keyboard.type("Not finished");
+    await expect(octave.page.locator(".composer [role=status]")).toHaveText("Save or cancel the comment before sending.");
+    await expect(octave.page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await octave.screenshot("brief-5-note");
+    await pane(octave).getByRole("button", { name: /^Cancel/ }).click();
+    await expect(octave.page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  });
+
+  await test.step("the quote stays when the brief changes before the comments are sent", async () => {
+    await start(octave, "");
+    const sent = octave.page.locator(".bubble").last();
+    await expect(sent).toContainText("file tree in Review");
+    await expect(sent).toContainText("Which width is that?");
+    await expect(chips(octave)).toHaveCount(0);
+    const { entries } = await workspace(octave);
+    expect(entries.at(-1)!.text).toBe("> file tree in Review\n\n(From the brief)\n\nAlso in Studio?\n\n> restore the default width\n\n(From the brief)\n\nWhich width is that?");
+    await comment(octave, "Drag the divider", "By how much?");
+    write(file, second.replace("Drag the divider to resize", "Pull the edge to resize"));
+    await octave.finishLatest(4);
+    await expect(text(octave)).toContainText("Pull the edge");
+    expect(await marked(octave)).toEqual([]);
+    await octave.page.getByRole("button", { name: "Edit comment: By how much?" }).click();
+    await expect(pane(octave).locator(".note blockquote")).toHaveText("Drag the divider");
+    await expect(pane(octave).locator(".note")).toContainText("From an earlier version of the brief.");
+    await octave.screenshot("brief-6-earlier-quote");
+    await octave.page.keyboard.press("Escape");
+    await octave.page.getByRole("button", { name: "Remove comment: By how much?" }).click();
+  });
+
+  await test.step("an edit reaches the file, and words are not lost when the agent was faster", async () => {
+    await inPane(octave, "Edit").click();
+    await expect(editor(octave)).toBeFocused();
+    await editor(octave).fill((await editor(octave).inputValue()).replace("Let people widen", "Let everyone widen"));
+    await octave.screenshot("brief-7-edit");
+    // The words outlive the pane.
+    await inPane(octave, "Close brief").click();
+    await toggle(octave).click();
+    await octave.page.keyboard.press("Tab");
+    await editor(octave).press("ControlOrMeta+Enter");
+    await expect(pane(octave)).toContainText("Edited by you");
+    expect(readFileSync(file, "utf8")).toContain("Let everyone widen");
+
+    await inPane(octave, "Edit").click();
+    await editor(octave).fill("Mine.\n\n## Open questions\n- Mine?");
+    await start(octave, "One more thing.");
+    write(file, "Theirs.\n");
+    await octave.finishLatest(4);
+    await expect.poll(async () => (await workspace(octave)).briefs[fixtureIds.diagnostics]?.goal).toBe("Theirs.");
+    await inPane(octave, "Save").click();
+    await expect(pane(octave).getByRole("alert")).toContainText("The agent updated the brief while you were editing.");
+    await expect(editor(octave)).toHaveValue("Mine.\n\n## Open questions\n- Mine?");
+    await octave.screenshot("brief-8-conflict");
+    await inPane(octave, "Save").click();
+    await expect(text(octave)).toContainText("Mine?");
+    expect(readFileSync(file, "utf8")).toBe("Mine.\n\n## Open questions\n- Mine?\n");
+  });
+
+  await test.step("an older notice shows its own change, and the way back", async () => {
+    await octave.page.getByRole("button", { name: "Brief updated · View changes" }).first().click();
+    await expect(pane(octave).locator(".added").first()).toContainText("Double-click");
+    await expect(pane(octave)).toContainText("As of");
+    await octave.screenshot("brief-9-older-change");
+    await inPane(octave, "Show current").click();
+    await expect(text(octave)).toContainText("Mine?");
+  });
+
+  await test.step("an approved design and the decisions stand below the text, and the design leads to the Studio", async () => {
+    await octave.page.evaluate(async (discussionId) => {
+      const { designs, saveDecision } = (globalThis as unknown as Window).octave;
+      await designs.add({ revisionId: "tree", discussionId, title: "Review file tree", html: "<html><body style='background:#e8e8fd'><h1>File tree</h1></body></html>", source: { kind: "paste" }, place: { type: "separate" } });
+      await designs.approve("approval-tree", "tree");
+      await saveDecision({ id: "decision-tree", discussionId, sourceEntryId: null, text: "The divider is the drag target", rationale: "The tree stays compact", status: "active" });
+    }, fixtureIds.diagnostics);
+    await expect(pane(octave).getByRole("region", { name: "Decisions" })).toContainText("The divider is the drag target · The tree stays compact");
+    await expect(pane(octave)).toContainText("1 design included");
+    await octave.screenshot("brief-14-design");
+    await inPane(octave, /Review file tree/).click();
+    await expect(octave.page.getByRole("complementary", { name: "Design Studio" })).toContainText("Review file tree");
+    await toggle(octave).click();
+  });
+
+  await test.step("the person approves, and the agent cannot change what was approved", async () => {
+    await pane(octave).getByRole("region", { name: "Brief text" }).focus();
+    await octave.page.keyboard.press("ControlOrMeta+Enter");
+    const handoff = octave.page.getByRole("dialog", { name: "Handoff" });
+    await expect(handoff).toContainText("Mine.");
+    await octave.screenshot("brief-10-handoff");
+    await handoff.getByRole("button", { name: /^Approve &/ }).click();
+    await expect.poll(async () => (await workspace(octave)).briefWork.revisions.length).toBe(1);
+    await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
+    await octave.page.keyboard.press("Escape");
+    await expect(octave.page.locator("dialog")).toHaveCount(0);
+    await expect(pane(octave)).toContainText("Ready 1 · Approved");
+    await octave.screenshot("brief-11-approved");
+    const { briefWork } = await workspace(octave);
+    await reply(octave, file, "Let us add one thing.", "Mine, and more.\n");
+    await expect(pane(octave)).toContainText("Draft, changed since Ready 1");
+    expect((await workspace(octave)).briefWork.revisions).toEqual(briefWork.revisions);
+    await octave.screenshot("brief-12-after-approval");
+  });
+
+  await test.step("all of it is there after a restart, also in a small window", async () => {
+    await octave.quit();
+    const again = await lab.open("living-brief");
+    await again.row("Octave", "Agent diagnostics").click();
+    await resize(again, 820, 620);
+    await toggle(again).click();
+    await expect(text(again)).toHaveText("Mine, and more.");
+    await expect(again.page.getByRole("button", { name: "Brief updated · View changes" })).not.toHaveCount(0);
+    const [box, conversation] = [(await pane(again).boundingBox())!, (await again.page.locator(".conversation").boundingBox())!];
+    expect(conversation.width).toBeGreaterThanOrEqual(320);
+    expect(box.x + box.width).toBeLessThanOrEqual(821);
+    await again.screenshot("brief-13-small");
+    await again.quit();
+  });
+});

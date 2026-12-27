@@ -1,8 +1,8 @@
 import { renderCodeComment, type CodeComment } from "./review.ts";
 
-/** A part of a reply as it is shown. It refers to the rendered text, not to the Markdown behind it. */
+/** A part of a reply or of the brief as it is shown. It refers to the rendered text, not to the Markdown behind it. */
 export interface Passage {
-  /** Offsets in the rendered text of the whole reply. */
+  /** Offsets in the rendered text of the whole reply or brief. */
   start: number;
   end: number;
   /** The rendered text between them. */
@@ -16,8 +16,8 @@ export interface Passage {
 export interface PassageComment extends Passage {
   id: string;
   discussionId: string;
-  /** The agent reply may still grow. The quote records what was visible at selection time. */
-  entryId: string;
+  /** The agent reply may still grow. `null` for the brief of the discussion, which can change. The quote records what was visible at selection time. */
+  entryId: string | null;
   text: string;
 }
 
@@ -48,10 +48,11 @@ export function isInPlace(text: string, { start, end, quote, place, places }: Pa
 /** The message as the agent gets it and as the discussion keeps it. Without comments, it is the text as it was typed. */
 export function renderMessage(text: string, comments: readonly PassageComment[], codeComments: readonly CodeComment[] = []) {
   if (comments.length + codeComments.length === 0) return text;
-  const notes = comments.map(({ quote, place, places, text: note }) => {
+  const notes = comments.map(({ entryId, quote, place, places, text: note }) => {
     const passage = `> ${quote.replaceAll("\n", "\n> ")}`;
     // Only the place tells two passages with the same words apart.
-    const which = places > 1 ? `\n\n(Place ${place} of ${places} with these words in the reply)` : "";
+    const where = entryId === null ? "brief" : "reply";
+    const which = places > 1 ? `\n\n(Place ${place} of ${places} with these words in the ${where})` : entryId === null ? "\n\n(From the brief)" : "";
     return `${passage}${which}\n\n${note}`;
   });
   return [...notes, ...codeComments.map(renderCodeComment), ...(text.trim() === "" ? [] : [`---\n\n${text}`])].join("\n\n");

@@ -1,9 +1,9 @@
-import { designReference, briefFileName, briefSections, maxMessageLength, renderBrief, withDesign, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice, type WorkspaceSnapshot } from "@octave/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { briefFileName, briefSections, maxMessageLength, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice, type WorkspaceSnapshot } from "@octave/contracts";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
-import { briefWorkOf } from "./handoff/brief-state.ts";
 import { CompactHandoff } from "./handoff/compact.tsx";
+import { currentHandoff } from "./handoff/current.ts";
 import { DesignChoice } from "./handoff/design-choice.tsx";
 import { DraftBar } from "./handoff/draft-bar.tsx";
 import { DraftNotes } from "./handoff/draft-notes.tsx";
@@ -15,7 +15,6 @@ import { SuggestionsPanel, type Before } from "./handoff/suggestions-panel.tsx";
 import { useDraft } from "./handoff/use-draft.ts";
 import { isRunning, sectionNames } from "./handoff/words.ts";
 import { HandoffNotes } from "./ideas/handoff-notes.tsx";
-import { designsOf } from "./studio/studio-state.ts";
 
 const hints: Record<BriefSection, string> = {
   goal: "What should change, and for whom?",
@@ -35,7 +34,6 @@ interface HandoffProps {
   disabled: boolean;
   discussion: Discussion;
   workspace: WorkspaceSnapshot;
-  brief: Brief;
   /** The agent of the discussion. A draft uses it unless another one is chosen here. */
   agent: AgentSelection | null;
   onBrief: (brief: Brief) => void;
@@ -46,21 +44,15 @@ interface HandoffProps {
   onClose: () => void;
 }
 
-export function Handoff({ records, disabled, discussion, workspace, brief: saved, agent, onBrief, onDecide, onShow, onImplement, onOpen, onClose }: HandoffProps) {
+export function Handoff({ records, disabled, discussion, workspace, agent, onBrief, onDecide, onShow, onImplement, onOpen, onClose }: HandoffProps) {
   const [status, setStatus] = useState("");
   const [tab, setTab] = useState<Tab>("preview");
   const [isExporting, setIsExporting] = useState(false);
   const [revisionId, setRevisionId] = useState<string>();
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState<string>();
-  const designs = useMemo(() => designsOf(workspace.designs, discussion.id), [workspace.designs, discussion.id]);
-  const approved = designs.find(designs.approvedId);
-  const brief = { ...saved, artifacts: withDesign(saved, approved ? designReference(approved, designs.label(approved)) : null) };
-  const { latest, suggested, revisions } = briefWorkOf(workspace.briefWork, discussion.id);
+  const { designs, approved, brief, latest, suggested, revisions, markdown, lastRevision, isApproved } = currentHandoff(workspace, discussion);
   const decisions = workspace.decisions.filter(({ discussionId, status }) => discussionId === discussion.id && status === "active");
-  const markdown = renderBrief({ discussion, projects: workspace.projects, decisions, brief });
-  const lastRevision = revisions.at(-1);
-  const isApproved = lastRevision?.markdown === markdown;
   const drafting = useDraft({ discussionId: discussion.id, workspace, brief, agent, draft: latest, onGenerated: addAll });
   const busy = drafting.isStarting || isRunning(latest);
   const readyState =
@@ -105,7 +97,7 @@ export function Handoff({ records, disabled, discussion, workspace, brief: saved
   const canApprove = !!brief.goal.trim() && !busy && !pending;
   const approve = async (after = onImplement) => {
     if (!canApprove || submitting.current) return;
-    if (isApproved) return after(lastRevision);
+    if (isApproved && lastRevision) return after(lastRevision);
     submitting.current = after;
     const id = `brief-${crypto.randomUUID()}`;
     setPending(id);
@@ -159,7 +151,7 @@ export function Handoff({ records, disabled, discussion, workspace, brief: saved
     discussion={discussion} workspace={workspace} brief={brief} agent={agent} disabled={disabled}
     drafting={drafting} latest={latest} busy={busy} pending={!!pending} status={status}
     design={approved && { revision: approved, label: designs.label(approved) }}
-    ready={isApproved ? lastRevision : undefined} onApprove={approve} onSave={change}
+    ready={isApproved ? lastRevision : undefined} onApprove={approve} onBrief={onBrief}
     onOpen={onOpen} onClose={onClose}
   />;
 

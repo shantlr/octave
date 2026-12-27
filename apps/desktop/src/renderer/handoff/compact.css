@@ -67,3 +67,5 @@
 .compact-brief .brief-lightbox header { padding: 14px 22px; }
 .compact-brief .brief-lightbox button { color: var(--accent); margin: 0; font: 550 13px system-ui; white-space: nowrap; }
 .compact-brief .brief-lightbox .preview { margin: 0; border-radius: 0; }
+.compact-brief .markdown p { white-space: normal; }
+.compact-brief .markdown :is(h2, h3, h4) { font-size: 14px; line-height: 1.55; letter-spacing: normal; margin: 20px 0 4px; }

@@ -20,6 +20,7 @@ const paths = {
   sparkle: "M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z",
   knowledge: "M8 4C6.5 3 4.5 2.7 2.5 3v9.5c2-.3 4 0 5.5 1 1.5-1 3.5-1.3 5.5-1V3c-2-.3-4 0-5.5 1M8 4v9.5",
   list: "M3 4h10M3 8h10M3 12h10",
+  brief: "M3.5 2h9v12h-9zM6 5.5h4M6 8h4M6 10.5h2.5",
   studio: "M2.5 3h11v10h-11zM2.5 6h11M6.5 6v7",
   canvas: "M5.5 2h5v3.5h-5zM1.5 10.5h5V14h-5zM9.5 10.5h5V14h-5zM8 5.5V8M4 10.5V8h8v2.5",
   settings: "M2 5h6M12 5h2M2 11h2M8 11h6M10 3.2v3.6M6 9.2v3.6",

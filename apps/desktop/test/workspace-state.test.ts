@@ -20,7 +20,7 @@ const workspace: WorkspaceSnapshot = {
   quotas: [],
   decisions: [],
   briefs: {},
-  briefWork: { drafts: [], revisions: [] },
+  briefWork: { updates: [], drafts: [], revisions: [] },
   ideas: { notes: [], links: [], suggestions: [], paneWidth: 360 },
   designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 },
   sidebarWidth: 246,
