@@ -132,6 +132,7 @@ export interface WorkspaceSnapshot {
   ideas: IdeasSnapshot;
   designs: DesignsSnapshot;
   sidebarWidth: number;
+  sidebarOrders?: Record<string, string[]>;
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
   memorySettings: MemorySettings;
@@ -207,6 +208,7 @@ export type CoreCommand =
   | { type: "run.cancel"; runId: string }
   | { type: "catalog.refresh" }
   | { type: "request.answer"; runId: string; requestId: string; decision: Decision }
+  | { type: "sidebar.order"; projectId: string; discussionIds: string[] }
   | { type: "sidebar.resize"; width: number }
   | { type: "history.get"; discussionId: string; before: number | null }
   | { type: "usage.get"; runId: string }
@@ -245,6 +247,7 @@ export interface CommandResults extends IdeasResults, BriefResults, DesignsResul
   "run.cancel": CancelResult;
   "catalog.refresh": null;
   "request.answer": AnswerResult;
+  "sidebar.order": null;
   "sidebar.resize": null;
   "history.get": HistoryResult;
   "usage.get": UsageResult;
@@ -291,6 +294,7 @@ export interface OctaveBridge {
   cancelRun(runId: string): Promise<CancelResult>;
   refreshCatalog(): Promise<null>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
+  saveSidebarOrder(projectId: string, discussionIds: string[]): Promise<null>;
   saveSidebarWidth(width: number): Promise<null>;
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
   getUsage(runId: string): Promise<UsageResult>;
@@ -498,6 +502,9 @@ export function parseCommand(value: unknown): Command {
       if (decision !== "allow" && decision !== "allow-session" && decision !== "deny") throw new InvalidCommandError("Invalid decision");
       return { type: "request.answer", runId: id("runId"), requestId: id("requestId"), decision };
     }
+    case "sidebar.order":
+      fields("projectId", "discussionIds");
+      return { type: "sidebar.order", projectId: id("projectId"), discussionIds: parseIds(input["discussionIds"], "discussionIds") };
     case "sidebar.resize": {
       fields("width");
       const width = input["width"];

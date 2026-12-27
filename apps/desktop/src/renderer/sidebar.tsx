@@ -1,5 +1,6 @@
 import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DiscussionList } from "./discussion-list.tsx";
 import { isMac } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
@@ -37,6 +38,16 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
   // Closed work waits for nobody.
   const waiting = [...requests.filter(({ status }) => status === "pending"), ...implementations.filter(needsPerson)].filter(({ discussionId }) => discussions.some(({ id }) => id === discussionId));
 
+  // Keep the latest order even when closing the last row hides a project.
+  const [orders, setOrders] = useState<Record<string, string[] | undefined>>({});
+  function saveOrder(projectId: string, ids: string[]) {
+    const previous = orders[projectId];
+    setOrders((current) => ({ ...current, [projectId]: ids }));
+    void window.octave.saveSidebarOrder(projectId, ids).catch(() => {
+      setOrders((current) => current[projectId] === ids ? { ...current, [projectId]: previous } : current);
+    });
+  }
+
   const newButton = useRef<HTMLButtonElement>(null);
   const shortcut = isMac ? "⌘N" : "Ctrl+N";
   useEffect(() => {
@@ -53,16 +64,14 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
   }, [newDialogOpen]);
 
   const row = (discussion: Discussion, home?: string) => (
-    <li key={discussion.id}>
-      <button className="discussion" aria-current={discussion.id === selectedId} onClick={() => onSelect(discussion.id)}>
-        {implementations.some(({ discussionId }) => discussionId === discussion.id) && <Icon name="implementation" />}
-        <span className="title" title={discussion.title}>
-          {discussion.title}
-        </span>
-        {/* A linked row is a reference. Its status shows once, under the home project. */}
-        {home === undefined ? <small>{statusOf(discussion.id, workspace!, unread)}</small> : <small className="link">from {home}</small>}
-      </button>
-    </li>
+    <>
+      {implementations.some(({ discussionId }) => discussionId === discussion.id) && <Icon name="implementation" />}
+      <span className="title" title={discussion.title}>
+        {discussion.title}
+      </span>
+      {/* A linked row is a reference. Its status shows once, under the home project. */}
+      {home === undefined ? <small>{statusOf(discussion.id, workspace!, unread)}</small> : <small className="link">from {home}</small>}
+    </>
   );
 
   return (
@@ -109,12 +118,18 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
                   </button>
                 </Menu>
               </div>
-              <ul>
-                {discussions.filter(({ homeProjectId }) => homeProjectId === project.id).map((discussion) => row(discussion))}
-                {discussions
-                  .filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id))
-                  .map((discussion) => row(discussion, projects.find(({ id }) => id === discussion.homeProjectId)?.name))}
-              </ul>
+              <DiscussionList
+                order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
+                onOrder={(ids) => saveOrder(project.id, ids)}
+                selectedId={selectedId}
+                onSelect={onSelect}
+                discussions={[
+                  ...discussions.filter(({ homeProjectId }) => homeProjectId === project.id),
+                  ...discussions.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
+                ]}
+              >
+                {(discussion) => row(discussion, discussion.homeProjectId === project.id ? undefined : projects.find(({ id }) => id === discussion.homeProjectId)?.name)}
+              </DiscussionList>
             </section>
           ))}
         </div>

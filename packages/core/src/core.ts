@@ -282,6 +282,9 @@ export class Core {
         return null;
       case "request.answer":
         return this.#answer(command.runId, command.requestId, command.decision);
+      case "sidebar.order":
+        this.#store.saveSidebarOrder(command.projectId, command.discussionIds);
+        return null;
       case "sidebar.resize":
         this.#store.saveSidebarWidth(command.width);
         return null;

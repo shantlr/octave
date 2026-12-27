@@ -722,3 +722,49 @@ test("notification clicks wait for the user to finish with a dialog", async ({ l
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(octave.row("Octave", "Agent diagnostics")).toHaveAttribute("aria-current", "true");
 });
+
+test("reorder discussions within one project without opening them", async ({ lab }) => {
+  const octave = await lab.open("order");
+  const { page } = octave;
+  const titles = rows(octave, "Octave");
+  const original = ["Agent diagnostics", "Passenger types"];
+  await expect(titles).toHaveText(original);
+  const first = octave.row("Octave", original[0]!);
+  const box = (await first.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const list = page.getByRole("region", { name: "Octave" }).getByRole("list");
+  const bounds = await list.boundingBox();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (const delta of [10, 20, 29, 21, 12, 24, 35]) {
+    await page.mouse.move(x, y + delta, { steps: 4 });
+    expect((await first.boundingBox())!.y).toBeCloseTo(box.y + delta, 0);
+    expect(await list.boundingBox()).toEqual(bounds);
+  }
+  await page.mouse.up();
+  await expect(titles).toHaveText(original.toReversed());
+  await expect(first).toHaveAttribute("aria-current", "false");
+  await octave.quit();
+
+  const again = await lab.open("order");
+  await expect(rows(again, "Octave")).toHaveText(original.toReversed());
+  await expect(rows(again, "OES")).toHaveText("Passenger types");
+  const bottom = again.row("Octave", original[0]!);
+  await bottom.hover();
+  await again.page.mouse.down();
+  await again.page.mouse.move(x, y, { steps: 8 });
+  await again.page.keyboard.press("Escape");
+  await again.page.mouse.up();
+  await expect(rows(again, "Octave")).toHaveText(original.toReversed());
+  await bottom.hover();
+  await again.page.mouse.down();
+  await again.page.mouse.move(x, y, { steps: 8 });
+  await again.page.mouse.up();
+  await expect(rows(again, "Octave")).toHaveText(original);
+  await bottom.press("Alt+ArrowDown");
+  await expect(rows(again, "Octave")).toHaveText(original.toReversed());
+  await bottom.press("Alt+ArrowUp");
+  await expect(rows(again, "Octave")).toHaveText(original);
+  await again.quit();
+});

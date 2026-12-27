@@ -497,6 +497,10 @@ export class Store {
     this.#run(`UPDATE permission_requests SET status = ?, session_approval = ? WHERE id = ?`, status, sessionApproval ?? null, id);
   }
 
+  saveSidebarOrder(projectId: string, discussionIds: string[]) {
+    this.#run(`UPDATE projects SET sidebar_order = ? WHERE id = ?`, toJson(discussionIds), projectId);
+  }
+
   saveSidebarWidth(width: number) {
     this.#run(`INSERT INTO window_settings (only_row, sidebar_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET sidebar_width = excluded.sidebar_width`, width);
   }
@@ -555,6 +559,7 @@ export class Store {
     const discussions = this.#discussions();
     const pages = discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => ({ id, ...this.history(id, null) }));
     const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts`) as { discussionId: string; text: string }[];
+    const orders = this.#all(`SELECT id, sidebar_order FROM projects WHERE sidebar_order IS NOT NULL`) as { id: string; sidebar_order: string }[];
     const settings = this.#get(`SELECT sidebar_width AS sidebarWidth FROM window_settings`) as { sidebarWidth: number } | undefined;
 
     return {
@@ -576,6 +581,7 @@ export class Store {
       briefWork: this.briefs.snapshot(),
       ideas: this.ideas.snapshot(),
       designs: this.designs.snapshot(),
+      ...(orders.length && { sidebarOrders: Object.fromEntries(orders.map(({ id, sidebar_order }) => [id, JSON.parse(sidebar_order)])) }),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       defaultAgent: this.defaultAgent(),
     };
