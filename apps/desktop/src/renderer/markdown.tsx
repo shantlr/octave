@@ -1,5 +1,5 @@
-import { FileLink, localTarget } from "./file-preview.tsx";
-import { webAddress, type PassageComment } from "@octave/contracts";
+import { ImageEntry, FileLink, localTarget } from "./file-preview.tsx";
+import { pathPattern, webAddress, type PassageComment } from "@octave/contracts";
 import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -87,7 +87,6 @@ function separate(block: Block, depth = 0) {
 }
 const separateLines = (text: string) => text.split("\n").flatMap((value, index): Block[] => [...(index > 0 ? [{ type: "break" }] : []), { type: "text", value }]);
 // Recognise file references in prose and inline code, leaving examples and existing links alone.
-const pathPattern = /(?<![\w/.:])(?:\.?\/)?(?:[\w@.-]+\/)*[\w-]+\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|swift|kt|cpp|h|c|css|scss|html|vue|svelte|mdx?|txt|json|ya?ml|toml|xml|sh|sql|log|csv|pdf|png|jpe?g|gif|webp|svg|avif|ico|bmp)(?:(?:#L|:)\d+(?:C\d+|:\d+|[-–]L?\d+)?)?(?![\w/-])/gi;
 function linkPaths(node: Block) {
   if (!node.children || ["link", "linkReference", "image", "code"].includes(node.type)) return;
   node.children = node.children.flatMap((child): Block[] => {
@@ -228,7 +227,7 @@ export function Markdown({ text, entryId, comments }: MarkdownProps) {
         {splitParts(shown).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && "\n"}
-            <Rendered text={part} />
+            <ImageEntry value={entryId}><Rendered text={part} /></ImageEntry>
           </Fragment>
         ))}
       </div>

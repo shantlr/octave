@@ -3,25 +3,25 @@ import { cleanupFor, mergeRules } from "../src/renderer/completion/completion-ru
 
 const delivery = { mode: "local", targetRef: null, removesCheckout: true } as const;
 const ignored = { personal: [".env"], personalCount: 1, rebuildable: [], version: "first" };
-const consent = { version: ignored.version, removesCheckout: true };
+const consent = { consent: true, version: ignored.version, removesCheckout: true };
 const preview = {
   delivery, ignored, token: null,
   blocked: { code: "uncommitted" as const, count: 1, message: "", files: [] },
   uncommitted: { files: ["a"], count: 1, version: "v1", hasMixedEdits: false, commitToken: "commit" },
 };
 
-test("a removal preference only applies after checking that no personal files exist", () => {
+test("a removal preference alone never authorizes personal file deletion", () => {
   const clean = { delivery, ignored: { ...ignored, personalCount: 0, personal: [] } };
   expect(cleanupFor(clean).removesCheckout).toBe(true);
   expect(cleanupFor(clean, { ...consent, removesCheckout: false }).removesCheckout).toBe(false);
-  expect(cleanupFor(preview).removesCheckout).toBe(false);
+  expect(cleanupFor(preview)).toEqual({ removesCheckout: true, ignoredVersion: null });
   expect(cleanupFor({ delivery, ignored: null }, consent).removesCheckout).toBe(false);
 });
 
 test("consent applies only to the reviewed personal files", () => {
   expect(cleanupFor(preview, consent)).toEqual({ removesCheckout: true, ignoredVersion: "first" });
   const changed = { ...preview, ignored: { ...ignored, version: "second", personalCount: 2 } };
-  expect(cleanupFor(changed, consent)).toEqual({ removesCheckout: false, ignoredVersion: null });
+  expect(cleanupFor(changed, consent)).toEqual({ removesCheckout: true, ignoredVersion: null });
 });
 
 test("commit and merge requires the original token and cleanup terms", () => {

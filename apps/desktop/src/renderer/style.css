@@ -443,3 +443,8 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .reference-pane p { margin: 20px; color: var(--sub); }
 .reference-pane pre { flex: 1; margin: 0; overflow: auto; padding: 16px; font: 13px/1.65 ui-monospace, Menlo, monospace; tab-size: 2; }
 .reference-pane mark { background: var(--selected); color: var(--ink); }
+
+.storage-usage { margin: 20px 0; }
+.storage-usage div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.storage-usage dd { margin: 0; font-variant-numeric: tabular-nums; }
+.storage-usage ~ p { color: var(--sub); line-height: 1.5; margin: 12px 0; }

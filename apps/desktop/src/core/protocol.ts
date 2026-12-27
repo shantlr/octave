@@ -1,4 +1,4 @@
-import type { CommandResults, CompletionCommand, CoreCommand, ImplementationReadCommand, InspectCommand, MemorySettings, ReviewReadCommand, ScenarioName, WorkspaceEvent } from "@octave/contracts";
+import type { CommandResults, CompletionCommand, CoreCommand, ImplementationReadCommand, InspectCommand, MemorySettings, ReviewReadCommand, ScenarioName, StorageCommand, WorkspaceEvent } from "@octave/contracts";
 import type { StartupErrorCode, Step } from "@octave/core";
 import type { AgentAccess } from "../main/launch.ts";
 
@@ -34,7 +34,7 @@ export interface AgentStats {
 }
 
 /** Everything the main process can ask the core. */
-export type CoreQuestion = CoreCommand | CompletionCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand;
+export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand;
 
 export type ToCore =
   | { type: "start"; settings: CoreSettings }

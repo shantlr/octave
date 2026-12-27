@@ -1,3 +1,4 @@
+import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
@@ -56,6 +57,7 @@ export const historyPageSize = 30;
 /** The only owner of a profile's database. */
 export class Store {
   readonly #database: DatabaseSync;
+  readonly images: TranscriptImages;
   readonly briefs: BriefStore;
   readonly ideas: IdeaStore;
   readonly designs: DesignStore;
@@ -84,6 +86,7 @@ export class Store {
       this.#database.close();
       throw error;
     }
+    this.images = new TranscriptImages(this.#database, path);
     this.briefs = new BriefStore(this.#database);
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
@@ -149,6 +152,22 @@ export class Store {
     if (added === 0) return false;
     this.setLinks(discussion.id, discussion.linkedProjectIds, discussion.researchProjectIds);
     return true;
+  }
+
+  storageDiscussions() {
+    return this.#all("SELECT id, home_project_id AS homeProjectId, closed_at AS closedAt FROM discussions") as Pick<Discussion, "id" | "homeProjectId" | "closedAt">[];
+  }
+
+  archiveDigest(id: string) {
+    return (this.#get("SELECT digest FROM discussion_archives WHERE discussion = ?", id) as { digest: string } | undefined)?.digest;
+  }
+
+  clearArchive(id: string) {
+    this.#run("DELETE FROM discussion_archives WHERE discussion = ?", id);
+  }
+
+  recordArchive(id: string, digest: string) {
+    this.#run("INSERT OR REPLACE INTO discussion_archives VALUES (?, ?)", id, digest);
   }
 
   findDiscussion(id: string) {
@@ -451,6 +470,11 @@ export class Store {
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions WHERE discussion_id = ? ORDER BY rowid`, discussionId) as DecisionRecord[],
       entries: this.#all(`SELECT ${entryColumns} FROM entries WHERE discussion_id = ? ORDER BY position`, discussionId) as Entry[],
     };
+  }
+
+  imageCandidates(id: string, runId?: string) {
+    return this.#all(`SELECT id, text FROM entries WHERE discussion_id = ? AND role = 'agent'
+      AND (? IS NULL OR run_id = ?) AND instr(text, '.') > 0`, id, runId ?? null, runId ?? null) as Pick<Entry, "id" | "text">[];
   }
 
   addEntry(entry: Entry) {

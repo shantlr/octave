@@ -235,9 +235,13 @@ export type CoreCommand =
 
 export const maxImageBytes = 10 * 1024 * 1024;
 
-export type Command = CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type StorageCommand = { type: "storage.inspect" } | { type: "storage.cleanup" };
+export type StorageUsage = { discussions: number; archives: number; images: number; database: number; eligible: number; reclaimable: number };
+export type Command = StorageCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults, CompletionResults {
+  "storage.inspect": StorageUsage;
+  "storage.cleanup": StorageUsage;
   "workspace.get": WorkspaceSnapshot;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -284,6 +288,7 @@ export interface OctaveBridge {
   notifications(settings?: NotificationSettings): Promise<NotificationSettings | null>;
   onNotification(listener: (discussionId: string) => void): () => void;
   getInstance(): Promise<InstanceSummary>;
+  storage(clean: boolean): Promise<StorageUsage>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
   submitMessage(discussionId: string, submissionId: string, text: string, selection: AgentSelection, draft?: SubmittedDraft): Promise<SubmitResult>;
@@ -462,6 +467,8 @@ export function parseCommand(value: unknown): Command {
   };
 
   switch (input["type"]) {
+    case "storage.inspect":
+    case "storage.cleanup":
     case "workspace.get":
     case "catalog.refresh":
     case "instance.summary":

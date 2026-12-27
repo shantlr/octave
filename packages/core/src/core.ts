@@ -1,5 +1,5 @@
 import { watch } from "node:fs";
-import { join } from "node:path";
+import { Archives } from "./archives.ts";
 import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -127,6 +127,7 @@ export class Core {
   readonly #store: Store;
   readonly #ideas: Ideas;
   readonly #briefs: Briefs;
+  readonly #archives?: Archives;
   readonly #designs: Designs;
   readonly #implementations: Implementations;
   readonly #memory: Capture;
@@ -256,6 +257,20 @@ export class Core {
     });
     this.#memory.start();
     this.#lifecycle.start();
+    if (options.projectsFolder) {
+      this.#archives = new Archives(this.#store, options.projectsFolder,
+        () => !this.#store.liveRuns().length,
+        discussionId => options.record("discussion.archive-failed", { discussionId }));
+      void this.#backfill();
+    }
+  }
+
+  async #backfill() {
+    try { this.#store.images.prune(); } catch { /* No image folder yet. */ }
+    for (const { id } of this.#store.storageDiscussions()) {
+      if (this.#isClosed) return;
+      await this.review.preserve(id).catch(() => this.#options.record("images.backfill-failed", { discussionId: id }));
+    }
   }
 
   handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): CommandResults[Type];
@@ -349,7 +364,10 @@ export class Core {
         if (this.#briefs.isDrafting(command.discussionId)) return { status: "rejected", reason: "draft-active" };
         return this.#changeDiscussion(command.discussionId, ({ id, closedAt }) => this.#store.setClosedAt(id, closedAt ?? new Date().toISOString()));
       case "discussion.reopen":
-        return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setClosedAt(id, null));
+        return this.#changeDiscussion(command.discussionId, discussion => {
+          if (discussion.closedAt) this.#archives?.restore(discussion);
+          this.#store.setClosedAt(discussion.id, null);
+        });
       case "discussion.link":
         if (command.projectIds.some((id) => !this.#store.findProject(id))) return { status: "rejected", reason: "unknown-project" };
         return this.#changeDiscussion(command.discussionId, ({ id, homeProjectId }) => this.#store.setLinks(id, command.projectIds.filter((projectId) => projectId !== homeProjectId), command.researchProjectIds));
@@ -438,13 +456,25 @@ export class Core {
     return this.#lifecycle.confirmMerge(claim);
   }
 
+  async storage(clean: boolean) {
+    if (!this.#archives) throw new Error("No storage folder");
+    if (clean) {
+      this.#store.images.prune();
+      await this.#archives.run();
+    }
+    return this.#archives.usage(this.#options.databasePath);
+  }
+
   /** Looks at the branches of all implementations now, instead of within a minute. */
   lookAtImplementations() {
     return this.#lifecycle.look();
   }
 
   /** Merges finished work, and tidies up after it. */
-  complete(command: CompletionCommand) {
+  async complete(command: CompletionCommand) {
+    if (command.type === "completion.clean-up" || command.type === "completion.merge" && command.removesCheckout) {
+      await this.review.preserve(command.discussionId);
+    }
     return this.#completions.handle(command);
   }
 
@@ -484,6 +514,7 @@ export class Core {
 
   close() {
     this.#isClosed = true;
+    this.#archives?.close();
     this.#memory.close();
     this.#lifecycle.close();
     this.review.close();
@@ -683,7 +714,8 @@ export class Core {
             }
           };
           let timer: NodeJS.Timeout | undefined;
-          const watcher = watch(join(folder, "studio"), { recursive: true }, () => {
+          const watcher = watch(folder, { recursive: true }, (_, name) => {
+            if (name && name !== "studio" && !name.startsWith("studio/")) return;
             clearTimeout(timer);
             timer = setTimeout(refresh, 300);
           });
@@ -961,6 +993,9 @@ export class Core {
       if (session) this.#store.setProviderSession(session.id, null);
       return [...changes, ...this.#expireRequests(run.id), this.#setRunStatus(run.id, status, failure)];
     });
+    if (!this.#isClosed && this.#options.projectsFolder) {
+      void this.review.preserve(run.discussionId, run.id).catch(() => this.#options.record("images.capture-failed", { discussionId: run.discussionId }));
+    }
     this.#unprovenSessions.delete(run.id);
     // A message without a verdict can still start the next run, or come back. The connection waits for that.
     if (link && sequence !== undefined) this.#links.closeIfSettled(link);

@@ -177,7 +177,7 @@ export class Completions {
     if (completion) {
       const canRemove = completion.status === "merged" && completion.cleanup.state !== "removed";
       const path = canRemove ? await this.#readyPath(access) : undefined;
-      const look: CompletionLook = { status: "started", branch, targetRef: completion.targetRef, completion, ignored: path === undefined ? null : await listIgnored(path).catch(() => null) };
+      const look: CompletionLook = { status: "started", branch, targetRef: completion.targetRef, completion, ignored: path === undefined ? null : await listIgnored(path, this.#host.store, implementation).catch(() => null) };
       return { status: "found", look };
     }
     const inspection = await access.worktrees.inspect(access.key);
@@ -229,7 +229,7 @@ export class Completions {
       return { preview, outcome, destination };
     }
 
-    preview.ignored = await listIgnored(binding.path);
+    preview.ignored = await listIgnored(binding.path, this.#host.store, implementation);
     await this.#examineCheckout(binding, preview, block);
     if (!preview.uncommitted && head === binding.base) block({ code: "no-commits", message: "There is no commit yet, so there is nothing to merge." });
     if (delivery?.mode === "manual") block({ code: "manual", message: `This repository is merged by hand, for example with a pull request. Octave changes nothing in ${targetName}.` });
@@ -523,7 +523,7 @@ export class Completions {
       const access = this.#accessTo(store.implementations.find(id)!);
       if (!access) throw new WorktreeError("records-unreadable", "Octave cannot use its folder for checkouts.");
       await implementations.free(id);
-      await access.worktrees.cleanup(access.key, (binding) => requireDelivered(stored, binding));
+      await access.worktrees.cleanup(access.key, (binding) => requireDelivered(stored, binding, store, store.implementations.find(id)!));
     } catch (error) {
       if (this.#isClosed) return;
       if (error instanceof WorktreeError) issue = { code: error.blockers[0]?.code ?? error.code, message: error.message };
@@ -617,13 +617,13 @@ const asDuplicate = (answer: CompletionResults["completion.merge"]) => (answer.s
 const tokenOf = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /** Runs right before the removal. Being clean is not enough: the work has to be where the person sent it. */
-async function requireDelivered({ sourceRef, source, targetRef, result, ignoredVersion }: StoredCompletion, { path, repository: { commonDir } }: WorktreeBinding) {
+async function requireDelivered({ sourceRef, source, targetRef, result, ignoredVersion }: StoredCompletion, { path, repository: { commonDir } }: WorktreeBinding, store: Store, implementation: StoredImplementation) {
   const refuse = (code: CleanupBlockerCode, message: string) => new WorktreeError("cleanup-refused", `The checkout stays. ${message}`, { blockers: [{ code, message }] });
   const name = branchNameOf(targetRef);
   if ((await commitOf(commonDir, sourceRef)) !== source) throw refuse("branch-advanced", `${branchNameOf(sourceRef)} has other commits than the ones that were merged.`);
   const target = await commitOf(commonDir, targetRef);
   if (target === undefined || !(await isAncestor(commonDir, result, target))) throw refuse("not-integrated", `${name} does not have the merged work any more.`);
-  const ignored = await listIgnored(path);
+  const ignored = await listIgnored(path, store, implementation);
   if (ignored.personalCount > 0 && ignored.version !== ignoredVersion) {
     const names = ignored.personal.slice(0, 5).join(", ");
     throw refuse("ignored-files", `It has ignored files that Git cannot bring back: ${names}${ignored.personalCount > 5 ? ` and ${ignored.personalCount - 5} more` : ""}.`);

@@ -1,5 +1,5 @@
 import { generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
-import { branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
+import { pathPattern, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
 import type { Store } from "../store.ts";
 import { inspectRepository, RepositoryError } from "./git.ts";
@@ -64,26 +64,80 @@ export class Review {
     }
   }
 
+  async #generated(id: string) {
+    const saved = this.#store.images.generated(id);
+    const files = await generatedImages(this.#store.codexRuns(id));
+    for (const { path, runId } of files) {
+      if (this.#stop.signal.aborted) break;
+      if (saved.some(file => file.path === path)) continue;
+      await this.#preview(id, path, "generated:" + (runId ?? ""));
+      saved.push({ path, runId });
+    }
+    return saved;
+  }
+
+  async preserve(id: string, runId?: string) {
+    for (const entry of this.#store.imageCandidates(id, runId)) {
+      const paths = new Set<string>();
+      const prose = entry.text.replace(/\]\(\s*(?:<([^>]+)>|([^\s)]+))[^)\n]*\)/g, (_, quoted, plain) => {
+        paths.add(quoted ?? plain);
+        return " ";
+      });
+      for (const match of prose.matchAll(pathPattern)) paths.add(match[0]);
+      for (const target of paths) {
+        if (this.#stop.signal.aborted) return;
+        try {
+          const path = decodeURIComponent(target.replace(/^sandbox:(?=\/)|^file:\/\/(?=\/)/, "")).replace(/(?:#L|:)\d+(?:C\d+|:\d+|[-–]L?\d+)?$/i, "");
+          if (/\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/i.test(path) && !/^[\w+.-]+:/.test(path)) await this.#preview(id, path, entry.id);
+        } catch { /* Missing or malformed links must not prevent later images being saved. */ }
+      }
+    }
+    if (!this.#stop.signal.aborted) await this.#generated(id);
+  }
+
+  async #preview(discussionId: string, path: string, message?: string) {
+    const images = this.#store.images;
+    const saved = message && images.read(discussionId, message, path);
+    if (saved) return saved.mediaType === "image/svg+xml"
+      ? { type: "text" as const, text: Buffer.from(saved.data, "base64").toString() }
+      : saved;
+    const content = await this.#original(discussionId, path);
+    const svg = content.type === "text" && /\.svg$/i.test(path) && content.text ? Buffer.from(content.text) : undefined;
+    if (message && !this.#stop.signal.aborted) {
+      try {
+        if (content.type === "image") images.save(discussionId, message, path, content);
+        if (svg) images.save(discussionId, message, path, { type: "image", mediaType: "image/svg+xml", bytes: svg.length, data: svg.toString("base64") });
+      } catch { /* A full disk should not hide a readable image. */ }
+    }
+    return content;
+  }
+
+  async #original(discussionId: string, path: string) {
+    let repositories = this.#repositoriesOf(discussionId);
+    if (this.#store.implementations.findByDiscussion(discussionId)) {
+      const workspace = await this.#resolveWorkspace(discussionId);
+      repositories = workspace.status === "ready" ? repositories.filter((repo) => repo.path === workspace.binding.path) : [];
+    } else if (this.#projectsFolder) {
+      const discussion = this.#store.findDiscussion(discussionId);
+      if (!discussion) return { type: "absent" } as const;
+      const content = await previewBrainstorm(this.#projectsFolder, discussion, path);
+      if (content.type !== "absent") return content;
+    }
+    return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal);
+  }
+
   async read(command: ReviewReadCommand | InspectCommand): Promise<ReviewResults[(ReviewReadCommand | InspectCommand)["type"]]> {
     if (command.type === "repository.inspect") {
       const result = await inspectRepository(command.path, this.#stop.signal);
       if (result.status === "found") this.#picked.add(result.path);
       return result;
     }
-    if (command.type === "review.generated") return generatedImages(this.#store.codexRuns(command.discussionId));
+    if (command.type === "review.generated") return this.#generated(command.discussionId);
     if (command.type === "review.preview") {
-      const { discussionId, path } = command;
-      let repositories = this.#repositoriesOf(discussionId);
-      if (this.#store.implementations.findByDiscussion(discussionId)) {
-        const workspace = await this.#resolveWorkspace(discussionId);
-        repositories = workspace.status === "ready" ? repositories.filter((repo) => repo.path === workspace.binding.path) : [];
-      } else if (this.#projectsFolder) {
-        const discussion = this.#store.findDiscussion(discussionId);
-        if (!discussion) return { type: "absent" };
-        const content = await previewBrainstorm(this.#projectsFolder, discussion, path);
-        if (content.type !== "absent") return content;
-      }
-      return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal);
+      const { discussionId, path, entryId } = command;
+      const generated = path.includes("/.codex/generated_images/") && this.#store.images.generated(discussionId).find(file => file.path === path);
+      const message = generated ? "generated:" + (generated.runId ?? "") : entryId;
+      return this.#preview(discussionId, path, message);
     }
     if (command.type === "review.check") return this.#check(command.discussionId);
     const { discussionId, repositoryId } = command;

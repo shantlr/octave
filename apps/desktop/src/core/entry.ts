@@ -66,6 +66,13 @@ function control(action: AgentControl): AgentStats {
 }
 
 function answer(id: number, command: CoreQuestion) {
+  if (command.type === "storage.inspect" || command.type === "storage.cleanup") {
+    void getRunning().core.storage(command.type === "storage.cleanup").then(
+      result => send({ type: "result", id, result }),
+      () => send({ type: "error", id, message: "Storage unavailable" }),
+    );
+    return;
+  }
   if (!isReviewRead(command) && !isImplementationRead(command) && !isCompletionCommand(command)) return respond(id, () => getRunning().core.handle(command));
   // Asks Git, and must not hold up anything else.
   new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCompletionCommand(command) ? getRunning().core.complete(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(

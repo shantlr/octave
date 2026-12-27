@@ -170,7 +170,7 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
             {removesCheckout ? "The branch and the discussion are kept." : "The worktree is kept."}
             {ignored.personalCount > 0 && (
               <span className="loss">
-                {removesCheckout ? " This also deletes " : " Removing it would delete "}
+                {removesCheckout && !cleanup.ignoredVersion ? " Cleanup will wait for your permission to delete " : removesCheckout ? " This also deletes " : " Removing it would delete "}
                 <Names files={ignored.personal} count={ignored.personalCount} />, which Git cannot bring back.
               </span>
             )}
@@ -181,6 +181,11 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
               </>
             )}
           </small>
+          {removesCheckout && ignored.personalCount > 0 && (
+            <label>
+              <input type="checkbox" checked={!!cleanup.ignoredVersion} disabled={isOff} onChange={({ target }) => setWish({ version: ignored.version, removesCheckout: true, consent: target.checked })} /> Allow deletion of these files
+            </label>
+          )}
         </div>
       )}
     </section>

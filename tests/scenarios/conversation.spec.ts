@@ -491,6 +491,7 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
   await dialog.getByRole("button", { name: "Save image" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Saved");
   expect(readFileSync(saved)).toEqual(displayed);
+  await octave.screenshot("saved-image");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });

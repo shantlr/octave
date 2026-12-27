@@ -14,15 +14,15 @@ export function openBrainstorm(projects: string, project: string, discussion: st
   let path = realpathSync(dirname(projects));
   const parts = brainstormPath(projects, project, discussion);
   if (!parts) throw new Error("Invalid workspace component");
-  for (const part of [...parts, "studio"]) {
+  for (const part of parts) {
     path = join(path, part);
     mkdirSync(path, { recursive: true, mode: 0o700 });
     if (!lstatSync(path).isDirectory()) throw new Error("Unexpected link in workspace");
   }
-  const temp = join(dirname(path), ".tmp");
+  const temp = join(path, ".tmp");
   mkdirSync(temp, { recursive: true, mode: 0o700 });
   if (!lstatSync(temp).isDirectory()) throw new Error("Unexpected link in workspace");
-  return dirname(path);
+  return path;
 }
 
 export interface StudioPage {
@@ -48,7 +48,7 @@ function inventory(workspace: string) {
       else if (item.isFile()) files.add(path);
     }
   }
-  walk(root, 0);
+  if (lstatSync(root, { throwIfNoEntry: false })) walk(root, 0);
   let budget = 32_000_000;
   function read(path: string) {
     if (!files.has(path) || realpathSync(path) !== path) throw new Error("Missing Studio file");

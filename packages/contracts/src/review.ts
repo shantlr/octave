@@ -142,7 +142,7 @@ export type ReviewCommand =
 
 /** These read a repository, so their answers take a moment. */
 export type ReviewReadCommand =
-  | { type: "review.preview"; discussionId: string; path: string }
+  | { type: "review.preview"; discussionId: string; path: string; entryId?: string }
   | { type: "review.generated"; discussionId: string }
   | { type: "review.files"; discussionId: string; repositoryId: string }
   | { type: "review.file"; discussionId: string; repositoryId: string; path: string }
@@ -182,7 +182,7 @@ export interface ReviewBridge {
   saveRepositories(projectId: string, paths: string[]): Promise<ReviewResults["repositories.save"]>;
   get(discussionId: string): Promise<ReviewResults["review.get"]>;
   choose(discussionId: string, repositoryId: string, view: ReviewView, path: string | null): Promise<ReviewResults["review.choose"]>;
-  preview(discussionId: string, path: string): Promise<ReviewResults["review.preview"]>;
+  preview(discussionId: string, path: string, entryId?: string): Promise<ReviewResults["review.preview"]>;
   generated(discussionId: string): Promise<ReviewResults["review.generated"]>;
   getFiles(discussionId: string, repositoryId: string): Promise<ReviewResults["review.files"]>;
   getFile(discussionId: string, repositoryId: string, path: string): Promise<ReviewResults["review.file"]>;
@@ -306,10 +306,10 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
       return { type: "repositories.save", projectId: id("projectId"), paths: [...new Set(paths)] };
     }
     case "review.preview": {
-      read.fields("discussionId", "path");
+      read.fields("discussionId", "path", "entryId");
       const path = input["path"];
       if (typeof path !== "string" || !path || path.length > maxPathLength || path.includes("\0")) return read.refuse("Invalid path");
-      return { type: "review.preview", discussionId: id("discussionId"), path };
+      return { type: "review.preview", discussionId: id("discussionId"), path, ...("entryId" in input && { entryId: id("entryId") }) };
     }
     case "review.generated":
     case "review.get":
@@ -380,3 +380,6 @@ function parseCodeComment(value: unknown, read: CommandReader, flag: (value: unk
     isAdded: flag(input["isAdded"], "isAdded"),
   };
 }
+
+/** Local file references recognised in prose and inline code. */
+export const pathPattern = /(?<![\w/.:])(?:\.?\/)?(?:[\w@.-]+\/)*[\w-]+\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|swift|kt|cpp|h|c|css|scss|html|vue|svelte|mdx?|txt|json|ya?ml|toml|xml|sh|sql|log|csv|pdf|png|jpe?g|gif|webp|svg|avif|ico|bmp)(?:(?:#L|:)\d+(?:C\d+|:\d+|[-–]L?\d+)?)?(?![\w/-])/gi;

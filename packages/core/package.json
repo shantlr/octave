@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@octave/contracts": "workspace:*",
+    "fflate": "0.8.2",
     "parse5": "8.0.0"
   }
 }

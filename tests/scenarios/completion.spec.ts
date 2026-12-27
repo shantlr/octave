@@ -315,9 +315,9 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
   try {
     await test.step("files that exist only once are named, and their loss is a choice", async () => {
       const removal = review.getByRole("checkbox", { name: "Remove worktree after merge" });
-      await expect(removal).not.toBeChecked();
-      await expect(completion(review)).toContainText("Removing it would delete .env, which Git cannot bring back.");
-      await removal.check();
+      await expect(removal).toBeChecked();
+      await expect(completion(review)).toContainText("Cleanup will wait for your permission to delete .env, which Git cannot bring back.");
+      await review.getByRole("checkbox", { name: "Allow deletion of these files" }).check();
       await expect(completion(review)).toContainText("This also deletes .env");
       await shot(review, "13-personal-files");
     });

@@ -2,6 +2,7 @@ import type { MergePreview } from "@octave/contracts";
 
 export interface CleanupChoice {
   version: string;
+  consent?: boolean;
   removesCheckout: boolean;
 }
 
@@ -9,8 +10,8 @@ export function cleanupFor({ ignored, delivery }: Pick<MergePreview, "ignored" |
   // A preference can remove rebuildable files. Personal files always require consent for this exact list.
   const removesCheckout = ignored !== null && (choice?.version === ignored.version
     ? choice.removesCheckout
-    : delivery?.removesCheckout === true && ignored.personalCount === 0);
-  return { removesCheckout, ignoredVersion: removesCheckout ? ignored.version : null };
+    : delivery?.removesCheckout === true);
+  return { removesCheckout, ignoredVersion: removesCheckout && (!ignored.personalCount || (choice?.version === ignored.version && choice.consent)) ? ignored.version : null };
 }
 
 export interface Confirmation {

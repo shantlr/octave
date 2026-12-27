@@ -25,6 +25,26 @@ test("removes the checkout after the merge and keeps the branch, the history and
   expect(existsSync(checkout)).toBe(false);
 });
 
+test("a preserved screenshot survives cleanup and changed bytes need consent again", async () => {
+  const { octave, checkout, discussionId } = await prepared({ change: { ".gitignore": "evidence/\n" } });
+  const path = join(checkout, "evidence/panel.png");
+  const original = Buffer.from("GIF89a-test");
+  write(checkout, { "evidence/panel.png": original });
+  const preview = { type: "review.preview", discussionId, entryId: "reply", path } as const;
+  const image = await octave.core.review.read(preview);
+  expect(image).toMatchObject({ type: "image" });
+  expect((await octave.preview(discussionId)).ignored?.personal).toEqual([]);
+  writeFileSync(path, "GIF89a-changed");
+  expect((await octave.preview(discussionId)).ignored?.personal).toContain("evidence/");
+  writeFileSync(path, original);
+  const ignored = (await octave.preview(discussionId)).ignored!;
+  await merge(octave, discussionId, { removesCheckout: true, ignoredVersion: ignored.version });
+  await cleaned(octave, discussionId);
+  expect(existsSync(checkout)).toBe(false);
+  await close(octave);
+  expect(await open().core.review.read(preview)).toEqual(image);
+});
+
 test("keeps ignored files that may be the only copy until the person agrees to lose exactly those", async () => {
   const { octave, root, checkout, discussionId } = await prepared();
   write(checkout, { ".env": "secret\n", "node_modules/a.js": "1" });

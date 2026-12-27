@@ -101,7 +101,7 @@ export class Designs {
         if (!from) return { status: "rejected", reason: "unknown-base" };
         if (from.studio) {
           const discussion = this.#options.store.findDiscussion(from.discussionId);
-          if (!discussion || !this.#options.projectsFolder) return { status: "rejected", reason: "unknown-base" };
+          if (!discussion || discussion.closedAt || !this.#options.projectsFolder) return { status: "rejected", reason: "unknown-base" };
           try {
             const workspace = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussion.id);
             const path = branchStudio(workspace, from.studio.path, revisionId);

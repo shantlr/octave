@@ -247,6 +247,16 @@ export const migrations: readonly string[] = [
   `ALTER TABLE brief_revisions ADD COLUMN mockup_html TEXT;
    ALTER TABLE implementations ADD COLUMN mockup_exported INTEGER CHECK (mockup_exported IN (0, 1));`,
   historyMigration,
+  `CREATE TABLE transcript_images (
+     discussion TEXT NOT NULL REFERENCES discussions(id) ON DELETE CASCADE,
+     message TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL, media TEXT NOT NULL,
+     PRIMARY KEY (discussion, message, path)
+   );
+   CREATE INDEX image_digest ON transcript_images(digest);
+   CREATE TABLE discussion_archives (
+     discussion TEXT PRIMARY KEY REFERENCES discussions(id) ON DELETE CASCADE,
+     digest TEXT NOT NULL
+   );`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

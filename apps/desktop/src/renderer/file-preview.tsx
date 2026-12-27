@@ -6,6 +6,7 @@ import { useResizableWidth } from "./resize.ts";
 import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
 
+export const ImageEntry = createContext<string | undefined>(undefined);
 const Files = createContext<{ discussionId: string; open: (target: string) => void } | null>(null);
 export function MessageColumn({ discussionId, open, children }: { discussionId: string; open: (target: string) => void; children: ReactNode }) {
   return <Files value={{ discussionId, open }}><div className="column">{children}</div></Files>;
@@ -25,16 +26,17 @@ export function localTarget(href: string) {
 }
 
 function useFile(discussionId: string, path: string) {
+  const entryId = useContext(ImageEntry);
   const [content, setContent] = useState<ReviewResults["review.preview"]>();
   useEffect(() => {
     let current = true;
     setContent(undefined);
-    void window.octave.review.preview(discussionId, path).then(
+    void window.octave.review.preview(discussionId, path, entryId).then(
       (result) => { if (current) setContent(result); },
       () => { if (current) setContent({ type: "absent" }); },
     );
     return () => { current = false; };
-  }, [discussionId, path]);
+  }, [discussionId, path, entryId]);
   return content;
 }
 

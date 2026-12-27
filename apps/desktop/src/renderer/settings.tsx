@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { resolveAgent, type NotificationSettings, type AgentDefault, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { resolveAgent, type StorageUsage, type NotificationSettings, type AgentDefault, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Icon, Tile } from "./controls.tsx";
 import { MemorySettingsPage } from "./knowledge/memory-settings.tsx";
 
-export type SettingsPage = { section: "notifications" } | { section: "agents" } | { section: "memory" } | { section: "projects"; projectId?: string };
+export type SettingsPage = { section: "storage" } | { section: "notifications" } | { section: "agents" } | { section: "memory" } | { section: "projects"; projectId?: string };
 
 interface SettingsProps {
   revision: string | undefined;
@@ -44,9 +44,13 @@ export function Settings(props: SettingsProps) {
         <button aria-current={page.section === "notifications"} onClick={() => onPage({ section: "notifications" })}>
           <Icon name="bell" /> Notifications
         </button>
+        <button aria-current={page.section === "storage"} onClick={() => onPage({ section: "storage" })}>
+          <Icon name="folder" /> Storage
+        </button>
         {props.revision && <small className="build-revision">Build {props.revision}</small>}
       </nav>
       <div className="settings-page" key={`${page.section} ${project?.id}`}>
+        {page.section === "storage" && <Storage />}
         {page.section === "notifications" && <Notifications />}
         {page.section === "memory" && <MemorySettingsPage workspace={workspace} memoryVersion={props.memoryVersion} disabled={props.coreStopped} />}
         {page.section === "agents" && (
@@ -195,4 +199,47 @@ function ProjectPage({ project, workspace, onPage, onEditProject, onNewDiscussio
       </ul>
     </>
   );
+}
+
+function Storage() {
+  const [usage, setUsage] = useState<StorageUsage>();
+  const [status, setStatus] = useState("Checking storage…");
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    void window.octave.storage(false).then(result => {
+      setUsage(result);
+      setStatus("");
+    }, () => setStatus("Could not read storage.")).finally(() => setBusy(false));
+  }, []);
+  const clean = async () => {
+    setBusy(true);
+    setStatus("Checking closed discussions…");
+    try {
+      const next = await window.octave.storage(true);
+      setUsage(next);
+      setStatus(next.eligible ? "Some folders remain. Octave will check again when idle." : "Cleanup complete.");
+    } catch {
+      setStatus("Could not finish cleanup.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <>
+    <h2>Storage</h2>
+    <p className="lead">Octave compresses discussions after 24 hours of continuous closure. Reopening restores their files automatically.</p>
+    {usage && <dl className="storage-usage">
+      {Object.entries({
+        Database: usage.database, "Transcript images": usage.images, "Discussion folders": usage.discussions,
+        "Archived discussions": usage.archives, "Eligible for compression": usage.eligible, "Reclaimable temporary files": usage.reclaimable,
+      }).map(([label, bytes]) => <div key={label}><dt>{label}</dt><dd>{sizeLabel(bytes)}</dd></div>)}
+    </dl>}
+    <p>Cleanup removes unused transcript images and compresses eligible folders while agents are idle. Compression savings vary.</p>
+    <button className="outline" disabled={busy} onClick={() => void clean()}>Clean up now</button>
+    <p role="status">{status}</p>
+  </>;
+}
+
+function sizeLabel(bytes: number) {
+  const unit = Math.min(3, Math.floor(Math.log(Math.max(1, bytes)) / Math.log(1024)));
+  return (bytes / 1024 ** unit).toLocaleString(undefined, { maximumFractionDigits: 1 }) + " " + ["B", "KB", "MB", "GB"][unit];
 }
