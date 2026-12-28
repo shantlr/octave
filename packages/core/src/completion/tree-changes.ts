@@ -40,14 +40,13 @@ export async function compareTrees(folder: string, from: string, to: string, opt
 
 const versionOf = ({ before, after }: Change) => [before, after].map((side) => (side ? `${side.mode}-${side.id}` : "absent")).join("..");
 
-export async function listTreeChanges(folder: string, from: string, to: string): Promise<{ files: ChangedFile[]; omitted: number }> {
-  const changes = await compareTrees(folder, from, to);
+export function listTreeChanges(changes: Change[]): { files: ChangedFile[]; omitted: number } {
   return { files: changes.slice(0, maxFiles).map((change) => ({ path: change.path, oldPath: change.oldPath, status: change.status, version: versionOf(change), viewed: "no" })), omitted: Math.max(0, changes.length - maxFiles) };
 }
 
 /** Undefined when nothing differs at this path. */
-export async function readTreeChange(folder: string, from: string, to: string, path: string): Promise<Omit<ReviewFile, "head" | "base"> | undefined> {
-  const change = (await compareTrees(folder, from, to)).find((candidate) => candidate.path === path);
+export async function readTreeChange(folder: string, changes: Change[], path: string): Promise<Omit<ReviewFile, "head" | "base"> | undefined> {
+  const change = changes.find((candidate) => candidate.path === path);
   if (!change) return undefined;
   const maxBytes = /\.(png|apng|jpe?g|gif|webp|avif|ico|bmp)$/i.test(path) ? maxImageBytes : maxTextBytes;
   const ids = [change.before, change.after].flatMap((side) => (side && side.mode !== "160000" ? [side.id] : []));

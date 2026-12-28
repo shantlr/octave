@@ -26,36 +26,44 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
 
   const repository = review.repositories.find(({ id }) => id === place.repositoryId);
   const repositoryId = repository?.id ?? null;
-  const completion = useCompletion(discussionId, review.isImplementation && !isStopped);
+  // Give the first read priority over the independent Git work for the merge preview.
+  const [previewReady, setPreviewReady] = useState(review.mergeStarted);
+  const completion = useCompletion(discussionId, review.isImplementation && !isStopped && previewReady);
   // The checkout of merged work can be gone. What its destination got is still there.
-  const isStarted = completion.look?.status === "started";
+  const isStarted = completion.look ? completion.look.status === "started" : review.mergeStarted;
   const [chosenSource, setChosenSource] = useState<ReviewSource>("launch");
   const hasResult = completion.look?.status === "open" && completion.look.preview.result !== null;
   // A conflict takes the result away.
   const source = isStarted ? "result" : hasResult ? chosenSource : "launch";
   const isResult = source === "result";
-  // Until it is clear which one is right, nothing is shown.
-  const isKnown = !review.isImplementation || completion.look !== undefined || completion.isUnavailable;
   const code = useMemo((): CodeSource | null => {
-    if (repositoryId === null || !isKnown) return null;
+    if (repositoryId === null) return null;
     const { review: launch, completion: result } = window.octave;
     return source === "result"
       ? { key: `result ${repositoryId}`, getFiles: () => result.getFiles(discussionId), getFile: (path) => result.getFile(discussionId, path) }
-      : { key: `launch ${repositoryId}`, getFiles: () => launch.getFiles(discussionId, repositoryId), getFile: (path) => launch.getFile(discussionId, repositoryId, path) };
-  }, [discussionId, repositoryId, source, isKnown]);
+      : { key: `launch ${repositoryId}`, getFiles: () => launch.getFiles(discussionId, repositoryId), getFile: (path, listingId) => launch.getFile(discussionId, repositoryId, path, listingId) };
+  }, [discussionId, repositoryId, source]);
   const { look, lookNow, markViewed } = useLook(code);
   // A result has other lines than the checkout, so the comments do not fit to it.
   const comments = useMemo(() => (isResult ? [] : review.comments.filter((comment) => comment.repositoryId === repositoryId)), [review.comments, repositoryId, isResult]);
-  const { rootFolder, files, pathFor } = useMemo(() => reviewFiles(look?.changes?.files ?? [], comments), [look?.changes, comments]);
+  const { rootFolder, files, pathFor } = useMemo(() => reviewFiles(look?.changes?.files ?? [], look?.changes ? comments : []), [look?.changes, comments]);
 
   // The first file opens by itself, but an open one stays open when its changes are gone.
-  const [openedPath, setOpenedPath] = useState<string>();
+  const [opened, setOpened] = useState<{ source: CodeSource | null; path: string }>();
+  const openedPath = opened?.source === code ? opened.path : undefined;
   const isLoaded = look?.changes !== undefined;
   const path = openedPath ?? (isLoaded ? (files.find((file) => file.path === place.path)?.path ?? files[0]?.path) : undefined);
   useEffect(() => {
-    if (openedPath === undefined && path !== undefined) setOpenedPath(path);
-  }, [openedPath, path]);
-  const { shown, show } = useShownFile(code, path);
+    if (openedPath === undefined && path !== undefined) setOpened({ source: code, path });
+  }, [code, openedPath, path]);
+  const { shown, show } = useShownFile(code, path, openedPath === undefined ? look?.listingId : undefined);
+
+  useEffect(() => {
+    if (previewReady || !review.isImplementation) return;
+    if (shown || look?.problem || (look && !path) || !repository) return setPreviewReady(true);
+    const timer = window.setTimeout(() => setPreviewReady(true), 500);
+    return () => clearTimeout(timer);
+  }, [previewReady, review.isImplementation, shown, look, path, repository]);
 
   const go = (next: Partial<Place>) => {
     const target = { ...place, path: path ?? null, ...next };
@@ -68,10 +76,10 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
     onReport("");
     if (!(await notes.keep())) return;
     if ("path" in next) {
-      setOpenedPath(next.path);
+      setOpened({ source: code, path: next.path });
       go(next);
     } else {
-      setOpenedPath(undefined);
+      setOpened(undefined);
       if ("source" in next) setChosenSource(next.source);
       else go({ repositoryId: next.repositoryId, path: null });
     }

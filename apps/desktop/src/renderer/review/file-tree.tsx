@@ -1,5 +1,5 @@
 import type { ChangedFile } from "@octave/contracts";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
 import { statuses } from "./review-text.ts";
 import { levelsOf, nameOf, type Folder, type TreeFile } from "./review-files.ts";
@@ -10,7 +10,18 @@ interface Actions {
   onViewed: ((change: ChangedFile, viewed: boolean) => void) | undefined;
 }
 
-export function FileTree({ root, path, ...actions }: Actions & { root: Folder; path: string | undefined }) {
+type TreeProps = Actions & { root: Folder; path: string | undefined };
+
+// A new diff or completion preview need not render thousands of unchanged rows.
+export function FileTree(props: TreeProps) {
+  const handlers = useRef(props);
+  useLayoutEffect(() => { handlers.current = props; });
+  const open = useCallback((path: string) => handlers.current.onOpen(path), []);
+  const view = useCallback((file: ChangedFile, viewed: boolean) => handlers.current.onViewed?.(file, viewed), []);
+  return <Rows {...props} onOpen={open} onViewed={props.onViewed && view} />;
+}
+
+const Rows = memo(function Rows({ root, path, ...actions }: TreeProps) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -73,7 +84,7 @@ export function FileTree({ root, path, ...actions }: Actions & { root: Folder; p
   }
 
   return <nav ref={list} className="tree" style={{ "--levels": levelsOf(root) } as CSSProperties} aria-label="Changed files">{contents(root)}</nav>;
-}
+});
 
 function FileRow({ file: { path, change, commentCount }, isCurrent, stalePath, onOpen, onViewed }: Actions & { file: TreeFile; isCurrent: boolean }) {
   const viewed = change?.viewed === "yes";

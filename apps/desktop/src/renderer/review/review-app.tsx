@@ -1,6 +1,6 @@
 import { useShortcuts } from "../ui/keys.ts";
 import { maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
@@ -82,6 +82,14 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
     (changes.base ? ` · ${isStarted ? "compared with" : isResult ? "into" : "since"} ${nameBase(changes.base)}` : "");
   const viewedCount = files.filter(({ change }) => change?.viewed === "yes").length;
   const changeCount = look?.changes?.files.length ?? 0;
+  const waiting = !!repository && !isStopped && !shown && (!look || (!!changes && path !== undefined));
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    if (!waiting) return setDelayed(false);
+    const timer = window.setTimeout(() => setDelayed(true), 200);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  const loading = waiting && delayed;
   const draftCount = review.comments.filter(({ isAdded }) => isAdded).length;
 
   return (
@@ -119,15 +127,13 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
             Try again
           </button>
         </Message>
-      ) : !look ? (
-        <div className="message" />
-      ) : files.length === 0 && !shown?.file ? (
+      ) : look && files.length === 0 && !shown?.file ? (
         <Message title="No changes">{isResult ? "The files of the destination stay" : "The working tree is"} like {look.changes?.base ? nameBase(look.changes.base) : look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</Message>
       ) : (
         <>
           <div className="toolbar">
             <button className="quiet files-button" aria-expanded={navigation.isTreeOpen} onClick={navigation.toggleTree}>
-              <Icon name="panel" /> Files · {changeCount}
+              <Icon name="panel" /> Files{changes && ` · ${changeCount}`}
             </button>
             <div className="views" role="group" aria-label="View">
               {reviewViews.map((view) => (
@@ -139,11 +145,11 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
             <kbd aria-hidden title="D for the next view, Shift+D for the one before">
               D
             </kbd>
-            <span className="progress" role="status" title={isResult ? undefined : `${viewedCount}/${changeCount} viewed`}>
-              {!isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
+            <span className="progress" role="status" title={isResult || !changes ? undefined : `${viewedCount}/${changeCount} viewed`}>
+              {changes && !isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
             </span>
           </div>
-          <div className="workspace">
+          <div className="workspace" aria-busy={loading}>
             {/* Always there, so it can slide in and out, and it keeps its place and its closed folders. */}
             <div className="tree-slot" data-open={navigation.isTreeOpen} style={{ "--tree-width": `${width}px` } as CSSProperties}>
               <div className="tree-pane">
@@ -157,11 +163,17 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
                     if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
                   })}
                 />
-                {look.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
+                {look?.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
               </div>
               <div className="divider" {...dividerProps} />
             </div>
-            {shown && (
+            {loading && (
+              <div className="review-loading">
+                {path && <strong title={path}>{path}</strong>}
+                <p role="status">{look ? "Loading diff…" : "Finding changed files…"}</p>
+              </div>
+            )}
+            {shown && look && (
               <OpenFile
                 key={`${shown.key} ${shown.path}`}
                 shown={shown}

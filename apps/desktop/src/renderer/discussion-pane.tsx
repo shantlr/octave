@@ -62,6 +62,7 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
     case "review":
       content = (
         <ReviewPane
+          key={id}
           discussionId={id}
           initialWidth={panes.reviewWidth ?? Math.round(window.innerWidth * 0.56)}
           onWidth={panes.setReviewWidth}

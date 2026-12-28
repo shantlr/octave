@@ -240,7 +240,7 @@ export class Completions {
       else {
         const { tree } = combined;
         outcome = { source: head, target, tree, kind };
-        const [commits, advanced, changes] = await Promise.all([countCommits(commonDir, target, head), countCommits(commonDir, head, target), compareTrees(commonDir, target, tree)]);
+        const [commits, advanced, changes] = await Promise.all([countCommits(commonDir, target, head), countCommits(commonDir, head, target), this.#compare(commonDir, target, tree)]);
         preview.result = { kind, commits, advanced, files: changes.length };
         if (kind === "merge" && !(await findIdentity(commonDir))) block(missingIdentity);
       }
@@ -296,6 +296,17 @@ export class Completions {
     return combined;
   }
 
+  // These object IDs are immutable. Keep only the most recent review comparison.
+  #comparison: { key: string; changes: Awaited<ReturnType<typeof compareTrees>> } | undefined;
+
+  async #compare(folder: string, target: string, tree: string) {
+    const key = JSON.stringify([folder, target, tree]);
+    if (this.#comparison?.key === key) return this.#comparison.changes;
+    const changes = await compareTrees(folder, target, tree);
+    this.#comparison = { key, changes };
+    return changes;
+  }
+
   /** The files of the destination before and after. Comes from Git alone, so it is still there when the checkout is not. */
   async #readChanges(implementation: StoredImplementation | undefined, command: Extract<CompletionCommand, { type: "completion.files" | "completion.file" }>): Promise<CompletionResults["completion.files"] | CompletionResults["completion.file"]> {
     const access = implementation && this.#accessTo(implementation);
@@ -308,8 +319,9 @@ export class Completions {
       if (!compared) return { status: "rejected", reason: "failed" };
       const { commonDir } = (await access.worktrees.inspect(access.key)).binding.repository;
       const { target, source, tree } = compared;
-      if (command.type === "completion.files") return { status: "loaded", changes: { head: source, base: { name: branchNameOf(completion?.targetRef ?? targetRef ?? baseRef), commit: target }, branch, ...(await listTreeChanges(commonDir, target, tree)) } };
-      const file = await readTreeChange(commonDir, target, tree, command.path);
+      const changes = await this.#compare(commonDir, target, tree);
+      if (command.type === "completion.files") return { status: "loaded", changes: { head: source, base: { name: branchNameOf(completion?.targetRef ?? targetRef ?? baseRef), commit: target }, branch, ...listTreeChanges(changes) } };
+      const file = await readTreeChange(commonDir, changes, command.path);
       return file ? { status: "loaded", file: { ...file, head: source, base: target } } : { status: "rejected", reason: "not-changed" };
     } catch (error) {
       if (error instanceof RepositoryError) return { status: "rejected", reason: error.reason };

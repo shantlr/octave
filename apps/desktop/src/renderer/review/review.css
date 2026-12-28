@@ -1,7 +1,7 @@
 .review-pane { position: relative; container-type: inline-size; background: var(--paper); }
 .review-pane .close-review { position: absolute; top: 10px; right: 9px; z-index: 1; }
 .review { --added: #e2f7ea; --removed: #ffe9ec; --marked: #e6e2ff; --code: 12.5px/20px ui-monospace, Menlo, Consolas, monospace; height: 100%; display: flex; flex-direction: column; }
-.review header { flex: none; display: flex; align-items: center; gap: 7px; padding: 10px 49px 7px 15px; }
+.review header { flex: none; min-height: 48px; display: flex; align-items: center; gap: 7px; padding: 10px 49px 7px 15px; }
 .review .origin-discussion { min-width: 0; display: flex; align-items: center; gap: 7px; }
 .review .origin-discussion small { font-size: 12px; color: var(--sub); }
 .review .origin-discussion strong { font-size: 16px; letter-spacing: -.3px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -19,6 +19,23 @@
 .review .views button { height: 26px; padding: 0 11px; border-radius: 7px; font-size: 13px; color: var(--sub); white-space: nowrap; }
 .review .views [aria-pressed="true"] { background: var(--paper); color: var(--accent); box-shadow: 0 1px 3px #20213920; }
 .review .progress { margin-left: auto; font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.review .workspace[aria-busy="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #7966d4, transparent) center / 35% 100% no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .review .workspace[aria-busy="true"]::before { animation: review-loading 1.5s linear infinite; }
+}
+@keyframes review-loading { from { background-position: -55%; } to { background-position: 155%; } }
+.review .review-loading { flex: 1; min-width: 0; }
+.review .review-loading strong { display: block; padding: 0 15px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 550; line-height: 38px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.review .review-loading p { color: #63677f; font: 13px/1.5 -apple-system, sans-serif; text-align: center; margin: 15vh auto; }
 
 .review .workspace { flex: 1; min-height: 0; display: flex; position: relative; overflow: clip; }
 /* Slides out as a whole, so its rows keep their width. The code takes the place at the same pace. */
@@ -50,7 +67,7 @@
 /* Lines this close together would run through the icons. */
 .review .folder-files[data-deep="true"]::before { border-left-width: clamp(0px, (var(--deep-step) - 9px) * 99, 1px); }
 .review .folder-files > ul { min-height: 0; overflow: clip; }
-.review .file-row { position: relative; }
+.review .file-row { position: relative; content-visibility: auto; contain-intrinsic-block-size: var(--row); }
 .review .tree .file { padding-left: calc(5px + var(--indent)); font-size: 12px; }
 .review .file-row .file > svg { width: 15px; height: 15px; color: #9397ad; }
 .review .tree :is(.file, .folder) svg path, .review .files-button svg path { stroke-width: 1.2; }
