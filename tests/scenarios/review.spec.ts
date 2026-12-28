@@ -712,7 +712,9 @@ test("the file list and its folders slide instead of jumping", async ({ lab }) =
   await openFile(page, "legacy.ts");
   await components.click();
   await expect(fileRow(page, "ApprovalCard.tsx")).toHaveCount(0);
-  await page.getByRole("button", { name: "Next file" }).click();
+  await expect(page.getByRole("button", { name: /^(Previous|Next) file$/ })).toHaveCount(0);
+  await components.click();
+  await openFile(page, "ApprovalCard.tsx");
   await expect(components).toHaveAttribute("aria-expanded", "true");
   await expect(fileRow(page, "ApprovalCard.tsx")).toHaveAttribute("aria-current", "true");
 

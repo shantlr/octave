@@ -1,5 +1,6 @@
 import { branchNameOf, type CompletionResults, type MergePreview } from "@octave/contracts";
-import { useRef, useState } from "react";
+import { Icon } from "../controls.tsx";
+import { useId, useRef, useState } from "react";
 import { CommitConfirmation } from "./commit-confirmation.tsx";
 import { Select } from "../select.tsx";
 import { mergeRules, type Confirmation } from "./completion-rules.ts";
@@ -11,6 +12,7 @@ export type ReviewSource = "launch" | "result";
 interface CompletionBarProps {
   discussionId: string;
   preview: MergePreview;
+  head: string | undefined;
   source: ReviewSource;
   disabled: boolean;
   onSource: (source: ReviewSource) => void;
@@ -21,8 +23,11 @@ interface CompletionBarProps {
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`;
 
 /** Below the header of a review: where the work goes, what is in the way, and the one button that merges. The discussion beside it says what became of a merge. */
-export function CompletionBar({ discussionId, preview, source, disabled, onSource, onReport, onChanged }: CompletionBarProps) {
+export function CompletionBar({ discussionId, preview, head, source, disabled, onSource, onReport, onChanged }: CompletionBarProps) {
   const { branch, target, branches, result, blocked, uncommitted, checkout } = preview;
+  const branchTip = useId();
+  const agentTip = useId();
+  const working = blocked?.code === "agent-working";
   const name = branchNameOf(target.ref);
   const [isSending, setIsSending] = useState(false);
   const isBusy = useRef(false);
@@ -55,19 +60,33 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
 
   return (
     <section className="completion" aria-label="Completion">
-      <div className="completion-row">
+      <div className="merge-row">
         <span className="route">
-          <code title={branch}>{branch}</code>
-          <span aria-hidden>→</span>
+          <span className="branch-info">
+            <button className="quiet" aria-describedby={branchTip}><Icon name="branch" /><code>{branch}</code></button>
+            <span className="head" role="tooltip" id={branchTip}>{branch}{head && `\nHEAD · ${head}`}</span>
+          </span>
+          <Icon name="arrow" />
           <Select label="Destination" value={target.ref} options={options} disabled={isOff} onChange={(ref) => void send(() => bridge.chooseTarget(discussionId, ref), unlessRefused("This branch cannot be the destination. Choose another one."))} />
         </span>
-        {result && (
+        {working && (
+          <span className="agent-info">
+            <button className="quiet" aria-label="Agent working" aria-describedby={agentTip}><span>Agent</span> working</button>
+            <span role="tooltip" id={agentTip}>Wait for the agent to finish or stop it before merging this checkout.</span>
+          </span>
+        )}
+        {showMerge && (
+          <button type="button" className="primary" aria-label={`Merge into ${name}`} disabled={isOff || working || (!direct && !confirmationNeeded)} onClick={() => direct ? merge(direct) : setConfirmation(confirmationNeeded)}>
+            Merge<span>into {name}</span>
+          </button>
+        )}
+      </div>
+      {result && (
+        <div className="completion-row">
           <span className="amount">
             {count(result.commits, "commit")} · {count(result.files, "file")}
             {result.advanced > 0 && ` · ${name} advanced by ${count(result.advanced, "commit")}`}
           </span>
-        )}
-        {result && (
           <div className="views" role="group" aria-label="Compare">
             <button aria-pressed={source === "launch"} title="Everything since the start, with edits that are not committed" onClick={() => onSource("launch")}>
               Since launch
@@ -76,13 +95,8 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
               Merge result
             </button>
           </div>
-        )}
-        {showMerge && (
-          <button type="button" className="primary" disabled={isOff || (!direct && !confirmationNeeded)} onClick={() => direct ? merge(direct) : setConfirmation(confirmationNeeded)}>
-            Merge into {name}
-          </button>
-        )}
-      </div>
+        </div>
+      )}
       {confirmation && (
         <CommitConfirmation
           branch={branch}
@@ -97,7 +111,7 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
           }}
         />
       )}
-      {blocked && (
+      {blocked && !working && (
         <div className="completion-row blocked">
           <p>
             {target.isSuggested && blocked.code === "undecided" && `This implementation started from ${name}. `}

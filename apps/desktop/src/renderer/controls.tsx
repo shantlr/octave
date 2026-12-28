@@ -6,6 +6,9 @@ import type { Project } from "@octave/contracts";
 import { createContext, memo, useContext, useEffectEvent, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 const paths = {
+  repository: "M4 13h9V2H4a2 2 0 0 0-2 2v9a2 2 0 0 1 2-2h9M6 2v9",
+  branch: "M4 10V2m8 4q0 5-6 6M6 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M14 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  arrow: "M2 8h12m-4-4 4 4-4 4",
   pen: "M3 10 11.5 1.5l3 3L6 13l-4 1zM10 3l3 3",
   code: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5",
   plus: "M8 3v10M3 8h10",

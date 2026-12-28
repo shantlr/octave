@@ -82,7 +82,6 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
   };
   const showView = (view: ReviewView) => go({ view });
   const index = files.findIndex((file) => file.path === path);
-  const previous = index < 0 ? files.at(-1) : files[index - 1];
   const next = files[index + 1];
 
   /** A comment was opened from the discussion. Its repository and its file come first. */
@@ -135,7 +134,5 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
     stalePath: shown?.file && shown.file.version !== change?.version ? shown.path : undefined,
     view: place.view, showView,
     isTreeOpen, toggleTree: () => setIsTreeOpen(!isTreeOpen),
-    previous: previous && (() => void openFile(previous.path)),
-    next: next && (() => void openFile(next.path)),
   };
 }

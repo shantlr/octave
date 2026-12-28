@@ -300,11 +300,85 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await page.emulateMedia({ reducedMotion: "no-preference" });
   });
 
+  await test.step("the review keeps the comparison and disabled merge together while working", async () => {
+    write(checkout, { "src/price.ts": "export const price = 1;\nexport const currency = \"EUR\";\n", "src/currency.ts": "export type Currency = \"EUR\";\n" });
+    git(root, "branch", "develop");
+    await openReview(octave);
+    await page.mouse.move(0, 0);
+    const pane = page.locator(".review-pane");
+    const agent = pane.getByRole("button", { name: "Agent working" });
+    const merge = pane.getByRole("button", { name: "Merge into main" });
+    const source = pane.getByRole("button", { name: branch });
+    await expect(agent).toBeVisible();
+    await expect(merge).toBeDisabled();
+    await pane.evaluate((element) => { element.style.width = "493px"; });
+    await expect(pane).toHaveCSS("width", "493px");
+    await expect(merge.locator("span")).toHaveCSS("width", "0px");
+    await expect(pane.locator(".progress")).toContainText("0/2 viewed");
+    const controls = [source, field(pane, "Destination"), agent, merge];
+    const boxes = await Promise.all(controls.map(async (control) => (await control.boundingBox())!));
+    for (const [index, box] of boxes.entries()) {
+      expect(box.y + box.height / 2).toBe(boxes[0]!.y + boxes[0]!.height / 2);
+      if (index > 0) expect(box.x).toBeGreaterThan(boxes[index - 1]!.x + boxes[index - 1]!.width);
+    }
+    expect(await source.locator("code").evaluate((code) => code.scrollWidth > code.clientWidth)).toBe(true);
+    await shot(page, "review-working");
+    await agent.hover();
+    await expect(pane.getByRole("tooltip")).toContainText("before merging");
+    await page.mouse.move(0, 0);
+    await agent.focus();
+    await expect(pane.getByRole("tooltip")).toContainText("before merging");
+    await shot(page, "review-reason");
+    await source.hover();
+    await expect(pane.getByRole("tooltip").filter({ hasText: branch })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await source.focus();
+    await expect(pane.getByRole("tooltip").filter({ hasText: branch })).toBeVisible();
+    await shot(page, "review-branch");
+    await pane.getByRole("combobox", { name: "Destination" }).click();
+    await shot(page, "review-destination");
+    await page.getByRole("option", { name: "develop", exact: true }).click();
+    await expect(pane.getByRole("button", { name: "Merge into develop" })).toBeDisabled();
+    await choose(page, "Destination", "main");
+    await expect(merge).toBeDisabled();
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion });
+      for (const width of [600, 540]) {
+        const sample = await merge.evaluate((button, size) => {
+          const label = button.querySelector("span")!;
+          const before = label.offsetWidth;
+          button.closest(".review-pane")!.style.width = size + "px";
+          const animations = label.getAnimations();
+          for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = size === 600 ? 100 : 30;
+          }
+          const middle = label.offsetWidth;
+          const opacity = Number(label.ownerDocument.defaultView.getComputedStyle(label).opacity);
+          const right = button.getBoundingClientRect().right;
+          for (const animation of animations) animation.finish();
+          return { before, middle, opacity, after: label.offsetWidth, shift: right - button.getBoundingClientRect().right, count: animations.length };
+        }, width);
+        expect(sample.shift).toBe(0);
+        if (reducedMotion === "reduce") expect(sample.count).toBe(0);
+        else {
+          expect(sample.middle).toBeGreaterThan(0);
+          expect(sample.middle).toBeLessThan(Math.max(sample.before, sample.after));
+          expect(sample.opacity).toBeGreaterThan(0);
+          expect(sample.opacity).toBeLessThan(1);
+        }
+        await expect(merge.locator("span")).toHaveCSS("opacity", width === 600 ? "1" : "0");
+        if (width === 600) await shot(page, "review-wide");
+      }
+    }
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await button(octave, "Close review").click();
+  });
+
   await test.step("it commits, with a permission for the command", async () => {
     claude.takes(first);
     claude.init();
     claude.says("I add the currency.");
-    write(checkout, { "src/price.ts": "export const price = 1;\nexport const currency = \"EUR\";\n", "src/currency.ts": "export type Currency = \"EUR\";\n" });
     const commit = { name: "Bash", input: { command: "git commit -am 'Add the currency'" } };
     claude.usesTool("commit", commit);
     const asked = claude.asks("commit", commit);
@@ -334,7 +408,7 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   const review = await openReview(octave);
   await test.step("a clean working tree still shows what was committed", async () => {
     expect(git(checkout, "status", "--porcelain")).toBe("");
-    await expect(review.locator(".head")).toHaveText(`${branch} · ${git(checkout, "rev-parse", "HEAD").slice(0, 7)} · since main ${before.head.slice(0, 7)}`);
+    await expect(review.locator(".head")).toHaveText(`${branch} HEAD · ${git(checkout, "rev-parse", "HEAD").slice(0, 7)} · since main ${before.head.slice(0, 7)}`);
     await expect(file(review, "price.ts")).toBeVisible();
     await expect(file(review, "currency.ts")).toBeVisible();
     await expect(tree(review).getByRole("button", { name: /README|notes|staged/ })).toHaveCount(0);

@@ -1,13 +1,52 @@
 /* In the review, and above the message field of merged work. */
 .completion { flex: none; border-bottom: 1px solid var(--line); font-size: 13px; }
 .completion-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 20px; }
-.completion .route { flex: 1 1 280px; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; }
-.completion .route > code { min-width: 60px; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Let the source give up space first. The action stays anchored at the right. */
+.merge-row, .merge-row .route { display: flex; align-items: center; gap: 7px; }
+.merge-row { padding: 0 15px 13px; }
+.merge-row .route { flex: 1; min-width: 0; color: var(--sub); gap: 6px; }
+.merge-row svg, .merge-row .agent-info { flex: none; }
+.merge-row .branch-info, .merge-row .agent-info { position: relative; }
+.merge-row .branch-info { min-width: 0; max-width: 250px; }
+.merge-row .quiet { padding: 0 3px; gap: 7px; }
+.branch-info .quiet { max-width: 100%; margin-left: -3px; }
+.branch-info code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.merge-row .field { flex: none; min-width: 94px; max-width: min(160px, 45%); grid-template-columns: minmax(0, 1fr); }
+.merge-row .field > span { position: absolute; clip-path: inset(50%); }
+.merge-row .select { height: 34px; font-size: 13px; color: var(--ink); }
+.merge-row .options { min-width: 160px; }
+.agent-info .quiet { font-size: 12px; gap: 3px; color: #865409; }
+.agent-info .quiet::before { content: ""; margin-right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #d78c21; box-shadow: 0 0 0 3px #fdf2de; }
+.merge-row [role="tooltip"] { position: absolute; top: calc(100% + 5px); left: 0; z-index: 5; width: max-content; max-width: min(400px, 90cqi); overflow-wrap: anywhere; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: 0 4px 16px #22244a18; color: #343853; font: 12px/1.6 system-ui; visibility: hidden; opacity: 0; transform: translateY(-3px); transition: opacity 150ms, transform 150ms, visibility 150ms; }
+.branch-info [role="tooltip"] { white-space: pre-line; }
+.agent-info [role="tooltip"] { left: auto; right: 0; width: 225px; }
+.merge-row :is(:hover, :focus-within) > [role="tooltip"] { visibility: visible; opacity: 1; transform: none; }
+.merge-row .primary { flex: none; display: flex; align-items: center; padding: 0 11px; height: 30px; white-space: nowrap; }
+.merge-row .primary:disabled { opacity: 1; background: #efedfa; color: #8781ab; }
+.merge-row .primary span { interpolate-size: allow-keywords; width: max-content; max-width: 140px; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; transition: width 200ms cubic-bezier(.22,1,.36,1), margin-left 200ms ease-out, opacity 110ms ease-out 65ms; }
+@container (width > 560px) {
+  .agent-info + .primary { margin-left: 6px; }
+}
+@container (max-width: 680px) {
+  .merge-row .branch-info code { font-size: 11px; }
+}
+@container (max-width: 560px) {
+  .merge-row .primary span { width: 0; margin-left: 0; opacity: 0; transition-delay: 0ms; transition-duration: 200ms, 200ms, 65ms; }
+  .merge-row .route { gap: 4px; }
+  .merge-row .field { min-width: 64px; }
+  .merge-row .select { padding-inline: 7px; gap: 4px; }
+}
+@container (max-width: 410px) {
+  .agent-info .quiet span { display: none; }
+  .agent-info .quiet { text-transform: capitalize; }
+  .merge-row { padding-inline: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .merge-row .primary span, .merge-row [role="tooltip"] { transition: none; }
+}
+
 .completion code, .outcome code { font: 12px ui-monospace, Menlo, monospace; }
-.completion .route .field { flex: 0 0 150px; }
-.completion .select { height: 32px; }
 .completion .amount { color: var(--sub); font-variant-numeric: tabular-nums; }
-.completion .completion-row > .primary { margin-left: auto; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .completion .completion-row > .outline { height: 32px; }
 .completion .blocked { padding-block: 7px; color: var(--warning); background: #fff6ec; border-top: 1px solid #f3dfc9; }
 .completion .blocked .outline { color: var(--ink); }
@@ -39,9 +78,6 @@
 
 @container (max-width: 700px) {
   .completion-row { padding-inline: 14px; gap: 6px 10px; }
-  .completion .route { flex: 1 1 100%; }
-  .completion .route .field { flex: 1 1 130px; }
-  .completion .route > code { flex: 1 1 100px; }
   .outcome { padding-inline: 14px; }
 }
 

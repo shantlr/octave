@@ -86,6 +86,10 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
     },
   })));
   const states = useCommentStates(discussionId, look?.changes, review.comments);
+  const preview = completion.look?.status === "open" ? completion.look.preview : undefined;
+  const changes = look?.changes;
+  const head = changes && (changes.head?.slice(0, 7) ?? "no commit yet") +
+    (changes.base ? ` · ${isStarted ? "compared with" : isResult ? "into" : "since"} ${nameBase(changes.base)}` : "");
   const viewedCount = files.filter(({ change }) => change?.viewed === "yes").length;
   const changeCount = look?.changes?.files.length ?? 0;
   const draftCount = review.comments.filter(({ isAdded }) => isAdded).length;
@@ -94,23 +98,24 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
     <div ref={root} className="review">
       <header>
         <div className="origin-discussion">
-          <small>{review.isImplementation ? "Implementation · Review code" : "Review for"}{review.discussion.isClosed && (review.isImplementation ? " · Closed" : " the closed discussion")}</small>
+          {review.discussion.isClosed && <small>Closed</small>}
           <strong title={review.discussion.title}>{review.discussion.title}</strong>
         </div>
         {review.repositories.length > 0 && (
           <Select
             label="Repository"
+            compact={{ icon: <Icon name="repository" /> }}
             value={repository?.id ?? ""}
             options={review.repositories.map((option) => ({ value: option.id, label: nameRepository(option, review.repositories), description: option.path }))}
             onChange={navigation.chooseRepository}
           />
         )}
-        {look?.changes && <span className="head">{describeHead(look.changes.branch, look.changes.head)}{look.changes.base && ` · ${isStarted ? "compared with" : isResult ? "into" : "since"} ${nameBase(look.changes.base)}`}</span>}
-        <span className="report" role="status">
-          {isStopped ? "Octave stopped working. Quit and start it again." : report || (draftCount > 0 ? `${draftCount} ${draftCount === 1 ? "comment" : "comments"} in the draft` : "")}
-        </span>
       </header>
-      {completion.look?.status === "open" && <CompletionBar discussionId={discussionId} preview={completion.look.preview} source={source} disabled={isStopped} onSource={navigation.chooseSource} onReport={setReport} onChanged={completion.lookNow} />}
+      {head && !preview && <span className="head">{changes?.branch ?? "no branch"} · {head}</span>}
+      {preview && <CompletionBar discussionId={discussionId} head={head} preview={preview} source={source} disabled={isStopped} onSource={navigation.chooseSource} onReport={setReport} onChanged={completion.lookNow} />}
+      <span className="report" role="status">
+        {isStopped ? "Octave stopped working. Quit and start it again." : report || (draftCount > 0 ? `${draftCount} ${draftCount === 1 ? "comment" : "comments"} in the draft` : "")}
+      </span>
       {!repository ? (
         review.repositories.length === 0 ? (
           <Message title="No repository in this project">Add one in the settings of the project. Discussions work without it.</Message>
@@ -147,12 +152,6 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
             <span className="progress" role="status" title={isResult ? undefined : `${viewedCount}/${changeCount} viewed`}>
               {!isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
             </span>
-            <button className="quiet" aria-label="Previous file" title="Previous file" disabled={!navigation.previous} onClick={navigation.previous}>
-              <Icon name="back" />
-            </button>
-            <button className="quiet next" aria-label="Next file" title="Next file" disabled={!navigation.next} onClick={navigation.next}>
-              <Icon name="back" />
-            </button>
           </div>
           <div className="workspace">
             {/* Always there, so it can slide in and out, and it keeps its place and its closed folders. */}
@@ -231,9 +230,4 @@ function nameRepository({ id, name, path, projectName }: ReviewState["repositori
   const hasTwin = all.some((other) => other.id !== id && other.name === name && other.path !== path);
   const label = hasTwin ? path.split("/").slice(-2).join("/") : name;
   return all.some((other) => other.projectName !== projectName) ? `${label} · ${projectName}` : label;
-}
-
-function describeHead(branch: string | null, head: string | null) {
-  const commit = head === null ? "no commit yet" : head.slice(0, 7);
-  return `${branch ?? "no branch"} · ${commit}`;
 }
