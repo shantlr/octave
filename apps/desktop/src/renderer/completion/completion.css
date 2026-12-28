@@ -86,3 +86,9 @@
 .commit-merge ul { max-height: 28vh; overflow: auto; margin: 12px 0; padding: 10px 12px; list-style: none; background: var(--side); border-radius: 8px; }
 .commit-merge li { white-space: pre-wrap; }
 .completion .blocked + .cleanup { padding-top: 8px; }
+
+.completion .unfinished { padding-inline: 14px; gap: 8px 14px; color: #a64812; line-height: 1.45; }
+.completion .unfinished .outline { padding-inline: 10px; color: #20213b; border-color: #d8daea; box-shadow: 0 1px 2px #1919440a; }
+.completion .unfinished .outline:hover:enabled { background: white; border-color: #9388d6; color: #5843c9; }
+.completion .unfinished .outline:focus-visible { outline: 2px solid #7054dc; outline-offset: 2px; }
+.completion .unfinished .outline:disabled { opacity: 1; color: #646984; background: #ffffffa8; }

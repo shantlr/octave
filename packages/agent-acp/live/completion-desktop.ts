@@ -19,7 +19,7 @@ import { forget, settle } from "./agents.ts";
 
 /**
  * Each agent changes a line, commits what a review names, resolves a conflict, and its work is merged and cleaned up. All of it in a
- * hidden, disposable Octave with a repository that is made here. Three messages for each agent. A fixed rule answers every permission.
+ * hidden, disposable Octave with a repository that is made here. Four messages for each agent. A fixed rule answers every permission.
  */
 const { values } = parseArgs({
   options: {
@@ -160,8 +160,24 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   await button("Review code").click();
   await bar().waitFor();
   const start = Date.now();
-  await until("the end of the agent", async () => !(await bar().innerText()).includes("still working"), 60_000);
+  await until("the end of the agent", () => button("Agent working").isHidden(), 60_000);
   console.log(`     ${((Date.now() - start) / 1000).toFixed(1)} s until the checkout was free`);
+
+  // Pause a real merge without changing the files or moving the branch.
+  const beforeCheck = head(branch!);
+  const incoming = git(checkout, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Record a milestone").trim();
+  git(checkout, "merge", "--no-ff", "--no-commit", incoming);
+  // The Codex stand-in leaves an edit from its first turn.
+  const snapshot = () => [git(checkout, "status", "--porcelain"), git(checkout, "diff", "HEAD")].join("\n");
+  const original = snapshot();
+  await says("Ask agent to check");
+  await converse(selection, "diagnose the unfinished merge", async () => {
+    await button("Ask agent to check").click();
+    return discussionId;
+  });
+  await says("Prompt sent");
+  check(`${backendId}: merge still pending and files unchanged`, git(checkout, "rev-parse", "MERGE_HEAD").trim() === incoming && head(branch!) === beforeCheck && snapshot() === original);
+  git(checkout, "merge", "--abort");
 
   // An edit that belongs to the work, a file that a tool left behind, and one that appears after the click.
   write(checkout, { [file]: `${readFileSync(join(checkout, file), "utf8")}export const ${word}Unit = "cm";\n`, [debug]: "DEBUG started\nDEBUG ended\n" });
@@ -170,7 +186,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   const beforeCommit = head(branch!);
   await converse(selection, "commit what the review names", async () => {
     await button("Ask agent to commit").click();
-    await until("the request", async () => (await bar().innerText()).includes("still working"), 20_000);
+    await until("the request", () => button("Agent working").isVisible(), 20_000);
     write(checkout, { [late]: "Written after the review\n" });
     return discussionId;
   });
@@ -204,7 +220,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   if (isLive) check(`${backendId}: both changes kept their meaning`, resolved.includes("= 2") && resolved.includes("label") && resolved.includes(`${word}Unit`));
   check(`${backendId}: main and its folder are as the person left them`, head("main") === target && git(shop, "status", "--porcelain") === "" && git(shop, "branch", "--show-current").trim() === "main");
 
-  await until("the end of the agent", async () => !(await bar().innerText()).includes("still working"), 60_000);
+  await until("the end of the agent", () => button("Agent working").isHidden(), 60_000);
   await until("the merge button", async () => {
     // The first merge in a repository asks for this. After the click it can stay on screen for a moment, so a second click may find it gone.
     if (await button("Direct local merge").isVisible()) await button("Direct local merge").click({ timeout: 1000 }).catch(() => undefined);

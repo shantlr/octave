@@ -118,6 +118,7 @@ const bridge: OctaveBridge = {
     cleanUp: (discussionId) => send({ type: "completion.clean-up", discussionId }),
     keep: (discussionId) => send({ type: "completion.keep", discussionId }),
     askCommit: (discussionId, submissionId, version) => send({ type: "completion.ask-commit", discussionId, submissionId, version }),
+    askCheck: (discussionId, submissionId, version) => send({ type: "completion.ask-check", discussionId, submissionId, version }),
     askResolution: (discussionId, submissionId, version) => send({ type: "completion.ask-resolution", discussionId, submissionId, version }),
   },
   updates: {

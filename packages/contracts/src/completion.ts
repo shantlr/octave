@@ -120,6 +120,7 @@ export type CompletionCommand =
   | { type: "completion.clean-up"; discussionId: string }
   | { type: "completion.keep"; discussionId: string }
   | { type: "completion.ask-commit"; discussionId: string; submissionId: string; version: string }
+  | { type: "completion.ask-check"; discussionId: string; submissionId: string; version: string }
   | { type: "completion.ask-resolution"; discussionId: string; submissionId: string; version: string };
 
 type Refused<Reason extends string> = { status: "rejected"; reason: Reason };
@@ -143,6 +144,7 @@ export interface CompletionResults {
   "completion.clean-up": Changed<NoCompletion>;
   "completion.keep": Changed<NoCompletion>;
   "completion.ask-commit": SubmitResult | Refused<NoCompletion | "stale" | "no-agent">;
+  "completion.ask-check": CompletionResults["completion.ask-commit"];
   "completion.ask-resolution": CompletionResults["completion.ask-commit"];
 }
 
@@ -159,6 +161,7 @@ export interface CompletionBridge {
   cleanUp(discussionId: string): Promise<CompletionResults["completion.clean-up"]>;
   keep(discussionId: string): Promise<CompletionResults["completion.keep"]>;
   askCommit(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-commit"]>;
+  askCheck(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-check"]>;
   askResolution(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-resolution"]>;
 }
 
@@ -204,6 +207,7 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
     case "completion.merge":
       read.fields("discussionId", "operationId", "token", "removesCheckout");
       return { type: "completion.merge", discussionId: id("discussionId"), operationId: id("operationId"), token: id("token"), removesCheckout: flag(input["removesCheckout"], "removesCheckout") };
+    case "completion.ask-check":
     case "completion.ask-resolution":
     case "completion.ask-commit":
       read.fields("discussionId", "submissionId", "version");

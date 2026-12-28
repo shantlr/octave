@@ -61,6 +61,27 @@ test("shows a conflict without leaving one behind, and asks the agent directly w
   expect(head(root, "main")).toBe(source);
 });
 
+test("asks once about the unfinished operation in the implementation checkout", async () => {
+  const { octave, root, checkout, discussionId } = await prepared();
+  const version = head(checkout);
+  const ask = (submissionId: string) => octave.complete({ type: "completion.ask-check", discussionId, submissionId, version });
+  commit(root, { "price.txt": "20\n" });
+  expect(() => git(checkout, "merge", "main")).toThrow();
+  const count = octave.agent.runs.length;
+  octave.handle({ type: "draft.save", discussionId, text: "For later" });
+  expect(await ask("check-1")).toMatchObject({ status: "accepted", duplicate: false });
+  expect(await ask("check-1")).toMatchObject({ status: "accepted", duplicate: true });
+  await eventually(() => octave.agent.runs.length === count + 1, "the agent");
+  const { prompt } = octave.agent.runs.at(-1)!;
+  expect(prompt).toContain(join(root, ".git"));
+  expect(prompt).toContain(checkout);
+  expect(prompt).toContain("read-only");
+  expect(octave.workspace().drafts[discussionId]).toBe("For later");
+  git(checkout, "merge", "--abort");
+  expect(await ask("check-2")).toEqual({ status: "rejected", reason: "stale" });
+  expect(octave.agent.runs).toHaveLength(count + 1);
+});
+
 test("names every other reason", async () => {
   const { octave, root, checkout, discussionId, source } = await prepared({ change: null });
   expect(await blockOf(octave, discussionId)).toBe("no-commits");

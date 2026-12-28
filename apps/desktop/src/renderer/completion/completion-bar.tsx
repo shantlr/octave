@@ -30,6 +30,10 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   const working = blocked?.code === "agent-working";
   const name = branchNameOf(target.ref);
   const [isSending, setIsSending] = useState(false);
+  const [check, setCheck] = useState<{ key: string; sent: boolean }>();
+  const checkKey = JSON.stringify([discussionId, checkout, preview.source]);
+  // While the agent runs, its progress temporarily replaces the checkout warning.
+  if (check && (check.key !== checkKey || (blocked?.code !== "checkout-busy" && blocked?.code !== "agent-working"))) setCheck(undefined);
   const isBusy = useRef(false);
   const [wish, setWish] = useState<boolean>();
   const [confirmation, setConfirmation] = useState<Confirmation>();
@@ -54,6 +58,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   const merge = (approval: string) => void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, removesCheckout), explainMerge);
   const chooseMode = (mode: "local" | "manual") => void send(() => bridge.chooseMode(discussionId, mode), unlessRefused("That was not saved. Try again."));
   const targetCommit = target.commit;
+  const checkoutHead = preview.source;
 
   const options = branches.map((ref) => ({ value: ref, label: branchNameOf(ref) }));
   if (!branches.includes(target.ref)) options.unshift({ value: target.ref, label: name });
@@ -112,7 +117,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
         />
       )}
       {blocked && !working && (
-        <div className="completion-row blocked">
+        <div className={blocked.code === "checkout-busy" ? "completion-row blocked unfinished" : "completion-row blocked"}>
           <p>
             {target.isSuggested && blocked.code === "undecided" && `This implementation started from ${name}. `}
             {blocked.message}
@@ -155,6 +160,36 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
               }
             >
               Ask agent to commit
+            </button>
+          )}
+          {blocked.code === "checkout-busy" && checkoutHead && (
+            <button
+              type="button"
+              className="outline"
+              aria-live="polite"
+              title="Check which Git operation is unfinished in this checkout, explain what happened, and recommend how to proceed. Don’t make any changes yet."
+              disabled={isOff || !!check}
+              onClick={() =>
+                void send(
+                  () => {
+                    setCheck({ key: checkKey, sent: false });
+                    return bridge.askCheck(discussionId, `check-${crypto.randomUUID()}`, checkoutHead);
+                  },
+                  (answer) => {
+                    if (answer?.status === "accepted") {
+                      setCheck({ key: checkKey, sent: true });
+                      return "The agent was asked to check this checkout.";
+                    }
+                    setCheck(undefined);
+                    if (!answer) return "Could not confirm whether the prompt was sent. Check the discussion.";
+                    if (answer.reason === "stale") return "The checkout has changed. Look at it again.";
+                    if (answer.reason === "no-agent") return "Choose an agent in the discussion first.";
+                    return "The agent was not asked. Try again.";
+                  },
+                )
+              }
+            >
+              {check?.sent ? "✓ Prompt sent" : check ? "Sending…" : "Ask agent to check"}
             </button>
           )}
           {blocked.code === "conflicts" && targetCommit && (

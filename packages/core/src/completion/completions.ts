@@ -27,7 +27,7 @@ import { isInArguments } from "../worktrees/processes.ts";
 import { commitEdits, pendingEdits } from "./commit-edits.ts";
 import { lookAtDestination, type Block, type Destination } from "./destination.ts";
 import { combine, countCommits, findIdentity, isAncestor, makeCommit, markOf, mergeBase, moveDestination, treeOf, type Combined } from "./merge-git.ts";
-import { askForCommit, askForResolution } from "./messages.ts";
+import { askForCheck, askForCommit, askForResolution } from "./messages.ts";
 import type { MergeIntent, StoredCompletion } from "./store.ts";
 import { bringsLargeFiles, compareTrees, listTreeChanges, readTreeChange } from "./tree-changes.ts";
 
@@ -111,6 +111,7 @@ export class Completions {
         return this.#startCleanUp(implementation);
       case "completion.keep":
         return this.#keep(implementation);
+      case "completion.ask-check":
       case "completion.ask-commit":
       case "completion.ask-resolution":
         return this.#askAgent(implementation, command);
@@ -524,7 +525,7 @@ export class Completions {
 
   // Asking the agent
 
-  async #askAgent(implementation: StoredImplementation, { type, submissionId, version }: Extract<CompletionCommand, { type: "completion.ask-commit" | "completion.ask-resolution" }>): Promise<CompletionResults["completion.ask-commit"]> {
+  async #askAgent(implementation: StoredImplementation, { type, submissionId, version }: Extract<CompletionCommand, { type: "completion.ask-check" | "completion.ask-commit" | "completion.ask-resolution" }>): Promise<CompletionResults["completion.ask-commit"]> {
     const { store, submit } = this.#host;
     const access = this.#accessTo(implementation);
     if (!access || implementation.completion) return notApplicable;
@@ -532,10 +533,14 @@ export class Completions {
     // The answer to the first command can have been lost.
     const sent = store.findRunBySubmission(submissionId);
     if (sent) return sent.discussionId === discussionId ? { status: "accepted", runId: sent.id, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
-    const { preview } = await this.#examine(implementation, await access.worktrees.inspect(access.key));
+    const inspection = await access.worktrees.inspect(access.key);
+    const { preview } = await this.#examine(implementation, inspection);
     const { uncommitted, blocked, target } = preview;
     let text: string;
-    if (type === "completion.ask-commit") {
+    if (type === "completion.ask-check") {
+      if (blocked?.code !== "checkout-busy" || !preview.checkout || preview.source !== version) return { status: "rejected", reason: "stale" };
+      text = askForCheck(inspection.binding.repository.commonDir, preview.checkout);
+    } else if (type === "completion.ask-commit") {
       if (!uncommitted) return notApplicable;
       if (uncommitted.version !== version) return { status: "rejected", reason: "stale" };
       text = askForCommit(uncommitted, preview.branch);
