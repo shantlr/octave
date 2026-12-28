@@ -38,9 +38,9 @@ export type SteerResult =
   | { status: "accepted"; duplicate: boolean; /** It waits its turn in Octave. */ isQueued?: true }
   /**
    * Nothing was saved or sent, and the draft is as it was.
-   * `run-over`: the reply ended first. `run-stopping`: nothing may follow a stop. `not-supported`: this agent takes no messages while it works.
+   * `run-over`: the reply ended first. `run-stopping`: nothing may follow a stop. `not-supported`: this agent takes no messages while it works. `part-settled`: the part of a mockup that it commits is settled already, or gone.
    */
-  | { status: "rejected"; reason: "unknown-discussion" | "run-over" | "run-stopping" | "not-supported" | "submission-conflict" };
+  | { status: "rejected"; reason: "unknown-discussion" | "run-over" | "run-stopping" | "not-supported" | "submission-conflict" | "part-settled" };
 
 /** `edit` puts it back in front of the draft, together with its comments, unless the draft could then not be saved any more. `discard` drops it. */
 export type SteerChoice = "edit" | "discard";

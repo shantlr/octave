@@ -1,4 +1,4 @@
-import type { DesignTarget } from "@octave/contracts";
+import type { DesignTarget, PageTweaks } from "@octave/contracts";
 
 /** What the Studio and the inspector of a page tell each other. */
 
@@ -26,7 +26,9 @@ export type InspectorRequest =
   | { type: "pick"; requestId: string }
   | { type: "scroll"; x: number; y: number; dx: number; dy: number }
   | { type: "watch"; comments: WatchedComment[] }
-  | { type: "reveal"; id: string };
+  | { type: "reveal"; id: string }
+  /** Also while nobody comments. Only a page with scripts can be adjusted. */
+  | { type: "tweak"; tweaks: PageTweaks };
 
 /** `hidden`: it is there, but not in sight. `lost`: nothing on the page is what the comment was about. */
 export type Place = Box | "hidden" | "lost";

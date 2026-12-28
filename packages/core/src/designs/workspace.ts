@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, renameSync, rmSync, writeFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse, serialize, type DefaultTreeAdapterMap } from "parse5";
-import { maxDesignTitleLength, maxExportLength } from "@octave/contracts";
+import { maxDesignTitleLength, maxExportLength, parseTweaks, type TweakPart } from "@octave/contracts";
 
 export function brainstormPath(projects: string, project: string, discussion: string) {
   const parts = [basename(projects), project, "discussions", discussion, "workspace"];
@@ -30,6 +30,7 @@ export interface StudioPage {
   title: string;
   parent?: string;
   flows?: import("@octave/contracts").FlowStep[];
+  tweaks?: TweakPart[];
   html: string;
   digest: string;
 }
@@ -66,6 +67,7 @@ export function scanStudio(workspace: string) {
   const pages: StudioPage[] = [];
   const present = new Set<string>();
   const invalid = new Set<string>();
+  const unusable: string[] = [];
   for (const file of [...files].sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
     if (basename(file) !== "design.json" && basename(file) !== "index.html") continue;
     const dir = dirname(file);
@@ -73,7 +75,7 @@ export function scanStudio(workspace: string) {
     present.add(path);
     if (!/^[\w-]+(?:\/[\w-]+)*$/.test(path) || basename(file) !== "design.json") continue;
     try {
-      const { title, parent, flows } = JSON.parse(read(file).toString());
+      const { title, parent, flows, tweaks } = JSON.parse(read(file).toString());
       if (typeof title !== "string" || !title.trim() || title.length > maxDesignTitleLength || (parent !== undefined && typeof parent !== "string")) continue;
       const html = bundle(dir, read);
       if (html.length > maxExportLength) continue;
@@ -81,13 +83,17 @@ export function scanStudio(workspace: string) {
         && flows.every(step => step && Number.isFinite(step.order) && typeof step.name === "string" && step.name.trim()
           && [step.name, step.action ?? "", step.change ?? ""].every(value => typeof value === "string" && value.length <= 240))
         && new Set(flows.map(step => step.name)).size === flows.length;
-      pages.push({ ...(valid && { flows: flows.map(({ name, order, action = "", change = "" }) => ({ name, order, action, change })) }), path, title: title.trim(), parent, html, digest: createHash("sha256").update(html).digest("hex") });
+      const parts = parseTweaks(tweaks);
+      // The page still shows, so the notice has to say what is missing.
+      if (!parts) unusable.push(`${path} (tweaks)`);
+      pages.push({ ...(parts?.length && { tweaks: parts }), ...(valid && { flows: flows.map(({ name, order, action = "", change = "" }) => ({ name, order, action, change })) }), path, title: title.trim(), parent, html, digest: createHash("sha256").update(html).digest("hex") });
     } catch {
       // Editors can replace a set of files in any order. Keep the last working preview until complete.
     }
   }
   for (const path of present) invalid.add(path);
   for (const page of pages) invalid.delete(page.path);
+  for (const path of unusable) invalid.add(path);
   return { pages, present, invalid };
 }
 

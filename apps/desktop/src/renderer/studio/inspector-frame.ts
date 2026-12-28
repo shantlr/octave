@@ -1,5 +1,6 @@
 import type { InspectorReply, InspectorRequest } from "./inspector-messages.ts";
 import { createInspector } from "./inspector.ts";
+import { createTweaker } from "./page-tweaks.ts";
 
 /**
  * The part of the Studio inside a mockup that has scripts. The app adds it to the end of the page.
@@ -9,9 +10,12 @@ document.currentScript?.remove();
 const outside = window.parent;
 const say = (message: InspectorReply) => outside.postMessage({ octaveStudio: message }, "*");
 const inspect = createInspector(window, say);
+const tweak = createTweaker(window);
 
 window.addEventListener("message", ({ source, data }: MessageEvent<{ octaveStudio?: InspectorRequest }>) => {
-  if (source === outside && data?.octaveStudio) inspect(data.octaveStudio);
+  if (source !== outside || !data?.octaveStudio) return;
+  if (data.octaveStudio.type === "tweak") tweak(data.octaveStudio.tweaks);
+  else inspect(data.octaveStudio);
 });
 window.addEventListener("keydown", (event) => {
   const { key, metaKey, ctrlKey, altKey, shiftKey, repeat, isComposing, defaultPrevented, target } = event;

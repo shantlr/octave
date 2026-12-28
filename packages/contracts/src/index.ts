@@ -1,3 +1,4 @@
+import { parseTweakCommit } from "./design-tweaks.ts";
 import { maxMessageLength, maxNoteLength } from "./limits.ts";
 import { attachmentId, validAttachmentName, type Attachment } from "./attachments.ts";
 export * from "./attachments.ts";
@@ -11,6 +12,7 @@ export * from "./commits.ts";
 export * from "./completion.ts";
 export * from "./design-comments.ts";
 export * from "./design-request.ts";
+export * from "./design-tweaks.ts";
 export * from "./designs.ts";
 export * from "./fenced-html.ts";
 export * from "./ideas.ts";
@@ -225,7 +227,7 @@ export type ProfileKind = (typeof profileKinds)[number];
 
 export type SubmitResult =
   | { status: "accepted"; runId: string; duplicate: boolean; /** It waits behind other messages. `runId` is the run before it. */ isQueued?: true }
-  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | "workspace-unavailable" | /** Project knowledge kept changing, so nothing was saved or sent. */ "knowledge-changed" | SelectionProblem }
+  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | /** The part of the mockup that it commits is settled already, or gone. */ "part-settled" | "workspace-unavailable" | /** Project knowledge kept changing, so nothing was saved or sent. */ "knowledge-changed" | SelectionProblem }
   /** A new agent session gets every active decision whole, and these need more characters than the limit allows. Nothing was saved or sent. */
   | { status: "rejected"; reason: "decisions-too-long"; characters: number; limit: number };
 
@@ -530,8 +532,12 @@ function parseComment(value: unknown): PassageComment {
 }
 
 function parseSubmittedDraft(value: unknown): SubmittedDraft {
-  const input = object(value, "text", "commentIds");
-  return { text: parseText(input["text"], "text"), commentIds: parseIds(input["commentIds"], "commentIds") };
+  const input = object(value, "text", "commentIds", "commit");
+  return {
+    text: parseText(input["text"], "text"),
+    commentIds: parseIds(input["commentIds"], "commentIds"),
+    ...(input["commit"] !== undefined && { commit: parseTweakCommit(input["commit"], { object, id: parseId, refuse }) }),
+  };
 }
 
 function refuse(reason: string): never {

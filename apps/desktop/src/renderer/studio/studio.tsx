@@ -11,6 +11,7 @@ import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
 import { CanvasButton, CloseButton, type ScreenProps } from "./studio-parts.tsx";
 import { designsOf, lookAt } from "./studio-state.ts";
+import { TweakPalette } from "./tweak-palette.tsx";
 import { useFrameEscape } from "./use-frame-escape.ts";
 import type { StudioControl } from "./use-studio.ts";
 import { VersionTabs } from "./version-tabs.tsx";
@@ -140,7 +141,12 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
         </div>
         <CloseButton discussionId={discussionId} control={control} />
       </header>
-      <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} phone={control.phone} isReadable={isCommenting} layer={(view) => <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />}>
+      <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} phone={control.phone} isReadable={isCommenting} layer={(view) => (
+        <>
+          <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />
+          {view.hasScripts && revision.tweaks && <TweakPalette key={`tweaks ${revision.id}`} revision={revision} label={label} control={control.tweaks} frame={view.frame} disabled={disabled} />}
+        </>
+      )}>
         {(design) => {
           const facts = [
             isUnusual && (revision.source.kind === "branch" ? `Starts as a copy of ${designs.label(parent)}.` : `Made from ${designs.label(parent)}.`),

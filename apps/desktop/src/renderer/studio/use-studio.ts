@@ -1,11 +1,13 @@
 import { useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
 import { mainOf, receiverOf, receiversOf } from "../conversation/threads.ts";
-import { isLive, renderMessage, resolveAgent, maxMessageLength, withSelectedDesign, type DesignPlace, type DesignRevision, type SelectedDesign } from "@octave/contracts";
+import { isLive, renderMessage, resolveAgent, maxMessageLength, renderTweak, withSelectedDesign, type DesignPlace, type DesignRevision, type SelectedDesign, type SubmittedDraft, type TweakAction, type TweakPart, type TweakSettings, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { askInDraft, type Ask } from "./ask.ts";
 import type { CanvasMemory } from "./canvas-layout.ts";
 import { useDesignComments } from "./use-design-comments.ts";
+import { useTweaks } from "./use-tweaks.ts";
+import { explainRejection, explainSteer } from "../agent-choice.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import { designFileName, designTitle, prepareDesign } from "./preview-document.ts";
 import { sendDraft } from "../submissions.ts";
@@ -102,27 +104,48 @@ export function useStudio({ panes, active }: StudioOptions) {
     const whole = withSelectedDesign(design, message, hasPage({ runs: state.runs, entries: entriesOf(threadId)(state) }, threadId, backendId, html) ? "sent" : { html });
     return whole.length > maxMessageLength ? withSelectedDesign(design, message, "too-long") : whole;
   };
+  /** To the agent that works in the discussion, or else as its next message. Undefined when there is no agent for it. */
+  const receiverIn = (snapshot: WorkspaceSnapshot, discussionId: string) => {
+    const discussion = snapshot.discussions.find((item) => item.id === discussionId);
+    const project = snapshot.projects.find((item) => item.id === discussion?.homeProjectId);
+    if (!discussion || !project) return undefined;
+    const live = snapshot.runs.find((run) => run.discussionId === discussionId && isLive(run.status));
+    const agent = live?.agent ?? resolveAgent(snapshot, project, discussion);
+    if (!agent) return undefined;
+    /** Each kind of message has its own retry ID, independent of the discussion draft. */
+    const deliver = async (key: string, text: string, parts: SubmittedDraft) => {
+      if (live) {
+        const result = await sendDraft(key, text, (submissionId) => window.octave.steerRun(discussionId, live.id, submissionId, text, parts));
+        return result.status === "accepted" ? undefined : explainSteer(result);
+      }
+      const result = await sendDraft(key, text, (submissionId) => window.octave.submitMessage(discussionId, submissionId, text, agent, parts));
+      return result.status === "accepted" ? undefined : explainRejection(result);
+    };
+    return { agent, deliver };
+  };
   // Read the saved target and receiver together, even if the pane has since switched discussions.
   const sendComment = async (discussionId: string, id: string) => {
     const snapshot = await window.octave.getWorkspace();
     const comment = snapshot.designComments.find((item) => item.id === id && item.discussionId === discussionId);
-    const discussion = snapshot.discussions.find((item) => item.id === discussionId);
-    const project = snapshot.projects.find((item) => item.id === discussion?.homeProjectId);
-    if (!comment || !discussion || !project) return false;
-    const live = snapshot.runs.find((run) => run.discussionId === discussionId && isLive(run.status));
-    const agent = live?.agent ?? resolveAgent(snapshot, project, discussion);
-    if (!agent) return false;
+    const receiver = receiverIn(snapshot, discussionId);
+    if (!comment || !receiver) return false;
     const { revisionId, label, title, path } = comment;
-    const text = await withRevision(revisionId, { label, title, path }, renderMessage("", [], [], [comment]), agent.backendId, discussionId);
+    const text = await withRevision(revisionId, { label, title, path }, renderMessage("", [], [], [comment]), receiver.agent.backendId, discussionId);
     if (!text) return false;
-    const parts = { text: "", commentIds: [id] };
-    // Each pending note has its own retry ID for each thread, independent of the discussion draft.
-    const key = `${id} ${discussionId}`;
-    const result = live
-      ? await sendDraft(key, text, (submissionId) => window.octave.steerRun(discussionId, live.id, submissionId, text, parts))
-      : await sendDraft(key, text, (submissionId) => window.octave.submitMessage(discussionId, submissionId, text, agent, parts));
-    return result.status === "accepted";
+    // Each pending note has its own retry ID for each thread.
+    return (await receiver.deliver(`${id} ${discussionId}`, text, { text: "", commentIds: [id] })) === undefined;
   };
+  const sendTweak = async (revision: DesignRevision, label: string, action: TweakAction, part: TweakPart, settings: TweakSettings) => {
+    // The conversation beside the Studio, which can be a thread.
+    const discussionId = viewId(revision.discussionId);
+    const receiver = receiverIn(await window.octave.getWorkspace(), discussionId);
+    if (!receiver) return "Choose an agent to send.";
+    const text = withSelectedDesign({ label, title: revision.title, path: revision.studio?.path ?? null }, renderTweak(action, part, settings));
+    const commit = action === "commit" && { commit: { revisionId: revision.id, part: part.id, settings } };
+    return receiver.deliver(`${action} ${revision.id} ${part.id} ${discussionId}`, text, { text: "", commentIds: [], ...commit });
+  };
+  const commits = useWorkspaceStore(state => state.workspace?.designs.commits);
+  const tweaks = useTweaks(commits, sendTweak);
   const designComments = useWorkspaceStore(state => state.workspace?.designComments);
   const discussionsNow = () => useWorkspaceStore.getState().workspace?.discussions ?? [];
   const comments = useDesignComments({
@@ -239,6 +262,7 @@ export function useStudio({ panes, active }: StudioOptions) {
       }).catch(() => problem(discussionId, "Your message could not be read. Try again."));
     },
     comments,
+    tweaks,
     cursor,
     clearCursor: () => setCursor(undefined),
   };
