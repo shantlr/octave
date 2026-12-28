@@ -99,6 +99,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:capture --quality                                # a choice among suggestions, and a problem until it is solved, `--rehearse` uses nothing
     pnpm live:evidence                                         # what agents know about merged and reverted work, `--rehearse` uses nothing
     pnpm live:living-brief                                     # when both agents write and update the brief of a discussion, `--only codex` asks one, `--rehearse` uses nothing
+    pnpm live:living-brief --answers                           # queued answers to open questions in one message, `--rehearse` uses nothing
     pnpm live:memory                                           # project knowledge with both agents, `--rehearse` uses nothing
     pnpm live:memory-settings                                  # the memory as installed, `--packaged` uses a copy of the packaged app, `--rehearse` nothing
     pnpm live:new-discussion                                   # the first prompt and a note from the dialog to both agents, and an implementation in one step, `--rehearse` uses nothing

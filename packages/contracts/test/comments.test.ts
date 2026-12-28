@@ -36,6 +36,13 @@ test("a message quotes every passage, and a general text comes last", () => {
   );
 });
 
+test("answers to questions each carry the whole question", () => {
+  const answer = (quote: string, text: string): PassageComment => ({ ...comment, entryId: null, isQuestion: true, start: 0, end: quote.length, quote, text });
+  const answers = [answer("Should `repeat` be weekly?", "Yes.\nOn Mondays."), answer("Who picks the icon?", "The author.")];
+  expect(renderMessage("Go on.", answers)).toBe("Question: Should `repeat` be weekly?\n\nYes.\nOn Mondays.\n\nQuestion: Who picks the icon?\n\nThe author.\n\n---\n\nGo on.");
+  expect(parseCommand({ type: "comment.save", comment: answers[0] })).toEqual({ type: "comment.save", comment: answers[0] });
+});
+
 test("comment commands pass, and the note loses the space around it", () => {
   expect(parseCommand({ type: "comment.save", comment: { ...comment, text: " Why two?\n" } })).toEqual({ type: "comment.save", comment });
   const selection = { backendId: "b", modelId: null, thinkingId: null };
@@ -43,6 +50,6 @@ test("comment commands pass, and the note loses the space around it", () => {
   expect(parseCommand(message)).toEqual(message);
 });
 
-test.each([{ text: " " }, { quote: "tw" }, { quote: "   " }, { start: -1 }, { start: 4.5 }, { end: 4 }, { place: 0 }, { place: 2 }, { places: "1" }, { entryId: "" }, { path: "/" }])("an invalid comment is refused: %o", (change) => {
+test.each([{ text: " " }, { quote: "tw" }, { quote: "   " }, { start: -1 }, { start: 4.5 }, { end: 4 }, { place: 0 }, { place: 2 }, { places: "1" }, { entryId: "" }, { path: "/" }, { isQuestion: true }, { entryId: null, isQuestion: false }])("an invalid comment is refused: %o", (change) => {
   expect(() => parseCommand({ type: "comment.save", comment: { ...comment, ...change } })).toThrow(InvalidCommandError);
 });

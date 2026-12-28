@@ -49,7 +49,9 @@ const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
 const discussionColumns = `id, title, title_is_provisional AS isTitleProvisional, home_project_id AS homeProjectId, closed_at AS closedAt, agent, note, focus AS focusJson, question_notes AS notesJson`;
 const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS sourceEntryId, text, rationale, status`;
 
-const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text`;
+const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text, is_question AS isQuestion`;
+type CommentRow = Omit<PassageComment, "isQuestion"> & { isQuestion: number };
+const readComment = ({ isQuestion, ...comment }: CommentRow): PassageComment => ({ ...comment, ...(isQuestion && { isQuestion: true as const }) });
 
 const steerColumns = `id, discussion_id AS discussionId, run_id AS runId, text, status, hold`;
 const atPlace = `project_id = ? AND type = ? AND discussion_id IS ?`;
@@ -231,10 +233,6 @@ export class Store {
     this.#run(`UPDATE discussions SET title = ?, title_is_provisional = 0, agent_title = NULL WHERE id = ?`, title, id);
   }
 
-  addQuestionComment(discussion: Discussion, question: string, text: string) {
-    this.#run("UPDATE discussions SET question_notes=? WHERE id=?", JSON.stringify([...(discussion.questionNotes ?? []), { question, text }]), discussion.id);
-  }
-
   setNote(id: string, note: string) {
     this.#run(`UPDATE discussions SET note = ? WHERE id = ?`, note || null, id);
   }
@@ -270,9 +268,9 @@ export class Store {
   }
 
   /** Only the note changes later, never the passage. */
-  saveComment({ id, discussionId, entryId, start, end, quote, place, places, text }: PassageComment) {
+  saveComment({ id, discussionId, entryId, start, end, quote, place, places, text, isQuestion }: PassageComment) {
     this.#run(
-      `INSERT INTO passage_comments (id, discussion_id, entry_id, start_offset, end_offset, quote, place, places, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO passage_comments (id, discussion_id, entry_id, start_offset, end_offset, quote, place, places, text, is_question) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET text = excluded.text`,
       id,
       discussionId,
@@ -283,14 +281,26 @@ export class Store {
       place,
       places,
       text,
+      isQuestion ? 1 : 0,
     );
   }
 
+  /** Brings the waiting comments on a question to its open thread, or to Main without one. Returns those that moved. */
+  moveQuestionComments(mainId: string, question: string) {
+    const threads = this.focused(mainId).filter(({ focus }) => focus!.question === question);
+    const target = threads.find(({ closedAt }) => closedAt === null)?.id ?? mainId;
+    const rows = this.#all(
+      `UPDATE passage_comments SET discussion_id = ? WHERE is_question = 1 AND quote = ? AND discussion_id <> ? AND ${inDraft} AND discussion_id IN (SELECT value FROM json_each(?)) RETURNING ${commentColumns}`,
+      target, question, target, JSON.stringify([mainId, ...threads.map(({ id }) => id)]),
+    );
+    return (rows as CommentRow[]).map(readComment);
+  }
+
   findComment(id: string) {
-    const row = this.#get(`SELECT ${commentColumns}, ${inDraft} AS isInDraft FROM passage_comments WHERE id = ?`, id) as (PassageComment & { isInDraft: number }) | undefined;
+    const row = this.#get(`SELECT ${commentColumns}, ${inDraft} AS isInDraft FROM passage_comments WHERE id = ?`, id) as (CommentRow & { isInDraft: number }) | undefined;
     if (!row) return undefined;
     const { isInDraft, ...comment } = row;
-    return { comment, isSent: isInDraft === 0 };
+    return { comment: readComment(comment), isSent: isInDraft === 0 };
   }
 
   /** Returns how many there were. A sent comment stays. */
@@ -357,7 +367,7 @@ export class Store {
 
   /** Puts the comments of a message that was not read back into the draft. Those on code have `review.releaseComments`, those on mockups `designComments.release`. */
   releaseComments(steerId: string) {
-    return this.#all(`UPDATE passage_comments SET steer_id = NULL WHERE steer_id = ? AND run_id IS NULL RETURNING ${commentColumns}`, steerId) as PassageComment[];
+    return (this.#all(`UPDATE passage_comments SET steer_id = NULL WHERE steer_id = ? AND run_id IS NULL RETURNING ${commentColumns}`, steerId) as CommentRow[]).map(readComment);
   }
 
   /** Include history outside the window, pending steering and goals awaiting a checkout. */
@@ -757,7 +767,7 @@ export class Store {
       runs: pages.flatMap(({ runs }) => runs),
       requests: pages.flatMap(({ requests }) => requests),
       drafts: Object.fromEntries(drafts.map(({ discussionId, text }) => [discussionId, text])),
-      comments: this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE ${inDraft} ORDER BY rowid`) as PassageComment[],
+      comments: (this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE ${inDraft} ORDER BY rowid`) as CommentRow[]).map(readComment),
       codeComments: this.review.draftComments(),
       designComments: this.designComments.drafts(),
       repositories: this.review.repositories(),

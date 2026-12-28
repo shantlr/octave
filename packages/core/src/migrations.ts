@@ -379,6 +379,8 @@ export const migrations: readonly string[] = [
   threadMigration,
   eventsMigration,
   commitSettingsMigration,
+  `-- The quote is an open question of the brief, and the text answers it.
+   ALTER TABLE passage_comments ADD COLUMN is_question INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

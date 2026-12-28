@@ -17,9 +17,10 @@ import { forget, settle } from "./agents.ts";
 
 /**
  * When real agents write the brief of a discussion, and what they do with the edits and comments of the person, in a hidden, disposable Octave.
+ * `--answers` only has the agent record three open questions, and sends queued answers to two of them in one message.
  * Short messages in three discussions and a focused thread for each agent. `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
  */
-const { values } = parseArgs({ options: { only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { only: { type: "string" }, answers: { type: "boolean", default: false }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 250_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -116,6 +117,36 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
 }
 const show = (text: string) => console.log(`     > ${text.replaceAll("\n", "\n     > ")}`);
 
+/** The answers stand in the queue of the composer, and the agent gets each with its question. */
+async function runAnswers(who: string, selection: AgentSelection) {
+  console.log(`--- ${who}: answers to two of three open questions`);
+  const discussion = await startDiscussion(selection);
+  const questions = ["Which color marks a delayed trip?", "Which time zone does the tooltip use?", "Does the list refresh by itself?"] as const;
+  const goal = "People notice delayed trips in the list.";
+  const lines = questions.map((question) => `- ${question}`).join("\n");
+  const asked = await discussion.send("three open questions", `Start the brief, and write it into its file now. The goal: ${goal} Record exactly these three open questions, word for word, and settle none of them:\n${lines}`, `${goal}\n\n## Open questions\n${lines}\n`);
+  check("the agent records the three questions", asked.brief.openQuestions.split("\n").map((line) => line.replace(/^- /, "")).join() === questions.join());
+  const id = discussion.id();
+  await button("3 open questions").click();
+  const list = page.getByRole("dialog", { name: "Open questions" });
+  for (const [question, answer] of [[questions[0], "Violet."], [questions[1], "UTC."]] as const) {
+    await list.locator("summary", { hasText: question }).click();
+    await button("Comment").click();
+    await list.getByRole("textbox", { name: "Comment", exact: true }).fill(answer);
+    await button("Queue in Main").click();
+    await list.locator("summary", { hasText: question }).getByText("Queued in Main").waitFor();
+  }
+  check("queuing starts nothing and settles nothing", (await workspace()).runs.filter((one) => one.discussionId === id).length === 1 && (await workspace()).briefs[id]!.openQuestions === asked.brief.openQuestions);
+  await button("Review in Main").click();
+  const answered = await discussion.send("two answers in one message", "", `People notice delayed trips in the list by a violet dot. Its tooltip uses UTC.\n\n## Open questions\n- ${questions[2]}\n`);
+  show(answered.text);
+  const state = await workspace();
+  check("they went to the discussion in one message", discussion.id() === id && state.runs.filter((one) => one.discussionId === id).length === 2 && state.comments.length === 0);
+  check("each came with its question", state.entries.some(({ role, text }) => role === "user" && text === `Question: ${questions[0]}\n\nViolet.\n\nQuestion: ${questions[1]}\n\nUTC.`));
+  check("the agent settles both in the brief", /violet/i.test(answered.text) && /UTC/.test(answered.text) && !questions.slice(0, 2).some((question) => answered.brief.openQuestions.includes(question)));
+  check("the third question stays open", answered.brief.openQuestions.includes(questions[2]));
+}
+
 async function run(who: string, selection: AgentSelection) {
   console.log(`--- ${who}: a vague start, the words that override, edits and comments`);
   const long = await startDiscussion(selection);
@@ -195,7 +226,7 @@ try {
   await buildDesktop(build);
   for (const [who, selection] of chosen) {
     await open();
-    await run(who, selection);
+    await (values.answers ? runAnswers : run)(who, selection);
     await app!.close().catch(() => {});
   }
   // The runner of a reply ends a moment after the window.

@@ -204,8 +204,10 @@ test("the pre-merge thread schema gains the main migrations without losing threa
   old.addDiscussion(discussion);
   const focus = { mainId: discussion.id, question: "Which label?" };
   old.addDiscussion({ ...discussion, id: "thread", focus });
-  old.addQuestionComment(discussion, focus.question, "Check the menu.");
   old.close();
+  const saved = new DatabaseSync(path);
+  saved.prepare("UPDATE discussions SET question_notes = ? WHERE id = ?").run(JSON.stringify([{ question: focus.question, text: "Check the menu." }]), discussion.id);
+  saved.close();
 
   const upgraded = new Store(path);
   expect(upgraded.findDiscussion("thread")?.focus).toEqual(focus);

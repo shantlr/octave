@@ -5,6 +5,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
+import { delayNextComment } from "../support/comment-save.ts";
 import { choose, field as select, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
@@ -799,7 +800,7 @@ test("a pin that cannot be saved says so in the list", async ({ lab }) => {
   await octave.app.close();
 });
 
-test("open questions support private notes and simultaneous threads beside Studio", async ({ lab }) => {
+test("open questions support simultaneous threads beside Studio", async ({ lab }) => {
   const octave = await lab.open("questions");
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1340, 808));
   const { page } = octave;
@@ -923,9 +924,8 @@ test("open questions support private notes and simultaneous threads beside Studi
   await expect(list).toBeVisible();
   const before = (await workspace(octave)).runs.length;
   await button(octave, "Comment").click();
-  await field(octave, "Comment").fill("Check weekly schedules.");
-  await button(octave, "Save on question").click();
-  await expect(page.locator(".question-note")).toContainText("Check weekly schedules.");
+  await expect(field(octave, "Comment")).toHaveValue("Weekly");
+  await button(octave, "Cancel").click();
   expect((await workspace(octave)).runs.length).toBe(before);
   await button(octave, "Start thread").click();
   await expect(page.locator(".focus-tabs button")).toHaveCount(2);
@@ -949,7 +949,10 @@ test("open questions support private notes and simultaneous threads beside Studi
   await field(octave, "Comment").fill("Could we use a weekly reminder?");
   await page.screenshot({ path: "test-reports/screenshots/question-comment.png", animations: "disabled" });
   await octave.finishLatest(4);
-  await button(octave, "Send to Reminders").click();
+  await button(octave, "Queue in Reminders").click();
+  await button(octave, "Review in Reminders").click();
+  await expect(octave.message).toBeFocused();
+  await octave.message.press("ControlOrMeta+Enter");
   await expect(page.locator(".bubble").last()).toContainText("Question: Should reminders repeat?");
   await button(octave, "Main").click();
   await expect(page.locator(".bubble")).toHaveCount(1);
@@ -969,4 +972,127 @@ test("open questions support private notes and simultaneous threads beside Studi
   await page.getByText("Read thread", { exact: true }).click();
   await expect(page.locator(".thread-digest")).toContainText("Could we use a weekly reminder?");
   await page.screenshot({ path: "test-reports/screenshots/question-summary.png", animations: "disabled" });
+});
+
+test("answers to several open questions go out in one message, each from the thread of its question", async ({ lab }) => {
+  const octave = await lab.open("answers");
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1060, 808));
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await openRecords(octave);
+  await button(octave, "Edit brief").click();
+  await field(octave, "Goal").fill("Choose how the planner works.");
+  const questions = ["Should reminders repeat?", "What happens when a template changes?", "Who chooses the icon?", "Is the outline on by default?"];
+  await field(octave, "Open questions").fill(questions.join("\n"));
+  await page.keyboard.press("Escape");
+  const list = page.getByRole("dialog", { name: "Open questions" });
+  const row = (index: number) => list.locator("details").filter({ hasText: questions[index]! });
+  const chips = page.getByRole("list", { name: "Comments in this draft" }).getByRole("listitem");
+  const footer = list.locator("footer");
+  const shot = async (name: string) => {
+    await expect.poll(() => list.evaluate(panel => panel.getAnimations({ subtree: true }).length)).toBe(0);
+    await page.screenshot({ path: `test-reports/screenshots/${name}.png`, animations: "disabled" });
+  };
+  const comment = async (index: number, text: string, home: string) => {
+    await row(index).locator("summary").click();
+    await button(octave, "Comment").click();
+    await field(octave, "Comment").fill(text);
+    await button(octave, `Queue in ${home}`).click();
+    await expect(row(index)).toContainText(`Queued in ${home}`);
+    await expect(list).toBeVisible();
+  };
+  await octave.message.fill("");
+  const runs = (await workspace(octave)).runs.length;
+  await button(octave, "4 open questions").click();
+  await expect(button(octave, "Done")).toBeVisible();
+
+  await test.step("a failed save keeps the words", async () => {
+    await row(0).locator("summary").click();
+    await button(octave, "Comment").click();
+    await field(octave, "Comment").fill("Weekly.");
+    await shot("answers-editor");
+    const failSave = await delayNextComment(octave);
+    await button(octave, "Queue in Main").click();
+    await expect(field(octave, "Comment")).toBeDisabled();
+    await failSave();
+    await expect(list.getByRole("alert")).toContainText("Your comment was not queued.");
+    await expect(field(octave, "Comment")).toHaveValue("Weekly.");
+    await field(octave, "Comment").press("ControlOrMeta+Enter");
+    await expect(row(0)).toContainText("Queued in Main");
+    await expect(row(0)).not.toHaveAttribute("open");
+    await expect(row(0).locator("summary")).toBeFocused();
+    await expect(list.getByRole("alert")).toHaveCount(0);
+  });
+
+  await test.step("two answers wait in Main, and nothing is sent or settled", async () => {
+    await comment(1, "Ask once.\nThen remember.", "Main");
+    await expect(footer).toContainText("2 queued");
+    await row(1).locator("summary").click();
+    for (const name of ["Edit comment", "Remove", "Start thread", "Discuss in Main", "Park for later"]) await expect(row(1).getByRole("button", { name, exact: true })).toBeVisible();
+    await shot("answers-queued");
+    await expect(chips).toHaveCount(2);
+    expect((await workspace(octave)).runs).toHaveLength(runs);
+    await expect(page.locator(".question-toggle")).toHaveAccessibleName("4 open questions");
+  });
+
+  await test.step("a thread takes the answer of its question along, and leaves the others", async () => {
+    await comment(2, "The author.", "Main");
+    await row(2).locator("summary").click();
+    await row(2).getByRole("button", { name: "Start thread", exact: true }).click();
+    await expect(chips).toHaveText(["Icon · The author."]);
+    await expect(page.locator(".focus-tabs")).toContainText("Main · 2");
+    await octave.finishLatest(4);
+    await page.locator(".question-toggle").click();
+    await row(2).locator("summary").click();
+    await expect(row(2).getByRole("button", { name: "Resume thread", exact: true })).toBeVisible();
+    await shot("answers-thread");
+    await button(octave, "Review in Icon").click();
+    await expect(octave.message).toBeFocused();
+    await page.screenshot({ path: "test-reports/screenshots/answers-thread-composer.png", animations: "disabled" });
+  });
+
+  await test.step("an answer opens from the queue, and stays there when its question is parked", async () => {
+    await button(octave, "Main, 2 queued").click();
+    await button(octave, "Edit comment: Weekly.").click();
+    await expect(field(octave, "Comment")).toBeFocused();
+    await field(octave, "Comment").fill("Every week.");
+    await button(octave, "Update comment").click();
+    await comment(3, "On.", "Main");
+    await row(3).locator("summary").click();
+    await row(3).getByRole("button", { name: "Park for later", exact: true }).click();
+    await expect(row(3)).toContainText("Parked for later · Queued in Main");
+    await expect(row(3).getByRole("button")).toHaveText(["Edit comment", "Remove"]);
+    await shot("answers-parked");
+    await row(3).getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(row(3)).toHaveCount(0);
+  });
+
+  await test.step("Main sends its two answers together, and the thread keeps its own", async () => {
+    await button(octave, "Review in Main").click();
+    await expect(list).toBeHidden();
+    await expect(octave.message).toBeFocused();
+    await page.screenshot({ path: "test-reports/screenshots/answers-composer.png", animations: "disabled" });
+    await expect(page.locator(".actions [role=status]")).toContainText("Sends 2 comments");
+    const before = (await workspace(octave)).runs.length;
+    await octave.message.press("ControlOrMeta+Enter");
+    await expect(page.locator(".bubble").last()).toHaveText(`Question: ${questions[0]}\n\nEvery week.\n\nQuestion: ${questions[1]}\n\nAsk once.\nThen remember.`);
+    await expect(chips).toHaveCount(0);
+    const { runs: sent, comments } = await workspace(octave);
+    expect(sent).toHaveLength(before + 1);
+    expect(comments.map(({ text }) => text)).toEqual(["The author."]);
+    await expect(page.locator(".question-toggle")).toHaveAccessibleName("3 open questions");
+    await octave.finishLatest(4);
+    await page.screenshot({ path: "test-reports/screenshots/answers-sent.png", animations: "disabled" });
+  });
+
+  await test.step("the thread sends its answer, and Main keeps what waits there", async () => {
+    await page.locator(".question-toggle").click();
+    await comment(0, "Or daily.", "Main");
+    await page.keyboard.press("Escape");
+    await button(octave, "Icon, 1 queued").click();
+    await octave.message.press("ControlOrMeta+Enter");
+    await expect(page.locator(".bubble").last()).toHaveText(`Question: ${questions[2]}\n\nThe author.`);
+    expect((await workspace(octave)).comments.map(({ text }) => text)).toEqual(["Or daily."]);
+    await octave.finishLatest(4);
+  });
 });

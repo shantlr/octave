@@ -32,7 +32,7 @@ import { Composer } from "./composer.tsx";
 import { MessageThread } from "./message-thread.tsx";
 import { useDiscussionActivity } from "./activity.ts";
 
-import { OpenQuestions, ThreadTabs } from "./questions.tsx";
+import { OpenQuestions, ThreadTabs, type QuestionList } from "./questions.tsx";
 
 interface ConversationProps {
   main?: Discussion;
@@ -80,6 +80,8 @@ export function Conversation({ discussion, main = discussion, onThread, project,
     discussionId: id, comments, thread, message, coreStopped,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
   });
+  const questions = useRef<QuestionList>(null);
+  const openComment = (comment: PassageComment) => (comment.isQuestion ? questions.current?.open(comment) : comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment));
   const unsaved = brief.noteProblem;
   const passageDraft = commenting.submission.comments && unsaved ? { reason: unsaved } : commenting.submission;
   useSourceJump(thread, ideas.jump?.source.discussionId === id ? ideas.jump : undefined, ideas.clearJump);
@@ -170,7 +172,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
         </MessageColumn>
       </div>
       <div className="message-area">
-        <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment}>
+        <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={openComment} onRemove={removeComment}>
           {codeComments.length + designComments.length > 0 && (
             <>
               <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />
@@ -179,7 +181,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
           )}
         </CommentChips>
         {implementation && <ImplementationState implementation={implementation} disabled={coreStopped || (implementation.issue?.code === "writer-unconfirmed" && (live !== undefined || isSettling))} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
-        {!implementation && onThread ? <OpenQuestions review={actions.onHandoff} main={main} active={discussion} select={onThread}>{actionRow}</OpenQuestions> : actionRow()}
+        {!implementation && onThread ? <OpenQuestions ref={questions} message={message} review={actions.onHandoff} main={main} active={discussion} select={onThread}>{actionRow}</OpenQuestions> : actionRow()}
         <Composer
           replySlot={replySlot}
           permissions={implementation ? project : undefined}

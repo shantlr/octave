@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Keyb
 import { useCommentDraft, type Note } from "./use-comment-draft.ts";
 import { Icon } from "./controls.tsx";
 import { bringIntoView, placeCard, type ThreadAccess } from "./passage-layout.ts";
+import { topicOf } from "./conversation/question-topic.ts";
 import { findPassage, paint, paintedAt, readText, selectedPassage } from "./passages.ts";
 import { isSendShortcut, sendKey } from "./shortcuts.ts";
 
@@ -378,7 +379,7 @@ export function CommentChips({ comments, disabled, onOpen, onRemove, children }:
               <li key={comment.id}>
                 <button type="button" aria-label={`Edit comment: ${comment.text}`} title={comment.quote.slice(0, 300)} disabled={disabled} onClick={() => onOpen(comment)}>
                   <Icon name="comment" />
-                  <span>{comment.entryId === null && "Brief · "}{comment.text}</span>
+                  <span>{comment.isQuestion ? `${topicOf(comment.quote)} · ` : comment.entryId === null && "Brief · "}{comment.text}</span>
                 </button>
                 <button type="button" aria-label={`Remove comment: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => onRemove(comment)}>
                   <Icon name="close" />

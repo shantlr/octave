@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { designPageIntro, designRequest, renderMessage, withSelectedDesign } from "@octave/contracts";
+import { designPageIntro, designRequest, emptyBrief, renderMessage, withSelectedDesign, type PassageComment } from "@octave/contracts";
 import { expect, test, vi } from "vitest";
 import { MemoryStore } from "../../src/memory/capture/store.ts";
 import { claim, crash, folder, refsIn, runIdFor, start } from "./support.ts";
@@ -60,6 +60,17 @@ test("a remark on a passage is its own source, and a short yes stays with that p
   expect(app.states()).toEqual(["active: Remember the archive", "active: The sidebar keeps a stable order", "deferred: Sorting by activity comes later"]);
   const yes = app.items().find(({ text }) => text.includes("stable"))!;
   expect(app.core.knowledge.source("sidebar", yes)).toEqual({ excerpt: "On “Use a stable order.”:\nYes", entryId: `${second.run.runId}-request` });
+  app.core.close();
+});
+
+test("several answers to open questions are sources of their own", () => {
+  const app = start();
+  const discussionId = "sidebar";
+  app.handle({ type: "brief.save", discussionId, brief: { ...emptyBrief, openQuestions: "Which order?\nWhich width?" } });
+  const comments = [["Which order?", "By name", "q1"], ["Which width?", "Narrow", "q2"]].map(([quote, text, id]): PassageComment => ({ id: id!, discussionId, entryId: null, isQuestion: true, start: 0, end: quote!.length, quote: quote!, place: 1, places: 1, text: text! }));
+  for (const comment of comments) app.handle({ type: "comment.save", comment });
+  const run = app.submit(renderMessage("Keep the footer", comments), { commentIds: ["q1", "q2"], draft: "Keep the footer" });
+  expect(refsIn(run.run.prompt)).toHaveLength(3);
   app.core.close();
 });
 

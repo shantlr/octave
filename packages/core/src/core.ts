@@ -419,14 +419,12 @@ export class Core {
             homeProjectId: command.projectId, linkedProjectIds: main.linkedProjectIds,
             ...(main.researchProjectIds && { researchProjectIds: main.researchProjectIds }),
             isTitleProvisional: false, closedAt: null, agent: main.agent,
-          }, "last")]);
+          }, "last"), ...this.#moveQuestionComments(mainId, question)]);
         }
         return this.#accept(() => [this.#addDiscussion(command.discussionId, command.projectId, command.title)]);
       }
       case "discussion.rename":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
-      case "question.comment":
-        return this.#changeDiscussion(command.discussionId, discussion => this.#store.addQuestionComment(discussion, command.question, command.text));
       case "discussion.note":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setNote(id, command.note));
       case "discussion.close": {
@@ -450,7 +448,7 @@ export class Core {
           if (focus && !closedAt) this.#store.finishThread(session, this.#summaries.get(focus.mainId)?.submissionId ?? `finished-${randomUUID()}`);
           this.#store.setClosedAt(id, closedAt ?? now);
           // Opening it again later is no request to send what was forgotten here.
-          return [...this.#steers.hold(id, ({ hold }) => hold ?? "stopped"), { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }];
+          return [...this.#steers.hold(id, ({ hold }) => hold ?? "stopped"), { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }, ...(focus ? this.#moveQuestionComments(focus.mainId, focus.question) : [])];
         }));
         for (const session of sessions) {
           if (!session.focus || session.closedAt) continue;
@@ -467,6 +465,7 @@ export class Core {
         return this.#changeDiscussion(command.discussionId, discussion => {
           if (discussion.closedAt) this.#archives?.restore(discussion);
           this.#store.setClosedAt(discussion.id, null);
+          return discussion.focus && this.#moveQuestionComments(discussion.focus.mainId, discussion.focus.question);
         });
       case "discussion.link":
         if (command.projectIds.some((id) => !this.#store.findProject(id))) return { status: "rejected", reason: "unknown-project" };
@@ -712,12 +711,12 @@ export class Core {
     return this.#store.createDiscussion(discussion);
   }
 
-  #changeDiscussion(id: string, work: (discussion: Discussion) => void): ChangeResult<"unknown-discussion"> {
+  #changeDiscussion(id: string, work: (discussion: Discussion) => WorkspaceChange[] | void): ChangeResult<"unknown-discussion"> {
     const discussion = this.#store.findDiscussion(id);
     if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
     return this.#accept(() => {
-      work(discussion);
-      return [{ type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }];
+      const others = work(discussion) ?? [];
+      return [{ type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }, ...others];
     });
   }
 
@@ -776,26 +775,35 @@ export class Core {
     return { status: "saved" };
   }
 
+  /** Belongs into the change that opens or closes a thread, so a waiting answer is never left where nobody can send it. */
+  #moveQuestionComments(mainId: string, question: string): WorkspaceChange[] {
+    return this.#store.moveQuestionComments(mainId, question).map((comment) => ({ type: "comment.changed", comment }));
+  }
+
   #saveComment(comment: PassageComment): CommandResults["comment.save"] {
     const { id, discussionId, entryId, start, end, quote } = comment;
-    if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+    const discussion = this.#store.findDiscussion(discussionId);
+    if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
+    const mainId = discussion.focus?.mainId ?? discussionId;
     const entry = entryId === null ? undefined : this.#store.findEntry(entryId);
-    const hasSource = entryId === null ? this.#store.briefs.find(discussionId) !== undefined : entry?.role === "agent" && entry.discussionId === discussionId;
+    const hasSource = entryId === null ? this.#store.briefs.find(comment.isQuestion ? mainId : discussionId) !== undefined : entry?.role === "agent" && entry.discussionId === discussionId;
     const existing = this.#store.findComment(id);
     // A sent message has the note as it was, so a later change would only pretend to change it.
     if (existing?.isSent) return { status: "rejected", reason: "already-sent" };
-    const isMoved = existing && (existing.comment.entryId !== entryId || existing.comment.start !== start || existing.comment.end !== end || existing.comment.quote !== quote);
+    const isMoved = existing && (existing.comment.entryId !== entryId || existing.comment.start !== start || existing.comment.end !== end || existing.comment.quote !== quote || existing.comment.isQuestion !== comment.isQuestion);
     if (!hasSource || isMoved) return { status: "rejected", reason: "unknown-source" };
     return this.#accept(() => {
       this.#store.saveComment(comment);
-      return [{ type: "comment.changed", comment: this.#store.findComment(id)!.comment }];
+      // A thread can have opened or closed since the window looked.
+      const moved = comment.isQuestion ? this.#moveQuestionComments(mainId, quote) : [];
+      return [...moved, { type: "comment.changed", comment: this.#store.findComment(id)!.comment }];
     });
   }
 
   /** The words of the person, without the code, the mockups or the passages that they are about. */
   #thoughtOf({ text, commentIds }: SubmittedDraft) {
     if (text.trim() !== "") return text;
-    return commentIds.map((id) => (this.#store.designComments.find(id) ?? this.#store.review.findComment(id))?.comment.text).find((words) => words !== undefined) ?? "";
+    return commentIds.map((id) => (this.#store.findComment(id) ?? this.#store.designComments.find(id) ?? this.#store.review.findComment(id))?.comment.text).find((words) => words !== undefined) ?? "";
   }
 
   /** A retry can switch between submit and steer. A steer that began a follow-up has its own run. */

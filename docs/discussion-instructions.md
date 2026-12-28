@@ -18,6 +18,8 @@ The brief of a discussion is `brief/brief.md` in its workspace, next to `studio/
 
 Octave reads the file while the agent works and once more when the run ends. It keeps the text before and after each run, so the pane can show what changed. Edits by the person go into the file, and the agent reads it again before every change. With the next message, Octave also tells the agent which lines the person changed, because the file does not say whose words are whose. The transcript does not show that note. When both changed it, the first save is refused and the person sees both versions. A file that is a link, too long or unreadable changes nothing and leaves a diagnostic.
 
+A comment on an open question waits in the queue above the message field, in the thread of that question or else in Main. The core moves it when that thread opens or closes. Queuing sends nothing and leaves the question open. The next message there carries every queued answer below its full question, and the agent settles the questions in the brief. `pnpm live:living-brief --answers` checks this with both agents.
+
 A comment on the brief keeps the words that it was made on. Only the person can approve, in Handoff. An approved revision is a copy in SQLite, so later changes of the file never reach it.
 
 Project knowledge can name approved briefs of other discussions. The skill keeps those out of this one. `pnpm live:living-brief` checks all of this with both agents.

@@ -237,7 +237,7 @@ test("the migration keeps comments on replies with everything that refers to the
   const read = () => ({ ...database.prepare("SELECT * FROM passage_comments").get() });
   const old = read();
   migrate(database);
-  expect(read()).toEqual(old);
+  expect(read()).toEqual({ ...old, is_question: 0 });
   database.close();
 });
 
@@ -286,5 +286,42 @@ test("Main finishes its own turn before coordinating a finished thread", () => {
   expect(next.briefEdit).toContain("Which label? (finished)");
   expect(next.briefEdit).toContain("nothing left this computer");
   expect(app.workspace().entries.filter(e => e.discussionId === diagnostics).some(e => e.text === "Use Apply.")).toBe(false);
+  app.core.close();
+});
+
+test("answers to open questions wait with the thread of their question, or else in Main", () => {
+  const app = start();
+  const project = app.workspace().discussions.find(({ id }) => id === diagnostics)!.homeProjectId;
+  const [label, icon] = ["Which label?", "Which icon?"];
+  const answer = (id: string, quote: string, text: string, discussionId: string = diagnostics): PassageComment => ({ id, discussionId, entryId: null, isQuestion: true, start: 0, end: quote.length, quote, place: 1, places: 1, text });
+  const save = (comment: PassageComment) => app.handle({ type: "comment.save", comment });
+  const places = () => Object.fromEntries(app.workspace().comments.map(({ id, discussionId }) => [id, discussionId]));
+  const openThread = (id: string) => app.handle({ type: "discussion.create", projectId: project, discussionId: id, focus: { mainId: diagnostics, question: label } });
+  expect(save(answer("a", label, "Save"))).toEqual({ status: "rejected", reason: "unknown-source" });
+  app.save({ ...emptyBrief, openQuestions: `${label}\n${icon}` });
+  const runs = app.workspace().runs.length;
+  expect([save(answer("a", label, "Save")), save(answer("b", icon, "A disk"))]).toEqual([{ status: "accepted" }, { status: "accepted" }]);
+  expect(app.workspace().runs).toHaveLength(runs);
+  expect(app.brief().openQuestions).toBe(`${label}\n${icon}`);
+
+  openThread("thread");
+  expect(places()).toEqual({ a: "thread", b: diagnostics });
+  // A window that has not heard of the thread still names Main.
+  save(answer("a", label, "Keep"));
+  save(answer("c", label, "Or Store"));
+  expect(places()).toEqual({ a: "thread", b: diagnostics, c: "thread" });
+  const { comments } = app.workspace();
+  const main = comments.filter(({ discussionId }) => discussionId === diagnostics);
+  const text = renderMessage("", main);
+  expect(text).toBe("Question: Which icon?\n\nA disk");
+  app.handle({ type: "message.submit", discussionId: diagnostics, submissionId: "answers", text, selection: sampleSelection, draft: { text: "", commentIds: comments.map(({ id }) => id) } });
+  expect(places()).toEqual({ a: "thread", c: "thread" });
+  expect(app.workspace().comments[0]).toMatchObject({ isQuestion: true, text: "Keep" });
+  expect(save(answer("b", icon, "Later"))).toEqual({ status: "rejected", reason: "already-sent" });
+
+  app.handle({ type: "discussion.close", discussionId: "thread" });
+  expect(places()).toEqual({ a: diagnostics, c: diagnostics });
+  app.handle({ type: "discussion.reopen", discussionId: "thread" });
+  expect(places()).toEqual({ a: "thread", c: "thread" });
   app.core.close();
 });

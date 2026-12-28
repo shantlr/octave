@@ -19,6 +19,8 @@ export interface PassageComment extends Passage {
   discussionId: string;
   /** The agent reply may still grow. `null` for the brief of the discussion, which can change. The quote records what was visible at selection time. */
   entryId: string | null;
+  /** The quote is a whole open question of the brief, and the text answers it. Such a comment waits in the thread of its question, or else in Main. */
+  isQuestion?: true;
   text: string;
 }
 
@@ -52,7 +54,8 @@ export function isInPlace(text: string, { start, end, quote, place, places }: Pa
 /** The message as the agent gets it and as the discussion keeps it. Without comments, it is the text as it was typed. */
 export function renderMessage(text: string, comments: readonly PassageComment[], codeComments: readonly CodeComment[] = [], designComments: readonly DesignComment[] = []) {
   if (comments.length + codeComments.length + designComments.length === 0) return text;
-  const notes = comments.map(({ entryId, quote, place, places, text: note }) => {
+  const notes = comments.map(({ entryId, isQuestion, quote, place, places, text: note }) => {
+    if (isQuestion) return `Question: ${quote}\n\n${note}`;
     const passage = `> ${quote.replaceAll("\n", "\n> ")}`;
     // Only the place tells two passages with the same words apart.
     const where = entryId === null ? "brief" : "reply";

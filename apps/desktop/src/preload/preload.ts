@@ -44,7 +44,6 @@ const bridge: OctaveBridge = {
   updateProject: ({ id: projectId, name, color, agentOverride }) => send({ type: "project.update", projectId, name, color, agentOverride }),
   createDiscussion: (discussionId, projectId, title, focus) => send({ type: "discussion.create", ...focus, discussionId, projectId, ...(title !== undefined && { title }) }),
   renameDiscussion: (discussionId, title) => send({ type: "discussion.rename", discussionId, title }),
-  saveQuestionComment: (discussionId, question, text) => send({ type: "question.comment", discussionId, question, text }),
   saveSessionNote: (discussionId, note) => send({ type: "discussion.note", discussionId, note }),
   closeDiscussion: (discussionId, childIds) => send({ type: "discussion.close", discussionId, ...(childIds && { childIds }) }),
   reopenDiscussion: (discussionId) => send({ type: "discussion.reopen", discussionId }),

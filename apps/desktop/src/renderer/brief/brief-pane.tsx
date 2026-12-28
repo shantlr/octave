@@ -48,7 +48,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
 
   const ids = useEntryIds(id);
   const comments = useMemo(() => commentsOf(workspace.comments, ids, id), [workspace.comments, ids, id]);
-  const own = useMemo(() => comments.filter(({ entryId }) => entryId === null), [comments]);
+  const own = useMemo(() => comments.filter(({ entryId, isQuestion }) => entryId === null && !isQuestion), [comments]);
   const commenting = useCommenting({
     surface: "brief", discussionId: id, comments: own, message: control.message, coreStopped,
     thread: { ref: page, older: null, loadOlder: () => Promise.resolve(false), hold: () => {}, scrollTo: (top) => page.current!.scrollTo({ top }) },

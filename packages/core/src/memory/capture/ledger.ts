@@ -303,7 +303,7 @@ export class Ledger {
   /** A review is one message with several remarks. Each is kept apart from the passage that it is about. */
   #commentsOf(owner: "run_id" | "steer_id" | "draft", id: string, text: string): ReviewComment[] {
     const where = owner === "draft" ? `discussion_id = ? AND run_id IS NULL AND steer_id IS NULL` : `${owner} = ?`;
-    const passages = this.#sql.all<PassageComment>(`SELECT id, entry_id AS entryId, quote, place, places, text FROM passage_comments WHERE ${where} ORDER BY rowid`, id);
+    const passages = this.#sql.all<PassageComment>(`SELECT id, entry_id AS entryId, quote, place, places, text, is_question AS isQuestion FROM passage_comments WHERE ${where} ORDER BY rowid`, id);
     const code = this.#sql
       .all<Omit<CodeComment, "revision" | "discussionId" | "repositoryId" | "isAdded"> & { head: string | null; base: string | null; version: string }>(
         `SELECT id, path, side, start_line AS start, end_line AS "end", repository_name AS repositoryName, excerpt, head, base, version, text FROM code_comments WHERE ${where} ORDER BY rowid`,
