@@ -81,14 +81,14 @@ test("an adapter that cannot carry it, a run without it and an isolated request 
   expect(offered).toBe(0);
 });
 
-test("Codex is reminded of the message for a squash beside its message, only where it can save one", async () => {
+test("both agents are reminded of the message for a squash, only where they can save one", async () => {
   const squash = { ...tool, name: squashTool };
   const promptOf = async (backendId: string, historyTools: AgentTool[]) => {
     const { calls: sent } = await play({ carriesTools: true }, { historyTools, selection: { backendId, modelId: "small", thinkingId: null } });
     return JSON.stringify(sent.find(({ method }) => method === "prompt")!.params);
   };
-  expect(await promptOf("codex", [squash])).toContain(`call the tool ${squashTool}`);
-  expect(await promptOf("codex", [])).not.toContain(squashTool);
-  // Claude Code does it from the instructions of its session.
-  expect(await promptOf("claude-code", [squash])).not.toContain(squashTool);
+  for (const backendId of ["claude-code", "codex"]) {
+    expect(await promptOf(backendId, [squash])).toContain(`call the tool ${squashTool}`);
+    expect(await promptOf(backendId, [])).not.toContain(squashTool);
+  }
 });

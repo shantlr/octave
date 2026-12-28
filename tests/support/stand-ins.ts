@@ -84,8 +84,8 @@ export class StandInAgents {
   }
 }
 
-/** What stands below the message while agents may report about it. */
-export const withoutNote = (text: string) => text.replace(/\s*<octave-reference>[^<]*<\/octave-reference>$/, "");
+/** What stands below the message: that agents may report about it, and that they prepare a message for a squash. */
+export const withoutNote = (text: string) => text.replace(/\s*\[Octave context\] If you change files in this turn.*$/, "").replace(/\s*<octave-reference>[^<]*<\/octave-reference>$/, "");
 
 async function until<Value>(find: () => Value | undefined, what: string) {
   const deadline = performance.now() + 15_000;

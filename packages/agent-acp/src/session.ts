@@ -288,9 +288,10 @@ export class Session {
       this.#watchConnection();
       const { prompt, handoff, submissionId, providerSessionId } = this.#options;
       const text = handoff !== undefined && providerSessionId === undefined ? `${handoff}\n\n${prompt}` : prompt;
-      // Codex can skip the instructions of its session even on the first turn, so what it has to do at the end stands beside the message.
+      // Codex can skip the Studio and Quick Replies instructions even on the first Brainstorm turn.
       const codex = this.#options.provider.backendId === "codex";
-      const offersSquash = codex && this.#options.tools?.some(({ name }) => name === squashTool);
+      // Both agents can forget at the end of a turn what only their session told them.
+      const offersSquash = this.#options.tools?.some(({ name }) => name === squashTool);
       await agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, codex && providerSessionId !== undefined ? this.#options.role : undefined, codex && this.#options.role === "brainstorm", offersSquash), idempotencyKey: submissionId });
       this.#prompt.inserted = true;
       this.#follow();
