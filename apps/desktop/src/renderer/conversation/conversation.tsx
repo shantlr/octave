@@ -72,8 +72,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
     discussionId: id, comments, thread, message, coreStopped,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
   });
-  // A note that is still open on the brief or on a mockup holds up the message in the same way.
-  const unsaved = brief.noteProblem || studio.comments.unsaved(id);
+  const unsaved = brief.noteProblem;
   const passageDraft = commenting.submission.comments && unsaved ? { reason: unsaved } : commenting.submission;
   useSourceJump(thread, ideas.jump?.source.discussionId === id ? ideas.jump : undefined, ideas.clearJump);
   const removeComment = (comment: PassageComment) => {
@@ -144,7 +143,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
           {commenting.note}
         </MessageColumn>
       </div>
-      <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment} before={selected && <SelectedDesignChip selected={selected} control={studio} />}>
+      <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment} before={selected?.isKept && <SelectedDesignChip selected={selected} control={studio} />}>
         {codeComments.length + designComments.length > 0 && (
           <>
             <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />
@@ -167,7 +166,6 @@ export function Conversation({ discussion, project, implementation, workspace, d
         draft={workspace.drafts[id] ?? ""}
         passageDraft={passageDraft}
         codeComments={codeComments}
-        designComments={designComments}
         selected={selected?.design}
         withSelected={async (text, backendId) => (selected ? studio.withSelected(selected, text, backendId) : text)}
         message={message}

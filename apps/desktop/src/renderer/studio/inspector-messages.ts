@@ -23,7 +23,7 @@ export type InspectorRequest =
   | { type: "point"; x: number; y: number }
   | { type: "leave" }
   | { type: "step"; to: "parent" | "child" | "next" | "previous" }
-  | { type: "pick" }
+  | { type: "pick"; requestId: string }
   | { type: "scroll"; x: number; y: number; dx: number; dy: number }
   | { type: "watch"; comments: WatchedComment[] }
   | { type: "reveal"; id: string };
@@ -35,7 +35,7 @@ export type InspectorReply =
   | { type: "ready" }
   /** `trail` is missing when nothing is selected. */
   | { type: "selected"; trail: string[] | null; box: Box | null }
-  | { type: "picked"; target: DesignTarget | null }
+  | { type: "picked"; requestId: string; target: DesignTarget | null }
   | { type: "places"; places: Record<string, Place> }
   /** Someone pressed C while the page had the focus. */
   | { type: "toggle" };

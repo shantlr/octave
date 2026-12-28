@@ -11,8 +11,8 @@ export function commentsOf({ comments, entries }: Pick<WorkspaceSnapshot, "comme
 }
 
 /** The message that would be sent now, with its comments. What is selected in the Studio comes on top. */
-export function messageOf(workspace: Pick<WorkspaceSnapshot, "comments" | "codeComments" | "designComments" | "entries" | "drafts">, discussionId: string) {
-  return renderMessage(workspace.drafts[discussionId] ?? "", commentsOf(workspace, discussionId), workspace.codeComments.filter((comment) => comment.discussionId === discussionId).sort(compareCodeComments), workspace.designComments.filter((comment) => comment.discussionId === discussionId));
+export function messageOf(workspace: Pick<WorkspaceSnapshot, "comments" | "codeComments" | "entries" | "drafts">, discussionId: string) {
+  return renderMessage(workspace.drafts[discussionId] ?? "", commentsOf(workspace, discussionId), workspace.codeComments.filter((comment) => comment.discussionId === discussionId).sort(compareCodeComments));
 }
 
 /**

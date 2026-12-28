@@ -346,7 +346,7 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
         chain[depth]?.element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
         break;
       case "pick":
-        reply({ type: "picked", target: describe() });
+        reply({ type: "picked", requestId: request.requestId, target: describe() });
         return;
       case "scroll":
         scroll(request);

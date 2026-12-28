@@ -15,7 +15,7 @@ export interface DesignTarget {
   snippet: string;
 }
 
-/** A note on a part of a mockup. It waits next to the draft of its discussion and becomes part of the next message. */
+/** A note on a part of a mockup. It stays editable until explicitly submitted. */
 export interface DesignComment {
   id: string;
   discussionId: string;

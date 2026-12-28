@@ -72,7 +72,7 @@ async function until(what: string, isDone: () => Promise<boolean>, time = 240_00
 }
 
 /** Sends the draft that the Studio wrote. A permission request means that the agent does more than answer, so it is stopped. */
-async function send(who: string, purpose: string, { backendId }: AgentSelection, meanwhile?: (discussionId: string) => Promise<void>) {
+async function send(who: string, purpose: string, { backendId }: AgentSelection, meanwhile?: (discussionId: string) => Promise<void>, submit?: () => Promise<void>) {
   const known = new Set((await workspace()).runs.map(({ id }) => id));
   const attempt = await ledger?.reserve(backendId as BackendId, `canvas in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
@@ -80,7 +80,8 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   let hasAsked = false;
   const logged = new Set<string>();
   try {
-    if (values.brainstorm) await button("Send").click({ timeout: 8000 });
+    if (submit) await submit();
+    else if (values.brainstorm) await button("Send").click({ timeout: 8000 });
     else await message().press("ControlOrMeta+Enter");
     await until("the start", async () => (await newest()) !== undefined, 30_000);
     await meanwhile?.((await newest())!.discussionId);
@@ -333,12 +334,9 @@ async function comments(who: string, selection: AgentSelection) {
   check(`two amounts, got ${await amounts.count()}`, (await amounts.count()) === 2);
   await inStudio("Comment").click();
   await clickAt(amounts.first());
-  await studio().getByRole("textbox", { name: "Comment on element" }).fill("Change this amount to $450");
-  await inStudio(/^Add comment/).click();
-  await firstChip().waitFor({ timeout: 8000 });
+  await studio().getByRole("textbox", { name: "Comment on element" }).fill("Change this amount to $450. Edit in place. Keep the reply short.");
   await shoot(`${who}-comment`);
-  await message().fill("Edit in place. Keep the reply short.");
-  await send(who, "a comment on one amount", selection, (id) => rehearse(id, make("$450")));
+  await send(who, "a comment on one amount", selection, (id) => rehearse(id, make("$450")), () => inStudio(/^Send comment/).click());
   const request = (await workspace()).entries.filter((entry) => entry.discussionId === discussionId && entry.role === "user").at(-1)!.text;
   console.log(`     the agent got\n${request.replace(/^/gm, "       | ")}`);
   check("the comment went out with the file and the element", request.includes(`./studio/${before.studio!.path}/index.html`) && request.includes("$300"));
@@ -361,7 +359,7 @@ async function pastedPage(who: string, selection: AgentSelection) {
   await inStudio("Paste HTML").click();
   await studio().getByRole("textbox", { name: "HTML" }).fill("<!doctype html><html><head><title>Run list</title></head><body><h1>Run list</h1><ul><li>Nightly check, failed</li></ul></body></html>");
   await inStudio("Open preview").click();
-  await page.getByRole("group", { name: "Selected mockup A1" }).waitFor({ timeout: 8000 });
+  await studio().frameLocator("iframe").getByRole("heading", { name: "Run list" }).waitFor({ timeout: 8000 });
   await message().fill("Change the mockup: add the duration, 4 minutes, to the run. Keep the reply short.");
   const { run: { discussionId } } = await send(who, "a change to a pasted page", selection);
   const first = await lastRequest(discussionId);
@@ -379,7 +377,6 @@ async function pastedPage(who: string, selection: AgentSelection) {
   const answer = (await workspace()).entries.findLast((entry) => entry.discussionId === discussionId && entry.role === "agent")!.text;
   check("the agent still knows it", values.rehearse || /nightly check/i.test(answer));
 }
-const firstChip = () => page.locator(".design-chip").first();
 /** The layer for comments covers the page, so the click goes to a place and not to the element. */
 async function clickAt(element: ReturnType<Page["locator"]>) {
   const { x, y, width, height } = (await element.boundingBox())!;

@@ -1,4 +1,4 @@
-import { maxMessageLength, withSelectedDesign, type DesignPlace, type DesignRevision, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, renderMessage, resolveAgent, maxMessageLength, withSelectedDesign, type DesignPlace, type DesignRevision, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
 import type { Action } from "../workspace-state.ts";
 import { askInDraft, type Ask } from "./ask.ts";
@@ -6,6 +6,7 @@ import type { CanvasMemory } from "./canvas-layout.ts";
 import { useDesignComments } from "./use-design-comments.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { designFileName, designTitle, prepareDesign } from "./preview-document.ts";
+import { sendDraft } from "../submissions.ts";
 import { hasPage } from "../draft-message.ts";
 import { lookAt, type Designs, type Look } from "./studio-state.ts";
 
@@ -92,7 +93,34 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     change(discussionId, { ...view, isKept: false });
     panes.show(discussionId, { type: "studio" });
   };
-  const comments = useDesignComments(workspace?.designComments, (revisionId, discussionId) => show(discussionId, { revisionId, screen: "revision" }));
+  const withRevision = async (revision: Pick<DesignRevision, "id" | "discussionId">, design: SelectedDesign, message: string, backendId: string) => {
+    if (design.path !== null) return withSelectedDesign(design, message);
+    const html = await readMarkup(revision.id);
+    if (html === undefined || !latest.current) return undefined;
+    const whole = withSelectedDesign(design, message, hasPage(latest.current, revision.discussionId, backendId, html) ? "sent" : { html });
+    return whole.length > maxMessageLength ? withSelectedDesign(design, message, "too-long") : whole;
+  };
+  // Read the saved target and receiver together, even if the pane has since switched discussions.
+  const sendComment = async (discussionId: string, id: string) => {
+    const snapshot = await window.octave.getWorkspace();
+    const comment = snapshot.designComments.find((item) => item.id === id && item.discussionId === discussionId);
+    const discussion = snapshot.discussions.find((item) => item.id === discussionId);
+    const project = snapshot.projects.find((item) => item.id === discussion?.homeProjectId);
+    if (!comment || !discussion || !project) return false;
+    const live = snapshot.runs.find((run) => run.discussionId === discussionId && isLive(run.status));
+    const agent = live?.agent ?? resolveAgent(snapshot.defaultAgent, project, discussion);
+    if (!agent) return false;
+    const { revisionId, label, title, path } = comment;
+    const text = await withRevision({ id: revisionId, discussionId }, { label, title, path }, renderMessage("", [], [], [comment]), agent.backendId);
+    if (!text) return false;
+    const parts = { text: "", commentIds: [id] };
+    // Each pending note has its own retry ID, independent of the discussion draft.
+    const result = live
+      ? await sendDraft(id, text, (submissionId) => window.octave.steerRun(discussionId, live.id, submissionId, text, parts))
+      : await sendDraft(id, text, (submissionId) => window.octave.submitMessage(discussionId, submissionId, text, agent, parts));
+    return result.status === "accepted";
+  };
+  const comments = useDesignComments(workspace?.designComments, (revisionId, discussionId) => show(discussionId, { revisionId, screen: "revision" }), sendComment);
   const add = async (discussionId: string, html: string, place: DesignPlace) => {
     const result = await window.octave.designs.add({ revisionId: `design-${crypto.randomUUID()}`, discussionId, title: designTitle(html), html, source: { kind: "paste" }, place }).catch(() => undefined);
     return result?.status === "accepted" ? result.revisionId : undefined;
@@ -121,13 +149,7 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     /** After the message has left, or when the person does not want it. */
     dropKept: (discussionId: string) => setKept(discussionId, false),
     /** The message with the selected revision in front. A page without a file goes along once for each agent. Undefined when it could not be read. */
-    withSelected: async ({ revision, design }: Selected, message: string, backendId: string) => {
-      if (design.path !== null) return withSelectedDesign(design, message);
-      const html = await readMarkup(revision.id);
-      if (html === undefined || !latest.current) return undefined;
-      const whole = withSelectedDesign(design, message, hasPage(latest.current, revision.discussionId, backendId, html) ? "sent" : { html });
-      return whole.length > maxMessageLength ? withSelectedDesign(design, message, "too-long") : whole;
-    },
+    withSelected: ({ revision, design }: Selected, message: string, backendId: string) => withRevision(revision, design, message, backendId),
     /** Shows a revision as it was, whatever came after it. */
     open: (revision: DesignRevision, replyRunId?: string) => show(revision.discussionId, { revisionId: revision.id, replyRunId, screen: "revision" }),
     showCanvas: (discussionId: string) => change(discussionId, { screen: "canvas" }),

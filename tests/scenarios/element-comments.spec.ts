@@ -85,11 +85,11 @@ async function comment(octave: Instance, selector: string, words: string, from?:
   await octave.page.mouse.click(x, y);
   await expect(field(octave)).toBeFocused();
   await octave.page.keyboard.type(words);
-  await octave.page.keyboard.press("ControlOrMeta+Enter");
+  await inStudio(octave, "Close comment").click();
   await expect(card(octave)).toHaveCount(0);
 }
 
-test("parts of a component and the whole of it take comments, which go out with the message", async ({ lab }) => {
+test("parts of a component and the whole of it take comments, which can be sent separately", async ({ lab }) => {
   const { octave } = await openFile(lab, "elements");
   const { keyboard, mouse } = octave.page;
 
@@ -155,7 +155,7 @@ test("parts of a component and the whole of it take comments, which go out with 
     await expect(card(octave)).toHaveAccessibleName("Comment on Balance card");
     await keyboard.type("Less padding");
     await octave.screenshot("82-editor");
-    await keyboard.press("ControlOrMeta+Enter");
+    await inStudio(octave, "Close comment").click();
     await comment(octave, "#export", "Say what it exports", { x: 5, y: 5 });
     await comment(octave, "canvas", "This corner is empty", { x: 50, y: 75 });
     await expect(pins(octave)).toHaveText(["1", "2", "3", "4"]);
@@ -176,13 +176,12 @@ test("parts of a component and the whole of it take comments, which go out with 
     await pins(octave).nth(1).click();
     await expect(field(octave)).toHaveValue("Less padding");
     await field(octave).fill("Much less padding");
-    await expect(octave.page.locator(".composer [role=status]")).toHaveText("Save or cancel the comment on the mockup before sending.");
     await keyboard.press("Escape");
     await expect(card(octave)).toHaveCount(0);
     await expect(surface(octave)).toBeFocused();
     await pins(octave).nth(1).click();
     await field(octave).fill("Half the padding");
-    await keyboard.press("ControlOrMeta+Enter");
+    await inStudio(octave, "Close comment").click();
     await expect(chips(octave).nth(1)).toContainText("Half the padding");
     await pins(octave).nth(2).click();
     await inStudio(octave, "Delete").click();
@@ -202,20 +201,25 @@ test("parts of a component and the whole of it take comments, which go out with 
     await keyboard.press("Escape");
   });
 
-  await test.step("⌘Enter sends all of them with the words in the message", async () => {
+  await test.step("⌘Enter sends only this note and leaves the draft alone", async () => {
     await octave.message.fill("Keep the colors.");
-    await surface(octave).focus();
+    await pins(octave).first().click();
     await keyboard.press("ControlOrMeta+Enter");
     await expect(octave.page.locator(".bubble")).toHaveCount(2);
     const { entries, designComments } = await workspace(octave);
-    expect(designComments).toEqual([]);
+    expect(designComments).toHaveLength(2);
     const text = entries.findLast(({ role }) => role === "user")!.text;
     expect(text).toContain("Mockup A1 “Cash flow” (./studio/cash/v1/index.html), element “");
     expect(text).toContain("› Balance card › $48,250”\nSelector: ` body > main > div:nth-of-type(1) > div:nth-of-type(1) > b `\n\n```html\n<b>$48,250</b>\n```\n\nShow cents");
-    expect(text.endsWith("---\n\nKeep the colors.")).toBe(true);
-    await expect(pins(octave)).toHaveCount(0);
-    await expect(octave.page.locator(".bubble").last().getByRole("figure")).toHaveText([/A1 · \$48,250.*Show cents/, /A1 · Balance card.*Half the padding/, /A1 · Drawing.*This corner/]);
+    expect(text).not.toMatch(/Keep the colors|Half the padding|This corner/);
+    await expect(octave.message).toHaveValue("Keep the colors.");
+    await expect(pins(octave)).toHaveCount(2);
+    await expect(octave.page.locator(".bubble").last().getByRole("figure")).toHaveText(/Show cents/);
     await octave.finishLatest(4);
+    await send(octave);
+    const next = (await workspace(octave)).entries.findLast(({ role }) => role === "user")!.text;
+    expect(next).toContain("Keep the colors.");
+    expect(next).not.toMatch(/Show cents|Half the padding|This corner/);
     await octave.screenshot("84-sent");
   });
 
@@ -268,9 +272,7 @@ test("a comment outlives a restart, a page that changes and a page that goes", a
   }, fixtureIds.diagnostics);
   await again.finishLatest(4);
   await expect(chips(again).first().getByRole("button", { name: /^Open comment/ })).toBeDisabled();
-  await again.message.press("ControlOrMeta+Enter");
-  await expect(chips(again)).toHaveCount(0);
-  await expect(again.page.locator(".bubble").last().getByRole("figure")).toHaveCount(2);
+  await expect(chips(again)).toHaveCount(2);
 });
 
 test("a pasted page without scripts takes comments and still runs nothing", async ({ lab }) => {
@@ -293,9 +295,11 @@ test("a pasted page without scripts takes comments and still runs nothing", asyn
   expect(await octave.page.evaluate(() => (globalThis as unknown as { reached?: number }).reached)).toBeUndefined();
 
   await test.step("the agent never got this page, so it goes along with the comment", async () => {
-    await expect(octave.page.getByRole("group", { name: "Selected mockup A1" })).toBeVisible();
-    await octave.message.fill("");
-    await send(octave);
+    await expect(octave.page.getByRole("group", { name: "Selected mockup A1" })).toHaveCount(0);
+    await pins(octave).first().click();
+    await inStudio(octave, /^Send comment/).click();
+    await expect(card(octave)).toHaveCount(0);
+    await octave.finishLatest(4);
     const text = (await workspace(octave)).entries.findLast(({ role }) => role === "user")!.text;
     expect(text).toMatch(/^Selected in the Studio: mockup A1 “Cash flow”\n\nThis is its page:\n\n```html\n<!doctype html>[^]*\n```\n\n---\n\nMockup A1 “Cash flow”, element “[^]*Show cents$/);
     await expect(octave.page.locator(".bubble").last()).not.toContainText("doctype");
@@ -328,7 +332,7 @@ test("a pasted page without scripts takes comments and still runs nothing", asyn
   });
 });
 
-test("words that could not be saved wait in the note, also in another discussion, and nothing is sent without them", async ({ lab }) => {
+test("words that could not be saved wait in the note, also in another discussion, and can be sent after returning", async ({ lab }) => {
   const { octave } = await openFile(lab, "failed");
   const { mouse, keyboard } = octave.page;
   await inStudio(octave, "Comment").click();
@@ -346,10 +350,28 @@ test("words that could not be saved wait in the note, also in another discussion
   await octave.row("Octave", "Agent diagnostics").click();
   await expect(field(octave)).toHaveValue("Say which month");
   await expect(card(octave).getByRole("alert")).toHaveText("Not saved. Try again.");
-  await expect(octave.page.locator(".composer [role=status]")).toContainText("was not saved");
   await expect(octave.page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await octave.screenshot("87-not-saved");
-  await inStudio(octave, /^Add comment/).click();
-  await expect(chips(octave)).toHaveCount(2);
-  await expect(octave.page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await inStudio(octave, /^Send comment/).click();
+  await expect(card(octave)).toHaveCount(0);
+  await expect(chips(octave)).toHaveCount(1);
+});
+
+test("a failed submission can be retried without retyping", async ({ lab }) => {
+  const { octave } = await openFile(lab, "retry");
+  await inStudio(octave, "Comment").click();
+  const { x, y } = await spot(octave, "h1");
+  await octave.page.mouse.click(x, y);
+  await field(octave).fill("Say which month");
+  const reject = await delayNextComment(octave, "message.submit");
+  await inStudio(octave, /^Send comment/).click();
+  await expect(chips(octave)).toHaveCount(1);
+  await reject();
+  await expect(card(octave).getByRole("alert")).toHaveText("Not sent. Try again.");
+  await expect(field(octave)).toHaveValue("Say which month");
+  await octave.screenshot("88-retry");
+  await inStudio(octave, /^Send comment/).click();
+  await expect(card(octave)).toHaveCount(0);
+  await expect(chips(octave)).toHaveCount(0);
+  expect((await workspace(octave)).entries.filter(({ role, text }) => role === "user" && text.includes("Say which month"))).toHaveLength(1);
 });

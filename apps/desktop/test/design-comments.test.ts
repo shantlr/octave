@@ -30,7 +30,8 @@ test("a page cannot send the Studio anything that does not look right", () => {
   expect(say({ type: "selected", trail: ["Page"], box })).toEqual({ type: "selected", trail: ["Page"], box });
   expect(say({ type: "selected", trail: ["Page"], box: { ...box, x: Infinity } })).toEqual({ type: "selected", trail: null, box: null });
   expect(say({ type: "selected", trail: ["x".repeat(500)], box })).toEqual({ type: "selected", trail: null, box: null });
-  expect(say({ type: "picked", target: { trail: ["Page"] } })).toEqual({ type: "picked", target: null });
+  expect(say({ type: "picked", target: null })).toBeUndefined();
+  expect(say({ type: "picked", requestId: "click", target: { trail: ["Page"] } })).toEqual({ type: "picked", requestId: "click", target: null });
   expect(say({ type: "places", places: { a: box, b: "lost", c: "elsewhere", d: null } })).toEqual({ type: "places", places: { a: box, b: "lost" } });
   for (const other of [null, 1, "ready", { type: "send" }]) expect(say(other)).toBeUndefined();
   expect(readReply(null)).toBeUndefined();

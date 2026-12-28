@@ -2,20 +2,17 @@ import { targetName, type DesignComment, type DesignRevision } from "@octave/con
 import { Icon } from "../controls.tsx";
 import type { Selected, StudioControl } from "./use-studio.ts";
 
-/** Goes along with the message without being asked for, so it has to be in sight. */
-export function SelectedDesignChip({ selected: { revision: { discussionId }, design: { label, title }, isKept }, control }: { selected: Selected; control: StudioControl }) {
-  const effect = isKept ? "Goes along with your next message." : "Goes along with your messages while the Studio is open.";
+/** After closing an overlay, the next message still includes this mockup. */
+export function SelectedDesignChip({ selected: { revision: { discussionId }, design: { label, title } }, control }: { selected: Selected; control: StudioControl }) {
   return (
-    <div className="selected-design" role="group" aria-label={`Selected mockup ${label}`} title={`${label} · ${title}\n${effect}`}>
+    <div className="selected-design" role="group" aria-label={`Selected mockup ${label}`} title={`${label} · ${title}\nGoes along with your next message.`}>
       <Icon name="studio" />
       <span>
         <b>{label}</b> {title}
       </span>
-      {isKept && (
-        <button type="button" aria-label={`Leave out ${label}`} title="Leave it out" onClick={() => control.dropKept(discussionId)}>
-          <Icon name="close" />
-        </button>
-      )}
+      <button type="button" aria-label={`Leave out ${label}`} title="Leave it out" onClick={() => control.dropKept(discussionId)}>
+        <Icon name="close" />
+      </button>
     </div>
   );
 }
@@ -30,7 +27,7 @@ export function DesignCommentChips({ comments, revisions, control, disabled }: {
         <button
           type="button"
           aria-label={`Open comment on ${place}: ${comment.text}`}
-          title={isGone ? "This mockup is no longer in the Studio. The comment is still sent." : `${comment.title}\n${comment.target.trail.join(" › ")}`}
+          title={isGone ? "This mockup is no longer in the Studio." : `${comment.title}\n${comment.target.trail.join(" › ")}`}
           disabled={disabled || isGone}
           onClick={() => void control.comments.reveal(comment)}
         >

@@ -60,16 +60,16 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
       if (reply.type === "selected") setSelected(reply.trail && reply.box ? { trail: reply.trail, box: reply.box } : undefined);
       if (reply.type === "places") setPlaces(reply.places);
       // A page with scripts could send this by itself. Only an answer to a click counts.
-      if (reply.type === "picked" && isPicking.current) {
-        isPicking.current = false;
+      if (reply.type === "picked" && reply.requestId === pendingPick.current) {
+        pendingPick.current = undefined;
         if (reply.target) void control.comment(revision, reply.target);
       }
     },
   });
-  const isPicking = useRef(false);
+  const pendingPick = useRef<string | undefined>(undefined);
   const pick = () => {
-    isPicking.current = true;
-    ask({ type: "pick" });
+    pendingPick.current = crypto.randomUUID();
+    ask({ type: "pick", requestId: pendingPick.current });
   };
 
   useStudioKeys(disabled ? [] : [
@@ -89,7 +89,7 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
     if (!isOn && last.isOn) {
       setSelected(undefined);
       setPlaces({});
-      isPicking.current = false;
+      pendingPick.current = undefined;
     }
   }, [isOn, note?.comment.id]);
 
@@ -290,7 +290,7 @@ function NoteEditor({ note, number, isLost, box, area, onWrite, onSave, onCancel
           Cancel
         </button>
         <button className="primary" disabled={isSaving || isEmpty}>
-          {isNew ? "Add comment" : "Save"} <kbd>{sendKey}</kbd>
+          Send comment <kbd>{sendKey}</kbd>
         </button>
       </footer>
     </form>

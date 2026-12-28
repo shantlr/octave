@@ -17,8 +17,10 @@ export function readReply(data: unknown): InspectorReply | undefined {
     case "toggle":
       return { type: message["type"] };
     case "picked": {
+      const requestId = message["requestId"];
+      if (typeof requestId !== "string") return undefined;
       const target = parseTarget(message["target"]);
-      return { type: "picked", target: target ?? null };
+      return { type: "picked", requestId, target: target ?? null };
     }
     case "selected": {
       const { trail } = message;

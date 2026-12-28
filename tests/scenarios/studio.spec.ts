@@ -126,7 +126,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     // Nothing is below the preview, so it goes down to the edge.
     const [pane, area] = [(await studio(octave).boundingBox())!, (await studio(octave).locator(".preview").boundingBox())!];
     expect(pane.y + pane.height - area.y - area.height).toBeLessThanOrEqual(12);
-    await expect(selected(octave, "A1")).toHaveText(/A1\s*Calm list/);
+    await expect(selected(octave, "A1")).toHaveCount(0);
     await expect(octave.message).toHaveValue("");
     await octave.screenshot("62b-selected");
     await octave.message.fill("Change the mockup to warmer colors");
@@ -516,7 +516,7 @@ test("a request says which page it means, and a passage in a long page can be fo
     await inStudio(again, /^A1, revisions/).click();
     await inStudio(again, "Paste HTML…").click();
     await paste(again, page("Never sent"), "New direction on its own");
-    await expect(selected(again, "C1")).toBeVisible();
+    await expect(inStudio(again, /^C1, revisions/)).toBeVisible();
     await again.message.fill("Darker");
     await again.message.press("ControlOrMeta+Enter");
     await expect(again.page.locator(".composer [role=status]")).toContainText("could not be read, so nothing was sent");
@@ -686,7 +686,8 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   // Beside the discussion, closing it ends the selection as well.
   await resize(octave, 1440, 900);
   await rows.last().click();
-  await expect(selected(octave, "B1")).toBeVisible();
+  await expect(studio(octave)).toBeVisible();
+  await expect(selected(octave, "B1")).toHaveCount(0);
   await inStudio(octave, "Close Design Studio").click();
   await expect(selected(octave, "B1")).toHaveCount(0);
   await octave.quit();

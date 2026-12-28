@@ -1,7 +1,7 @@
 import { AgentPicker } from "../ui/agent-picker.tsx";
 import { useAttachments } from "../attachments.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
-import { findSelectionProblem, maxMessageLength, renderMessage, withSelectedDesign, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type DesignComment, type Discussion, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
+import { findSelectionProblem, maxMessageLength, renderMessage, withSelectedDesign, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type Discussion, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
 import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { describeAgent, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
@@ -20,7 +20,6 @@ interface ComposerProps {
   draft: string;
   passageDraft: PassageDraft;
   codeComments: CodeComment[];
-  designComments: DesignComment[];
   /** Goes along with every message. */
   selected: SelectedDesign | undefined;
   /** The message as the agent of this backend gets it. Undefined when the selected page could not be read. */
@@ -38,7 +37,7 @@ interface ComposerProps {
   onDraftSent: (text: string) => void;
 }
 
-export function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, designComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+export function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
   const discussionId = discussion.id;
   const { live, pending, workerName, isSettling } = activity;
   const [problem, setProblem] = useState("");
@@ -54,7 +53,7 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
 
   const attachments = useAttachments(message, draft, maxMessageLength, change, coreStopped || isEditing);
   const { comments } = passageDraft;
-  const whole = comments ? renderMessage(draft, comments, codeComments, designComments) : "";
+  const whole = comments ? renderMessage(draft, comments, codeComments) : "";
   // A page that does not fit stays out, and leaves this note instead.
   const isTooLong = (selected ? withSelectedDesign(selected, whole, selected.path === null ? "too-long" : undefined) : whole).length > maxMessageLength;
   /** The page may have to be read first. A second key press meanwhile is not a second message. */
@@ -66,7 +65,7 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
     const backendId = (live?.agent ?? agent)?.backendId;
     if (!canSend || isSending.current || backendId === undefined) return;
     isSending.current = true;
-    const parts = { text: draft, commentIds: [...comments, ...designComments, ...codeComments].map((comment) => comment.id) };
+    const parts = { text: draft, commentIds: [...comments, ...codeComments].map((comment) => comment.id) };
     try {
       const text = await withSelected(whole, backendId);
       if (text === undefined) return setProblem("The selected mockup could not be read, so nothing was sent. Try again.");
@@ -97,7 +96,7 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
     if (!live && !agent) return "Choose an agent to send";
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
-    const count = comments.length + codeComments.length + designComments.length;
+    const count = comments.length + codeComments.length;
     const what = count === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
     if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
     return live ? `${what || "Goes"} to ${workerName} while it works` : what;
