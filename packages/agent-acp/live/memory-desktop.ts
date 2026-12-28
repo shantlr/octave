@@ -155,6 +155,8 @@ async function converse() {
   checkAnswer("Codex hears of it now", /stable/i.test(included) && /above/i.test(included));
   check("no other fresh session was needed", renewals() === 1);
   await shoot("live-memory-3-codex");
+  const proposal = await send("find a proposal", codex, "Use search_knowledge for the proposal about discussion order. Give its text only.");
+  checkAnswer("Codex retrieved the proposal", /activity/i.test(proposal));
 
   const before = (await workspace()).discussions.map(({ id }) => id);
   await page.getByRole("button", { name: "New discussion" }).first().click();
@@ -180,8 +182,8 @@ async function converse() {
   await page.keyboard.press("ControlOrMeta+Enter");
   await entry(/^Exports are Markdown/).getByText("Changed, goes with your message").waitFor();
   const changed = await send("after a handed over decision changed", claude, "Which format do exports have now? One short sentence, without past decisions, sources or explanations. Do not use any tool.");
-  const history = await send("previous conversation", claude, "Find the sample parcel label in earlier conversations. Search and read the matching message. Give the label and a Markdown link to the discussion.");
-  checkAnswer("Claude found and cited the other discussion", /marigold/i.test(history) && history.includes("#session-discussion-octave-diagnostics"));
+  const history = await send("previous conversation", claude, "Find the sample parcel label in earlier conversations. Use search_sessions and read_session. Use inspect_run on the matching run. Give the label, run status, and a Markdown link to the discussion.");
+  checkAnswer("Claude found and cited the other discussion", /marigold/i.test(history) && /completed/i.test(history) && history.includes("#session-discussion-octave-diagnostics"));
   checkAnswer("Claude Code follows the change and not the decision from before", /markdown/i.test(changed) && !/plain text/i.test(changed));
 }
 

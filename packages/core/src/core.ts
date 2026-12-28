@@ -819,7 +819,7 @@ export class Core {
     this.#change(() => {
       const taken = this.#steers.takeOver(replaces, draft);
       if (!previous) this.#store.addSession(session.id, discussionId, selection.backendId);
-      this.#store.addRun(run, { connectionId: link.id, sessionId: session.id, origin });
+      this.#store.addRun(run, { connectionId: link.id, sessionId: session.id, origin, contextPrefix: prompt.slice(0, prompt.length - text.length) });
       this.#recall.stage(context, { discussionId, sessionId: session.id, runId });
       const request = { id: `${runId}-request`, discussionId, runId, role: "user" as const, text };
       this.#store.addEntry(request);
@@ -1160,6 +1160,8 @@ export class Core {
           this.#store.setEffectiveAgent(runId, { backendId: run.agent.backendId, ...message.effective });
           return [this.#runChanged(runId)];
         case "activity": {
+          const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
+          this.#store.recordRunEvent(runId, "tool", { id: message.activityId, tool: message.tool, title, status: message.status });
           const { check } = message;
           if (check) {
             const checks = run.checks ?? [];
@@ -1171,12 +1173,12 @@ export class Core {
             return [this.#runChanged(runId)];
           }
           const recent = this.#activity.get(runId) ?? [];
-          const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
           const item = { id: message.activityId, title, status: message.status };
           this.#activity.set(runId, [item, ...recent.filter(({ id }) => id !== item.id)].slice(0, 5));
           return [this.#runChanged(runId)];
         }
         case "connection": {
+          this.#store.recordRunEvent(runId, "connection", { state: message.state });
           if (message.continues) {
             splitReply(this.#store, link);
             this.#activity.delete(runId);

@@ -41,7 +41,7 @@ Use real Claude Code and Codex when the change affects how Octave interacts with
 
 Limits that stay:
 
-- `pnpm live usage` shows the shared count. The limit is 30 million tokens in 24 hours for all worktrees together, and at most three live tests run at a time. The ledger enforces both, and a fourth test waits for its turn. Only Patrick raises them. Never raise them yourself, go around them or use another ledger. When the tokens are used up, skip and say so.
+- `pnpm live usage` shows the shared count. The limit is 50 million tokens in 24 hours for all worktrees together, and at most three live tests run at a time. The ledger enforces both, and a fourth test waits for its turn. Only Patrick raises them. Never raise them yourself, go around them or use another ledger. When the tokens are used up, skip and say so.
 - Every test reserves its tokens before it sends, and reports truthfully what it used.
 - Use the small models and short messages that the existing tests use.
 - Only invented content, in a disposable profile with a hidden window. Never private history or the personal profile.

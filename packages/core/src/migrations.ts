@@ -328,6 +328,30 @@ export const migrations: readonly string[] = [
    ALTER TABLE new_steers RENAME TO steers;
    CREATE INDEX open_steers ON steers (discussion_id) WHERE status <> 'read' AND resolution IS NULL;`,
   turnsMigration,
+  `-- NULL distinguishes runs from before activity recording.
+   ALTER TABLE runs ADD COLUMN recorded INTEGER;
+   ALTER TABLE runs ADD COLUMN context_prefix TEXT;
+   CREATE TABLE run_events (
+     run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+     at_ms INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER)),
+     kind TEXT NOT NULL,
+     detail TEXT NOT NULL
+   ) STRICT;
+   CREATE INDEX events_of_run ON run_events(run_id);
+   CREATE TRIGGER permission_started AFTER INSERT ON permission_requests BEGIN
+     INSERT INTO run_events(run_id,kind,detail) VALUES(new.run_id,'permission',json_object('id',new.id,'status',new.status));
+   END;
+   CREATE TRIGGER permission_changed AFTER UPDATE OF status ON permission_requests BEGIN
+     INSERT INTO run_events(run_id,kind,detail) VALUES(new.run_id,'permission',json_object('id',new.id,'status',new.status));
+   END;
+   CREATE TABLE knowledge_dates (
+     item_id TEXT NOT NULL, revision INTEGER NOT NULL,
+     at_ms INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER)),
+     PRIMARY KEY(item_id,revision)
+   ) STRICT;
+   CREATE TRIGGER knowledge_dated AFTER INSERT ON memory_revisions BEGIN
+     INSERT INTO knowledge_dates(item_id,revision) VALUES(new.item_id,new.revision);
+   END;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

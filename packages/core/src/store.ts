@@ -398,9 +398,9 @@ export class Store {
     this.#run(`DELETE FROM prompt_drafts WHERE ${atPlace} AND text = ?`, ...placeOf(place), text);
   }
 
-  addRun(run: Run, details: { connectionId: string; sessionId: string | null; origin: "user" | "scenario" }) {
+  addRun(run: Run, details: { contextPrefix?: string; connectionId: string; sessionId: string | null; origin: "user" | "scenario" }) {
     this.#run(
-      `INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, origin, session_id, agent, started_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, origin, session_id, agent, started_ms, recorded, context_prefix) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       run.id,
       run.discussionId,
       run.submissionId,
@@ -410,7 +410,12 @@ export class Store {
       details.sessionId,
       JSON.stringify(run.agent),
       Date.now(),
+      details.contextPrefix ?? null,
     );
+  }
+
+  recordRunEvent(runId: string, kind: string, detail: object) {
+    this.#run("INSERT INTO run_events(run_id,kind,detail) VALUES(?,?,?)", runId, kind, JSON.stringify(detail));
   }
 
   findRun(id: string) {

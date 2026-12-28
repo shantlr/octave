@@ -1,7 +1,8 @@
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { historyMigration } from "../src/session-history.ts";
+import { historyMigration, historyTools } from "../src/session-history.ts";
 import { expect, test } from "vitest";
-import { start } from "./memory/support.ts";
+import { claim, folder, start } from "./memory/support.ts";
 
 test("search and read are scoped, paginated and leave closed history intact", () => {
   const app = start();
@@ -45,5 +46,94 @@ test("migration indexes existing messages and removes deleted text", () => {
   expect(hits.all()).toEqual([{ rowid: 42 }]);
   db.exec("DELETE FROM entries");
   expect(hits.all()).toEqual([]);
+  db.close();
+});
+
+test("recent sessions, title hits and run details stay tied to matching runs", () => {
+  const app = start();
+  const failed = app.submit("Check the queue", { agent: "codex" });
+  failed.tell({ type: "activity", activityId: "x", tool: "Read", title: "Read queue", status: "running" });
+  failed.tell({ type: "permission", requestId: "p", title: "Open", detail: "Read queue" });
+  failed.tell({ type: "failed", code: "start-timeout" });
+  const next = app.turn("Try again").connection;
+  const foreign = app.turn("Try again", undefined, { discussionId: "roses" }).connection;
+  const live = app.submit("Investigate", { discussionId: "redesign", agent: "codex" });
+  const tools = live.run.historyTools!;
+  expect(tools.every(tool => tool.readOnly)).toBe(true);
+  const call = (name: string, args = {}) => {
+    const reply = tools.find(t => t.name === name)!.call(args);
+    expect(reply.isError, name + JSON.stringify(args)).toBe(false);
+    return JSON.parse(reply.text).result;
+  };
+  expect(call("search_sessions").matches).toMatchObject([{ session: "sidebar", runId: next.run.runId }]);
+  const runId = failed.run.runId;
+  expect(call("search_sessions", { query: "private talk", agent: "codex", runStatus: "failed", from: "2000-01-01", sort: "duration" }).matches)
+    .toMatchObject([{ runId, failure: "start-timeout", durationMs: expect.any(Number), href: "#session-sidebar" }]);
+  expect(call("search_sessions", { query: "queue", agent: "claude-code" }).matches).toEqual([]);
+  expect(call("search_sessions", { until: "2000-01-01" }).matches).toEqual([]);
+  expect(call("inspect_run", { runIds: [runId, next.run.runId, foreign.run.runId, "missing"] }))
+    .toMatchObject([{ runId }, { status: "completed" }, { unavailable: true }, { unavailable: true }]);
+  const detail = (section: string) => call("inspect_run", { runIds: [runId], section })[0][section];
+  expect(detail("tools").items).toMatchObject([{ title: "Read queue" }]);
+  expect(detail("permissions").items[0]).toMatchObject({ event: "pending" });
+  expect(detail("timeline").items.at(-1)).toMatchObject({ kind: "finish" });
+  expect(detail("errors").failure).toBe("start-timeout");
+  expect(detail("usage")).toEqual({ unavailable: true });
+  expect(detail("context").items).toHaveLength(1);
+  for (const section of ["runs", "brief", "design", "reviews", "outcomes", "handoff"]) {
+    expect(call("read_session", { session: "sidebar", section }).items).toBeInstanceOf(Array);
+  }
+  expect(call("read_session", { session: "sidebar", section: "design", revision: "missing" }).unavailable).toBe(true);
+  live.complete();
+  app.core.close();
+});
+
+test("knowledge dates, sources and replacements are project scoped", () => {
+  const app = start();
+  const old = "Put labels above the box";
+  const updated = "Put labels below the box";
+  app.turn(old, ref => [claim(ref, old)]);
+  app.turn(updated, ref => [claim(ref, updated, { corrects: old })]);
+  app.turn("Put labels inside the box", ref => [claim(ref, "Put labels inside the box")], { discussionId: "roses" });
+  const live = app.submit("Check", { discussionId: "redesign" });
+  const tool = live.run.historyTools![3]!;
+  const search = (args = {}) => JSON.parse(tool.call(args).text).result.matches;
+  expect(search({ query: "labels" })).toHaveLength(2);
+  expect(search({ topic: "Navigation", status: "superseded", kind: "decision", from: "2000-01-01" }))
+    .toMatchObject([{ text: old, replacement: updated, href: "#session-sidebar", recordedMs: expect.any(Number), scope: "project" }]);
+  expect(search({ until: "2000-01-01" })).toEqual([]);
+  live.complete();
+  app.core.close();
+});
+
+test("implementation history includes revisions, related discussions and distinguishes missing telemetry", () => {
+  const app = start();
+  const old = app.turn("Build", undefined, { agent: "codex" }).connection.run.runId;
+  const recent = app.turn("Check", undefined, { agent: "codex" }).connection.run.runId;
+  app.core.close();
+  const db = new DatabaseSync(join(folder, "octave.db"));
+  db.prepare("UPDATE runs SET recorded=NULL WHERE id=?").run(old);
+  db.exec(`
+    INSERT INTO project_repositories(id,project_id,path,position) VALUES('repo','octave','sample',1);
+    INSERT INTO implementations(id,launch_id,request,discussion_id,planning_discussion_id,repository_id,scope,base_ref,agent,created_at,base,status,setup_state)
+      VALUES('work','launch','{}','sidebar','redesign','repo','{"markdown":"Build"}','main','{"backendId":"codex"}','2025-01-01','abc','started','none');
+    INSERT INTO design_directions(id,discussion_id,position) VALUES('dir','sidebar',1);
+    INSERT INTO design_revisions(id,direction_id,number,title,html,source_kind,created_at)
+      VALUES('design','dir',1,'Box','<div>Box</div>','paste','2025-01-01');
+  `);
+  const markdown = "🌼".repeat(8001);
+  db.prepare("INSERT INTO brief_revisions(id,discussion_id,number,title,markdown,evidence,decisions,artifacts,approved_at) VALUES('brief','sidebar',1,'Box',?,'[]','[]','[]','2025-01-01')").run(markdown);
+  const [search, read, inspect] = historyTools(db, "redesign", () => true);
+  expect(JSON.parse(search!.call(undefined).text).result.matches).toHaveLength(1);
+  expect(JSON.parse(search!.call({ type: "implementation", agent: "codex" }).text).result.matches)
+    .toMatchObject([{ runId: recent, related: [{ session: "redesign" }] }]);
+  const section = (section: string, args = {}) => JSON.parse(read!.call({ session: "sidebar", section, ...args }).text).result;
+  expect(section("design", { revision: "design" }).items[0].content).toContain("Box");
+  const first = section("brief", { revision: "brief" });
+  expect(first.items[0].content + section("brief", { revision: "brief", ...first.next }).items[0].content).toBe(markdown);
+  expect(section("outcomes").items[0].status).toBe("started");
+  expect(section("handoff").items[0].content).toContain("Build");
+  expect(JSON.parse(inspect!.call({ runIds: [old, recent], section: "tools" }).text).result)
+    .toMatchObject([{ tools: { unavailable: true } }, { tools: { items: [] } }]);
   db.close();
 });

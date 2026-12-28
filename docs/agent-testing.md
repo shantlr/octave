@@ -34,7 +34,7 @@ Historical [ACP session loading](https://agentclientprotocol.com/protocol/sessio
 
 Changes to agent behavior finish with relevant live tests, without asking first. UI checks can use Playwright with simulated agents. [AGENTS.md](../AGENTS.md) has the steps.
 
-The user wants more freedom to investigate real provider behavior. The previous two-attempt daily ceiling was too restrictive. Shared usage monitoring across worktrees is agreed. Distinguish interactive debugging from unattended maintenance. The limit is 30 million tokens in any 24 hours (5 million until 2026-12-26, 20 million until 2026-12-27), and there is none on the number of tests. In return, every test has to report truthfully what it used. Other numerical settings remain proposals.
+The user wants more freedom to investigate real provider behavior. The previous two-attempt daily ceiling was too restrictive. Shared usage monitoring across worktrees is agreed. Distinguish interactive debugging from unattended maintenance. The limit is 50 million tokens in any 24 hours (5 million until 2026-12-26, 20 million until 2026-12-27, 30 million until 2026-12-28), and there is none on the number of tests. In return, every test has to report truthfully what it used. Other numerical settings remain proposals.
 
 For a concrete investigation, try a short series of live probes. Each probe should have a purpose, such as reproducing the symptom, isolating a capability gap or checking a fix. Capture a sanitized fixture when useful. After two unsuccessful fixes, collect diagnostic evidence before another attempt. Replays handle routine regressions. Use live verification again where the real adapter matters.
 

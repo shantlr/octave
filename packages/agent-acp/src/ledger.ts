@@ -9,7 +9,7 @@ export interface Allowance {
   tokensPerDay: number;
 }
 
-export const defaultAllowance: Allowance = { tokensPerDay: 30_000_000 };
+export const defaultAllowance: Allowance = { tokensPerDay: 50_000_000 };
 
 export interface Outcome {
   end: string;
