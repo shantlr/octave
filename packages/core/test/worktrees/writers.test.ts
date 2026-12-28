@@ -55,7 +55,7 @@ test("after a crash without a program inside, work continues without a question"
   (await worktrees.openWriter(request)).release();
 });
 
-test("after a crash, an agent that is still running holds the checkout until it ends", async () => {
+test("a prompt takes the writer lock without confirming that leftover processes are safe", async () => {
   const { root, request } = fixture;
   await runWorker({ root, request, action: "open-writer" });
   const agent = spawn("sleep", ["60"], { cwd: binding.path });
@@ -63,6 +63,13 @@ test("after a crash, an agent that is still running holds the checkout until it 
     await new Promise((done) => agent.once("spawn", done));
     expect(await worktrees.recover(request)).toMatchObject({ writer: "unconfirmed", processes: expect.arrayContaining([expect.objectContaining({ pid: agent.pid, command: "sleep" })]) });
     await expect(worktrees.openWriter(request)).rejects.toMatchObject({ code: "writer-unconfirmed" });
+    const prompt = await worktrees.openWriter(request, "prompt");
+    try {
+      await expect(worktrees.openWriter(request, "prompt")).rejects.toMatchObject({ code: "writer-active" });
+    } finally {
+      prompt.release();
+    }
+    expect(await worktrees.recover(request)).toMatchObject({ writer: "unconfirmed" });
     // The person can decide that it is only a terminal. Cleanup still sees it.
     expect((await worktrees.recover(request, "writer-stopped")).writer).toBe("none");
     expect(await blockersOf()).toEqual(["process-inside"]);

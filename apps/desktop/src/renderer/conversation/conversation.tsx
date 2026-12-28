@@ -150,7 +150,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
           </>
         )}
       </CommentChips>
-      {implementation && <ImplementationState implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
+      {implementation && <ImplementationState implementation={implementation} disabled={coreStopped || (implementation.issue?.code === "writer-unconfirmed" && (live !== undefined || isSettling))} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
       <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
         {!implementation && <BriefButton discussionId={id} control={brief} />}
         <StudioButton discussion={discussion} control={studio} message={message} />

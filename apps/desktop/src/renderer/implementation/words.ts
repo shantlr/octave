@@ -1,4 +1,4 @@
-import { branchNameOf, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult } from "@octave/contracts";
+import { blocksPrompt, branchNameOf, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult } from "@octave/contracts";
 import { describeAgent, problems } from "../agent-choice.tsx";
 
 /** For the row in the list. After the start, the runs of the discussion say more. */
@@ -24,7 +24,7 @@ export function describeStatus({ status, issue, isDropped, completion }: Impleme
   if (completion) return completion.cleanup.state === "pending" && completion.cleanup.issue ? "Cleanup pending" : "Merged";
   if (isDropped) return "Dropped";
   if (status !== "started") return statusWords[status];
-  return issue ? "Blocked" : undefined;
+  return blocksPrompt(issue) ? "Blocked" : undefined;
 }
 
 /** Why its agent gets nothing now. Undefined when it does. */
@@ -32,7 +32,7 @@ export function explainSilence({ status, issue, completion }: Implementation) {
   if (completion?.status === "merged") return `Merged into ${branchNameOf(completion.targetRef)}. Start a new implementation to go on.`;
   if (completion) return "The agent gets nothing until the merge is settled.";
   if (status !== "started") return "You can write to the agent after it has started.";
-  return issue ? "The agent gets nothing until the checkout is ready." : undefined;
+  return blocksPrompt(issue) ? "The agent gets nothing until the checkout is ready." : undefined;
 }
 
 export const shortCommit = (commit: string) => commit.slice(0, 7);
@@ -44,7 +44,7 @@ const titles: Record<string, string> = {
   "checkout-missing": "The checkout is not there any more",
   "checkout-unconfirmed": "Octave cannot tell whether the checkout is complete",
   "repository-replaced": "The repository is not the one it was",
-  "writer-unconfirmed": "Check the checkout before continuing",
+  "writer-unconfirmed": "Check the checkout before starting",
   "storage-unavailable": "There is no place for checkouts",
   removed: "The checkout was cleaned up",
 };
@@ -63,6 +63,9 @@ const inButtons = (message: string) => buttonWords.reduce((text, [from, to]) => 
 
 /** What happened, and what that means. Undefined while everything goes well. */
 export function explain({ status, issue, setup, completion }: Implementation): { title: string; text: string } | undefined {
+  if (status === "started" && !completion && issue?.code === "writer-unconfirmed") {
+    return { title: "Another agent may still be working here", text: "You can keep prompting and the agent can edit files. Changes from two agents could overwrite each other." };
+  }
   switch (status) {
     case "interrupted":
       return { title: "Octave ended while it prepared the checkout", text: "The agent got nothing. Octave looks at the checkout again before it goes on." };
@@ -104,7 +107,7 @@ export function nameChoice(choice: ImplementationChoice, { status, issue }: Impl
 
 /** What a choice cannot undo, where the explanation does not say so already. */
 export const choiceHints: Partial<Record<ImplementationChoice, string>> = {
-  "writer-stopped": "This unlocks the checkout without stopping any programs. Two writers can overwrite each other’s work.",
+  "writer-stopped": "Confirmation clears this warning without stopping any programs.",
 };
 
 const refusals: Partial<Record<Extract<LaunchResult, { status: "rejected" }>["reason"], string>> = {

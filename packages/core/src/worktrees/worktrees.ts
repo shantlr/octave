@@ -179,16 +179,17 @@ export class Worktrees {
   }
 
   /** The only way to work in a checkout. Refuses anything that is not ready, and a second writer. */
-  openWriter(key: ImplementationKey): Promise<WorktreeWriter> {
+  openWriter(key: ImplementationKey, purpose: "setup" | "prompt" = "setup"): Promise<WorktreeWriter> {
     return this.#operate("open-writer", key, async () => {
       const record = this.#find(key);
       await this.#requireReady(record);
       const state = this.#writerState(record);
-      if (state !== "none") throw writerError(state);
+      if (state === "active" || (state === "unconfirmed" && purpose !== "prompt")) throw writerError(state);
       const gitFolders = gitFoldersFor(record);
       const unlock = await this.#locks.acquire(writerLock(record), 1000);
       try {
-        this.#records.update(record, { writer: randomUUID() });
+        // A prompt can borrow the lock without resolving an earlier interrupted writer.
+        if (state === "none") this.#records.update(record, { writer: randomUUID() });
       } catch (error) {
         unlock();
         throw error;
@@ -196,7 +197,7 @@ export class Worktrees {
       const release = () => {
         if (!this.#writers.has(release)) return;
         // Can fail on a full disk. Then it still counts as open, and the caller can try again.
-        this.#records.update(record, { writer: null });
+        if (state === "none") this.#records.update(record, { writer: null });
         this.#writers.delete(release);
         unlock();
       };
