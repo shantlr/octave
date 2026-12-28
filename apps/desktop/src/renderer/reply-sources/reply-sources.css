@@ -22,7 +22,12 @@
 .source-body li + li { border-top: 1px solid var(--line); }
 .source-body li small { margin-bottom: 3px; color: var(--accent); }
 .source-body li .since { margin: 3px 0 0; color: var(--sub); }
-/* The conversation gives way along with it. */
+/* The sidebar and the conversation keep their place, and the pane lies over the conversation. It stays clear of the widest sidebar. */
+@media (max-width: 1000px) {
+  .source-pane { position: fixed; z-index: 4; inset: 0 0 0 auto; max-width: calc(100vw - 422px); box-shadow: 0 0 40px #21194c30; }
+  .divider:has(+ .source-pane) { display: none; }
+}
+/* In a wider window, the conversation gives way along with it. */
 @media (prefers-reduced-motion: no-preference) {
   .source-pane { animation: source-enter 200ms var(--ease-out); }
   .source-pane[data-leaving] { animation: source-leave 200ms var(--ease-out) forwards; }

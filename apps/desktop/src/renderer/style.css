@@ -43,7 +43,8 @@ kbd { flex: none; padding: 1px 6px; font: inherit; font-size: 11px; font-weight:
 button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.app { height: 100%; display: flex; }
+/* Clipped, not hidden: focus and scrollIntoView can still scroll what is hidden. A pane that slides in from outside would then move the whole window. */
+.app { height: 100%; display: flex; overflow: clip; }
 
 .sidebar { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; background: var(--side); }
 .brand { height: 60px; flex: none; display: flex; align-items: center; padding-left: 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.7px; }

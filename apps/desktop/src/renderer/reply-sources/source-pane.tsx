@@ -10,7 +10,7 @@ import { focusChip, sourcePaneId } from "./reply-sources.tsx";
 
 const widths = { min: 280, max: 560 };
 const initialWidth = () => Math.round(Math.max(320, Math.min(410, window.innerWidth * 0.32)));
-/** The conversation stays wide enough to read and write in. The styles keep to the same number. */
+/** Beside the pane, the conversation stays wide enough to read and write in. The styles keep to the same number. */
 const conversationWidth = 320;
 
 interface SourcePaneProps {
