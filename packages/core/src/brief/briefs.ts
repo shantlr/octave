@@ -1,3 +1,4 @@
+import { mergeBrief } from "./merge.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -123,6 +124,50 @@ export class Briefs {
     }
   }
 
+  readonly #copies = new Map<string, { base: Brief; name: string; mainId: string }>();
+
+  beginThread(mainId: string, id: string, folder: string, restored?: Brief) {
+    if (!restored && !this.#copies.has(mainId)) this.prepareFile(mainId);
+    const base = restored ?? this.#briefs.find(mainId) ?? emptyBrief;
+    const name = id === mainId ? "brief.md" : `thread-${id}.md`;
+    if (!restored && id !== mainId) writeBriefFile(folder, documentText(base), name);
+    this.#copies.set(id, { base, name, mainId });
+    return { name, base };
+  }
+
+  refreshThread(id: string, folder: string, runId: string, final: boolean) {
+    const copy = this.#copies.get(id);
+    if (!copy) return;
+    if (copy.mainId === id) {
+      // The main file can be behind the database while a parallel turn is running.
+      this.syncFile(id, runId);
+      if (final) {
+        this.#copies.delete(id);
+        this.prepareFile(id);
+      }
+      return;
+    }
+    if (!final) return;
+    this.#copies.delete(id);
+    const { mainId, base, name } = copy;
+    this.syncFile(mainId);
+    const file = readBriefFile(folder, name);
+    if (!file || !file.text.trim()) return;
+    const proposal = readDocument(base, contentOf(file.text));
+    if (!proposal || documentText(proposal) === documentText(base)) return;
+    const saved = this.#briefs.find(mainId) ?? emptyBrief;
+    const next = mergeBrief(base, saved, proposal);
+    const before = documentText(saved);
+    const text = documentText(next);
+    if (text === before) return;
+    const brief = { ...next, agentVersion: saved.agentVersion + 1 };
+    this.#options.change(() => {
+      this.#briefs.save(mainId, brief);
+      return [{ type: "brief.changed", update: this.#addUpdate(mainId, runId, "agent", before, text), brief }];
+    });
+    if (!this.#copies.has(mainId)) this.prepareFile(mainId);
+  }
+
   /** Takes over what an agent wrote into the brief file. Without a change, nothing happens. */
   syncFile(discussionId: string, runId = this.#options.liveRunId(discussionId)) {
     try {
@@ -177,7 +222,10 @@ export class Briefs {
     // An agent can empty or remove the file before it writes a new one. The brief stays until there are other words.
     if (!file || file.text.trim() === "" || file.digest === this.#briefs.fileDigest(discussionId)) return;
     const saved = this.#briefs.find(discussionId) ?? emptyBrief;
-    const next = readDocument(saved, contentOf(file.text));
+    const copy = this.#copies.get(discussionId);
+    const incoming = readDocument(saved, contentOf(file.text));
+    const next = copy && incoming ? mergeBrief(copy.base, saved, incoming) : incoming;
+    if (copy && incoming) copy.base = incoming;
     if (!next) return this.#options.record("brief.file-unreadable", { discussionId });
     const [before, text] = [documentText(saved), documentText(next)];
     this.#options.change(() => {
@@ -199,6 +247,8 @@ export class Briefs {
   #save(discussionId: string, brief: Brief): WorkspaceChange[] {
     const [before, text] = [documentText(this.#briefs.find(discussionId) ?? emptyBrief), documentText(brief)];
     this.#briefs.save(discussionId, brief);
+    const copy = this.#copies.get(discussionId);
+    if (copy) copy.base = brief;
     if (before === text) return [];
     try {
       const workspace = this.#workspaceOf(discussionId);
@@ -434,6 +484,7 @@ export class Briefs {
     if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
     const existing = this.#briefs.findRevision(revisionId);
     if (existing) return existing.discussionId === discussionId && existing.markdown === markdown ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
+    if (brief.openQuestions.trim()) return { status: "rejected", reason: "open-questions" };
     if (brief.goal.trim() === "") return { status: "rejected", reason: "goal-missing" };
     if (!this.#hasOwnDesign(discussionId, brief) || briefDesigns(brief).some(page => !store.designs.isApproved(page.revision!))) return { status: "rejected", reason: "unknown-design" };
     if (this.#isOutOfDate(discussionId, brief)) return { status: "rejected", reason: "out-of-date" };

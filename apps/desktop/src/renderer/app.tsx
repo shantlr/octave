@@ -183,7 +183,8 @@ export function App() {
   const knowledge = useKnowledge(panes);
   const replyKnowledge = useReplyKnowledge(selectedId, state.memoryVersion);
   const brief = useBrief(panes);
-  const studio = useStudio({ panes });
+  const active = workspace?.discussions.find(d => d.focus && d.focus.mainId === selectedId && !d.closedAt && d.id === state.tabs?.[d.focus.mainId]);
+  const studio = useStudio({ panes, active });
   const ideas = useIdeas({ panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
 
   const updateProject = async (edited: Project, repositories: RepositoryChoice[]) => {
@@ -322,7 +323,10 @@ export function App() {
       ) : workspace && discussion && project ? (
         <div key={discussion.id} className="stage">
           <Conversation
-            discussion={discussion}
+            key={active?.id ?? discussion.id}
+            main={discussion}
+            onThread={id => dispatch({ type: "thread", mainId: discussion.id, id })}
+            discussion={active ?? discussion}
             project={project}
             coreStopped={coreStopped}
             isNew={discussion.id === createdId}

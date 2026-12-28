@@ -222,7 +222,7 @@ export interface BriefResults {
   "brief.draft": { status: "accepted"; duplicate: boolean } | { status: "rejected"; problem: DraftProblem | { reason: "unknown-discussion" | "unknown-design" | "out-of-date" | "draft-active" | "id-conflict" } };
   "brief.cancel-draft": Result<"unknown-draft" | "already-finished">;
   "brief.choose": Result<"unknown-draft" | "not-offered" | "unknown-design" | "out-of-date">;
-  "brief.approve": Result<"unknown-discussion" | "goal-missing" | "out-of-date" | "unknown-design" | "id-conflict">;
+  "brief.approve": Result<"unknown-discussion" | "open-questions" | "goal-missing" | "out-of-date" | "unknown-design" | "id-conflict">;
   "brief.bundle": { status: "loaded"; bundle: BriefBundle } | BundleProblem;
   /** `html` is as it was written. `isInteractive`: it came from the workspace, so its preview runs scripts. */
   "brief.mockup": { status: "loaded"; html: string; isInteractive: boolean; title?: string } | BundleProblem;

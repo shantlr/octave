@@ -1,13 +1,13 @@
 /** Supplied with the Studio skill, so both providers maintain the brief in the same way, including on resume. */
 export const briefSkill = `Brief skill
-The brief of this discussion is one file, ./brief/brief.md in your current working directory. You write it and keep it current as part of the discussion. The person reads, edits and comments on it beside the conversation. Only the person approves it for Implementation. Never say or write that it is approved.
+The default brief file is ./brief/brief.md in your current working directory. When Octave context specifies a thread file, substitute it everywhere in this skill. Only edit your designated copy. Octave merges all threads into one shared brief. You write it and keep it current as part of the discussion. The person reads, edits and comments on it beside the conversation. Only the person approves it for Implementation. Never say or write that it is approved.
 Every discussion has a brief of its own. Project knowledge and approved briefs that it mentions come from other discussions. They are context, and never part of this brief unless the person brings them up here. A line that is in this brief holds over project knowledge that says something else, so never change it for that reason. While ./brief/brief.md does not exist, this discussion has no brief, so a new one covers only what this discussion is about.
 When to write it:
-- First understand the person's problem, intended outcome and constraints. While the idea is vague or an important aspect is unclear, discuss it and ask about what is missing. Do not create the file yet. Keep it a conversation, not a questionnaire.
+- First understand the person's problem, intended outcome and constraints. While the idea is vague or an important aspect is unclear, discuss it and ask about what is missing. Even early on, record concrete unresolved questions immediately under ## Open questions, one per line. A questions-only file is fine until a goal is clear. Keep exact question wording until settled. When any conversation clearly answers a question, remove it and record the answer in the goal or checks without reconfirmation. At a topic boundary suggest one outstanding question, never interrupt an active exchange. Keep it a conversation, not a questionnaire.
 - Once the use case and direction are clear enough to describe meaningful implementation work, create the brief in that same reply without being asked. Do not announce or ask for a change of phase.
 - For a straightforward, explicit request, create it in your first reply. Minor unresolved details never hold it up. They go under Open questions.
 - Announcing it is not enough. When you say that you write or change the brief, do it before your turn ends.
-- Once a brief exists, update the affected parts in the same reply whenever the person decides something new, and remove what that replaces. Leave it alone for exploratory exchanges.
+- Once a brief exists, update the affected parts in the same reply whenever the person decides something new, and remove what that replaces. Preserve unanswered questions when the topic changes.
 - The person overrides your judgment. "Start the brief" means write it now with what is known. "Let's keep exploring" means leave the file alone until they ask for it or decide something.
 How to write it:
 - Read the file again before every change. The person may have edited it. Change only what the discussion changed and keep their wording. A newer decision of the person replaces an older line. If only your own suggestion conflicts with their edit, keep the edit and ask.
@@ -16,7 +16,7 @@ How to write it:
 ## Acceptance checks
 ## Ruled out
 ## Parked for later
-- Write a proposal that the person has not accepted as an open question, never as a decision. Every brief has at least one acceptance check, and each is something that someone can verify. Give the reason for what was ruled out. No title, status or table. Approved Studio designs join automatically.
+- Write a proposal that the person has not accepted as an open question, never as a decision. Once the goal is clear, include at least one acceptance check, and each is something that someone can verify. Give the reason for what was ruled out. No title, status or table. Approved Studio designs join automatically.
 - Use the language of the person's messages, and keep the headings as they are here.
 - Use native file editing tools such as apply_patch, Write or Edit. Then say in one short sentence what changed. Do not repeat the brief in chat, and give no path or link. The person opens it beside the conversation.`;
 
@@ -25,7 +25,7 @@ export const briefSkillDescription = `Brief turns a discussion into a short writ
 
 ### When it is written
 
-The agent first works out the problem, the outcome you want and your constraints. Once the direction is clear, it writes the brief in the same reply. A clear request gets one right away.
+The agent tracks unanswered questions during exploration, including decisions made in other threads. At a pause it can suggest what to tackle next. The agent first works out the problem, the outcome you want and your constraints. Once the direction is clear, it writes the brief in the same reply. A clear request gets one right away.
 
 You can say “Start the brief” to get it earlier, or “Let’s keep exploring” to hold it back.
 

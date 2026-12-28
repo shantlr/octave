@@ -32,7 +32,11 @@ import { Composer } from "./composer.tsx";
 import { MessageThread } from "./message-thread.tsx";
 import { useDiscussionActivity } from "./activity.ts";
 
+import { QuestionTray, ThreadTabs } from "./questions.tsx";
+
 interface ConversationProps {
+  main?: Discussion;
+  onThread?: (id: string) => void;
   discussion: Discussion;
   project: Project;
   coreStopped: boolean;
@@ -48,7 +52,7 @@ interface ConversationProps {
   onOpenIdea: (id: string) => void;
 }
 
-export function Conversation({ discussion, project, coreStopped, isNew, selectProblem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
+export function Conversation({ discussion, main = discussion, onThread, project, coreStopped, isNew, selectProblem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
   const workspace = useWorkspaceFields(({ defaultAgent, older, comments, codeComments, designComments, designs, catalog, quotas, steers }) => ({ defaultAgent, older, comments, codeComments, designComments, designs, catalog, quotas, steers }));
   const { id } = discussion;
   const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(work => work.discussionId === id));
@@ -70,8 +74,8 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
   const { message } = brief;
   const designComments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
-  const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
-  const selected = studio.selected(designs, id);
+  const designs = useMemo(() => designsOf(workspace.designs, main.id), [workspace.designs, main.id]);
+  const selected = studio.selected(designs, main.id);
   const commenting = useCommenting({
     discussionId: id, comments, thread, message, coreStopped,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
@@ -88,7 +92,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
   return (
     <main className="conversation">
       <Header
-        discussion={discussion}
+        discussion={main}
         implementation={implementation}
         panes={panes}
         isWorking={live !== undefined || isSettling || (implementation !== undefined && isPreparing(implementation))}
@@ -96,12 +100,13 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
         selectProblem={selectProblem}
         actions={actions}
       />
+      {!implementation && onThread && <ThreadTabs main={main} active={discussion} select={onThread} />}
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <MessageColumn discussionId={id} open={(target, image) => panes.show(id, { type: "file", target, image })}>
           {older === null ? (
             implementation ? (
               <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} panes={panes} onFold={thread.preserveDuring} onScope={actions.onScope} onPlanning={onPlanning} />
-            ) : <h1>{discussion.title}</h1>
+            ) : <h1>{discussion.focus?.question ?? discussion.title}</h1>
           ) : (
             <button className="quiet earlier" onClick={() => void thread.loadOlder()}>
               Show earlier messages
@@ -124,14 +129,14 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
             afterReply={(runId) => (
               <>
                 {implementation && <TurnChanges discussionId={id} runId={runId} panes={panes} />}
-                <ReplyDesigns runId={runId} discussionId={id} designs={workspace.designs} control={studio} />
+                <ReplyDesigns runId={runId} discussionId={main.id} designs={workspace.designs} control={studio} />
                 {latest?.id === runId && latest.quickReplies && <div ref={setReplySlot} data-reply={runId} />}
               </>
             )}
             footer={(runId) => <ReplySources runId={runId} discussionId={id} knowledge={replyKnowledge.get(runId)} panes={panes} />}
             afterRun={(runId) => (
               <>
-                <BriefNotice discussionId={id} runId={runId} control={brief} />
+                <BriefNotice discussionId={main.id} runId={runId} control={brief} />
                 <Approvals discussion={discussion} runId={runId} control={studio} />
               </>
             )}
@@ -168,9 +173,10 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
         </CommentChips>
         {implementation && <ImplementationState implementation={implementation} disabled={coreStopped || (implementation.issue?.code === "writer-unconfirmed" && (live !== undefined || isSettling))} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
         <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
-          {!implementation && <BriefButton discussionId={id} control={brief} />}
-          <StudioButton discussion={discussion} control={studio} message={message} />
+          {!implementation && <BriefButton discussionId={main.id} control={brief} />}
+          <StudioButton discussion={main} control={studio} message={message} />
         </ConversationTools>
+        {!implementation && onThread && <QuestionTray review={actions.onHandoff} main={main} active={discussion} select={onThread} />}
         <Composer
           replySlot={replySlot}
           permissions={implementation ? project : undefined}
@@ -187,7 +193,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
           activity={activity}
           isEditing={isEditing}
           blocked={blocked}
-          placeholder={implementation ? "Write to the agent…" : "Capture a thought or decision…"}
+          placeholder={discussion.focus ? `Reply in ${discussion.title}…` : implementation ? "Write to the agent…" : "Capture a thought or decision…"}
           coreStopped={coreStopped}
           isNew={isNew}
         />

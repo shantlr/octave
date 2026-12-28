@@ -11,7 +11,7 @@ import { DesignChoice } from "./design-choice.tsx";
 import { MockupNotice, useMockupChoice } from "./mockup-notice.tsx";
 import { designsToOffer, summaryOf } from "./mockups.ts";
 import type { Designs } from "../studio/studio-state.ts";
-import { lists } from "./document.ts";
+import { lists, parkQuestion } from "./document.ts";
 import { conflictText, saveDocument } from "./save-document.ts";
 import { Settings } from "./settings.tsx";
 import type { useDraft } from "./use-draft.ts";
@@ -72,7 +72,15 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
     draftProblem ? describeProblem(draftProblem) : latest?.failure ? describeFailure(latest.failure) :
     latest?.proposal ? "Review the draft in Decisions & brief history. Your saved text is unchanged." : "Generate a brief from this discussion or use the pen to write one."
   ));
-  const cannotSubmit = busy || locked || mockups.isPending || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing);
+  const cannotSubmit = busy || locked || mockups.isPending || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing || !!brief.openQuestions.trim());
+
+  async function park(question: string) {
+    setSaving(true);
+    const next = await parkQuestion(discussion.id, brief, question);
+    if (next) onBrief(next);
+    setProblem(next ? "" : "The question could not be parked. Review the current brief and try again.");
+    setSaving(false);
+  }
 
   // The text field takes the focus with it. The keyboard goes on from the pen.
   const wasEditing = useRef(false);
@@ -139,7 +147,9 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
         <Markdown text={brief.goal} entryId={null} comments={undefined} />
         {lists.map((key) => briefLines(brief[key]).length > 0 && <Fragment key={key}>
           <h2>{sectionNames[key]}</h2>
-          <ul>{briefLines(brief[key]).map((line, i) => <li key={i}>{line}</li>)}</ul>
+          <ul>{briefLines(brief[key]).map((line, i) => <li key={i}>{line}
+            {key === "openQuestions" && <button className="quiet" disabled={locked} onClick={() => void park(line)}>Park for later</button>}
+          </li>)}</ul>
         </Fragment>)}
       </div>}
       {!busy && decisions.length > 0 && <><h2>Decisions</h2><ul>{decisions.map(({ id, text, rationale }) => <li key={id}>{text}{rationale && " · " + rationale}</li>)}</ul></>}

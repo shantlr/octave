@@ -22,6 +22,7 @@ export interface WorkspaceState {
   runs: WorkspaceSnapshot["runs"];
   requests: WorkspaceSnapshot["requests"];
   selectedId: string | undefined;
+  tabs?: Record<string, string>;
   /** Selected before its event arrived. The answer to a command can overtake the events it caused. */
   awaitedId: string | undefined;
   /** The project page or Ideas can temporarily replace the selected discussion. */
@@ -41,6 +42,7 @@ export interface WorkspaceState {
 export type Action =
   | { type: "loaded"; workspace: WorkspaceSnapshot }
   | { type: "event"; event: WorkspaceEvent }
+  | { type: "thread"; mainId: string; id: string }
   | { type: "selected"; discussionId: string }
   | { type: "project-opened"; place: ProjectPlace }
   | { type: "ideas-opened"; place: IdeasPlace }
@@ -62,11 +64,17 @@ export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(
 /** The selected discussion is on screen, not covered by a page. */
 const showsDiscussion = ({ projectAt, ideasAt, newProjectVisit }: WorkspaceState) => !projectAt && !ideasAt && newProjectVisit === undefined;
 
+function visibleThread({ selectedId, tabs, workspace }: WorkspaceState) {
+  const tab = selectedId && tabs?.[selectedId];
+  return tab && isOpen(workspace, tab) ? tab : selectedId;
+}
+
 /** Whatever is on screen counts as read. */
 function readSelected(state: WorkspaceState): WorkspaceState {
-  if (state.selectedId === undefined || !showsDiscussion(state) || !state.unread.has(state.selectedId)) return state;
+  const visible = visibleThread(state);
+  if (visible === undefined || !showsDiscussion(state) || !state.unread.has(visible)) return state;
   const unread = new Set(state.unread);
-  unread.delete(state.selectedId);
+  unread.delete(visible);
   return { ...state, unread };
 }
 
@@ -82,7 +90,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       if (state.workspace) {
         for (const entry of entries) {
           const id = entry.discussionId;
-          if (state.workspace.older[id] === undefined || (id === state.selectedId && showsDiscussion(state))) continue;
+          if (state.workspace.older[id] === undefined || (id === visibleThread(state) && showsDiscussion(state))) continue;
           if (entry.role === "agent" && state.transcripts.get(id)?.byId.get(entry.id)?.text !== entry.text) unread.add(id);
         }
       }
@@ -94,9 +102,14 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       if (state.awaitedId && isOpen(workspace, state.awaitedId)) return reduce(loaded, { type: "selected", discussionId: state.awaitedId });
       return loaded;
     }
+    case "thread": {
+      const unread = new Set(state.unread);
+      unread.delete(action.id);
+      return { ...state, unread, tabs: { ...state.tabs, [action.mainId]: action.id } };
+    }
     case "selected": {
       const unread = new Set(state.unread);
-      unread.delete(action.discussionId);
+      unread.delete(visibleThread({ ...state, selectedId: action.discussionId })!);
       if (!isOpen(state.workspace, action.discussionId)) return { ...state, awaitedId: action.discussionId };
       return { ...state, selectedId: action.discussionId, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread };
     }
@@ -263,7 +276,7 @@ function isOpen(workspace: WorkspaceData | undefined, discussionId: string | und
 function openDiscussion({ discussions }: WorkspaceData, selectedId: string | undefined) {
   const selected = discussions.find(({ id }) => id === selectedId);
   if (selected?.closedAt === null) return selectedId;
-  const open = discussions.filter(({ closedAt }) => closedAt === null);
+  const open = discussions.filter(({ closedAt, focus }) => !focus && closedAt === null);
   return (open.find(({ homeProjectId }) => homeProjectId === selected?.homeProjectId) ?? open[0])?.id;
 }
 
@@ -274,9 +287,10 @@ function prepend<Item extends { id: string }>(page: Item[], items: Item[]) {
 }
 
 function markUnread(state: WorkspaceState, event: WorkspaceEvent) {
-  const { unread, selectedId } = state;
+  const { unread } = state;
   // A message that did not arrive needs the person as much as a reply does.
   const isBack = event.type === "steer.changed" && event.steer.status !== "pending" && (event.steer.status !== "queued" || event.steer.hold !== undefined);
   const discussionId = event.type === "entry.appended" ? event.discussionId : event.type === "entry.added" ? event.entry.discussionId : isBack ? event.steer.discussionId : undefined;
-  return discussionId === undefined || (discussionId === selectedId && showsDiscussion(state)) || unread.has(discussionId) ? unread : new Set(unread).add(discussionId);
+  const visible = visibleThread(state);
+  return discussionId === undefined || (discussionId === visible && showsDiscussion(state)) || unread.has(discussionId) ? unread : new Set(unread).add(discussionId);
 }

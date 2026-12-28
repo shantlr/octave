@@ -165,19 +165,50 @@ test("links alone never share repositories and unlinking revokes research access
   reopened.close();
 });
 
-test.each(["main", "investigation", "interrupted"])("upgrades the %s activity schema without losing records", version => {
+test.each(["main", "investigation", "interrupted", "merged investigation", "threads"])("upgrades the %s activity schema without losing records", version => {
   const db = new DatabaseSync(":memory:");
   const first = migrations.findIndex(sql => sql.includes("CREATE TABLE run_activity"));
-  const [activity, disabled, events] = migrations.slice(first);
-  const old = version === "main" ? [activity!, disabled!] : version === "investigation" ? [events!] : [events!, activity!];
+  const [activity, disabled, threads, events] = migrations.slice(first);
+  const old = {
+    main: [activity!, disabled!],
+    investigation: [events!],
+    interrupted: [events!, activity!],
+    "merged investigation": [activity!, disabled!, events!],
+    threads: [activity!, disabled!, threads!],
+  }[version]!;
+  const hasEvents = old.includes(events!);
   migrate(db, [...migrations.slice(0, first), ...old]);
-  if (version === "main") db.exec("INSERT INTO disabled_agents VALUES ('codex')");
+  if (!hasEvents) db.exec("INSERT INTO disabled_agents VALUES ('codex')");
   else db.exec("INSERT INTO knowledge_dates VALUES ('sample', 1, 123)");
   migrate(db);
   expect(db.prepare("SELECT activity_count,recorded,context_prefix FROM runs").all()).toEqual([]);
   expect(db.prepare("SELECT * FROM run_activity").all()).toEqual([]);
   expect(db.prepare("SELECT * FROM run_events").all()).toEqual([]);
-  expect(db.prepare("SELECT backend_id FROM disabled_agents").all()).toEqual(version === "main" ? [{ backend_id: "codex" }] : []);
-  expect(db.prepare("SELECT at_ms FROM knowledge_dates").all()).toEqual(version === "main" ? [] : [{ at_ms: 123 }]);
+  expect(db.prepare("SELECT backend_id FROM disabled_agents").all()).toEqual(!hasEvents ? [{ backend_id: "codex" }] : []);
+  expect(db.prepare("SELECT at_ms FROM knowledge_dates").all()).toEqual(!hasEvents ? [] : [{ at_ms: 123 }]);
+  expect(db.prepare("SELECT focus,question_notes FROM discussions").all()).toEqual([]);
+  expect(db.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(migrations.length);
+  db.close();
+});
+
+test("the pre-merge thread schema gains the main migrations without losing threads or notes", () => {
+  const fork = migrations.findIndex(sql => sql.includes("ADD COLUMN outage"));
+  const thread = migrations.find(sql => sql.includes("ADD COLUMN question_notes"))!;
+  const old = new Store(path, [...migrations.slice(0, fork), thread]);
+  old.addProject(project, 0);
+  old.addDiscussion(discussion);
+  const focus = { mainId: discussion.id, question: "Which label?" };
+  old.addDiscussion({ ...discussion, id: "thread", focus });
+  old.addQuestionComment(discussion, focus.question, "Check the menu.");
+  old.close();
+
+  const upgraded = new Store(path);
+  expect(upgraded.findDiscussion("thread")?.focus).toEqual(focus);
+  expect(upgraded.findDiscussion(discussion.id)?.questionNotes).toEqual([{ question: focus.question, text: "Check the menu." }]);
+  upgraded.close();
+  const db = new DatabaseSync(path);
+  expect(db.prepare("SELECT outage, pause, activity_count, recorded, context_prefix FROM runs").all()).toEqual([]);
+  expect(db.prepare("SELECT * FROM disabled_agents").all()).toEqual([]);
+  expect(db.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(migrations.length);
   db.close();
 });

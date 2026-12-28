@@ -49,7 +49,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
   const width = useRef(initialWidth);
   const nav = useRef<HTMLElement>(null);
   const { projects = [] } = workspace ?? {};
-  const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
+  const discussions = workspace?.discussions.filter(({ closedAt, focus }) => !focus && closedAt === null) ?? [];
   const current = discussions.find(({ id }) => id === selectedId);
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const target = projects.find(({ id }) => id === (projectId ?? current?.homeProjectId)) ?? projects[0];

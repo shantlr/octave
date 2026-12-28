@@ -6,7 +6,11 @@ import { createRepository, git } from "../support/repository.ts";
 import { addRepository, commit, eventually, head, launch, newFolder, openCore, projectId, remove, type Octave } from "./fixture.ts";
 import { repositoryCopies } from "../support/repository-copies.ts";
 
-const copyRepository = repositoryCopies((root) => createRepository(root, { "price.txt": "10\n", "src/keep.txt": "keep\n", ".gitignore": ".env\nnode_modules/\n" }));
+const copyRepository = repositoryCopies((root) => {
+  createRepository(root, { "price.txt": "10\n", "src/keep.txt": "keep\n", ".gitignore": ".env\nnode_modules/\n" });
+  git(root, "config", "user.name", "Person");
+  git(root, "config", "user.email", "person@example.com");
+});
 
 // Shared by the test files beside it. Each file is a process of its own, so they run at the same time.
 
@@ -43,8 +47,6 @@ export const direct: RepositoryDelivery = { mode: "local", targetRef: "refs/head
 /** A repository with a name for merge commits, and one implementation with one commit. */
 export async function prepared({ delivery = direct, afterStep, change = { "price.txt": "11\n" } }: { delivery?: RepositoryDelivery | null; afterStep?: (step: CompletionStep) => void | Promise<void>; change?: Record<string, string> | null } = {}) {
   const root = copyRepository(join(folder, "app"));
-  git(root, "config", "user.name", "Person");
-  git(root, "config", "user.email", "person@example.com");
   const octave = open(afterStep);
   const [repositoryId] = await addRepository(octave, root);
   if (delivery) expect(await octave.complete({ type: "delivery.save", repositoryId: repositoryId!, delivery })).toEqual({ status: "accepted" });

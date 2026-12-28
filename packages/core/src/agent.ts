@@ -99,6 +99,7 @@ export interface AgentRun {
   titleInstruction?: string;
   /** What the person changed in the brief file after the agent did. The file alone does not say whose words are whose. */
   briefEdit?: string;
+  threadBase?: import("@octave/contracts").Brief;
   /** `scenario` is sample data. It must never reach a live backend, whatever the selection says. */
   origin: "user" | "scenario";
   selection: AgentSelection;

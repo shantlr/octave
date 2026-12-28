@@ -48,6 +48,7 @@ import {
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import { Completions, type CompletionStep } from "./completion/completions.ts";
+import { threadContext } from "./brief/threads.ts";
 import { Briefs } from "./brief/briefs.ts";
 import { Designs } from "./designs/designs.ts";
 import { connectInWorkspace } from "./implementations/connection.ts";
@@ -240,7 +241,6 @@ export class Core {
     const age = Date.now() - Date.parse(this.#rates.observedAt);
     // A date in the future comes from a wrong clock, and would otherwise stop every update.
     this.#nextDownload = age < 0 ? 0 : Date.now() - age + day;
-    this.#links.recover(id => this.#restore(id));
     const cached = this.#store.cachedCatalog();
     if (cached) options.agent.restoreCatalog(cached);
     options.agent.onCatalogChange((catalog) => {
@@ -267,6 +267,7 @@ export class Core {
       onLive: () => void this.#refreshRates(),
       cancelTimeout: options.cancelTimeout ?? 5000,
     });
+    this.#links.recover(id => this.#restore(id));
     this.#seed();
     this.#store.transaction(() => this.#ideas.catchUp());
     this.#implementations = new Implementations({
@@ -401,15 +402,30 @@ export class Core {
         const existing = this.#store.findDiscussion(command.discussionId);
         if (existing) return existing.homeProjectId === command.projectId ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
         if (!this.#store.findProject(command.projectId)) return { status: "rejected", reason: "unknown-project" };
+        if (command.focus) {
+          const { mainId, question } = command.focus;
+          const main = this.#store.findDiscussion(mainId);
+          if (!main || main.focus || main.closedAt || main.homeProjectId !== command.projectId || this.#implementations.find(mainId)) return { status: "rejected", reason: "unknown-project" };
+          if (!question.trim() || this.#store.focused(mainId).some(d => !d.closedAt && d.focus?.question === question)) return { status: "rejected", reason: "id-conflict" };
+          return this.#accept(() => [this.#store.createDiscussion({
+            id: command.discussionId, title: command.title ?? question.slice(0, 100), focus: command.focus!,
+            homeProjectId: command.projectId, linkedProjectIds: main.linkedProjectIds,
+            ...(main.researchProjectIds && { researchProjectIds: main.researchProjectIds }),
+            isTitleProvisional: false, closedAt: null, agent: main.agent,
+          }, "last")]);
+        }
         return this.#accept(() => [this.#addDiscussion(command.discussionId, command.projectId, command.title)]);
       }
       case "discussion.rename":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
+      case "question.comment":
+        return this.#changeDiscussion(command.discussionId, discussion => this.#store.addQuestionComment(discussion, command.question, command.text));
       case "discussion.note":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setNote(id, command.note));
       case "discussion.close": {
         // Check the whole selection before changing anything. A run can start while the dialog is open.
         const { discussionId, childIds = [] } = command;
+        if (this.#store.focused(discussionId).some(d => this.#isBusy(d.id))) return { status: "rejected", reason: "run-active" };
         for (const id of childIds) {
           if (this.#store.implementations.findByDiscussion(id)?.planningDiscussionId !== discussionId) return { status: "rejected", reason: "unknown-discussion" };
         }
@@ -422,11 +438,23 @@ export class Core {
           sessions.push(session);
         }
         const now = new Date().toISOString();
-        return this.#accept(() => sessions.flatMap(({ id, closedAt }): WorkspaceChange[] => {
+        const result = this.#accept(() => sessions.flatMap((session): WorkspaceChange[] => {
+          const { id, closedAt, focus } = session;
+          if (focus && !closedAt) this.#store.finishThread(session, this.#summaries.get(focus.mainId)?.submissionId ?? `finished-${randomUUID()}`);
           this.#store.setClosedAt(id, closedAt ?? now);
           // Opening it again later is no request to send what was forgotten here.
           return [...this.#steers.hold(id, ({ hold }) => hold ?? "stopped"), { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }];
         }));
+        for (const session of sessions) {
+          if (!session.focus || session.closedAt) continue;
+          const { mainId, question } = session.focus;
+          const submissionId = this.#store.findDiscussion(session.id)!.focus!.finished!.submissionId;
+          const pending = this.#summaries.get(mainId) ?? { submissionId, questions: [] };
+          pending.questions.push(question);
+          this.#summaries.set(mainId, pending);
+          this.#coordinate(mainId);
+        }
+        return result;
       }
       case "discussion.reopen":
         return this.#changeDiscussion(command.discussionId, discussion => {
@@ -435,7 +463,11 @@ export class Core {
         });
       case "discussion.link":
         if (command.projectIds.some((id) => !this.#store.findProject(id))) return { status: "rejected", reason: "unknown-project" };
-        return this.#changeDiscussion(command.discussionId, ({ id, homeProjectId }) => this.#store.setLinks(id, command.projectIds.filter((projectId) => projectId !== homeProjectId), command.researchProjectIds));
+        if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        return this.#accept(() => [this.#store.findDiscussion(command.discussionId)!, ...this.#store.focused(command.discussionId)].map(({ id, homeProjectId }) => {
+          this.#store.setLinks(id, command.projectIds.filter(projectId => projectId !== homeProjectId), command.researchProjectIds);
+          return { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! };
+        }));
       case "discussion.choose-agent":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setDiscussionAgent(id, command.agent));
       case "default-agent.save":
@@ -804,7 +836,8 @@ export class Core {
   /** One at a time. The next one follows when the run of this one is over. */
   #sendQueued(discussionId: string) {
     const [next] = this.#store.queuedSteers(discussionId);
-    if (!next || next.hold || this.#isBusy(discussionId) || this.#store.hasUncertainSteer(discussionId)) return;
+    if (!next) return this.#coordinate(discussionId);
+    if (next.hold || this.#isBusy(discussionId) || this.#store.hasUncertainSteer(discussionId)) return;
     const steer = this.#store.findSteer(next.id)!;
     const result = this.#submit(this.#again(steer, steer.selection!));
     if (result.status === "accepted" || result.reason === "run-active" || result.reason === "backend-unavailable") return;
@@ -832,7 +865,7 @@ export class Core {
 
     const previous = this.#previousSubmission({ discussionId, submissionId, text });
     if (previous) return previous.isSame ? { status: "accepted", runId: previous.runId, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
-    if (discussion.closedAt !== null) return { status: "rejected", reason: "discussion-closed" };
+    if (discussion.closedAt !== null || (discussion.focus && this.#store.findDiscussion(discussion.focus.mainId)?.closedAt !== null)) return { status: "rejected", reason: "discussion-closed" };
     if (this.#isBusy(discussionId)) return { status: "rejected", reason: "run-active" };
     if (this.#implementations?.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
     // A window can be behind, so the choice is checked again against what the backends offer now.
@@ -909,13 +942,15 @@ export class Core {
         if (link.title.mode) request.titleMode = link.title.mode;
         if (link.title.instruction) request.titleInstruction = link.title.instruction;
         if (this.#options.projectsFolder) {
-          const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussionId);
+          const mainId = discussion.focus?.mainId ?? discussionId;
+          const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, mainId);
           link.replies = new QuickReplies();
           request.brainstormFolder = folder;
-          this.#briefs.prepareFile(discussionId);
-          const briefEdit = this.#briefs.describeEdit(discussionId);
-          if (briefEdit) request.briefEdit = briefEdit;
-          this.#watchWorkspace(link, folder);
+          const { name, base } = this.#briefs.beginThread(mainId, discussionId, folder);
+          request.threadBase = base;
+          const note = threadContext(this.#store, discussion, folder, name, this.#briefs.describeEdit(mainId));
+          if (note) request.briefEdit = note;
+          this.#watchWorkspace(link, folder, mainId);
         }
         link.connection = this.#connect({ ...request, ...this.#store.discussionResearch(discussion) }, receive);
         this.#noteSource(runId, link.connection);
@@ -931,12 +966,16 @@ export class Core {
   }
 
   /** Takes over what the agent writes in the workspace, into Studio and into the brief. */
-  #watchWorkspace(link: Link, folder: string) {
+  #watchWorkspace(link: Link, folder: string, mainId: string) {
     const { discussionId } = link;
     const refresh = (final = false) => {
-      this.#briefs.syncFile(discussionId, link.runId);
       try {
-        this.#designs.sync(discussionId, scanStudio(folder), final, link.runId);
+        this.#briefs.refreshThread(discussionId, folder, link.runId, final);
+      } catch {
+        this.#options.record("brief.file-failed", { discussionId });
+      }
+      try {
+        this.#designs.sync(mainId, scanStudio(folder), final, link.runId);
       } catch {
         this.#options.record("studio.scan-failed", { discussionId });
       }
@@ -967,7 +1006,9 @@ export class Core {
     if (request.brainstormFolder) {
       link.replies = new QuickReplies();
       try {
-        this.#watchWorkspace(link, request.brainstormFolder);
+        const mainId = this.#store.findDiscussion(discussionId)?.focus?.mainId ?? discussionId;
+        this.#briefs.beginThread(mainId, discussionId, request.brainstormFolder, request.threadBase);
+        this.#watchWorkspace(link, request.brainstormFolder, mainId);
       } catch {
         this.#options.record("studio.scan-failed", { discussionId });
       }
@@ -1289,6 +1330,22 @@ export class Core {
     }
   }
 
+  // Coalesce finishes during a Main turn. The summary itself stays available
+  // from the closed discussion even after a restart or a failed submission.
+  readonly #summaries = new Map<string, { submissionId: string; questions: string[] }>();
+
+  #coordinate(mainId: string) {
+    const pending = this.#summaries.get(mainId);
+    if (!pending || this.#isClosed || this.#isBusy(mainId) || this.#hasEarlier(mainId)) return;
+    this.#summaries.delete(mainId);
+    const main = this.#store.findDiscussion(mainId);
+    if (!main || main.closedAt) return;
+    const selection = resolveAgent({ catalog: this.#catalog, defaultAgent: this.#store.defaultAgent() }, this.#store.findProject(main.homeProjectId)!, main);
+    if (!selection) return;
+    const text = `Finished thread · ${pending.questions.join("\n").slice(0, 4000)}\n\nReview the finished summaries and shared brief. Check dependencies and suggest what to tackle next.`;
+    this.#submit({ discussionId: mainId, submissionId: pending.submissionId, selection, text, origin: "user", draft: { text: "", commentIds: [] } });
+  }
+
   /** The only way a run ends. Whatever is still open around it ends with it. */
   #finish(run: Run, status: FinalStatus, { reason, failure, sequence, pause, isUnsent }: { pause?: RunPause; isUnsent?: true; reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
     const link = this.#links.get(run.discussionId);
@@ -1335,6 +1392,7 @@ export class Core {
     if (link && sequence !== undefined) this.#links.closeIfSettled(link);
     this.#turns.end(run, status !== "completed");
 
+    this.#coordinate(run.discussionId);
     const { startedAt, ...counts } = this.#tallies.get(run.id) ?? {};
     this.#tallies.delete(run.id);
     this.#options.record(`run.${status}`, {
