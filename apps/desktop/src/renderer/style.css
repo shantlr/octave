@@ -56,13 +56,13 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .projects-heading { flex: none; height: 28px; margin-bottom: -12px; display: flex; align-items: center; justify-content: space-between; padding: 6px 0 0 8px; font-size: 12px; font-weight: 600; color: var(--sub); }
 /* The plus and the menus stay quiet until the pointer or the keyboard gets there. Touch has neither. */
 @media (hover: hover) {
-  .projects-heading:not(:hover) > .quiet:not(:focus-visible),
+  .projects-heading:not(:hover) > .quiet:not(:focus-visible, [aria-current]),
   .projects > section:not(:hover) .project-heading:not(:has(:focus-visible)) > .quiet:not([aria-current], :has(+ :popover-open)),
   .reply:not(:hover) > .byline > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
 }
 .project-list { position: relative; flex: 1; min-height: 0; }
 .projects { height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
-.project-ideas[aria-current] { color: var(--accent); background: var(--selected); }
+:is(.project-ideas, .projects-heading > .quiet)[aria-current] { color: var(--accent); background: var(--selected); }
 .project-heading { display: flex; align-items: center; margin-top: 6px; border-radius: 8px; }
 .projects > section:first-child .project-heading { margin-top: 13px; }
 .project-heading:hover { background: #edeff9; }

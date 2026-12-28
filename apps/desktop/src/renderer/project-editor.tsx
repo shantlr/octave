@@ -1,5 +1,4 @@
 import type { WorkspaceData } from "./workspace-state.ts";
-import { newDiscussion } from "./shortcuts.ts";
 import { maxTitleLength, projectColors, type Discussion, type Project } from "@octave/contracts";
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
@@ -12,9 +11,7 @@ const palette = {
 };
 
 interface ProjectEditorProps {
-  project: Project | undefined;
-  /** How many projects exist, to vary the first color. */
-  position: number;
+  project: Project;
   workspace: WorkspaceData;
   problem: string;
   /** Resolves to false when the project was not saved. */
@@ -22,17 +19,16 @@ interface ProjectEditorProps {
   onClose: () => void;
 }
 
-export function ProjectEditor({ project, position, workspace, problem, onSave, onClose }: ProjectEditorProps) {
-  const [original] = useState<Project>(() => project ?? { id: `project-${crypto.randomUUID()}`, name: "", color: projectColors[position % projectColors.length]!, agentOverride: null });
+export function ProjectEditor({ project: original, workspace, problem, onSave, onClose }: ProjectEditorProps) {
   const [edited, setEdited] = useState(original);
-  const [originalRepositories] = useState<RepositoryChoice[]>(() => workspace.repositories.filter(({ projectId }) => projectId === project?.id));
+  const [originalRepositories] = useState<RepositoryChoice[]>(() => workspace.repositories.filter(({ projectId }) => projectId === original.id));
   const [repositories, setRepositories] = useState(originalRepositories);
   const [isSaving, setIsSaving] = useState(false);
   const { name, color } = edited;
   const canSave = name.trim() !== "" && !isSaving;
 
   return (
-    <Dialog shortcuts={!project && !workspace.projects.length ? [{ ...newDiscussion, editing: true, run: onClose }] : []} label={project ? "Project settings" : "New project"} className="editor" isChanged={JSON.stringify([edited, repositories]) !== JSON.stringify([original, originalRepositories])} onClose={onClose}>
+    <Dialog label="Project settings" className="editor" isChanged={JSON.stringify([edited, repositories]) !== JSON.stringify([original, originalRepositories])} onClose={onClose}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -41,8 +37,8 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
           if (!(await onSave(edited, repositories))) setIsSaving(false);
         }}
       >
-        <h2>{project ? "Project settings" : "New project"}</h2>
-        <p className="lead">{project ? "Changes apply to this project only." : "A name is enough. No repository is needed."}</p>
+        <h2>Project settings</h2>
+        <p className="lead">Changes apply to this project only.</p>
         <label className="field-label" htmlFor="project-name">
           Project name
         </label>
@@ -58,7 +54,7 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
             Cancel
           </button>
           <button className="primary" disabled={!canSave}>
-            {project ? "Save changes" : "Create project"}
+            Save changes
           </button>
         </footer>
       </form>

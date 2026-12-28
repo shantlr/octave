@@ -95,6 +95,19 @@ test("opening a project wins over late navigation and leaves hidden replies unre
   expect(play(page, entry, { type: "selected", discussionId: "a" })).toMatchObject({ projectAt: undefined, unread: new Set() });
 });
 
+test("the New project page covers other work, and closing it uncovers and reads that work", () => {
+  const open: Action = { type: "new-project-opened" };
+  const shut: Action = { type: "new-project-closed" };
+  const entry: WorkspaceChange = { type: "entry.added", entry: { ...workspace.entries[0]!, id: "later" } };
+  expect(play(open, entry)).toMatchObject({ selectedId: "a", unread: new Set(["a"]) });
+  expect(play(open, entry, shut)).toMatchObject({ newProjectVisit: undefined, selectedId: "a", unread: new Set() });
+  const place = { projectId: "p", tab: "History" } as const;
+  expect(play({ type: "project-opened", place }, entry, open, shut)).toMatchObject({ projectAt: place, unread: new Set(["a"]) });
+  expect(play({ type: "ideas-opened", place: { projectId: "p" } }, open, shut)).toMatchObject({ ideasAt: { projectId: "p" } });
+  expect(play(open, { type: "project-opened", place }).newProjectVisit).toBeUndefined();
+  expect(play(selected, open, project, created)).toMatchObject({ selectedId: "a", newProjectVisit: 1 });
+});
+
 test("appends preserve order and unrelated references, including across overlapping history", () => {
   const agent = { ...workspace.entries[0]!, role: "agent" as const, id: "agent", text: "One" };
   const before = play(

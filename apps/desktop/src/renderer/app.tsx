@@ -1,6 +1,7 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import type { RepositoryChoice } from "./review/repositories-field.tsx";
 import { ProjectPage, useProjectDrafts } from "./project-page.tsx";
+import { NewProjectPage, useNewProject } from "./new-project-page.tsx";
 import { settingsKey } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
@@ -40,8 +41,7 @@ import { useWorkspace, useWorkspaceStore } from "./workspace.ts";
 type Panel =
   | { type: "discussion"; projectId: string; returnTo?: SettingsPage }
   | { type: "settings"; page: SettingsPage }
-  /** Without a project, a new one is created. */
-  | { type: "project"; project?: Project; returnTo?: SettingsPage }
+  | { type: "project"; project: Project; returnTo: SettingsPage }
   | { type: "links" }
   | { type: "handoff" | "records" }
   | { type: "launch"; intent: LaunchIntent }
@@ -73,8 +73,8 @@ export function App() {
   const [problem, setProblem] = useState("");
   /** Why the first prompt of a discussion is still a draft. */
   const [unsentPrompts, setUnsentPrompts] = useState<ReadonlyMap<string, { prompt: string; warning: string }>>(new Map());
-  const { workspace, selectedId, ideasAt, coreStopped } = state;
-  const detail = useWorkspaceStore(store => opened.length || state.projectAt || ideasAt ? store.workspace : undefined);
+  const { workspace, selectedId, ideasAt, newProjectVisit, coreStopped } = state;
+  const detail = useWorkspaceStore(store => opened.length || state.projectAt || ideasAt || newProjectVisit !== undefined ? store.workspace : undefined);
   const isReady = instance !== undefined && (workspace !== undefined || coreStopped);
 
   useEffect(() => {
@@ -179,6 +179,7 @@ export function App() {
   const updateNotice = useUpdateNotice(updates?.state, panel?.type === "settings" && panel.page.section === "updates");
   const panes = useDiscussionPanes();
   const projectDrafts = useProjectDrafts();
+  const newProject = useNewProject();
   const knowledge = useKnowledge(panes);
   const replyKnowledge = useReplyKnowledge(selectedId, state.memoryVersion);
   const brief = useBrief(panes);
@@ -203,18 +204,27 @@ export function App() {
   };
 
   const saveProject = async (project: Project, repositories: RepositoryChoice[]) => {
-    if (panel?.type === "project" && panel.project) {
-      if (!(await attempt(() => updateProject(project, repositories)))) return false;
-      setPanel(panel.returnTo && { type: "settings", page: panel.returnTo });
-      return true;
-    }
-    const paths = repositories.map(repo => repo.path);
-    const discussionId = `discussion-${crypto.randomUUID()}`;
-    if (!(await attempt(() => window.octave.createProject(project, discussionId)))) return false;
-    const hasRepositories = !paths.length || await attempt(() => window.octave.review.saveRepositories(project.id, paths));
-    showNew(discussionId);
-    if (!hasRepositories) setProblem("The repositories were not saved. Add them again in the settings of the project.");
+    if (panel?.type !== "project" || !(await attempt(() => updateProject(project, repositories)))) return false;
+    setPanel({ type: "settings", page: panel.returnTo });
     return true;
+  };
+
+  const openNewProject = () => {
+    ideas.clearJump();
+    setProblem("");
+    newProject.start(workspace?.projects.length ?? 0);
+    dispatch({ type: "new-project-opened" });
+    close();
+  };
+  const createProject = async () => {
+    const created = await newProject.create();
+    if (!created) return;
+    // Whoever went on to other work meanwhile stays there. The project is in the sidebar.
+    if (useWorkspaceStore.getState().newProjectVisit !== undefined) {
+      ideas.clearJump();
+      showNew(created.discussionId);
+    }
+    if (!created.hasRepositories) setProblem(`The repositories of ${created.name} were not saved. Add them again in the settings of the project.`);
   };
 
   // Keep the latest click while a dialog owns the screen, including transitions between dialogs.
@@ -245,6 +255,7 @@ export function App() {
   };
   const pageProject = workspace?.projects.find(({ id }) => id === state.projectAt?.projectId);
   const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
+  const page = newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : ideasProject ? "ideas" : undefined;
 
   return (
     <OpenSession value={(id) => {
@@ -256,22 +267,35 @@ export function App() {
         instance={instance}
         updateNotice={updateNotice}
         updateHint={updates && updateHint(updates.state, updates.comparison)}
-        selectedId={ideasProject || pageProject ? undefined : selectedId}
+        selectedId={page ? undefined : selectedId}
         projectId={pageProject?.id ?? ideasProject?.id ?? project?.id}
         coreStopped={coreStopped}
         onSelect={(discussionId) => {
           ideas.clearJump();
           select(discussionId);
         }}
-        onNewProject={() => setPanel({ type: "project" })}
+        onNewProject={openNewProject}
         onNewDiscussion={openNewDiscussion}
         onSettings={(page) => setPanel({ type: "settings", page })}
-        showingProject={!!pageProject}
+        page={page}
         onProject={openProject}
         onIdeas={openIdeas}
         onQuickFix={(projectId) => quickFix([projectId], null)}
       />
-      {detail && pageProject && state.projectAt ? (
+      {detail && page === "new-project" && newProject.draft ? (
+        <NewProjectPage
+          draft={newProject.draft}
+          visit={newProjectVisit}
+          workspace={detail}
+          coreStopped={coreStopped}
+          onChange={newProject.change}
+          onCreate={() => void createProject()}
+          onCancel={() => {
+            newProject.discard();
+            dispatch({ type: "new-project-closed" });
+          }}
+        />
+      ) : detail && pageProject && state.projectAt ? (
         <ProjectPage
           key={pageProject.id}
           {...projectDrafts}
@@ -344,7 +368,7 @@ export function App() {
           />
         </div>
       ) : (
-        <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={() => setPanel({ type: "project" })} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
+        <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={openNewProject} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
       )}
 
       {opened.map(({ id, panel, isLeaving }) => (
@@ -361,7 +385,7 @@ export function App() {
               onPage={(page) => setPanel({ type: "settings", page })}
               onClose={close}
               onDefaultAgent={(agent) => void attempt(() => window.octave.saveDefaultAgent(agent))}
-              onNewProject={() => setPanel({ type: "project" })}
+              onNewProject={openNewProject}
               onEditProject={(edited) => {
                 // Resume a pending edit instead of starting a competing draft in a dialog.
                 if (projectDrafts.drafts[edited.id]) openProject(edited.id);
@@ -391,11 +415,10 @@ export function App() {
           {detail && panel.type === "project" && (
             <ProjectEditor
               project={panel.project}
-              position={detail.projects.length}
               workspace={detail}
               problem={problem}
               onSave={saveProject}
-              onClose={() => setPanel(panel.returnTo && { type: "settings", page: panel.returnTo })}
+              onClose={() => setPanel({ type: "settings", page: panel.returnTo })}
             />
           )}
           {detail && discussion && panel.type === "links" && (

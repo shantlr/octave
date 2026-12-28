@@ -33,13 +33,14 @@ interface SidebarProps {
   onNewProject: () => void;
   onNewDiscussion: (projectId: string) => void;
   onSettings: (page: SettingsPage) => void;
-  showingProject: boolean;
+  /** The page that covers the selected discussion. */
+  page: "project" | "ideas" | "new-project" | undefined;
   onProject: (projectId: string, tab?: "History" | "Settings") => void;
   onIdeas: (projectId: string) => void;
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, showingProject, onProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
   const workspace = useWorkspaceStore(useShallow(({ workspace }) => {
     if (!workspace) return undefined;
     const { projects, discussions, sidebarOrders, catalog, quotas } = workspace;
@@ -109,7 +110,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
         </button>
         <div className="projects-heading">
           Projects
-          <button className="quiet" aria-label="New project" title="New project" disabled={coreStopped} onClick={onNewProject}>
+          <button className="quiet" aria-label="New project" title="New project" aria-current={page === "new-project" ? "page" : undefined} disabled={coreStopped} onClick={onNewProject}>
             <Icon name="plus" />
           </button>
         </div>
@@ -124,11 +125,11 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
                   <button className="project-toggle" aria-label={`Toggle ${project.name}`} aria-expanded={!collapsedProjects[project.id]} onClick={() => setCollapsedProjects(previous => ({ ...previous, [project.id]: !previous[project.id] }))}>
                     <Icon name="disclosure" />
                   </button>
-                  <button className="project-link" aria-current={showingProject && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
+                  <button className="project-link" aria-current={page === "project" && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
                     <Tile {...project} />
                     <span>{project.name}</span>
                   </button>
-                  <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={!showingProject && !selectedId && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
+                  <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={page === "ideas" && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
                     <Icon name="idea" />
                   </button>
                   <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />}>

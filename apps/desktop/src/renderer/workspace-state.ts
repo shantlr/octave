@@ -27,6 +27,8 @@ export interface WorkspaceState {
   /** The project page or Ideas can temporarily replace the selected discussion. */
   projectAt: ProjectPlace | undefined;
   ideasAt: IdeasPlace | undefined;
+  /** Set while the New project page covers whichever of the above was there, and counts how often it was asked for. Closing it uncovers that work. */
+  newProjectVisit: number | undefined;
   /** Discussions with replies that arrived while another one was open. */
   unread: ReadonlySet<string>;
   /** Set when an event is missing. The next snapshot repairs it. */
@@ -43,6 +45,8 @@ export type Action =
   | { type: "project-opened"; place: ProjectPlace }
   | { type: "ideas-opened"; place: IdeasPlace }
   | { type: "ideas-closed" }
+  | { type: "new-project-opened" }
+  | { type: "new-project-closed" }
   | { type: "draft"; id: string; text: string }
   | { type: "draft-failed"; id: string }
   | { type: "draft-released"; id: string }
@@ -53,7 +57,18 @@ export type Action =
   | { type: "history"; discussionId: string; before: number | null; page: HistoryPage }
   | { type: "core-stopped" };
 
-export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
+export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
+
+/** The selected discussion is on screen, not covered by a page. */
+const showsDiscussion = ({ projectAt, ideasAt, newProjectVisit }: WorkspaceState) => !projectAt && !ideasAt && newProjectVisit === undefined;
+
+/** Whatever is on screen counts as read. */
+function readSelected(state: WorkspaceState): WorkspaceState {
+  if (state.selectedId === undefined || !showsDiscussion(state) || !state.unread.has(state.selectedId)) return state;
+  const unread = new Set(state.unread);
+  unread.delete(state.selectedId);
+  return { ...state, unread };
+}
 
 export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
@@ -67,7 +82,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       if (state.workspace) {
         for (const entry of entries) {
           const id = entry.discussionId;
-          if (state.workspace.older[id] === undefined || (id === state.selectedId && !state.projectAt && !state.ideasAt)) continue;
+          if (state.workspace.older[id] === undefined || (id === state.selectedId && showsDiscussion(state))) continue;
           if (entry.role === "agent" && state.transcripts.get(id)?.byId.get(entry.id)?.text !== entry.text) unread.add(id);
         }
       }
@@ -83,17 +98,18 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       const unread = new Set(state.unread);
       unread.delete(action.discussionId);
       if (!isOpen(state.workspace, action.discussionId)) return { ...state, awaitedId: action.discussionId };
-      return { ...state, selectedId: action.discussionId, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, unread };
+      return { ...state, selectedId: action.discussionId, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread };
     }
     case "project-opened":
-      return { ...state, projectAt: action.place, ideasAt: undefined, awaitedId: undefined };
+      return { ...state, projectAt: action.place, ideasAt: undefined, newProjectVisit: undefined, awaitedId: undefined };
     case "ideas-opened":
-      return { ...state, projectAt: undefined, ideasAt: action.place, awaitedId: undefined };
-    case "ideas-closed": {
-      const unread = new Set(state.unread);
-      if (state.selectedId !== undefined) unread.delete(state.selectedId);
-      return { ...state, ideasAt: undefined, projectAt: undefined, unread };
-    }
+      return { ...state, projectAt: undefined, ideasAt: action.place, newProjectVisit: undefined, awaitedId: undefined };
+    case "ideas-closed":
+      return readSelected({ ...state, ideasAt: undefined, projectAt: undefined });
+    case "new-project-opened":
+      return { ...state, newProjectVisit: (state.newProjectVisit ?? 0) + 1, awaitedId: undefined };
+    case "new-project-closed":
+      return readSelected({ ...state, newProjectVisit: undefined });
     case "draft-failed":
       return { ...state, failedDrafts: new Set(state.failedDrafts).add(action.id) };
     case "draft":
@@ -160,7 +176,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       }
       const next = applyEvent(workspace, event);
       const hasArrived = isOpen(next, state.awaitedId);
-      return { ...advanced, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, projectAt: hasArrived ? undefined : state.projectAt, ideasAt: hasArrived ? undefined : state.ideasAt };
+      return { ...advanced, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, projectAt: hasArrived ? undefined : state.projectAt, ideasAt: hasArrived ? undefined : state.ideasAt, newProjectVisit: hasArrived ? undefined : state.newProjectVisit };
     }
   }
 }
@@ -255,9 +271,10 @@ function prepend<Item extends { id: string }>(page: Item[], items: Item[]) {
   return [...page.filter(({ id }) => !known.has(id)), ...items];
 }
 
-function markUnread({ unread, selectedId, ideasAt, projectAt }: WorkspaceState, event: WorkspaceEvent) {
+function markUnread(state: WorkspaceState, event: WorkspaceEvent) {
+  const { unread, selectedId } = state;
   // A message that did not arrive needs the person as much as a reply does.
   const isBack = event.type === "steer.changed" && event.steer.status !== "pending" && (event.steer.status !== "queued" || event.steer.hold !== undefined);
   const discussionId = event.type === "entry.appended" ? event.discussionId : event.type === "entry.added" ? event.entry.discussionId : isBack ? event.steer.discussionId : undefined;
-  return discussionId === undefined || (discussionId === selectedId && !ideasAt && !projectAt) || unread.has(discussionId) ? unread : new Set(unread).add(discussionId);
+  return discussionId === undefined || (discussionId === selectedId && showsDiscussion(state)) || unread.has(discussionId) ? unread : new Set(unread).add(discussionId);
 }

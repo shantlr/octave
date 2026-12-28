@@ -4,6 +4,8 @@ import { channels, maxAttachmentBytes, splitAttachments, type OctaveBridge } fro
 import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
 import type { Locator } from "@playwright/test";
+import { delayNextComment } from "../support/comment-save.ts";
+import { createRepository } from "../../packages/core/test/support/repository.ts";
 import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
 import { updateCheckout } from "../support/update-demo.ts";
 
@@ -27,9 +29,9 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
   const { page } = octave;
   await octave.screenshot("01-empty");
   await page.keyboard.press("ControlOrMeta+n");
-  await onlyDialog(octave, "New project");
-  await page.keyboard.press("ControlOrMeta+n");
-  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "New project" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Project name" })).toBeFocused();
+  await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Create your first project" }).click();
   await page.getByRole("textbox", { name: "Project name" }).fill("Octave");
   await octave.screenshot("02-new-project");
@@ -629,12 +631,6 @@ test("a click outside keeps a dialog with unsaved changes", async ({ lab }) => {
     await undo();
     await clickOutside();
   };
-
-  const projectName = page.getByRole("textbox", { name: "Project name" });
-  await page.getByRole("button", { name: "New project" }).focus();
-  await page.keyboard.press("Enter");
-  await check("New project", () => projectName.fill("Kept"), () => projectName.fill(""));
-  await expect(page.locator("dialog")).toHaveCount(0);
 
   await menu(octave, "Discussion menu", "Show in other projects…")();
   const project = page.getByRole("checkbox").first();
@@ -1850,3 +1846,176 @@ for (const focused of [true, false]) {
     await octave.quit();
   });
 }
+
+test.describe("New project page", () => {
+  const parts = ({ page }: Instance) => {
+    const form = page.getByRole("form", { name: "New project" });
+    return {
+      form,
+      name: form.getByRole("textbox", { name: "Project name" }),
+      plus: page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "New project", exact: true }),
+      create: form.getByRole("button", { name: "Create project" }),
+      cancel: form.getByRole("button", { name: "Cancel" }),
+      projects: page.locator(".sidebar .project-link"),
+    };
+  };
+
+  test("opens with every setting in view, and cancelling returns to the previous work", async ({ lab }) => {
+    const octave = await lab.open("new-project");
+    const { page } = octave;
+    const { form, name, plus, create, cancel, projects } = parts(octave);
+    const before = await projects.allTextContents();
+    const everything = async () => {
+      await expect(name).toBeFocused();
+      await expect(form.getByRole("radiogroup", { name: "Color" })).toBeVisible();
+      await expect(form.getByRole("button", { name: "Add repository…" })).toBeVisible();
+      for (const label of ["Default agent", "Model", "Thinking level"]) await expect(field(form, label)).toBeVisible();
+      await expect(page.locator("dialog")).toHaveCount(0);
+    };
+
+    await octave.row("Octave", "Agent diagnostics").click();
+    await plus.click();
+    await everything();
+    await expect(plus).toHaveAttribute("aria-current", "page");
+    await expect(name).toHaveValue("");
+    await octave.screenshot("new-project-empty");
+
+    await test.step("a blank name goes nowhere", async () => {
+      for (const blank of ["", "   "]) {
+        await name.fill(blank);
+        await expect(create).toBeDisabled();
+        await name.press("Enter");
+        await expect(form).toBeVisible();
+      }
+      expect(await projects.allTextContents()).toEqual(before);
+    });
+
+    await test.step("asked for again, it takes the focus back and keeps the name", async () => {
+      await name.fill("Harbor");
+      await plus.click();
+      await everything();
+      await expect(name).toHaveValue("Harbor");
+    });
+
+    await test.step("a look at other work from the sidebar loses nothing", async () => {
+      await octave.row("OES", "Passenger types").click();
+      await expect(form).toHaveCount(0);
+      await expect(octave.message).toBeVisible();
+      await page.keyboard.press("ControlOrMeta+,");
+      await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Projects" }).click();
+      await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "New project" }).click();
+      await everything();
+      await expect(name).toHaveValue("Harbor");
+    });
+
+    await test.step("cancelling returns to a discussion, a project page or Ideas", async () => {
+      await cancel.click();
+      await expect(octave.row("OES", "Passenger types")).toHaveAttribute("aria-current", "true");
+      await expect(octave.message).toBeVisible();
+
+      await page.getByRole("button", { name: "OES", exact: true }).click();
+      await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+      await plus.click();
+      await everything();
+      await expect(name).toHaveValue("");
+      await cancel.click();
+      await expect(page.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
+
+      await page.getByRole("button", { name: "Octave ideas" }).click();
+      await plus.click();
+      await cancel.click();
+      await expect(page.locator(".ideas header")).toContainText("Octave");
+      expect(await projects.allTextContents()).toEqual(before);
+    });
+    await octave.quit();
+  });
+
+  test("Enter creates it from a name alone, and also with every setting", async ({ lab }) => {
+    const octave = await lab.open("new-project-create");
+    const { page } = octave;
+    const { form, name, plus, create, projects } = parts(octave);
+    await plus.click();
+    await name.fill("Harbor");
+    await name.press("Enter");
+    await expect(projects.filter({ hasText: "Harbor" })).toHaveCount(1);
+    await expect(octave.message).toBeFocused();
+    await expect(form).toHaveCount(0);
+
+    const path = createRepository(join(lab.root, "lighthouse"), { "README.md": "# Lighthouse\n" });
+    await octave.app.evaluate(({ dialog }, folder) => void (dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] })), path);
+    await plus.click();
+    await name.fill("Lighthouse");
+    await form.getByRole("radio", { name: "Teal" }).check();
+    await choose(page, "Default agent", "Sample agent");
+    await choose(page, "Model", "Detailed");
+    await choose(page, "Thinking level", "High");
+    await form.getByRole("button", { name: "Add repository…" }).click();
+    await expect(form.getByRole("button", { name: "Remove repository lighthouse" })).toBeVisible();
+    await octave.screenshot("new-project-filled");
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 600));
+    await create.scrollIntoViewIfNeeded();
+    expect(await page.locator(".project-page").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await octave.screenshot("new-project-narrow");
+    await create.click();
+    await expect(projects.filter({ hasText: "Lighthouse" })).toHaveCount(1);
+    const saved = await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace().then(({ projects: all, repositories }) => {
+      const project = all.find((item) => item.name === "Lighthouse")!;
+      return { agent: project.agentOverride?.selection, repositories: repositories.filter(({ projectId }) => projectId === project.id).map((item) => item.name) };
+    }));
+    expect(saved).toEqual({ agent: expect.objectContaining({ modelId: expect.any(String), thinkingId: expect.any(String) }), repositories: ["lighthouse"] });
+    await octave.quit();
+  });
+
+  test("a failed save keeps what was entered, also after leaving, and a retry creates one project", async ({ lab }) => {
+    const octave = await lab.open("new-project-failure");
+    const { form, name, plus, cancel, create, projects } = parts(octave);
+    const fail = await delayNextComment(octave, "project.create");
+    await plus.click();
+    await name.fill("Harbor");
+    await name.press("Enter");
+    await expect(name).toBeDisabled();
+    await expect(cancel).toBeDisabled();
+    await octave.row("OES", "Passenger types").click();
+    await fail();
+    await expect(octave.message).toBeVisible();
+    await plus.click();
+    await expect(form.getByRole("alert")).toHaveText("The project was not created. Try again.");
+    await expect(name).toHaveValue("Harbor");
+    await octave.screenshot("new-project-failed");
+    await create.click();
+    await expect(projects.filter({ hasText: "Harbor" })).toHaveCount(1);
+    await expect(form).toHaveCount(0);
+    await octave.quit();
+  });
+
+  test("a project that is created after leaving does not interrupt, and says when its repositories were not saved", async ({ lab }) => {
+    const octave = await lab.open("new-project-late");
+    const { page } = octave;
+    const { form, name, plus, projects } = parts(octave);
+    const path = createRepository(join(lab.root, "pier"), { "README.md": "# Pier\n" });
+    await octave.app.evaluate(({ dialog, ipcMain }, folder) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+      const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+      ipcMain.removeHandler("octave:command");
+      ipcMain.handle("octave:command", async (event, input) => {
+        if (input.type === "repositories.save") throw new Error("Save interrupted");
+        if (input.type === "project.create") await new Promise<void>((resolve) => void ((globalThis as any).goOn = resolve));
+        return original(event, input);
+      });
+    }, path);
+    await plus.click();
+    await name.fill("Pier");
+    await form.getByRole("button", { name: "Add repository…" }).click();
+    await expect(form.getByRole("button", { name: "Remove repository pier" })).toBeVisible();
+    await name.press("Enter");
+    await expect(name).toBeDisabled();
+    await octave.row("OES", "Passenger types").click();
+    await octave.app.evaluate(() => (globalThis as any).goOn());
+    await expect(projects.filter({ hasText: "Pier" })).toHaveCount(1);
+    await expect(page.getByText("The repositories of Pier were not saved.")).toBeVisible();
+    await expect(octave.row("OES", "Passenger types")).toHaveAttribute("aria-current", "true");
+    await plus.click();
+    await expect(name).toHaveValue("");
+    await octave.quit();
+  });
+});
