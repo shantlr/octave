@@ -5,7 +5,6 @@ import { zip, unzipSync, type Unzipped } from "fflate";
 import type { Store } from "./store.ts";
 import { digestOf } from "./transcript-images.ts";
 
-const hour = 3600000;
 type Folder = ReturnType<Store["storageDiscussions"]>[number];
 
 function directory(path: string) {
@@ -50,8 +49,6 @@ export class Archives {
   readonly #store: Store;
   readonly #projects: string;
   readonly #jobs = new Map<string, AbortController>();
-  readonly #timer: NodeJS.Timeout;
-  readonly #startup: NodeJS.Timeout;
   readonly #idle: () => boolean;
   readonly #failed: (id: string) => void;
   #closed = false;
@@ -62,14 +59,10 @@ export class Archives {
     this.#projects = projects;
     this.#idle = idle;
     this.#failed = failed;
-    this.#startup = setTimeout(() => void this.run(), 30000).unref();
-    this.#timer = setInterval(() => void this.run(), 6 * hour).unref();
   }
 
   close() {
     this.#closed = true;
-    clearTimeout(this.#startup);
-    clearInterval(this.#timer);
     for (const job of this.#jobs.values()) job.abort();
   }
 
@@ -90,18 +83,15 @@ export class Archives {
       for (const name of await readdir(path)) total += await size(join(path, name));
       return total;
     }
-    const result = { discussions: 0, archives: 0, images: 0, database: 0, eligible: 0, reclaimable: 0 };
+    const isDue = this.#store.cleanup.due("discussions", Date.now());
+    const result = { discussions: 0, archives: 0, database: 0, eligible: 0 };
     for (const item of this.#store.storageDiscussions()) {
       const { root, archive } = this.#paths(item);
       const bytes = await size(root);
       result.discussions += bytes;
       result.archives += await size(archive);
-      if (bytes && item.closedAt && Date.parse(item.closedAt) <= Date.now() - 24 * hour) {
-        result.eligible += bytes;
-        if (directory(root) && directory(join(root, "workspace"))) result.reclaimable += await size(join(root, "workspace/.tmp"));
-      }
+      if (isDue(item.homeProjectId, item.closedAt)) result.eligible += bytes;
     }
-    result.images = await size(join(dirname(database), "transcript-images"));
     result.database = await size(database) + await size(database + "-wal");
     return result;
   }
@@ -112,7 +102,8 @@ export class Archives {
     try {
       for (const item of this.#store.storageDiscussions()) {
         if (this.#closed || !this.#idle()) break;
-        if (!item.closedAt || !(Date.parse(item.closedAt) <= now - 24 * hour)) continue;
+        // Asked for each, because the person can choose another time meanwhile.
+        if (!this.#store.cleanup.due("discussions", now)(item.homeProjectId, item.closedAt)) continue;
         if (this.#store.findDiscussion(item.id)?.closedAt !== item.closedAt) continue;
         const job = new AbortController();
         this.#jobs.set(item.id, job);

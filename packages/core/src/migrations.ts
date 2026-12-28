@@ -1,5 +1,6 @@
 import { historyMigration } from "./session-history.ts";
 import type { DatabaseSync } from "node:sqlite";
+import { cleanupMigration } from "./cleanup/migration.ts";
 import { turnsMigration } from "./turns/migration.ts";
 import { completionMigration } from "./completion/migration.ts";
 import { designCommentsMigration } from "./designs/comment-store.ts";
@@ -379,6 +380,7 @@ export const migrations: readonly string[] = [
   threadMigration,
   eventsMigration,
   commitSettingsMigration,
+  cleanupMigration,
   `-- The quote is an open question of the brief, and the text answers it.
    ALTER TABLE passage_comments ADD COLUMN is_question INTEGER NOT NULL DEFAULT 0;`,
 ];

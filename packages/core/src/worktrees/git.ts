@@ -127,6 +127,15 @@ export function writeToken({ folder }: AdminFolder, token: string) {
   renameSync(draft, join(folder, tokenFile));
 }
 
+/** Checked out somewhere, or part of a rebase or bisect that will come back to it. During those, `git worktree list` does not name the branch. */
+export async function isBranchInUse(commonDir: string, ref: string) {
+  if ((await listWorktrees(commonDir)).some(({ branch }) => branch === ref)) return true;
+  const waiting = ["rebase-merge/head-name", "rebase-apply/head-name", "rebase-merge/update-refs", "BISECT_START"];
+  return [commonDir, ...listAdminFolders(commonDir).map(({ folder }) => folder)].some((folder) =>
+    waiting.some((file) => readIfPresent(join(folder, file))?.split("\n").some((line) => line === ref || `refs/heads/${line}` === ref)),
+  );
+}
+
 /** `git worktree list` leaves out half-made worktrees, and it does not tell which folder belongs to a path. */
 export function listAdminFolders(commonDir: string): AdminFolder[] {
   const parent = join(commonDir, "worktrees");

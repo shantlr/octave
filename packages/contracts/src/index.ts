@@ -4,6 +4,7 @@ export * from "./attachments.ts";
 export * from "./agents.ts";
 export * from "./brief.ts";
 export * from "./brief-document.ts";
+export * from "./cleanup.ts";
 export * from "./limits.ts";
 export * from "./comments.ts";
 export * from "./commits.ts";
@@ -24,6 +25,7 @@ export * from "./updates.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ModelRef, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefExportCommand, type BriefResults, type BriefWork } from "./brief.ts";
+import { parseCleanupCommand, parseCleanupOverride, type CleanupChange, type CleanupCommand, type CleanupKind, type CleanupOverride, type CleanupTiming, type CleanupWait } from "./cleanup.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import { parseCommitsCommand, type CommitsBridge, type CommitsCommand, type CommitsResults } from "./commits.ts";
 import type { DesignComment } from "./design-comments.ts";
@@ -52,6 +54,8 @@ export interface Project {
   color: string;
   agentOverride: ProjectAgentOverride;
   autoPermissions?: boolean;
+  /** Missing when the project follows the choice for all projects. */
+  cleanup?: CleanupOverride;
 }
 
 export const projectColors = ["#6d5bd0", "#2f9482", "#c96f4a", "#9460ab", "#4f79bd", "#cb5f85"] as const;
@@ -169,6 +173,8 @@ export interface WorkspaceSnapshot {
   /** Kept at the top of every model picker, oldest first. Also those that no agent offers at the moment. */
   pinnedModels: ModelRef[];
   memorySettings: MemorySettings;
+  /** For all projects without a choice of their own. */
+  cleanupTiming: CleanupTiming;
 }
 
 export type WorkspaceChange =
@@ -193,6 +199,7 @@ export type WorkspaceChange =
   | DesignCommentChange
   | ReviewChange
   | MemoryChange
+  | CleanupChange
   | ImplementationEvent;
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
@@ -256,7 +263,7 @@ export type CoreCommand =
   /** New IDs come from the window, so a repeated command cannot create a second record. */
   | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "project.permissions"; projectId: string; auto: boolean; runId?: string }
-  | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
+  | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride; /** Replaces the choices of the project. Without it, they stay. */ cleanup?: CleanupOverride }
   | { type: "discussion.create"; focus?: Focus; discussionId: string; projectId: string; title?: string }
   | { type: "discussion.rename"; discussionId: string; title: string }
   /** Replaces the note. Empty text removes it. */
@@ -278,17 +285,20 @@ export type CoreCommand =
   | DesignsCommand
   | ReviewCommand
   | MemoryCommand
+  | CleanupCommand
   | ImplementationCommand;
 
 export const maxImageBytes = 10 * 1024 * 1024;
 
 export type StorageCommand = { type: "storage.inspect" } | { type: "storage.cleanup" };
-export type StorageUsage = { discussions: number; archives: number; images: number; database: number; eligible: number; reclaimable: number };
+export type StorageUsage = { discussions: number; archives: number; database: number; eligible: number; /** Merged branches that a cleanup would delete now. */ branches: number };
+export type CleanupReport = StorageUsage & { deletedBranches: number };
 export type Command = StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, UpdateResults {
   "storage.inspect": StorageUsage;
-  "storage.cleanup": StorageUsage;
+  "storage.cleanup": CleanupReport;
+  "cleanup.save": ChangeResult;
   "workspace.get": WorkspaceSnapshot;
   "draft.get": LoadDraftResult;
   "draft.save": SaveDraftResult;
@@ -343,7 +353,9 @@ export interface OctaveBridge {
   notifications(settings?: NotificationSettings): Promise<NotificationSettings | null>;
   onNotification(listener: (discussionId: string) => void): () => void;
   getInstance(): Promise<InstanceSummary>;
-  storage(clean: boolean): Promise<StorageUsage>;
+  storage(): Promise<StorageUsage>;
+  cleanUpStorage(): Promise<CleanupReport>;
+  saveCleanupTiming(kind: CleanupKind, wait: CleanupWait): Promise<CommandResults["cleanup.save"]>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
   getDraft(discussionId: string): Promise<LoadDraftResult>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
@@ -540,6 +552,8 @@ export function parseCommand(value: unknown): Command {
     return { projectId: id("projectId"), name: parseTitle(input["name"], "name"), color, agentOverride: parseOverride(input["agentOverride"]) };
   };
 
+  const reader = (): CommandReader => ({ fields, id: parseId, text: parseText, object, count: parseCount, refuse });
+
   switch (input["type"]) {
     case "storage.inspect":
     case "storage.cleanup":
@@ -618,8 +632,8 @@ export function parseCommand(value: unknown): Command {
       if (typeof input["auto"] !== "boolean") throw new InvalidCommandError("Invalid permission mode");
       return { type: "project.permissions", projectId: id("projectId"), auto: input["auto"], ...(input["runId"] !== undefined && { runId: id("runId") }) };
     case "project.update":
-      fields("projectId", "name", "color", "agentOverride");
-      return { type: "project.update", ...project() };
+      fields("projectId", "name", "color", "agentOverride", "cleanup");
+      return { type: "project.update", ...project(), ...(input["cleanup"] !== undefined && { cleanup: parseCleanupOverride(input["cleanup"], reader()) }) };
     case "discussion.create":
       fields("discussionId", "projectId", "title", "mainId", "question");
       return { type: "discussion.create", ...("mainId" in input && { focus: { mainId: id("mainId"), question: parseText(input["question"], "question") } }), discussionId: id("discussionId"), projectId: id("projectId"), ...("title" in input && { title: parseTitle(input["title"], "title") }) };
@@ -713,8 +727,8 @@ export function parseCommand(value: unknown): Command {
       return { type: "design.export", fileName, html };
     }
     default: {
-      const read: CommandReader = { fields, id: parseId, text: parseText, object, count: parseCount, refuse };
-      return parseBriefCommand(input, read, parseSelection) ?? parsePromptCommand(input, read) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseCommitsCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? refuse("Unknown command");
+      const read = reader();
+      return parseBriefCommand(input, read, parseSelection) ?? parsePromptCommand(input, read) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseCommitsCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? parseCleanupCommand(input, read) ?? refuse("Unknown command");
     }
   }
 }

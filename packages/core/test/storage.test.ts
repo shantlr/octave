@@ -88,6 +88,23 @@ test("only continuously closed folders compress, stay searchable and restore ver
   expect(existsSync(archive)).toBe(false);
 });
 
+test("each project can have its own time until its discussions are compressed, and never means never", async () => {
+  writeFileSync(join(workspace, "notes"), "notes");
+  store.setClosedAt("d", new Date(started).toISOString());
+  const isKeptAfter = async (days: number) => {
+    await archives.run(started + days * day);
+    return existsSync(workspace);
+  };
+  store.cleanup.save("discussions", "never");
+  expect(await isKeptAfter(1000)).toBe(true);
+  store.cleanup.saveOverride("p", { discussions: "30d" });
+  expect(await isKeptAfter(29)).toBe(true);
+  store.cleanup.saveOverride("p", { branches: "24h" });
+  store.cleanup.save("discussions", "7d");
+  expect(await isKeptAfter(6)).toBe(true);
+  expect(await isKeptAfter(7)).toBe(false);
+});
+
 test("external images require a click, use their actual format and survive source removal and restart", async () => {
   const review = () => new Review(store, () => ({ status: "accepted" }), async () => { throw new Error(); }, projects);
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");

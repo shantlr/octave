@@ -226,7 +226,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           <label>
             <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish(box.checked)} /> Remove worktree after merge
           </label>
-          <small>{removesCheckout ? "The branch and the discussion are kept." : "The worktree is kept."}</small>
+          <small>{removesCheckout ? "The discussion is kept." : "The worktree is kept."}</small>
         </div>
       )}
     </section>

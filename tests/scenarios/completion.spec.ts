@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
+import type { Locator, Page } from "@playwright/test";
 import type { AgentSelection, Implementation, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository, git, write } from "../../packages/core/test/support/repository.ts";
@@ -30,7 +31,7 @@ const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku",
 type Window = { octave: OctaveBridge };
 
 const implementationOf = async (octave: Instance): Promise<Implementation> => (await octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace())).implementations.at(-1)!;
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const completion = (page: Page) => page.getByRole("region", { name: "Completion" });
 const tree = (page: Page) => page.getByRole("navigation", { name: "Changed files" });
 const shot = async (page: Page, name: string) => {
@@ -472,6 +473,106 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
     review = await openReview(octave);
     await tree(review).getByRole("button", { name: /^price/ }).click();
     await expect(review.getByText("export const price = 10;")).toBeVisible();
+  });
+  await octave.quit();
+});
+
+test("a merged branch goes after its time, which each project can choose, and comes back when asked for", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const root = createShop(lab);
+  let octave = await open(lab, agents, root);
+  await openQuickFix(octave, "Raise the price");
+  await button(octave.page, "Start").click();
+  const { folder } = await work(agents, "Raise the price", (checkout) => void commit(checkout, { "src/price.ts": "export const price = 2;\n" }));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const branch = (await implementationOf(octave)).branch!;
+  const source = head(folder);
+  const hasBranch = () => git(root, "for-each-ref", `refs/heads/${branch}`) !== "";
+  await openReview(octave);
+  await button(octave.page, "Direct local merge").click();
+  await expect(button(octave.page, "Merge into main")).toBeEnabled();
+  await test.step("the merge asks nothing about the branch and promises nothing", async () => {
+    await expect(completion(octave.page).getByRole("checkbox")).toHaveCount(1);
+    await expect(completion(octave.page)).toContainText("The discussion is kept.");
+    await shot(octave.page, "20-merge-view");
+    await button(octave.page, "Merge into main").click();
+    await expect(completion(octave.page)).toContainText("The worktree was removed. This discussion is kept.");
+    expect(hasBranch()).toBe(true);
+  });
+  await octave.quit();
+
+  // As if all of this had been eight days ago, also for the history of the branch.
+  const database = new DatabaseSync(join(octave.launch.profile.root, "data", "octave.db"));
+  database.prepare("UPDATE implementation_completions SET merged_at = ?").run(new Date(Date.now() - 8 * 86_400_000).toISOString());
+  database.close();
+  git(root, "reflog", "expire", "--expire=all", `refs/heads/${branch}`);
+
+  octave = await open(lab, agents);
+  const { page } = octave;
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const ready = settings.getByText("Merged branches ready to delete").locator("xpath=following-sibling::dd");
+  const openStorage = async () => {
+    await page.keyboard.press("ControlOrMeta+,");
+    await settings.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Storage" }).click();
+  };
+  await test.step("Storage counts it, and follows the chosen time at once", async () => {
+    await openStorage();
+    await expect(ready).toHaveText("1");
+    await shot(page, "21-storage");
+    await choose(settings, "Delete merged branches", "After 30 days");
+    await expect(settings.getByRole("status")).toHaveText("Saved");
+    await expect(ready).toHaveText("0");
+    await expect(button(page, "Clean up now")).toBeDisabled();
+    await expect(field(settings, "Compress closed discussions")).toHaveText("After 24 hours");
+    await shot(page, "22-storage-nothing-ready");
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+  });
+
+  await test.step("the project follows that choice until it has its own", async () => {
+    await button(page, "Octave menu").click();
+    await button(page, "Project settings").click();
+    const form = page.getByRole("form", { name: "Project settings" });
+    await expect(field(form, "Delete merged branches")).toHaveText("Global default · After 30 days");
+    await field(form, "Delete merged branches").scrollIntoViewIfNeeded();
+    await expect(button(form, "Save changes")).toBeDisabled();
+    await shot(page, "23-project-follows");
+    await choose(form, "Delete merged branches", "After 24 hours");
+    await expect(form).toContainText("Set for this project");
+    await choose(form, "Delete merged branches", "Global default · After 30 days");
+    await expect(button(form, "Save changes")).toBeDisabled();
+    await choose(form, "Delete merged branches", "After 24 hours");
+    await shot(page, "24-project-override");
+    await button(form, "Save changes").click();
+    await expect(form.getByRole("status")).toHaveText("Changes saved");
+  });
+
+  await test.step("“Clean up now” deletes the branch", async () => {
+    await openStorage();
+    await expect(ready).toHaveText("1");
+    await button(page, "Clean up now").click();
+    await expect(settings.getByRole("status")).toHaveText("Cleanup complete. 1 branch deleted.");
+    await expect(ready).toHaveText("0");
+    expect(hasBranch()).toBe(false);
+    await shot(page, "25-storage-cleaned");
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+  });
+
+  await test.step("the discussion and its changes still open, and the worktree can come back", async () => {
+    await octave.row("Octave", "Raise the price").click();
+    await expect(octave.reply.last()).toHaveText("Done.");
+    await openReview(octave);
+    await tree(page).getByRole("button", { name: /^price/ }).click();
+    await expect(page.getByText("export const price = 2;")).toBeVisible();
+    await button(page, "Close review").click();
+    await expect(page.locator(".right-pane")).toHaveCount(0);
+    await shot(page, "26-branch-gone");
+    await button(completion(page), "Make it again").click();
+    await expect(completion(page)).toContainText("The worktree is kept.");
+    expect(head(root, branch)).toBe(source);
+    expect(head(folder)).toBe(source);
+    await shot(page, "27-made-again");
   });
   await octave.quit();
 });

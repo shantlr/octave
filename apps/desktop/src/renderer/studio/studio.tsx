@@ -1,7 +1,7 @@
 import { useWorkspaceFields } from "../workspace.ts";
 import { useShortcuts } from "../ui/keys.ts";
 import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion } from "@octave/contracts";
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CommentLayer } from "./comment-layer.tsx";
 import { Icon, Menu } from "../controls.tsx";
 import { isOver, RightPane } from "../right-pane.tsx";
@@ -97,6 +97,7 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
 
 function Revision({ discussionId, designs, revision, control, disabled, comments, onCanvas, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onCanvas: () => void; onSend: () => void }) {
   const isCommenting = control.comments.isOn(discussionId) && !disabled;
+  const commentTip = useId();
   const label = designs.label(revision);
   const direction = designs.directionOf(revision);
   const newest = direction.revisions.at(-1)!;
@@ -112,9 +113,10 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
       <header>
         <h2 title={revision.title}>{revision.title}</h2>
         <WidthControl control={control} />
-        <button type="button" className="outline comment-toggle" aria-label="Comment" aria-pressed={isCommenting} aria-keyshortcuts="C" title="Comment on parts of the mockup (C)" disabled={disabled} onClick={() => control.comments.setOn(discussionId, !isCommenting)}>
+        <button type="button" className="outline comment-toggle" aria-label="Comment" aria-pressed={isCommenting} aria-keyshortcuts="C" aria-describedby={commentTip} disabled={disabled} onClick={() => control.comments.setOn(discussionId, !isCommenting)}>
           <Icon name="comment" /> <span>Comment</span>
         </button>
+        <div className="comment-tip" role="tooltip" id={commentTip}>Click an element. <kbd>↑</kbd> <kbd>↓</kbd> Select parent or child. <kbd>Esc</kbd> Exit.</div>
         <CanvasButton onClick={onCanvas} />
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
           <button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && void control.branch(revision)}>Branch {label}</button>
@@ -143,11 +145,10 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
             isUnusual && (revision.source.kind === "branch" ? `Starts as a copy of ${designs.label(parent)}.` : `Made from ${designs.label(parent)}.`),
             design && missingText(design),
           ].filter(Boolean);
-          if (facts.length === 0 && !isCommenting && newest === revision) return null;
+          if (facts.length === 0 && newest === revision) return null;
           return (
             <div className="studio-facts">
               <span>{facts.join(" ")}</span>
-              {isCommenting && <small>Click an element. ↑ ↓ select around or inside it. Esc ends.</small>}
               {newest !== revision && (
                 <button type="button" className="quiet" onClick={() => control.open(newest)}>
                   Go to {designs.label(newest)}, the newest

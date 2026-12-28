@@ -27,7 +27,7 @@ import { inodeOf } from "../worktrees/paths.ts";
 import { isInArguments } from "../worktrees/processes.ts";
 import { commitEdits, pendingEdits } from "./commit-edits.ts";
 import { lookAtDestination, type Block, type Destination } from "./destination.ts";
-import { combine, countCommits, findIdentity, isAncestor, makeCommit, markOf, mergeBase, moveDestination, treeOf, type Combined } from "./merge-git.ts";
+import { combine, countCommits, findIdentity, isAncestor, isIntegrated, makeCommit, markOf, mergeBase, moveDestination, treeOf, type Combined } from "./merge-git.ts";
 import { askForCheck, askForCommit, askForResolution } from "./messages.ts";
 import type { MergeIntent, StoredCompletion } from "./store.ts";
 import { bringsLargeFiles, compareTrees, listTreeChanges, readTreeChange } from "./tree-changes.ts";
@@ -113,6 +113,8 @@ export class Completions {
         return this.#startCleanUp(implementation);
       case "completion.keep":
         return this.#keep(implementation);
+      case "completion.restore":
+        return this.#restore(implementation);
       case "completion.ask-check":
       case "completion.ask-commit":
       case "completion.ask-resolution":
@@ -509,6 +511,26 @@ export class Completions {
     return { status: "accepted" };
   }
 
+  /** For a person who wants to look at merged work again. No agent gets into it. */
+  async #restore(implementation: StoredImplementation): Promise<CompletionResults["completion.restore"]> {
+    const { id, completion } = implementation;
+    const access = this.#accessTo(implementation);
+    if (!access || completion?.status !== "merged" || completion.cleanup.state !== "removed") return notApplicable;
+    try {
+      let inspection = await access.worktrees.inspect(access.key);
+      // An earlier attempt can have been finished by the next start.
+      if (inspection.state !== "ready") inspection = await this.#track(access.worktrees.recover(access.key, "recreate", completion.source));
+      if (inspection.state !== "ready") return { status: "rejected", reason: "failed", ...(inspection.issue && { message: inspection.issue.message }) };
+    } catch (error) {
+      if (error instanceof WorktreeError) return { status: "rejected", reason: "failed", message: error.message };
+      throw error;
+    }
+    this.#requireOpen();
+    this.#change(id, () => this.#host.store.completions.update(completion.operationId, { cleanup: "kept", cleanupIssue: null }));
+    this.#host.record("completion.restored", { implementationId: id });
+    return { status: "accepted" };
+  }
+
   #cleanUp(id: string) {
     const running = this.#cleanups.get(id);
     if (running) return running;
@@ -627,6 +649,5 @@ async function requireDelivered({ sourceRef, source, targetRef, result }: Stored
   const refuse = (code: CleanupBlockerCode, message: string) => new WorktreeError("cleanup-refused", `The checkout stays. ${message}`, { blockers: [{ code, message }] });
   const name = branchNameOf(targetRef);
   if ((await commitOf(commonDir, sourceRef)) !== source) throw refuse("branch-advanced", `${branchNameOf(sourceRef)} has other commits than the ones that were merged.`);
-  const target = await commitOf(commonDir, targetRef);
-  if (target === undefined || !(await isAncestor(commonDir, result, target))) throw refuse("not-integrated", `${name} does not have the merged work any more.`);
+  if (!(await isIntegrated(commonDir, { targetRef, result }))) throw refuse("not-integrated", `${name} does not have the merged work any more.`);
 }

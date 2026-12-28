@@ -1,4 +1,4 @@
-import type { Discussion, WorkspaceSnapshot } from "@octave/contracts";
+import { defaultCleanupTiming, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
 
 export const discussion = (id: string, more: Partial<Discussion> = {}): Discussion => ({ id, title: id, isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null, ...more });
 export const workspace: WorkspaceSnapshot = {
@@ -28,4 +28,5 @@ export const workspace: WorkspaceSnapshot = {
   defaultAgent: null,
   pinnedModels: [],
   memorySettings: { isCapturing: true, backgroundTokens: 0 },
+  cleanupTiming: defaultCleanupTiming,
 };

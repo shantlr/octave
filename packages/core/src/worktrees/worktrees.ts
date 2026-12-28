@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findUnsavedWork } from "./cleanup-checks.ts";
 import { WorktreeError, type CleanupBlocker, type WorktreeCode } from "./errors.ts";
-import { changeGit, commitOf, git, hasRef, listAdminFolders, listWorktrees, readIfPresent, writeToken, type AdminFolder } from "./git.ts";
+import { changeGit, commitOf, git, hasRef, isBranchInUse, listAdminFolders, listWorktrees, readIfPresent, writeToken, type AdminFolder } from "./git.ts";
 import { canonicalPath, checkAbsolute, checkId, inodeOf, isInside, isSamePath, nameFor, openRoot, privateFolder, proposeRepositoryId, repositoryNameFor } from "./paths.ts";
 import { processesInside, isInArguments } from "./processes.ts";
 import { Locks, Records, replacedRepository, type ImplementationKey, type WorktreeRecord } from "./records.ts";
@@ -62,11 +62,11 @@ export interface WorktreeWriter {
   release: () => void;
 }
 
-export type WorktreeStep = "recorded" | "branch-created" | "checkout-linked" | "identity-saved" | "files-written" | "ready" | "removal-recorded" | "checkout-set-aside" | "checkout-removed" | "removed";
+export type WorktreeStep = "recorded" | "branch-created" | "checkout-linked" | "identity-saved" | "files-written" | "ready" | "removal-recorded" | "checkout-set-aside" | "checkout-removed" | "removed" | "branch-deleted";
 
 /** Only IDs, fixed words and numbers. No path, branch, file name or Git output. */
 export interface WorktreeEvent extends Partial<ImplementationKey> {
-  operation: "prepare" | "recover" | "cleanup" | "open-writer" | "complete";
+  operation: "prepare" | "recover" | "cleanup" | "delete-branch" | "open-writer" | "complete";
   outcome: "step" | "done" | "refused" | "failed";
   step?: WorktreeStep;
   reason?: string;
@@ -81,6 +81,13 @@ export interface WorktreesOptions {
   lockTimeoutMs?: number;
   /** Runs when a step is on disk. Tests use it to stop there. */
   afterStep?: (step: WorktreeStep) => void | Promise<void>;
+}
+
+/** What the branch was when Octave merged it. */
+export interface MergedWork {
+  source: string;
+  /** ISO time. */
+  mergedAt: string | null;
 }
 
 /** Name of a step to whoever follows the current operation. */
@@ -142,7 +149,7 @@ export class Worktrees {
   }
 
   /** Finishes what was recorded. Everything else needs a resolution, which stands for a decision of the person. */
-  recover(key: ImplementationKey, resolution?: Resolution): Promise<WorktreeInspection> {
+  recover(key: ImplementationKey, resolution?: Resolution, /** Where `recreate` finds the work when the branch was deleted. */ commit?: string): Promise<WorktreeInspection> {
     return this.#operate("recover", key, async (report) => {
       const record = this.#find(key);
       try {
@@ -155,7 +162,7 @@ export class Worktrees {
           }
           return inspection;
         }
-        await this.#resolve(record, resolution, report);
+        await this.#resolve(record, resolution, report, commit);
       } catch (error) {
         if (!(error instanceof WorktreeError) || error.code === "resolution-not-applicable") throw error;
         return { ...(await this.#inspect(this.#find(key))), state: "blocked" as const, issue: { code: error.code, message: error.message } };
@@ -215,7 +222,7 @@ export class Worktrees {
   }
 
   /**
-   * Call this only when the person asked for it. Deletes the checkout with its ignored files, and keeps the branch with its commits.
+   * Call this only when the person asked for it. Deletes the checkout with its ignored files. The branch with its commits stays, see `deleteBranch`.
    * `check` can refuse for reasons of the caller, by throwing. It runs last, while nothing else happens to this repository.
    */
   cleanup(key: ImplementationKey, check?: (binding: WorktreeBinding) => Promise<void>): Promise<WorktreeInspection> {
@@ -244,6 +251,31 @@ export class Worktrees {
       if (blockers.length > 0) throw refuseCleanup(blockers);
       await check?.(bindingOf(record));
       return this.#inspect(await this.#remove(record, admin, report));
+    });
+  }
+
+  /** Whether merged work has nothing left but its branch, so `deleteBranch` would delete it. Changes nothing. */
+  async isBranchLeftOver(key: ImplementationKey, merged: MergedWork, isDelivered: (commonDir: string) => Promise<boolean>): Promise<boolean> {
+    const record = this.#find(key);
+    return (await this.#hasLeftOverBranch(record, merged)) && (await isDelivered(record.commonDir));
+  }
+
+  /**
+   * Deletes the local branch of merged work, and returns false when something still needs it. The branch has to be where it was at the
+   * merge, without any checkout. `mayDelete` runs last, while nothing else happens to this repository.
+   */
+  deleteBranch(key: ImplementationKey, merged: MergedWork, mayDelete: (commonDir: string) => Promise<boolean>): Promise<boolean> {
+    return this.#operate("delete-branch", key, async (report) => {
+      const record = this.#find(key);
+      const { commonDir, branch } = record;
+      if (!(await this.#hasLeftOverBranch(record, merged)) || !(await mayDelete(commonDir))) return false;
+      if (record.state === "ready") this.#records.update(record, { state: "removed" });
+      // Git refuses when the branch moved since the look at it.
+      await changeGit(commonDir, ["update-ref", "-d", refOf(record), merged.source]);
+      // Where it was pushed to, which Git deletes together with a branch as well. The remote branch itself stays.
+      await changeGit(commonDir, ["config", "--remove-section", `branch.${branch}`]).catch(() => {});
+      await report("branch-deleted");
+      return true;
     });
   }
 
@@ -517,7 +549,7 @@ export class Worktrees {
     return this.#finishRemoval(record, report);
   }
 
-  async #resolve(record: WorktreeRecord, resolution: Resolution, report: Report) {
+  async #resolve(record: WorktreeRecord, resolution: Resolution, report: Report, commit?: string) {
     await this.#waitForGit(record);
     const issue = record.state === "removed" ? this.#findMisplaced(record) : (await this.#examine(record)).issue;
     const notApplicable = () => new WorktreeError("resolution-not-applicable", `"${resolution}" does not fit this checkout. Inspect it again before you decide.`);
@@ -550,14 +582,41 @@ export class Worktrees {
         if (folder && !isOwn(folder, record)) throw problem("directory-occupied", record);
         if (!folder) {
           if (isPresent(record.path)) throw problem("directory-occupied", record);
-          if ((await commitOf(record.commonDir, refOf(record))) === undefined) throw problem("branch-missing", record);
+          if (!(await hasRef(record.commonDir, refOf(record)))) {
+            if (record.state !== "removed" || commit === undefined) throw problem("branch-missing", record);
+            await this.#bringBranchBack(record, commit);
+          }
           if ((await listWorktrees(record.commonDir)).some(({ branch }) => branch === refOf(record))) throw problem("branch-in-use", record);
         }
         await this.#finish(this.#records.update(record, { state: "restoring", inode: null }), report);
     }
   }
 
+  /** Its commits can be gone too, when Git has tidied up since and no other branch has them. */
+  async #bringBranchBack(record: WorktreeRecord, commit: string) {
+    const { commonDir, branch } = record;
+    const { code } = await git(commonDir, ["cat-file", "-e", `${commit}^{commit}`], { accepts: [1, 128] });
+    if (code !== 0) throw new WorktreeError("commit-missing", `The branch ${branch} was deleted, and its last commit ${commit.slice(0, 7)} is no longer in the repository. The checkout cannot be made again.`);
+    await changeGit(commonDir, ["update-ref", "--create-reflog", "-m", mark(record), refOf(record), commit, "0".repeat(commit.length)]);
+  }
+
   // Cleaning up
+
+  async #hasLeftOverBranch(record: WorktreeRecord, { source, mergedAt }: MergedWork) {
+    this.#requirePlaces(record);
+    const { commonDir, path, state } = record;
+    // The person can have removed the checkout with Git, and then the record does not know it yet.
+    const isGone = !folderFor(record) && !isPresent(path) && !this.#ownFolder(record);
+    if ((state !== "removed" && state !== "ready") || !isGone || this.#writerState(record) !== "none") return false;
+    const ref = refOf(record);
+    if ((await commitOf(commonDir, ref)) !== source || (await isBranchInUse(commonDir, ref))) return false;
+    // It can have moved and come back. Then its history has commits that nothing else may know.
+    const { output } = await git(commonDir, ["reflog", "show", "--date=unix", "--format=%gd %gs", ref, "--"]);
+    return !output.split("\n").some((line) => {
+      const [, seconds, reason] = /@\{(\d+)\} (.*)$/.exec(line) ?? [];
+      return Number(seconds) * 1000 > Date.parse(mergedAt ?? "") && reason !== mark(record);
+    });
+  }
 
   async #findBlockers(record: WorktreeRecord, admin: AdminFolder): Promise<CleanupBlocker[]> {
     const blockers: CleanupBlocker[] = [];

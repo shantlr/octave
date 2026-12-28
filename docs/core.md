@@ -82,6 +82,15 @@ Core captures the checkout as a Git tree before the agent of an implementation s
 - A merge by Octave or closing the discussion releases all turns of that implementation, in the same transaction. Their refs are deleted right after that, or at the next start. A merge by hand is not noticed, so there the turns stay until the discussion is closed.
 - A capture that fails is recorded as `turn.capture-failed`. The agent works on, and its reply says that the changes could not be captured.
 
+## Background cleanup
+
+Half a minute after the start and then every six hours, Core compresses closed discussions and deletes merged branches, as long as no agent works. The Storage settings choose how long each of the two waits, and a project can override both. "Clean up now" does the same at once, with the same waiting times.
+
+- The cleanup starts from the recorded merges, never from branch names. Branches from elsewhere, remote branches and branches that were merged outside Octave stay.
+- A branch goes only when its worktree is gone, it has not moved since the merge, and the destination still contains the commit that the merge created. The commits of the branch itself may be missing there, as after a squash.
+- A branch also stays while a rebase or bisect uses it, or while an implementation without a checkout is to start from it. What cannot be read counts as a reason to keep it.
+- "Make it again" brings the worktree back, with its branch at the merged commit. It fails with a clear message when Git no longer has that commit.
+
 ## Later milestones
 
 1. Use real discussions to generate a standalone design, comment on an element and approve a specific revision. Continue exploring while the exported brief and assets remain pinned.

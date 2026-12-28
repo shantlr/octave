@@ -1,9 +1,15 @@
 import { WorktreeError } from "../worktrees/errors.ts";
-import { changeGit, git } from "../worktrees/git.ts";
+import { changeGit, commitOf, git } from "../worktrees/git.ts";
 import type { MergeIntent } from "./store.ts";
 
 export async function isAncestor(folder: string, older: string, newer: string) {
   return (await git(folder, ["merge-base", "--is-ancestor", older, newer], { accepts: [1] })).code === 0;
+}
+
+/** The destination still has the commit that the merge put there. The commits of the branch itself can be missing, as after a squash. */
+export async function isIntegrated(folder: string, { targetRef, result }: Pick<MergeIntent, "targetRef" | "result">) {
+  const target = await commitOf(folder, targetRef);
+  return target !== undefined && (await isAncestor(folder, result, target));
 }
 
 export async function treeOf(folder: string, commit: string) {

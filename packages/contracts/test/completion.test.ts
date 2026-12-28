@@ -5,7 +5,7 @@ const merge = { type: "completion.merge", discussionId: "discussion-1", operatio
 const save = { type: "delivery.save", repositoryId: "repository-1", delivery: { mode: "local", targetRef: "refs/heads/develop", removesCheckout: false } };
 
 test("reads what a window may ask for", () => {
-  for (const command of [merge, save, { type: "completion.clean-up", discussionId: "discussion-1" }, { type: "completion.look", discussionId: "discussion-1" }, { type: "completion.choose-target", discussionId: "discussion-1", targetRef: "refs/heads/feature/a" }]) expect(parseCommand(command)).toEqual(command);
+  for (const command of [merge, save, { type: "completion.clean-up", discussionId: "discussion-1" }, { type: "completion.look", discussionId: "discussion-1" }, { type: "completion.restore", discussionId: "discussion-1" }, { type: "completion.choose-target", discussionId: "discussion-1", targetRef: "refs/heads/feature/a" }]) expect(parseCommand(command)).toEqual(command);
 });
 
 test.each([

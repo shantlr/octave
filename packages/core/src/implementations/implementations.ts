@@ -141,6 +141,8 @@ export class Implementations {
     if (!key || implementation.branch === null) return { status: "unavailable", reason: "not-prepared" };
     try {
       const inspection = await this.#worktrees.inspect(key);
+      // Its branch may be deleted by now, so the words about it would be wrong.
+      if (inspection.state === "removed" && implementation.completion?.status === "merged") return blocked({ code: "removed", message: `The checkout was cleaned up. Its work was merged into ${branchNameOf(implementation.completion.targetRef)}.` });
       const issue = inspection.writer === "unconfirmed" && this.#host.runner?.(discussionId)
         ? problemOf({ ...inspection, writer: "active" }) : problemOf(inspection);
       if (!issue) {

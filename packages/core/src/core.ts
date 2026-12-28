@@ -1,6 +1,8 @@
 import { QuickReplies } from "./quick-replies.ts";
 import { watch } from "node:fs";
 import { Archives } from "./archives.ts";
+import { Cleanup } from "./cleanup/cleanup.ts";
+import { MergedBranches } from "./cleanup/merged-branches.ts";
 import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -16,6 +18,7 @@ import {
   type AnswerResult,
   type ChangeResult,
   type CompletionCommand,
+  type CleanupReport,
   type CommandResults,
   type CoreCommand,
   type Decision,
@@ -37,6 +40,7 @@ import {
   type SaveDraftResult,
   type SteerChoice,
   type SteerResult,
+  type StorageUsage,
   type SubmitResult,
   type SubmittedDraft,
   type UsageScope,
@@ -143,6 +147,7 @@ export class Core {
   readonly #ideas: Ideas;
   readonly #briefs: Briefs;
   readonly #archives?: Archives;
+  readonly #cleanup?: Cleanup;
   readonly #designs: Designs;
   readonly #implementations: Implementations;
   readonly #memory: Capture;
@@ -299,9 +304,16 @@ export class Core {
     this.#turns.start(this.#implementations.recovered);
     void this.#implementations.recovered.then(() => this.#sendAllQueued());
     if (options.projectsFolder) {
+      const isIdle = () => !this.#store.liveRuns().length;
       this.#archives = new Archives(this.#store, options.projectsFolder,
-        () => !this.#store.liveRuns().length,
+        isIdle,
         discussionId => options.record("discussion.archive-failed", { discussionId }));
+      this.#cleanup = new Cleanup({
+        archives: this.#archives,
+        branches: new MergedBranches({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work) }),
+        isIdle,
+        failed: () => options.record("cleanup.failed"),
+      });
       void this.#backfill();
     }
   }
@@ -397,11 +409,12 @@ export class Core {
         return result;
       }
       case "project.update": {
-        const { projectId: id, name, color, agentOverride } = command;
+        const { projectId: id, name, color, agentOverride, cleanup } = command;
         if (!this.#store.findProject(id)) return { status: "rejected", reason: "unknown-project" };
         const project = { id, name, color, agentOverride };
         return this.#accept(() => {
           this.#store.updateProject(project);
+          if (cleanup) this.#store.cleanup.saveOverride(id, cleanup);
           return [{ type: "project.changed", project: this.#store.findProject(id)! }];
         });
       }
@@ -509,6 +522,11 @@ export class Core {
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return this.#accept(() => (this.#store.removeComment(discussionId, commentId) ? [{ type: "comments.removed", commentIds: [commentId] }] : []));
       }
+      case "cleanup.save":
+        return this.#accept(() => {
+          this.#store.cleanup.save(command.kind, command.wait);
+          return [{ type: "cleanup-timing.changed", timing: this.#store.cleanup.timing() }];
+        });
       case "memory.save-settings":
         this.#memory.saveSettings(command.settings);
         return { status: "accepted" };
@@ -580,13 +598,17 @@ export class Core {
     return this.#lifecycle.confirmMerge(claim);
   }
 
-  async storage(clean: boolean) {
-    if (!this.#archives) throw new Error("No storage folder");
-    if (clean) {
-      this.#store.images.prune();
-      await this.#archives.run();
-    }
-    return this.#archives.usage(this.#options.databasePath);
+  async storage(): Promise<StorageUsage> {
+    if (!this.#cleanup) throw new Error("No storage folder");
+    return this.#cleanup.usage(this.#options.databasePath);
+  }
+
+  /** The same as in the background, but now. */
+  async cleanUpStorage(): Promise<CleanupReport> {
+    if (!this.#cleanup) throw new Error("No storage folder");
+    this.#store.images.prune();
+    const deletedBranches = await this.#cleanup.run();
+    return { ...(await this.storage()), deletedBranches };
   }
 
   /** Looks at the branches of all implementations now, instead of within a minute. */
@@ -674,7 +696,7 @@ export class Core {
 
   close() {
     this.#isClosed = true;
-    this.#archives?.close();
+    this.#cleanup?.close();
     this.#memory.close();
     this.#lifecycle.close();
     this.review.close();
@@ -691,7 +713,7 @@ export class Core {
   /** After `close`: waits for agents that worked in a checkout, but not for longer than this. */
   async settle(time: number) {
     const end = Date.now() + time;
-    await Promise.race([Promise.all([this.#completions.settle(), this.#lifecycle.settle(), this.#turns.settle()]), new Promise((resolve) => setTimeout(resolve, time).unref())]);
+    await Promise.race([Promise.all([this.#completions.settle(), this.#lifecycle.settle(), this.#turns.settle(), this.#cleanup?.settle()]), new Promise((resolve) => setTimeout(resolve, time).unref())]);
     return this.#implementations.settle(Math.max(0, end - Date.now()));
   }
 

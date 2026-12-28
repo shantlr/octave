@@ -610,10 +610,6 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .reference-pane pre { flex: 1; margin: 0; overflow: auto; padding: 16px; font: 13px/1.65 ui-monospace, Menlo, monospace; tab-size: 2; }
 .reference-pane mark { background: var(--selected); color: var(--ink); }
 
-.storage-usage { margin: 20px 0; }
-.storage-usage div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.storage-usage dd { margin: 0; font-variant-numeric: tabular-nums; }
-.storage-usage ~ p { color: var(--sub); line-height: 1.5; margin: 12px 0; }
 
 .session-row { position: relative; border-radius: 8px; }
 .session-more { position: absolute; right: 4px; top: 5.5px; height: 24px; width: 24px; padding: 0; opacity: 0; color: var(--sub); font-weight: bold; letter-spacing: 1px; line-height: 18px; }

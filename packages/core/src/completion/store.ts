@@ -77,6 +77,12 @@ export class CompletionStore {
     return this.#read(`${select} WHERE status = 'merging' OR (status = 'merged' AND cleanup = 'pending' AND cleanup_issue IS NULL) ORDER BY rowid`);
   }
 
+  /** Those that Octave merged itself, with the project whose waiting time counts. */
+  merged() {
+    const projects = new Map((this.#database.prepare(`SELECT i.id, d.home_project_id AS projectId FROM implementations i JOIN discussions d ON d.id = i.discussion_id`).all() as { id: string; projectId: string }[]).map(({ id, projectId }) => [id, projectId]));
+    return this.#read(`${select} WHERE status = 'merged' ORDER BY rowid`).map((completion) => ({ ...completion, projectId: projects.get(completion.implementationId)! }));
+  }
+
   view(implementationId: string): Completion | null {
     const found = this.current(implementationId);
     if (!found || found.status === "not-merged") return null;
