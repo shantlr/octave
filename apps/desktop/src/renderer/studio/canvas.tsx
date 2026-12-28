@@ -91,10 +91,9 @@ export function Canvas({ discussionId, designs, base, control, disabled, wantsFo
   const showAll = () => move((_, pane) => ({ ...fitAll(layout, pane), isGliding: true }));
   const showCurrent = () => move((camera, pane) => ({ ...centerOn(camera, current, pane), isGliding: true }));
   useCanvasKeys((command) => {
-    if (command === "toggle") return false;
-    if (command === "fit") showAll();
+    if (command === "toggle") onBack();
+    else if (command === "fit") showAll();
     else zoomFromMiddle(command === "in" ? zoomStep : 1 / zoomStep);
-    return true;
   });
 
   // A trackpad sends a pinch as a wheel with Ctrl. React listens in a way that cannot keep the page from zooming.

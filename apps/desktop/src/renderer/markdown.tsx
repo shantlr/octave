@@ -1,3 +1,4 @@
+import { Popover } from "./ui/popover.tsx";
 import { ImageEntry, FileLink, localTarget } from "./file-preview.tsx";
 import { pathPattern, webAddress, type PassageComment } from "@octave/contracts";
 import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
@@ -236,7 +237,7 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
           </Fragment>
         ))}
       </div>
-      <div ref={card} popover="auto" className="popover address" role="dialog" aria-label="Link address">
+      <Popover ref={card} className="popover address" role="dialog" aria-label="Link address">
         <code>{address}</code>
         <div>
           <button type="button" className="primary" onClick={() => void open()}>
@@ -247,7 +248,7 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
           </button>
           <span role="status">{status}</span>
         </div>
-      </div>
+      </Popover>
     </>
   );
 }

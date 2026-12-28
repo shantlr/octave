@@ -1,9 +1,10 @@
+import { useShortcuts } from "../ui/keys.ts";
 import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CommentLayer } from "./comment-layer.tsx";
-import { Icon, Menu } from "../controls.tsx";
+import { Icon, Menu, PaneDialog } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
-import { useCanvasKeys } from "./canvas-keys.ts";
+import { StudioScope } from "./canvas-keys.ts";
 import { Canvas } from "./canvas.tsx";
 import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
@@ -24,6 +25,7 @@ interface StudioProps {
 /** Mockups beside their discussion. */
 export function Studio({ discussion: { id }, workspace, control, coreStopped }: StudioProps) {
   const pane = useRef<HTMLElement>(null);
+  const [modal, setModal] = useState(false);
   const shell = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = shell.current!;
@@ -38,6 +40,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
     // Measure the entire content area independently of the current split.
     const layout = () => {
       const room = app.getBoundingClientRect().right - conversation.getBoundingClientRect().left;
+      setModal(room < 800);
       if (room < 800) {
         if (!dialog.open) {
           dialog.role = "dialog";
@@ -82,7 +85,8 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
     else control.showCanvas(id);
     return true;
   };
-  useCanvasKeys((command) => command === "toggle" && toggleCanvas());
+  const scope = modal ? shell : "workspace";
+  useShortcuts(scope, screen !== "canvas" && base && screen !== "paste" ? [{ key: "v", run: toggleCanvas }] : []);
 
   // The button that had the focus goes away with its screen. Without this, the keyboard would start again at the top of the window.
   const lastScreen = useRef(screen);
@@ -96,21 +100,20 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   }, [screen]);
 
   return (
-    <dialog ref={shell} className="studio-shell" aria-label="Studio" closedby="any" onCancel={event => {
-      event.preventDefault();
-      control.close(id);
-    }}>
-      <div className="divider studio-divider" {...dividerProps} />
-      <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
-        {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
-        {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
-        {view.notice && (
-          <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
-            {view.notice.text}
-          </p>
-        )}
-      </aside>
-    </dialog>
+    <PaneDialog ref={shell} className="studio-shell" label="Studio" onClose={() => control.close(id)}>
+      <StudioScope value={scope}>
+        <div className="divider studio-divider" {...dividerProps} />
+        <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
+          {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
+          {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
+          {view.notice && (
+            <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
+              {view.notice.text}
+            </p>
+          )}
+        </aside>
+      </StudioScope>
+    </PaneDialog>
   );
 }
 

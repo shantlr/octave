@@ -1,9 +1,10 @@
+import { useShortcuts } from "./ui/keys.ts";
 import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
-import { isMac } from "./shortcuts.ts";
+import { ariaKeys, label, newDiscussion, settingsKey } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
 import { useResizableWidth } from "./resize.ts";
@@ -20,7 +21,6 @@ interface SidebarProps {
   unread: ReadonlySet<string>;
   coreStopped: boolean;
   onSelect: (discussionId: string) => void;
-  newDialogOpen: boolean;
   onNewProject: () => void;
   onNewDiscussion: (projectId: string) => void;
   onSettings: (page: SettingsPage) => void;
@@ -29,7 +29,7 @@ interface SidebarProps {
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, workspace, selectedId, projectId, unread, coreStopped, onSelect, newDialogOpen, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas, onQuickFix }: SidebarProps) {
   const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
   const { projects = [], implementations = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
@@ -48,19 +48,8 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
   }
 
   const newButton = useRef<HTMLButtonElement>(null);
-  const shortcut = isMac ? "⌘N" : "Ctrl+N";
-  useEffect(() => {
-    const start = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "n" || event.metaKey !== isMac || event.ctrlKey === isMac || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
-      event.preventDefault();
-      if (event.repeat) return;
-      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
-      if (!dialog) newButton.current?.click();
-      else if (newDialogOpen) dialog.requestClose();
-    };
-    window.addEventListener("keydown", start);
-    return () => window.removeEventListener("keydown", start);
-  }, [newDialogOpen]);
+  const shortcut = label(newDiscussion);
+  useShortcuts("workspace", [{ ...newDiscussion, editing: true, run: () => newButton.current?.click() }]);
 
   const byDiscussion = new Map(implementations.map((work) => [work.discussionId, work]));
   const byPlan = Map.groupBy(implementations, (work) => work.planningDiscussionId);
@@ -99,11 +88,11 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
         <div className="brand">
           <img src={mark} alt="" width="36" height="22" />
           Octave
-          <button className="open-settings" aria-label="Settings" data-tip={isMac ? "Settings   ⌘," : "Settings   Ctrl+,"} aria-keyshortcuts="Meta+, Control+," disabled={!workspace} onClick={() => onSettings({ section: "agents" })}>
+          <button className="open-settings" aria-label="Settings" data-tip={`Settings   ${label(settingsKey)}`} aria-keyshortcuts={ariaKeys(settingsKey)} disabled={!workspace} onClick={() => onSettings({ section: "agents" })}>
             <Icon name="settings" />
           </button>
         </div>
-        <button ref={newButton} className="new-discussion" aria-keyshortcuts={isMac ? "Meta+N" : "Control+N"} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
+        <button ref={newButton} className="new-discussion" aria-keyshortcuts={ariaKeys(newDiscussion)} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
           <span><span aria-hidden>＋</span> New discussion</span> <small aria-hidden="true">{shortcut}</small>
         </button>
         <div className="projects-heading">

@@ -274,9 +274,10 @@ test("a list of options works with the keyboard alone and says what it does", as
     await octave.screenshot("21-select-in-popover");
     await press("Escape");
     await expect(list).toHaveCount(0);
-    await expect(agent).toBeVisible();
+    await expect(agent).toBeFocused();
     await press("Escape");
     await expect(agent).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Agent for this discussion" })).toBeFocused();
   });
   await octave.quit();
 });
@@ -729,6 +730,9 @@ test("the lists of a new discussion open by shortcut, group their models and fol
     await expect(list.getByRole("group", { name: "Sample agent", exact: true }).getByRole("button", { name: "Detailed", exact: true })).toBeVisible();
     await expect(list).not.toContainText("Choose later");
     await octave.screenshot("discussion-model-list");
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(list).toBeVisible();
+    await expect(prompt).toHaveValue("Review the draft.");
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden();
     await expect(model).toBeFocused();

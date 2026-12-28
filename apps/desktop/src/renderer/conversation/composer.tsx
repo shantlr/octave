@@ -1,10 +1,11 @@
+import { AgentPicker } from "../ui/agent-picker.tsx";
 import { useAttachments } from "../attachments.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
 import { findSelectionProblem, maxMessageLength, renderMessage, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type DesignComment, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
-import { useId, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { AgentFields, describeAgent, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
+import { useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { describeAgent, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
-import { isMac, isSendShortcut, sendKey } from "../shortcuts.ts";
+import { ariaKeys, send as sendShortcut, isSendShortcut, sendKey } from "../shortcuts.ts";
 import { sendDraft } from "../submissions.ts";
 import { Subscriptions } from "../subscriptions.tsx";
 import type { PassageDraft } from "../use-comment-draft.ts";
@@ -126,7 +127,7 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
         <span role="status" className={problem ? "problem" : undefined} title={hint()}>
           {hint()}
         </span>
-        <button className="send" aria-label="Send" title={`Send (${sendKey})`} aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"} disabled={!canSend}>
+        <button className="send" aria-label="Send" title={`Send (${sendKey})`} aria-keyshortcuts={ariaKeys(sendShortcut)} disabled={!canSend}>
           <Icon name="send" />
           <kbd>{sendKey}</kbd>
         </button>
@@ -136,8 +137,6 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
 }
 
 function AgentChoice({ discussion, agent, projectAgent, catalog, quotas, workerName, isMissing, disabled }: Pick<ComposerProps, "discussion" | "agent" | "projectAgent" | "catalog" | "quotas"> & { /** Set while an agent works. */ workerName: string | undefined; isMissing: boolean; disabled: boolean }) {
-  const id = useId();
-  const [isOpen, setIsOpen] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
   const choose = (value: AgentSelection | string) => {
     window.octave.chooseAgent(discussion.id, typeof value === "string" ? null : value).then(
@@ -146,19 +145,9 @@ function AgentChoice({ discussion, agent, projectAgent, catalog, quotas, workerN
     );
   };
   return (
-    <>
-      <button type="button" className={`quiet agent ${isMissing ? "missing" : ""}`} aria-label="Agent for this discussion" popoverTarget={id} disabled={disabled}>
-        <span>{agent ? describeAgent(catalog, agent) : "Choose an agent"}</span>
-        <Icon name="down" />
-      </button>
-      <div id={id} popover="auto" className="popover agent-popover" onToggle={(event) => setIsOpen(event.newState === "open")}>
-        {/* Asks the backends what they offer, so it exists only while it is open. */}
-        {isOpen && (
-          <AgentFields catalog={catalog} value={discussion.agent ?? "project"} others={[{ value: "project", label: projectAgent ? `Project default · ${describeAgent(catalog, projectAgent)}` : "Choose an agent" }]} onChange={choose} />
-        )}
-        <small>{hasFailed ? "The choice was not saved. Try again." : workerName ? `Applies from the next reply. Until then, your messages go to ${workerName}.` : "Applies from the next message in this discussion."}</small>
-        {isOpen && <Subscriptions catalog={catalog} quotas={quotas} backendId={agent?.backendId} />}
-      </div>
-    </>
+    <AgentPicker label="Agent for this discussion" disabled={disabled} missing={isMissing} agent={agent} catalog={catalog} value={discussion.agent ?? "project"} others={[{ value: "project", label: projectAgent ? `Project default · ${describeAgent(catalog, projectAgent)}` : "Choose an agent" }]} onChange={choose}>
+      <small>{hasFailed ? "The choice was not saved. Try again." : workerName ? `Applies from the next reply. Until then, your messages go to ${workerName}.` : "Applies from the next message in this discussion."}</small>
+      <Subscriptions catalog={catalog} quotas={quotas} backendId={agent?.backendId} />
+    </AgentPicker>
   );
 }

@@ -1,3 +1,4 @@
+import { Popover } from "../ui/popover.tsx";
 import type { Discussion, WorkspaceSnapshot } from "@octave/contracts";
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "../controls.tsx";
@@ -100,7 +101,7 @@ function Capture({ discussion, workspace, control, disabled, message }: CaptureP
       >
         <Icon name="plus" /> Save idea
       </button>
-      <div id={popoverId} ref={card} popover="auto" className="popover capture" role="dialog" aria-label="Save idea" onToggle={({ newState }) => (newState === "open" ? open() : close())}>
+      <Popover id={popoverId} ref={card} className="popover capture" role="dialog" aria-label="Save idea" onToggle={({ newState }) => (newState === "open" ? open() : close())}>
         {note && (
           <NoteEditor
             key={note.ideaId}
@@ -126,7 +127,7 @@ function Capture({ discussion, workspace, control, disabled, message }: CaptureP
             )}
           </NoteEditor>
         )}
-      </div>
+      </Popover>
     </>
   );
 }

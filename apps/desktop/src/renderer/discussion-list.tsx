@@ -1,3 +1,4 @@
+import { useShortcuts } from "./ui/keys.ts";
 import type { Discussion, Implementation } from "@octave/contracts";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -70,21 +71,14 @@ export function DiscussionList({ onOrder, discussions, byDiscussion, order, sele
   const list = useRef<HTMLUListElement>(null);
   const [drag, setDrag] = useState<Drag>();
   const suppressClick = useRef(false);
+  useShortcuts("interaction", drag ? [{ key: "Escape", editing: true, run: () => setDrag(undefined) }] : []);
   const movable = rows.length > 1;
 
   useEffect(() => {
     if (!drag) return;
     const cancel = () => setDrag(undefined);
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      cancel();
-    };
-    // Before an open pane, which would also close on this key.
-    window.addEventListener("keydown", escape, true);
     window.addEventListener("blur", cancel);
     return () => {
-      window.removeEventListener("keydown", escape, true);
       window.removeEventListener("blur", cancel);
     };
   }, [drag?.pointer]);

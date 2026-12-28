@@ -1,6 +1,7 @@
+import { Popover } from "./ui/popover.tsx";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./controls.tsx";
-import { shortcutHint, shortcutKeys } from "./shortcuts.ts";
+import { pickerKeys, shortcutHint, shortcutKeys } from "./shortcuts.ts";
 import { Typeahead } from "./typeahead.ts";
 
 export interface SelectOption {
@@ -186,10 +187,10 @@ export function Select({ label, options: entries, compact, showDescriptions, val
         {hint && <kbd aria-hidden>{hint}</kbd>}
         <Icon name="down" />
       </button>
-      <div
+      <Popover
         id={`${id}-list`}
         ref={list}
-        popover="auto"
+        allow={pickerKeys}
         role="listbox"
         tabIndex={-1}
         className="popover options"
@@ -218,7 +219,7 @@ export function Select({ label, options: entries, compact, showDescriptions, val
             </div>
           ) : renderOption(entry),
         )}
-      </div>
+      </Popover>
     </>
   );
 

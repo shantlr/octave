@@ -1,3 +1,4 @@
+import { Popover } from "./ui/popover.tsx";
 import type { ReplyUsage, Run, UsageResult } from "@octave/contracts";
 import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { Icon } from "./controls.tsx";
@@ -33,9 +34,9 @@ export function ReplyDetails({ run, backendName, onHold, label = "Reply details"
       <button type="button" className="quiet" aria-label={label} title={label} popoverTarget={id}>
         <Icon name="details" />
       </button>
-      <div id={id} popover="auto" className={`popover details ${result ? "" : "loading"}`} role="dialog" aria-label={label} onBeforeToggle={({ newState }) => setIsOpen(newState === "open")}>
+      <Popover id={id} className={`popover details ${result ? "" : "loading"}`} role="dialog" aria-label={label} onBeforeToggle={({ newState }) => setIsOpen(newState === "open")}>
         {result && (result !== "failed" && result.status === "loaded" ? <Usage usage={result.usage} run={run} backendName={backendName} /> : <span role="alert">The details could not be read. Close this and try again.</span>)}
-      </div>
+      </Popover>
     </>
   );
 }

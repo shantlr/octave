@@ -1,3 +1,7 @@
+import { pickerKeys } from "./shortcuts.ts";
+import { Popover } from "./ui/popover.tsx";
+import { useShortcuts } from "./ui/keys.ts";
+import type { Binding, Shortcut } from "./ui/resolve.ts";
 import type { Project } from "@octave/contracts";
 import { createContext, memo, useContext, useEffectEvent, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
@@ -58,9 +62,9 @@ export function Menu({ label, description, className, icon, children }: { label:
       <button type="button" className={className} aria-label={label} aria-description={description} title={label} popoverTarget={id}>
         {icon}
       </button>
-      <div id={id} ref={menu} popover="auto" className="popover menu" onClick={() => menu.current?.hidePopover()}>
+      <Popover id={id} ref={menu} className="popover menu" onClick={() => menu.current?.hidePopover()}>
         {children}
-      </div>
+      </Popover>
     </>
   );
 }
@@ -102,8 +106,15 @@ function isOutside({ currentTarget, clientX, clientY }: ReactMouseEvent) {
  * Closes on Escape and on a click outside. Text selected by dragging out of the dialog does not count as one.
  * With `isChanged`, a click outside does nothing, because a slip would lose what was entered.
  */
-export function Dialog({ label, className, isChanged = false, onClose, onKeyDown, children }: { label: string; className?: string; isChanged?: boolean; onKeyDown?: React.KeyboardEventHandler<HTMLDialogElement>; onClose: () => void; children: ReactNode }) {
+export function Dialog({ label, className, isChanged = false, onClose, shortcuts = [], allow, pickers, children }: { label: string; className?: string; isChanged?: boolean; shortcuts?: readonly Binding[]; allow?: readonly Shortcut[]; pickers?: boolean; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  useShortcuts(dialog, pickers ? [...shortcuts, ...pickerKeys.map(shortcut => ({
+    ...shortcut, editing: true, run: () => {
+      const button = dialog.current?.querySelector<HTMLButtonElement>(`[data-shortcut="${shortcut.key}"]`);
+      button?.focus();
+      button?.click();
+    },
+  }))] : shortcuts, allow);
   const isPressedOutside = useRef(false);
   const { isLeaving, onGone } = useContext(Presence);
   const reportGone = useEffectEvent(onGone);
@@ -123,7 +134,6 @@ export function Dialog({ label, className, isChanged = false, onClose, onKeyDown
   return (
     <dialog
       ref={dialog}
-      onKeyDown={onKeyDown}
       className={`dialog ${className ?? ""}`}
       aria-label={label}
       inert={isLeaving}
@@ -146,4 +156,18 @@ export function Dialog({ label, className, isChanged = false, onClose, onKeyDown
       </button>
     </dialog>
   );
+}
+
+/** A docked pane can promote itself to a native modal when space runs out. */
+export function PaneDialog({ ref, label, className, children, onClose }: {
+  ref: React.RefObject<HTMLDialogElement | null>;
+  label: string;
+  className: string;
+  children: ReactNode;
+  onClose: () => void;
+}) {
+  return <dialog ref={ref} className={className} aria-label={label} closedby="any" onCancel={event => {
+    event.preventDefault();
+    onClose();
+  }}>{children}</dialog>;
 }

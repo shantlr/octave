@@ -1,3 +1,4 @@
+import { send, ariaKeys } from "../shortcuts.ts";
 import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
@@ -8,7 +9,6 @@ import { Markdown } from "../markdown.tsx";
 import { DesignChoice } from "./design-choice.tsx";
 import { lists } from "./document.ts";
 import { conflictText, saveDocument } from "./save-document.ts";
-import { followShortcut } from "../shortcuts.ts";
 import { Settings } from "./settings.tsx";
 import type { useDraft } from "./use-draft.ts";
 import { describeFailure, describeProblem, sectionNames } from "./words.ts";
@@ -63,7 +63,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
   ));
   const cannotSubmit = busy || locked || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing);
 
-  // The text field takes the focus with it, and the shortcuts of the dialog need the focus inside.
+  // The text field takes the focus with it. The keyboard goes on from the pen.
   const wasEditing = useRef(false);
   useLayoutEffect(() => {
     if (wasEditing.current && !editing) pen.current?.focus();
@@ -109,13 +109,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
   return <Dialog label="Handoff" className="compact-brief" isChanged={editing} onClose={() => {
     if (editing) cancel();
     else if (!pending && !starting) onClose();
-  }} onKeyDown={(event) => {
-    if (event.nativeEvent.isComposing || event.defaultPrevented || followShortcut(event) || event.currentTarget.querySelector(":popover-open")) return;
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (!event.repeat) submit();
-  }}>
+  }} pickers shortcuts={[{ ...send, editing: true, run: submit }]}>
     <header>
       <strong>Handoff</strong>
       {repositoryName && <small title={"New worktree from " + repositoryName}><svg width="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="4" r="2"/><path d="M5 6v8M15 6c0 7-10 2-10 8"/></svg>{repositoryName}</small>}
@@ -148,7 +142,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
       }} auto={permissions ?? !!project?.autoPermissions} permissions={(auto) => project && setPermissions({ projectId: project.id, auto })} /></fieldset>}
       {busy ? <><small>Drafting…</small><button className="quiet" disabled={drafting.isStarting || latest?.status === "stopping"} onClick={() => void drafting.stop()}>Stop</button></> : <>
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}
-        <button className="primary" aria-keyshortcuts="Meta+Enter Control+Enter" disabled={cannotSubmit} onClick={submit}>
+        <button className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={cannotSubmit} onClick={submit}>
           {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : ready ? "Start implementation" : configure ? "Approve & configure" : "Approve & start"}<kbd aria-hidden>⌘↵</kbd>
         </button>
       </>}

@@ -1,5 +1,6 @@
+import { useShortcuts } from "./ui/keys.ts";
 import type { AgentCatalog, AgentQuota } from "@octave/contracts";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { summarizeQuota } from "./quota-text.ts";
 import { useQuotaTime } from "./subscriptions.tsx";
 import codexIcon from "./codex.svg";
@@ -17,14 +18,7 @@ function ProviderIcon({ id }: { id: string }) {
 export function SubscriptionRow({ catalog, quotas }: { catalog: AgentCatalog; quotas: AgentQuota[] }) {
   const [open, setOpen] = useState<string>();
   const now = useQuotaTime();
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(undefined);
-    }
-    window.addEventListener("keydown", dismiss);
-    return () => window.removeEventListener("keydown", dismiss);
-  }, [open]);
+  useShortcuts("interaction", open ? [{ key: "Escape", editing: true, run: () => setOpen(undefined) }] : []);
 
   const providers = catalog.backends.filter(({ kind }) => kind === "live").sort((a, b) => a.id === "codex" ? -1 : b.id === "codex" ? 1 : 0);
   if (!providers.length) return null;

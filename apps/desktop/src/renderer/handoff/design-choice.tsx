@@ -1,3 +1,4 @@
+import { Popover } from "../ui/popover.tsx";
 import type { DesignRevision } from "@octave/contracts";
 import { useId, useState } from "react";
 import { Preview } from "../studio/preview.tsx";
@@ -16,13 +17,13 @@ export function DesignChoice({ revision, label, inline }: { inline?: boolean; re
         <DesignPicture revision={revision} />
         <span>{label} · {revision.title}</span>
       </button></>}
-      <div popover="auto" id={id} className="brief-lightbox" onToggle={(event) => setOpen(event.newState === "open")}>
+      <Popover id={id} className="brief-lightbox" onToggle={(event) => setOpen(event.newState === "open")}>
         {inline ? <header>
           <strong>{revision.title} · {label}</strong>
           <button className="quiet" popoverTarget={id} popoverTargetAction="hide" autoFocus>Back to brief <kbd>Esc</kbd></button>
         </header> : <button className="quiet" popoverTarget={id} popoverTargetAction="hide">Close preview</button>}
         {open && <Preview revisionId={revision.id} title={revision.title} viewport={inline ? "pane" : "desktop"} />}
-      </div>
+      </Popover>
     </div>
   );
 }

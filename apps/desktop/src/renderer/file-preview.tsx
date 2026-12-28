@@ -1,3 +1,4 @@
+import { useShortcuts } from "./ui/keys.ts";
 import { createPortal } from "react-dom";
 import type { ImageTarget } from "./panes.ts";
 import { maxImageBytes, type ImageRequest, type Entry, type ReviewResults } from "@octave/contracts";
@@ -150,18 +151,7 @@ export function FilePane({ discussionId, target, image, onClose }: { image: Imag
     room: () => window.innerWidth - (document.querySelector<HTMLElement>(".conversation")?.offsetLeft ?? 0) - 320,
   });
   const path = target.replace(location, "");
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      // The browser closes these itself, after this event.
-      if (document.querySelector("dialog[open], :popover-open")) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
+  useShortcuts("workspace", [{ key: "Escape", editing: true, run: onClose }]);
   return (
     <>
       <div className="divider" {...dividerProps} />

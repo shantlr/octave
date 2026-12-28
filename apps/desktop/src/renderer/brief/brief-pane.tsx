@@ -10,8 +10,9 @@ import { Markdown } from "../markdown.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import { formatAge } from "../quota-text.ts";
 import { useResizableWidth } from "../resize.ts";
-import { isSendShortcut, sendKey } from "../shortcuts.ts";
+import { ariaKeys, isSendShortcut, send, sendKey } from "../shortcuts.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
+import { useShortcuts } from "../ui/keys.ts";
 import type { BriefControl } from "./use-brief.ts";
 import "./brief.css";
 
@@ -86,19 +87,7 @@ export function BriefPane({ discussion, workspace, control, studio, panes, coreS
   };
 
   const canHandOff = text !== "" && !edit && !coreStopped;
-  const handOff = useRef(onHandoff);
-  handOff.current = onHandoff;
-  useEffect(() => {
-    if (!canHandOff) return;
-    const press = (event: globalThis.KeyboardEvent) => {
-      const isElsewhere = event.target instanceof Element && event.target.closest("textarea, input, select, dialog, [contenteditable]");
-      if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.repeat || event.defaultPrevented || isElsewhere || document.querySelector("dialog[open], :popover-open")) return;
-      event.preventDefault();
-      handOff.current();
-    };
-    window.addEventListener("keydown", press);
-    return () => window.removeEventListener("keydown", press);
-  }, [canHandOff]);
+  useShortcuts("workspace", canHandOff ? [{ ...send, run: onHandoff }] : []);
 
   const state = isPast ? `As of ${new Date(shown.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`
     : isApproved ? `Ready ${lastRevision!.number} · Approved`
@@ -171,7 +160,7 @@ export function BriefPane({ discussion, workspace, control, studio, panes, coreS
             {comments.length > 0 ? (
               <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
             ) : <span>{approved && "1 design included"}</span>}
-            <button type="button" className="primary" aria-keyshortcuts="Meta+Enter Control+Enter" disabled={!canHandOff} onClick={onHandoff}>
+            <button type="button" className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!canHandOff} onClick={onHandoff}>
               Review handoff <kbd aria-hidden>{sendKey}</kbd>
             </button>
           </footer>

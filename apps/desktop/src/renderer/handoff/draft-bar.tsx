@@ -1,6 +1,5 @@
+import { AgentPicker } from "../ui/agent-picker.tsx";
 import type { AgentSelection, BriefDraft, BriefResults, WorkspaceSnapshot } from "@octave/contracts";
-import { useId, useState } from "react";
-import { AgentFields, describeAgent } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
 import { ReplyDetails } from "../reply-details.tsx";
 import { describeFailure, describeInput, describeProblem, isRunning, isShortened } from "./words.ts";
@@ -25,8 +24,6 @@ const nothing = () => {};
 
 /** Keeps its height, whatever it says, so an answer that comes late moves nothing. */
 export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCount, problem, isStarting, onDraft, onStop, onReview }: DraftBarProps) {
-  const id = useId();
-  const [isOpen, setIsOpen] = useState(false);
   const { catalog } = workspace;
   const isBusy = isRunning(draft);
   const cannot = inspected?.problem ? describeProblem(inspected.problem) : "";
@@ -45,15 +42,9 @@ export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCoun
             <Icon name="sparkle" /> Draft with agent
           </button>
         )}
-        <button type="button" className="quiet agent" aria-label="Agent for the draft" popoverTarget={id} disabled={isBusy}>
-          <span>{agent ? describeAgent(catalog, agent) : "Choose an agent"}</span>
-          <Icon name="down" />
-        </button>
-        <div id={id} popover="auto" className="popover agent-popover" onToggle={(event) => setIsOpen(event.newState === "open")}>
-          {/* Asks the backends what they offer, so it exists only while it is open. */}
-          {isOpen && <AgentFields catalog={catalog} value={agent ?? "none"} others={agent ? [] : [{ value: "none", label: "Choose an agent" }]} onChange={(value) => typeof value !== "string" && onAgent(value)} />}
+        <AgentPicker label="Agent for the draft" disabled={isBusy} agent={agent} catalog={catalog} value={agent ?? "none"} others={agent ? [] : [{ value: "none", label: "Choose an agent" }]} onChange={(value) => typeof value !== "string" && onAgent(value)}>
           <small>Only for drafts. The agent of the discussion stays the same.</small>
-        </div>
+        </AgentPicker>
         {draft?.usage && !isBusy && <ReplyDetails label="Draft details" run={draft} backendName={backendName} onHold={nothing} />}
       </div>
       <div className="draft-status">
