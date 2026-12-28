@@ -1,6 +1,7 @@
 import type { DesignRevision } from "@octave/contracts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FrameView } from "./comment-layer.tsx";
+import { isDividerHeld } from "../resize-handle.tsx";
 import { prepareDesign } from "./preview-document.ts";
 import { useMarkup, type Viewport } from "./use-studio.ts";
 
@@ -49,11 +50,19 @@ export function PreviewPage({ id, html, address, title, viewport, isThumbnail = 
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
   useLayoutEffect(() => {
-    const measure = () => setSize({ width: area.current!.clientWidth, height: area.current!.clientHeight });
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = area.current!;
+      setSize((last) => (last?.width === width && last.height === height ? last : { width, height }));
+    };
     measure();
-    const observer = new ResizeObserver(measure);
+    // The page is in a process of its own, and the window waits for it after each new size. So it gets one when the divider is released.
+    const observer = new ResizeObserver(() => isDividerHeld() || measure());
     observer.observe(area.current!);
-    return () => observer.disconnect();
+    window.addEventListener("lostpointercapture", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("lostpointercapture", measure);
+    };
   }, []);
 
   const width = viewports[viewport] ?? size?.width ?? 0;

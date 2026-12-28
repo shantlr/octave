@@ -254,6 +254,8 @@ test("from the settings of the repository to a merge, a clean folder and the nex
 
   await test.step("the discussion says so, takes no more messages, and leads to the next implementation", async () => {
     await button(page, "Close review").click();
+    // The conversation keeps growing until the pane has slid out.
+    await expect(page.locator(".right-pane")).toHaveCount(0);
     await expect(completion(page)).toContainText("Merged into develop");
     await expect(octave.row("Octave", "Agent diagnostics")).toContainText("Merged");
     const sessions = button(page, "Implementation sessions");

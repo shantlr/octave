@@ -67,6 +67,7 @@
 /* Lines this close together would run through the icons. */
 .review .folder-files[data-deep="true"]::before { border-left-width: clamp(0px, (var(--deep-step) - 9px) * 99, 1px); }
 .review .folder-files > ul { min-height: 0; overflow: clip; }
+/* The browser skips the rows that are out of view. Each change of the width would otherwise lay out every file. */
 .review .file-row { position: relative; content-visibility: auto; contain-intrinsic-block-size: var(--row); }
 .review .tree .file { padding-left: calc(5px + var(--indent)); font-size: 12px; }
 .review .file-row .file > svg { width: 15px; height: 15px; color: #9397ad; }

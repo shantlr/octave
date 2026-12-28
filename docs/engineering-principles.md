@@ -46,6 +46,7 @@ Identify the smallest owner that survives every transition the user expects. Sto
 | --- | --- |
 | [File pane](../apps/desktop/src/renderer/panes.ts) | The discussion owns its active pane. Only a file pane carries a file target. |
 | [Right pane](../apps/desktop/src/renderer/right-pane.tsx) | Every pane beside a discussion uses it. It alone decides width, motion and whether the pane stands beside the discussion or over it. The sidebar and the message field stay where they are. |
+| [Pane width](../apps/desktop/src/renderer/resize-handle.tsx) | The pane that has the width keeps it in a ref. `ResizeHandle` changes it, shows it and saves it, so a drag renders only the handle. |
 | [Setup command](../apps/desktop/src/renderer/implementation/launch-dialog.tsx) | The open dialog keeps edits by repository. Switching back restores the edit, including an explicit empty command. |
 | [Unsent prompt](../apps/desktop/src/renderer/drafts.ts) | The core keeps it on disk by project, purpose and session until it is sent or cleared. The window has a copy while an editor shows it or a save is open. |
 | [Pending comment](../apps/desktop/src/renderer/use-comment-draft.ts) | The window keeps the passage and edited words by discussion until acceptance or dismissal. This covers navigation. Reloading the window clears in-memory recovery data. |

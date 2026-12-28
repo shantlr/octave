@@ -16,7 +16,7 @@ import { ariaKeys, label, newDiscussion, settingsKey } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
-import { useResizableWidth } from "./resize.ts";
+import { ResizeHandle } from "./resize-handle.tsx";
 import type { SettingsPage } from "./settings.tsx";
 
 interface SidebarProps {
@@ -46,7 +46,8 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
     const { projects, discussions, sidebarOrders, catalog, quotas } = workspace;
     return { projects, discussions, sidebarOrders, catalog, quotas };
   }));
-  const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
+  const width = useRef(initialWidth);
+  const nav = useRef<HTMLElement>(null);
   const { projects = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
   const current = discussions.find(({ id }) => id === selectedId);
@@ -90,7 +91,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
 
   return (
     <>
-      <nav className="sidebar" aria-label="Workspace" style={{ width }}>
+      <nav ref={nav} className="sidebar" aria-label="Workspace" style={{ width: width.current }}>
         <div className="brand">
           <img src={mark} alt="" width="36" height="22" />
           Octave
@@ -194,7 +195,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
       {close.dialog}
       {notes.editor}
       {selection.dialog}
-      <div className="divider" {...dividerProps} />
+      <ResizeHandle className="divider" label="Resize sidebar" width={width} pane={nav} limits={sidebarWidths} side="left" save={(next) => window.octave.saveSidebarWidth(next)} />
     </>
   );
 }

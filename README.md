@@ -76,10 +76,11 @@ Individual commands are also available.
     pnpm test:integration                         # integration checks without Electron
     pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, element-comments, brief, living-brief, handoff, review, implementation, terminal, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, element-comments, brief, living-brief, handoff, review, resize, implementation, terminal, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances
+    pnpm measure:resize                           # frames, renders, layout and paint while each divider moves, see docs/resize-performance.md
 
 `pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Electron runs can overlap because each has its own build and temporary folder. A full `pnpm test` or `pnpm test:integration` runs alone across worktrees. Each waits for active Electron tests and other full runs, and they wait for it. Targeted unit tests can run at any time. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
 

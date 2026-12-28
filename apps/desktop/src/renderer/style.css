@@ -225,6 +225,9 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .system-prompt p { margin: 10px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--side); white-space: pre-wrap; line-height: 1.6; user-select: text; }
 .first-thought { margin-top: -14px; color: var(--sub); font-size: 15px; }
 article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
+/* While a divider moves, turns out of view keep the height they had. Otherwise each frame would wrap the whole discussion again. */
+.thread article { contain-intrinsic-block-size: auto 500px; }
+body:has(.divider:active) .thread article { content-visibility: auto; }
 .request { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 24px; }
 .reply small { font-size: 12px; font-weight: 400; color: var(--sub); }
 .bubble { min-width: 0; padding: 12px 15px; border-radius: 15px 15px 4px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }

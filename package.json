@@ -22,6 +22,7 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "node tools/e2e.ts",
     "baseline": "node tools/baseline.ts",
+    "measure:resize": "node --disable-warning=ExperimentalWarning tools/measure-resize.ts",
     "measure:agents": "node --disable-warning=ExperimentalWarning tools/measure-agents.ts",
     "demo:memory": "node --disable-warning=ExperimentalWarning tools/memory-demo.ts",
     "live": "node packages/agent-acp/live/run.ts",

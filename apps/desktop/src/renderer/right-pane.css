@@ -1,7 +1,7 @@
 /* A conversation and its pane share what the sidebar leaves. */
 .stage { flex: 1; min-width: 0; display: flex; position: relative; container: stage / inline-size; }
 .right-pane { flex: 0 1 auto; min-width: 0; display: flex; }
-.right-pane > aside { flex: 0 1 auto; min-width: 0; }
+.right-pane > aside { flex: 0 1 auto; width: var(--width); min-width: 0; }
 .message-area { flex: none; display: flex; flex-direction: column; anchor-name: --message-area; }
 
 /* The numbers are in right-pane.tsx as well. */
@@ -20,8 +20,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .right-pane:not([data-still]) { animation: pane-enter 200ms var(--ease-out); }
   .right-pane[data-leaving] { animation: pane-leave 200ms var(--ease-out) forwards; }
-  @keyframes pane-enter { from { margin-right: calc(-1 * var(--width)); } }
-  @keyframes pane-leave { to { margin-right: calc(-1 * var(--width)); } }
+  @keyframes pane-enter { from { margin-right: calc(-1 * var(--width) - 1px); } }
+  @keyframes pane-leave { to { margin-right: calc(-1 * var(--width) - 1px); } }
 }
 
 /* A short window leaves little between its top and the message, so both sides give some room. */

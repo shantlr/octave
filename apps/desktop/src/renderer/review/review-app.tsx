@@ -3,7 +3,7 @@ import { maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
-import { useResizableWidth } from "../resize.ts";
+import { ResizeHandle } from "../resize-handle.tsx";
 import { RightPane } from "../right-pane.tsx";
 import { Select } from "../select.tsx";
 import { FileTree } from "./file-tree.tsx";
@@ -54,15 +54,9 @@ export function ReviewPane(props: PaneProps) {
 function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wantedId, onHandled, narrow }: PaneProps & { narrow: boolean; review: ReviewState; reload: () => Promise<void>; isStopped: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState("");
-  const { width, dividerProps } = useResizableWidth({
-    label: "Resize files",
-    initial: review.treeWidth,
-    limits: reviewTreeWidths,
-    side: "left",
-    leftOffset: () => root.current!.getBoundingClientRect().left,
-    room: () => Math.floor(root.current!.clientWidth * (narrow ? 0.85 : 0.6)),
-    save: (next) => window.octave.review.saveTreeWidth(next),
-  });
+  // Kept here, because the tree goes away while there is nothing to list.
+  const treeWidth = useRef(review.treeWidth);
+  const treeSlot = useRef<HTMLDivElement>(null);
 
   const notes = useNotes({ reload, onReport: setReport, onAdded: () => {
     setReport(`Added to the draft of “${review.discussion.title}”. Nothing was sent.`);
@@ -160,7 +154,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
           </div>
           <div className="workspace" aria-busy={loading}>
             {/* Always there, so it can slide in and out, and it keeps its place and its closed folders. */}
-            <div className="tree-slot" data-open={navigation.isTreeOpen} style={{ "--tree-width": `${width}px` } as CSSProperties}>
+            <div ref={treeSlot} className="tree-slot" data-open={navigation.isTreeOpen} style={{ "--tree-width": `${treeWidth.current}px` } as CSSProperties}>
               <div className="tree-pane">
                 <FileTree
                   root={navigation.rootFolder}
@@ -174,7 +168,17 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
                 />
                 {look?.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
               </div>
-              <div className="divider" {...dividerProps} />
+              <ResizeHandle
+                className="divider"
+                label="Resize files"
+                width={treeWidth}
+                pane={treeSlot}
+                property="--tree-width"
+                limits={reviewTreeWidths}
+                side="left"
+                room={() => Math.floor(root.current!.clientWidth * (narrow ? 0.85 : 0.6))}
+                save={(next) => window.octave.review.saveTreeWidth(next)}
+              />
             </div>
             {loading && (
               <div className="review-loading">
