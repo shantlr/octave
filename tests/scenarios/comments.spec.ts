@@ -1,12 +1,11 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { AgentSelection, OctaveBridge } from "@octave/contracts";
+import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { delayNextComment } from "../support/comment-save.ts";
-import { writeMarkdownRecordings } from "../support/markdown.ts";
+import { openReplay } from "../support/replay.ts";
 
-const claude: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
 type Window = { octave: OctaveBridge };
 
 const fence = "```";
@@ -109,15 +108,8 @@ async function click(octave: Instance, words: string, nth = 0) {
   await octave.page.mouse.click((left + right) / 2, startY);
 }
 
-/** Replies are recordings with made-up text. No process, network or subscription is involved. */
 async function openReply(lab: Lab, profile: string) {
-  const octave = await lab.open(profile, { agents: { mode: "replay", recordings: writeMarkdownRecordings(join(lab.root, "recordings"), reply) } });
-  await octave.row("Octave", "Agent diagnostics").click();
-  await octave.page.evaluate(async ([id, agent]) => {
-    const { octave: bridge } = globalThis as unknown as Window;
-    await bridge.refreshCatalog();
-    await bridge.chooseAgent(id, agent);
-  }, [fixtureIds.diagnostics, claude] as const);
+  const octave = await openReplay(lab, profile, reply);
   await octave.message.fill("What about bookings without a type?");
   await expect(send(octave)).toBeEnabled();
   await octave.message.press("ControlOrMeta+Enter");
@@ -390,6 +382,8 @@ test("a note fades in away from its passage, takes the first key and fades out",
     for (const words of ["keep their price", "their price"]) {
       await note(octave, words);
       await play();
+      // Saved before its first frame, it would leave without having been visible.
+      await boxOf(octave);
       await page.keyboard.type(words);
       await page.keyboard.press("ControlOrMeta+Enter");
       await leave();

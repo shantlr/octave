@@ -1,6 +1,8 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test } from "../support/lab.ts";
 import { expectGone } from "../support/processes.ts";
 
@@ -126,6 +128,8 @@ test("a crashed page is replaced, and a crash loop ends", async ({ lab }) => {
 test("a crashed core stops the text box instead of losing text", async ({ lab }) => {
   const octave = await lab.open("core-crash");
   await octave.message.fill("Saved");
+  // A core that dies before it has the text cannot bring it back.
+  await expect.poll(() => octave.page.evaluate((id) => (globalThis as unknown as { octave: OctaveBridge }).octave.getDraft(id), fixtureIds.checkout)).toMatchObject({ text: "Saved" });
   await octave.app.evaluate(({ app }) => void process.kill(app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid, "SIGKILL"));
   await expect(octave.message).not.toBeEditable();
   await expect(octave.page.getByRole("status").filter({ hasText: "Octave stopped working" })).toBeVisible();

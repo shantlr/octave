@@ -33,7 +33,7 @@ test("quitting with active work asks first, and Stay open changes nothing", asyn
   expect(question).toMatchObject({ message: "2 agents are still active", buttons: ["Stay open", "Stop and quit"] });
   expect(question!.detail).toContain("1 is waiting for your answer.");
 
-  await octave.row("OES", "Passenger types").click();
+  await octave.openRow("OES", "Passenger types");
   await octave.page.getByRole("button", { name: "Allow once" }).click();
   await octave.deliver(3);
   // What the agent says after an answer stands below the request.

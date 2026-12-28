@@ -92,6 +92,8 @@ test("a right click opens the note, also of a linked session, and every other wa
   // Still open after the button is up.
   await page.waitForTimeout(100);
   await expect(linked.editor).toBeVisible();
+  // It slides in, and its place counts only after that.
+  await expect.poll(() => linked.editor.evaluate((element) => element.getAnimations().length)).toBe(0);
   const [box, place] = [await linked.row.boundingBox(), await linked.editor.boundingBox()];
   expect(place!.x).toBeCloseTo(box!.x + box!.width + 8, 0);
   expect(place!.y).toBeCloseTo(box!.y, 0);

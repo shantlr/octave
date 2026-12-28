@@ -3,26 +3,15 @@ import { createApp, picture } from "../support/review-demo.ts";
 import { join } from "node:path";
 import { maxImageBytes, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
-import { expect, test, type Instance, type Lab } from "../support/lab.ts";
-import { addBackgroundCheck, longReplySections, writeMarkdownRecordings } from "../support/markdown.ts";
+import { expect, test, type Instance } from "../support/lab.ts";
+import { addBackgroundCheck, longReplySections } from "../support/markdown.ts";
+import { openReplay } from "../support/replay.ts";
 
 const claude: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
 type Window = { octave: OctaveBridge };
 
-/** Replies are recordings with made-up text. No process, network or subscription is involved. */
-async function openReplay(lab: Lab, profile: string, reply?: string) {
-  const octave = await lab.open(profile, { agents: { mode: "replay", recordings: writeMarkdownRecordings(join(lab.root, "recordings"), reply) } });
-  await octave.row("Octave", "Agent diagnostics").click();
-  await octave.page.evaluate(async ([id, agent]) => {
-    const { octave: bridge } = globalThis as unknown as Window;
-    await bridge.refreshCatalog();
-    await bridge.chooseAgent(id, agent);
-  }, [fixtureIds.diagnostics, claude] as const);
-  return octave;
-}
 const ask = async (octave: Instance, text: string) => {
   await octave.message.fill(text);
-  // The check of the agent can still be running.
   await expect(send(octave)).toBeEnabled();
   await octave.message.press("ControlOrMeta+Enter");
   await expect(octave.message).toHaveValue("");

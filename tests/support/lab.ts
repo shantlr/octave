@@ -59,6 +59,11 @@ export class Instance {
     return this.page.getByRole("region", { name: project }).getByRole("button", { name: title });
   }
 
+  /** Clicks the title. In a row with a badge, the menu button is in the middle. */
+  async openRow(project: string, title: string) {
+    await this.row(project, title).getByText(title, { exact: true }).click();
+  }
+
   pids() {
     this.#seenPids = [...new Set([...this.#seenPids, ...processTree(this.pid)])];
     return this.#seenPids;

@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
+import type { Locator } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
 
@@ -25,6 +26,17 @@ const studio = (octave: Instance) => octave.page.getByRole("complementary", { na
 const inStudio = (octave: Instance, name: string | RegExp) => studio(octave).getByRole("button", { name, exact: true });
 const toggle = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" });
 const preview = (octave: Instance, label: string) => octave.page.frameLocator(`iframe[title="Preview of ${label}"]`);
+/** Chromium sends the pointer to the page around a new frame until it knows where the frame is, even when the frame is ready. */
+async function clickInFrame(target: Locator) {
+  await target.evaluate((element) => element.addEventListener("pointermove", () => element.setAttribute("data-reached", ""), { once: true }));
+  let x = 4;
+  await expect.poll(async () => {
+    // Only a pointer that moves is reported.
+    await target.hover({ position: { x: (x = 12 - x), y: 6 } });
+    return target.getAttribute("data-reached");
+  }).toBe("");
+  await target.click();
+}
 const cards = (octave: Instance) => studio(octave).getByRole("list", { name: "Designs" }).getByRole("listitem");
 const approvals = (octave: Instance) => octave.page.getByRole("list", { name: "Approved designs" }).getByRole("listitem");
 const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
@@ -577,8 +589,7 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   await expect(button).toHaveCSS("color", "rgb(1, 2, 3)");
   await expect(frame.locator("img")).toHaveJSProperty("naturalWidth", 12);
   await paneSettled(octave.page);
-  await button.click({ trial: true });
-  await button.click();
+  await clickInFrame(button);
   await expect(button).toHaveText("First undefined");
   await inStudio(octave, "Approve A1").click();
   script("Second");
@@ -586,8 +597,7 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   await send(octave, 4);
   await expect(rows).toHaveText([/Created · A1/, /Updated · A1/]);
   await expect(button).toHaveText("Check");
-  await button.click({ trial: true });
-  await button.click();
+  await clickInFrame(button);
   await expect(button).toHaveText("Second undefined");
   const { designs } = await workspace(octave);
   expect(designs.revisions).toHaveLength(1);
@@ -597,8 +607,7 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   await inStudio(octave, /^Open B1/).click();
   const copy = preview(octave, "B1");
   await expect(copy.locator("img")).toHaveJSProperty("naturalWidth", 12);
-  await copy.locator("button").click({ trial: true });
-  await copy.locator("button").click();
+  await clickInFrame(copy.locator("button"));
   await expect(copy.locator("button")).toHaveText("Second undefined");
   const path = (await workspace(octave)).designs.revisions.at(-1)!.studio!.path;
   const branch = join(dir, "..", "..", path);

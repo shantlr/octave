@@ -62,7 +62,7 @@ async function prepare(octave: Instance) {
 }
 
 /** This discussion works with Claude Code, the other one with Codex. */
-const toClaude = (octave: Instance) => octave.row("OES", "Passenger types").click();
+const toClaude = (octave: Instance) => octave.openRow("OES", "Passenger types");
 const toCodex = (octave: Instance) => octave.row("Octave", "Agent diagnostics").click();
 
 async function startClaude(octave: Instance, agents: StandInAgents, text: string) {
