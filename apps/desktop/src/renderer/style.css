@@ -190,13 +190,13 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .rename { flex: 0 1 420px; min-width: 60px; height: 32px; margin-left: -9px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; outline: 0; background: var(--paper); font-weight: 600; }
 .also { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 12px; }
 .header-action { flex: none; }
-.header-action:not(.suggestions-button) svg { display: none; }
-/* Leave room for the project and title, including when the suggestion count appears. */
+.header-action svg { display: none; }
+/* Leave room for the project and title. */
 @container (max-width: 840px) {
   .conversation > header { gap: 6px; }
   .conversation > header > .home { max-width: 22%; }
   .header-action { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 34px; padding-inline: 8px; }
-  .header-action:not(.suggestions-button) svg { display: block; }
+  .header-action svg { display: block; }
   .header-action span { display: none; }
   .header-action:is(:hover, :focus-visible)::after {
     content: attr(aria-label); position: absolute; top: calc(100% + 5px); right: 0; z-index: 3; pointer-events: none;

@@ -16,7 +16,6 @@ import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
 import { Handoff } from "./handoff.tsx";
 import "./ideas/ideas.css";
 import { IdeasView } from "./ideas/ideas-view.tsx";
-import { Suggestions } from "./ideas/suggestions.tsx";
 import { useIdeas } from "./ideas/use-ideas.ts";
 import { LaunchDialog, type LaunchIntent } from "./implementation/launch-dialog.tsx";
 import { useDiscussionPanes } from "./panes.ts";
@@ -46,8 +45,6 @@ type Panel =
   | { type: "links" }
   | { type: "handoff" | "records" }
   | { type: "launch"; intent: LaunchIntent }
-  /** The approved brief or the goal of the implementation on screen. */
-  | { type: "suggestions"; projectId: string }
   /** Opened from the handoff, and returns to it. */
   | { type: "decision"; decision: DecisionDraft };
 
@@ -296,7 +293,6 @@ export function App() {
           control={ideas}
           coreStopped={coreStopped}
           problem={coreStopped ? "Octave stopped working. Quit and start it again." : problem}
-          onSuggestions={() => setPanel({ type: "suggestions", projectId: ideasProject.id })}
           onBack={discussion && (() => dispatch({ type: "ideas-closed" }))}
         />
       ) : workspace && discussion && project ? (
@@ -326,7 +322,6 @@ export function App() {
               onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
               onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
               onScope: () => panes.toggle(discussion.id, "scope"),
-              onSuggestions: () => setPanel({ type: "suggestions", projectId: project.id }),
               onIdeas: () => openIdeas(project.id),
               onRecords: () => setPanel({ type: "records" }),
               onHandoff: () => setPanel({ type: "handoff" }),
@@ -380,16 +375,6 @@ export function App() {
               }}
               onReopen={(discussionId) => void ideas.show(discussionId)}
               onIdeas={openIdeas}
-            />
-          )}
-          {detail && panel.type === "suggestions" && (
-            <Suggestions
-              project={detail.projects.find(({ id }) => id === panel.projectId)!}
-              workspace={detail}
-              control={ideas}
-              coreStopped={coreStopped}
-              onIdeas={() => openIdeas(panel.projectId)}
-              onClose={close}
             />
           )}
           {detail && panel.type === "discussion" && (

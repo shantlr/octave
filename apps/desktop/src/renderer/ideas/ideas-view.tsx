@@ -5,6 +5,7 @@ import { Checkbox, Icon } from "../controls.tsx";
 import { sendKey } from "../shortcuts.ts";
 import { notesOf, pendingOf } from "./ideas-state.ts";
 import { DiscussionLink, Sources } from "./links.tsx";
+import { Suggestions } from "./suggestions.tsx";
 import { NoteEditor } from "./note-editor.tsx";
 import type { IdeasControl } from "./use-ideas.ts";
 
@@ -17,24 +18,23 @@ interface IdeasViewProps {
   control: IdeasControl;
   coreStopped: boolean;
   problem: string;
-  onSuggestions: () => void;
   /** Missing when no conversation is open. */
   onBack: (() => void) | undefined;
 }
 
 /** The notes of one project. Give it the project's ID as its key. */
-export function IdeasView({ project, ideaId, workspace, control, coreStopped, problem, onSuggestions, onBack }: IdeasViewProps) {
+export function IdeasView({ project, ideaId, workspace, control, coreStopped, problem, onBack }: IdeasViewProps) {
   const [search, setSearch] = useState("");
   const [removed, setRemoved] = useState<Idea>();
   const [failure, setFailure] = useState("");
   const notes = notesOf(workspace.ideas, project.id);
   const [draftId, setDraftId] = useState(newId);
   const [openId, setOpen] = useState(() => ideaId ?? (notes.length ? undefined : draftId));
-  const [explored, setExplored] = useState(false);
+  const [tab, setTab] = useState<"inbox" | "suggestions" | "explored">("inbox");
   const body = useRef<HTMLDivElement>(null);
   const linked = new Set(workspace.ideas.links.map(link => link.ideaId));
   const discussed = notes.filter(item => linked.has(item.id));
-  const visible = explored ? discussed : notes;
+  const visible = tab === "explored" ? discussed : notes;
   // Keep the editor mounted when the user edits away the search words.
   const found = visible.filter(item => item.id === openId || !search || matchesSearch(item, search));
   const checked = notes.filter(({ id }) => control.checked.has(id));
@@ -46,8 +46,8 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
     if (openId) body.current?.querySelector(".idea-row:has(.idea-page)")?.scrollIntoView({ block: "nearest" });
   }, [openId]);
 
-  function browse(showExplored: boolean, id?: string) {
-    setExplored(showExplored);
+  function browse(next: typeof tab, id?: string) {
+    setTab(next);
     setSearch("");
     setOpen(id);
     body.current?.scrollTo(0, 0);
@@ -56,7 +56,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
     // Reopen any unsaved first words if the first save failed.
     const id = workspace.ideas.notes.some(item => item.id === draftId) ? newId() : draftId;
     setDraftId(id);
-    browse(false, id);
+    browse("inbox", id);
     if (openId === id) body.current?.querySelector<HTMLTextAreaElement>(".idea-page textarea")?.focus({ preventScroll: true });
   }
   const remove = async (gone: Idea) => {
@@ -72,7 +72,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
     setFailure(result?.status === "accepted" ? "" : "The note did not come back. Try again.");
     if (result?.status !== "accepted") return;
     setRemoved(undefined);
-    browse(false, gone.id);
+    browse("inbox", gone.id);
   };
 
   const editor = openId && (
@@ -121,9 +121,9 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
             </button>
           </div>
           <div className="idea-filters">
-            <button aria-pressed={!explored} onClick={() => browse(false)}>Inbox <small>{notes.length}</small></button>
-            <button aria-label={`${pending.length} ${pending.length === 1 ? "suggestion" : "suggestions"}`} onClick={onSuggestions}>Suggestions <small>{pending.length}</small></button>
-            <button aria-pressed={explored} onClick={() => browse(true)}>Explored <small>{discussed.length}</small></button>
+            <button aria-pressed={tab === "inbox"} onClick={() => browse("inbox")}>Inbox <small>{notes.length}</small></button>
+            <button aria-label={`${pending.length} ${pending.length === 1 ? "suggestion" : "suggestions"}`} aria-pressed={tab === "suggestions"} onClick={() => browse("suggestions")}>Suggestions <small>{pending.length}</small></button>
+            <button aria-pressed={tab === "explored"} onClick={() => browse("explored")}>Explored <small>{discussed.length}</small></button>
             <label>
               <Icon name="search" />
               <input type="search" aria-label="Search ideas" placeholder="Search ideas" value={search} onChange={({ target }) => {
@@ -132,54 +132,60 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
               }} />
             </label>
           </div>
-          <ul>
-            {(openId && !note ? [undefined, ...found] : found).map(item => {
-              if (!item) return <li key={openId} role="presentation">{editor}</li>;
-              const expanded = item.id === openId;
-              const preview = item.text.trim().replace(/^[^\n]*/, "").trim();
-              const date = new Date(item.createdAt);
-              return (
-                <li key={item.id} className="idea-row">
-                  <div className="idea-summary">
-                    <Checkbox label={`Select ${ideaTitle(item.text)}`} checked={control.checked.has(item.id)} onChange={() => control.toggle(item.id)} />
-                    <button className="idea-expand" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : item.id)}>
-                      <Icon name="disclosure" />
-                      <span>
-                        <b>{ideaTitle(item.text)}</b>
-                        {!expanded && preview && <span>{preview}</span>}
-                        <small><Icon name={item.sources.length ? "comment" : "pen"} />{describeOrigin(item, workspace)}</small>
-                      </span>
-                      <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toDateString() === new Date().toDateString() ? "Today" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time>
+          {tab === "suggestions" ? (
+            <Suggestions project={project} workspace={workspace} control={control} coreStopped={coreStopped} search={search} />
+          ) : (
+            <>
+              <ul>
+                {(openId && !note ? [undefined, ...found] : found).map(item => {
+                  if (!item) return <li key={openId} role="presentation">{editor}</li>;
+                  const expanded = item.id === openId;
+                  const preview = item.text.trim().replace(/^[^\n]*/, "").trim();
+                  const date = new Date(item.createdAt);
+                  return (
+                    <li key={item.id} className="idea-row">
+                      <div className="idea-summary">
+                        <Checkbox label={`Select ${ideaTitle(item.text)}`} checked={control.checked.has(item.id)} onChange={() => control.toggle(item.id)} />
+                        <button className="idea-expand" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : item.id)}>
+                          <Icon name="disclosure" />
+                          <span>
+                            <b>{ideaTitle(item.text)}</b>
+                            {!expanded && preview && <span>{preview}</span>}
+                            <small><Icon name={item.sources.length ? "comment" : "pen"} />{describeOrigin(item, workspace)}</small>
+                          </span>
+                          <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toDateString() === new Date().toDateString() ? "Today" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time>
+                        </button>
+                      </div>
+                      {expanded && editor}
+                    </li>
+                  );
+                })}
+              </ul>
+              {!found.length && !openId && <p className="none">{search ? "No note has these words." : "No ideas here yet."}</p>}
+              <footer>
+                {removed && (
+                  <div role="status">
+                    <span>Deleted “{ideaTitle(removed.text)}”</span>
+                    <button className="quiet" disabled={coreStopped} onClick={() => void restore(removed)}>
+                      Undo
                     </button>
                   </div>
-                  {expanded && editor}
-                </li>
-              );
-            })}
-          </ul>
-          {!found.length && !openId && <p className="none">{search ? "No note has these words." : "No ideas here yet."}</p>}
-          <footer>
-            {removed && (
-              <div role="status">
-                <span>Deleted “{ideaTitle(removed.text)}”</span>
-                <button className="quiet" disabled={coreStopped} onClick={() => void restore(removed)}>
-                  Undo
-                </button>
-              </div>
-            )}
-            {checked.length > 0 && (
-              <div>
-                <span>{checked.length} selected</span>
-                <button className="quiet" onClick={control.clearChecked}>
-                  Clear
-                </button>
-                {/* In the order of the list, which is the order on screen. */}
-                <button className="primary" disabled={coreStopped} onClick={() => void control.start(project.id, checked.map(({ id }) => id))}>
-                  Discuss selected
-                </button>
-              </div>
-            )}
-          </footer>
+                )}
+                {checked.length > 0 && (
+                  <div>
+                    <span>{checked.length} selected</span>
+                    <button className="quiet" onClick={control.clearChecked}>
+                      Clear
+                    </button>
+                    {/* In the order of the list, which is the order on screen. */}
+                    <button className="primary" disabled={coreStopped} onClick={() => void control.start(project.id, checked.map(({ id }) => id))}>
+                      Discuss selected
+                    </button>
+                  </div>
+                )}
+              </footer>
+            </>
+          )}
         </section>
       </div>
     </main>

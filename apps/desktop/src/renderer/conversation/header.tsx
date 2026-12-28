@@ -3,8 +3,6 @@ import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
 import { maxTitleLength, type Discussion, type Implementation } from "@octave/contracts";
 import { useState } from "react";
 import { Icon, Menu } from "../controls.tsx";
-import { pendingOf } from "../ideas/ideas-state.ts";
-import { SuggestionsButton } from "../ideas/links.tsx";
 import { scopeName } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { ReviewButton } from "../review/draft-comments.tsx";
@@ -16,7 +14,6 @@ export interface HeaderActions {
   onDrop: (implementation: Implementation) => void;
   onQuickFix: () => void;
   onScope: () => void;
-  onSuggestions: () => void;
   onIdeas: () => void;
   onRecords: () => void;
   onHandoff: () => void;
@@ -34,9 +31,8 @@ interface HeaderProps {
 
 export function Header({ discussion, implementation, panes, isWorking, coreStopped, selectProblem, actions }: HeaderProps) {
   const problem = useWorkspaceStore(selectProblem);
-  const workspace = useWorkspaceFields(({ ideas, projects, repositories }) => ({ ideas, projects, repositories }));
-  const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onSuggestions, onIdeas, onHandoff } = actions;
-  const pending = pendingOf(workspace.ideas, discussion.homeProjectId);
+  const workspace = useWorkspaceFields(({ projects, repositories }) => ({ projects, repositories }));
+  const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onIdeas, onHandoff } = actions;
   const [title, setTitle] = useState<string>();
   const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
   const finish = () => {
@@ -96,7 +92,6 @@ export function Header({ discussion, implementation, panes, isWorking, coreStopp
       <span className="also" role={problem ? "alert" : undefined}>
         {problem || (discussion.linkedProjectIds.length > 0 && `Also in ${discussion.linkedProjectIds.map(projectName).join(", ")}`)}
       </span>
-      {pending.length > 0 && <SuggestionsButton count={pending.length} onOpen={onSuggestions} />}
       {implementation ? (
         <>
           <div className="workspace-actions" />

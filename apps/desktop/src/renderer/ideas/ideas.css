@@ -63,9 +63,7 @@
 .discussion-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discussion-link small { flex: none; font-weight: 400; color: var(--sub); }
 
-.suggestions-button { flex: none; gap: 5px; color: var(--accent); }
 .conversation header .outline { flex: none; color: var(--ink); }
-.conversation header .suggestions-button { color: var(--accent); }
 
 .idea-tools { flex: none; width: min(810px, 100% - 48px); height: 32px; margin: 0 auto; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); }
 .idea-tools > .quiet { flex: none; margin-left: -6px; }
@@ -98,20 +96,29 @@
   .idea-page { padding-left: 0; }
 }
 
-.suggestions { width: 580px; }
-.suggestions[open] { height: min(620px, 100vh - 48px); display: flex; flex-direction: column; padding: 24px 26px 20px; }
-.suggestions h2 { padding-right: 40px; overflow-wrap: anywhere; }
-.suggestions .lead { margin-bottom: 10px; }
-.suggestion-list { flex: 1; min-height: 0; overflow-y: auto; }
-.suggestion { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 2px 10px; padding: 12px 4px; border-top: 1px solid var(--line); }
-.suggestion label { display: flex; align-items: baseline; gap: 10px; padding-top: 3px; font-weight: 600; overflow-wrap: anywhere; }
-.suggestion label input { position: relative; top: 3px; }
-.suggestion details { grid-column: 1 / -1; padding-left: 26px; }
-.suggestion summary, .suggestion-list > details summary { width: fit-content; padding: 2px 0; font-size: 12px; color: var(--sub); cursor: pointer; }
-.suggestion .sources { margin: 6px 0 2px; }
-.suggestion .quiet { font-size: 12px; }
-.dismissed > span { padding-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); text-decoration: line-through; }
-.suggestion-list > details { margin-top: 14px; }
+@container (max-width: 565px) {
+  .idea-list { padding: 18px 12px; }
+  .idea-summary { margin-left: -8px; }
+  .idea-filters button { padding-block: 5px; }
+}
+
+.suggestions { font-size: 13px; }
+.suggestion-list p { margin: 16px 4px; color: var(--sub); }
+.suggestion { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; padding: 17px 4px; border-bottom: 1px solid var(--line); }
+.suggestion label { display: flex; align-items: center; gap: 10px; font-size: 15px; letter-spacing: -.2px; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
+.suggestion label input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.suggestion details { grid-column: 1 / -1; padding-left: 26px; font-size: 12px; }
+.suggestion-list summary { width: fit-content; color: var(--sub); cursor: pointer; }
+.suggestion .sources { margin: 12px 0; }
+.suggestion .sources li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; border-left: 2px solid #dcd7ff; padding-left: 12px; }
+.suggestion .sources blockquote { flex: 1 1 180px; margin: 0; padding: 0; border: 0; color: var(--ink); }
+.suggestion .discussion-link { order: -1; min-height: 0; }
+.suggestion .quiet { height: auto; padding: 0; }
+.suggestion .quiet:hover:enabled, .suggestion-list summary:hover { background: none; color: var(--accent); }
+.dismissed > span { overflow-wrap: anywhere; color: #85899f; }
+.suggestion-list > details { padding: 14px 4px; }
+.suggestions footer { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-top: 1px solid var(--line); }
+.suggestions footer .primary { height: 36px; }
 
 .handoff-note { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 13px; }
 .brief-fields .handoff-note span { flex: 1; display: block; white-space: nowrap; text-overflow: ellipsis; }

@@ -193,7 +193,7 @@ test("discussion header keeps actions beside the title as review resizes", async
   const action = (name: string) => header.getByRole("button", { name, exact: true });
   const title = header.locator("strong");
   const clipped = () => title.evaluate((node) => node.scrollWidth > node.clientWidth);
-  await expect(action("1 suggestion")).toBeVisible();
+  await expect(action("1 suggestion")).toHaveCount(0);
   await action("Review code").click();
   await paneSettled(page);
   const divider = page.getByRole("separator", { name: "Resize review" });
@@ -207,9 +207,8 @@ test("discussion header keeps actions beside the title as review resizes", async
   };
   await drag(670);
   expect(await clipped()).toBe(false);
-  await expect(action("1 suggestion")).toHaveText("1", { useInnerText: true });
   const tooltip = (control: Locator) => control.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node, "::after").content);
-  for (const name of ["1 suggestion", "Ideas", "Knowledge", "Review code", "Handoff"]) {
+  for (const name of ["Ideas", "Knowledge", "Review code", "Handoff"]) {
     const control = action(name);
     await expect(control.locator("svg")).toBeVisible();
     await control.hover();
