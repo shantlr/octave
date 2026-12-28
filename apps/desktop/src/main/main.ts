@@ -106,7 +106,7 @@ function run(launch: Launch, paths: ProfilePaths) {
 
   const receive = (event: WorkspaceEvent) => {
     const alert = notificationFor(event, notifications, liveRuns);
-    if (alert && !isStopping && Notification.isSupported()) {
+    if (alert && !isStopping && !window?.isFocused() && Notification.isSupported()) {
       try {
         const notice = new Notification({ title: "Octave", body: alert.body });
         notice.once("click", () => {

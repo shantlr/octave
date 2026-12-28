@@ -1,7 +1,7 @@
 import { Elapsed } from "./conversation/check.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
@@ -61,19 +61,22 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
     const linked = discussion.homeProjectId !== projectId;
+    // Ring only one copy of a shared session, preferring the project on screen.
+    const activityProject = target && discussion.linkedProjectIds.includes(target.id) ? target.id : discussion.homeProjectId;
     const implementation = byDiscussion.get(discussion.id);
     const status = statuses.get(discussion.id);
     // Closed sessions stay in History, but closing one does not undo its merge.
     const work = byPlan.get(discussion.id);
     const grouped = collapsed !== undefined || work?.every(({ discussionId }) => !statuses.has(discussionId));
     const summary = grouped && summaries.get(discussion.id);
-    const ownAttention = status === "Question" || status === "New";
+    const ownAttention = status === "Question" || status === "New" || status === "Failed";
     const showSummary = !!summary && (!ownAttention || (collapsed === true && summary === "Question"));
     const check = status === "Working" && workspace?.runs.findLast(run => run.discussionId === discussion.id)?.checks?.find(item => !item.ended);
     const label = showSummary && !check ? summary : status;
     const foldedStatus = collapsed === false && showSummary && !check;
     return (
       <>
+        {projectId === activityProject && <ActivityRing status={status} selected={discussion.id === selectedId} />}
         {implementation && <Icon name="implementation" />}
         <span className="title" title={discussion.title}>{discussion.title}</span>
         {linked && (!label || foldedStatus) ? <small className="link">from {home?.name}</small> : label && (
@@ -164,6 +167,22 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
   );
 }
 
+function ActivityRing({ status, selected }: { status: string | undefined; selected: boolean }) {
+  const previous = useRef(status);
+  const ring = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const changed = previous.current !== status;
+    previous.current = status;
+    if (!changed || selected || !ring.current || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const element = ring.current;
+    element.classList.add("ring");
+    return () => element.classList.remove("ring");
+  }, [status, selected]);
+
+  if (status !== "New" && status !== "Question" && status !== "Failed") return null;
+  return <span key={status} aria-hidden="true" ref={ring} data-activity={status} />;
+}
+
 function statusOf(discussionId: string, { runs, requests, implementations }: WorkspaceSnapshot, unread: ReadonlySet<string>) {
   if (requests.some((request) => request.discussionId === discussionId && request.status === "pending")) return "Question";
   const implementation = implementations.find((candidate) => candidate.discussionId === discussionId);
@@ -171,8 +190,8 @@ function statusOf(discussionId: string, { runs, requests, implementations }: Wor
   if (preparation) return preparation;
   const latest = runs.findLast((run) => run.discussionId === discussionId);
   if (latest?.status === "streaming" || latest?.status === "stopping") return "Working";
-  if (unread.has(discussionId)) return "New";
   if (latest?.status === "failed") return "Failed";
+  if (unread.has(discussionId)) return "New";
   return latest?.status === "interrupted" ? "Interrupted" : implementation ? "Open" : "";
 }
 

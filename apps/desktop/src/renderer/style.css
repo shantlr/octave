@@ -48,7 +48,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .project-heading:not(:hover) > .quiet:not(:focus-visible, :has(+ :popover-open)),
   .reply:not(:hover) > .byline > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
 }
-.projects { flex: 1; min-height: 0; overflow-y: auto; }
+.projects { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
 .project-heading { display: flex; align-items: center; padding: 7px 0 1px; }
 .projects h2 { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 4px 8px; font-size: 14px; font-weight: 620; }
 .projects h2 span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -87,8 +87,20 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .discussion [data-status="Working"]:not([aria-hidden="true"]) svg { animation: turning 1.4s linear infinite; }
 }
 .discussion:has(:is([data-status="New"], [data-status="Question"]):not([aria-hidden="true"])) { color: #22223c; font-weight: 600; }
-.discussion small:is([data-status="New"], [data-status="Question"]) { padding: 3px 8px; border-radius: 10px; color: white; background: var(--accent); }
+.discussion small:is([data-status="New"], [data-status="Question"], [data-status="Failed"]) { padding: 3px 8px; border-radius: 10px; font-weight: 550; line-height: 14px; color: white; background: var(--accent); }
 .discussion small[data-status="Question"] { color: #88420a; background: #ffebcd; }
+.discussion small[data-status="Failed"] { color: #a62334; background: #ffe4e7; }
+.discussion [data-activity] { position: absolute; pointer-events: none; opacity: 0; border: 2px solid #5945b6; z-index: 1; }
+.discussion [data-activity="Question"] { border-color: #d17512; }
+.discussion [data-activity="Failed"] { border-color: #c52e39; }
+@media (prefers-reduced-motion: no-preference) {
+  .discussion .ring { animation: activity-ring 820ms cubic-bezier(.16,.68,.35,1); }
+}
+@keyframes activity-ring {
+  from { inset: 1px; border-radius: 8px; opacity: .85; }
+  45% { opacity: .45; }
+  to { inset: -5px; border-radius: 13px; opacity: 0; }
+}
 .session-parent { position: relative; }
 .session-parent .discussion::before { display: none; }
 .session-parent small[aria-hidden="true"] { opacity: 0; max-width: 0; margin-left: -7px; padding: 0; }
@@ -99,7 +111,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .session-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sessions { display: grid; grid-template-rows: 1fr; opacity: 1; }
 .sessions[inert] { grid-template-rows: 0fr; opacity: 0; }
-.sessions > ul { min-width: 0; min-height: 0; overflow: clip; }
+.sessions > ul { min-width: 0; min-height: 0; overflow: clip; overflow-clip-margin: 5px; }
 .sessions .discussion { outline-offset: -2px; }
 .sessions[inert] .discussion { transform: translateY(-5px); }
 .sessions .discussion::before { content: ""; position: absolute; left: 18px; top: 0; width: 12px; height: 17px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; background: none; }

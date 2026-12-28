@@ -1084,3 +1084,82 @@ test("reorder discussions within one project without opening them", async ({ lab
   await again.screenshot("new-discussions-first");
   await again.quit();
 });
+
+for (const focused of [true, false]) {
+  test(`session activity while Octave is ${focused ? "focused" : "in the background"}`, async ({ lab }) => {
+    const octave = await lab.open("session-activity");
+    const { page, app } = octave;
+    // The test window stays hidden. Capture notifications without sending them to the OS.
+    await app.evaluate(({ BrowserWindow, Notification }, focused) => {
+      BrowserWindow.getAllWindows()[0]!.isFocused = () => focused;
+      Notification.isSupported = () => true;
+      const notices: string[] = [];
+      Object.assign(globalThis, { notices });
+      Notification.prototype.show = function () { notices.push(this.body); };
+    }, focused);
+    await page.evaluate(async focused => {
+      Object.assign((globalThis as unknown as { document: object }).document, { hasFocus: () => focused });
+      await (globalThis as unknown as { octave: OctaveBridge }).octave.notifications({ attention: true, completed: true });
+    }, focused);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const divider = page.getByRole("separator", { name: "Resize sidebar" });
+    for (let i = 0; i < 7; i++) await divider.press("ArrowRight");
+    await octave.row("Octave", "Agent diagnostics").click();
+    await page.mouse.move(500, 300);
+    const row = octave.row("Octave", "Passenger types");
+    const ring = row.locator("[data-activity]");
+    const allRings = page.locator("[data-activity]");
+    type RingAnimation = { pause(): void; currentTime: number; effect: { getTiming(): { duration: number } } };
+    async function check(status: string) {
+      await expect(row).toContainText(status);
+      await expect(allRings).toHaveCount(1);
+      const durations = await ring.evaluate(element => element.getAnimations().map((animation: RingAnimation) => {
+        animation.pause();
+        animation.currentTime = 120;
+        return animation.effect.getTiming().duration;
+      }));
+      expect(durations).toEqual(focused ? [820] : []);
+      if (focused && process.env["OCTAVE_SCREENSHOTS"]) {
+        await page.locator(".sidebar").screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], status + ".png") });
+      }
+    }
+    await octave.deliver(6);
+    await check("Question");
+    await row.click();
+    expect(await allRings.evaluateAll(elements => elements.flatMap(el => el.getAnimations()))).toEqual([]);
+    await page.getByRole("button", { name: "Allow once" }).click();
+    await octave.row("Octave", "Agent diagnostics").click();
+    await octave.deliver(3);
+    await check("New");
+    if (focused) {
+      await ring.evaluate(element => element.getAnimations()[0].finish());
+      await expect(ring).toHaveCSS("opacity", "0");
+      await expect(row).toContainText("New");
+    }
+    expect(await app.evaluate(() => (globalThis as unknown as { notices: string[] }).notices)).toEqual(
+      focused ? [] : ["An agent needs your permission.", "An agent finished replying."],
+    );
+    // Replay a failure after partial output has already marked the discussion unread.
+    const snapshot = await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace());
+    const run = snapshot.runs.find(run => run.id === checkoutRun)!;
+    const change = async (status: string) => {
+      await app.evaluate(({ BrowserWindow }, { channel, event }) => {
+        BrowserWindow.getAllWindows()[0]!.webContents.send(channel, event);
+      }, { channel: channels.workspaceEvent, event: { type: "run.changed", sequence: ++snapshot.sequence, run: { ...run, status } } });
+    };
+    await change("failed");
+    await check("Failed");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await change("streaming");
+    await expect(row).toContainText("Working");
+    await change("completed");
+    await expect(row).toContainText("New");
+    expect(await ring.evaluate(el => el.getAnimations().length)).toBe(0);
+    await row.click();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await change("failed");
+    await expect(row).toContainText("Failed");
+    expect(await allRings.evaluateAll(elements => elements.flatMap(el => el.getAnimations()))).toEqual([]);
+    await octave.quit();
+  });
+}
