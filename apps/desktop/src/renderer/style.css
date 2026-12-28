@@ -48,8 +48,6 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 
 .sidebar { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; background: var(--side); }
 .brand { height: 60px; flex: none; display: flex; align-items: center; padding-left: 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.7px; }
-/* The only gap. Another one before the buttons would not fit in the narrowest sidebar. */
-.brand img { margin-right: 9px; }
 .new-discussion { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 11px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); font-weight: 550; }
 .new-discussion small { font-size: 12px; margin-left: auto; color: var(--sub); font-weight: 400; }
 .new-discussion:hover:enabled { background: var(--bubble); }

@@ -2,6 +2,8 @@
 
 ## Design and review changes
 
+For sidebar logo changes, use [Octave logo motion](.agents/skills/octave-logo-motion/SKILL.md) and its interactive reference.
+
 When a mockup is provided, match it closely unless the person asks for a departure. Compare the running UI side by side with the mockup at the same size and in the same states. Check layout, spacing, typography, colors and interactions. Fix discrepancies within scope and verify again. If the reference is unavailable, say what remains unverified.
 
 Use the [engineering principles and review checklist](docs/engineering-principles.md) when designing or reviewing a change. Split code where responsibilities or state lifetimes differ. Treat file size as a prompt to inspect the code. Check what happens to user input when an operation fails, arrives late or outlives its screen.

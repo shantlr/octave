@@ -51,7 +51,7 @@ test("concurrent streams, typing and status changes", async () => {
       disconnect() {}
     },
   );
-  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
   const getWorkspace = vi.fn(async () => snapshot);
   const disk = new Map<string, string>();
   const saveDraft = vi.fn(async (id: string, text: string) => {

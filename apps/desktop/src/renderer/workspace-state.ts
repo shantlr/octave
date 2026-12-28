@@ -63,9 +63,9 @@ export type Action =
 export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
 
 /** The selected discussion is on screen, not covered by a page. */
-const showsDiscussion = ({ projectAt, ideasAt, newProjectVisit }: WorkspaceState) => !projectAt && !ideasAt && newProjectVisit === undefined;
+export const showsDiscussion = ({ projectAt, ideasAt, newProjectVisit }: WorkspaceState) => !projectAt && !ideasAt && newProjectVisit === undefined;
 
-function visibleThread({ selectedId, tabs, workspace }: WorkspaceState) {
+export function visibleThread({ selectedId, tabs, workspace }: WorkspaceState) {
   const tab = selectedId && tabs?.[selectedId];
   return tab && isOpen(workspace, tab) ? tab : selectedId;
 }

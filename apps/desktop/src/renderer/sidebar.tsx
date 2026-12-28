@@ -13,7 +13,7 @@ import { useSessionClose } from "./session-close.tsx";
 import { useSessionNotes } from "./session-notes.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
 import { ariaKeys, label, newDiscussion, settingsKey } from "./shortcuts.ts";
-import mark from "../../../../docs/brand/octave-mark.svg";
+import { OctaveLogo } from "./logo/octave-logo.tsx";
 import { Icon, Menu, Tile } from "./controls.tsx";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { ResizeHandle } from "./resize-handle.tsx";
@@ -93,7 +93,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
     <>
       <nav ref={nav} className="sidebar" aria-label="Workspace" style={{ width: width.current }}>
         <div className="brand">
-          <img src={mark} alt="" width="36" height="22" />
+          <OctaveLogo />
           Octave
           <div className="brand-actions">
             {updateHint && (

@@ -1,0 +1,109 @@
+.octave-logo {display:grid;place-content:center;margin-right:9px;padding:0;width:48px;height:46px;flex:none}
+.octave-logo .logo {display:block;width:calc(48px * 1.318);height:auto;overflow:visible;transform:translateY(-5%)}
+.brand {container-type:inline-size}
+@container (width < 182px) {
+  .octave-logo { margin-right:4px }
+  .brand .brand-actions { gap:0 }
+  .brand .brand-actions > button {width:26px}
+}
+@media (prefers-reduced-motion:no-preference) {
+.octave-logo .float  { animation: octave-hover 3.6s ease-in-out infinite }
+.octave-logo .face circle  { transform-box:fill-box;transform-origin:center;animation:octave-blink 7.2s ease-in-out infinite }
+}
+@keyframes octave-hover {0%,100%{transform:translateY(10px)}50%{transform:translateY(-13px)}}
+
+@keyframes octave-blink {0%,24%,27%,82%,85%,100%{transform:scaleY(1)}25.3%,83.3%{transform:scaleY(.13)}}
+.octave-logo .pose,.octave-logo .face,.octave-logo .awake,.octave-logo .sleepy,.octave-logo .effect,.octave-logo .bounce {transition:transform 520ms cubic-bezier(.22,.7,.25,1),opacity 380ms ease}
+.octave-logo .pose,.octave-logo .bounce {transform-origin:665px 369px}
+.octave-logo .awake{transform-origin:738px 241px}
+.octave-logo .sleepy,.octave-logo .effect {opacity:0}
+.octave-logo .effect{transform:translateY(45px) scale(.65);transform-box:fill-box;transform-origin:center}
+.octave-logo[data-pose=working] .pose {transform:translateY(24px) scale(1.02,.96)}
+.octave-logo[data-pose=working] .face {transform:translate(-19px,-35px)}
+.octave-logo[data-pose=finished] .pose {transform:translateY(-55px) rotate(-7deg)}
+.octave-logo:is([data-pose=calm],[data-pose=sleep-moon]) .pose {transform:translateY(48px) scale(1.04,.92);transition-duration:1s}
+.octave-logo:is([data-pose=calm],[data-pose=sleep-moon]) .awake {transform:scaleY(.08);opacity:0}
+.octave-logo:is([data-pose=calm],[data-pose=sleep-moon]) .sleepy {opacity:1}
+.octave-logo[data-pose=working][data-mode="standard"] .dots,.octave-logo[data-pose=finished] .stars,.octave-logo[data-pose=sleep-moon] .moon {opacity:1;transform:none}
+.octave-logo .pose {rotate:var(--bank,0deg);translate:var(--shiver,0px) var(--bob,0px)}
+.octave-logo .face {translate:var(--gaze,0px) var(--chin,0px)}
+.octave-logo .dots circle {opacity:.55}
+.octave-logo .dots circle:first-child {transform:translateY(var(--a,0px));opacity:var(--oa,.55)}
+.octave-logo .dots circle:nth-child(2) {transform:translateY(var(--b,0px));opacity:var(--ob,.55)}
+.octave-logo .dots circle:last-child {transform:translateY(var(--c,0px));opacity:var(--oc,.55)}
+.octave-logo .surprise {opacity:0;transform-origin:746px 320px;transform:scale(.5);transition:opacity 130ms,transform 220ms}
+.octave-logo .face>path:last-child {transition:opacity 130ms,d 340ms ease}
+.octave-logo[data-pose=working][data-mode="thought"] .face>path:last-child {d:path("M715 313 C728 315 744 311 756 308")!important;stroke-width:22}
+.octave-logo[data-pose=working][data-mode="thought"] .awake circle {animation:none}
+.octave-logo:not(.reduced)[data-pose=working][data-mode="thought"] .awake {transform:scaleY(calc(1 - var(--rest,0)*.92));opacity:calc(1 - var(--rest,0));transition-duration:65ms}
+.octave-logo:not(.reduced)[data-pose=working][data-mode="thought"] .sleepy {opacity:var(--rest,0);transition-duration:65ms}
+.octave-logo[data-pose=working][data-mode="thought"] .pose {transform:translateY(14px) rotate(-3deg)}
+.octave-logo[data-pose=working][data-mode="skeptical"] .pose {transform:translateY(20px) rotate(0deg)}
+.octave-logo[data-pose=working][data-mode="eureka"] .face>path:last-child {opacity:0;transition-delay:360ms}
+.octave-logo[data-pose=working][data-mode="eureka"] .surprise {opacity:1;transform:scale(1);transition-delay:360ms}
+.octave-logo[data-pose=working][data-mode="eureka"] .awake {transform:scaleY(var(--squint,1))}
+.octave-logo .burst {opacity:var(--flash,0);transform-origin:675px 75px;transform:scale(var(--sizeofburst,.1))}
+.octave-logo .dots circle {r:32px}
+.octave-logo.reduced .dots circle {opacity:1}
+.octave-logo[data-pose=finished] .stars path {transform-box:fill-box;transform-origin:center;animation:octave-shine 1.4s ease-in-out infinite alternate}
+.octave-logo[data-pose=finished] .stars g:last-child path{animation-delay:-1s}
+@keyframes octave-shine{to{transform:scale(.55) rotate(20deg)}}
+.octave-logo.lift .bounce {transform:translateY(-70px) scale(.97,1.05);transition-duration:360ms}
+.octave-logo.reduced .logo * {transition:none!important;animation:none!important}
+.octave-logo .face>path:last-child {d:path("M707 314 C729 345 770 340 790 300");stroke-width:24}
+.octave-logo .face circle {r:30px}
+.octave-logo .sleepy {stroke-width:21}
+.octave-logo .face,.octave-logo .awake {transition-duration:260ms}
+.octave-logo[data-pose=waking] .pose {transform:translateY(60px) scale(1.11,.79);transition-duration:180ms}
+.octave-logo[data-pose=waking] .awake {opacity:0;transform:scaleY(.08)}
+.octave-logo[data-pose=waking] .sleepy {opacity:1}
+.octave-logo[data-pose=stretching] .pose {transform:translateY(-76px) rotate(-6deg) scale(.93,1.14);transition-duration:370ms}
+.octave-logo[data-pose=stretching] .awake {transform:scale(1.23)}
+.octave-logo[data-pose=blinking] .awake {transform:scaleY(.07);transition-duration:110ms}
+.octave-logo[data-pose=blinking] .pose {transform:translateY(-24px) rotate(3deg);transition-duration:230ms}
+.octave-logo[data-pose=waiting] .pose {transform:rotate(-13deg)}
+.octave-logo[data-pose=waiting] .face {transform:translate(65px,-34px)}
+.octave-logo[data-pose=waiting] .question,.octave-logo[data-pose=interrupted] .alert {opacity:1;transform:none}
+.octave-logo[data-pose=interrupted] .pose {transform:translateY(28px) scale(1.04,.91)}
+.octave-logo[data-pose=interrupted] .logo .face>path:last-child {d:path("M707 336 C729 300 770 300 790 328")!important}
+.octave-logo[data-pose=reading] .pose {transform:rotate(3deg) translateY(12px)}
+.octave-logo[data-pose=reading] .face {transform:translate(8px,52px)}
+.octave-logo[data-pose=curious] .pose {transform:translate(var(--x),var(--y)) rotate(var(--angle))}
+.octave-logo[data-pose=curious] .face {transform:translate(var(--look),var(--down))}
+.octave-logo[data-pose=waving] .face {transform:translate(26px,-9px)}
+.octave-logo .bounce {translate:var(--greet-x,0px) var(--greet-y,0px);rotate:var(--greet-roll,0deg)}
+.octave-logo .warmth {opacity:0;transition:opacity 720ms ease-out;pointer-events:none}
+.octave-logo.cooling .warmth {transition:opacity 1250ms ease-in-out}
+.octave-logo.cooling .pose {transition:transform 930ms ease-in-out}
+.octave-logo.cooling .face {transition:transform 760ms ease-in-out 285ms}
+.octave-logo.cooling .pressed-eyes {transition:opacity 210ms ease 335ms}
+.octave-logo.cooling .awake {transition:opacity 260ms ease 370ms,transform 420ms ease 345ms}
+.octave-logo.cooling .face>path:last-child {transition:d 620ms ease 120ms}
+.octave-logo.cooling .dots {transition:opacity 470ms ease 760ms,transform 540ms ease 700ms}
+.octave-logo[data-pose=working][data-mode="overheating"] .warmth {opacity:1;transition-duration:1050ms}
+.octave-logo[data-pose=working][data-mode="overheating"] .pose {transform:translateY(17px)}
+.octave-logo[data-pose=working][data-mode="overheating"] .face {transform:translate(-5px,8px)}
+.octave-logo[data-pose=working][data-mode="overheating"] .awake {transform:scaleY(.08);opacity:0}
+.octave-logo .pressed-eyes {opacity:0;transition:opacity 190ms ease;stroke:#390c49;stroke-width:14;fill:none;stroke-linecap:round}
+.octave-logo .pressed-eyes {stroke-width:17}
+.octave-logo[data-pose=working][data-mode="overheating"] .pressed-eyes {opacity:1;transition-delay:65ms}
+.octave-logo[data-pose=working][data-mode="overheating"] .face>path:last-child {d:path("M716 317 C730 301 759 299 780 311")!important}
+.octave-logo[data-pose=working][data-mode="thought"] .face {transform:translate(-8px,-10px)}
+.octave-logo[data-pose=working][data-mode="skeptical"] .face>path:last-child {d:path("M715 313 C737 309 756 309 781 312")!important;stroke-width:24}
+.octave-logo .awake circle {transition:clip-path 180ms ease,translate 200ms ease;clip-path:inset(0 0 0 0);transform-box:fill-box;transform-origin:center}
+.octave-logo[data-pose=working][data-mode="skeptical"] .awake circle {animation:none}
+.octave-logo[data-pose=working][data-mode="skeptical"] .awake circle:first-child {clip-path:inset(var(--lid1,0%) 0 0 0);translate:0 var(--eye1,0px)}
+.octave-logo[data-pose=working][data-mode="skeptical"] .awake circle:last-child {clip-path:inset(var(--lid2,0%) 0 0 0);translate:0 var(--eye2,0px)}
+.octave-logo[data-pose=working][data-mode="skeptical"] .face {transform:translate(-12px,-3px)}
+.octave-logo .wisps {opacity:0;transition:opacity 260ms ease;pointer-events:none}
+.octave-logo[data-pose=working][data-mode="overheating"]:not(.reduced) .wisps {opacity:1}
+.octave-logo .wisps ellipse {opacity:0;transform-box:fill-box;transform-origin:center}
+.octave-logo[data-pose=working][data-mode="overheating"]:not(.reduced) .wisps ellipse {animation:octave-drift 4.5s linear infinite}
+.octave-logo[data-pose=working][data-mode="overheating"] .wisps ellipse+ellipse {animation-delay:.46s;--drift:1}
+@keyframes octave-drift{
+ 0%,24%{opacity:0;transform:translate(0,0) scale(.38,.55)}
+ 34%{opacity:.2;transform:translate(0,-34px) scale(.64,.83)}
+ 45%{opacity:.135;transform:translate(calc(var(--drift,-1)*12px),-74px) scale(.94,1.08)}
+ 56%{opacity:.055;transform:translate(calc(var(--drift,-1)*19px),-110px) scale(1.25,1.14)}
+ 70%,100%{opacity:0;transform:translate(calc(var(--drift,-1)*24px),-151px) scale(1.54,1.18)}
+}
