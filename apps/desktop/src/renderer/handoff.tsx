@@ -96,7 +96,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
     }
   }
   const submitting = useRef<((revision: BriefRevision) => void) | null>(null);
-  const canApprove = !!brief.goal.trim() && !busy && !pending;
+  const canApprove = !brief.openQuestions.trim() && !!brief.goal.trim() && !busy && !pending;
   const approve = async (after = onImplement) => {
     if (!canApprove || submitting.current) return;
     if (isApproved && lastRevision) return after(lastRevision);
@@ -238,6 +238,9 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
                 {markdown}
               </pre>
             )}
+            {brief.openQuestions.trim() && <div>
+              Resolve the open questions in the brief or <button className="outline" onClick={() => change({ parked: [brief.parked, brief.openQuestions].filter(Boolean).join("\n"), openQuestions: "" })}>Park all for later</button>
+            </div>}
             {/* An answer to a button takes the place of the state for a moment, so nothing below moves. */}
             <p className="brief-ready-state" role="status">
               {busy ? "Generating brief…" : status || readyState}

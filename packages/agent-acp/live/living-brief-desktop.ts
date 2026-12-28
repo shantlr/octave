@@ -17,7 +17,7 @@ import { forget, settle } from "./agents.ts";
 
 /**
  * When real agents write the brief of a discussion, and what they do with the edits and comments of the person, in a hidden, disposable Octave.
- * Eight short messages in three discussions for each agent. `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
+ * Short messages in three discussions and a focused thread for each agent. `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
  */
 const { values } = parseArgs({ options: { only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 250_000;
@@ -83,8 +83,8 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
       await message().press("ControlOrMeta+Enter");
       await until("the start", async () => (await newest()) !== undefined, 30_000);
       discussionId = (await newest())!.discussionId;
-      const { homeProjectId } = (await workspace()).discussions.find(({ id }) => id === discussionId)!;
-      file = join(profile.root, "projects", homeProjectId, "discussions", discussionId, "workspace", "brief", "brief.md");
+      const { homeProjectId, focus } = (await workspace()).discussions.find(({ id }) => id === discussionId)!;
+      file = join(profile.root, "projects", homeProjectId, "discussions", focus?.mainId ?? discussionId, "workspace", "brief", focus ? `thread-${discussionId}.md` : "brief.md");
       if (values.rehearse && written !== undefined) {
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, written);
@@ -108,7 +108,8 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
     const state = await workspace();
     const reply = state.entries.filter(({ runId, role }) => runId === run.id && role === "agent").map((entry) => entry.text).join("\n");
     console.log(`     | ${reply.trim().slice(0, 600).replaceAll("\n", "\n     | ")}`);
-    const brief = state.briefs[discussionId] ?? emptyBrief;
+    const owner = state.discussions.find(d => d.id === discussionId)?.focus?.mainId ?? discussionId;
+    const brief = state.briefs[owner] ?? emptyBrief;
     return { reply, brief, text: documentText(brief), hasUpdate: state.briefWork.updates.some(({ runId }) => runId === run.id) };
   };
   return { send, hasFile: () => existsSync(file), read: () => readFileSync(file, "utf8"), id: () => discussionId };
@@ -118,17 +119,19 @@ const show = (text: string) => console.log(`     > ${text.replaceAll("\n", "\n  
 async function run(who: string, selection: AgentSelection) {
   console.log(`--- ${who}: a vague start, the words that override, edits and comments`);
   const long = await startDiscussion(selection);
-  const vague = await long.send("a vague thought", "The list of trips in our app annoys people somehow. Any thoughts?");
-  check("no brief for a vague thought", !long.hasFile() && vague.text === "");
+  const vague = await long.send("a vague thought", "The list of trips in our app annoys people somehow. Who is affected is still an open question. Any thoughts?", "## Open questions\n- Who is affected?\n");
+  show(vague.text);
+  check("a vague thought captures the question without committing to a solution", !!vague.brief.openQuestions && !vague.brief.acceptanceChecks);
   check("it asks what is unclear", values.rehearse || vague.reply.includes("?"));
-  const exploring = await long.send("keep exploring", "Let's keep exploring. People cannot find old trips, so a search field above the list that filters by city could help. Do you see a downside?");
-  check("no brief while the person wants to explore", !long.hasFile() && exploring.text === "");
+  const exploring = await long.send("keep exploring", "Let's keep exploring. People cannot find old trips, so a search field above the list that filters by city could help. Do you see a downside?", vague.text);
+  show(exploring.text);
+  check("exploration preserves the unanswered question and leaves the solution undecided", exploring.brief.openQuestions.includes(vague.brief.openQuestions.split("\n")[0]!) && !exploring.brief.acceptanceChecks);
   const first = await long.send("start the brief", "Good, the search field by city it is. Start the brief.", "People find old trips with a search field above the list that filters by city.\n\n## Open questions\n- Are accents ignored?\n\n## Acceptance checks\n- [ ] Typing a city shows only its trips\n");
   show(first.text);
   check("the words of the person start it", long.hasFile() && first.hasUpdate && first.brief.goal !== "" && first.brief.acceptanceChecks !== "");
   check("nothing is approved", !(await workspace()).briefWork.revisions.some(({ discussionId }) => discussionId === long.id()));
 
-  const edited = { ...first.brief, acceptanceChecks: `${first.brief.acceptanceChecks}\n- The field has a violet border` };
+  const edited = { ...first.brief, openQuestions: "", parked: [first.brief.parked, first.brief.openQuestions].filter(Boolean).join("\n"), acceptanceChecks: `${first.brief.acceptanceChecks}\n- The field has a violet border` };
   const state = await workspace();
   const markdown = renderBrief({ discussion: state.discussions.find(({ id }) => id === long.id())!, projects: state.projects, decisions: state.decisions, brief: edited });
   const saved = await page.evaluate(async ([id, brief, text, revisionId]) => {
@@ -170,6 +173,18 @@ async function run(who: string, selection: AgentSelection) {
   const settled = await emerging.send("a direction", "A red dot before the name of a delayed trip, only in the list, and a tooltip with the new time. Yes, let's do that.", "Delayed trips have a red dot.\n\n## Acceptance checks\n- [ ] The tooltip has the new time\n");
   show(settled.text);
   check("a clear direction has a brief without anyone asking for it", settled.hasUpdate && /red dot/i.test(settled.text));
+  const mainId = emerging.id();
+  const question = "Which time zone should the tooltip use?";
+  await page.evaluate(async ([mainId, id, question, brief]) => {
+    const bridge = (globalThis as unknown as Global).octave;
+    const project = (await bridge.getWorkspace()).discussions.find(d => d.id === mainId)!.homeProjectId;
+    await bridge.saveBrief(mainId, { ...brief, openQuestions: question });
+    await bridge.createDiscussion(id, project, "Time zone", { mainId, question });
+  }, [mainId, `discussion-${newId()}`, question, settled.brief] as const);
+  await button("Time zone").click();
+  const answered = await emerging.send("focused answer", "Decision for the tooltip: use UTC. Update the brief and summarize briefly.", settled.text + "\n- Show UTC");
+  check("the focused thread settles the question in Main", answered.hasUpdate && answered.text.includes("UTC") && !answered.text.includes(question));
+  check("only the user finishes", await button("Finish thread").isVisible());
   // The project knowledge names the brief that was approved above. It once ended up in this one.
   check("the briefs of the other discussions stay out of it", ![direct.brief, settled.brief].some(({ goal, acceptanceChecks }) => /escape|green|border|by city/i.test(goal + acceptanceChecks)));
 }

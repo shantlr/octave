@@ -31,6 +31,7 @@ export interface Selected {
 }
 
 interface StudioOptions {
+  active?: import("@octave/contracts").Discussion | undefined;
   panes: DiscussionPanes;
 }
 
@@ -60,7 +61,8 @@ export function useMarkup(revisionId: string | undefined, digest?: string) {
 }
 
 /** Everything about the Studio that outlives its pane. */
-export function useStudio({ panes }: StudioOptions) {
+export function useStudio({ panes, active }: StudioOptions) {
+  const viewId = (id: string) => active?.focus?.mainId === id ? active.id : id;
   const changeDraft = useWorkspaceStore(state => state.changeDraft);
   const [views, setViews] = useState<Readonly<Record<string, View>>>({});
   const [viewport, setViewport] = useState<Viewport>("auto");
@@ -70,7 +72,7 @@ export function useStudio({ panes }: StudioOptions) {
   /** Changes with every move of the pointer, so it is not part of the state. */
   const [canvases] = useState(() => new Map<string, CanvasMemory>());
   const isBusy = useRef(false);
-  const change = (discussionId: string, next: View) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], notice: undefined, ...next } }));
+  const change = (discussionId: string, next: View) => setViews((current) => ({ ...current, [viewId(discussionId)]: { ...current[viewId(discussionId)], notice: undefined, ...next } }));
   const problem = (discussionId: string, text: string) => change(discussionId, { notice: { text, isProblem: true } });
   /** A second click while the first is being saved would make the same design twice. */
   const once = async <Result,>(work: () => Promise<Result>) => {
@@ -91,7 +93,7 @@ export function useStudio({ panes }: StudioOptions) {
     const html = await readMarkup(revision.id);
     const state = useWorkspaceStore.getState();
     if (html === undefined || !state.workspace) return undefined;
-    const whole = withSelectedDesign(design, message, hasPage({ runs: state.runs, entries: entriesOf(revision.discussionId)(state) }, revision.discussionId, backendId, html) ? "sent" : { html });
+    const whole = withSelectedDesign(design, message, hasPage({ runs: state.runs, entries: entriesOf(viewId(revision.discussionId))(state) }, viewId(revision.discussionId), backendId, html) ? "sent" : { html });
     return whole.length > maxMessageLength ? withSelectedDesign(design, message, "too-long") : whole;
   };
   // Read the saved target and receiver together, even if the pane has since switched discussions.
@@ -122,14 +124,14 @@ export function useStudio({ panes }: StudioOptions) {
   };
 
   return {
-    view: (discussionId: string): View => views[discussionId] ?? {},
+    view: (discussionId: string): View => views[viewId(discussionId)] ?? {},
     isOpen: (discussionId: string) => panes.isOpen(discussionId, "studio"),
     close: panes.close,
     toggle: (discussionId: string) => panes.toggle(discussionId, "studio"),
     /** What the next message is about. */
     selected: (designs: Designs, discussionId: string): Selected | undefined => {
       if (!panes.isOpen(discussionId, "studio")) return undefined;
-      const { selected } = lookAt(designs, views[discussionId] ?? {});
+      const { selected } = lookAt(designs, views[viewId(discussionId)] ?? {});
       return selected && { revision: selected, design: { label: designs.label(selected), title: selected.title, path: selected.studio?.path ?? null } };
     },
     /** The message with the selected revision in front. A page without a file goes along once for each agent. Undefined when it could not be read. */
@@ -143,7 +145,10 @@ export function useStudio({ panes }: StudioOptions) {
     /** What the next message is about, without leaving the canvas. */
     select: (revision: DesignRevision) => change(revision.discussionId, { revisionId: revision.id }),
     setHistories: (discussionId: string, change: (open: readonly string[]) => readonly string[]) =>
-      setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], openHistories: change(current[discussionId]?.openHistories ?? []) } })),
+      setViews((current) => {
+        const id = viewId(discussionId);
+        return { ...current, [id]: { ...current[id], openHistories: change(current[id]?.openHistories ?? []) } };
+      }),
     focusFlow: (discussionId: string, flow?: string) => change(discussionId, { flow }),
     organize: (revision: DesignRevision, operation: string, target = "") =>
       once(async () => {
@@ -152,7 +157,7 @@ export function useStudio({ panes }: StudioOptions) {
       }),
     startPaste: (discussionId: string) => change(discussionId, { screen: "paste" }),
     setPasted: (discussionId: string, pasted: string) => change(discussionId, { pasted }),
-    leavePaste: (discussionId: string) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], screen: undefined, notice: undefined } })),
+    leavePaste: (discussionId: string) => setViews((current) => ({ ...current, [viewId(discussionId)]: { ...current[viewId(discussionId)], screen: undefined, notice: undefined } })),
     viewport,
     setViewport,
     paneWidth,
@@ -169,16 +174,16 @@ export function useStudio({ panes }: StudioOptions) {
     /** The copy becomes the current revision. The canvas stays open and shows it there. */
     branch: (from: DesignRevision, isOnCanvas = false) =>
       once(async () => {
-        const selectedId = views[from.discussionId]?.revisionId;
+        const selectedId = views[viewId(from.discussionId)]?.revisionId;
         const result = await window.octave.designs.branch(`design-${crypto.randomUUID()}`, from.id).catch(() => undefined);
         if (result?.status !== "accepted") return problem(from.discussionId, "The new direction was not saved. Try again.");
         const { revisionId } = result;
         if (!isOnCanvas) change(from.discussionId, { revisionId, screen: "revision" });
         // Someone may have opened a card while the copy was saved. Then that stays, and the copy waits on the canvas.
         else setViews((current) => {
-          const now = current[from.discussionId];
+          const now = current[viewId(from.discussionId)];
           const hasStayed = now?.screen !== "revision" && now?.screen !== "paste" && now?.revisionId === selectedId;
-          return hasStayed ? { ...current, [from.discussionId]: { ...now, notice: undefined, revisionId } } : current;
+          return hasStayed ? { ...current, [viewId(from.discussionId)]: { ...now, notice: undefined, revisionId } } : current;
         });
         return revisionId;
       }),
@@ -200,7 +205,7 @@ export function useStudio({ panes }: StudioOptions) {
       if (!workspace) return;
       // The Studio only sees the files of a discussion. The checkout of an implementation has none for it, so the person pastes a page from there.
       const asksForText = workspace.implementations.some((item) => item.discussionId === discussionId);
-      await changeDraft(discussionId, (draft) => {
+      await changeDraft(viewId(discussionId), (draft) => {
         const { text, cursor: at } = askInDraft(draft, request, asksForText);
         if (text.length > maxMessageLength) return void problem(discussionId, "Your message is too long for this request.");
         setCursor({ discussionId, at });

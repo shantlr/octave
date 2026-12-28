@@ -68,7 +68,8 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   const ready = available && comments !== undefined && !isTooLong;
   const canSend = ready && whole.trim() !== "";
   const latest = activity.runs.at(-1);
-  const choices = available && !live && written.isLoaded && !draft && latest?.status === "completed" && latest.id === replySlot?.dataset.reply ? latest.quickReplies : undefined;
+  const suggested = available && !live && written.isLoaded && !draft && latest?.status === "completed" && latest.id === replySlot?.dataset.reply ? latest.quickReplies : undefined;
+  const choices = discussion.focus ? suggested?.filter(choice => choice !== "Finish thread" && choice !== "Keep discussing") : suggested;
   const send = async (choice?: string) => {
     const backendId = (live?.agent ?? agent)?.backendId;
     if (!ready || !(choice ? choices?.includes(choice) : canSend) || isSending.current || backendId === undefined) return;
@@ -123,7 +124,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         void send();
       }}
     >
-      {replySlot && choices && createPortal(
+      {replySlot && !!choices?.length && createPortal(
         <div className="quick-replies" role="group" aria-label="Quick replies">
           {choices.map(label => (
             <button type="button" key={label} disabled={!ready} onClick={() => void send(label)}>

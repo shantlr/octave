@@ -164,3 +164,25 @@ test("links alone never share repositories and unlinking revokes research access
   expect(reopened.researchRoots("d")).toEqual(["/home-project"]);
   reopened.close();
 });
+
+test("the pre-merge thread schema gains the main migrations without losing threads or notes", () => {
+  const fork = migrations.findIndex(sql => sql.includes("ADD COLUMN outage"));
+  const thread = migrations.find(sql => sql.includes("ADD COLUMN question_notes"))!;
+  const old = new Store(path, [...migrations.slice(0, fork), thread]);
+  old.addProject(project, 0);
+  old.addDiscussion(discussion);
+  const focus = { mainId: discussion.id, question: "Which label?" };
+  old.addDiscussion({ ...discussion, id: "thread", focus });
+  old.addQuestionComment(discussion, focus.question, "Check the menu.");
+  old.close();
+
+  const upgraded = new Store(path);
+  expect(upgraded.findDiscussion("thread")?.focus).toEqual(focus);
+  expect(upgraded.findDiscussion(discussion.id)?.questionNotes).toEqual([{ question: focus.question, text: "Check the menu." }]);
+  upgraded.close();
+  const db = new DatabaseSync(path);
+  expect(db.prepare("SELECT outage, pause, activity_count FROM runs").all()).toEqual([]);
+  expect(db.prepare("SELECT * FROM disabled_agents").all()).toEqual([]);
+  expect(db.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(migrations.length);
+  db.close();
+});

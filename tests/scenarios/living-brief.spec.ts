@@ -229,6 +229,10 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await octave.page.keyboard.press("ControlOrMeta+Enter");
     const handoff = octave.page.getByRole("dialog", { name: "Handoff" });
     await expect(handoff).toContainText("Mine.");
+    await expect(handoff.getByRole("button", { name: /^Approve &/ })).toBeDisabled();
+    await octave.page.screenshot({ path: "test-reports/screenshots/question-handoff.png", animations: "disabled" });
+    await handoff.getByRole("button", { name: "Park for later" }).click();
+    await expect(handoff).toContainText("Parked for later");
     await octave.screenshot("brief-10-handoff");
     await handoff.getByRole("button", { name: /^Approve &/ }).click();
     await expect.poll(async () => (await workspace(octave)).briefWork.revisions.length).toBe(1);

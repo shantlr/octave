@@ -54,7 +54,15 @@ export interface Project {
 
 export const projectColors = ["#6d5bd0", "#2f9482", "#c96f4a", "#9460ab", "#4f79bd", "#cb5f85"] as const;
 
+export interface Focus {
+  mainId: string;
+  question: string;
+  finished?: { submissionId: string; summary: string };
+}
+
 export interface Discussion {
+  focus?: Focus;
+  questionNotes?: { question: string; text: string }[];
   id: string;
   title: string;
   /** The first message will replace this title. */
@@ -241,8 +249,9 @@ export type CoreCommand =
   | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "project.permissions"; projectId: string; auto: boolean; runId?: string }
   | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
-  | { type: "discussion.create"; discussionId: string; projectId: string; title?: string }
+  | { type: "discussion.create"; focus?: Focus; discussionId: string; projectId: string; title?: string }
   | { type: "discussion.rename"; discussionId: string; title: string }
+  | { type: "question.comment"; discussionId: string; question: string; text: string }
   /** Replaces the note. Empty text removes it. */
   | { type: "discussion.note"; discussionId: string; note: string }
   | { type: "discussion.close"; discussionId: string; childIds?: string[] }
@@ -294,6 +303,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "project.update": ChangeResult<"unknown-project">;
   "discussion.create": ChangeResult<"unknown-project" | "id-conflict">;
   "discussion.rename": ChangeResult<"unknown-discussion">;
+  "question.comment": ChangeResult<"unknown-discussion">;
   "discussion.note": ChangeResult<"unknown-discussion">;
   "discussion.close": ChangeResult<"unknown-discussion" | "run-active" | "draft-active">;
   "discussion.reopen": ChangeResult<"unknown-discussion">;
@@ -350,8 +360,9 @@ export interface OctaveBridge {
   createProject(project: Project, discussionId: string): Promise<CommandResults["project.create"]>;
   setProjectPermissions(projectId: string, auto: boolean, runId?: string): Promise<CommandResults["project.permissions"]>;
   updateProject(project: Project): Promise<CommandResults["project.update"]>;
-  createDiscussion(discussionId: string, projectId: string, title?: string): Promise<CommandResults["discussion.create"]>;
+  createDiscussion(discussionId: string, projectId: string, title?: string, focus?: Focus): Promise<CommandResults["discussion.create"]>;
   renameDiscussion(discussionId: string, title: string): Promise<CommandResults["discussion.rename"]>;
+  saveQuestionComment(discussionId: string, question: string, text: string): Promise<CommandResults["question.comment"]>;
   saveSessionNote(discussionId: string, note: string): Promise<CommandResults["discussion.note"]>;
   closeDiscussion(discussionId: string, childIds?: string[]): Promise<CommandResults["discussion.close"]>;
   reopenDiscussion(discussionId: string): Promise<CommandResults["discussion.reopen"]>;
@@ -598,11 +609,14 @@ export function parseCommand(value: unknown): Command {
       fields("projectId", "name", "color", "agentOverride");
       return { type: "project.update", ...project() };
     case "discussion.create":
-      fields("discussionId", "projectId", "title");
-      return { type: "discussion.create", discussionId: id("discussionId"), projectId: id("projectId"), ...("title" in input && { title: parseTitle(input["title"], "title") }) };
+      fields("discussionId", "projectId", "title", "mainId", "question");
+      return { type: "discussion.create", ...("mainId" in input && { focus: { mainId: id("mainId"), question: parseText(input["question"], "question") } }), discussionId: id("discussionId"), projectId: id("projectId"), ...("title" in input && { title: parseTitle(input["title"], "title") }) };
     case "discussion.rename":
       fields("discussionId", "title");
       return { type: "discussion.rename", discussionId: id("discussionId"), title: parseTitle(input["title"], "title") };
+    case "question.comment":
+      fields("discussionId", "question", "text");
+      return { type: "question.comment", discussionId: id("discussionId"), question: parseText(input["question"], "question"), text: text() };
     case "discussion.note": {
       fields("discussionId", "note");
       const note = parseText(input["note"], "note").trim();

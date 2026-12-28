@@ -46,7 +46,7 @@ const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, dis
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
   text || coalesce((SELECT group_concat(chunk.text, '' ORDER BY chunk.position) FROM entry_chunks AS chunk WHERE chunk.entry_id = entries.id), '') AS text`;
 
-const discussionColumns = `id, title, title_is_provisional AS isTitleProvisional, home_project_id AS homeProjectId, closed_at AS closedAt, agent, note`;
+const discussionColumns = `id, title, title_is_provisional AS isTitleProvisional, home_project_id AS homeProjectId, closed_at AS closedAt, agent, note, focus AS focusJson, question_notes AS notesJson`;
 const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS sourceEntryId, text, rationale, status`;
 
 const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text`;
@@ -161,8 +161,14 @@ export class Store {
       typeof position === "number" ? position : null,
     );
     if (added === 0) return false;
+    if (discussion.focus && discussion.agent) this.setDiscussionAgent(discussion.id, discussion.agent);
+    if (discussion.focus) this.#run("UPDATE discussions SET focus=? WHERE id=?", JSON.stringify(discussion.focus), discussion.id);
     this.setLinks(discussion.id, discussion.linkedProjectIds, discussion.researchProjectIds);
     return true;
+  }
+
+  focused(mainId: string) {
+    return this.#discussions("WHERE focus IS NOT NULL").filter(item => item.focus?.mainId === mainId);
   }
 
   storageDiscussions() {
@@ -225,8 +231,17 @@ export class Store {
     this.#run(`UPDATE discussions SET title = ?, title_is_provisional = 0, agent_title = NULL WHERE id = ?`, title, id);
   }
 
+  addQuestionComment(discussion: Discussion, question: string, text: string) {
+    this.#run("UPDATE discussions SET question_notes=? WHERE id=?", JSON.stringify([...(discussion.questionNotes ?? []), { question, text }]), discussion.id);
+  }
+
   setNote(id: string, note: string) {
     this.#run(`UPDATE discussions SET note = ? WHERE id = ?`, note || null, id);
+  }
+
+  finishThread(discussion: Discussion, submissionId: string) {
+    const summary = this.history(discussion.id, null).entries.findLast(entry => entry.role === "agent")?.text.slice(-1600) ?? "";
+    this.#run("UPDATE discussions SET focus=? WHERE id=?", JSON.stringify({ ...discussion.focus, finished: { submissionId, summary } }), discussion.id);
   }
 
   setClosedAt(id: string, closedAt: string | null) {
@@ -763,13 +778,13 @@ export class Store {
   }
 
   #discussions(where = "", ...values: SQLInputValue[]) {
-    const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as (Omit<Discussion, "agent" | "linkedProjectIds" | "isTitleProvisional" | "note"> & { agent: string | null; note: string | null; isTitleProvisional: number })[];
+    const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as (Omit<Discussion, "agent" | "linkedProjectIds" | "isTitleProvisional" | "note"> & { focusJson: string | null; notesJson: string | null; agent: string | null; note: string | null; isTitleProvisional: number })[];
     const links = Map.groupBy(this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId, research FROM discussion_links ORDER BY rowid`) as { discussionId: string; projectId: string; research: number }[], ({ discussionId }) => discussionId);
-    return rows.map(({ note, ...row }): Discussion => {
+    return rows.map(({ note, focusJson, notesJson, ...row }): Discussion => {
       const linked = links.get(row.id) ?? [];
       const researchProjectIds = linked.filter(({ research }) => research).map(({ projectId }) => projectId);
       return {
-        ...row, isTitleProvisional: Boolean(row.isTitleProvisional), agent: parseJson<AgentSelection>(row.agent),
+        ...row, ...(notesJson && { questionNotes: JSON.parse(notesJson) }), ...(focusJson && { focus: JSON.parse(focusJson) }), isTitleProvisional: Boolean(row.isTitleProvisional), agent: parseJson<AgentSelection>(row.agent),
         linkedProjectIds: linked.map(({ projectId }) => projectId),
         ...(researchProjectIds.length && { researchProjectIds }),
         ...(note !== null && { note }),

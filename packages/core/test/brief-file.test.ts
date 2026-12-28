@@ -240,3 +240,51 @@ test("the migration keeps comments on replies with everything that refers to the
   expect(read()).toEqual(old);
   database.close();
 });
+
+test("parallel threads merge separate answers and flag competing edits on the shared brief", () => {
+  const app = start();
+  app.save({ ...emptyBrief, goal: "Choose colors.", openQuestions: "Background?\nLabels?" });
+  for (const id of ["one", "two", "three"]) {
+    const focus = { mainId: diagnostics, question: id };
+    expect(app.handle({ type: "discussion.create", discussionId: id, projectId: project, focus })).toMatchObject({ status: "accepted" });
+    expect(app.handle({ type: "message.submit", discussionId: id, submissionId: id, text: id, selection: sampleSelection })).toMatchObject({ status: "accepted" });
+  }
+  const answer = (id: string, text: string) => {
+    writeFileSync(join(dirname(file), `thread-${id}.md`), text);
+    app.finish(id);
+  };
+  answer("one", "Use a pale background.\n## Open questions\n- Labels?");
+  answer("two", "Choose colors.\n## Open questions\n- Background?\n## Acceptance checks\n- Labels are dark.");
+  expect(app.brief()).toMatchObject({ goal: "Use a pale background.", openQuestions: "", acceptanceChecks: "- Labels are dark." });
+  answer("three", "Use a dark background.");
+  expect(app.brief().goal).toBe("Use a pale background.");
+  expect(app.brief().openQuestions).toContain("Use a dark background.");
+  expect(readFileSync(file, "utf8")).toContain("Labels are dark.");
+  app.core.close();
+});
+
+test("Main finishes its own turn before coordinating a finished thread", () => {
+  const app = start();
+  const connect = vi.spyOn(app.agent, "connectSteerable");
+  const focus = { mainId: diagnostics, question: "Which label?" };
+  app.save({ ...emptyBrief, goal: "Name the action.", openQuestions: focus.question });
+  expect(approve(app, "early", app.brief())).toMatchObject({ status: "rejected", reason: "open-questions" });
+  app.handle({ type: "discussion.create", projectId: project, discussionId: "label", focus });
+  app.submit("main", "Consider the layout.");
+  app.handle({ type: "message.submit", discussionId: "label", submissionId: "label", text: "Use Apply.", selection: sampleSelection });
+  expect(readFileSync(join(dirname(file), `history-${diagnostics}.txt`), "utf8")).toContain("Consider the layout.");
+  writeFileSync(join(dirname(file), "thread-label.md"), "Name the action.\n## Acceptance checks\n- Use Apply.");
+  app.finish("label");
+  expect(app.brief().openQuestions).toBe("");
+  app.handle({ type: "discussion.close", discussionId: "label" });
+  expect(connect).toHaveBeenCalledTimes(2);
+  write("Name the primary action.\n## Open questions\n- Which label?");
+  app.finish("main");
+  expect(app.brief()).toMatchObject({ goal: "Name the primary action.", openQuestions: "", acceptanceChecks: "- Use Apply." });
+  const next = connect.mock.lastCall![0];
+  expect(next.discussionId).toBe(diagnostics);
+  expect(next.briefEdit).toContain("Which label? (finished)");
+  expect(next.briefEdit).toContain("nothing left this computer");
+  expect(app.workspace().entries.filter(e => e.discussionId === diagnostics).some(e => e.text === "Use Apply.")).toBe(false);
+  app.core.close();
+});

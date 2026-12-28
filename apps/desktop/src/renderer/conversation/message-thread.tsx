@@ -1,5 +1,6 @@
 import { TurnActivity } from "./turn-activity.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
+import { FinishedThreads } from "./finished-threads.tsx";
 import { entryOf, useEntryOrder, useRequests } from "./selectors.ts";
 import { Check } from "./check.tsx";
 import type { useThreadScroll } from "./use-thread-scroll.ts";
@@ -85,6 +86,7 @@ const EntryView = memo(function EntryView({ entryId, run, isLast, onHold, commen
   const entry = useWorkspaceStore(entryOf(run.discussionId, entryId));
   if (!entry) return null;
   if (entry.role === "user") {
+    if (run.submissionId.startsWith("finished-") && entry.id === run.id + "-request") return <FinishedThreads run={run} fallback={entry.text} />;
     return (
       <div className="request" data-message={entry.id}>
         <MessageText text={entry.text} />

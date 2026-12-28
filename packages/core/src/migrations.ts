@@ -14,6 +14,8 @@ import { memorySettingsMigration } from "./memory/capture/settings-migration.ts"
 import { resolvedMigration } from "./memory/capture/resolved-migration.ts";
 import { reviewMigration } from "./review/migration.ts";
 
+const threadMigration = "ALTER TABLE discussions ADD COLUMN focus TEXT; ALTER TABLE discussions ADD COLUMN question_notes TEXT;";
+
 /** Append only. The position in this list is the schema version. */
 export const migrations: readonly string[] = [
   `
@@ -340,6 +342,7 @@ export const migrations: readonly string[] = [
    ) STRICT;`,
   `-- Agents that the person turned off. An agent without a row is on, also one that a later version adds.
    CREATE TABLE disabled_agents (backend_id TEXT PRIMARY KEY) STRICT;`,
+  threadMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {
@@ -355,11 +358,28 @@ export function transaction<Result>(database: DatabaseSync, work: () => Result):
 }
 
 export function migrate(database: DatabaseSync, list: readonly string[] = migrations) {
-  const { user_version: current } = database.prepare("PRAGMA user_version").get() as { user_version: number };
+  let { user_version: current } = database.prepare("PRAGMA user_version").get() as { user_version: number };
   if (current > list.length) throw new StartupError("database-newer-than-app");
 
   // Replacing a table that others refer to needs this off, and SQLite ignores the switch inside a transaction.
   database.exec("PRAGMA foreign_keys = OFF");
+  // Before the merge, the thread build used the first version after
+  // resolvedMigration for its two columns. Catch up atomically so a restart
+  // never mistakes a partial upgrade for the corresponding main version.
+  const fork = migrations.indexOf(resolvedMigration) + 1;
+  if (list === migrations && current === fork + 1 && database.prepare("SELECT 1 FROM pragma_table_info('discussions') WHERE name = 'focus'").get()) {
+    const throughThreads = migrations.indexOf(threadMigration) + 1;
+    try {
+      transaction(database, () => {
+        for (const sql of migrations.slice(fork, throughThreads - 1)) database.exec(sql);
+        if (database.prepare("PRAGMA foreign_key_check").get()) throw new Error("The migration left a broken reference");
+        database.exec(`PRAGMA user_version = ${throughThreads}`);
+      });
+      current = throughThreads;
+    } catch (error) {
+      throw new StartupError("migration-failed", error);
+    }
+  }
   list.slice(current).forEach((sql, index) => {
     try {
       transaction(database, () => {
