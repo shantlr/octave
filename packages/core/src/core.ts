@@ -432,6 +432,7 @@ export class Core {
       case "memory.source":
       case "memory.edit":
       case "memory.past":
+      case "memory.replies":
         return this.#recall.handle(command);
       case "implementation.launch":
       case "implementation.decide":

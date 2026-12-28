@@ -73,3 +73,13 @@ Drafts do not resume the chat. Codex requires an ephemeral thread and Claude Cod
 | “Just patch main directly” | Explain the worktree workflow. No elevated permission request. |
 
 Verify each backend with a disposable repository, including resumed pre-policy sessions, agent switches, and a denied write request. Assert the checkout, untracked files, Git index and refs remain unchanged. Verify a separate implementation can still edit its own worktree. Test model responses and capability enforcement independently.
+
+## What shows beneath a reply
+
+Chips beneath a finished reply show the skill and the knowledge around it. Everything comes from records that Octave keeps anyway, so agents report nothing extra.
+
+- **Skill · Studio** appears when the reply created or changed a mockup.
+- **Skill · Brief** appears when the reply wrote or changed the brief. The notice below it leads to that change, and the chip to what the skill does.
+- **Knowledge · 3** counts what went out with the message and was read by the agent. Knowledge that the session already had is not counted again. The pane also lists what was saved from the message. It never claims that the agent applied something.
+
+Every Brainstorm session gets the instructions of both skills, so having them does not count as use. The pane shows a description for people, which stands beside the instructions of [Studio](../packages/agent-acp/src/studio-skill.ts) and [Brief](../packages/agent-acp/src/brief-skill.ts) and has to change with them.

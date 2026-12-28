@@ -19,3 +19,22 @@ How to write it:
 - Write a proposal that the person has not accepted as an open question, never as a decision. Every brief has at least one acceptance check, and each is something that someone can verify. Give the reason for what was ruled out. No title, status or table. Approved Studio designs join automatically.
 - Use the language of the person's messages, and keep the headings as they are here.
 - Use native file editing tools such as apply_patch, Write or Edit. Then say in one short sentence what changed. Do not repeat the brief in chat, and give no path or link. The person opens it beside the conversation.`;
+
+/** The same skill for people, as Markdown. Keep the two in step. */
+export const briefSkillDescription = `Brief turns a discussion into a short written plan that you can read, edit and comment on beside the conversation, and later hand off for implementation.
+
+### When it is written
+
+The agent first works out the problem, the outcome you want and your constraints. Once the direction is clear, it writes the brief in the same reply. A clear request gets one right away.
+
+You can say “Start the brief” to get it earlier, or “Let’s keep exploring” to hold it back.
+
+### What is in it
+
+It starts with the goal in one or two paragraphs. Open questions, acceptance checks, what was ruled out and what is parked for later follow when there is something to say. Suggestions that you have not accepted stay open questions.
+
+### Changes
+
+When you decide something new, the agent updates the parts that it affects. It reads the brief again before every change and keeps your wording.
+
+Only you approve the brief. Approving a mockup or agreeing in the conversation does not approve it.`;

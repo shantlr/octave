@@ -8,3 +8,22 @@ Use self-contained vanilla HTML with inline CSS/JS or adjacent styles.css and sc
 Give important regions and components a short data-label, e.g. data-label="Balance card". The person can comment on any element, and sees these names. A comment names the file, the element, a selector and the start of its HTML. Scripts may have built that element, so find where it comes from.
 A message can start with the mockup that is selected in the Studio. That is what words such as “this” mean, unless the message names another one. The selection alone asks for nothing. If the page stands in the message, it has no file yet. Write the changed page as v1 of a new direction, with index.html and design.json both inside that v1 folder.
 For an edit, change the selected revision in place, even if marked approved. For a new version or alternative, use a fresh folder and set "parent" to the source directory relative to studio, e.g. {"title":"Smaller rows","parent":"compact-tree/v1"}. Keep each version independently renderable. Write design.json last. Octave discovers it automatically. Summarize the result briefly and identify the design. Only the user marks approval.`;
+
+/** The same skill for people, as Markdown. Keep the two in step. */
+export const studioSkillDescription = `Studio creates interactive mockups so you can try a design, compare alternatives and comment on individual elements before implementation.
+
+### Interactive prototypes
+
+Each mockup runs in a sandbox using HTML, CSS and JavaScript. You can try controls, open panes and resize the preview to see how the layout adapts.
+
+The files live in the discussion workspace. Each version includes the assets it needs and opens without a build step or a network connection.
+
+### Comments
+
+Select an element to leave feedback. Studio attaches the file, the element’s label and its selector to your comment so the agent can find the part you mean.
+
+### Revisions
+
+When you request an edit, Studio updates the selected version in place. If you ask for an alternative, Studio creates a separate version and keeps the original available for comparison.
+
+You decide which version to approve. Approving a mockup leaves implementation as a separate step.`;

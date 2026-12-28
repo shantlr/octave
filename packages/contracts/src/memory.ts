@@ -64,6 +64,20 @@ export type PastKnowledge =
   | { status: "loaded"; used: (UsedKnowledge & { /** Shows the text of now, which is not what the agent got. */ isChangedSince: boolean })[]; /** Taken back since, so only their number is left. */ goneCount: number; characters: number }
   | { status: "rejected"; reason: "not-recorded" | "unknown-run" };
 
+/** One entry as it reads now, which can be other words than were sent or saved. */
+export interface ReplyKnowledgeItem extends Pick<KnowledgeItem, "id" | "topic" | "text"> {
+  since: "unchanged" | "changed" | "replaced";
+}
+
+/** What Octave has on record around a reply. It says nothing about what the agent made of it. */
+export interface ReplyKnowledge {
+  runId: string;
+  /** Went out with its message, and the agent is known to have read that. What the agent had from before is not here. */
+  sent: ReplyKnowledgeItem[];
+  /** Captured from the messages that the reply answers, also when a later reply reported it. */
+  saved: ReplyKnowledgeItem[];
+}
+
 /** For the whole profile. What is known already stays, and goes along with messages, whatever these say. */
 export interface MemorySettings {
   /** Agents may report what the person settles. Otherwise nothing is read out of new messages, also not later. */
@@ -113,7 +127,8 @@ export type MemoryCommand =
   | { type: "memory.preview"; discussionId: string; text: string; agent: AgentDefault }
   | { type: "memory.source"; discussionId: string; ref: KnowledgeRef }
   | { type: "memory.edit"; discussionId: string; version: string; ref: KnowledgeRef; edit: KnowledgeEdit }
-  | { type: "memory.past"; discussionId: string; runId: string };
+  | { type: "memory.past"; discussionId: string; runId: string }
+  | { type: "memory.replies"; discussionId: string };
 
 export interface MemoryResults {
   "memory.save-settings": { status: "accepted" };
@@ -128,6 +143,8 @@ export interface MemoryResults {
   /** `stale`: it changed in the meantime, so look at it again first. */
   "memory.edit": { status: "accepted" } | { status: "rejected"; reason: "stale" | "denied" };
   "memory.past": PastKnowledge;
+  /** Only the replies that have something. What was withdrawn or excluded here is left out. */
+  "memory.replies": ReplyKnowledge[];
 }
 
 export interface MemoryBridge {
@@ -137,6 +154,7 @@ export interface MemoryBridge {
   getSource(discussionId: string, ref: KnowledgeRef): Promise<MemoryResults["memory.source"]>;
   edit(discussionId: string, version: string, ref: KnowledgeRef, edit: KnowledgeEdit): Promise<MemoryResults["memory.edit"]>;
   getPast(discussionId: string, runId: string): Promise<MemoryResults["memory.past"]>;
+  getReplies(discussionId: string): Promise<ReplyKnowledge[]>;
 }
 
 /** Says nothing about what changed or where, because a window can show another project. */
@@ -175,6 +193,9 @@ export function parseMemoryCommand(input: Record<string, unknown>, read: Command
     case "memory.past":
       read.fields("discussionId", "runId");
       return { type: "memory.past", discussionId: discussionId(), runId: read.id(input["runId"], "runId") };
+    case "memory.replies":
+      read.fields("discussionId");
+      return { type: "memory.replies", discussionId: discussionId() };
     default:
       return undefined;
   }

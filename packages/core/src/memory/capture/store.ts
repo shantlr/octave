@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { maxKnowledgeLength, storableText, type DecisionRecord, type MemorySettings, type WorkspaceChange } from "@octave/contracts";
+import { maxKnowledgeLength, storableText, type DecisionRecord, type MemorySettings, type ReplyKnowledge, type ReplyKnowledgeItem, type WorkspaceChange } from "@octave/contracts";
 import type { DecisionEvidence, QuotedPassage } from "../../decision-evidence.ts";
 import type { MemoryEdit, MemoryFrame, MemoryItem, MemoryPort, MemoryRef, MemoryScope } from "../contract.ts";
 import { Sql } from "./sql.ts";
@@ -212,6 +212,49 @@ export class MemoryStore implements MemoryPort {
     if (!row) return null;
     // Only references, also of what the discussion may no longer see. Whoever cannot find one knows that it was taken away.
     return { selected: parseRefs(row.selected), injected: parseRefs(row.injected), characters: row.characters };
+  }
+
+  /** From the records of delivery and capture alone, so no agent has to say what it used. */
+  replies(discussionId: string): ReplyKnowledge[] {
+    const manifests = this.#sql.all<{ runId: string; selected: string; injected: string }>(`SELECT run_id AS runId, selected, injected FROM memory_manifests WHERE discussion_id = ? AND delivered_at IS NOT NULL ORDER BY delivered_at`, discussionId);
+    const sent = manifests.flatMap(({ runId, selected, injected }) => {
+      const inForce = new Set(parseRefs(selected).map(({ id }) => id));
+      // Of what holds no longer, the agent only hears a reference and none of the words.
+      return parseRefs(injected).filter(({ id }) => inForce.has(id)).map((ref) => ({ ...ref, runId, part: "sent" as const }));
+    });
+    const saved = this.#sql
+      .all<MemoryRef & { runId: string }>(
+        `SELECT entry.run_id AS runId, revision.item_id AS id, revision.revision FROM memory_sources AS source
+         JOIN memory_revisions AS revision ON revision.item_id = source.item_id AND revision.source_id = source.id AND revision.cause = 'captured'
+         JOIN entries AS entry ON entry.id = source.entry_id
+         WHERE source.discussion_id = ? AND entry.discussion_id = source.discussion_id ORDER BY revision.position`,
+        discussionId,
+      )
+      .map((ref) => ({ ...ref, part: "saved" as const }));
+    const refs = [...sent, ...saved];
+    const now = this.#asNow(discussionId, refs);
+    const replies = new Map<string, ReplyKnowledge>();
+    for (const { runId, part, id, revision } of refs) {
+      const item = now.get(keyOf({ id, revision }));
+      if (!item) continue;
+      const reply = replies.get(runId) ?? { runId, sent: [], saved: [] };
+      reply[part].push(item);
+      replies.set(runId, reply);
+    }
+    return [...replies.values()];
+  }
+
+  /** How these revisions read today, without what was withdrawn, excluded here or may not be seen. */
+  #asNow(discussionId: string, refs: readonly MemoryRef[]) {
+    const rows = this.#sql.all<MemoryRef & Pick<CurrentRow, "topic" | "text" | "state"> & { before: string }>(
+      `SELECT item.id, earlier.revision, item.topic, item.text, item.state, earlier.text AS before
+       FROM memory_revisions AS earlier JOIN memory_current AS item ON item.id = earlier.item_id
+       WHERE (earlier.item_id, earlier.revision) IN (SELECT value ->> 'id', value ->> 'revision' FROM json_each(?2))
+         AND item.state <> 'withdrawn' AND NOT EXISTS (SELECT 1 FROM memory_exclusions WHERE discussion_id = ?1 AND item_id = item.id) AND ${visible}`,
+      discussionId,
+      renderRefs(refs),
+    );
+    return new Map(rows.map(({ id, revision, topic, text, state, before }): [string, ReplyKnowledgeItem] => [keyOf({ id, revision }), { id, topic, text, since: state === "superseded" ? "replaced" : text === before ? "unchanged" : "changed" }]));
   }
 
   /** The agent showed that it read the prompt of this run. */
@@ -493,6 +536,7 @@ function scopeOf(kind: MemoryScope["kind"], discussionId: string | null, project
   }
 }
 
+const keyOf = ({ id, revision }: MemoryRef) => `${id}@${revision}`;
 const parseRefs = (text: string) => JSON.parse(text) as MemoryRef[];
 /** Fields are picked one by one, so a whole item cannot end up in here. */
 const renderRefs = (refs: readonly MemoryRef[]) => JSON.stringify(refs.map(({ id, revision }) => ({ id, revision })));

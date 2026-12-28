@@ -138,6 +138,8 @@ export class Recall {
         });
         return outcome.result === "saved" ? { status: "accepted" } : { status: "rejected", reason: outcome.result };
       }
+      case "memory.replies":
+        return discussion ? port.replies(discussion.id) : [];
       case "memory.past":
         return discussion && store.findRun(command.runId)?.discussionId === discussion.id ? this.#past(port, discussion, command.runId) : { status: "rejected", reason: "unknown-run" };
     }

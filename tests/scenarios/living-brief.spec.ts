@@ -258,3 +258,41 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await again.quit();
   });
 });
+
+test("a reply that writes the brief shows the skill beside the others, and one that leaves it alone does not", async ({ lab }) => {
+  const octave = await lab.open("brief-skill");
+  const file = fileOf(lab, "brief-skill");
+  const design = join(dirname(file), "..", "studio", "file-tree", "v1");
+  const chip = (name: string) => octave.page.locator("article[data-run]").last().locator(".reply-sources").getByRole("button", { name, exact: true });
+  const source = octave.page.locator(".source-pane");
+  await resize(octave, 1340, 840);
+  await octave.row("Octave", "Agent diagnostics").click();
+
+  await start(octave, "Let people drag the edge of the file tree, and show me how.");
+  write(join(design, "index.html"), "<!doctype html><title>File tree</title><h1>File tree</h1>");
+  write(join(design, "design.json"), JSON.stringify({ title: "File tree" }));
+  write(file, first);
+  const notice = octave.page.getByRole("button", { name: "Brief written · Open" });
+  await expect(notice).toBeVisible();
+  // The reply is not over yet.
+  await expect(octave.page.locator(".reply-sources")).toHaveCount(0);
+  await octave.finishLatest(4);
+  await expect(chip("Skill · Studio")).toBeVisible();
+  await chip("Skill · Brief").click();
+  await expect(source.getByRole("heading", { level: 2 })).toHaveText("Brief");
+  await expect(source).toContainText("Only you approve the brief.");
+  await expect(source).not.toContainText(/Studio creates|Should Review remember/);
+  await octave.screenshot("sources-05-brief-skill");
+  // The notice still leads to the brief itself, in the same place.
+  await notice.click();
+  await expect(source).toHaveCount(0);
+  await expect(text(octave)).toContainText("Should Review remember the width?");
+  await expect(chip("Skill · Brief")).toHaveAttribute("aria-expanded", "false");
+
+  await start(octave, "What else could it do?");
+  await octave.finishLatest(4);
+  await expect(octave.page.getByRole("button", { name: "Stop", exact: true })).toBeHidden();
+  await expect(octave.page.getByRole("button", { name: "Skill · Brief" })).toHaveCount(1);
+  await expect(chip("Skill · Brief")).toHaveCount(0);
+  await octave.quit();
+});

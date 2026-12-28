@@ -13,6 +13,8 @@ import type { IdeasControl } from "../ideas/use-ideas.ts";
 import { ImplementationIntroduction, ImplementationState } from "../implementation/implementation-view.tsx";
 import { explainSilence } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
+import { ReplySources } from "../reply-sources/reply-sources.tsx";
+import type { KnowledgeByReply } from "../reply-sources/use-reply-knowledge.ts";
 import { Approvals } from "../studio/approvals.tsx";
 import { DesignCommentChips, SelectedDesignChip } from "../studio/comment-chips.tsx";
 import { ReplyDesigns } from "../studio/reply-designs.tsx";
@@ -39,6 +41,7 @@ interface ConversationProps {
   problem: string;
   ideas: IdeasControl;
   studio: StudioControl;
+  replyKnowledge: KnowledgeByReply;
   brief: BriefControl;
   panes: DiscussionPanes;
   actions: HeaderActions;
@@ -46,7 +49,7 @@ interface ConversationProps {
   onOpenIdea: (id: string) => void;
 }
 
-export function Conversation({ discussion, project, implementation, workspace, dispatch, coreStopped, isNew, isListShown, problem, ideas, studio, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
+export function Conversation({ discussion, project, implementation, workspace, dispatch, coreStopped, isNew, isListShown, problem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
   const { id } = discussion;
   const agent = resolveAgent(workspace.defaultAgent, project, discussion);
   const blocked = implementation && explainSilence(implementation);
@@ -119,6 +122,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
             coreStopped={coreStopped}
             blocked={blocked !== undefined}
             afterReply={(runId) => <ReplyDesigns runId={runId} discussionId={id} designs={workspace.designs} control={studio} />}
+            footer={(runId) => <ReplySources runId={runId} discussionId={id} workspace={workspace} knowledge={replyKnowledge.get(runId)} panes={panes} />}
             afterRun={(runId) => (
               <>
                 <BriefNotice discussionId={id} runId={runId} workspace={workspace} control={brief} />

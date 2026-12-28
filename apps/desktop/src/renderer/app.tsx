@@ -23,6 +23,7 @@ import "./studio/studio.css";
 import { useStudio } from "./studio/use-studio.ts";
 import "./knowledge/knowledge.css";
 import { useKnowledge } from "./knowledge/use-knowledge.ts";
+import { useReplyKnowledge } from "./reply-sources/use-reply-knowledge.ts";
 import { LinksDialog, ProjectEditor } from "./project-editor.tsx";
 import "./review/associations.css";
 import "./review/review.css";
@@ -162,6 +163,7 @@ export function App() {
   };
   const panes = useDiscussionPanes();
   const knowledge = useKnowledge(panes);
+  const replyKnowledge = useReplyKnowledge(selectedId, state.memoryVersion);
   const brief = useBrief(panes);
   const studio = useStudio({ workspace, dispatch, panes });
   const ideas = useIdeas({ workspace, dispatch, panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
@@ -266,6 +268,7 @@ export function App() {
             problem={problem || promptProblem(discussion.id) || ideas.unsentProblem(discussion.id)}
             ideas={ideas}
             studio={studio}
+            replyKnowledge={replyKnowledge}
             brief={brief}
             panes={panes}
             onOpenIdea={(id) => openIdeas(project.id, id)}
@@ -297,6 +300,7 @@ export function App() {
             onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
             onHandoff={() => setPanel({ type: "handoff" })}
             knowledge={knowledge}
+            replyKnowledge={replyKnowledge}
             onOpenIdea={(id) => openIdeas(project.id, id)}
             onHideList={() => setIsListShown(false)}
           />

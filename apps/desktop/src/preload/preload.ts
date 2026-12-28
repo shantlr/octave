@@ -97,6 +97,7 @@ const bridge: OctaveBridge = {
     getSource: (discussionId, ref) => send({ type: "memory.source", discussionId, ref }),
     edit: (discussionId, version, ref, edit) => send({ type: "memory.edit", discussionId, version, ref, edit }),
     getPast: (discussionId, runId) => send({ type: "memory.past", discussionId, runId }),
+    getReplies: (discussionId) => send({ type: "memory.replies", discussionId }),
   },
   implementations: {
     look: (repositoryId) => send({ type: "implementation.look", repositoryId }),

@@ -128,7 +128,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { ha
 }
 
 /** Builds elements from the text and never HTML. Tags in the text are shown as they were written. */
-const Rendered = memo(function Rendered({ text, brief, before }: { text: string; brief: boolean; before: string | undefined }) {
+export const Rendered = memo(function Rendered({ text, brief = false, before }: { text: string; brief?: boolean; before?: string | undefined }) {
   const marks = useMemo(() => brief ? [briefPlugin(text, before)] : [], [text, brief, before]);
   return (
     <PlainOnError text={text}>

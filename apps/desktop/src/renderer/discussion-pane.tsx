@@ -7,6 +7,8 @@ import type { IdeasControl } from "./ideas/use-ideas.ts";
 import { KnowledgePane } from "./knowledge/knowledge-pane.tsx";
 import type { KnowledgeControl } from "./knowledge/use-knowledge.ts";
 import type { DiscussionPanes } from "./panes.ts";
+import { SourcePane } from "./reply-sources/source-pane.tsx";
+import type { KnowledgeByReply } from "./reply-sources/use-reply-knowledge.ts";
 import { ReviewPane } from "./review/review-app.tsx";
 import { Studio } from "./studio/studio.tsx";
 import type { StudioControl } from "./studio/use-studio.ts";
@@ -24,11 +26,12 @@ interface Props {
   onBrief: (brief: Brief) => void;
   onHandoff: () => void;
   knowledge: KnowledgeControl;
+  replyKnowledge: KnowledgeByReply;
   onOpenIdea: (id: string) => void;
   onHideList: () => void;
 }
 
-export function DiscussionPane({ discussion, project, workspace, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, onOpenIdea, onHideList }: Props) {
+export function DiscussionPane({ discussion, project, workspace, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, replyKnowledge, onOpenIdea, onHideList }: Props) {
   const { id } = discussion;
   const pane = panes.active(id);
   if (!pane) return null;
@@ -39,6 +42,9 @@ export function DiscussionPane({ discussion, project, workspace, coreStopped, me
       return <LinkedNotes discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
     case "file":
       content = <FilePane discussionId={id} target={pane.target} image={pane.image} onClose={close} />;
+      break;
+    case "source":
+      content = <SourcePane discussionId={id} source={pane.source} isLeaving={pane.isLeaving === true} knowledge={replyKnowledge.get(pane.source.runId)} panes={panes} />;
       break;
     case "review":
       content = (
