@@ -38,8 +38,17 @@ export class Agent implements AgentConnector {
 
 export function openCore(folder: string, afterStep?: (step: CompletionStep) => void | Promise<void>) {
   const agent = new Agent();
+  const released = new Set<string>();
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
-  const core = new Core({ databasePath: join(folder, "octave.db"), implementationFolder: join(folder, "implementations"), scenario, agent, record: () => {}, onEvent: () => {}, ...(afterStep && { afterCompletionStep: afterStep }) });
+  const core = new Core({
+    databasePath: join(folder, "octave.db"),
+    implementationFolder: join(folder, "implementations"),
+    scenario, agent, onEvent: () => {},
+    ...(afterStep && { afterCompletionStep: afterStep }),
+    record(name, details) {
+      if (name === "workspace.released" && details?.implementationId) released.add(details.implementationId);
+    },
+  });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const complete = <Type extends CompletionCommand["type"]>(command: Extract<CompletionCommand, { type: Type }>) => core.complete(command) as Promise<CompletionResults[Type]>;
   const workspace = () => handle({ type: "workspace.get" });
@@ -54,7 +63,7 @@ export function openCore(folder: string, afterStep?: (step: CompletionStep) => v
     if (result.status !== "open") throw new Error(result.status);
     return result.preview;
   };
-  return { core, agent, handle, complete, workspace, found, look, preview };
+  return { core, agent, released, handle, complete, workspace, found, look, preview };
 }
 export type Octave = ReturnType<typeof openCore>;
 
@@ -81,12 +90,20 @@ export async function launch(octave: Octave, repositoryId: string, more: Partial
   const result = octave.handle({ type: "implementation.launch", ...request });
   if (result.status !== "accepted") throw new Error(result.reason);
   const { discussionId } = result;
-  await eventually(() => octave.found(discussionId).status === "started" && !octave.workspace().runs.some((run) => run.discussionId === discussionId && run.status !== "completed"), "the agent");
-  const checkout = git(repositoryPathOf(octave, repositoryId), "worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice(9)).find((path) => path.includes(octave.found(discussionId).branch!.slice(7)))!;
-  await eventually(async () => (await octave.preview(discussionId)).blocked?.code !== "agent-working", "the checkout");
-  return { discussionId, checkout, branch: octave.found(discussionId).branch! };
+  // The writer can release before the final turn ref has been pinned.
+  // Wait for both before taking snapshots or making the first edit.
+  await eventually(() => {
+    const { implementations, runs, turns } = octave.workspace();
+    const implementation = implementations.find((item) => item.discussionId === discussionId);
+    return implementation?.status === "started" && octave.released.has(implementation.id) &&
+      !runs.some((run) => run.discussionId === discussionId && run.status !== "completed") &&
+      turns.some((turn) => turn.discussionId === discussionId && turn.state === "finished");
+  }, "the checkout and its first turn");
+  const implementationBranch = octave.found(discussionId).branch;
+  const checkout = octave.agent.runs.find((run) => run.discussionId === discussionId)?.workspace?.path;
+  if (!checkout || !implementationBranch) throw new Error("Agent started without an implementation checkout");
+  return { discussionId, checkout, branch: implementationBranch };
 }
-const repositoryPathOf = (octave: Octave, id: string) => octave.workspace().repositories.find((repository) => repository.id === id)!.path;
 
 export function commit(folder: string, files: Record<string, string>, message = "Change") {
   write(folder, files);

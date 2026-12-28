@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { checkPlan } from "../../../tools/check.ts";
-import { tryTestLock } from "../../../tools/test-lock.ts";
+import { acquireTestLock, tryTestLock } from "../../../tools/test-lock.ts";
 import { runKind } from "../../../tools/unit-tests.ts";
 
 test("full and integration runs need process inspection and exclusive access", () => {
@@ -36,12 +36,12 @@ test("Electron runs share access until the last one finishes", () => {
   }
 });
 
-test("a full run excludes both kinds of run until its process dies", async () => {
+test.each(["SIGTERM", "SIGKILL"] as const)("a full run excludes both kinds of run until %s", async (signal) => {
   const folder = mkdtempSync(join(tmpdir(), "octave-runs-"));
   const module = new URL("../../../tools/test-lock.ts", import.meta.url);
   const child = spawn(process.execPath, ["--input-type=module", "-e", `
-    import { tryTestLock } from "${module.href}";
-    const release = tryTestLock("unit", process.argv[1]);
+    import { acquireTestLock } from "${module.href}";
+    const release = await acquireTestLock("unit", process.argv[1]);
     process.send(Boolean(release));
     process.on("message", () => release());
   `, folder], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
@@ -51,9 +51,10 @@ test("a full run excludes both kinds of run until its process dies", async () =>
     expect(ready).toBe(true);
     expect(tryTestLock("unit", folder)).toBeUndefined();
     expect(tryTestLock("e2e", folder)).toBeUndefined();
-    child.kill("SIGKILL");
+    const waiting = acquireTestLock("unit", folder);
+    child.kill(signal);
     await exited;
-    tryTestLock("unit", folder)!();
+    (await waiting)();
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     await exited;
@@ -79,4 +80,57 @@ test("finish runs the full suite once before one parallel live batch", () => {
   ]);
   expect(() => checkPlan(["--live", "desktop"])).toThrow("--finish");
   expect(() => checkPlan(["--finish", "--live", "all"])).toThrow("Unknown live check");
+});
+
+test("later Electron runs wait behind a full suite and then share access", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "octave-runs-"));
+  const events: string[] = [];
+  const first = await acquireTestLock("e2e", folder);
+  const full = acquireTestLock("unit", folder).then((release) => {
+    events.push("full");
+    return release;
+  });
+  const readers = Array.from({ length: 4 }, async () => {
+    const release = await acquireTestLock("e2e", folder);
+    events.push("reader");
+    return release;
+  });
+  try {
+    await Promise.resolve();
+    expect(events).toEqual([]);
+    first();
+    const release = await full;
+    expect(events).toEqual(["full"]);
+    release();
+    const releases = await Promise.all(readers);
+    expect(events).toHaveLength(5);
+    for (const done of releases) done();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test.each(["SIGTERM", "SIGKILL"] as const)("a queued suite cannot block readers after %s", async (signal) => {
+  const folder = mkdtempSync(join(tmpdir(), "octave-runs-"));
+  const first = await acquireTestLock("e2e", folder);
+  const module = new URL("../../../tools/test-lock.ts", import.meta.url);
+  const child = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { acquireTestLock } from "${module.href}";
+    const pending = acquireTestLock("unit", process.argv[1]);
+    process.send("queued");
+    await pending;
+  `, folder], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  const exited = once(child, "exit");
+  try {
+    expect((await Promise.race([once(child, "message"), exited]))[0]).toBe("queued");
+    const next = acquireTestLock("e2e", folder);
+    child.kill(signal);
+    await exited;
+    (await next)();
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await exited;
+    first();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

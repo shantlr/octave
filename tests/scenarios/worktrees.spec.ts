@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { expect, test, type Lab } from "../support/lab.ts";
 import { expectGone, listeners, processTree } from "../support/processes.ts";
 import { readDiagnostics } from "../support/report.ts";
@@ -11,6 +11,21 @@ const core = "packages/core/src/ids.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+// Reuse installed third-party packages. Keep each node_modules directory
+// private (Vite writes caches there) and resolve workspace code locally.
+function linkDependencies(folder: string, projects: string[]) {
+  for (const project of projects) {
+    const manifest = JSON.parse(readFileSync(join(folder, project, "package.json"), "utf8"));
+    for (const [name, version] of Object.entries({ ...manifest.dependencies, ...manifest.devDependencies })) {
+      const target = join(folder, project, "node_modules", name);
+      const source = join(repositoryRoot, project, "node_modules", name);
+      const path = String(version).startsWith("workspace:") ? join(folder, relative(repositoryRoot, realpathSync(source))) : source;
+      mkdirSync(dirname(target), { recursive: true });
+      symlinkSync(path, target, "junction");
+    }
+  }
+}
 
 /** Real worktrees of a disposable repository with the current source, including changes that are not committed. */
 function createWorktrees(lab: Lab) {
@@ -24,11 +39,12 @@ function createWorktrees(lab: Lab) {
   git(repository, "add", "--all");
   git(repository, "commit", "--quiet", "--message", "Source under test");
 
+  const projects = files.filter((file) => /^(?:(?:apps|packages)\/[^/]+\/)?package[.]json$/.test(file)).map(dirname);
   return ["a", "b"].map((name) => {
     // Both folders have the same name, so only their paths can tell the profiles apart.
     const folder = join(lab.root, "worktrees", name, "octave");
     git(repository, "worktree", "add", "--quiet", "-b", `feature-${name}`, folder);
-    execFileSync("pnpm", ["install", "--offline", "--frozen-lockfile"], { cwd: folder, stdio: "pipe" });
+    linkDependencies(folder, projects);
     return folder;
   }) as [string, string];
 }
