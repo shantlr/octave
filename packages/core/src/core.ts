@@ -561,6 +561,7 @@ export class Core {
       case "design.branch":
       case "design.organize":
       case "design.approve":
+      case "design.set-aside":
       case "design.get":
       case "design-comment.save":
       case "design-comment.remove":
@@ -994,6 +995,8 @@ export class Core {
           request.threadBase = base;
           const note = threadContext(this.#store, discussion, folder, name, this.#briefs.describeEdit(mainId));
           if (note) request.briefEdit = note;
+          const variants = this.#options.agent.offersTool?.(selection.backendId) ? this.#designs.variantNote(mainId) : undefined;
+          if (variants) request.studioNote = variants;
           this.#watchWorkspace(link, folder, mainId);
         }
         link.connection = this.#connect({ ...request, ...this.#store.discussionResearch(discussion) }, receive);
@@ -1098,6 +1101,10 @@ export class Core {
     const offered = this.#memory.offer(request, link);
     if (agent.offersTool?.(request.selection.backendId)) {
       offered.historyTools = this.#store.historyTools(request.discussionId, () => link.state === "open");
+      if (request.brainstormFolder) {
+        const mainId = this.#store.findDiscussion(request.discussionId)?.focus?.mainId ?? request.discussionId;
+        offered.studioTool = this.#designs.tool(mainId, request.discussionId, () => link.state === "open" && !link.isStopped && !this.#isClosed);
+      }
     }
     return this.#memory.attach(offered, link, agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage));
   }

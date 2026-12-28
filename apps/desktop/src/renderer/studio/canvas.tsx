@@ -194,12 +194,15 @@ export function Canvas({ discussionId, title, designs, base, selected, control, 
     // The actions only pass on what is listed here, so older ones do the same.
   }, [designs, layout, selected, control, disabled, pictures, focus, openHistories]);
 
+  const all = designs.screens.flatMap(({ options }) => options);
+  const [total, asideCount] = [all.length, all.filter(({ isSetAside }) => isSetAside).length];
   const place = findPlace(designs, previewed);
   const { camera } = view ?? {};
   return (
     <>
       <header className="canvas-header">
         <h2 title={title}>Canvas <small>/ {title}</small></h2>
+        {asideCount > 0 && <small className="aside-count">{total - asideCount} in consideration · {asideCount} set aside</small>}
         <div className="flow-direction" role="group" aria-label="Flow direction">
           <button type="button" aria-pressed={horizontal} onClick={() => control.setHorizontal(discussionId, true)}>→ Horizontal</button>
           <button type="button" aria-pressed={!horizontal} onClick={() => control.setHorizontal(discussionId, false)}>↓ Vertical</button>

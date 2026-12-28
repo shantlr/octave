@@ -12,6 +12,8 @@ const entryHeight = 124;
 /** What a second line of the title adds. */
 const secondLine = 19;
 const lineLength = 27;
+/** Its second row of buttons. */
+const ownRow = 34;
 /** Where the arrow meets a card, in the middle of its picture and the space around it. */
 const arrow = { top: 122, height: 10 } as const;
 const branch = { left: 14, inset: 28.5, top: 26, label: 24, gap: 16 } as const;
@@ -52,6 +54,9 @@ const keyOf = (...parts: string[]) => JSON.stringify(parts);
 export const stepKey = (flow: string, screenId: string) => keyOf(flow, screenId);
 export const historyKey = (flow: string, screenId: string, revisionId: string) => keyOf(flow, screenId, revisionId);
 
+/** The button for the other designs has a row of its own while the design in the flow can be approved and set aside. */
+export const hasOwnRow = ({ options, current, approved }: Flow["steps"][number]) => options.length > 1 && approved !== current;
+
 /** Alternatives first and the direction in the flow last, each with its newest revision first. */
 export function historyOf({ options, current }: Flow["steps"][number]) {
   const directions = [...Map.groupBy(options, ({ directionId }) => directionId).values()];
@@ -80,7 +85,7 @@ export function layoutFlows(flows: readonly Flow[], { horizontal, open, focus }:
     const result = steps.map((step, position): PlacedStep => {
       const key = stepKey(name, step.id);
       const isTall = step.current.title.length > lineLength;
-      const card = { x, y: y + cardTop - head - 16, width: cardWidth, height: cardHeight + (isTall ? secondLine : 0) };
+      const card = { x, y: y + cardTop - head - 16, width: cardWidth, height: cardHeight + (isTall ? secondLine : 0) + (hasOwnRow(step) ? ownRow : 0) };
       cards.set(key, card);
       const placedHeading = { x, y, width: card.width, height: heading };
       let end = card.y + card.height;

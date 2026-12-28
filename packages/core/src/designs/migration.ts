@@ -38,6 +38,13 @@ export const designsMigration = `
   ) STRICT;
 `;
 
+/** Which mockups are out of consideration, and the last choice of the person about that as JSON. */
+export const setAsideMigration = `
+  ALTER TABLE design_revisions ADD COLUMN is_set_aside INTEGER NOT NULL DEFAULT 0;
+  -- Empty when nobody chose, or when an agent did after that.
+  ALTER TABLE design_revisions ADD COLUMN person_choice TEXT;
+`;
+
 /** Screens that the person named for phone previews, for all projects. */
 export const phoneSizesMigration = `
   CREATE TABLE phone_sizes (

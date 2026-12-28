@@ -6,6 +6,7 @@ import { CommentLayer } from "./comment-layer.tsx";
 import { Icon, Menu } from "../controls.tsx";
 import { isOver, RightPane } from "../right-pane.tsx";
 import { DeviceControl } from "./device-control.tsx";
+import { AsideButton } from "./aside-button.tsx";
 import { Canvas } from "./canvas.tsx";
 import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
@@ -113,6 +114,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
     <>
       <header>
         <h2 title={revision.title}>{revision.title}</h2>
+        {revision.isSetAside && <small className="aside-state">· Set aside</small>}
         <WidthControl control={control} />
         {control.viewport === "phone" && <DeviceControl discussionId={discussionId} control={control} disabled={disabled} />}
         <button type="button" className="outline comment-toggle" aria-label="Comment" aria-pressed={isCommenting} aria-keyshortcuts="C" aria-describedby={commentTip} disabled={disabled} onClick={() => control.comments.setOn(discussionId, !isCommenting)}>
@@ -123,6 +125,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
           <button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && void control.branch(revision)}>Branch {label}</button>
           {isApproved && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "remove")}>Remove {label} from selection</button>}
+          {!revision.isSetAside && <AsideButton className="menu-aside" revision={revision} designs={designs} control={control} disabled={disabled} />}
           {group.current !== revision && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "try")}>Try {label} in flow</button>}
           {group.id !== revision.directionId && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", revision.directionId)}>Make {label} a separate screen</button>}
           {designs.screens.filter(s => s !== group).map(s => <button key={s.id} type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", s.id)}>Group with {designs.label(s.root)} · {s.root.title}</button>)}
@@ -130,10 +133,11 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
             Export
           </button>
         </Menu>
-        <div className="approval-state">
+        <div className="approval-state" data-aside={revision.isSetAside}>
+          <AsideButton revision={revision} designs={designs} control={control} disabled={disabled} />
           {/* Always there, so that screen readers notice when the words arrive. */}
           <span role="status">{isApproved && <span className="approve approved" title={`${label} is approved`}><Icon name="check" />Approved</span>}</span>
-          {!isApproved && (
+          {!isApproved && !revision.isSetAside && (
             <button type="button" className="primary approve" aria-label={`Approve ${label}`} title={`Approve ${label}`} disabled={disabled} onClick={() => void control.approve(revision)}>
               {replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
             </button>

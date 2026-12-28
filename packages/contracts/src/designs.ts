@@ -44,6 +44,8 @@ export interface DesignRevision {
   studio?: { path: string; digest: string };
   /** What the person can adjust in the preview. Missing when there is nothing. */
   tweaks?: TweakPart[];
+  /** Out of consideration for now. It stays where it is, and an approved one never has it. */
+  isSetAside?: true;
   /** ISO time. */
   createdAt: string;
 }
@@ -130,6 +132,7 @@ export type DesignsCommand =
   | { type: "design.branch"; revisionId: string; fromId: string }
   | { type: "design.organize"; revisionId: string; operation: string; target: string }
   | { type: "design.approve"; approvalId: string; revisionId: string }
+  | { type: "design.set-aside"; revisionId: string; isSetAside: boolean }
   | { type: "design.get"; revisionId: string }
   | { type: "design-comment.save"; comment: NewDesignComment }
   | { type: "design-comment.remove"; discussionId: string; commentId: string }
@@ -145,6 +148,7 @@ export interface DesignsResults {
   "design.branch": Added<"unknown-base" | "id-conflict" | "copy-failed">;
   "design.organize": DesignsResults["design.approve"];
   "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
+  "design.set-aside": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "approved" };
   "design.get": { status: "loaded"; design: DesignDocument } | { status: "rejected"; reason: "unknown-revision" };
   "design-comment.save": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "unknown-source" | "already-sent" | "discussion-closed" };
   "design-comment.remove": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
@@ -158,6 +162,7 @@ export interface DesignsBridge {
   branch(revisionId: string, fromId: string): Promise<DesignsResults["design.branch"]>;
   organize(revisionId: string, operation: string, target: string): Promise<DesignsResults["design.organize"]>;
   approve(approvalId: string, revisionId: string): Promise<DesignsResults["design.approve"]>;
+  setAside(revisionId: string, isSetAside: boolean): Promise<DesignsResults["design.set-aside"]>;
   /** The only way to the markup. */
   get(revisionId: string): Promise<DesignsResults["design.get"]>;
   /** The person picks the file in a system dialog. */
@@ -244,6 +249,9 @@ export function parseDesignsCommand(input: Record<string, unknown>, read: Comman
     case "design.approve":
       read.fields("approvalId", "revisionId");
       return { type: "design.approve", approvalId: read.id(input["approvalId"], "approvalId"), revisionId: read.id(input["revisionId"], "revisionId") };
+    case "design.set-aside":
+      read.fields("revisionId", "isSetAside");
+      return { type: "design.set-aside", revisionId: read.id(input["revisionId"], "revisionId"), isSetAside: typeof input["isSetAside"] === "boolean" ? input["isSetAside"] : read.refuse("Invalid isSetAside") };
     case "design.get":
       read.fields("revisionId");
       return { type: "design.get", revisionId: read.id(input["revisionId"], "revisionId") };

@@ -40,8 +40,9 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
         {versions.map((version) => {
           const label = designs.label(version);
           const isApproved = designs.approvedIds.has(version.id);
+          const state = isApproved ? ", approved" : version.isSetAside ? ", set aside" : "";
           return (
-            <button key={version.id} type="button" aria-label={isApproved ? `${label}, approved` : undefined} title={`${version.title}${isApproved ? ", approved" : ""}`} aria-current={version.id === revision.id} onClick={() => control.open(version)}>
+            <button key={version.id} type="button" aria-label={state ? label + state : undefined} title={version.title + state} data-aside={version.isSetAside} aria-current={version.id === revision.id} onClick={() => control.open(version)}>
               {isApproved && <Icon name="check" />}
               {label}
             </button>

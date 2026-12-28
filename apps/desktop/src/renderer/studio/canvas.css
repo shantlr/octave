@@ -27,6 +27,9 @@
 .canvas-card { position: absolute; z-index: 1; padding: 8px; border-radius: 13px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 3px 12px #20213910; }
 .canvas-card[data-pending] { box-shadow: 0 3px 12px #20213910; outline: 1.5px dashed #9d95ce; }
 .canvas-card[data-current] { box-shadow: 0 0 0 2px var(--accent), 0 3px 12px #20213910; outline: 0; }
+.canvas-card[data-aside] :is(iframe, .no-thumbnail) { opacity: 0.52; filter: grayscale(0.7); }
+.canvas-card[data-aside] .card-title > span { color: #716e80; }
+.canvas-card[data-aside] .aside { color: #5840ac; }
 .canvas-card .card-open { width: 100%; padding: 0; display: block; text-align: left; border-radius: 7px; }
 .canvas-card .thumbnail { height: auto; margin: 0; aspect-ratio: 1.42; }
 .canvas-card .thumbnail .preview { border-radius: 7px; }
@@ -34,6 +37,8 @@
 .card-caption { display: flex; align-items: flex-start; gap: 6px; padding: 10px 5px 5px; }
 .card-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
 .card-title strong { margin-right: 5px; color: var(--accent); }
+.card-actions > small { padding-left: 3px; }
+.card-actions > .aside { margin-left: auto; }
 .card-actions { height: 30px; margin: 5px 2px 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .canvas-card .outline { flex: none; justify-content: center; height: 29px; padding: 0 7px; font-size: 12px; }
 .canvas-card .shared { flex: none; padding: 4px; border-radius: 6px; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--accent); background: #efeefe; }
@@ -56,7 +61,8 @@
 .history-card .card-caption { flex: 1; min-width: 0; padding: 5px 8px; }
 .history-card .card-title { -webkit-line-clamp: 3; }
 .history-card .card-title strong { display: block; }
-.canvas-card .pick { width: 100%; height: 29px; margin-top: 6px; }
+.history-card .card-actions { height: 29px; margin: 6px 0 0; }
+.canvas-card .pick { flex: 1; min-width: 0; }
 
 .canvas[data-vertical] .canvas-card:not(.history-card) .thumbnail { height: 165px; aspect-ratio: auto; }
 .canvas[data-vertical] .flow-link::after { left: calc(50% - 5px); right: auto; width: 10px; clip-path: polygon(40% 0, 60% 0, 60% calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 40% calc(100% - 9px)); }
@@ -73,6 +79,7 @@
 .flow-direction { display: flex; padding: 3px; border-radius: 10px; background: #f0eff7; }
 .flow-direction button { padding: 6px 8px; border-radius: 8px; font-size: 12px; color: #59576a; }
 .flow-direction button[aria-pressed="true"] { color: var(--accent); background: white; box-shadow: 0 1px 3px #201c4520; font-weight: 600; }
+.aside-count { flex: none; font-size: 12px; color: var(--sub); }
 .flow-choice { min-width: 0; max-width: 180px; }
 .flow-choice .select.compact { max-width: 100%; height: 31px; padding: 0 8px; border: 1px solid #dddde7; background: var(--paper); font-size: 13px; }
 
@@ -89,6 +96,7 @@
   /* The choices get a line of their own, and the title keeps its place beside the buttons of the pane. */
   .studio > .canvas-header { height: auto; padding-block: 10px; flex-wrap: wrap; }
   .studio > .canvas-header h2 { flex: 1 0 calc(100% - 175px); }
+  .canvas-header > .aside-count { order: 2; }
   .canvas-header > :is(.flow-direction, .flow-choice, .outline:not(.canvas-toggle)) { order: 1; }
 }
 @container studio (max-width: 570px) {

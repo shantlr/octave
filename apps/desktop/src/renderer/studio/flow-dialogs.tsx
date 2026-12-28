@@ -1,6 +1,7 @@
 import type { DesignRevision } from "@octave/contracts";
 import { useRef } from "react";
 import { Dialog } from "../controls.tsx";
+import { AsideButton } from "./aside-button.tsx";
 import { ApprovalButton } from "./flow-parts.tsx";
 import { sharedText } from "./flow-words.ts";
 import { Preview } from "./preview.tsx";
@@ -38,7 +39,7 @@ export function StepPreview({ designs, control, disabled, steps, index, step, re
   return (
     <Dialog label={`Preview of ${label}`} className="step-preview" onClose={onClose}>
       <header>
-        <strong title={revision.title}>{index + 1} / {steps.length} · {step.root.title} · {label}</strong>
+        <strong title={revision.title}>{index + 1} / {steps.length} · {step.root.title} · {label}{revision.isSetAside && " · Set aside"}</strong>
         <button type="button" className="quiet" title="Comment on it, compare widths or export it" onClick={onFull}>Full preview ↗</button>
       </header>
       <div className="step-page" ref={area}>
@@ -46,12 +47,13 @@ export function StepPreview({ designs, control, disabled, steps, index, step, re
       </div>
       <div className="step-controls">
         <button type="button" className="outline" disabled={!before} onClick={() => onMove(before!.id, before!.current)}>← Back</button>
-        {revision === step.current ? <ApprovalButton screen={step} revision={revision} designs={designs} control={control} disabled={disabled} /> : (
+        {revision.isSetAside ? null : revision === step.current ? <ApprovalButton screen={step} revision={revision} designs={designs} control={control} disabled={disabled} /> : (
           <button type="button" className="approval" disabled={disabled} onClick={() => {
             void control.organize(revision, "try");
             onClose();
           }}>Try {label} in flow</button>
         )}
+        <AsideButton revision={revision} designs={designs} control={control} disabled={disabled} />
         <button type="button" className="approval forward" title={step.change} onClick={() => (after ? onMove(after.id, after.current) : onClose())}>
           <span>{after ? step.action || "Next" : step.action || "Finish"}</span> →
         </button>

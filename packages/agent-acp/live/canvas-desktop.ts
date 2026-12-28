@@ -12,6 +12,7 @@ import { readDiagnostics } from "../../../tests/support/report.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { choose } from "../../../tests/support/select.ts";
 import { branchFromPreview, cards, openCard } from "../../../tests/support/studio.ts";
+import { separatePages } from "../../../tests/support/variant-pages.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
@@ -23,10 +24,11 @@ import { forget, settle } from "./agents.ts";
  * three directions, a new version of A1 while someone uses the canvas, and a change to a pasted page, which goes along with the message.
  * `--comments` has one page made, comments on one part of a card, and checks that the agent finds and changes exactly that part.
  * A second comment goes to a side thread, whose own session has to find the same file, while Main stays on screen.
+ * `--aside` has three start pages and only talks about them, and checks which of them the agent sets aside by itself, and which it leaves.
  * `--pasted` selects a page that has no file, asks for a change without naming it, and then asks about it again without sending it twice.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
-const { values } = parseArgs({ options: { flows: { type: "boolean" }, alternatives: { type: "boolean" }, quick: { type: "boolean" }, brainstorm: { type: "boolean" }, comments: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { flows: { type: "boolean" }, alternatives: { type: "boolean" }, quick: { type: "boolean" }, brainstorm: { type: "boolean" }, comments: { type: "boolean" }, aside: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 150_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -110,7 +112,7 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   const reply = (await workspace()).entries.filter(({ runId, role }) => runId === run.id && role === "agent").map(({ text }) => text).join("\n");
   if (values.save) writeFileSync(join(values.save, `${who}-${purpose.replaceAll(" ", "-")}.md`), reply);
   check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
-  if (values.flows || values.alternatives || values.quick || values.brainstorm || values.comments || values.pasted) console.log("     reply", reply.slice(-400));
+  if (values.flows || values.alternatives || values.quick || values.brainstorm || values.comments || values.pasted || values.aside) console.log("     reply", reply.slice(-400));
   return { run };
 }
 
@@ -201,6 +203,7 @@ async function run(who: string, selection: AgentSelection) {
     return;
   }
   if (values.comments) return comments(who, selection);
+  if (values.aside) return setAside(who, selection);
   if (values.pasted) return pastedPage(who, selection);
   if (values.brainstorm) {
     await message().fill("Can you make an actual interactive mockup of a counter? Just one button labeled 0. Clicking it changes its label to 1. Use vanilla HTML and JavaScript. Keep the reply short. If a write fails, report the exact error.");
@@ -420,6 +423,43 @@ async function comments(who: string, selection: AgentSelection) {
   const last = (await all.allTextContents()).map((text) => text.trim());
   console.log(`     amounts now: ${last.join(", ")}`);
   check("the side thread changed only its amount in the shared mockup", last.join() === "$450,$120");
+}
+/** Nobody mentions the tool or its words to the agent, except to drop a page. */
+async function setAside(who: string, selection: AgentSelection) {
+  const { discussions } = await workspace();
+  const { id: discussionId, homeProjectId } = discussions.find(({ isTitleProvisional }) => isTitleProvisional)!;
+  for (const { path, html, title } of separatePages) {
+    const folder = join(profile.root, "projects", homeProjectId, "discussions", discussionId, "workspace", "studio", path);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "index.html"), html);
+    writeFileSync(join(folder, "design.json"), JSON.stringify({ title, ...(path !== separatePages[0]!.path && { parent: separatePages[0]!.path }) }));
+  }
+  const designs = async () => (await workspace()).designs;
+  const aside = async () => (await designs()).revisions.filter((revision) => revision.discussionId === discussionId && revision.isSetAside).map(({ title }) => title).sort();
+  const idOf = async (title: string) => (await designs()).revisions.find((revision) => revision.discussionId === discussionId && revision.title === title)!.id;
+  const choose = async (title: string, isAside: boolean) => page.evaluate(([id, value]) => (globalThis as unknown as Global).octave.designs.setAside(id, value), [await idOf(title), isAside] as const);
+  /** The rehearsal does what is expected of the agent. */
+  const turn = async (purpose: string, text: string, expected: string[], rehearsed: () => Promise<unknown> = async () => {}) => {
+    await message().fill(text);
+    const { run } = await send(who, purpose, selection);
+    if (values.rehearse) await rehearsed();
+    const now = await aside();
+    for (const step of run.activity ?? []) console.log(`     step ${step.status} ${step.title.slice(0, 160)}`);
+    check(`${purpose}: set aside is [${expected.join(", ")}], got [${now.join(", ")}]`, now.join() === expected.join());
+    await shoot(`${who}-aside-${purpose.replaceAll(" ", "-")}`);
+  };
+  await turn("a start", "Three start pages are in the Studio already. Only say hello, and make nothing.", []);
+  const [a, b, c] = separatePages.map(({ title }) => title) as [string, string, string];
+  await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await turn("still comparing", "I like the picture in B, but I cannot decide between the three yet. Which one suits a small phone best? Answer in one sentence and change no files.", []);
+  await turn("keep B and drop A", "Keep B and drop A. Change no files. One short sentence.", [a], () => choose(a, true));
+  await choose(a, false);
+  await turn("refine B", "Let's go on with B. Make its heading a little larger, in place. One short sentence.", [c], () => choose(c, true));
+  await turn("A is out", "I looked at A again, and it is out after all. Change no files. One short sentence.", [c, a].sort(), () => choose(a, true));
+  await turn("C is back", "Hm, I want to consider C again. Change no files. One short sentence.", [a], () => choose(c, false));
+  const { revisions, approvals } = await designs();
+  check(`three designs and no approval, got ${revisions.filter((revision) => revision.discussionId === discussionId).map(({ title }) => title).join(", ")}`, revisions.filter((revision) => revision.discussionId === discussionId).length === 3 && approvals.every((approval) => approval.discussionId !== discussionId));
+  check(`${b} is still there`, revisions.some(({ title }) => title === b));
 }
 /** The page goes along once, and the change arrives as a file. */
 async function pastedPage(who: string, selection: AgentSelection) {
