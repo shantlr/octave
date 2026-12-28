@@ -76,7 +76,7 @@ Individual commands are also available.
     pnpm test:integration                         # integration checks without Electron
     pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, agent-settings, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, element-comments, brief, living-brief, handoff, review, resize, implementation, terminal, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, agent-settings, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, element-comments, brief, living-brief, handoff, review, resize, implementation, terminal, git-graph, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances

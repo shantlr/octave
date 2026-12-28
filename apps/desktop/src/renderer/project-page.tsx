@@ -2,6 +2,7 @@ import type { WorkspaceData } from "./workspace-state.ts";
 import { defaultDelivery, maxTitleLength, type Project } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DeliveryFields } from "./completion/delivery-fields.tsx";
+import { GitTab } from "./commits/git-tab.tsx";
 import { Icon, Tile } from "./controls.tsx";
 import { ProjectOptions } from "./project-editor.tsx";
 import type { RepositoryChoice } from "./review/repositories-field.tsx";
@@ -43,16 +44,17 @@ export function ProjectPage(props: Props) {
   useLayoutEffect(() => { page.current?.scrollTo(0, 0); }, [place]);
   return (
     <main className="project-page" ref={page}>
-      <article>
+      <article className={place.tab === "Git" ? "wide" : undefined}>
         <header><Tile {...project} /><h1>{project.name}</h1></header>
         <nav aria-label="Project">
-          {(["Settings", "Knowledge", "History"] as const).map(tab => (
+          {(["Settings", "Knowledge", "History", "Git"] as const).map(tab => (
             <button key={tab} aria-current={tab === place.tab ? "page" : undefined} onClick={() => onNavigate({ ...place, tab })}>{tab}</button>
           ))}
         </nav>
         {place.tab === "Settings" && <ProjectForm {...props} />}
         {place.tab === "Knowledge" && <ProjectKnowledge id={project.id} version={memoryVersion} />}
         {place.tab === "History" && <ProjectHistory project={project} workspace={workspace} onReopen={onReopen} />}
+        {place.tab === "Git" && <GitTab projectId={project.id} repositories={workspace.repositories.filter(repo => repo.projectId === project.id)} />}
       </article>
     </main>
   );

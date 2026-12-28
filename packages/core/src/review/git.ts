@@ -4,7 +4,7 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, sep } from "node:path";
 import type { InspectResult, RepositoryProblem } from "@octave/contracts";
 
-const timeout = 60_000;
+const defaultTimeout = 60_000;
 const maxOutput = 256 * 1024 * 1024;
 
 export class RepositoryError extends Error {
@@ -24,6 +24,8 @@ export interface GitOptions {
   /** Such as another index. */
   variables?: Record<string, string>;
   signal?: AbortSignal | undefined;
+  /** Milliseconds. A network needs more than a disk. */
+  timeout?: number;
 }
 
 /**
@@ -59,7 +61,7 @@ function environment(config: GitOptions["config"] = [], variables: GitOptions["v
 }
 
 /** Runs one command of Git that leaves the checkout, its index and its branches as they are. Resolves to `undefined` when Git answers with a plain "no", which is exit code 1. */
-export function git(root: string, args: string[], { input, config, variables, signal }: GitOptions = {}) {
+export function git(root: string, args: string[], { input, config, variables, signal, timeout = defaultTimeout }: GitOptions = {}) {
   return new Promise<Buffer | undefined>((resolve, reject) => {
     const child = execFile("git", ["--no-pager", "-C", root, ...args], { env: environment(config, variables), encoding: "buffer", timeout, maxBuffer: maxOutput, ...(signal && { signal }) }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout);

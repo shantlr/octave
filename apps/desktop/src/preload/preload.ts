@@ -103,6 +103,11 @@ const bridge: OctaveBridge = {
     saveComment: (comment, recoveryId) => send({ type: "code-comment.save", comment, ...(recoveryId !== undefined && { recoveryId }) }),
     removeComment: (discussionId, commentId) => send({ type: "code-comment.remove", discussionId, commentId }),
   },
+  commits: {
+    list: (projectId, repositoryId, query) => send({ type: "commits.list", projectId, repositoryId, ...query }),
+    files: (projectId, repositoryId, hash) => send({ type: "commits.files", projectId, repositoryId, hash }),
+    fetch: (projectId, repositoryId) => send({ type: "commits.fetch", projectId, repositoryId }),
+  },
   memory: {
     saveSettings: (settings) => send({ type: "memory.save-settings", settings }),
     project: (projectId) => send({ type: "memory.project", projectId }),

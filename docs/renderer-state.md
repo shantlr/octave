@@ -11,6 +11,7 @@ Each window owns one [Zustand store](../apps/desktop/src/renderer/workspace.ts).
 | [Session status](../apps/desktop/src/renderer/session-status.ts) | Labels, groups and close controls select individual values derived from runs, requests, implementations, unread discussions and brief work. |
 | [Session notes](../apps/desktop/src/renderer/session-notes.tsx) | The note is a field of its discussion. The open editor owns its text. When it closes unsaved, `note-draft` keeps the text by discussion until it is saved or cancelled. |
 | [Ideas](../apps/desktop/src/renderer/ideas/ideas-state.ts), [Studio](../apps/desktop/src/renderer/studio/studio-state.ts) and [briefs](../apps/desktop/src/renderer/handoff/brief-state.ts) | Feature reducers handle core events. Select the fields the component displays under `state.workspace`. |
+| [Git tab](../apps/desktop/src/renderer/commits/git-tab.tsx) | The tab keeps the chosen repository and Hide remotes. Each repository has its own filter, highlight, selection and fetch, which end when another one is chosen. The [layout](../apps/desktop/src/renderer/commits/graph-layout.ts) is a plain function of commits and branches. |
 | React | Keep focus, hover, drag, pending dialogs and form feedback local. Lift UI state to the smallest parent that survives the transitions it needs to survive. |
 
 ## Drafts

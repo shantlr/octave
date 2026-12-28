@@ -1,0 +1,98 @@
+.project-page article.wide { max-width: 1080px; }
+.project-page article.wide nav { margin-bottom: 16px; }
+.git-tab { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: 9px 10px; }
+.git-tab > :is(.commit-box, .commit-problem) { flex: 0 0 100%; min-width: 0; }
+
+.repository-choice { display: flex; gap: 4px; min-width: 0; max-width: 100%; padding: 3px; border-radius: 10px; background: #f3f4fa; overflow: auto; }
+.repository-choice label { position: relative; cursor: pointer; }
+.repository-choice input { position: absolute; opacity: 0; width: 1px; margin: 0; }
+.repository-choice span { display: block; padding: 5px 11px; font-size: 13px; font-weight: 550; color: var(--sub); white-space: nowrap; border-radius: 7px; }
+.repository-choice input:checked + span { color: var(--accent); background: var(--paper); box-shadow: 0 1px 4px #20213922; }
+.repository-choice input:focus-visible + span { outline: 2px solid var(--accent); }
+
+.commit-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; margin-left: auto; font-size: 13px; }
+.hide-remotes { display: inline-flex; align-items: center; gap: 6px; padding: 6px 3px; white-space: nowrap; color: #53566e; cursor: pointer; }
+.hide-remotes input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.branch-trigger, .fetch { height: 33px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #dedfeb; background: var(--paper); color: #32324a; }
+.branch-trigger span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-trigger svg { width: 12px; height: 12px; }
+.fetch { color: var(--accent); font-weight: 550; }
+.fetch:disabled { opacity: .65; }
+.branch-trigger:hover, .fetch:hover:enabled { background: var(--side); }
+.branch-menu { width: min(245px, 88vw); margin: 6px 0; padding: 7px; font-size: 13px; position-area: bottom span-left; box-shadow: 0 8px 24px #20213918; }
+.branch-menu input { width: 100%; height: 33px; padding: 0 10px; border: 1px solid #dedfeb; border-radius: 8px; outline-color: var(--accent); outline-offset: -1px; }
+.branch-menu [role=listbox] { margin-top: 4px; max-height: 230px; overflow: auto; }
+.branch-menu [role=option] { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
+.branch-menu [role=option] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-menu [role=option] small { font-size: 12px; color: var(--sub); }
+.branch-menu [role=option]:is(:hover, [data-active]) { background: var(--bubble); color: var(--accent); }
+.branch-menu [aria-selected=true] small { color: var(--accent); }
+.branch-menu p { padding: 7px; font-size: 12px; color: var(--sub); }
+.commit-problem { font-size: 13px; color: var(--warning); }
+
+.commit-box { display: grid; grid-template-columns: minmax(0, 1fr) clamp(210px, 28%, 300px); align-items: start; min-height: 330px; border: 1px solid var(--line); border-radius: 13px; overflow: hidden; box-shadow: 0 2px 4px #20213904; }
+.commit-box > .none { padding: 18px; }
+.commit-box aside { align-self: stretch; max-height: 68vh; overflow: auto; padding: 20px; border-left: 1px solid var(--line); background: #fafafe; overflow-wrap: anywhere; }
+.commit-box aside small { display: block; font-size: 12px; color: var(--sub); }
+.project-page .commit-box h3 { margin: 8px 0; line-height: 1.35; }
+.commit-box h4 { margin: 22px 0 6px; font-size: 12px; color: var(--sub); font-weight: 550; }
+.commit-box code { font-size: 12px; color: var(--sub); }
+.commit-box aside code { display: block; color: #43435a; line-height: 1.9; }
+.commit-list { max-height: 68vh; overflow: auto; }
+.older-commits { display: block; margin: 10px auto; padding: 6px 12px; font-size: 13px; font-weight: 550; color: var(--accent); }
+.older-commits:hover { background: var(--bubble); }
+
+.commit-graph { position: relative; min-width: calc(var(--gutter) + 300px); }
+.commit-graph ol { margin: 0; padding: 0; list-style: none; }
+.graph-lines { position: absolute; z-index: 1; top: 0; left: 0; pointer-events: none; }
+.commit-row { position: relative; display: flex; align-items: center; gap: 8px; height: var(--row-height); padding: 0 15px 0 var(--gutter); border-bottom: 1px solid #f1f1f7; font-size: 13px; }
+.commit-row.traced { background: color-mix(in srgb, var(--trace) 6%, white); box-shadow: inset 3px 0 var(--trace); }
+.commit-row.merged { box-shadow: inset 2px 0 color-mix(in srgb, var(--c) 32%, white); }
+.commit-row[data-selected] { background: var(--bubble); }
+.commit-row:hover { background: #f2f3fb; }
+.commit-row .subject { flex: 1; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 500; border-radius: 0; }
+/* The whole row selects the commit, except for the names on it. */
+.commit-row .subject::after { content: ""; position: absolute; inset: 0; }
+.commit-row .subject:focus-visible { outline: none; }
+.commit-row .subject:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.commit-row.traced .subject { font-weight: 600; }
+.commit-row > :is(code, time) { flex: none; }
+.commit-row time { min-width: 32px; font-size: 12px; color: var(--sub); text-align: right; }
+.commit-row .state { flex: none; font-size: 11px; color: var(--sub); }
+.labels, .label { display: flex; min-width: 0; }
+.labels { flex: 0 1 auto; max-width: 60%; gap: 5px; }
+.label { position: relative; z-index: 1; }
+.labels > .tag { position: relative; z-index: 1; flex: none; }
+.git-tab .tag { max-width: 190px; padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; border-radius: 6px; color: var(--c); background: color-mix(in srgb, var(--c) 9%, white); }
+.git-tab .tag:is(:hover, :focus-visible) { outline: 1px solid var(--c); outline-offset: 0; }
+.git-tab .tag.remote { color: #426498; border: 1px dashed #91a7ca; background: var(--paper); }
+.git-tab .label:has(.arrows) .tag:first-child { border-radius: 6px 0 0 6px; }
+.git-tab .tag.arrows { flex: none; border-radius: 0 6px 6px 0; box-shadow: inset 1px 0 color-mix(in srgb, var(--c) 19%, transparent); font-variant-numeric: tabular-nums; }
+.git-tab .tag[aria-pressed=true], .git-tab .tag[aria-pressed=true] + .arrows { background: var(--c); color: white; border-color: var(--c); }
+.git-tab .tag[aria-pressed=true] + .arrows { box-shadow: inset 1px 0 #ffffff60; }
+.upstream { width: min(238px, 95vw); margin: 6px 0; padding: 13px 15px; font-size: 13px; white-space: normal; position-area: bottom span-right; position-try-fallbacks: flip-block; box-shadow: 0 6px 24px #20213918; }
+.upstream p { margin: 5px 0; color: var(--accent); }
+.upstream small { font-size: 12px; color: var(--sub); }
+.more-labels { max-height: 50vh; margin: 6px 0; padding: 10px; overflow: auto; position-area: bottom span-right; position-try-fallbacks: flip-block; }
+.more-labels .label { margin: 3px 0; }
+.git-tab .more-labels .tag { max-width: 340px; }
+
+/* Under the pointer or the keys, everything can be read as usual. */
+.commit-row.settled:not(:hover, :focus-within) .subject { color: #4b4e66; }
+.commit-row.settled:not(:hover, :focus-within) .tag { color: color-mix(in srgb, var(--c) 78%, #73798b); background: color-mix(in srgb, var(--c) 6%, white); }
+.commit-row.merged:not(:hover, :focus-within) :is(.subject, code, time) { color: #70758a; }
+.commit-row.merged:not(:hover, :focus-within) .tag { color: color-mix(in srgb, var(--c) 55%, #73798b); background: color-mix(in srgb, var(--c) 5%, white); }
+.commit-row.muted:not(:hover, :focus-within) :is(.subject, code, time, .state) { color: #9598aa; }
+.commit-row.muted:not(:hover, :focus-within) .tag { color: #9396a7; background: #f6f6f9; border-color: #d6d7e0; }
+
+@container (max-width: 800px) {
+  .commit-row { gap: 6px; padding-right: 7px; }
+  .commit-row .state { display: none; }
+  .commit-box aside { padding: 14px; }
+}
+@container (max-width: 583px) {
+  .commit-box { display: block; }
+  .commit-box aside { max-height: none; border-left: 0; border-top: 1px solid var(--line); }
+  .commit-list { max-height: 47vh; }
+  .commit-tools { flex: 1 0 100%; }
+}

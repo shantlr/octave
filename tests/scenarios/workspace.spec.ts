@@ -1840,7 +1840,7 @@ test("project pages and independent folding keep linked discussions and Ideas se
   const title = page.getByLabel("Project name");
   await button("Octave").click();
   await expect(title).toHaveValue("Octave");
-  await expect(page.locator(".project-page nav button")).toHaveText(["Settings", "Knowledge", "History"]);
+  await expect(page.locator(".project-page nav button")).toHaveText(["Settings", "Knowledge", "History", "Git"]);
   await octave.screenshot("project-settings");
   await title.fill("Edited");
   await button("OES").click();

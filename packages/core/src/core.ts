@@ -64,6 +64,7 @@ import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
 import { describeReply, sumReplies } from "./pricing/usage.ts";
 import { RepositoryError } from "./review/git.ts";
 import { Review } from "./review/review.ts";
+import { Commits } from "./commits/commits.ts";
 import type { Scenario } from "./scenarios.ts";
 import { sampleSelection } from "./sample-catalog.ts";
 import { RunLinks } from "./run-links.ts";
@@ -153,6 +154,8 @@ export class Core {
   readonly #turns: Turns;
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
+  /** The history of the repositories of a project. */
+  readonly commits: Commits;
   readonly #activity = new Map<string, NonNullable<Run["activity"]>>();
   readonly #links: RunLinks;
   readonly #steers: Steers;
@@ -187,6 +190,7 @@ export class Core {
       },
     });
     this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId), options.projectsFolder, this.#turns);
+    this.commits = new Commits((projectId) => this.#store.review.repositories(projectId));
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     this.#links = new RunLinks({
       store: this.#store,
@@ -672,6 +676,7 @@ export class Core {
     this.#memory.close();
     this.#lifecycle.close();
     this.review.close();
+    this.commits.close();
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     this.#links.closeAll();
     this.#briefs.close();
