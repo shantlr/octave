@@ -22,7 +22,7 @@ export function DesignChoice({ revision, label, inline }: { inline?: boolean; re
           <strong>{revision.title} · {label}</strong>
           <button className="quiet" popoverTarget={id} popoverTargetAction="hide" autoFocus>Back to brief <kbd>Esc</kbd></button>
         </header> : <button className="quiet" popoverTarget={id} popoverTargetAction="hide">Close preview</button>}
-        {open && <Preview revisionId={revision.id} title={revision.title} viewport={inline ? "pane" : "desktop"} />}
+        {open && <Preview revisionId={revision.id} title={revision.title} viewport={inline ? "auto" : "desktop"} />}
       </Popover>
     </div>
   );

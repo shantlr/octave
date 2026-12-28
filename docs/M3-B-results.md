@@ -28,9 +28,9 @@ Use a new profile name to start again from the beginning.
 1. Open "Agent diagnostics" in the project Octave. Click "Design Studio" above the message. The draft stays.
 2. Click "Ask for three directions". The request joins the draft, and nothing is sent. Press ⌘Enter.
 3. When the reply has ended, three designs stand below it. Nothing has opened by itself. Click "Open 3 as directions".
-4. Click A1. Try "Desktop" and "Phone", and drag the edge of the pane.
+4. Click A1. Try "Desktop" and "Phone" at the top, and drag the edge of the pane.
 5. A1 stands above the message, because it is selected in the Studio. Type `Change the mockup to warmer colors` and press ⌘Enter. Below the reply, open A2.
-6. Click "A2" at the top and choose A1. Click "Approve A1". A line appears at the end of the discussion.
+6. Click A1 below the preview. Click "Approve A1". A line appears at the end of the discussion.
 7. Open the canvas and click "Branch A1". D1 starts as a copy of A1. Click the grid at the top left to see all four directions.
 8. In the discussion, click "Show A1" beside the approval. It is the approved revision, although A2 is newer. Click "•••", then "Export", and open the file in a browser.
 9. Open "Passenger types" and its Design Studio. It is empty. Click "Paste HTML", paste the lines below and click "Open preview". It says "Left out 1 script and 1 outside file."
