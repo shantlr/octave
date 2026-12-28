@@ -49,6 +49,8 @@ export class Worker {
   readonly answers: Decision[] = [];
   child: ChildProcess | undefined;
   isClosed = false;
+  /** Messages without a verdict, for a crew that holds them. */
+  readonly link = { pendingSteers: [] as string[] };
 
   constructor(run: AgentRun, receive: (message: SteerableMessage) => void) {
     this.run = run;
@@ -76,6 +78,8 @@ export class Crew implements AgentConnector {
   readonly workers: Worker[] = [];
   /** Runs in the checkout for as long as the agent does. */
   program: string | undefined;
+  /** The test says what became of a message. */
+  holdsSteers = false;
   onCatalogChange() {}
   restoreCatalog() {}
   refreshCatalog() {}
@@ -98,9 +102,10 @@ export class Crew implements AgentConnector {
       cancel: () => worker.send({ type: "cancelled" }),
       steer: (submissionId, text) => {
         worker.steers.push(text);
+        if (this.holdsSteers) return void worker.link.pendingSteers.push(submissionId);
         worker.send({ type: "steer-read", submissionId, startsRun: false });
       },
-      pendingSteers: [],
+      pendingSteers: worker.link.pendingSteers,
       close: () => {
         worker.isClosed = true;
         if (!child) return resolve();

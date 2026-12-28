@@ -1,17 +1,17 @@
-import type { CodeComment, ReviewBase, ReviewFile, ReviewView } from "@octave/contracts";
+import type { CodeComment, ReviewFile, ReviewView } from "@octave/contracts";
 import { useEffect, useMemo, useState, type ClipboardEvent, type ReactNode } from "react";
 import { CodeView, linesOfFile } from "./code-view.tsx";
 import { buildRows, countChanges, type LineRange } from "./diff.ts";
 import { ImagePreview } from "./image-view.tsx";
 import type { Notes } from "./notes.tsx";
 import { nameOf } from "./review-files.ts";
-import { explainContent, nameBase, notices, repositoryProblems, statuses } from "./review-text.ts";
+import { explainContent, notices, repositoryProblems, statuses } from "./review-text.ts";
 import type { ShownFile, useCommentStates } from "./use-review.ts";
 
 interface OpenFileProps {
   shown: ShownFile;
-  /** What it is compared with, when that is not HEAD. */
-  base: ReviewBase | null;
+  /** In the words of the person. */
+  comparedWith: string;
   view: ReviewView;
   problem: string | undefined;
   outdated: "changed" | "gone" | undefined;
@@ -33,7 +33,7 @@ function copyPath(event: ClipboardEvent<HTMLElement>) {
   event.clipboardData.setData("text/plain", text);
 }
 
-export function OpenFile({ shown, base, view, problem, outdated, comments, states, notes, onRefresh, onSelect }: OpenFileProps) {
+export function OpenFile({ shown, comparedWith, view, problem, outdated, comments, states, notes, onRefresh, onSelect }: OpenFileProps) {
   const { file, path } = shown;
   const name = nameOf(path);
   // The same content keeps its lines, so marking a file as viewed does not compare it again.
@@ -84,16 +84,15 @@ export function OpenFile({ shown, base, view, problem, outdated, comments, state
       )}
       <CodeView lines={lines} view={view} comments={all} states={states} notes={notes} onSelect={(range, excerpt) => (file ? onSelect(file, range, excerpt) : undefined)}>
         {file && <ImagePreview file={file} view={view} />}
-        <Explanation shown={shown} base={base} view={view} hasDifference={counts === undefined || counts.added + counts.removed > 0} />
+        <Explanation shown={shown} compared={comparedWith} view={view} hasDifference={counts === undefined || counts.added + counts.removed > 0} />
       </CodeView>
     </section>
   );
 }
 
 /** Everything about a file that its lines do not show. */
-function Explanation({ shown: { file, problem }, base, view, hasDifference }: { shown: ShownFile; base: ReviewBase | null; view: ReviewView; hasDifference: boolean }) {
+function Explanation({ shown: { file, problem }, compared, view, hasDifference }: { shown: ShownFile; compared: string; view: ReviewView; hasDifference: boolean }) {
   const texts: ReactNode[] = [];
-  const compared = base ? nameBase(base) : "HEAD";
   if (!file) texts.push(problem === "not-changed" ? `This file has no changes. It is like ${compared}, or it was never part of it.` : repositoryProblems[problem ?? "failed"]);
   else {
     const [before, after] = [explainContent(file.original), explainContent(file.current)];

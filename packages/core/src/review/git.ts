@@ -21,6 +21,8 @@ export interface GitOptions {
   input?: string;
   /** More values of the configuration, which win over those of the repository. */
   config?: readonly (readonly [string, string])[];
+  /** Such as another index. */
+  variables?: Record<string, string>;
   signal?: AbortSignal | undefined;
 }
 
@@ -36,7 +38,7 @@ const safeConfig: readonly (readonly [string, string])[] = [
   ["submodule.recurse", "false"],
 ];
 
-function environment(config: GitOptions["config"] = []) {
+function environment(config: GitOptions["config"] = [], variables: GitOptions["variables"] = {}) {
   const all = [...safeConfig, ...config];
   const { PATH, HOME, TMPDIR, XDG_CONFIG_HOME } = process.env;
   return {
@@ -52,13 +54,14 @@ function environment(config: GitOptions["config"] = []) {
     GIT_LITERAL_PATHSPECS: "1",
     GIT_CONFIG_COUNT: String(all.length),
     ...Object.fromEntries(all.flatMap(([key, value], index) => [[`GIT_CONFIG_KEY_${index}`, key], [`GIT_CONFIG_VALUE_${index}`, value]])),
+    ...variables,
   };
 }
 
-/** Runs one reading command of Git. Resolves to `undefined` when Git answers with a plain "no", which is exit code 1. */
-export function git(root: string, args: string[], { input, config, signal }: GitOptions = {}) {
+/** Runs one command of Git that leaves the checkout, its index and its branches as they are. Resolves to `undefined` when Git answers with a plain "no", which is exit code 1. */
+export function git(root: string, args: string[], { input, config, variables, signal }: GitOptions = {}) {
   return new Promise<Buffer | undefined>((resolve, reject) => {
-    const child = execFile("git", ["--no-pager", "-C", root, ...args], { env: environment(config), encoding: "buffer", timeout, maxBuffer: maxOutput, ...(signal && { signal }) }, (error, stdout, stderr) => {
+    const child = execFile("git", ["--no-pager", "-C", root, ...args], { env: environment(config, variables), encoding: "buffer", timeout, maxBuffer: maxOutput, ...(signal && { signal }) }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout);
       if (error.code === 1) return resolve(undefined);
       if (error.code === "ENOENT") return reject(new RepositoryError("git-missing"));

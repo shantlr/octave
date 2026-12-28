@@ -13,13 +13,14 @@ export const statuses: Record<ChangedFileStatus, { letter: string; name: string 
   unavailable: { letter: "?", name: "Not readable" },
 };
 
-export const repositoryProblems: Record<RepositoryProblem | "unknown-repository", string> = {
+export const repositoryProblems: Record<RepositoryProblem | "unknown-repository" | "unknown-turn", string> = {
   missing: "The folder is not there any more. It was moved, renamed or deleted, or its disk is not connected.",
   "not-a-repository": "This folder is not a Git working tree.",
   "git-missing": "Git was not found on this computer.",
   "not-trusted": "Git does not trust this folder, because it belongs to another user of this computer.",
   failed: "Git could not read this repository.",
   "workspace-unavailable": "The checkout of this implementation cannot be used now. Its discussion says why.",
+  "unknown-turn": "The changes of this turn are not kept any more.",
   "unknown-repository": "This repository does not belong to the project any more.",
 };
 

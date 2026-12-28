@@ -26,6 +26,7 @@ import type { StudioControl } from "../studio/use-studio.ts";
 import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
 import { Header, type HeaderActions } from "./header.tsx";
 import { CodeCommentChips, useDraftCodeComments } from "../review/draft-comments.tsx";
+import { TurnChanges } from "../review/turn-changes.tsx";
 import { QueuedMessages, UndeliveredMessages } from "../undelivered.tsx";
 import { Composer } from "./composer.tsx";
 import { MessageThread } from "./message-thread.tsx";
@@ -123,6 +124,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
             blocked={blocked !== undefined}
             afterReply={(runId) => (
               <>
+                {implementation && <TurnChanges discussionId={id} runId={runId} panes={panes} />}
                 <ReplyDesigns runId={runId} discussionId={id} designs={workspace.designs} control={studio} />
                 {latest?.id === runId && latest.quickReplies && <div ref={setReplySlot} data-reply={runId} />}
               </>

@@ -1,5 +1,5 @@
-import type { CompletionLook } from "@octave/contracts";
-import { useEffect, useState } from "react";
+import { isLive, type CompletionLook } from "@octave/contracts";
+import { useEffect, useRef, useState } from "react";
 import { useRepeatedLook } from "../looking.ts";
 
 /** What can happen to the work of an implementation now, or what has happened to it. */
@@ -13,12 +13,18 @@ export function useCompletion(discussionId: string, isWanted: boolean) {
       setFound((last) => (last?.discussionId === discussionId && JSON.stringify(last.look) === JSON.stringify(result.look) ? last : { discussionId, look: result.look }));
     };
   });
-  // A merge that was started somewhere else, a new setting, or the end of an agent.
+  // A merge that was started somewhere else, a new setting, or the start or the end of an agent. What an agent does in between comes too often.
+  const wasLive = useRef<boolean>(undefined);
   useEffect(() => {
     if (!isWanted) return;
+    wasLive.current = undefined;
     return window.octave.onWorkspaceEvent((event) => {
-      if (event.type === "implementation.changed" || event.type === "repositories.changed" || event.type === "run.changed") lookNow();
+      if (event.type === "run.changed") {
+        if (event.run.discussionId !== discussionId || isLive(event.run.status) === wasLive.current) return;
+        wasLive.current = isLive(event.run.status);
+        lookNow();
+      } else if (event.type === "implementation.changed" || event.type === "repositories.changed") lookNow();
     });
-  }, [isWanted, lookNow]);
+  }, [discussionId, isWanted, lookNow]);
   return { look: isWanted && found?.discussionId === discussionId ? found.look : undefined, lookNow };
 }

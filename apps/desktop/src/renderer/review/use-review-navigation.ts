@@ -1,4 +1,4 @@
-import { type ReviewState, type ReviewView } from "@octave/contracts";
+import { type ImplementationTurn, type ReviewState, type ReviewView } from "@octave/contracts";
 import { useEffect, useMemo, useState } from "react";
 import type { ReviewSource } from "../completion/completion-bar.tsx";
 import { useCompletion } from "../completion/use-completion.ts";
@@ -14,12 +14,16 @@ interface NavigationOptions {
   isStopped: boolean;
   narrow: boolean;
   notes: Notes;
+  turns: ImplementationTurn[];
+  /** The turn that somebody chose, here or in the discussion. */
+  wantedTurnId: string | undefined;
+  onTurn: (runId: string | undefined) => void;
   wantedId: string | undefined;
   onHandled: () => void;
   onReport: (text: string) => void;
 }
 
-export function useReviewNavigation({ discussionId, review, isStopped, narrow, notes, wantedId, onHandled, onReport }: NavigationOptions) {
+export function useReviewNavigation({ discussionId, review, isStopped, narrow, notes, turns, wantedTurnId, onTurn, wantedId, onHandled, onReport }: NavigationOptions) {
   const [place, setPlace] = useState<Place>(() => ({ repositoryId: review.repositoryId, view: review.view, path: review.path }));
   const [isTreeOpen, setIsTreeOpen] = useState(!narrow);
   useEffect(() => setIsTreeOpen(!narrow), [narrow]);
@@ -35,17 +39,30 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
   const hasResult = completion.look?.status === "open" && completion.look.preview.result !== null;
   // A conflict takes the result away.
   const source = isStarted ? "result" : hasResult ? chosenSource : "launch";
-  const isResult = source === "result";
+  // One that was released with its session leads back to everything.
+  const nextTurnId = turns.find(({ runId, state }) => runId === wantedTurnId && state !== "unavailable")?.runId;
+  const [turnId, setTurnId] = useState(nextTurnId);
+  const turn = turns.find(({ runId }) => runId === turnId);
+  const isTurn = turnId !== undefined;
+  const isResult = !isTurn && source === "result";
+  // A turn stays the same source, whatever becomes of the merge preview. Otherwise its open file would be read again.
+  const wholeSource = isTurn ? undefined : source;
   const code = useMemo((): CodeSource | null => {
     if (repositoryId === null) return null;
     const { review: launch, completion: result } = window.octave;
-    return source === "result"
+    // The same source before and after its end, so an open file stays as it is.
+    if (turnId !== undefined) return { key: `turn ${turnId}`, getFiles: () => launch.getFiles(discussionId, repositoryId, turnId), getFile: (path) => launch.getFile(discussionId, repositoryId, path, undefined, turnId) };
+    return wholeSource === "result"
       ? { key: `result ${repositoryId}`, getFiles: () => result.getFiles(discussionId), getFile: (path) => result.getFile(discussionId, path) }
       : { key: `launch ${repositoryId}`, getFiles: () => launch.getFiles(discussionId, repositoryId), getFile: (path, listingId) => launch.getFile(discussionId, repositoryId, path, listingId) };
-  }, [discussionId, repositoryId, source]);
+  }, [discussionId, repositoryId, wholeSource, turnId]);
   const { look, lookNow, markViewed } = useLook(code);
-  // A result has other lines than the checkout, so the comments do not fit to it.
-  const comments = useMemo(() => (isResult ? [] : review.comments.filter((comment) => comment.repositoryId === repositoryId)), [review.comments, repositoryId, isResult]);
+  useEffect(() => {
+    if (turn?.state === "finished") lookNow();
+  }, [turn?.state, lookNow]);
+  // Neither a result nor a turn has the lines of the checkout, so the comments do not fit to them.
+  const hasComments = !isResult && !isTurn;
+  const comments = useMemo(() => (!hasComments ? [] : review.comments.filter((comment) => comment.repositoryId === repositoryId)), [review.comments, repositoryId, hasComments]);
   const { rootFolder, files, pathFor } = useMemo(() => reviewFiles(look?.changes?.files ?? [], look?.changes ? comments : []), [look?.changes, comments]);
 
   // The first file opens by itself, but an open one stays open when its changes are gone.
@@ -71,19 +88,29 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
     if (target.repositoryId !== null) void window.octave.review.choose(discussionId, target.repositoryId, target.view, target.path).catch(() => {});
   };
   // View changes keep the editor in place. Leaving its file must save it first.
-  type Destination = { path: string } | { repositoryId: string } | { source: ReviewSource };
+  type Destination = { path: string } | { repositoryId: string } | { source: ReviewSource } | { turnId: string | undefined };
   const navigate = async (next: Destination) => {
     onReport("");
-    if (!(await notes.keep())) return;
+    if (!(await notes.keep())) {
+      if ("turnId" in next) onTurn(turnId);
+      return;
+    }
     if ("path" in next) {
       setOpened({ source: code, path: next.path });
       go(next);
     } else {
       setOpened(undefined);
-      if ("source" in next) setChosenSource(next.source);
+      if ("turnId" in next) {
+        // The same file comes first, where it is there as well.
+        setPlace((last) => ({ ...last, path: path ?? last.path }));
+        setTurnId(next.turnId);
+      } else if ("source" in next) setChosenSource(next.source);
       else go({ repositoryId: next.repositoryId, path: null });
     }
   };
+  useEffect(() => {
+    if (nextTurnId !== turnId) void navigate({ turnId: nextTurnId });
+  }, [nextTurnId, turnId]);
   const openFile = (next: string) => {
     if (narrow) setIsTreeOpen(false);
     return next === path ? show() : navigate({ path: next });
@@ -104,6 +131,7 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
       }
       return;
     }
+    if (isTurn) return onTurn(undefined);
     if (isResult) {
       if (!isStarted) return setChosenSource("launch");
       onReport("This work was merged. Its comments belong to the checkout from before.");
@@ -119,7 +147,7 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
     if (wanted.side === "original" && place.view === "current") showView("unified");
     onHandled();
     void notes.start(wanted);
-  }, [wantedId, review, repositoryId, isLoaded, pathFor, path, shown, narrow, isResult, isStarted]);
+  }, [wantedId, review, repositoryId, isLoaded, pathFor, path, shown, narrow, isTurn, isResult, isStarted]);
 
   const change = look?.changes?.files.find((file) => file.path === shown?.path);
   // An answer from before the file was read says nothing about it.
@@ -135,9 +163,15 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
   };
 
   return {
-    repository, completion, source, isResult, isStarted,
+    repository, completion, source: isTurn ? undefined : source, turn, turnId, isTurn, isResult, isStarted,
     chooseRepository: (id: string) => navigate({ repositoryId: id }),
-    chooseSource: (value: ReviewSource) => value === source ? onReport("") : navigate({ source: value }),
+    chooseSource: (value: ReviewSource) => {
+      if (isTurn) {
+        setChosenSource(value);
+        onTurn(undefined);
+      } else if (value === source) onReport("");
+      else void navigate({ source: value });
+    },
     look, lookNow, rootFolder, files, comments, path, openFile, shown, outdated, refresh, markViewed,
     stalePath: shown?.file && shown.file.version !== change?.version ? shown.path : undefined,
     view: place.view, showView,

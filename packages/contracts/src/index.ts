@@ -32,7 +32,7 @@ import { parseImplementationCommand, type Implementation, type ImplementationBri
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
 import { parsePromptCommand, type LoadDraftResult, type PromptBridge, type PromptCommand, type PromptResults } from "./prompts.ts";
 import type { AgentQuota } from "./quota.ts";
-import { parseReviewCommand, type CodeComment, type FileContent, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ChooseRepositoryCommand } from "./review.ts";
+import { parseReviewCommand, type CodeComment, type FileContent, type ImplementationTurn, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ChooseRepositoryCommand } from "./review.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
 import type { UpdateCommand, UpdateResults, UpdatesBridge } from "./updates.ts";
 import type { ReplyUsage } from "./usage.ts";
@@ -136,6 +136,8 @@ export interface WorkspaceSnapshot {
   repositories: ProjectRepository[];
   /** Oldest first. */
   implementations: Implementation[];
+  /** What the replies of implementations changed, oldest first. */
+  turns: ImplementationTurn[];
   /** Messages to working agents that are not part of a discussion, oldest first. */
   steers: Steer[];
   /** The last word of each agent about its subscription. Missing for one that never gave any. */

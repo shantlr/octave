@@ -13,7 +13,7 @@ export const workspace: WorkspaceSnapshot = {
   comments: [],
   codeComments: [],
   designComments: [],
-  implementations: [],
+  implementations: [], turns: [],
   repositories: [],
   steers: [],
   quotas: [],

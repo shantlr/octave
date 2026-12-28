@@ -109,6 +109,8 @@ export type DiagnosticName =
   | "completion.cleaned"
   | "workspace.opened"
   | "workspace.released"
+  | "turn.capture-failed"
+  | "turn.failed"
   | "workspace.refused"
   | "worktree.step"
   | "worktree.done"

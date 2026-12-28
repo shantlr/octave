@@ -1,6 +1,6 @@
 import { useShortcuts } from "../ui/keys.ts";
 import { maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
@@ -12,11 +12,15 @@ import { OpenFile } from "./open-file.tsx";
 import { nameBase, repositoryProblems, viewNames } from "./review-text.ts";
 import { useCommentStates, useReviewState } from "./use-review.ts";
 import { useReviewNavigation } from "./use-review-navigation.ts";
+import { TurnScope } from "./turn-changes.tsx";
+import { useWorkspaceStore } from "../workspace.ts";
 
 interface PaneProps {
   initialWidth: number;
   onWidth: (width: number) => void;
   discussionId: string;
+  turnId: string | undefined;
+  onTurn: (runId: string | undefined) => void;
   wantedId: string | undefined;
   onHandled: () => void;
   onClose: () => void;
@@ -47,7 +51,7 @@ export function ReviewPane(props: PaneProps) {
   );
 }
 
-function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, narrow }: PaneProps & { narrow: boolean; review: ReviewState; reload: () => Promise<void>; isStopped: boolean }) {
+function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wantedId, onHandled, narrow }: PaneProps & { narrow: boolean; review: ReviewState; reload: () => Promise<void>; isStopped: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState("");
   const { width, dividerProps } = useResizableWidth({
@@ -65,8 +69,10 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
     document.querySelector<HTMLElement>(".code-pane")?.focus({ preventScroll: true });
   } });
 
-  const navigation = useReviewNavigation({ discussionId, review, isStopped, narrow, notes, wantedId, onHandled, onReport: setReport });
-  const { repository, completion, isStarted, isResult, source, look, files, path, comments, shown, outdated } = navigation;
+  const allTurns = useWorkspaceStore((state) => state.workspace!.turns);
+  const turns = useMemo(() => allTurns.filter((turn) => turn.discussionId === discussionId), [allTurns, discussionId]);
+  const navigation = useReviewNavigation({ discussionId, review, isStopped, narrow, notes, turns, wantedTurnId: turnId, onTurn, wantedId, onHandled, onReport: setReport });
+  const { repository, completion, isStarted, isResult, isTurn, turn, turnId: shownTurnId, source, look, files, path, comments, shown, outdated } = navigation;
   useShortcuts(root, [false, true].map(shift => ({
     key: "d", shift, run: () => {
       const current = reviewViews.indexOf(navigation.view);
@@ -78,8 +84,10 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
   const states = useCommentStates(discussionId, look?.changes, review.comments);
   const preview = completion.look?.status === "open" ? completion.look.preview : undefined;
   const changes = look?.changes;
-  const head = changes && (changes.head?.slice(0, 7) ?? "no commit yet") +
+  const head = isTurn ? undefined : changes && (changes.head?.slice(0, 7) ?? "no commit yet") +
     (changes.base ? ` · ${isStarted ? "compared with" : isResult ? "into" : "since"} ${nameBase(changes.base)}` : "");
+  const base = changes?.base;
+  const comparedWith = !base ? "HEAD" : isTurn ? base.name : nameBase(base);
   const viewedCount = files.filter(({ change }) => change?.viewed === "yes").length;
   const changeCount = look?.changes?.files.length ?? 0;
   const waiting = !!repository && !isStopped && !shown && (!look || (!!changes && path !== undefined));
@@ -114,6 +122,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
       <span className="report" role="status">
         {isStopped ? "Octave stopped working. Quit and start it again." : report || (draftCount > 0 ? `${draftCount} ${draftCount === 1 ? "comment" : "comments"} in the draft` : "")}
       </span>
+      {repository && turns.length > 0 && <TurnScope turns={turns} shownId={shownTurnId} files={changes && changes.files.length + changes.omitted} lines={changes?.lines} onTurn={onTurn} />}
       {!repository ? (
         review.repositories.length === 0 ? (
           <Message title="No repository in this project">Add one in the settings of the project. Discussions work without it.</Message>
@@ -128,7 +137,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
           </button>
         </Message>
       ) : look && files.length === 0 && !shown?.file ? (
-        <Message title="No changes">{isResult ? "The files of the destination stay" : "The working tree is"} like {look.changes?.base ? nameBase(look.changes.base) : look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</Message>
+        <Message title="No changes">{isTurn ? (turn?.state === "working" ? "This turn has not changed a file yet. This page looks again by itself." : "This turn left all files as they were at its start.") : <>{isResult ? "The files of the destination stay" : "The working tree is"} like {look.changes?.base ? nameBase(look.changes.base) : look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</>}</Message>
       ) : (
         <>
           <div className="toolbar">
@@ -159,7 +168,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
                   onOpen={navigation.openFile}
                   stalePath={navigation.stalePath}
                   onViewed={isResult ? undefined : (file, isViewed) => navigation.markViewed(file, isViewed, async () => {
-                    const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed).catch(() => undefined);
+                    const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed, shownTurnId).catch(() => undefined);
                     if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
                   })}
                 />
@@ -178,7 +187,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
                 key={`${shown.key} ${shown.path}`}
                 shown={shown}
                 view={navigation.view}
-                base={look.changes?.base ?? null}
+                comparedWith={comparedWith}
                 problem={look.problem && repositoryProblems[look.problem]}
                 outdated={outdated}
                 comments={comments.filter((comment) => comment.path === shown.path || (comment.side === "original" && comment.path === shown.file?.oldPath))}
@@ -186,6 +195,7 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
                 notes={notes}
                 onRefresh={navigation.refresh}
                 onSelect={(file, { side, start, end }, excerpt) => {
+                  if (isTurn) return setReport("Comments belong to all changes. Choose them above first.");
                   if (isResult) return setReport(isStarted ? "This work was merged, so it takes no comments any more." : "Comments belong to the changes since launch. Switch to them first.");
                   if (excerpt.length > maxExcerptLength) return setReport("Too many lines for one comment. Mark fewer.");
                   setReport("");

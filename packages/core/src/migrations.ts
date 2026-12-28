@@ -1,5 +1,6 @@
 import { historyMigration } from "./session-history.ts";
 import type { DatabaseSync } from "node:sqlite";
+import { turnsMigration } from "./turns/migration.ts";
 import { completionMigration } from "./completion/migration.ts";
 import { designCommentsMigration } from "./designs/comment-store.ts";
 import { designsMigration } from "./designs/migration.ts";
@@ -326,6 +327,7 @@ export const migrations: readonly string[] = [
    DROP TABLE steers;
    ALTER TABLE new_steers RENAME TO steers;
    CREATE INDEX open_steers ON steers (discussion_id) WHERE status <> 'read' AND resolution IS NULL;`,
+  turnsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

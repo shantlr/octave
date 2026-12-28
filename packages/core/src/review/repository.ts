@@ -1,7 +1,8 @@
-import { splitLines, type ChangedFile, type ChangedFileStatus, type CodeComment, type CodeCommentState, type FileContent, type RepositoryChanges, type ReviewBase, type ReviewFile, type ReviewNotice } from "@octave/contracts";
+import { splitLines, type ChangedFile, type ChangedFileStatus, type CodeComment, type CodeCommentState, type FileContent, type LineCounts, type RepositoryChanges, type ReviewBase, type ReviewFile, type ReviewNotice } from "@octave/contracts";
 import { join } from "node:path";
 import { describeContent, maxImageBytes, maxTextBytes, WorkingTree, type KnownVersions, type WorkingFile } from "./files.ts";
 import { blobId, git, gitPaths, gitText, inspectRepository, lineConversion, readBlobs, readSettings, splitNul, verifyRepository, type GitOptions, type RepositorySettings } from "./git.ts";
+import { countWorkingLines } from "./snapshot.ts";
 import { findRenames, type RenameSide } from "./renames.ts";
 
 /** Beyond this, a list of changes is a generated folder rather than something a person reads. */
@@ -49,10 +50,14 @@ export class Repository {
   #original: Tree | undefined;
   /** What the files are compared with. Without it, that is HEAD. */
   readonly #base: ReviewBase | undefined;
+  /** What was in the working tree at some time, instead of a commit. Then the index says nothing about a change. */
+  readonly #isSnapshot: boolean;
+  #lines: { key: string; counted: Promise<LineCounts | undefined> } | undefined;
 
-  constructor(root: string, signal: AbortSignal, base?: ReviewBase) {
+  constructor(root: string, signal: AbortSignal, base?: ReviewBase, { isSnapshot = false } = {}) {
     this.root = root;
     this.#base = base;
+    this.#isSnapshot = isSnapshot;
     this.#signal = signal;
   }
 
@@ -63,6 +68,26 @@ export class Repository {
     const { head, files, omitted, branch, twins, tree } = await this.#look(limit);
     if (listingId) this.#listing = { id: listingId, head, files, twins, tree };
     return { head, base: this.#base ?? null, branch, omitted, files: files.map(({ path, oldPath, status, version }) => ({ path, oldPath, status, version })) };
+  }
+
+  /**
+   * The changes with the number of their lines. That needs the content of all of them, so it is only counted again when one is different.
+   * The first answer does not wait for it, because somebody waits for the list. The next look has the numbers.
+   */
+  async countedChanges(listingId?: string): ReturnType<Repository["changes"]> {
+    const changes = await this.changes(undefined, listingId);
+    const isFirst = this.#lines === undefined;
+    const base = this.#base?.commit ?? changes.head;
+    if (base === null) return changes;
+    const key = JSON.stringify([base, changes.omitted, changes.files]);
+    if (this.#lines?.key !== key) {
+      // Nothing else depends on the numbers. The next look tries again.
+      const counted = countWorkingLines(this.root, base, this.#signal).catch(() => void (this.#lines?.key === key && (this.#lines = undefined)));
+      this.#lines = { key, counted };
+    }
+    if (isFirst) return changes;
+    const lines = await this.#lines.counted;
+    return { ...changes, ...(lines && { lines }) };
   }
 
   /** Undefined when the file is like the original. */
@@ -180,11 +205,11 @@ export class Repository {
     const found = paths.flatMap((path, index): Change[] => {
       const work = works[index]!;
       const before = original.files.get(path);
-      const change = { path, oldPath: null, before, version: versionOf(before, work), isPartlyStaged: isStaged.has(path) && inWork.has(path), convertsLines: conversions.has(path) };
+      const change = { path, oldPath: null, before, version: versionOf(before, work), isPartlyStaged: !this.#isSnapshot && isStaged.has(path) && inWork.has(path), convertsLines: conversions.has(path) };
       if (conflicts.has(path)) return [{ ...change, status: "conflicted", isPartlyStaged: false }];
       if (work.type === "unavailable") return [{ ...change, status: "unavailable" }];
       const isSame = work.type === "absent" ? before === undefined : before !== undefined && before.mode === work.mode && (before.id === work.version || (change.convertsLines && before.id === work.converted?.version));
-      if (isSame) return inIndex.has(path) ? [{ ...change, status: "index-only", isPartlyStaged: false }] : [];
+      if (isSame) return inIndex.has(path) && !this.#isSnapshot ? [{ ...change, status: "index-only", isPartlyStaged: false }] : [];
       return [{ ...change, status: work.type === "absent" ? "deleted" : before ? "changed" : "new" }];
     });
     return { head, branch: branch ?? null, tree, options, twins, omitted: Math.max(0, all.length - limit), files: await this.#joinRenames(found, tree, idLength, options) };

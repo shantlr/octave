@@ -223,6 +223,8 @@ function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: 
       return { ...next, repositories: [...next.repositories.filter(({ projectId }) => projectId !== event.projectId), ...event.repositories] };
     case "implementation.changed":
       return { ...next, implementations: upsert(next.implementations, event.implementation) };
+    case "turns.changed":
+      return { ...next, turns: [...next.turns.filter(({ discussionId }) => discussionId !== event.discussionId), ...event.turns] };
     case "steer.changed":
       return { ...next, steers: upsert(next.steers, event.steer) };
     case "steer.removed":

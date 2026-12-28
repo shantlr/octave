@@ -157,7 +157,17 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   const contentOf = (ref: string, path: string) => git(shop, "show", `${ref}:${path}`);
   if (isLive) check(`${backendId}: it is committed`, contentOf(branch!, file).includes("= 2") && git(checkout, "status", "--porcelain") === "");
 
-  await button("Review code").click();
+  const turnsOf = async () => (await workspace()).turns.filter((turn) => turn.discussionId === discussionId);
+  await until("the changes of the turn", async () => (await turnsOf())[0]?.state !== "working", 30_000);
+  const [first] = await turnsOf();
+  console.log(`     turn: ${JSON.stringify(first)}`);
+  check(`${backendId}: the turn has its one changed file, although it is committed`, first?.state === "finished" && first.files === 1 && first.added > 0);
+  await page.locator(".turn-changes").first().click();
+  // The stand-ins change the same file for every goal.
+  await until("the file of the turn", async () => (await page.getByRole("navigation", { name: "Changed files" }).innerText()).includes(isLive ? `${word}.ts` : "price.ts"), 30_000);
+  await shoot(`${backendId}-turn`);
+  await page.getByRole("combobox", { name: "Changes to review" }).click();
+  await page.getByRole("option", { name: "All changes" }).click();
   await bar().waitFor();
   const start = Date.now();
   await until("the end of the agent", () => button("Agent working").isHidden(), 60_000);
@@ -256,6 +266,9 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   console.log(`     ${JSON.stringify(outcome)}`);
   check(`${backendId}: it is merged, and main has the shown result`, head("main") === source && git(shop, "status", "--porcelain") === "" && readFileSync(join(shop, file), "utf8") === resolved);
   check(`${backendId}: the worktree is gone right after a real agent, and the branch is kept`, outcome.includes("The worktree was removed") && !existsSync(checkout) && head(branch!) === source);
+  const refs = () => git(shop, "for-each-ref", "refs/octave/turns").trim();
+  await until("the release of the snapshots", async () => refs() === "", 30_000);
+  check(`${backendId}: the merge let go of the turns`, (await turnsOf()).length === 0);
   await button("Close review").click();
   await shoot(`${backendId}-discussion`);
 }

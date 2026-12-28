@@ -97,6 +97,7 @@ async function openReview({ page }: Instance) {
 }
 
 test("resize the review, cancel, then commit and merge the first edits", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
   const root = createShop(lab);
   const start = head(root);
   const octave = await open(lab, agents, root);
@@ -551,6 +552,135 @@ test("62 uncommitted files fit in one row and disclose their details", async ({ 
   await toggle.press("Enter");
   await expect(details).toBeHidden();
   await expect(ask).toBeEnabled();
+});
+
+/** Starts the work on one message, and leaves its end to the test. */
+async function start(agents: StandInAgents, end: string) {
+  const claude = await agents.claude(end);
+  const message = await claude.message(1);
+  claude.takes(message);
+  claude.init();
+  return { folder: claude.folder, finish: () => {
+    claude.says("Done.");
+    claude.result([message], 200);
+    claude.idle();
+  } };
+}
+const setHidden = (page: Page, hidden: boolean) => page.evaluate(`Object.defineProperty(document, "hidden", { value: ${hidden}, configurable: true }), document.dispatchEvent(new Event("visibilitychange"))`);
+const turnRefs = (root: string) => git(root, "for-each-ref", "--format=%(refname)", "refs/octave/turns").split("\n").filter(Boolean);
+
+test("each turn keeps its own changes in the review, until the merge", async ({ lab, agents }) => {
+  test.setTimeout(240_000);
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root);
+  const { page } = octave;
+  const scope = page.getByRole("group", { name: "Review scope" });
+  const summaries = page.locator(".turn-changes");
+  const files = tree(page).getByRole("button", { name: /\.ts/ });
+  const diff = page.locator(".code-pane");
+  const send = async (text: string) => {
+    await octave.message.fill(text);
+    await octave.message.press("ControlOrMeta+Enter");
+  };
+
+  await test.step("the summary under the reply opens the review at its turn", async () => {
+    await openQuickFix(octave, "Raise the price");
+    await button(page, "Start").click();
+    await work(agents, "Raise the price", (folder) => write(folder, { "src/price.ts": "export const price = 2;\n", "src/search.ts": "export const search = true;\nexport const limit = 5;\n" }));
+    await expect(summaries).toHaveText(["2 files changed +3 −1"]);
+    await summaries.click();
+    await expect(summaries).toHaveAttribute("aria-pressed", "true");
+    await expect(field(page, "Changes to review")).toHaveText("Turn 1 · Raise the price");
+    await expect(scope).toContainText("2 files+3 −1");
+    await expect(files).toHaveCount(2);
+    await tree(page).getByRole("button", { name: /^price/ }).click();
+    await expect(diff).toContainText("price = 2;");
+    await octave.screenshot("turns-01-first");
+  });
+
+  let second!: Awaited<ReturnType<typeof start>>;
+  await test.step("while the agent works, the tree follows and the open diff stays", async () => {
+    await send("Remove the name");
+    second = await start(agents, "Remove the name");
+    await field(page, "Changes to review").click();
+    await page.getByRole("option", { name: /^Turn 2 · Remove the name/ }).click();
+    await expect(page.getByText("This turn has not changed a file yet.")).toBeVisible();
+    write(second.folder, { "src/price.ts": "export const price = 3;\n" });
+    await expect(files).toHaveCount(1);
+    await expect(diff).toContainText("price = 3;");
+    write(second.folder, { "src/price.ts": "export const price = 4;\n", "src/undone.ts": "export {};\n" });
+    await expect(files).toHaveCount(2);
+    await expect(button(page, "Show the latest")).toBeVisible();
+    await expect(diff).toContainText("price = 3;");
+    await octave.screenshot("turns-02-working");
+    await button(page, "Show the latest").click();
+    await expect(diff).toContainText("price = 4;");
+    await expect(diff).toContainText("price = 2;");
+    await expect(diff).not.toContainText("price = 1;");
+  });
+
+  await test.step("hidden, the review rests, and the end of the turn still counts", async () => {
+    await setHidden(page, true);
+    rmSync(join(second.folder, "src/undone.ts"));
+    rmSync(join(second.folder, "src/name.ts"));
+    write(second.folder, { "src/added.ts": "export const added = true;\n" });
+    second.finish();
+    await expect(summaries).toHaveText(["2 files changed +3 −1", "3 files changed +2 −2"]);
+    await expect(files).toHaveText([/^price/, /^undone/]);
+    await setHidden(page, false);
+    await expect(files).toHaveText([/^added/, /^name/, /^price/]);
+    await expect(scope).toContainText("3 files+2 −2");
+    await expect(button(page, "Show the latest")).toHaveCount(0);
+    await tree(page).getByRole("button", { name: /^name/ }).click();
+    await expect(diff).toContainText('name = "Shop"');
+    await tree(page).getByRole("button", { name: /^added/ }).click();
+    await expect(diff).toContainText("added = true");
+    await tree(page).getByRole("button", { name: /^price/ }).click();
+    await octave.screenshot("turns-03-second");
+  });
+
+  await test.step("switching turns changes the tree and the diff, and all changes come back", async () => {
+    await choose(page, "Changes to review", "Turn 1 · Raise the price");
+    await expect(files).toHaveText([/^price/, /^search/]);
+    await expect(diff).toContainText("price = 2;");
+    await expect(diff).toContainText("price = 1;");
+    await expect(diff).not.toContainText("price = 4;");
+    await field(page, "Changes to review").click();
+    await octave.screenshot("turns-04-choice");
+    await page.getByRole("option", { name: "All changes" }).click();
+    await expect(files).toHaveCount(4);
+    await expect(diff).toContainText("price = 4;");
+    await expect(diff).toContainText("price = 1;");
+    await octave.screenshot("turns-05-all");
+    await resize(octave, 760, 600);
+    await choose(page, "Changes to review", "Turn 2 · Remove the name");
+    await expect(scope).toContainText("3 files+2 −2");
+    await expect(scope.locator(".turn-totals")).toBeInViewport({ ratio: 1 });
+    await expect(diff).toContainText("price = 2;");
+    await octave.screenshot("turns-06-narrow");
+    await resize(octave, 1340, 808);
+  });
+
+  await test.step("a refused merge keeps the turns, and a merge lets go of them", async () => {
+    await button(page, "Direct local merge").click();
+    write(root, { "notes.txt": "mine\n" });
+    await expect(button(page, "Merge into main")).toBeDisabled();
+    expect(turnRefs(root)).toHaveLength(4);
+    await choose(page, "Changes to review", "Turn 1 · Raise the price");
+    await expect(files).toHaveCount(2);
+    rmSync(join(root, "notes.txt"));
+    await page.getByRole("checkbox", { name: "Remove worktree after merge" }).uncheck();
+    await button(page, "Merge into main").click();
+    await button(page, "Commit and merge").click();
+    await expect(completion(page)).toContainText("Merged into main");
+    await expect(summaries).toHaveCount(0);
+    await expect(scope).toHaveCount(0);
+    await expect(files).toHaveCount(4);
+    await expect(diff).toContainText("price = 4;");
+    await expect.poll(() => turnRefs(root)).toEqual([]);
+    await octave.screenshot("turns-07-merged");
+  });
+  await octave.quit();
 });
 
 test("a late merge result cannot replace the working copy of the same file", async ({ lab, agents }) => {

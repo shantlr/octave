@@ -66,6 +66,8 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
           discussionId={id}
           initialWidth={panes.reviewWidth ?? Math.round(window.innerWidth * 0.56)}
           onWidth={panes.setReviewWidth}
+          turnId={panes.turnOf(id)}
+          onTurn={(runId) => panes.setTurn(id, runId)}
           wantedId={panes.jump?.discussionId === id ? panes.jump.id : undefined}
           onHandled={panes.clearJump}
           onClose={close}

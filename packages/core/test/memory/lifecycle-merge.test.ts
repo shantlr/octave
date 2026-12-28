@@ -11,6 +11,8 @@ test("an agent that says it is merged proves nothing, and Git does", async () =>
   expect(octave.status("Whole").text).toContain("it has commits that main does not have, so Octave knows of no merge.");
   expect(kinds(work.id)).toEqual(["launched", "started", "ahead"]);
 
+  // Until then, Git still gets the files of the turn.
+  await until(() => expect(octave.workspace().turns.map(({ state }) => state)).toEqual(["finished"]));
   const files = fingerprint(root);
   await octave.look();
   expect(fingerprint(root)).toEqual(files);

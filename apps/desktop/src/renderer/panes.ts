@@ -30,6 +30,9 @@ export function useDiscussionPanes() {
   const [scopeWidth, setScopeWidth] = useState<number>();
   const [mockupWidth, setMockupWidth] = useState<number>();
   const [sourceWidth, setSourceWidth] = useState<number>();
+  /** The turn that a review is about. Without one, that is the whole implementation. */
+  const [turns, setTurns] = useState<Readonly<Record<string, string | undefined>>>({});
+  const setTurn = (discussionId: string, runId: string | undefined) => setTurns((current) => ({ ...current, [discussionId]: runId }));
   // Only the latest jump is pending, even when the discussion changes.
   const [jump, setJump] = useState<{ discussionId: string; id: string }>();
   const opened = (before: OpenPane | undefined, pane: Pane): OpenPane => ({ ...pane, ...(before && !before.isLeaving && { isSwitch: true }) });
@@ -41,7 +44,10 @@ export function useDiscussionPanes() {
     isOpen: (discussionId: string, type: TogglePane) => shown(discussionId)?.type === type,
     show,
     toggle(discussionId: string, type: TogglePane) {
-      if (type === "review") setJump(undefined);
+      if (type === "review") {
+        setJump(undefined);
+        if (shown(discussionId)?.type !== "review") setTurn(discussionId, undefined);
+      }
       setOpen((current) => {
         const before = current[discussionId];
         return { ...current, [discussionId]: before?.type === type && !before.isLeaving ? { ...before, isLeaving: true } : opened(before, { type }) };
@@ -55,7 +61,16 @@ export function useDiscussionPanes() {
     gone: (discussionId: string) => setOpen((current) => (current[discussionId]?.isLeaving ? { ...current, [discussionId]: undefined } : current)),
     showComment(discussionId: string, id: string) {
       setJump({ discussionId, id });
+      // Comments belong to all changes.
+      setTurn(discussionId, undefined);
       show(discussionId, { type: "review" });
+    },
+    turnOf: (discussionId: string) => turns[discussionId],
+    setTurn,
+    showTurn(discussionId: string, runId: string) {
+      setJump(undefined);
+      setTurn(discussionId, runId);
+      if (shown(discussionId)?.type !== "review") show(discussionId, { type: "review" });
     },
     sourceOf(discussionId: string) {
       const pane = shown(discussionId);

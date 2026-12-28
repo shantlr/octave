@@ -17,6 +17,7 @@ import {
   type CoreCommand,
   type Decision,
   type DesignDocument,
+  type Implementation,
   type Discussion,
   type ImplementationReadCommand,
   type PassageComment,
@@ -57,6 +58,7 @@ import { Recall, StaleKnowledge, type Context } from "./memory/recall/recall.ts"
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
 import { describeReply, sumReplies } from "./pricing/usage.ts";
+import { RepositoryError } from "./review/git.ts";
 import { Review } from "./review/review.ts";
 import type { Scenario } from "./scenarios.ts";
 import { sampleSelection } from "./sample-catalog.ts";
@@ -64,6 +66,7 @@ import { RunLinks } from "./run-links.ts";
 import { DiscussionTitle } from "./discussion-title.ts";
 import { createLink, isSteerMessage, replyIdOf, splitReply, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
 import { Store, type StoredRun, type StoredSteer } from "./store.ts";
+import { Turns } from "./turns/turns.ts";
 
 export interface CoreOptions {
   databasePath: string;
@@ -143,6 +146,7 @@ export class Core {
   readonly knowledge: MemoryPort;
   readonly #recall: Recall;
   readonly #completions: Completions;
+  readonly #turns: Turns;
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
   readonly #activity = new Map<string, NonNullable<Run["activity"]>>();
@@ -167,7 +171,18 @@ export class Core {
     });
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
     this.#designs = new Designs({ store: this.#store, projectsFolder: options.projectsFolder, accept: (work) => this.#accept(work) });
-    this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId), options.projectsFolder);
+    this.#turns = new Turns({
+      store: this.#store,
+      record: options.record,
+      change: (work) => this.#change(work),
+      free: (id) => this.#implementations.free(id),
+      checkoutOf: async (discussionId) => {
+        const workspace = await this.resolveImplementationWorkspace(discussionId);
+        if (workspace.status !== "ready") throw new RepositoryError("workspace-unavailable");
+        return workspace.binding.path;
+      },
+    });
+    this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId), options.projectsFolder, this.#turns);
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     this.#links = new RunLinks({
       store: this.#store,
@@ -270,6 +285,7 @@ export class Core {
     });
     this.#memory.start();
     this.#lifecycle.start();
+    this.#turns.start(this.#implementations.recovered);
     void this.#implementations.recovered.then(() => this.#sendAllQueued());
     if (options.projectsFolder) {
       this.#archives = new Archives(this.#store, options.projectsFolder,
@@ -578,6 +594,7 @@ export class Core {
     this.#links.closeAll();
     this.#briefs.close();
     this.#completions.close();
+    this.#turns.close();
     this.#implementations.close();
     this.#store.close();
   }
@@ -585,7 +602,7 @@ export class Core {
   /** After `close`: waits for agents that worked in a checkout, but not for longer than this. */
   async settle(time: number) {
     const end = Date.now() + time;
-    await Promise.race([Promise.all([this.#completions.settle(), this.#lifecycle.settle()]), new Promise((resolve) => setTimeout(resolve, time).unref())]);
+    await Promise.race([Promise.all([this.#completions.settle(), this.#lifecycle.settle(), this.#turns.settle()]), new Promise((resolve) => setTimeout(resolve, time).unref())]);
     return this.#implementations.settle(Math.max(0, end - Date.now()));
   }
 
@@ -828,7 +845,11 @@ export class Core {
       if (implementation) {
         link.connection = connectInWorkspace({
           initialMode: auto,
-          open: () => this.#implementations.open(discussionId, runId),
+          open: async () => {
+            const opened = await this.#implementations.open(discussionId, runId);
+            await this.#turns.begin({ runId, discussionId, title: this.#titleOfTurn(implementation, submissionId, draft, text) }, opened.workspace.path);
+            return opened;
+          },
           connect: (workspace, onMessage) => this.#connect({ ...request, workspace }, onMessage),
           onConnected: (connection) => this.#noteSource(runId, connection),
           onMessage: receive,
@@ -852,6 +873,11 @@ export class Core {
     } catch {
       this.#finish(run, "failed", { failure: "start-failed" });
     }
+  }
+
+  /** As the person would name it in a list. The first message only says to do the work, so its scope says more. */
+  #titleOfTurn({ id, scope }: Pick<Implementation, "id" | "scope">, submissionId: string, draft: SubmittedDraft, text: string) {
+    return submissionId === `launch-${id}` ? scope.title : titleFrom(this.#thoughtOf(draft) || text) || "Message";
   }
 
   /** Takes over what the agent writes in the workspace, into Studio and into the brief. */
@@ -1011,9 +1037,11 @@ export class Core {
       this.#store.setSteerRead(submissionId, id);
       return [{ type: "run.changed", run: this.#withLiveDetails(run, link) }, { type: "steer.removed", steerId: submissionId }, { type: "entry.added", entry }];
     });
+    const previousRunId = link.runId;
     link.runId = id;
     link.part = 1;
     this.#runStarted(run);
+    this.#turns.follow({ runId: id, discussionId, title: titleFrom(this.#store.findSteer(submissionId)?.draft || text) || "Message" }, previousRunId);
     // The agent read it in the moment of the stop. That is on record now, but nothing may come of it.
     if (link.isStopped) this.#finish(run, "cancelled", { reason: "stopped-before" });
   }
@@ -1249,6 +1277,7 @@ export class Core {
     this.#unprovenSessions.delete(run.id);
     // A message without a verdict can still start the next run, or come back. The connection waits for that.
     if (link && sequence !== undefined) this.#links.closeIfSettled(link);
+    this.#turns.end(run, status !== "completed");
 
     const { startedAt, ...counts } = this.#tallies.get(run.id) ?? {};
     this.#tallies.delete(run.id);
@@ -1327,6 +1356,7 @@ export class Core {
       const changes = work();
       this.#memory.observe(changes);
       const more = this.#lifecycle.observe(changes);
+      more.push(...this.#turns.observe(changes));
       return [...changes, ...more, ...this.#ideas.observe(changes), ...this.#store.memory.takeChanges()];
     };
     for (const change of this.#store.transaction(save)) this.#options.onEvent({ ...change, sequence: ++this.#sequence });

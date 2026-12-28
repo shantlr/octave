@@ -85,6 +85,29 @@ export interface RepositoryChanges {
   files: ChangedFile[];
   /** Files beyond the limit. They were not compared, so they are not part of `files`. */
   omitted: number;
+  /** Of all files together. Missing where nobody counted them. */
+  lines?: LineCounts;
+}
+
+export interface LineCounts {
+  added: number;
+  removed: number;
+}
+
+/**
+ * What one reply of an implementation changed. Kept until the work is merged or its discussion is closed.
+ * `working`: still compared with the files on disk. `unavailable`: the files could not be captured, so nobody can say.
+ */
+export interface ImplementationTurn extends LineCounts {
+  runId: string;
+  discussionId: string;
+  /** From 1. Closing a discussion starts the count again. */
+  number: number;
+  /** From the message that started it. */
+  title: string;
+  state: "working" | "finished" | "unavailable";
+  /** The net changes of a finished one. Before that, all counts are 0. */
+  files: number;
 }
 
 export type FileProblem = "no-permission" | "behind-link" | "special-file" | "repository" | "missing-object" | "unreadable-name" | "changing";
@@ -131,14 +154,17 @@ export interface ReviewState {
 
 export type RepositoryProblem = "missing" | "not-a-repository" | "git-missing" | "not-trusted" | "failed" | "workspace-unavailable";
 
-export type ReviewChange = { type: "repositories.changed"; projectId: string; repositories: ProjectRepository[] } | { type: "code-comment.changed"; comment: CodeComment };
+/** The whole list of one discussion. */
+export type TurnsChange = { type: "turns.changed"; discussionId: string; turns: ImplementationTurn[] };
+
+export type ReviewChange = TurnsChange | { type: "repositories.changed"; projectId: string; repositories: ProjectRepository[] } | { type: "code-comment.changed"; comment: CodeComment };
 
 /** Answered from the database. */
 export type ReviewCommand =
   | { type: "repositories.save"; projectId: string; paths: string[] }
   | { type: "review.get"; discussionId: string }
   | { type: "review.choose"; discussionId: string; repositoryId: string; view: ReviewView; path: string | null }
-  | { type: "review.mark-viewed"; discussionId: string; repositoryId: string; path: string; version: string; isViewed: boolean }
+  | { type: "review.mark-viewed"; discussionId: string; repositoryId: string; path: string; version: string; isViewed: boolean; /** The marks of a turn are its own. */ runId?: string }
   | { type: "review.resize"; width: number }
   | { type: "code-comment.save"; comment: CodeComment; recoveryId?: string }
   | { type: "code-comment.remove"; discussionId: string; commentId: string };
@@ -149,8 +175,9 @@ export type ImageRequest = "inline" | "open" | "retry";
 export type ReviewReadCommand =
   | { type: "review.preview"; discussionId: string; path: string; entryId?: string; image?: ImageRequest }
   | { type: "review.generated"; discussionId: string }
-  | { type: "review.files"; discussionId: string; repositoryId: string }
-  | { type: "review.file"; discussionId: string; repositoryId: string; path: string; listingId?: string }
+  /** With `runId`, only what that turn of an implementation changed. */
+  | { type: "review.files"; discussionId: string; repositoryId: string; runId?: string }
+  | { type: "review.file"; discussionId: string; repositoryId: string; path: string; listingId?: string; runId?: string }
   | { type: "review.check"; discussionId: string };
 
 /** Only the main process sends it, for a folder that a person has just picked. */
@@ -166,15 +193,15 @@ export interface ReviewResults {
   "repositories.save": Accepted<"unknown-project" | "unknown-repository">;
   "review.get": { status: "loaded"; review: ReviewState } | { status: "rejected"; reason: "unknown-discussion" };
   "review.choose": Accepted<"unknown-repository">;
-  "review.mark-viewed": Accepted<"unknown-repository">;
+  "review.mark-viewed": Accepted<"unknown-repository" | "unknown-turn">;
   "review.resize": null;
   "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent"> | { status: "recovered" };
   "code-comment.remove": Accepted<"unknown-discussion">;
   "review.preview": FileContent | { type: "ambiguous" } | { type: "external" } | { type: "temporary-missing" };
   "review.generated": { path: string; runId: string | null }[];
-  "review.files": { status: "loaded"; listingId?: string; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
+  "review.files": { status: "loaded"; listingId?: string; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | "unknown-turn" | RepositoryProblem };
   /** `not-changed`: it is like the original, or not there at all. */
-  "review.file": { status: "loaded"; file: ReviewFile } | { status: "rejected"; reason: "unknown-repository" | "not-changed" | RepositoryProblem };
+  "review.file": { status: "loaded"; file: ReviewFile } | { status: "rejected"; reason: "unknown-repository" | "unknown-turn" | "not-changed" | RepositoryProblem };
   "review.check": Record<string, CodeCommentState>;
   "repository.inspect": InspectResult;
   "repository.choose": InspectResult | { status: "cancelled" };
@@ -189,11 +216,11 @@ export interface ReviewBridge {
   choose(discussionId: string, repositoryId: string, view: ReviewView, path: string | null): Promise<ReviewResults["review.choose"]>;
   preview(discussionId: string, path: string, entryId?: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]>;
   generated(discussionId: string): Promise<ReviewResults["review.generated"]>;
-  getFiles(discussionId: string, repositoryId: string): Promise<ReviewResults["review.files"]>;
-  getFile(discussionId: string, repositoryId: string, path: string, listingId?: string): Promise<ReviewResults["review.file"]>;
+  getFiles(discussionId: string, repositoryId: string, runId?: string): Promise<ReviewResults["review.files"]>;
+  getFile(discussionId: string, repositoryId: string, path: string, listingId?: string, runId?: string): Promise<ReviewResults["review.file"]>;
   /** By the ID of each unsent comment. */
   checkComments(discussionId: string): Promise<ReviewResults["review.check"]>;
-  markViewed(discussionId: string, repositoryId: string, path: string, version: string, isViewed: boolean): Promise<ReviewResults["review.mark-viewed"]>;
+  markViewed(discussionId: string, repositoryId: string, path: string, version: string, isViewed: boolean, runId?: string): Promise<ReviewResults["review.mark-viewed"]>;
   saveTreeWidth(width: number): Promise<null>;
   /** If the message was sent during editing, keep the change as a private note with this ID. */
   saveComment(comment: CodeComment, recoveryId?: string): Promise<ReviewResults["code-comment.save"]>;
@@ -277,6 +304,7 @@ function readName(quoted: string) {
 export function parseReviewCommand(input: Record<string, unknown>, read: CommandReader): ReviewCommand | ReviewReadCommand | ChooseRepositoryCommand | undefined {
   const id = (name: string) => read.id(input[name], name);
   const flag = (value: unknown, name: string) => (typeof value === "boolean" ? value : read.refuse(`Invalid ${name}`));
+  const turn = () => ("runId" in input ? { runId: id("runId") } : {});
   const repository = () => ({ discussionId: id("discussionId"), repositoryId: id("repositoryId") });
   switch (input["type"]) {
     case "repository.choose": {
@@ -306,19 +334,19 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
       read.fields("discussionId");
       return { type: input["type"], discussionId: id("discussionId") };
     case "review.files":
-      read.fields("discussionId", "repositoryId");
-      return { type: "review.files", ...repository() };
+      read.fields("discussionId", "repositoryId", "runId");
+      return { type: "review.files", ...repository(), ...turn() };
     case "review.file":
-      read.fields("discussionId", "repositoryId", "path", "listingId");
-      return { type: "review.file", ...("listingId" in input && { listingId: id("listingId") }), ...repository(), path: parsePath(input["path"], read) };
+      read.fields("discussionId", "repositoryId", "path", "listingId", "runId");
+      return { type: "review.file", ...("listingId" in input && { listingId: id("listingId") }), ...repository(), path: parsePath(input["path"], read), ...turn() };
     case "review.choose": {
       read.fields("discussionId", "repositoryId", "view", "path");
       const view = reviewViews.find((option) => option === input["view"]) ?? read.refuse("Invalid view");
       return { type: "review.choose", ...repository(), view, path: input["path"] === null ? null : parsePath(input["path"], read) };
     }
     case "review.mark-viewed":
-      read.fields("discussionId", "repositoryId", "path", "version", "isViewed");
-      return { type: "review.mark-viewed", ...repository(), path: parsePath(input["path"], read), version: id("version"), isViewed: flag(input["isViewed"], "isViewed") };
+      read.fields("discussionId", "repositoryId", "path", "version", "isViewed", "runId");
+      return { type: "review.mark-viewed", ...repository(), path: parsePath(input["path"], read), version: id("version"), isViewed: flag(input["isViewed"], "isViewed"), ...turn() };
     case "review.resize": {
       read.fields("width");
       const width = read.count(input["width"], "width", reviewTreeWidths.min);

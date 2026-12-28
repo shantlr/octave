@@ -7,6 +7,7 @@ import type { Store } from "../store.ts";
 import { inspectRepository, RepositoryError } from "./git.ts";
 import { Repository } from "./repository.ts";
 import type { ReviewStore } from "./store.ts";
+import type { Turns } from "../turns/turns.ts";
 
 /** Repositories that are kept ready for the next look. */
 const maxOpen = 8;
@@ -20,13 +21,16 @@ export class Review {
   /** Finds and checks the checkout of an implementation. */
   readonly #resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>;
   readonly #projectsFolder: string | undefined;
+  /** Without it, there are no turns. */
+  readonly #turns: Turns | undefined;
   readonly #open = new Map<string, Repository>();
   /** Folders that a person has picked since the start. Only these can join a project. */
   readonly #picked = new Set<string>();
   readonly #stop = new AbortController();
 
-  constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }, resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>, projectsFolder?: string) {
+  constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }, resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>, projectsFolder?: string, turns?: Turns) {
     this.#store = store;
+    this.#turns = turns;
     this.#projectsFolder = projectsFolder;
     this.#review = store.review;
     this.#resolveWorkspace = resolveWorkspace;
@@ -48,8 +52,13 @@ export class Review {
         return { status: "accepted" };
       }
       case "review.mark-viewed": {
-        const { discussionId, repositoryId, path, version, isViewed } = command;
+        const { discussionId, repositoryId, path, version, isViewed, runId } = command;
         if (!this.#find(discussionId, repositoryId)) return { status: "rejected", reason: "unknown-repository" };
+        if (runId !== undefined) {
+          if (!this.#turns?.find(discussionId, runId)) return { status: "rejected", reason: "unknown-turn" };
+          this.#store.turns.setViewed(runId, path, version, isViewed);
+          return { status: "accepted" };
+        }
         this.#review.setViewed(discussionId, repositoryId, path, version, isViewed);
         return { status: "accepted" };
       }
@@ -155,13 +164,16 @@ export class Review {
       return this.#preview(discussionId, path, message, command.image);
     }
     if (command.type === "review.check") return this.#check(command.discussionId);
-    const { discussionId, repositoryId } = command;
+    const { discussionId, repositoryId, runId } = command;
     const repository = this.#find(discussionId, repositoryId);
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
+    if (runId !== undefined) return this.#turns?.read({ discussionId, runId, ...(command.type === "review.file" && { path: command.path }) }) ?? { status: "rejected", reason: "unknown-turn" };
     try {
       if (command.type === "review.files") {
         const listingId = crypto.randomUUID();
-        const changes = await (await this.#repository(discussionId, repository.path)).changes(undefined, listingId);
+        const checkout = await this.#repository(discussionId, repository.path);
+        // Only beside turns does somebody compare the numbers.
+        const changes = await (this.#store.implementations.findByDiscussion(discussionId) ? checkout.countedChanges(listingId) : checkout.changes(undefined, listingId));
         const viewed = this.#review.viewed(discussionId, repositoryId);
         const files = changes.files.map((file) => {
           const versions = viewed.get(file.path);

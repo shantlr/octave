@@ -74,6 +74,14 @@ Start by agreeing on discussion, run and request identity plus the example scena
 
 Capture time to first readable page, bytes written and stored per run, and duplicate events. Run this with fixtures on each change. Recheck adapter behavior with real agents before relying on resume or permission handling.
 
+## The changes of each implementation turn
+
+Core captures the checkout as a Git tree before the agent of an implementation starts and after it ended, whether or not a window is open. The capture works with a private copy of the index, so the index, the branches and the files of the checkout stay as they are. Two refs below `refs/octave/turns/` in the repository hold on to both trees. Review compares them with each other, and while the agent works, the first one with the files on disk.
+
+- A turn has its net changes. An edit that was undone before the end is in no list and no count. An edit of the person during a turn counts as part of it, one between two turns belongs to neither. Files that Git ignores are left out.
+- A merge by Octave or closing the discussion releases all turns of that implementation, in the same transaction. Their refs are deleted right after that, or at the next start. A merge by hand is not noticed, so there the turns stay until the discussion is closed.
+- A capture that fails is recorded as `turn.capture-failed`. The agent works on, and its reply says that the changes could not be captured.
+
 ## Later milestones
 
 1. Use real discussions to generate a standalone design, comment on an element and approve a specific revision. Continue exploring while the exported brief and assets remain pinned.

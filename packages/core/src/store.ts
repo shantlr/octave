@@ -15,6 +15,7 @@ import { migrate, migrations as schema, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
 import type { UsageRecord } from "./pricing/usage.ts";
 import { ReviewStore } from "./review/store.ts";
+import { TurnStore } from "./turns/store.ts";
 
 export interface StoredRun extends Run {
   connectionId: string;
@@ -70,6 +71,7 @@ export class Store {
   readonly designComments: DesignCommentStore;
   readonly review: ReviewStore;
   readonly implementations: ImplementationStore;
+  readonly turns: TurnStore;
   readonly memory: MemoryStore;
   readonly lifecycle: LifecycleStore;
   readonly completions: CompletionStore;
@@ -101,6 +103,7 @@ export class Store {
     this.completions = new CompletionStore(this.#database);
     this.review = new ReviewStore(this.#database, this.completions);
     this.implementations = new ImplementationStore(this.#database, this.completions);
+    this.turns = new TurnStore(this.#database);
     this.memory = new MemoryStore(this.#database);
     this.lifecycle = new LifecycleStore(this.memory);
   }
@@ -704,6 +707,7 @@ export class Store {
       designComments: this.designComments.drafts(),
       repositories: this.review.repositories(),
       implementations: this.implementations.snapshot(),
+      turns: this.turns.all(),
       steers: (this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as SteerRow[]).map(readSteer),
       quotas: this.quotas(),
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],

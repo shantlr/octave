@@ -14,7 +14,8 @@ interface CompletionBarProps {
   discussionId: string;
   preview: MergePreview;
   head: string | undefined;
-  source: ReviewSource;
+  /** Missing while the review is about something else. */
+  source: ReviewSource | undefined;
   disabled: boolean;
   onSource: (source: ReviewSource) => void;
   onReport: (text: string) => void;
