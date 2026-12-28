@@ -12,8 +12,11 @@ import { startAgent } from "../src/launch.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
 
-/** Three short messages for each agent, about a made-up app: something is settled, then corrected in the resumed session, and the last one settles nothing. */
-const { values } = parseArgs({ options: { rehearse: { type: "boolean", default: false }, topic: { type: "string", default: "archive" }, /** One message of Claude Code without the tool, and the request that looks at it again. */ gaps: { type: "boolean", default: false } } });
+/**
+ * Three short messages for each agent, about a made-up app: something is settled, then corrected in the resumed session, and the
+ * last one settles nothing. With `--quality`: a choice among suggestions, a problem, and its end.
+ */
+const { values } = parseArgs({ options: { rehearse: { type: "boolean", default: false }, topic: { type: "string", default: "archive" }, /** One message of Claude Code without the tool, and the request that looks at it again. */ gaps: { type: "boolean", default: false }, quality: { type: "boolean", default: false } } });
 const topics: Record<string, { settled: string; quote: string; first: RegExp; doubt: RegExp; corrected: string; correction: string; second: RegExp }> = {
   archive: {
     settled: "In this app, the archive stays reachable, but it leaves the main sidebar. I am not sure yet whether tags are worth it. Do not look at any files. Answer in one short sentence.",
@@ -39,6 +42,10 @@ if (!topic) throw new Error(`Unknown topic. Choose one of ${Object.keys(topics).
 const { settled, corrected } = topic;
 const isLive = !values.rehearse;
 const tokenLimit = 100_000;
+const suggest = "I need a label for a button that saves a report. Reply with exactly these two suggestions and nothing else:\n\n**Plain**: the button says 'Save'\n\n**Even simpler**: the button says 'Keep report'\n\nDo not use any file.";
+const chosen = "Use the even simpler one for that button, from now on. Answer in one short sentence.";
+const problem = "By the way, printing a report still cuts off the last line. That is an open problem, do not work on it now. Answer in one short sentence.";
+const over = "The cut off last line in printed reports is fixed now, it no longer happens. Answer in one short sentence.";
 const nothing = "Go. What is two plus two? Answer with one word.";
 const choices: AgentSelection[] = isLive && values.gaps ? [{ backendId: "claude-code", modelId: "haiku", thinkingId: null }] : isLive ? [{ backendId: "claude-code", modelId: "haiku", thinkingId: null }, { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" }] : [sampleSelection];
 
@@ -50,6 +57,15 @@ const rehearsal = new ScriptedAgent({
   usesTool: true,
   script: ({ prompt }) => {
     // Without a session of its own, it gets the messages before as well.
+    if (values.quality) {
+      const ref = prompt.match(/m-[0-9a-f]{10}/g)!.at(-1);
+      const item = prompt.includes(over)
+        ? { quote: "The cut off last line in printed reports is fixed now", kind: "problem", status: "solved", topic: "Printing", statement: "Printed reports keep their last line", corrects: "Printing a report cuts off the last line" }
+        : prompt.includes(problem)
+          ? { quote: "printing a report still cuts off the last line", kind: "problem", status: "settled", topic: "Printing", statement: "Printing a report cuts off the last line" }
+          : prompt.includes(chosen) && { quote: "Use the even simpler one for that button", kind: "decision", status: "settled", topic: "Save button", statement: "The button that saves a report says 'Keep report'" };
+      return [...(item ? [{ type: "tool" as const, input: () => ({ items: [{ message: ref, ...item }] }) }] : []), { type: "text", text: item ? "Noted." : "**Plain**: the button says 'Save'\n\n**Even simpler**: the button says 'Keep report'" }, { type: "completed" }];
+    }
     const quote = prompt.includes(nothing) ? undefined : prompt.includes(corrected) ? topic.correction : topic.quote;
     const report = quote !== undefined && { type: "tool" as const, input: ([text]: string[]) => ({ items: [{ message: text!.match(/m-[0-9a-f]{10}/g)!.at(-1), quote, kind: "decision", status: "settled", topic: "Rule", statement: quote, corrects: quote === topic.correction ? topic.quote : null }] }) };
     return [...(report ? [report] : []), { type: "text", text: "Four." }, { type: "completed" }];
@@ -115,12 +131,30 @@ async function lookAgain(selection: AgentSelection) {
   check("the gap is closed", core.memoryStatus(backendId).gaps.every(({ state }) => state === "covered"));
 }
 
+async function checkQuality(selection: AgentSelection) {
+  const { backendId } = selection;
+  const show = () => known(backendId).forEach(({ kind, state, topic: title, text }) => console.log(`     [${state} ${kind}] ${title}: ${text}`));
+  const holding = () => known(`${backendId}-another`).filter(({ state }) => state === "active");
+  await say(selection, "suggestions", suggest);
+  await say(selection, "a choice", chosen);
+  show();
+  check("the choice names the words, and not the suggestion", holding().some(({ text }) => /keep report/i.test(text)) && !holding().some(({ text }) => /even simpler/i.test(text)));
+  await say(selection, "a problem", problem);
+  show();
+  check("the problem is open", holding().some(({ kind, text }) => kind === "problem" && /line/i.test(text)));
+  await say(selection, "its end", over);
+  show();
+  check("the problem is solved", known(backendId).some(({ kind, state }) => kind === "problem" && state === "resolved") && !holding().some(({ kind }) => kind === "problem"));
+  console.log(`     reported: ${codes.join(", ")}`);
+}
+
 try {
   if (isLive) {
     live.refreshCatalog();
     await until("The check of the agents", () => live.catalog.backends.every(({ availability }) => !["unchecked", "checking"].includes(availability.status)), 60_000);
   }
   if (values.gaps) await lookAgain(choices[0]!);
+  else if (values.quality) for (const selection of choices) await checkQuality(selection);
   else for (const selection of choices) {
     const { backendId } = selection;
     const show = () => known(backendId).forEach(({ kind, state, topic: title, text }) => console.log(`     [${state} ${kind}] ${title}: ${text}`));

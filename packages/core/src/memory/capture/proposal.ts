@@ -8,7 +8,7 @@ export interface Proposal {
   message: string;
   quote: string;
   kind: MemoryItem["kind"];
-  status: "settled" | "tentative" | "deferred" | "dropped";
+  status: "settled" | "tentative" | "deferred" | "dropped" | "solved";
   topic: string;
   statement: string;
   /** The ID or the exact words of what it takes the place of. */
@@ -21,7 +21,7 @@ export const toolName = "report_knowledge";
 export const proposalLimits = { items: 20, topic: 60, quote: 2000, names: 5, characters: 40_000 } as const;
 
 const kinds = ["decision", "preference", "problem", "proposal", "observation"] as const;
-const statuses = ["settled", "tentative", "deferred", "dropped"] as const;
+const statuses = ["settled", "tentative", "deferred", "dropped", "solved"] as const;
 const reaches = ["discussion", "project", "personal"] as const;
 
 export const inputSchema = {
@@ -40,10 +40,10 @@ export const inputSchema = {
         properties: {
           message: { type: "string", description: "The reference that Octave gave to the user's message, or to the one remark in it that you quote." },
           quote: { type: "string", maxLength: proposalLimits.quote, description: "The user's own words, copied exactly from that message. Never your words, and never a passage that the user quoted." },
-          kind: { type: "string", enum: kinds, description: "problem: something that is still unsolved. proposal: a solution under discussion. Report a need and a dropped solution as two items." },
-          status: { type: "string", enum: statuses, description: "settled only if the user committed to it. A doubt, a question or an idea is tentative. deferred: not now. dropped: the user gave it up." },
+          kind: { type: "string", enum: kinds, description: "preference: how the user likes things in general, beyond one feature. decision: what one feature does or how it is built. problem: something that is still unsolved, also when a solution is decided and not built yet. proposal: a solution under discussion. observation: a lasting fact. Report a need and a dropped solution as two items." },
+          status: { type: "string", enum: statuses, description: "settled only if the user committed to it. A doubt, a question or an idea is tentative. deferred: a choice for later. A problem that still happens is settled, also while nobody works on it. dropped: the user gave it up. solved: only for a problem, once the user says that it no longer happens. Name the problem in corrects. An approved plan solves nothing yet." },
           topic: { type: "string", maxLength: proposalLimits.topic, description: "One to three words, the same ones as before for the same subject." },
-          statement: { type: "string", maxLength: decisionLimits.text, description: "One sentence that a new colleague understands without this discussion. Keep the user's limits and doubts." },
+          statement: { type: "string", maxLength: decisionLimits.text, description: "One sentence that a new colleague understands without this discussion. Say what was chosen, by its behavior or its exact words, and never only point at it, as in 'the first mockup', 'option B' or the name of a suggestion. If the conversation does not show what it was, the status is tentative. Keep the user's limits and doubts." },
           corrects: { type: ["string", "null"], description: "Only if this takes the place of an earlier statement: that statement, or its ref. Several can be known, so repeat what tells it apart." },
           reach: { type: "string", enum: reaches, description: "discussion: only for the work at hand. project: the default. personal: how the user likes to work everywhere." },
           sharedWith: { type: "array", maxItems: proposalLimits.names, items: { type: "string" }, description: "Other projects by name, only if the user said in the quote that it holds for them too." },
@@ -54,8 +54,8 @@ export const inputSchema = {
 } as const;
 
 export const guidance = `Report what the user decided, prefers, wants solved or gave up, if it will still matter in later discussions.
-Leave out what only matters for the current step, what can be read in the code, and what you or a tool suggested. "Go", "yes" or a mockup that the user asked for approves nothing beyond the step at hand.
-Report a correction as well, and say what it corrects. Each point is an item of its own: a message with a firm choice and a doubt gives two, and the doubt never hides the choice. If nothing qualifies, report nothing.`;
+Leave out what only matters for the current step, what can be read in the code, and what you or a tool suggested. "Go", "yes" or a mockup that the user asked for approves nothing beyond the step at hand. Also leave out that a brief was approved, or that work was started, built or merged, because Octave records that itself.
+Report a correction as well, and say what it corrects. Each point is an item of its own: a message with a firm choice and a doubt gives two, and the doubt never hides the choice. A problem that the user calls solved is a point as well. If nothing qualifies, report nothing.`;
 
 export const toolDescription = `${guidance}
 Call it at most once in a turn, with all items together, right after you understood the message. Octave checks each item against the user's words and decides who can see it. Do not mention the report or the references in your answer.`;
@@ -92,6 +92,7 @@ export function parseProposal(value: unknown): Proposal | undefined {
   const { message, quote, kind, status, topic, statement, corrects = null, reach = "project", sharedWith = [] } = value as Record<string, unknown>;
   if (!isText(message, 100) || !isText(quote, proposalLimits.quote) || !isText(topic, proposalLimits.topic) || !isText(statement, decisionLimits.text)) return undefined;
   if (!isOneOf(kinds, kind) || !isOneOf(statuses, status) || !isOneOf(reaches, reach)) return undefined;
+  if (status === "solved" && kind !== "problem") return undefined;
   if (corrects !== null && corrects !== "" && !isText(corrects, decisionLimits.text)) return undefined;
   if (!Array.isArray(sharedWith) || sharedWith.length > proposalLimits.names || !sharedWith.every((name) => isText(name, 200))) return undefined;
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();

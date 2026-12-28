@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
 import type { MemoryItem } from "../../src/memory/contract.ts";
 import { selectKnowledge, type SelectionSource } from "../../src/memory/recall/select.ts";
-import { buildQuery } from "../../src/memory/recall/terms.ts";
+import { buildQuery, subjectOf } from "../../src/memory/recall/terms.ts";
 import { withhold } from "../../src/memory/recall/withhold.ts";
 
 const project = { kind: "project", projectId: "octave" } as const;
 const item = (id: string, text: string, more: Partial<MemoryItem> = {}): MemoryItem => ({ id, revision: 1, scope: project, topic: "General", kind: "decision", state: "active", text, sourceId: `private-${id}`, ...more });
-const select = (candidates: MemoryItem[], more: Partial<SelectionSource> = {}) => selectKnowledge({ candidates, excludedIds: new Set(), sent: new Map(), decisions: [], handedOver: [], topic: "", homeProjectId: "octave", limit: 2000, ...more });
+const select = (candidates: MemoryItem[], { topic = "", ...more }: Partial<SelectionSource> & { topic?: string } = {}) => selectKnowledge({ candidates, excludedIds: new Set(), sent: new Map(), decisions: [], handedOver: [], subject: subjectOf({ message: topic }), homeProjectId: "octave", limit: 2000, ...more });
 const ids = (selection: ReturnType<typeof select>, use: string = "new") => selection.used.filter((entry) => entry.use === use).map((entry) => entry.item.id);
 
 test("the order of the candidates changes nothing", () => {
@@ -17,7 +17,7 @@ test("the order of the candidates changes nothing", () => {
 
 test("only what is active goes out, and a proposal is not", () => {
   const states = ["tentative", "deferred", "abandoned", "superseded", "withdrawn"] as const;
-  const selection = select([item("yes", "Stable order"), item("preview", "Sort by activity", { kind: "proposal" }), ...states.map((state) => item(state, `Text ${state}`, { state })), item("out", "Excluded")], { excludedIds: new Set(["out"]) });
+  const selection = select([item("yes", "Stable order"), item("preview", "Sort by activity", { kind: "proposal" }), ...states.map((state) => item(state, `Text ${state}`, { state })), item("out", "Excluded")], { topic: "order, activity, text", excludedIds: new Set(["out"]) });
   expect(ids(selection)).toEqual(["yes"]);
   expect(selection.related.map((entry) => entry.item.id).sort()).toEqual(["abandoned", "deferred", "preview", "superseded", "tentative"]);
 });
@@ -33,7 +33,7 @@ test("an open problem stands apart from decisions, and only where it matters", (
 });
 
 test("a long record is skipped whole, and the ceiling counts labels and quotes", () => {
-  const items = [item("long", `${"sidebar ".repeat(300)}`), ...Array.from({ length: 30 }, (_, index) => item(`n${String(index).padStart(2, "0")}`, `"Rule" ${index} ${"x".repeat(90)}`))];
+  const items = [item("long", `${"sidebar ".repeat(300)}`), ...Array.from({ length: 30 }, (_, index) => item(`n${String(index).padStart(2, "0")}`, `"Sidebar" ${index} ${"x".repeat(90)}`))];
   const selection = select(items, { topic: "sidebar" });
   expect(selection.text.length).toBeLessThanOrEqual(2000);
   expect(ids(selection).length).toBeGreaterThan(3);
@@ -52,7 +52,7 @@ test("a local exception goes with the rule, or neither goes", () => {
 
 test("a session that continues hears only of changes", () => {
   const items = [item("same", "One"), item("newer", "Two", { revision: 2 }), item("gone", "Three", { revision: 2, state: "superseded" }), item("told", "Four", { revision: 2, state: "abandoned" }), item("fresh", "Five")];
-  const selection = select(items, { sent: new Map([["same", 1], ["newer", 1], ["gone", 1], ["told", 2]]) });
+  const selection = select(items, { topic: "five", sent: new Map([["same", 1], ["newer", 1], ["gone", 1], ["told", 2]]) });
   expect(Object.fromEntries(selection.used.map((entry) => [entry.item.id, entry.use]))).toEqual({ same: "known", newer: "changed", gone: "ended", fresh: "new" });
   expect(selection.text).not.toMatch(/One|Three|Four/);
   expect(select([items[0]!], { sent: new Map([["same", 1]]) }).text).toBe("");
@@ -119,11 +119,78 @@ test("corrected records go first, and one without room is reported", () => {
 
 test("the outcomes of many implementations leave room for the rules", () => {
   const outcome = (id: string, topic: string) => item(id, `Implementation of the quick fix “${topic}” in the repository shop: it has commits that main does not have, so Octave knows of no merge. A squash or a rebase would look the same. This is what Octave last saw.`, { kind: "observation", isEvidence: true, topic });
-  const rule = item("rule", "Amounts are whole numbers", { topic: "Rounding" });
+  const rule = item("rule", "An export has whole numbers", { topic: "Rounding" });
   const outcomes = (topic: string) => Array.from({ length: 10 }, (_, index) => outcome(`o${index}`, `${topic} ${index}`));
   // Its fixed sentences are no topic.
   expect(ids(select([...outcomes("Colors"), rule], { topic: "Add the export and commit it" }))).toEqual(["rule"]);
-  const selected = ids(select([...outcomes("Export"), rule], { topic: "Add the export and commit it" }));
-  expect(selected.slice(0, 3)).toEqual(["o0", "o1", "rule"]);
-  expect(selected.length).toBeGreaterThan(3);
+  expect(ids(select([...outcomes("Export"), rule], { topic: "Add the export and commit it" }))).toEqual(["rule", "o0", "o1"]);
+  // Whoever asks about the past gets more of it, and first.
+  const asked = select([...outcomes("Export"), rule], { topic: "Was the export merged already?" });
+  expect(ids(asked).slice(0, 3)).toEqual(["o0", "o1", "o2"]);
+  expect(ids(asked)).toContain("rule");
+  expect(asked.text).toContain("no proof that anything was built or merged");
+  // Without a topic, the newest work is the answer, also when it was dropped.
+  const dated = [...outcomes("Colors").map((entry, position) => ({ ...entry, position })), { ...outcome("dropped", "Sounds"), state: "abandoned" as const, position: 99 }, rule];
+  expect(ids(select(dated, { topic: "What did we ship last week?" })).slice(0, 3)).toEqual(["dropped", "o9", "o8"]);
+  expect(ids(select(dated, { topic: "Change the sounds" }))).toEqual([]);
+});
+
+const review = [
+  item("select", "Use the Select component of Octave for the merge destination of the review pane.", { topic: "Review header" }),
+  item("count", "Remove the previous and next buttons from the review toolbar and keep the viewed count.", { topic: "Review header" }),
+  item("tree", "The file tree of the review pane must never scroll horizontally.", { topic: "Review sidebar" }),
+  item("rows", "Projects should expand and collapse independently in the sidebar.", { topic: "Sidebar projects" }),
+  item("canvas", "Use the running application when feasible while supporting projects without capture setup.", { topic: "Project canvas" }),
+  item("page", "The project page should primarily show project settings.", { topic: "Project page" }),
+];
+const wording = item("wording", "Remembered statements can be understood without their discussion.", { topic: "Knowledge" });
+const about = (message: string, more: Partial<Parameters<typeof subjectOf>[0]> = {}) => ({ subject: subjectOf({ message, projectName: "Octave", ...more }) });
+
+test("what the person asks for is no topic, and the name of the project is none either", () => {
+  const question = about("could you review the Octave knowledge\nnot sure everything make sense ?", { title: "Review Octave project knowledge" });
+  expect(ids(select([...review, wording], question))).toEqual(["wording"]);
+  expect(select(review, question).text).toBe("");
+  expect(ids(select([...review, wording], about("Review pane merge destination")))[0]).toBe("select");
+  // As a name, the same word is a topic.
+  expect(ids(select([...review, wording], about("Make the review pane calmer"))).sort()).toEqual(["count", "select", "tree"]);
+  expect(ids(select([...review, wording], about("The project page feels empty")))).toEqual(["page"]);
+});
+
+test("a short answer stays with what the talk is about, or brings nothing", () => {
+  const title = "Review Octave project knowledge";
+  const earlier = ["could you review the Octave knowledge\nnot sure everything make sense ?", "Make the sidebar darker"];
+  const answer = about("yep lets imrpove those", { title, earlier });
+  expect(ids(select([...review, wording], answer))).toEqual(["wording"]);
+  expect(select(review, answer)).toMatchObject({ used: [], text: "" });
+  expect(select([wording, ...review], { ...answer, sent: new Map([["wording", 1]]) }).text).toBe("");
+  // Without a title, what the person wrote before says it.
+  expect(ids(select([...review, wording], about("yep lets improve those", { earlier })))).toEqual(["wording"]);
+  // A new topic leaves the old one behind.
+  expect(ids(select([...review, wording], about("How should rows collapse in the sidebar?", { earlier })))[0]).toBe("rows");
+});
+
+test("what took the place of something known goes along, whatever the message says", () => {
+  const old = item("old", "Drop History", { state: "superseded", revision: 2, replacedBy: "between" });
+  const between = item("between", "Hide History", { state: "superseded", revision: 2, replacedBy: "now" });
+  const now = item("now", "Keep History");
+  const { text, used } = select([old, between, now], { ...about("Paint the footer"), sent: new Map([["old", 1]]) });
+  expect(used.map(({ item: { id }, use }) => [id, use])).toEqual([["now", "new"], ["old", "ended"]]);
+  expect(text).toContain("Keep History");
+  expect(select([old, between, now], about("Paint the footer")).text).toBe("");
+});
+
+test("an exception to a known rule goes along, whatever the message says", () => {
+  const rule = item("rule", "Lists are dense", { topic: "Lists", scope: { kind: "personal" } });
+  const here = item("here", "Rows have air", { topic: "lists" });
+  expect(ids(select([rule, here], { ...about("Paint the footer"), sent: new Map([["rule", 1]]) }))).toEqual(["here"]);
+  // It goes with the rule once, and is not listed as left out.
+  const both = select([rule, here], about("Paint the footer"));
+  expect(ids(both).sort()).toEqual(["here", "rule"]);
+  expect(both.related).toEqual([]);
+});
+
+test("a solved problem is no open one", () => {
+  const problem = item("slow", "Exports take minutes", { kind: "problem", topic: "Exports" });
+  expect(select([problem], about("Exports")).text).toContain("Open problems");
+  expect(select([{ ...problem, state: "resolved" }], about("Exports"))).toMatchObject({ used: [], related: [{ reason: "state" }], text: "" });
 });

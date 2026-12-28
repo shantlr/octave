@@ -6,12 +6,18 @@ import { refOf } from "../recall/render.ts";
 import { withOwnWords, type Delivery, type Ledger } from "./ledger.ts";
 import { parseProposal, remarkRefs, type Proposal } from "./proposal.ts";
 import type { KnownItem, MemoryStore } from "./store.ts";
-import { addsNothing, clearMatch, holdsInGeneral, mentions, namesPartOf, plain, sharesWords, wordsOf } from "./words.ts";
+import { addsNothing, clearMatch, findPointer, holdsInGeneral, isBareChoice, labelsIn, mentions, namesPartOf, plain, restsOn, saysSolved, sharesWords, wordsOf } from "./words.ts";
 
 export type Outcome =
   | "saved"
   /** Saved, and it took the place of an older one. */
   | "replaced"
+  /** Saved as not settled, because nobody could tell from it what was chosen. */
+  | "unclear"
+  /** The person said that a known problem is over. */
+  | "solved"
+  /** The person did not say that, or nobody knows of such a problem. */
+  | "not-solved"
   | DecisionRejection
   /** A bare "yes" or "go", which says nothing without what it answers. */
   | "bare-assent"
@@ -42,7 +48,9 @@ export const isRecoverable = (outcome: Outcome) => outcome === "stale" || outcom
 const stateOf = { settled: "active", tentative: "tentative", deferred: "deferred", dropped: "abandoned" } as const;
 const maxTargets = 5;
 /** What the agents of a discussion wrote. Splitting it into words is slow, so that happens at most once for each report. */
-type Replies = { position: number; text: string; plain?: string }[];
+type Replies = { position: number; original: string; text: string; plain?: string }[];
+/** The latest replies before a message. What a short answer is about stands in there. */
+const answered = 5;
 const width = { discussion: 0, project: 1, shared: 2, personal: 3 } as const;
 
 /** The one way from the words of an agent into the memory. Belongs into the change that saves the result. */
@@ -85,12 +93,19 @@ export class Checker {
     return { submissionId, problem: found.rejection === "excerpt-ambiguous" || found.rejection === "excerpt-not-found" ? found.rejection : "unknown-source" };
   }
 
+  /** What a choice points at instead of saying it. An agent can still say it better. */
+  pointerIn(discussionId: string, value: unknown) {
+    const proposal = parseProposal(value);
+    if (!proposal || !isChoice(proposal)) return undefined;
+    return findPointer(proposal.statement, new Set(this.#repliesIn(discussionId).slice(-answered).flatMap(({ original }) => labelsIn(original))));
+  }
+
   /** What an item could mean that names no clear target. Nothing that is left out of this discussion, because an agent reads it. */
   possibleTargets(discussionId: string, value: unknown): KnownItem[] {
     const proposal = parseProposal(value);
     if (!proposal || proposal.corrects === null) return [];
     const excluded = new Set(this.#memory.read(discussionId, null).excludedIds);
-    const current = this.#memory.known(discussionId).filter(({ state }) => state !== "withdrawn" && state !== "superseded");
+    const current = this.#memory.known(discussionId).filter((item) => !hasEnded(item) && (proposal.status !== "solved" || item.kind === "problem"));
     if (findTarget(proposal, current)) return [];
     return current.filter((item) => !excluded.has(item.id) && sharesWords(`${item.topic} ${item.text}`, `${proposal.topic} ${proposal.statement}`)).slice(-maxTargets);
   }
@@ -127,31 +142,39 @@ export class Checker {
 
     const words = wordsOf(evidence.excerpt);
     // Below a passage it is clear what "yes" is about. Anywhere else, only the agent says so.
-    if (words.length <= 3 && !evidence.quote && !namesPartOf(evidence.excerpt, statement)) return "bare-assent";
+    const before = this.#before(replies(), messageId);
+    const labels = new Set(before.flatMap(({ original }) => labelsIn(original)));
+    const message = delivery.comments.find(({ id }) => id === commentId)?.text ?? entryById.get(messageId)!.text;
+    // “The first one” is a choice, and the replies before it say of what.
+    const isPointing = isBareChoice(evidence.excerpt, labels) || findPointer(evidence.excerpt, labels) !== undefined;
+    const isBacked = isPointing && restsOn(statement, [message, evidence.quote?.text ?? "", ...before.map(({ original }) => original)].join("\n"));
+    if (words.length <= 3 && !evidence.quote && !isBacked && !namesPartOf(evidence.excerpt, statement)) return "bare-assent";
+    if (proposal.status === "solved") return this.#solve(proposal, { discussionId, evidence, position, readThrough, deliveries, own });
+    const isUnclear = isChoice(proposal) && (findPointer(statement, labels) !== undefined || (isPointing && !isBacked));
     if (words.length >= 5 && this.#wasSaidByAgent(replies(), messageId, words)) return "agent-words";
 
     const known = this.#memory.known(discussionId);
-    const state = stateOf[proposal.status];
+    const state = isUnclear ? "tentative" : stateOf[proposal.status];
     const isAbout = (item: KnownItem) => item.places.some((place) => overlaps(place, evidence)) || (item.decisionId !== undefined && item.sourceEntryId === messageId);
     const isRepeat = (item: KnownItem) => isAbout(item) || isSameText(item.text, statement);
-    const hasEnded = (item: KnownItem) => item.state === "withdrawn" || item.state === "superseded";
 
     // Whatever the person took back stays so, until they say it again in a later message.
-    if (known.some((item) => hasEnded(item) && isRepeat(item) && !own.has(item.id) && position <= (item.state === "withdrawn" ? item.position : (item.replacedAt ?? item.position)))) return "withdrawn";
+    if (known.some((item) => hasEnded(item) && isRepeat(item) && !own.has(item.id) && position <= (item.state === "superseded" ? (item.replacedAt ?? item.position) : item.state === "resolved" ? positionOf(item) : item.position))) return "withdrawn";
     const isTouched = (item: KnownItem) => item.touchedAt !== null && position <= item.touchedAt;
     const isRelated = (item: KnownItem) => plain(item.topic) === plain(proposal.topic) || item.places.some((place) => place.messageId === messageId && place.commentId === commentId);
     // One sentence can hold two points, and the agent reports each. Only the same statement again is a repeat then.
     const isOtherPoint = (item: KnownItem) => own.has(item.id) && (item.kind !== kind || !isSameText(item.text, statement));
     const repeated = known.filter((item) => !hasEnded(item) && isRepeat(item) && !isOtherPoint(item));
-    const [same] = repeated;
+    // The agent said it again, and now it can be understood.
+    const vague = isUnclear || repeated.some((item) => isSameText(item.text, statement)) ? undefined : repeated.find((item) => item.state === "tentative" && item.kind === kind && item.touchedAt === null && findPointer(item.text, labels) !== undefined);
+    const same = vague ?? repeated[0];
     // The same words later, and now they are settled, or are not any more.
-    const isNewState = same !== undefined && same.state !== state && same.kind === kind && positionOf(same) < position && !isAbout(same);
+    const isNewState = vague !== undefined || (same !== undefined && same.state !== state && same.kind === kind && positionOf(same) < position && !isAbout(same));
     if (same && !isNewState) return "duplicate";
     if (known.some((item) => isTouched(item) && isRelated(item))) return "before-edit";
 
     // The agent cannot weigh a correction that it has not read.
-    const isBehind = deliveries.some((other) => other.position > position && other.status !== "returned" && (other.status !== "read" || other.position > readThrough));
-    if (isBehind || position > readThrough) return "stale";
+    if (isBehindOf(deliveries, position, readThrough)) return "stale";
 
     if (kind === "decision" && state === "active") {
       const report = { discussionId, runId: reporterId, readThrough, proposals: [{ text: statement, rationale: "", messageId, commentId, excerpt, commitment: "explicit", replacesDecisionId: null }] };
@@ -160,23 +183,48 @@ export class Checker {
       if (verdict!.status === "rejected") return verdict!.reason;
     }
 
-    const { scope, topic } = this.#place(discussionId, proposal, evidence, delivery.comments.find(({ id }) => id === commentId)?.text ?? entryById.get(messageId)!.text);
+    const { scope, topic } = this.#place(discussionId, proposal, evidence, message);
     const current = known.filter((item) => !hasEnded(item));
-    const target = proposal.corrects === null ? (isNewState ? same : undefined) : findTarget(proposal, current);
+    const target = proposal.corrects === null ? (isNewState ? same : undefined) : findTarget(proposal, current.filter((item) => item !== vague)) ?? vague;
     if (!target && proposal.corrects !== null && current.some((item) => sharesWords(`${item.topic} ${item.text}`, `${proposal.topic} ${statement}`))) return "unknown-target";
     let isReplacing = false;
     if (target) {
       if (target.decisionId !== undefined || isTouched(target)) return "manual-decision";
-      if (positionOf(target) >= position) return "invalid-replacement";
+      if (target !== vague && positionOf(target) >= position) return "invalid-replacement";
       // An exception for this discussion leaves the rule as it is, and so does a doubt about something that is settled.
       const isException = width[scope.kind] < width[target.scope.kind];
-      isReplacing = !isException && !this.#isNeededElsewhere(discussionId, target, scope) && !(target.state === "active" && (state === "tentative" || state === "deferred"));
+      // A problem stays open while its solution is only decided.
+      const isPlan = target.kind === "problem" && kind !== "problem";
+      isReplacing = !isException && !isPlan && !this.#isNeededElsewhere(discussionId, target, scope) && !(target.state === "active" && (state === "tentative" || state === "deferred"));
     }
     // Reported late. The newer one was said with this one in mind, so this can only wait beside it.
     const isOvertaken = state === "active" && current.some((item) => item.id !== target?.id && item.state === "active" && item.kind === kind && plain(item.topic) === plain(topic) && positionOf(item) > position);
-    const { id } = this.#memory.add({ scope, topic, kind, state: isOvertaken ? "tentative" : state, text: statement, evidence, position, replaces: isReplacing ? target! : null });
+    const { id } = this.#memory.add({ scope, topic, kind, state: isOvertaken ? "tentative" : state, text: statement, evidence, position, replaces: current.filter((item) => item === vague || (isReplacing && item === target)) });
     own.add(id);
-    return isReplacing ? "replaced" : "saved";
+    return isUnclear ? "unclear" : isReplacing ? "replaced" : "saved";
+  }
+
+  /** Only the person can say that a problem is over. An approval, a merge or an agent cannot. */
+  #solve(proposal: Proposal, { discussionId, evidence, position, readThrough, deliveries, own }: { discussionId: string; evidence: DecisionEvidence; position: number; readThrough: number; deliveries: readonly UserMessageDelivery[]; own: Set<string> }): Outcome {
+    if (!saysSolved(evidence.excerpt)) return "not-solved";
+    if (isBehindOf(deliveries, position, readThrough)) return "stale";
+    const problems = this.#memory.known(discussionId).filter(({ kind }) => kind === "problem");
+    const wanted = { ...proposal, corrects: proposal.corrects ?? proposal.statement };
+    const target = findTarget(wanted, problems.filter((item) => !hasEnded(item)));
+    if (!target) {
+      if (problems.some((item) => item.places.some((place) => overlaps(place, evidence)) || (hasEnded(item) && findTarget(wanted, [item])))) return "duplicate";
+      return this.possibleTargets(discussionId, { ...wanted, message: proposal.message }).length > 0 ? "unknown-target" : "not-solved";
+    }
+    if (target.touchedAt !== null && position <= target.touchedAt) return "before-edit";
+    if (positionOf(target) >= position || this.#isNeededElsewhere(discussionId, target, { kind: "discussion", discussionId })) return "invalid-replacement";
+    this.#memory.resolve(target, evidence, position);
+    own.add(target.id);
+    return "solved";
+  }
+
+  #before(replies: Replies, messageId: string) {
+    const { position } = this.#memory.sql.get<{ position: number }>(`SELECT position FROM entries WHERE id = ?`, messageId)!;
+    return replies.filter((reply) => reply.position < position).slice(-answered);
   }
 
   /**
@@ -207,7 +255,7 @@ export class Checker {
   }
 
   #repliesIn(discussionId: string): Replies {
-    return this.#memory.sql.all<{ position: number; text: string }>(`SELECT position, text FROM entries WHERE discussion_id = ? AND role = 'agent' ORDER BY position`, discussionId).map(({ position, text }) => ({ position, text: text.normalize("NFKC").toLowerCase() }));
+    return this.#memory.sql.all<{ position: number; text: string }>(`SELECT position, text FROM entries WHERE discussion_id = ? AND role = 'agent' ORDER BY position`, discussionId).map(({ position, text }) => ({ position, original: text, text: text.normalize("NFKC").toLowerCase() }));
   }
 
   #wasSaidByAgent(replies: Replies, messageId: string, words: readonly string[]) {
@@ -221,6 +269,14 @@ export class Checker {
 /** An agent knows an item by the ref that came with its message, or by the ID that a request for gaps has. Other words count only for the same subject. A doubt about tags can mention the archive, and a correction of the archive leaves it alone. */
 const findTarget = ({ corrects, topic }: Proposal, items: readonly KnownItem[]) =>
   corrects === null ? undefined : (items.find(({ id, text }) => id === corrects || refOf({ id }) === corrects || isSameText(text, corrects)) ?? clearMatch(corrects, items.filter((item) => plain(item.topic) === plain(topic) || sharesWords(item.topic, topic))));
+
+/** Whether it says what holds from now on. */
+const isChoice = ({ kind, status }: Proposal) => status === "settled" && (kind === "decision" || kind === "preference");
+
+const hasEnded = ({ state }: KnownItem) => state === "withdrawn" || state === "superseded" || state === "resolved";
+
+/** Whether the agent had not read everything that came after the message. */
+const isBehindOf = (deliveries: readonly UserMessageDelivery[], position: number, readThrough: number) => position > readThrough || deliveries.some((other) => other.position > position && other.status !== "returned" && (other.status !== "read" || other.position > readThrough));
 
 /** Of the latest message or edit that it comes from. */
 const positionOf = ({ places, touchedAt }: KnownItem) => Math.max(touchedAt ?? 0, ...places.map(({ position }) => position));

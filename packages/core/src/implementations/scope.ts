@@ -17,6 +17,9 @@ export function firstMessage(scope: ImplementationScope) {
   return scope.type === "brief" ? `Implement the approved brief “${scope.title}” (Ready ${scope.number}).` : scope.markdown;
 }
 
+/** The title in the first message of an approved brief. Undefined for any other message. */
+export const titleOfLaunch = (text: string) => /^Implement the approved brief “(.+)” \(Ready \d+\)\.$/.exec(text.trim())?.[1];
+
 /**
  * What every new session gets first. A session that joins later only gets the latest messages, so the scope would otherwise be
  * lost after a change of the agent. Rules of the repository are named, because agents start without the settings of the person.

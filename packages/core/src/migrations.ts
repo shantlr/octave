@@ -10,6 +10,7 @@ import { implementationsMigration } from "./implementations/migration.ts";
 import { lifecycleMigration } from "./memory/lifecycle/migration.ts";
 import { memoryMigration } from "./memory/capture/migration.ts";
 import { memorySettingsMigration } from "./memory/capture/settings-migration.ts";
+import { resolvedMigration } from "./memory/capture/resolved-migration.ts";
 import { reviewMigration } from "./review/migration.ts";
 
 /** Append only. The position in this list is the schema version. */
@@ -300,6 +301,7 @@ export const migrations: readonly string[] = [
      SELECT max(a.rowid) FROM design_approvals a JOIN design_revisions r ON r.id=a.revision_id
      JOIN design_directions d ON d.id=r.direction_id GROUP BY d.discussion_id
    );`,
+  resolvedMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

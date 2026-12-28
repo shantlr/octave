@@ -135,7 +135,7 @@ test("agents hear of it in other discussions, cannot change it, and hear when it
     return octave.agent.runs.at(-1)!;
   };
   const first = ask("one");
-  expect(first.run.prompt).toMatch(/Background:\n.*Octave knows of no merge/);
+  expect(first.run.prompt).toMatch(/History of the work[^\n]*\n.*Octave knows of no merge/);
   const [, message] = /has the reference (m-[0-9a-f]+)/.exec(first.run.prompt)!;
   const status = octave.status("Whole");
   first.run.tool!.call({ items: [{ message, quote: "What about whole prices?", kind: "observation", status: "settled", topic: "Whole prices", statement: "Whole prices are merged", corrects: status.id }] });

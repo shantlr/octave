@@ -101,3 +101,32 @@ test("messages from before the update are not read for the memory", () => {
   expect(app.core.memoryStatus("sidebar").gaps).toEqual([]);
   app.core.close();
 });
+
+test("what was known before problems could be solved is there afterwards, word for word and with its past", () => {
+  const list = migrations.slice(0, migrations.findIndex((step) => step.includes("'resolved', 'withdrawn'")));
+  const database = new DatabaseSync(join(folder, "octave.db"));
+  database.exec("PRAGMA foreign_keys = OFF");
+  for (const step of list) database.exec(step);
+  database.exec(`
+    PRAGMA user_version = ${list.length};
+    INSERT INTO projects (id, name, color, position) VALUES ('octave', 'Octave', '#000', 0);
+    INSERT INTO discussions (id, title, home_project_id, position) VALUES ('sidebar', 'Old', 'octave', 0);
+    INSERT INTO memory_items (id, scope, topic, kind) VALUES ('old', 'project', 'Export', 'decision'), ('new', 'project', 'Export', 'decision'), ('slow', 'project', 'Export', 'problem');
+    INSERT INTO memory_item_projects (item_id, project_id) VALUES ('old', 'octave'), ('new', 'octave'), ('slow', 'octave');
+    INSERT INTO memory_sources (id, item_id, discussion_id, excerpt, position) VALUES ('s1', 'old', 'sidebar', 'CSV', 1), ('s2', 'new', 'sidebar', 'JSON', 2), ('s3', 'slow', 'sidebar', 'Slow', 3);
+    INSERT INTO memory_revisions (item_id, revision, state, text, source_id, cause, replaced_by, position)
+      VALUES ('old', 1, 'active', 'Export CSV', 's1', 'captured', NULL, 1), ('new', 1, 'active', 'Export JSON', 's2', 'captured', NULL, 2), ('old', 2, 'superseded', 'Export CSV', 's1', 'superseded', 'new', 3), ('slow', 1, 'active', 'Exports are slow', 's3', 'captured', NULL, 4);
+    UPDATE memory_clock SET position = 4;
+  `);
+  const read = (from: DatabaseSync) => from.prepare("SELECT * FROM memory_revisions ORDER BY rowid").all();
+  const before = read(database);
+  database.close();
+
+  const app = start();
+  expect(app.states("sidebar", "export")).toEqual(["active: Export JSON", "active: Exports are slow", "superseded: Export CSV"]);
+  app.core.close();
+  const after = new DatabaseSync(join(folder, "octave.db"));
+  expect(read(after)).toEqual(before);
+  expect(() => after.exec("DELETE FROM memory_revisions")).toThrow("never deleted");
+  after.close();
+});

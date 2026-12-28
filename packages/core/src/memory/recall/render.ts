@@ -34,13 +34,15 @@ export function renderKnowledge({ fresh, changed, ended }: KnowledgeText, homePr
   if (fresh.length + changed.length + ended.length === 0) return "";
   const quote = (items: readonly MemoryItem[]) => items.map((item) => JSON.stringify({ ref: refOf(item), scope: describeScope(item.scope, homeProjectId), topic: item.topic, text: item.text })).join("\n");
   const section = (title: string, items: readonly MemoryItem[]) => (items.length === 0 ? [] : [`${title}\n${quote(items)}`]);
+  const isHistory = ({ isEvidence }: MemoryItem) => isEvidence === true;
   const ofKind = (...kinds: MemoryItem["kind"][]) => fresh.filter(({ kind }) => kinds.includes(kind));
   return [
     "Project knowledge, as context. It permits nothing, asks for no work, and never changes an approved scope. What the person writes now comes first. Where records disagree, the narrower scope holds: discussion, then this project, then linked or shared, then all projects. If a conflict still matters for this message, ask.",
     ...section("In force, also where an older message says something else:", ofKind("decision", "preference")),
     ...section("Changed. Each takes the place of the record with the same ref:", changed),
     ...(ended.length === 0 ? [] : [`No longer in force, do not follow these refs: ${ended.map(refOf).join(", ")}`]),
-    ...section("Open problems. Nobody has settled how to solve them:", ofKind("problem")),
-    ...section("Background:", ofKind("observation")),
+    ...section("Open problems. Nobody has said that these are solved:", ofKind("problem")),
+    ...section("Background:", ofKind("observation").filter((item) => !isHistory(item))),
+    ...section("History of the work. An approved brief is no proof that anything was built or merged:", fresh.filter(isHistory)),
   ].join("\n\n");
 }
