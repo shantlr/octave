@@ -435,6 +435,7 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .agent-popover { width: 340px; padding: 16px; position-area: top span-right; }
 .agent-popover { max-height: calc(100vh - 120px); overflow-y: auto; }
 .agent-popover small { display: block; margin-top: 12px; color: var(--sub); }
+.subscriptions:empty { display: none; }
 .subscriptions { margin-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
 .subscription { padding-top: 12px; }
 .subscription .line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--sub); }
@@ -466,6 +467,7 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .details dd { margin: 0; }
 
 .agent-fields { display: grid; gap: 10px; }
+.agent-fields .no-agents { margin: 0; text-align: left; white-space: normal; font-size: 12px; line-height: 1.5; font-weight: 400; color: var(--sub); }
 .field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; font-weight: 550; }
 .select, .dialog input:not([type]), .dialog textarea { width: 100%; padding: 0 11px; border: 1px solid #d9daea; border-radius: 9px; background: var(--paper); }
 .select { height: 38px; padding-right: 10px; display: flex; align-items: center; gap: 6px; text-align: left; font-weight: 400; }

@@ -1,9 +1,19 @@
-import type { AgentCatalog, AgentQuota } from "@octave/contracts";
+import type { AgentBackend, AgentCatalog, AgentQuota } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { describeQuota } from "./quota-text.ts";
 
 /** Only the words get older. Nobody is asked for new numbers. */
 const redrawTime = 30_000;
+
+/** Agents whose subscription is worth showing. One that only failed to start has kept its numbers, and before the first check only earlier numbers speak for an agent. */
+export function trackedAgents({ backends }: AgentCatalog, quotas: AgentQuota[]): AgentBackend[] {
+  return backends.filter(({ id, kind, isOff, availability }) => {
+    if (kind !== "live" || isOff) return false;
+    if (availability.status === "available") return true;
+    if (availability.status === "unavailable") return !["not-installed", "signed-out", "billing-unclear"].includes(availability.reason);
+    return quotas.some(({ backendId }) => backendId === id);
+  });
+}
 
 export function useQuotaTime() {
   const [, redraw] = useState(0);
@@ -29,8 +39,7 @@ export function Subscriptions({ catalog, quotas, backendId }: { catalog: AgentCa
           </div>
         </div>
       )}
-      {catalog.backends
-        .filter(({ kind }) => kind === "live")
+      {trackedAgents(catalog, quotas)
         .map(({ id, name }) => {
           const { state, limits, note } = describeQuota(quotas.find((quota) => quota.backendId === id), now);
           return (

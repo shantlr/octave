@@ -36,7 +36,9 @@ async function offer(octave: Instance, label: string, pins: ModelRef[], models =
       { type: "catalog.changed", catalog: models, sequence: next + 1 },
       { type: "pinned-models.changed", pinnedModels: pins, sequence: next + 2 },
     ] });
-    await expect(strip(page).locator("span")).toHaveText(pins.map(({ modelId }) => modelId), { timeout: 500 });
+    // Pins of an agent that is not ready are left out.
+    const ready = pins.filter(({ backendId }) => models.backends.find(({ id }) => id === backendId)?.availability.status === "available");
+    await expect(strip(page).locator("span")).toHaveText(ready.map(({ modelId }) => modelId), { timeout: 500 });
     await expect(field(page, label)).toBeEnabled({ timeout: 500 });
   }).toPass();
 }

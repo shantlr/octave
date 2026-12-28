@@ -48,7 +48,7 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
   await test.step("a global default applies here", async () => {
     await page.keyboard.press("ControlOrMeta+,");
     await onlyDialog(octave, "Settings");
-    await choose(page, "Agent", "Sample agent");
+    await choose(page, "Default agent", "Sample agent");
     await choose(page, "Model", "Detailed");
     await choose(page, "Thinking level", "High");
     await octave.screenshot("04-settings-agents");
@@ -60,9 +60,9 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
     await octave.screenshot("storage");
     await settings.getByRole("button", { name: "Agents" }).click();
     // A backend without these controls clears them, and the first one does not get them back.
-    await choose(page, "Agent", "Sample without options");
+    await choose(page, "Default agent", "Sample without options");
     await expect(field(page, "Model")).toBeDisabled();
-    await choose(page, "Agent", "Sample agent");
+    await choose(page, "Default agent", "Sample agent");
     await expect(field(page, "Thinking level")).toHaveText("Default (Low)");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample agent");
@@ -77,6 +77,8 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
   });
 
   await test.step("the project overrides the default and goes back to it", async () => {
+    // Settings has a field of the same name, also while it fades out.
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
     await menu(octave, "Octave menu", "Project settings")();
     await expect(page.getByRole("form", { name: "Project settings" })).toBeVisible();
     await choose(page, "Default agent", "Sample without options");
@@ -193,7 +195,7 @@ test("a list of options works with the keyboard alone and says what it does", as
   const octave = await lab.open("select");
   const { page } = octave;
   const { keyboard } = page;
-  const agent = field(page, "Agent");
+  const agent = field(page, "Default agent");
   const model = field(page, "Model");
   const list = page.getByRole("listbox");
   /** What a screen reader announces: the option that the focused field points to. */
@@ -219,14 +221,14 @@ test("a list of options works with the keyboard alone and says what it does", as
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   });
 
-  await test.step("moving chooses nothing, and an option that is not available is passed over", async () => {
+  await test.step("moving chooses nothing, and an agent that is not ready is not offered", async () => {
     await press("Home");
     expect(await active()).toBe("Ask each time");
     await press("ArrowUp");
     expect(await active()).toBe("Ask each time");
     await press("PageDown", "ArrowDown");
     expect(await active()).toBe("Sample without options");
-    await expect(list.getByRole("option", { name: /not installed/ })).toBeDisabled();
+    await expect(list.getByRole("option")).toHaveText(["Ask each time", "Sample agent", "Sample without options"]);
     await octave.screenshot("20-select-open");
     await press("Escape");
     await expect(agent).toHaveText("Sample agent");
@@ -276,8 +278,6 @@ test("a list of options works with the keyboard alone and says what it does", as
     await agent.click();
     await expect(list).toHaveCount(0);
     await agent.click();
-    await list.getByRole("option", { name: /not installed/ }).click({ force: true });
-    await expect(list).toBeVisible();
     await page.getByRole("heading", { name: "Agents" }).click();
     await expect(list).toHaveCount(0);
     await expect(agent).toHaveText("Sample agent");
@@ -287,13 +287,13 @@ test("a list of options works with the keyboard alone and says what it does", as
 
   await test.step("inside the popover of the composer, only the list closes", async () => {
     await page.getByRole("button", { name: "Agent for this discussion" }).click();
-    await agent.click();
+    await field(page, "Agent").click();
     await octave.screenshot("21-select-in-popover");
     await press("Escape");
-    await expect(list).toHaveCount(0);
-    await expect(agent).toBeFocused();
+    await expect(page.getByRole("listbox", { name: "Agent", exact: true })).toHaveCount(0);
+    await expect(field(page, "Agent")).toBeFocused();
     await press("Escape");
-    await expect(agent).toHaveCount(0);
+    await expect(field(page, "Agent")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toBeFocused();
   });
   await octave.quit();
@@ -573,7 +573,7 @@ test("a dialog closes on a click outside and fades both ways", async ({ lab }) =
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 
   // With a list open, a click outside closes only that list.
-  await field(page, "Agent").click();
+  await field(page, "Default agent").click();
   await expect(page.getByRole("listbox")).toBeVisible();
   await page.mouse.click(outside.x, outside.y);
   await expect(page.getByRole("listbox")).toHaveCount(0);
@@ -862,18 +862,15 @@ test("the lists of a new discussion open by shortcut, group their models and fol
     await expect(prompt).toBeFocused();
   });
 
-  await test.step("an agent that is not available keeps its models in view, but out of reach", async () => {
+  await test.step("an agent that is not available leaves the list, and only the chosen model stays in view", async () => {
     await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
     await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.refreshCatalog());
     await model.click();
-    const brief = line("Brief");
-    await expect(brief).toBeDisabled();
+    await expect(line("Brief")).toHaveCount(0);
+    const chosen = list.getByRole("group", { name: "Current model" }).getByRole("button", { name: /Detailed/ });
+    await expect(chosen).toBeDisabled();
     await octave.screenshot("discussion-model-unavailable");
-    await brief.click({ force: true });
-    await expect(list).toBeVisible();
-    await page.keyboard.press("Home");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
     await expect(line("Sample without options")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(model).toContainText("Detailed");

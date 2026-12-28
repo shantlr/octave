@@ -1,4 +1,4 @@
-import { useWorkspaceStore } from "./workspace.ts";
+import { useWorkspaceFields } from "./workspace.ts";
 import { useState } from "react";
 import { resolveAgent, type Brief, type Discussion, type Project } from "@octave/contracts";
 import { BriefPane } from "./brief/brief-pane.tsx";
@@ -35,7 +35,7 @@ interface Props {
 }
 
 export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, replyKnowledge, onOpenIdea }: Props) {
-  const defaultAgent = useWorkspaceStore(state => state.workspace!.defaultAgent);
+  const defaults = useWorkspaceFields(({ catalog, defaultAgent }) => ({ catalog, defaultAgent }));
   const { id } = discussion;
   const pane = panes.active(id);
   // This starts anew with each discussion. What was open there stays where it was, and what was on its way out is gone.
@@ -84,7 +84,7 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       content = (
         <KnowledgePane
           discussion={discussion}
-          agent={resolveAgent(defaultAgent, project, discussion)}
+          agent={resolveAgent(defaults, project, discussion)}
           memoryVersion={memoryVersion}
           control={knowledge}
           coreStopped={coreStopped}

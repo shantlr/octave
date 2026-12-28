@@ -250,6 +250,8 @@ export type CoreCommand =
   | { type: "discussion.link"; discussionId: string; projectIds: string[]; researchProjectIds?: string[] }
   | { type: "discussion.choose-agent"; discussionId: string; agent: AgentSelection | null }
   | { type: "default-agent.save"; agent: AgentDefault }
+  /** Discussions that followed a default with this agent keep it when it is turned off. */
+  | { type: "agent.set-enabled"; backendId: string; isEnabled: boolean }
   | { type: "model.pin"; model: ModelRef; isPinned: boolean }
   | { type: "decision.save"; decision: DecisionRecord }
   | { type: "comment.save"; comment: PassageComment }
@@ -297,7 +299,8 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "discussion.reopen": ChangeResult<"unknown-discussion">;
   "discussion.link": ChangeResult<"unknown-discussion" | "unknown-project">;
   "discussion.choose-agent": ChangeResult<"unknown-discussion">;
-  "default-agent.save": ChangeResult;
+  "default-agent.save": ChangeResult<"agent-off">;
+  "agent.set-enabled": ChangeResult<"unknown-agent">;
   "model.pin": ChangeResult;
   "decision.save": ChangeResult<"unknown-discussion" | "unknown-source">;
   "comment.save": ChangeResult<"unknown-discussion" | "unknown-source" | "already-sent">;
@@ -335,6 +338,7 @@ export interface OctaveBridge {
   resolveSteer(steerId: string, choice: SteerChoice): Promise<ResolveSteerResult>;
   resendSteer(steerId: string, selection: AgentSelection | null): Promise<ResendSteerResult>;
   cancelRun(runId: string): Promise<CancelResult>;
+  /** Resolves when every agent has been checked. */
   refreshCatalog(): Promise<null>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
   saveSidebarOrder(projectId: string, discussionIds: string[]): Promise<null>;
@@ -354,6 +358,7 @@ export interface OctaveBridge {
   linkDiscussion(discussionId: string, projectIds: string[], researchProjectIds?: string[]): Promise<CommandResults["discussion.link"]>;
   chooseAgent(discussionId: string, agent: AgentSelection | null): Promise<CommandResults["discussion.choose-agent"]>;
   saveDefaultAgent(agent: AgentDefault): Promise<CommandResults["default-agent.save"]>;
+  setAgentEnabled(backendId: string, isEnabled: boolean): Promise<CommandResults["agent.set-enabled"]>;
   pinModel(model: ModelRef, isPinned: boolean): Promise<CommandResults["model.pin"]>;
   saveDecision(decision: DecisionRecord): Promise<CommandResults["decision.save"]>;
   saveComment(comment: PassageComment): Promise<CommandResults["comment.save"]>;
@@ -619,6 +624,10 @@ export function parseCommand(value: unknown): Command {
     case "default-agent.save":
       fields("agent");
       return { type: "default-agent.save", agent: parseAgent(input["agent"]) };
+    case "agent.set-enabled":
+      fields("backendId", "isEnabled");
+      if (typeof input["isEnabled"] !== "boolean") throw new InvalidCommandError("Invalid agent setting");
+      return { type: "agent.set-enabled", backendId: id("backendId"), isEnabled: input["isEnabled"] };
     case "model.pin": {
       fields("model", "isPinned");
       const model = object(input["model"], "backendId", "modelId");

@@ -333,7 +333,7 @@ test("a start restores the last known catalog and asks no backend", () => {
   first.core.close();
 
   const calls: string[] = [];
-  const connector = { ...manual(() => {}), restoreCatalog: () => calls.push("restore"), refreshCatalog: () => calls.push("refresh") };
+  const connector = { ...manual(() => {}), restoreCatalog: () => calls.push("restore"), refreshCatalog: () => void calls.push("refresh") };
   const second = start({ connector });
   expect(calls).toEqual(["restore"]);
   second.core.handle({ type: "catalog.refresh" });

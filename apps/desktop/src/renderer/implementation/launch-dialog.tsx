@@ -3,7 +3,7 @@ import { useAttachments } from "../attachments.tsx";
 import { useDraft, useWorkspaceStore } from "../workspace.ts";
 import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type LaunchSource } from "@octave/contracts";
 import { useRef, useState } from "react";
-import { AgentFields, describeAgent, problems } from "../agent-choice.tsx";
+import { AgentFields, describeAgent, explainNoAgents, problems } from "../agent-choice.tsx";
 import { Dialog, Icon } from "../controls.tsx";
 import { isSendShortcut } from "../shortcuts.ts";
 import "./implementation.css";
@@ -74,6 +74,10 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
     if (choice.missingRef !== null) return `The local branch ${branchNameOf(choice.missingRef)} is no longer available. Choose where to start.`;
     if (base && !branch) return "Choose a branch to start from.";
     if (base && !target) return "Choose a branch to merge into.";
+    if (!selection || agentProblem) {
+      const noAgents = explainNoAgents(workspace.catalog);
+      if (noAgents) return noAgents;
+    }
     if (!selection) return "Choose an agent.";
     return agentProblem ? problems[agentProblem] : "";
   };

@@ -21,6 +21,7 @@ export const threadId = "01a2ae0b-0000-7000-8000-000000000001";
  */
 export class FakeCodex {
   modelName = "GPT-6 Luna";
+  isSignedIn = true;
   /** Messages that started a turn, and messages that joined one. */
   readonly starts: Input[] = [];
   readonly steers: Input[] = [];
@@ -62,7 +63,7 @@ export class FakeCodex {
       case "initialize":
         return reply({ userAgent: "octave/0.179.0", codexHome: "/nowhere", platformFamily: "unix", platformOs: "macos" });
       case "account/read":
-        return reply({ account: { type: "chatgpt", email: "someone@example.com", planType: "plus" }, requiresOpenaiAuth: true });
+        return reply({ account: this.isSignedIn ? { type: "chatgpt", email: "someone@example.com", planType: "plus" } : null, requiresOpenaiAuth: true });
       case "config/read":
         return reply({ config: { model, model_reasoning_effort: "low" }, origins: {}, layers: [] });
       case "configRequirements/read":

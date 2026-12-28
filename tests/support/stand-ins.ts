@@ -14,6 +14,8 @@ import { repositoryRoot } from "../../tools/launch.ts";
 export class StandInAgents {
   readonly claudes: FakeClaude[] = [];
   readonly codexes: FakeCodex[] = [];
+  /** Agents without an account. The adapters bring their own copy along, so this is all that they notice of a missing agent. */
+  readonly signedOut = new Set<BackendId>();
   readonly #folder: string;
   readonly #closers: (() => Promise<void>)[] = [];
   /** Hears of each new agent, to let it play by itself. */
@@ -34,6 +36,13 @@ export class StandInAgents {
     };
     this.access = { mode: "stand-in", bridge: join(repositoryRoot, "packages/agent-acp/test/steering/bridge.ts"), home, sockets };
     return this;
+  }
+
+  /** Puts the program where Octave looks for what the person installed. It is only looked at, and never started. */
+  install(backendId: BackendId) {
+    const folder = join(this.access.home, "bin");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, backendId === "codex" ? "codex" : "claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   }
 
   /** The Claude Code that got this message first. Others were only asked what they offer. */
@@ -62,6 +71,7 @@ export class StandInAgents {
   }
 
   #add<Played extends FakeClaude | FakeCodex>(list: Played[], agent: Played) {
+    agent.isSignedIn = !this.signedOut.has(agent instanceof FakeClaude ? "claude-code" : "codex");
     list.push(agent);
     this.onAgent?.(agent);
     return agent;

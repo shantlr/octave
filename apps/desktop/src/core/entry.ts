@@ -83,6 +83,14 @@ function answer(id: number, command: CoreQuestion) {
     );
     return;
   }
+  if (command.type === "catalog.refresh") {
+    // Answers when every agent has, so a window can say what a check found.
+    void getRunning().core.refreshCatalog().then(
+      result => send({ type: "result", id, result }),
+      () => send({ type: "error", id, message: "The agents could not be checked" }),
+    );
+    return;
+  }
   if (!isReviewRead(command) && !isImplementationRead(command) && !isCompletionCommand(command)) return respond(id, () => getRunning().core.handle(command));
   // Asks Git, and must not hold up anything else.
   new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCompletionCommand(command) ? getRunning().core.complete(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(

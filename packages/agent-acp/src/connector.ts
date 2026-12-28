@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentBackend, AgentCatalog } from "@octave/contracts";
+import type { AgentBackend, AgentCatalog, UnavailableReason } from "@octave/contracts";
 import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHandoff, type AgentMessage, type AgentRun, type SteerableConnection, type SteerableMessage, type SteerMessage } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
@@ -24,6 +24,11 @@ export interface AcpConnectorOptions {
   start: (provider: Provider, cwd: string, run: AgentRun | undefined) => Adapter;
   /** Only `live` consumes anything. Has to be said, so a recording is never charged by accident. */
   source?: "live" | "replay";
+  /**
+   * Whether the person has this agent. The adapters bring a copy of each agent along, so without an account an agent that was
+   * never installed looks like one that is signed out. Only asked then, because an account is enough to work.
+   */
+  isInstalled?: (backendId: BackendId) => boolean;
   /** Milliseconds to collect text before it is sent on. */
   batchTime?: number;
   limits?: Partial<Limits>;
@@ -50,7 +55,7 @@ export class AcpConnector implements AgentConnector {
   readonly #sessions = new Set<Session>();
   /** By discussion, while its last program is still ending. */
   readonly #closing = new Map<string, Promise<void>>();
-  readonly #checking = new Set<BackendId>();
+  readonly #checks = new Map<BackendId, Promise<void>>();
   readonly #quotas = new Map<BackendId, QuotaObservation>();
   /** A runner lasts one turn. Its owner can carry approvals to the next turn in memory.
    * #open validates the session, mode and checkout before using them. */
@@ -125,16 +130,17 @@ export class AcpConnector implements AgentConnector {
     this.#backends = this.#backends.map((backend) => cached.backends.find(({ id, kind }) => id === backend.id && kind === "live") ?? backend);
   }
 
-  refreshCatalog() {
+  /** Joins a check that is under way. */
+  async refreshCatalog() {
     for (const backendId of backendIds) {
-      if (this.#checking.has(backendId)) continue;
-      this.#checking.add(backendId);
+      if (this.#checks.has(backendId)) continue;
       this.stats.refreshes += 1;
-      // An agent that worked before stays usable meanwhile. Each run checks the account again anyway.
+      // The last answer stands meanwhile, so nothing flickers. Each run checks the account again anyway.
       const backend = this.#backends.find(({ id }) => id === backendId)!;
-      if (backend.availability.status !== "available") this.#update(backendId, { availability: { status: "checking" } });
-      void this.#discover(backendId).finally(() => this.#checking.delete(backendId));
+      if (backend.availability.status === "unchecked") this.#update(backendId, { availability: { status: "checking" } });
+      this.#checks.set(backendId, this.#discover(backendId).finally(() => this.#checks.delete(backendId)));
     }
+    await Promise.all(this.#checks.values());
   }
 
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
@@ -330,14 +336,26 @@ export class AcpConnector implements AgentConnector {
     } catch {
       found = { status: "unavailable", reason: "not-installed" };
     }
+    const isSignedOut = found.status === "unavailable" && found.reason === "signed-out";
+    if (found.status === "unavailable") found = { ...found, reason: this.#explain(backendId, found.reason) };
     const availability = found.status === "unavailable" ? found : { status: found.status };
     this.#options.onChecked?.(backendId, availability, Math.round(performance.now() - startedAt));
-    if (found.status === "unavailable" && found.reason === "signed-out") this.#forgetQuota(backendId);
+    if (isSignedOut) this.#forgetQuota(backendId);
     if (found.status === "unavailable") this.#update(backendId, { availability: found });
     else {
       const { models, thinkingLevels, defaults } = found.capabilities;
       this.#update(backendId, { availability: { status: "available" }, models, thinkingLevels, defaults });
     }
+  }
+
+  /** Tells an agent that the person does not have from one that only cannot be used. */
+  #explain(backendId: BackendId, reason: UnavailableReason): UnavailableReason {
+    const isInstalled = this.#options.isInstalled?.(backendId);
+    // Claude Code says nothing about an account that does not exist, which reads as unclear billing.
+    if (isInstalled === false && (reason === "signed-out" || reason === "billing-unclear")) return "not-installed";
+    // The adapter did not start. Installing the agent again would not help.
+    if (isInstalled && reason === "not-installed") return "start-failed";
+    return reason;
   }
 
   /** All sessions of a backend use the same account, so the latest word counts, whichever session it came from. */

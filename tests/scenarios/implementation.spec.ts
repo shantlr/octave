@@ -1931,6 +1931,7 @@ test("a partial flow reaches Implementation with both interactive pages in order
   await expect(buttons).toHaveText([/[A-Z]1 · Address/, /[A-Z]1 · Confirmation/]);
   for (const [index, title] of ["Address", "Confirmation"].entries()) {
     await buttons.nth(index).click();
+    await paneSettled(page);
     const frame = page.frameLocator(".mockup-pane iframe");
     await expect(frame.getByRole("heading")).toHaveText(title);
     await frame.getByRole("button").click();

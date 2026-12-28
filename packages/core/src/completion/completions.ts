@@ -4,6 +4,7 @@ import {
   branchNameOf,
   defaultDelivery,
   resolveAgent,
+  type AgentCatalog,
   type AgentSelection,
   type Completion,
   type CompletionCommand,
@@ -38,6 +39,7 @@ interface Host {
   store: Store;
   record: RecordDiagnostic;
   implementations: Implementations;
+  catalog: () => AgentCatalog;
   change: (work: () => WorkspaceChange[]) => void;
   submit: (message: { discussionId: string; submissionId: string; text: string; selection: AgentSelection }) => SubmitResult;
   /** An agent has something to do in this discussion, or may still have. */
@@ -564,7 +566,7 @@ export class Completions {
     }
     this.#requireOpen();
     const discussion = store.findDiscussion(discussionId)!;
-    const selection = resolveAgent(store.defaultAgent(), store.findProject(discussion.homeProjectId)!, discussion);
+    const selection = resolveAgent({ catalog: this.#host.catalog(), defaultAgent: store.defaultAgent() }, store.findProject(discussion.homeProjectId)!, discussion);
     if (!selection) return { status: "rejected", reason: "no-agent" };
     return submit({ discussionId, submissionId, text, selection });
   }

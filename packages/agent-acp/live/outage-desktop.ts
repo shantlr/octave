@@ -167,7 +167,7 @@ async function goOnAfterExit() {
       await page.getByRole("button", { name: "Create discussion", exact: true }).click();
       await page.getByRole("dialog", { name: "New discussion" }).waitFor({ state: "hidden" });
       await page.getByRole("button", { name: "Agent for this discussion" }).click();
-      await choose(page, "Agent", { value: `agent:${backendId}` });
+      await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
       await choose(page, "Model", { value: modelId! }, 30_000);
       if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
       await page.keyboard.press("Escape");

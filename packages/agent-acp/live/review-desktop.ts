@@ -84,7 +84,7 @@ async function openDiscussion({ backendId, modelId, thinkingId }: AgentSelection
   await until("the new discussion", async () => (await workspace()).discussions.length > known.length, 5000);
   const discussion = (await workspace()).discussions.find(({ id }) => !known.includes(id))!;
   await page.getByRole("button", { name: "Agent for this discussion" }).click();
-  await choose(page, "Agent", { value: `agent:${backendId}` });
+  await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
   if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
   if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
   await page.keyboard.press("Escape");

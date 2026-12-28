@@ -53,7 +53,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
   const { id } = discussion;
   const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(work => work.discussionId === id));
   const dispatch = useWorkspaceStore(state => state.dispatch);
-  const agent = resolveAgent(workspace.defaultAgent, project, discussion);
+  const agent = resolveAgent(workspace, project, discussion);
   const blocked = implementation && explainSilence(implementation);
   const activity = useDiscussionActivity(workspace, id);
   const { runs, steers, undelivered, queued, live, isSettling, backendName } = activity;
@@ -177,7 +177,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
           permissions={implementation ? project : undefined}
           discussion={discussion}
           agent={agent}
-          projectAgent={resolveAgent(workspace.defaultAgent, project, { agent: null })}
+          projectAgent={resolveAgent(workspace, project, { agent: null })}
           catalog={workspace.catalog}
           quotas={workspace.quotas}
           passageDraft={passageDraft}

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { briefDesign, briefDesigns, briefSections, currentEvidence, documentText, emptyBrief, findSelectionProblem, includedDecisions, readDocument, renderBrief, storableText, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
+import { briefDesign, briefDesigns, briefSections, currentEvidence, documentText, emptyBrief, findSelectionProblem, includedDecisions, readDocument, renderBrief, storableText, type AgentCatalog, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage } from "../agent.ts";
 import type { Designs } from "../designs/designs.ts";
 import { readyMockup } from "../implementations/mockup.ts";
@@ -26,6 +26,7 @@ interface BriefsOptions {
   /** The run whose agent can write to the workspace of a discussion now. */
   liveRunId: (discussionId: string) => string | null;
   agent: AgentConnector;
+  catalog: () => AgentCatalog;
   record: RecordDiagnostic;
   /** Saves everything `work` does together, and then tells the windows. */
   change: (work: () => WorkspaceChange[]) => void;
@@ -271,13 +272,14 @@ export class Briefs {
 
   #problemWith(selection: AgentSelection | null, { input, overflow }: BuiltInput): DraftProblem | null {
     const { agent } = this.#options;
+    const catalog = this.#options.catalog();
     if (overflow) return { reason: "too-long", ...overflow };
     if (input.sources.length === 0) return { reason: "nothing-to-read" };
     if (!selection) return { reason: "no-agent" };
     // Said first, because signing in or another model would not help.
-    const isKnown = agent.catalog.backends.some(({ id }) => id === selection.backendId);
+    const isKnown = catalog.backends.some(({ id }) => id === selection.backendId);
     if (isKnown && !this.#canResearch(selection.backendId) && !(agent.connectIsolated && agent.canIsolate?.(selection.backendId))) return { reason: "drafting-unsupported" };
-    const reason = findSelectionProblem(agent.catalog, selection);
+    const reason = findSelectionProblem(catalog, selection);
     return reason ? { reason } : null;
   }
 

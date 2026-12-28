@@ -28,6 +28,7 @@ function describeTokens({ status, tokens, countedTokens }: BackgroundRequest) {
 /** For the whole profile. Looking at the numbers uses no agent. */
 export function MemorySettingsPage({ workspace, memoryVersion, disabled }: { workspace: WorkspaceData; memoryVersion: number; disabled: boolean }) {
   const { isCapturing, backgroundTokens } = workspace.memorySettings;
+  const isOff = workspace.catalog.backends.find(({ id }) => id === "claude-code")?.isOff;
   const [isSaving, setIsSaving] = useState(false);
   const [problem, setProblem] = useState("");
   const [usage, setUsage] = useState<MemoryUsage | "failed">();
@@ -77,7 +78,7 @@ export function MemorySettingsPage({ workspace, memoryVersion, disabled }: { wor
         onChange={(value) => void save({ backgroundTokens: Number(value) })}
       />
       <p className="memory-note">
-        Extra requests that look again at messages no agent could report on, once a discussion is quiet. They use your Claude subscription, only for discussions with Claude Code. The allowance stops new requests. One that is under way can end a little above it.
+        Extra requests that look again at messages no agent could report on, once a discussion is quiet. {isOff ? "The agent that does this is turned off, so none are made." : "They use your Claude subscription, only for discussions with Claude Code."} The allowance stops new requests. One that is under way can end a little above it.
       </p>
       {problem && <p role="alert">{problem}</p>}
       {usage === "failed" ? <p role="alert">The numbers could not be read.</p> : usage && <Usage usage={usage} workspace={workspace} />}

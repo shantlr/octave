@@ -131,8 +131,8 @@ export interface AgentConnector {
   onCatalogChange(listener: (catalog: AgentCatalog) => void): void;
   /** Called once at startup with the last known catalog. Must not start a process. */
   restoreCatalog(cached: AgentCatalog): void;
-  /** Called when the user opens an agent choice, never at startup. Sends no prompt. */
-  refreshCatalog(): void;
+  /** Called when the user opens an agent choice, never at startup. Sends no prompt. A promise resolves when every agent has answered. */
+  refreshCatalog(): void | Promise<void>;
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
   /** Used instead of `connect` where it exists. Without it, nobody can write while the agent works. */
   connectSteerable?(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection;

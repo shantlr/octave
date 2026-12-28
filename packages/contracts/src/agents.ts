@@ -35,6 +35,8 @@ export interface AgentBackend extends AgentOption {
   /** Sample backends replay scripts. Windows label them, so a sample is never mistaken for a real agent. */
   kind: "live" | "sample";
   availability: BackendAvailability;
+  /** The person turned it off. Only Settings still offers it, and only its earlier discussions name it. */
+  isOff?: true;
   /** Empty when the backend offers no choice of model. */
   models: AgentModel[];
   /** Levels that apply while no model is chosen. */
@@ -48,7 +50,23 @@ export interface AgentCatalog {
   backends: AgentBackend[];
 }
 
-export type SelectionProblem = "unknown-backend" | "backend-unavailable" | "unsupported-model" | "unsupported-thinking";
+/** Every agent that a person can turn on or off. Samples count only where there is no real agent. */
+export function configurableAgents({ backends }: AgentCatalog): AgentBackend[] {
+  const live = backends.filter(({ kind }) => kind === "live");
+  return live.length > 0 ? live : backends;
+}
+
+/** What a choice of agents may offer. Everything that lists agents goes through this. */
+export function offeredAgents(catalog: AgentCatalog): AgentBackend[] {
+  return configurableAgents(catalog).filter(({ availability, isOff }) => availability.status === "available" && !isOff);
+}
+
+/** An agent that is off takes no new work, whatever was chosen before. */
+export function unlessOff({ backends }: AgentCatalog, selection: AgentDefault): AgentDefault {
+  return selection && backends.find(({ id }) => id === selection.backendId)?.isOff ? null : selection;
+}
+
+export type SelectionProblem = "agent-off" | "unknown-backend" | "backend-unavailable" | "unsupported-model" | "unsupported-thinking";
 
 export function thinkingLevelsFor(backend: AgentBackend, modelId: string | null): AgentOption[] {
   return modelId === null ? backend.thinkingLevels : (backend.models.find(({ id }) => id === modelId)?.thinkingLevels ?? []);
@@ -58,6 +76,7 @@ export function thinkingLevelsFor(backend: AgentBackend, modelId: string | null)
 export function findSelectionProblem(catalog: AgentCatalog, { backendId, modelId, thinkingId }: AgentSelection): SelectionProblem | undefined {
   const backend = catalog.backends.find(({ id }) => id === backendId);
   if (!backend) return "unknown-backend";
+  if (backend.isOff) return "agent-off";
   if (backend.availability.status !== "available") return "backend-unavailable";
   if (modelId !== null && !backend.models.some(({ id }) => id === modelId)) return "unsupported-model";
   if (thinkingId !== null && !thinkingLevelsFor(backend, modelId).some(({ id }) => id === thinkingId)) return "unsupported-thinking";
@@ -70,8 +89,9 @@ export type AgentDefault = AgentSelection | null;
 /** `null` inherits the global default. An override replaces the whole selection, never single fields. */
 export type ProjectAgentOverride = { selection: AgentDefault } | null;
 
-export function resolveAgent(globalDefault: AgentDefault, project: { agentOverride: ProjectAgentOverride }, discussion: { agent: AgentSelection | null }): AgentDefault {
-  return discussion.agent ?? (project.agentOverride ? project.agentOverride.selection : globalDefault);
+/** A discussion keeps the agent that was chosen for it. A default that is turned off counts as "Ask each time". */
+export function resolveAgent({ catalog, defaultAgent }: { catalog: AgentCatalog; defaultAgent: AgentDefault }, project: { agentOverride: ProjectAgentOverride }, discussion: { agent: AgentSelection | null }): AgentDefault {
+  return discussion.agent ?? unlessOff(catalog, project.agentOverride ? project.agentOverride.selection : defaultAgent);
 }
 
 export const runFailures = [

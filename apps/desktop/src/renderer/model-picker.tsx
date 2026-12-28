@@ -3,6 +3,7 @@ import type { AgentCatalog, AgentDefault, ModelRef } from "@octave/contracts";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "./controls.tsx";
+import { explainNoAgents } from "./agent-choice.tsx";
 import { isSameModel, modelName, modelOptions, nextPinned, type ModelOption } from "./model-options.ts";
 import { pickerKeys, pickerPressed, shortcutHint, shortcutKeys } from "./shortcuts.ts";
 import { Typeahead } from "./typeahead.ts";
@@ -49,6 +50,7 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
   const [switched, setSwitched] = useState<object>();
   const inUse = projectDefault?.isChosen ? projectDefault.agent : value;
   const { pinned, current, groups } = modelOptions(catalog, pins, value);
+  const noAgents = explainNoAgents(catalog);
   const isExpanded = expanded ?? pinned.length === 0;
   const landed = value ? pinned.find((option) => isSameModel(option, value)) : undefined;
   const showsStrip = switched !== undefined && landed !== undefined && !isOpen && !disabled;
@@ -96,7 +98,7 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
   const onShortcut = useEffectEvent((event: Event) => {
     // An open list closes, as with a click on the button.
     if (disabled || list.current!.matches(":popover-open")) return;
-    const next = nextPinned(catalog, pinned, inUse);
+    const next = nextPinned(catalog, pins, pinned, inUse);
     if (!next) return;
     event.preventDefault();
     // Another picker closes its list when it loses the focus. It can also go away together with the old model.
@@ -238,7 +240,7 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
       </button>
       {/* Not a popover: those take the keys, and this must not get in the way of typing. */}
       <div className={showsStrip ? "pinned-strip shown" : "pinned-strip"} aria-hidden>
-        {pinned.map((option) => <span key={pinKey(option)} className={option === landed ? "chosen" : option.disabled ? "unavailable" : undefined}>{option.name}</span>)}
+        {pinned.map((option) => <span key={pinKey(option)} className={option === landed ? "chosen" : undefined}>{option.name}</span>)}
       </div>
       <div className="switched-to" role="status">{showsStrip && `${label}: ${landed.name}`}</div>
       <Popover
@@ -282,7 +284,8 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
             {renderOption(current, true)}
           </div>
         )}
-        <details open={isExpanded}>
+        {noAgents && <p className="no-agents" role="status">{noAgents}</p>}
+        <details open={isExpanded} hidden={groups.length === 0}>
           <summary
             // The focused line can end up below the edge while the list grows. The browser does not report the end of that
             // growth, but the arrow here turns for just as long. Listening on the whole list would also catch the buttons,

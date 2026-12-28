@@ -49,6 +49,7 @@ const bridge: OctaveBridge = {
   linkDiscussion: (discussionId, projectIds, researchProjectIds = []) => send({ type: "discussion.link", discussionId, projectIds, researchProjectIds }),
   chooseAgent: (discussionId, agent) => send({ type: "discussion.choose-agent", discussionId, agent }),
   saveDefaultAgent: (agent) => send({ type: "default-agent.save", agent }),
+  setAgentEnabled: (backendId, isEnabled) => send({ type: "agent.set-enabled", backendId, isEnabled }),
   pinModel: (model, isPinned) => send({ type: "model.pin", model, isPinned }),
   saveDecision: (decision) => send({ type: "decision.save", decision }),
   saveComment: (comment) => send({ type: "comment.save", comment }),

@@ -465,7 +465,7 @@ export class Implementations {
 
   /** The first message has one ID for ever, so it can only be sent once. */
   #start(id: string) {
-    const { store, submit } = this.#host;
+    const { store, submit, catalog } = this.#host;
     const implementation = this.#find(id);
     // The setup of a checkout that was made again. The message is not.
     if (store.findRunBySubmission(submissionIdOf(implementation))) return this.#save(id, { status: "started" });
@@ -473,7 +473,7 @@ export class Implementations {
     const { discussionId, scope } = implementation;
     // The same agent that the window shows below the discussion.
     const discussion = store.findDiscussion(discussionId)!;
-    const selection = resolveAgent(store.defaultAgent(), store.findProject(discussion.homeProjectId)!, discussion);
+    const selection = resolveAgent({ catalog: catalog(), defaultAgent: store.defaultAgent() }, store.findProject(discussion.homeProjectId)!, discussion);
     if (!selection) return this.#save(id, { status: "agent-refused", issue: { code: "no-agent", message: "" } });
     const result = submit({ discussionId, submissionId: submissionIdOf(implementation), text: firstMessage(scope), selection });
     if (result.status === "accepted") this.#save(id, { status: "started" });

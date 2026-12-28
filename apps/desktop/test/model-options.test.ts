@@ -3,7 +3,8 @@ import { expect, test } from "vitest";
 import { modelName, modelOptions, nextPinned } from "../src/renderer/model-options.ts";
 import { Typeahead } from "../src/renderer/typeahead.ts";
 
-const backend = (id: string, models: string[], status: "available" | "unchecked" | "unavailable" = "available"): AgentCatalog["backends"][number] => ({
+const backend = (id: string, models: string[], status: "available" | "unchecked" | "unavailable" = "available", isOff = false): AgentCatalog["backends"][number] => ({
+  ...(isOff && { isOff }),
   id, name: id.toUpperCase(), kind: "sample", availability: status === "unavailable" ? { status, reason: "not-installed" } : { status }, models: models.map((model) => ({ id: model, name: model, thinkingLevels: [] })), thinkingLevels: [], defaults: { modelId: models[0] ?? null, thinkingId: null },
 });
 const catalog: AgentCatalog = { backends: [backend("a", ["one", "two"]), backend("b", ["one"]), backend("c", [])] };
@@ -34,13 +35,26 @@ test("a chosen model that is gone stays in view, and a pin for one waits", () =>
   expect(show([], chosen("a", "gone"), { backends: [backend("a", [], "unchecked")] })).toMatchObject({ current: "a: gone" });
 });
 
+test("an agent that is off or not ready offers nothing, and its pins wait", () => {
+  const catalogOf = (...backends: AgentCatalog["backends"]) => ({ backends });
+  const off = catalogOf(backend("a", ["one", "two"], "available", true), backend("b", ["one"]), backend("c", ["three"], "unchecked"));
+  expect(show([["a", "one"], ["b", "one"]], null, off)).toEqual({ pinned: ["b: one"], current: undefined, all: ["b: B default"] });
+  // A choice from before keeps its name.
+  expect(show([], chosen("a", "two"), off).current).toBe("a: two");
+  // Samples step aside for a real agent, also while that one is off.
+  const real = { ...backend("real", ["big"]), kind: "live" as const };
+  expect(show([], null, catalogOf(real, backend("a", ["one"]))).all).toEqual(["real: REAL default", "real: big"]);
+  expect(show([], null, catalogOf({ ...real, isOff: true }, backend("a", ["one"]))).all).toEqual([]);
+});
+
 test("a choice is named by its model, else by its provider", () => {
   expect([chosen("a", "two"), chosen("a", null), chosen("c", null), chosen("x", null), null].map((agent) => modelName(catalog, agent))).toEqual(["two", "one", "C", "x", undefined]);
 });
 
 test("the shortcut goes through the pinned models in their order, and past those that cannot be used", () => {
   const next = (pins: [string, string][], value: ReturnType<typeof chosen> | null, from = catalog) => {
-    const option = nextPinned(from, modelOptions(from, pins.map(([backendId, modelId]) => ({ backendId, modelId })), null).pinned, value);
+    const refs = pins.map(([backendId, modelId]) => ({ backendId, modelId }));
+    const option = nextPinned(from, refs, modelOptions(from, refs, null).pinned, value);
     return option && `${option.backendId}: ${option.modelId}`;
   };
   const pins: [string, string][] = [["b", "one"], ["a", "one"], ["a", "two"]];
@@ -53,6 +67,9 @@ test("the shortcut goes through the pinned models in their order, and past those
   const partly = { backends: [backend("a", ["one", "two"]), backend("b", ["one"], "unavailable")] };
   expect(next(pins, chosen("a", "two"), partly)).toBe("a: one");
   expect(next([["a", "one"], ["b", "one"], ["a", "two"]], chosen("b", "one"), partly)).toBe("a: two");
+  const off = { backends: [backend("a", ["one", "two"]), backend("b", ["one"], "available", true)] };
+  expect(next(pins, chosen("a", "two"), off)).toBe("a: one");
+  expect(next([["a", "one"], ["b", "one"], ["a", "two"]], chosen("b", "one"), off)).toBe("a: two");
   expect(next([["a", "one"]], chosen("a", "one"))).toBe("a: one");
   expect([next([], null), next([["b", "one"]], null, partly), next([["a", "gone"]], null)]).toEqual([undefined, undefined, undefined]);
 });

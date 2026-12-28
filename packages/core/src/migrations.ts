@@ -338,6 +338,8 @@ export const migrations: readonly string[] = [
      detail TEXT NOT NULL,
      UNIQUE(run_id, call_id)
    ) STRICT;`,
+  `-- Agents that the person turned off. An agent without a row is on, also one that a later version adds.
+   CREATE TABLE disabled_agents (backend_id TEXT PRIMARY KEY) STRICT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

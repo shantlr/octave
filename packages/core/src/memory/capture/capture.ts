@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { defaultMemorySettings, isLive, type MemorySettings, type MemoryUsage, type Run, type RunUsage, type UsageScope, type WorkspaceChange } from "@octave/contracts";
+import { defaultMemorySettings, isLive, type AgentCatalog, type MemorySettings, type MemoryUsage, type Run, type RunUsage, type UsageScope, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentRun, AgentTool } from "../../agent.ts";
 import type { Record as RecordDiagnostic } from "../../diagnostics.ts";
 import type { RunRates } from "../../pricing/rates.ts";
@@ -20,6 +20,7 @@ export interface MemoryOptions {
 interface Host {
   store: Store;
   agent: AgentConnector;
+  catalog: () => AgentCatalog;
   record: RecordDiagnostic;
   change: (work: () => WorkspaceChange[]) => void;
   isBusy: () => boolean;

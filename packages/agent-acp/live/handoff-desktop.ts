@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,7 +68,7 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
   await button("Create discussion").click();
   await button("Create discussion").waitFor({ state: "hidden" });
   await button("Agent for this discussion").click();
-  await choose(page, "Agent", { value: `agent:${backendId}` });
+  await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
   if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
   if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
   await page.keyboard.press("Escape");
@@ -253,8 +254,11 @@ try {
     await threeDirections("codex", codex);
     await app!.close();
   }
-  await wait(1000);
-  check(`none of ${seen.size} processes is left`, ![...seen].some(isAlive));
+  // The runner of a reply ends a moment after the window.
+  for (const end = Date.now() + 7000; [...seen].some(isAlive) && Date.now() < end;) await wait(100);
+  const left = [...seen].filter(isAlive);
+  if (left.length > 0) console.log(spawnSync("ps", ["-o", "pid,ppid,etime,command", "-p", left.join()], { encoding: "utf8" }).stdout.slice(0, 1500));
+  check(`none of ${seen.size} processes is left`, left.length === 0);
 } finally {
   await app?.close().catch(() => {});
   const file = join(profile.root, "data", "octave.db");

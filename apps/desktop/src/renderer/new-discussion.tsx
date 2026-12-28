@@ -1,6 +1,7 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { findSelectionProblem, maxGoalLength, maxMessageLength, resolveAgent, type AgentDefault, type AgentSelection } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { explainNoAgents } from "./agent-choice.tsx";
 import { useAttachments } from "./attachments.tsx";
 import { useDraft, useWorkspaceStore } from "./workspace.ts";
 import { Dialog } from "./controls.tsx";
@@ -39,14 +40,15 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
   const prompt = submitted ?? draft.text;
   const input = useRef<HTMLTextAreaElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
-  const { projects, defaultAgent, catalog } = workspace;
+  const { projects, catalog } = workspace;
   const project = projects.find(({ id }) => id === projectId);
-  const preferred = project ? resolveAgent(defaultAgent, project, { agent: null }) : null;
+  const preferred = project ? resolveAgent(workspace, project, { agent: null }) : null;
   const selection = choice ?? preferred;
   const agent = selection && !findSelectionProblem(catalog, selection) ? selection : null;
   // An agent that is still being asked can turn out to be fine.
   const availability = catalog.backends.find(({ id }) => id === selection?.backendId)?.availability.status;
   const needsModel = !agent && availability !== "unchecked" && availability !== "checking";
+  const noAgents = needsModel ? explainNoAgents(catalog) : undefined;
   const goal = prompt.trim();
   const attachments = useAttachments(input, place, prompt, maxMessageLength, draft.edit, saving || coreStopped, true);
   const repo = useLaunchRepository(workspace, implementation ? [projectId] : []);
@@ -134,7 +136,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
               placeholder={implementation ? "What should change?" : "What would you like to discuss?"}
               value={attachments.body} onChange={(event) => attachments.edit(event.target.value)} />
             {implementation && project && <InlineSetup key={projectId} project={project} choice={repo} onChosen={() => input.current?.focus()} />}
-            <div role="alert">{tooLong ? attachments.hasFiles ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : (implementation ? launchError || draft.problem || explainRepository(repo) || (needsModel && "Choose a model to start.") : problem || draft.problem)}</div>
+            <div role="alert">{tooLong ? attachments.hasFiles ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : (implementation ? launchError || draft.problem || explainRepository(repo) || (needsModel && (noAgents ?? "Choose a model to start.")) : problem || draft.problem || noAgents)}</div>
           </section>
           <div className="attachments">
             {attachments.list}

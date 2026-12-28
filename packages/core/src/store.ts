@@ -675,6 +675,15 @@ export class Store {
     this.#run(`INSERT INTO workspace_settings (only_row, default_agent) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET default_agent = excluded.default_agent`, toJson(agent));
   }
 
+  disabledAgents() {
+    return new Set((this.#all(`SELECT backend_id AS id FROM disabled_agents`) as { id: string }[]).map(({ id }) => id));
+  }
+
+  setAgentEnabled(backendId: string, isEnabled: boolean) {
+    if (isEnabled) this.#run(`DELETE FROM disabled_agents WHERE backend_id = ?`, backendId);
+    else this.#run(`INSERT INTO disabled_agents (backend_id) VALUES (?) ON CONFLICT DO NOTHING`, backendId);
+  }
+
   pinnedModels() {
     return this.#all(`SELECT backend_id AS backendId, model_id AS modelId FROM pinned_models ORDER BY rowid`) as ModelRef[];
   }
@@ -741,6 +750,11 @@ export class Store {
       defaultAgent: this.defaultAgent(),
       pinnedModels: this.pinnedModels(),
     };
+  }
+
+  /** Those without an agent of their own, open or closed. */
+  followingDefault() {
+    return this.#discussions(`WHERE agent IS NULL`);
   }
 
   #projects(where = "", ...values: SQLInputValue[]) {

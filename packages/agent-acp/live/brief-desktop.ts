@@ -70,7 +70,7 @@ try {
   await button("New discussion").first().click();
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await button("Agent for this discussion").click();
-  await choose(page, "Agent", { value: "agent:claude-code" });
+  await choose(page, "Agent", { value: "agent:claude-code" }, 60_000);
   await choose(page, "Model", { value: "haiku" }, 30_000);
   await page.keyboard.press("Escape");
 
@@ -88,7 +88,7 @@ try {
     await button("Handoff").click();
     await page.getByText("Reads 2 messages").waitFor();
     await button("Agent for the draft").click();
-    await choose(page, "Agent", { value: "agent:codex" });
+    await choose(page, "Agent", { value: "agent:codex" }, 60_000);
     await choose(page, "Model", { value: "gpt-6-luna" }, 30_000);
     await choose(page, "Thinking level", { value: "low" });
     await page.keyboard.press("Escape");

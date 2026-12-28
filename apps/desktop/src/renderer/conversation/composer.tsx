@@ -5,7 +5,7 @@ import { useAttachments } from "../attachments.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
 import { findSelectionProblem, maxMessageLength, renderMessage, withSelectedDesign, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type Discussion, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
 import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { describeAgent, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
+import { describeAgent, explainNoAgents, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
 import { ariaKeys, send as sendShortcut, isSendShortcut, sendKey } from "../shortcuts.ts";
 import { sendDraft } from "../submissions.ts";
@@ -47,6 +47,8 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   const [sendProblem, setProblem] = useState("");
   const problem = sendProblem || written.problem;
   const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
+
+  const noAgents = explainNoAgents(catalog);
 
   const change = (text: string) => {
     if (sendProblem) setProblem("");
@@ -102,6 +104,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     if (live?.status === "stopping") return "Stopping. Your text stays here.";
     if (isSettling) return `Checking whether ${workerName} read your message`;
     if (!live && blocked !== undefined) return blocked;
+    if (!live && (!agent || selectionProblem) && noAgents) return noAgents;
     if (!live && !agent) return "Choose an agent to send";
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";

@@ -39,6 +39,8 @@ export class FakeClaude {
   mode: unknown;
   refuseModeChange = false;
   holdModeChange?: () => void;
+  /** Without an account, as for someone who never used Claude Code. */
+  isSignedIn = true;
   weeklyUsage: number | undefined;
   weeklyReset: string | null = null;
   #total = 0;
@@ -51,7 +53,7 @@ export class FakeClaude {
   start(program: Program) {
     const { argv } = program;
     if (argv.includes("auth")) {
-      program.end(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max" }));
+      program.end(JSON.stringify(this.isSignedIn ? { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max" } : { loggedIn: false, authMethod: "none", apiProvider: "firstParty" }));
       return;
     }
     this.#program = program;
@@ -99,7 +101,7 @@ export class FakeClaude {
           ...Object.fromEntries(Object.entries(applied).flatMap(([name, answer]) => (request[name] === undefined ? [] : [[answer, true]]))),
           commands: [],
           models: [{ value: "default", resolvedModel: model, displayName: "Default", description: "", supportsAutoMode: true }, { value: "haiku", resolvedModel: model, displayName: "Haiku", description: "", supportsAutoMode: true }],
-          account: { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" },
+          account: this.isSignedIn ? { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" } : {},
           output_style: "default",
           available_output_styles: ["default"],
         };
