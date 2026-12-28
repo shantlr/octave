@@ -27,6 +27,7 @@
     "live": "node packages/agent-acp/live/run.ts",
     "live:all": "node --disable-warning=ExperimentalWarning tools/live-tests.ts",
     "live:quota": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/quota.ts",
+    "live:background": "node packages/agent-acp/live/background.ts",
     "live:brief": "node packages/agent-acp/live/brief.ts",
     "live:brief-desktop": "node packages/agent-acp/live/brief-desktop.ts",
     "live:canvas": "node packages/agent-acp/live/canvas-desktop.ts",

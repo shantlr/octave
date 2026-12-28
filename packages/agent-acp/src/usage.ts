@@ -26,15 +26,16 @@ function readModel(entry: unknown): ModelUsage {
  * Both adapters add the tokens of a turn to its end, for each model that was used.
  * `answers` is how many the turn had. Claude Code can give several when a message arrives late, and then only reports the last one.
  */
-export function readUsage(end: IdleStateUpdate, costUsd: number | null, answers = 1): RunUsage {
+export function readUsage(end: IdleStateUpdate, costUsd: number | null, answers = 1, earlier: ModelUsage[] = []): RunUsage {
   const reported = object(object(end._meta)["quota"])["model_usage"];
-  const models = (Array.isArray(reported) ? reported : []).map(readModel);
+  const current = (Array.isArray(reported) ? reported : []).map(readModel);
+  const models = [...earlier, ...current];
   const sum = (name: Exclude<keyof ModelUsage, "modelId">) => {
     const values = models.map((model) => model[name]).filter((value) => value !== null);
     return values.length === 0 ? null : values.reduce((total, value) => total + value, 0);
   };
   const hasCounts = models.some(({ modelId: _, ...counts }) => Object.values(counts).some((value) => value !== null));
-  return { totalTokens: sum("totalTokens"), inputTokens: sum("inputTokens"), cachedTokens: sum("cachedTokens"), outputTokens: sum("outputTokens"), costUsd, models: hasCounts ? models : null, leftOut: answers > 1 ? "earlier-answers" : null };
+  return { totalTokens: sum("totalTokens"), inputTokens: sum("inputTokens"), cachedTokens: sum("cachedTokens"), outputTokens: sum("outputTokens"), costUsd, models: hasCounts ? models : null, leftOut: answers > 1 || (earlier.length && !current.length) ? "earlier-answers" : null };
 }
 
 /**

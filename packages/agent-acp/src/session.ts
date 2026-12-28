@@ -3,7 +3,7 @@ import {
   BackgroundWork, client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, SessionConfigOption, SessionUpdate, StateUpdate,
   type ClientContext, type McpServerAcpDeclaration, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import type { Decision, RunFailure } from "@octave/contracts";
+import type { Decision, ModelUsage, RunFailure } from "@octave/contracts";
 import type { AgentTool } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
@@ -12,6 +12,7 @@ import { isPlanUsedUp, offering, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
 import { announcesSteering, Steering } from "./steering.ts";
 import { ToolServer } from "./tool-server.ts";
+import { BackgroundChecks } from "./background-checks.ts";
 import { Turn } from "./turn.ts";
 import { Updates } from "./updates.ts";
 import { readUsage, TokenEstimate } from "./usage.ts";
@@ -108,6 +109,8 @@ export class Session {
   /** Missing only after the end of a turn, while a message that was sent during it has no verdict. */
   #turn: Turn | undefined = new Turn();
   readonly #steering: Steering;
+  readonly #checks = new BackgroundChecks();
+  #reportTimer: NodeJS.Timeout | undefined;
   readonly #updates: Updates;
   #tokens = new TokenEstimate();
   readonly #permissions: SessionPermissions;
@@ -122,6 +125,7 @@ export class Session {
   #isWorking = false;
   /** How often the cost changed in this turn. Claude Code reports it once for each answer. */
   #answers = 0;
+  readonly #earlierUsage: ModelUsage[] = [];
   #lastEnd: SessionEnd | undefined;
   #startupMode: { value: string; resolve: (applied: boolean) => void } | undefined;
   #sessionId: string | undefined;
@@ -159,7 +163,10 @@ export class Session {
     }
     this.#limits = { ...defaultLimits, ...options.limits };
     this.#updates = new Updates((event) => {
-      if (event.type === "text") this.stats.firstTextMs ??= this.#elapsed();
+      if (event.type === "text") {
+        this.stats.firstTextMs ??= this.#elapsed();
+        if (event.text.trim()) this.#checks.replied();
+      }
       this.#emit(event);
     }, options.cwd);
     // Its verdicts also reach a session that is over, because the text belongs to a person.
@@ -375,8 +382,25 @@ export class Session {
       this.#updates.counts.ignored += 1;
       return;
     }
+    if (this.#turn && this.#prompt && !this.#stopRequest && this.#options.provider.backendId === "claude-code") {
+      this.#checks.apply(update, event => this.#emit(event));
+    }
     if (SessionUpdate.isStateUpdate(update)) {
+      clearTimeout(this.#reportTimer);
       this.#isWorking = !StateUpdate.isIdle(update);
+      // A repeated idle with an empty list announces the exit, before Claude starts its own reply.
+      if (StateUpdate.isIdle(update) && this.#checks.waiting && !this.#stopRequest && (!update.stopReason || IdleStateUpdate.isEndTurn(update))) {
+        // Each idle that ends a Claude answer has its own token counts. List refreshes have none.
+        if (IdleStateUpdate.isEndTurn(update) && this.#answers > 0) {
+          const usage = readUsage(update, this.#costUsd);
+          if (usage.models) {
+            this.#earlierUsage.push(...usage.models);
+            this.#answers -= 1;
+          }
+        }
+        if (this.#checks.needsReport) this.#reportTimer = setTimeout(() => this.#requestReport(), 5000);
+        return;
+      }
       this.#turn?.update(update);
       this.#deliver();
     } else if (SessionUpdate.isUserMessage(update) || SessionUpdate.isUserMessageChunk(update)) {
@@ -444,6 +468,13 @@ export class Session {
     // Told first, so whoever hears that the plan is used up can already read why.
     this.#options.onQuota?.({ type, pools });
     if (isPlanUsedUp(this.#options.provider, pools, this.#selection?.modelId ?? null)) this.#abort("usage-limit");
+  }
+
+  #requestReport() {
+    if (!this.#turn || !this.#prompt || this.#stopRequest || this.#permissions.pending || !this.#checks.requestReport()) return;
+    const { connection, sessionId } = this.#prompt;
+    const prompt = promptBlocks("Report the result of the background check that just ended. If the result is unavailable, say so. Do not rerun it.");
+    void connection.agent.request(methods.agent.session.prompt, { sessionId, prompt }).catch(() => this.#abort("backend-error"));
   }
 
   #checkTokens() {
@@ -521,7 +552,8 @@ export class Session {
   }
 
   #complete(end: IdleStateUpdate) {
-    const usage = readUsage(end, this.#costUsd, this.#answers);
+    const usage = readUsage(end, this.#costUsd, this.#answers, this.#earlierUsage);
+    this.#earlierUsage.length = 0;
     if (Object.values(usage).some((value) => value !== null)) this.#emit({ type: "usage", usage });
     this.#endTurn(this.#outcome(end));
   }
@@ -563,7 +595,7 @@ export class Session {
     const end: SessionEnd = !this.#prompt && (how.type === "failed" || how.type === "cancelled") ? { ...how, isUnsent: true } : how;
     this.#permissions.expireAll();
     this.#isOver = true;
-    for (const timer of [this.#progressTimer, this.#cancelTimer, this.#settleTimer]) clearTimeout(timer);
+    for (const timer of [this.#reportTimer, this.#progressTimer, this.#cancelTimer, this.#settleTimer]) clearTimeout(timer);
     this.#steering.lost();
     if (this.#turn) {
       this.#turn.dispose();

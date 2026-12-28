@@ -1001,6 +1001,16 @@ export class Core {
           this.#store.setEffectiveAgent(runId, { backendId: run.agent.backendId, ...message.effective });
           return [this.#runChanged(runId)];
         case "activity": {
+          const { check } = message;
+          if (check) {
+            const checks = run.checks ?? [];
+            const index = checks.findIndex(({ id }) => id === check.id);
+            if (index < 0) splitReply(this.#store, link);
+            const afterEntryId = checks[index]?.afterEntryId ?? this.#store.lastEntryId(runId);
+            checks[index < 0 ? checks.length : index] = { ...check, afterEntryId };
+            this.#store.setChecks(runId, checks);
+            return [this.#runChanged(runId)];
+          }
           const recent = this.#activity.get(runId) ?? [];
           const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
           const item = { id: message.activityId, title, status: message.status };
@@ -1142,8 +1152,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, checks } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

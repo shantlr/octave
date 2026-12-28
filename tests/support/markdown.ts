@@ -78,3 +78,29 @@ export function writeMarkdownRecordings(folder: string, reply = richReply) {
   replace("claude-code-resume-2", "claude-code-resume-2", reply, 40, 10);
   return folder;
 }
+
+export function addBackgroundCheck(folder: string, exitCode: number) {
+  for (const name of ["read", "resume-2"]) {
+    const path = join(folder, `claude-code-${name}.jsonl`);
+    const { manifest, frames } = readRecording(readFileSync(path, "utf8"));
+    const start = frames.findIndex(frame => JSON.stringify(frame.message).includes('"agent_message_chunk"'));
+    const template = frames[start]!;
+    const event = (delay: number, update: object): Frame => {
+      const message = structuredClone(template.message);
+      if (!("params" in message)) throw new Error("Missing session update");
+      Object.assign(message.params as object, { update });
+      return { ...template, message, at: template.at + delay };
+    };
+    const terminalId = "sample";
+    const delay = 3500;
+    const checks = [
+      event(0, { sessionUpdate: "terminal_update", terminalId, command: "pnpm test", output: { data: Buffer.from("Running 12 tests").toString("base64") } }),
+      event(0, { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn", background: [{ type: "terminal", terminalId }] }),
+      event(delay, { sessionUpdate: "terminal_update", terminalId, output: { data: Buffer.from(`12 tests\n[exited with code ${exitCode}]\n`).toString("base64") }, exitStatus: {} }),
+      event(delay, { sessionUpdate: "state_update", state: "idle", background: [] }),
+      event(delay + 200, { sessionUpdate: "state_update", state: "running", background: [] }),
+    ];
+    const rest = frames.slice(start).map(frame => ({ ...frame, at: frame.at + delay + 200 }));
+    writeFileSync(path, writeRecording({ manifest, frames: [...frames.slice(0, start), ...checks, ...rest] }));
+  }
+}

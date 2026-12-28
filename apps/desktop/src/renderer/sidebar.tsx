@@ -1,3 +1,4 @@
+import { Elapsed } from "./conversation/check.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { useRef, useState } from "react";
@@ -68,8 +69,9 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
     const summary = grouped && summaries.get(discussion.id);
     const ownAttention = status === "Question" || status === "New";
     const showSummary = !!summary && (!ownAttention || (collapsed === true && summary === "Question"));
-    const label = showSummary ? summary : status;
-    const foldedStatus = collapsed === false && showSummary;
+    const check = status === "Working" && workspace?.runs.findLast(run => run.discussionId === discussion.id)?.checks?.find(item => !item.ended);
+    const label = showSummary && !check ? summary : status;
+    const foldedStatus = collapsed === false && showSummary && !check;
     return (
       <>
         {implementation && <Icon name="implementation" />}
@@ -78,7 +80,7 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
           <small data-status={label} aria-hidden={foldedStatus}>
             {label === "Working" && <Icon name="working" />}
             {label === "Merged" && <Icon name="merged" />}
-            {label}
+            {check ? <Elapsed check={check} /> : label}
           </small>
         )}
       </>

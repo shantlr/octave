@@ -274,6 +274,7 @@ export const migrations: readonly string[] = [
      PRIMARY KEY (backend_id, model_id)
    ) STRICT;`,
   livingBriefsMigration,
+  `ALTER TABLE runs ADD COLUMN background_checks TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

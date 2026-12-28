@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { maxImageBytes, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
-import { longReplySections, writeMarkdownRecordings } from "../support/markdown.ts";
+import { addBackgroundCheck, longReplySections, writeMarkdownRecordings } from "../support/markdown.ts";
 
 const claude: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
 type Window = { octave: OctaveBridge };
@@ -597,4 +597,41 @@ test("external image references explain temporary cleanup and retry into the dis
   await expect(pane.locator("img")).toHaveJSProperty("naturalWidth", 48);
   await expect(octave.reply.locator("img")).toHaveJSProperty("naturalWidth", 48);
   await octave.screenshot("recovered-image");
+});
+
+test("background check stays visible through idle, interruption and retry", async ({ lab }) => {
+  const octave = await openReplay(lab, "checks", "The check passed.");
+  addBackgroundCheck(join(lab.root, "recordings"), 0);
+  const { page } = octave;
+  const capture = (name: string) => page.screenshot({ path: `test-reports/screenshots/check-${name}.png` });
+  await ask(octave, "Run the tests in the background.");
+  const row = page.locator(".check").first();
+  await expect(row.locator("summary")).toContainText("pnpm test");
+  await expect(row.locator("pre")).toBeHidden();
+  await expect(page.locator('.discussion[aria-current="true"] [data-status="Working"]')).toContainText("0:01");
+  await capture("running");
+  await row.locator("summary").click();
+  await expect(row.locator("pre")).toHaveText("Running 12 tests");
+  await capture("output");
+  await row.locator("summary").click();
+  await stop(octave).click();
+  await expect(row).toContainText("Result unknown");
+  const frozen = await row.locator(".elapsed").innerText();
+  await capture("interrupted");
+  await page.getByRole("button", { name: "Run check again" }).click();
+  await expect(page.locator(".check").nth(1)).toContainText("0:00");
+  await expect(page.locator(".check").nth(1)).toContainText("Passed", { timeout: 8000 });
+  await expect(page.getByText("The check passed.")).toBeVisible();
+  await expect(row.locator(".elapsed")).toHaveText(frozen);
+  await capture("passed");
+});
+
+test("failed background check includes the automatic report", async ({ lab }) => {
+  const octave = await openReplay(lab, "failed-check", "One test failed.");
+  addBackgroundCheck(join(lab.root, "recordings"), 1);
+  await ask(octave, "Run the tests in the background.");
+  await expect(octave.page.getByText("One test failed.")).toBeVisible();
+  await expect(octave.page.locator(".check summary")).toContainText("Failed");
+  await expect(stop(octave)).toBeHidden();
+  await octave.page.screenshot({ path: "test-reports/screenshots/check-failed.png" });
 });

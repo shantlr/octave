@@ -128,7 +128,17 @@ export interface RunUsage {
   leftOut: "earlier-answers" | null;
 }
 
+export interface BackgroundCheck {
+  id: string;
+  command: string;
+  output: string;
+  started: number;
+  ended?: number;
+  exitCode?: number;
+}
+
 export interface Run {
+  checks?: (BackgroundCheck & { afterEntryId: string })[];
   /** The permission mode of the live implementation connection, independent of later project changes. */
   autoPermissions?: boolean;
   permissionChange?: "pending" | "next-run";

@@ -37,7 +37,7 @@ export interface StoredSession {
   providerSessionId: string | null;
 }
 
-const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage`;
+const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, background_checks AS checksJson, finished_ms AS finishedMs`;
 const liveStatuses = `('streaming', 'waiting', 'stopping')`;
 const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval`;
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
@@ -391,6 +391,10 @@ export class Store {
     this.#run(`UPDATE runs SET source = ? WHERE id = ?`, source, id);
   }
 
+  setChecks(id: string, checks: NonNullable<Run["checks"]>) {
+    this.#run("UPDATE runs SET background_checks = ? WHERE id = ?", JSON.stringify(checks), id);
+  }
+
   /** A later report replaces the earlier one, because each has the whole run. */
   setRunUsage(id: string, usage: RunUsage, rates: RunRates | null) {
     this.#run(`UPDATE runs SET usage = ?, rates = ? WHERE id = ?`, JSON.stringify(usage), toJson(rates), id);
@@ -683,8 +687,12 @@ export class Store {
 }
 
 function readRun(row: unknown): Run {
-  const { agent, effectiveAgent, usage, ...run } = row as Omit<Run, "agent" | "effectiveAgent" | "usage"> & { agent: string; effectiveAgent: string | null; usage: string | null };
-  return { ...run, agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
+  const { agent, effectiveAgent, usage, checksJson, finishedMs, ...run } = row as { checksJson: string | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage"> & { agent: string; effectiveAgent: string | null; usage: string | null };
+  const checks = parseJson<NonNullable<Run["checks"]>>(checksJson);
+  if (checks && finishedMs !== null) {
+    for (const check of checks) check.ended ??= finishedMs;
+  }
+  return { ...run, ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
 }
 
 /** Runs from before the breakdown was kept only have their totals. */

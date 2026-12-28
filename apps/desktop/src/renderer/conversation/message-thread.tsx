@@ -1,3 +1,4 @@
+import { Check } from "./check.tsx";
 import type { useThreadScroll } from "./use-thread-scroll.ts";
 import { GeneratedImages, useGeneratedImages } from "../file-preview.tsx";
 import { isLive, type AgentDefault, type AgentSelection, type Decision, type Entry, type PassageComment, type PermissionRequest, type Run, type WorkspaceSnapshot } from "@octave/contracts";
@@ -42,6 +43,9 @@ export function MessageThread({ discussionId: id, workspace, activity, thread, c
                 <EntryView entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
                 {requests.get(entry.id)?.map((request) => (
                   <Permission key={request.id} request={request} disabled={coreStopped} onToggle={thread.preservePosition} />
+                ))}
+                {run.checks?.filter(check => check.afterEntryId === entry.id).map(check => (
+                  <Check key={check.id} check={check} run={run} canRetry={!live && !isSettling && !coreStopped && !blocked && run === runs.at(-1)} />
                 ))}
               </Fragment>
             ))}
@@ -125,9 +129,9 @@ function RunState({ run, isSettling, text, agent, coreStopped }: { run: Run; isS
   const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
   const [problem, setProblem] = useState("");
   if (run.status === "completed") return null;
-  if (run.status === "streaming") return <Working activity={run.activity} />;
+  if (run.status === "streaming") return run.checks?.some(check => !check.ended) ? null : <Working activity={run.activity} />;
   const isProblem = run.status === "failed" || run.status === "interrupted";
-  const canRepeat = !isLive(run.status) && text !== undefined;
+  const canRepeat = !isLive(run.status) && text !== undefined && !run.checks?.length;
 
   const repeat = async (selection: AgentSelection) => {
     const result = await window.octave.submitMessage(run.discussionId, submissionId, text!, selection).catch(() => undefined);

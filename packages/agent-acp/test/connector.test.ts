@@ -726,3 +726,31 @@ test("Brainstorm omits missing, redirected and non-checkout roots without droppi
   expect(await ended()).toMatchObject({ type: "completed" });
   expect(textOf(messages)).toBe("Verified");
 });
+
+test.each([0, 1])("Claude's idle and terminal exit wait for the background report (exit %i)", async exitCode => {
+  let turn!: FakeTurn;
+  const { messages, seen, ended, prompts } = connect({
+    ...subscription,
+    onPrompt: async current => {
+      turn = current;
+      await current.update({ sessionUpdate: "terminal_update", terminalId: "check", command: "test -e sample" });
+      await current.update(cost(1));
+      await current.end("end_turn", { background: [{ type: "terminal", terminalId: "check" }], _meta: { quota: { model_usage: [{ token_count: { totalTokens: 10 } }] } } });
+      return "open";
+    },
+  });
+  await seen("activity");
+  await turn.update({ sessionUpdate: "terminal_output_chunk", terminalId: "check", data: Buffer.from("sample").toString("base64") });
+  await turn.update({ sessionUpdate: "terminal_update", terminalId: "check", exitStatus: { exitCode } });
+  await turn.update({ sessionUpdate: "state_update", state: "idle", background: [] });
+  await wait(50);
+  expect(messages.at(-1)).toMatchObject({ type: "activity", check: { exitCode, output: "sample", command: "test -e sample" } });
+  await turn.update({ sessionUpdate: "state_update", state: "running" });
+  await turn.say(exitCode ? "Failed" : "Passed");
+  await turn.update(cost(2));
+  await turn.end("end_turn", { _meta: { quota: { model_usage: [{ token_count: { totalTokens: 12 } }] } } });
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(prompts()).toBe(1);
+  expect(messages.find(message => message.type === "usage")?.usage).toMatchObject({ totalTokens: 22, leftOut: null });
+  expect(textOf(messages)).toBe(exitCode ? "Failed" : "Passed");
+});

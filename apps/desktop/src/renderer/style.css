@@ -496,3 +496,8 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .session-close label:has(:disabled) { color: var(--sub); cursor: default; }
 .session-close label:has(:disabled) small { color: var(--accent); }
 .session-note { color: var(--sub); font-size: 12px; margin-top: 12px; }
+
+.elapsed { font-variant-numeric: tabular-nums; }
+.check summary strong { flex: none; font-weight: 550; }
+.check summary code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
+.check pre { margin: 4px 0; padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--side); border-radius: 6px; font-size: 12px; }
