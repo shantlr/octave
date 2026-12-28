@@ -668,6 +668,10 @@ test("two agents implement in one repository at the same time, and a double clic
     await parent.click({ modifiers: ["ControlOrMeta"] });
     await row(octave, "Remove what is old").click({ modifiers: ["ControlOrMeta"] });
     await page.locator(".close-selected").click();
+    const bulk = dialog(octave, "Close selected sessions");
+    await expect(bulk).toContainText("1 running session will stay open.");
+    await bulk.getByRole("checkbox", { name: "Include 1 child session" }).uncheck();
+    await bulk.getByRole("button", { name: "Close 1 session" }).click();
     await expect(parent).toHaveCount(0);
     await expect(currency).toBeVisible();
     await expect(page.locator(".close-notice")).toContainText("Still running and left open: Remove what is old");

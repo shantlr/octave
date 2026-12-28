@@ -540,6 +540,27 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .session-close label:has(:disabled) { color: var(--sub); cursor: default; }
 .session-close label:has(:disabled) small { color: var(--accent); }
 .session-note { color: var(--sub); font-size: 12px; margin-top: 12px; }
+.bulk-close { max-height: 92dvh; }
+.bulk-close[open] { display: flex; flex-direction: column; }
+.bulk-close > :is(h2, p, footer, .bulk-children) { flex: none; }
+.bulk-close h2 { line-height: 1.5; }
+.bulk-close p { margin: 8px 0; font-size: 13px; color: var(--sub); }
+.bulk-close label { padding: 9px 0; }
+.bulk-close input[type="checkbox"] { width: 13px; height: 13px; }
+.bulk-children { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.bulk-children label { font-weight: 600; }
+.bulk-review { flex: none; height: 34px; padding: 0 6px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--accent); }
+.bulk-close :is(.bulk-review, footer .quiet):hover { background: var(--selected); }
+/* The list scrolls, so the total and both buttons stay in view. */
+.bulk-groups { min-height: 0; overflow: auto; margin-top: 10px; border-top: 1px solid var(--line); scroll-padding-top: 42px; }
+.bulk-groups h3 { position: sticky; top: 0; margin: 0; padding: 10px 0; font-size: 14px; font-weight: 700; color: var(--ink); background: var(--paper); }
+.bulk-close footer { margin-top: 10px; }
+.bulk-close footer .quiet { padding: 0 14px; font-weight: 600; }
+@media (max-height: 460px) {
+  .bulk-close { padding: 12px 24px; }
+  .bulk-close p { margin: 2px 0; }
+  .bulk-close footer { margin-top: 4px; padding-top: 6px; }
+}
 
 .elapsed { font-variant-numeric: tabular-nums; }
 .check summary strong { flex: none; font-weight: 550; }

@@ -174,6 +174,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
         </div>
       </nav>
       {close.dialog}
+      {selection.dialog}
       <div className="divider" {...dividerProps} />
     </>
   );

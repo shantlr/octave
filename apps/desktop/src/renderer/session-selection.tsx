@@ -2,6 +2,9 @@ import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import type { Discussion } from "@octave/contracts";
 import { useRef, useState, type MouseEvent } from "react";
+import type { BulkClosePlan } from "./bulk-close.ts";
+import { BulkCloseDialog } from "./bulk-close-dialog.tsx";
+import { DialogPresence } from "./controls.tsx";
 import { closeSession } from "./session-close.tsx";
 import { isMac } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
@@ -16,6 +19,7 @@ export function useSessionSelection(openSessions: Discussion[], stopped: boolean
   const [selected, setSelected] = useState(new Set<string>());
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+  const [confirmation, setConfirmation] = useState<{ key: number; selected: ReadonlySet<string>; isLeaving: boolean }>();
   // A linked session can have several rows. Anchor the range to the actual row.
   const anchor = useRef<HTMLButtonElement | null>(null);
   const sessions = openSessions.filter(session => selected.has(session.id));
@@ -60,16 +64,35 @@ export function useSessionSelection(openSessions: Discussion[], stopped: boolean
     },
   });
 
-  async function closeSelected() {
+  function request() {
     if (pending || stopped || sessions.length < 2) return;
+    setConfirmation(previous => ({ key: (previous?.key ?? 0) + 1, selected, isLeaving: false }));
+  }
+
+  function dismiss() {
+    setConfirmation(current => current && { ...current, isLeaving: true });
+  }
+
+  async function close({ families, included, runningSessions, runningChildren }: BulkClosePlan) {
+    if (pending) return;
     setPending(true);
+    dismiss();
     clear();
-    const running: string[] = [];
+    const running = [...runningSessions, ...runningChildren].map(({ title }) => title);
     const failed: string[] = [];
-    for (const { id, title } of sessions) {
-      const outcome = sessionStatus(useWorkspaceStore.getState()).busy.has(id) ? "running" : await closeSession(id);
-      if (outcome === "running") running.push(title);
-      if (outcome === "failed") failed.push(title);
+    const isBusy = (id: string) => sessionStatus(useWorkspaceStore.getState()).busy.has(id);
+    for (const { session, children } of families) {
+      // Work can start after the confirmation. A running session keeps its children.
+      if (isBusy(session.id)) {
+        running.push(session.title);
+        continue;
+      }
+      // Children first, so none of them moves to the root list for a moment.
+      for (const { id, title } of [...children.filter(({ id }) => included.has(id)), session]) {
+        const outcome = isBusy(id) ? "running" : await closeSession(id);
+        if (outcome === "running") running.push(title);
+        if (outcome === "failed") failed.push(title);
+      }
     }
     setNotice([
       running.length && `Still running and left open: ${running.join(", ")}.`,
@@ -79,7 +102,15 @@ export function useSessionSelection(openSessions: Discussion[], stopped: boolean
   }
 
   const footer = sessions.length > 1 ? (
-    <button className="primary close-selected" disabled={stopped} onClick={closeSelected}>Close {sessions.length} sessions</button>
+    <button className="primary close-selected" disabled={stopped} onClick={request}>Close {sessions.length} sessions</button>
   ) : notice && <div role="status" className="close-notice">{notice}</div>;
-  return { button, footer };
+  const dialog = confirmation && (
+    <DialogPresence key={confirmation.key} isLeaving={confirmation.isLeaving} onGone={() => {
+      // The button can open the next dialog before this one has faded out.
+      setConfirmation(current => current?.key === confirmation.key ? undefined : current);
+    }}>
+      <BulkCloseDialog selected={confirmation.selected} stopped={stopped} onCancel={dismiss} onConfirm={plan => void close(plan)} />
+    </DialogPresence>
+  );
+  return { button, footer, dialog };
 }
