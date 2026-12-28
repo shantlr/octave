@@ -5,6 +5,12 @@ export interface AgentSelection {
   thinkingId: string | null;
 }
 
+/** One model of a backend, without a thinking level. */
+export interface ModelRef {
+  backendId: string;
+  modelId: string;
+}
+
 export interface AgentOption {
   id: string;
   name: string;

@@ -2,7 +2,7 @@ import { branchNameOf, type CompletionResults, type MergePreview } from "@octave
 import { useRef, useState } from "react";
 import { CommitConfirmation } from "./commit-confirmation.tsx";
 import { Select } from "../select.tsx";
-import { mergeRules, type CleanupChoice, type Confirmation } from "./completion-rules.ts";
+import { mergeRules, type Confirmation } from "./completion-rules.ts";
 import { Names } from "./outcome.tsx";
 
 /** `launch`: everything since the start, with edits that are not committed. `result`: what the destination would get, or got. */
@@ -22,14 +22,13 @@ const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${am
 
 /** Below the header of a review: where the work goes, what is in the way, and the one button that merges. The discussion beside it says what became of a merge. */
 export function CompletionBar({ discussionId, preview, source, disabled, onSource, onReport, onChanged }: CompletionBarProps) {
-  const { branch, target, branches, result, blocked, uncommitted, ignored, checkout } = preview;
+  const { branch, target, branches, result, blocked, uncommitted, checkout } = preview;
   const name = branchNameOf(target.ref);
   const [isSending, setIsSending] = useState(false);
   const isBusy = useRef(false);
-  const [wish, setWish] = useState<CleanupChoice>();
+  const [wish, setWish] = useState<boolean>();
   const [confirmation, setConfirmation] = useState<Confirmation>();
-  const { cleanup, showMerge, showCleanup, direct, confirmationNeeded, canConfirm } = mergeRules(preview, wish, confirmation);
-  const { removesCheckout } = cleanup;
+  const { removesCheckout, showMerge, showCleanup, direct, confirmationNeeded, canConfirm } = mergeRules(preview, wish, confirmation);
   const isOff = disabled || isSending;
 
   const send = async <Answer extends { status: string; reason?: string; message?: string }>(work: () => Promise<Answer>, explain: (answer: Answer | undefined) => string) => {
@@ -47,7 +46,7 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
   };
   const unlessRefused = (text: string) => (answer: { status: string } | undefined) => (answer?.status === "accepted" ? "" : text);
   const bridge = window.octave.completion;
-  const merge = (approval: string) => void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, cleanup), explainMerge);
+  const merge = (approval: string) => void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, removesCheckout), explainMerge);
   const chooseMode = (mode: "local" | "manual") => void send(() => bridge.chooseMode(discussionId, mode), unlessRefused("That was not saved. Try again."));
   const targetCommit = target.commit;
 
@@ -161,31 +160,12 @@ export function CompletionBar({ discussionId, preview, source, disabled, onSourc
           )}
         </div>
       )}
-      {showCleanup && ignored && (
+      {showCleanup && (
         <div className="completion-row cleanup">
           <label>
-            <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish({ version: ignored.version, removesCheckout: box.checked })} /> Remove worktree after merge
+            <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish(box.checked)} /> Remove worktree after merge
           </label>
-          <small>
-            {removesCheckout ? "The branch and the discussion are kept." : "The worktree is kept."}
-            {ignored.personalCount > 0 && (
-              <span className="loss">
-                {removesCheckout && !cleanup.ignoredVersion ? " Cleanup will wait for your permission to delete " : removesCheckout ? " This also deletes " : " Removing it would delete "}
-                <Names files={ignored.personal} count={ignored.personalCount} />, which Git cannot bring back.
-              </span>
-            )}
-            {removesCheckout && ignored.rebuildable.length > 0 && (
-              <>
-                {" "}
-                Ignored files that can be made again go too: <Names files={ignored.rebuildable} count={ignored.rebuildable.length} />.
-              </>
-            )}
-          </small>
-          {removesCheckout && ignored.personalCount > 0 && (
-            <label>
-              <input type="checkbox" checked={!!cleanup.ignoredVersion} disabled={isOff} onChange={({ target }) => setWish({ version: ignored.version, removesCheckout: true, consent: target.checked })} /> Allow deletion of these files
-            </label>
-          )}
+          <small>{removesCheckout ? "The branch and the discussion are kept." : "The worktree is kept."}</small>
         </div>
       )}
     </section>

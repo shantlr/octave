@@ -1,0 +1,48 @@
+/* Sits in the footers of dialogs, which style their buttons and small text. The two classes win over them. */
+.popover.model-picker {
+  width: 338px;
+  max-width: calc(100vw - 24px);
+  max-height: min(65vh, 100% - 12px);
+  margin: 6px 0;
+  padding: 5px;
+  border-radius: 13px;
+  box-shadow: 0 10px 32px #20213912, 0 2px 6px #20213909;
+  color: var(--ink);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  outline: none;
+  /* The larger side, whatever is expanded. Otherwise the list would jump across its button while it grows. */
+  position-try-order: most-block-size;
+
+  .model-line { display: flex; align-items: center; border-radius: 7px; }
+  .model-line:hover, summary:hover { background: var(--bubble); }
+  .model-line:has(> .model:disabled):hover { background: none; }
+  button, summary { height: auto; padding: 7px 10px; border-radius: 7px; font: inherit; color: inherit; }
+  :is(button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .model { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding-left: 7px; text-align: left; }
+  .model span { flex: none; font: inherit; color: inherit; }
+  .model .check { width: 15px; font-weight: 600; color: var(--accent); }
+  .model .name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  small { display: block; flex: none; margin: 0 0 0 auto; font-size: 12px; color: var(--sub); }
+  .heading { margin: 7px 0 2px 10px; padding: 0; font-size: 12px; font-weight: 550; color: var(--sub); }
+  .pin { flex: none; display: block; color: #85889e; }
+  .pin svg { display: block; margin: 3.5px 0 1.5px; width: 16px; color: inherit; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .pin:hover { background: var(--selected); color: var(--accent); }
+  .pin[aria-pressed="true"] { color: var(--accent); }
+  .pin[aria-pressed="true"] svg { fill: currentColor; }
+  /* In view wherever the list is scrolled to. */
+  p { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 10px; font-size: 12px; background: var(--paper); }
+
+  details { interpolate-size: allow-keywords; margin-top: 5px; padding-top: 4px; border-top: 1px solid var(--line); }
+  details:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  summary { display: block; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "›" / ""; float: right; font-size: 20px; line-height: 19px; color: var(--sub); }
+  details[open] summary::after { transform: rotate(90deg); }
+  details::details-content { block-size: 0; overflow-y: clip; }
+  details[open]::details-content { block-size: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .model-picker summary::after { transition: transform 200ms var(--ease-out); }
+  .model-picker details::details-content { transition: block-size 200ms var(--ease-out), content-visibility 200ms allow-discrete; }
+}
+@media (forced-colors: active) { .popover.model-picker .pin[aria-pressed="true"] { color: Highlight; } }

@@ -3,8 +3,11 @@
   font-size: 12px; line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums;
 }
 .quota-provider { --tone: var(--sub); flex: 1; min-width: 0; padding: 5px 9px; border-radius: 7px; cursor: default; }
-.quota-provider[data-tone="high"] { --tone: #a75114; }
-.quota-provider[data-tone="normal"] { --tone: #16735b; }
+.quota-provider[data-tone="under"] { --tone: #305db6; }
+.quota-provider[data-tone="on-pace"] { --tone: #16735b; }
+.quota-provider[data-tone="slightly-over"] { --tone: #936600; }
+.quota-provider[data-tone="over"] { --tone: #b64609; }
+.quota-provider[data-tone="high"] { --tone: #bc2143; }
 .quota-provider:is(:hover, :focus-visible) { background: var(--selected); }
 .quota-provider:focus-visible { outline-offset: -2px; }
 .quota-summary { container-type: inline-size; }

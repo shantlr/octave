@@ -99,11 +99,21 @@ test("refuses an approval when either side changed after the look", async () => 
   expect(octave.found(discussionId).completion).toBeNull();
 });
 
+test("the worktree goes after a merge unless the settings say otherwise", async () => {
+  const { octave, repositoryId, discussionId } = await prepared({ delivery: null });
+  const delivery = () => octave.workspace().repositories[0]!.delivery;
+  await octave.complete({ type: "completion.choose-mode", discussionId, mode: "local" });
+  expect(delivery()).toEqual({ mode: "local", targetRef: null, removesCheckout: true });
+  await octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: null, targetRef: null, removesCheckout: false } });
+  await octave.complete({ type: "completion.choose-mode", discussionId, mode: "local" });
+  expect(delivery()).toEqual({ mode: "local", targetRef: null, removesCheckout: false });
+});
+
 test("a double click merges once, and so do two clicks with different IDs", async () => {
   const { octave, root, discussionId, start } = await prepared();
   commit(root, { "other.txt": "1\n" });
   const token = (await octave.preview(discussionId)).token!;
-  const command = { type: "completion.merge", discussionId, operationId: "same", token, removesCheckout: false, ignoredVersion: null } as const;
+  const command = { type: "completion.merge", discussionId, operationId: "same", token, removesCheckout: false } as const;
   const answers = await Promise.all([octave.complete(command), octave.complete(command), octave.complete({ ...command, operationId: "other" })]);
   expect(answers).toEqual([{ status: "merged", duplicate: false }, { status: "merged", duplicate: true }, { status: "rejected", reason: "already-started" }]);
   expect(await octave.complete(command)).toEqual({ status: "merged", duplicate: true });
@@ -155,7 +165,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   const at = migrations.indexOf(completionMigration);
   // Whatever came after it goes as well, newest first.
   database.exec("DROP TABLE brief_updates; ALTER TABLE briefs DROP COLUMN file_digest;");
-  database.exec("DROP TABLE reply_designs; DROP TABLE design_comments;");
+  database.exec("DROP TABLE pinned_models; DROP TABLE reply_designs; DROP TABLE design_comments;");
   database.exec("DROP TABLE transcript_images; DROP TABLE discussion_archives;");
   database.exec("DROP TRIGGER index_message; DROP TRIGGER forget_message; DROP TRIGGER reindex_message; DROP TABLE session_text;");
   database.exec("ALTER TABLE implementations DROP COLUMN mockup_exported; ALTER TABLE brief_revisions DROP COLUMN mockup_html;");

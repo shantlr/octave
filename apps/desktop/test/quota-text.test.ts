@@ -84,10 +84,27 @@ test("the sidebar shows the tightest current plan window and explains its pace",
   const weekly = meter({ meterId: "seven_day", window: "P7D", usedPercent: 59, resetsAt: at(60 * 60) });
   const model = { poolId: "seven_day_opus", label: "Opus weekly", state: "exhausted", meters: [meter({ usedPercent: 100 })] };
   const summary = summarizeQuota(claude([meter(), weekly], { others: [model] }), now);
-  expect(summary).toMatchObject({ percent: "41%", selected: { label: "Weekly", reset: "Resets in 2d 12h" }, pace: { title: "On pace" } });
+  expect(summary).toMatchObject({ percent: "41%", selected: { label: "Weekly", reset: "Resets in 2d 12h" }, pace: { title: "Under pace" } });
   expect(summary.details).toHaveLength(3);
   const high = summarizeQuota(claude([weekly, meter({ usedPercent: 68, resetsAt: at(150) })]), now);
   expect(high).toMatchObject({ percent: "32%", selected: { label: "5 hours", reset: "Resets in 2h 30m" }, pace: { title: "High usage" } });
+});
+
+test.each([
+  [0, "under", "Under pace"], [10, "under", "Under pace"],
+  [11, "on-pace", "On pace"], [15, "on-pace", "On pace"],
+  [16, "slightly-over", "Slightly over pace"], [18, "slightly-over", "Slightly over pace"], [19, "slightly-over", "Slightly over pace"],
+  [20, "over", "Over pace"], [24, "over", "Over pace"],
+  [25, "high", "High usage"], [99, "high", "High usage"],
+])("%i%% used after 15%% of a window is %s", (usedPercent, tone, title) => {
+  const week = 7 * 24 * 60;
+  // Up to half a point to either side, the explanation still says 15%.
+  for (const elapsed of [0.146, 0.15, 0.154]) {
+    const { pace } = summarizeQuota(claude([meter({ window: "P7D", usedPercent, resetsAt: at(week * (1 - elapsed)) })]), now);
+    expect(pace).toEqual({ tone, title, explanation: `You’ve used ${usedPercent}% of the weekly limit with 15% of the week elapsed.` });
+  }
+  const { pace } = summarizeQuota(claude([meter({ usedPercent, resetsAt: at(300 * 0.85) })]), now);
+  expect(pace).toEqual({ tone, title, explanation: `You’ve used ${usedPercent}% with 15% of the 5-hour window elapsed.` });
 });
 
 test("the sidebar distinguishes old or missing data from an empty limit", () => {
@@ -96,5 +113,5 @@ test("the sidebar distinguishes old or missing data from an empty limit", () => 
     expect(summarizeQuota(quota, now)).toMatchObject({ left: null, percent: "—", pace: undefined });
   }
   expect(summarizeQuota(claude([meter({ usedPercent: 99.7, resetsAt: null })]), now)).toMatchObject({ percent: "<1%", pace: undefined });
-  expect(summarizeQuota(claude([meter({ status: "exceeded" })]), now)).toMatchObject({ percent: "0%", pace: { title: "Used up" } });
+  expect(summarizeQuota(claude([meter({ status: "exceeded" })]), now)).toMatchObject({ percent: "0%", pace: { tone: "high", title: "Used up" } });
 });

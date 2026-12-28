@@ -39,7 +39,7 @@ const head = (root: string, ref = "HEAD") => git(root, "rev-parse", ref).trim();
 const worktrees = (root: string) => git(root, "worktree", "list", "--porcelain").match(/^worktree /gm)!.length;
 
 function createShop(lab: Lab) {
-  const root = createRepository(join(lab.root, "shop"), { "src/price.ts": "export const price = 1;\n", "src/name.ts": "export const name = \"Shop\";\n", ".gitignore": ".env\nnode_modules/\n" });
+  const root = createRepository(join(lab.root, "shop"), { "src/price.ts": "export const price = 1;\n", "src/name.ts": "export const name = \"Shop\";\n", ".gitignore": ".env\nnode_modules/\ntest-reports/\n" });
   git(root, "config", "user.name", "Person");
   git(root, "config", "user.email", "person@example.com");
   return root;
@@ -70,7 +70,7 @@ async function open(lab: Lab, agents: StandInAgents, repository?: string) {
 }
 
 /** Plays the agent for one message. */
-async function work(agents: StandInAgents, end: string, edit: (folder: string) => void) {
+async function work(agents: StandInAgents, end: Parameters<StandInAgents["claude"]>[0], edit: (folder: string) => void) {
   const claude = await agents.claude(end);
   const message = await claude.message(1);
   claude.takes(message);
@@ -192,7 +192,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await review.locator(".completion small code").click();
     expect(await review.evaluate<string>("String(getSelection())")).toBe(folder);
     await button(review, "Ask agent to commit").click();
-    const { text } = await work(agents, "Do not push, merge or switch branches.", (checkout) => void commit(checkout, { "src/price.ts": "export const price = 2;\n" }));
+    const { text } = await work(agents, (received) => received.includes("Commit the listed changes on "), (checkout) => void commit(checkout, { "src/price.ts": "export const price = 2;\n" }));
     expect(text).toContain('- "src/price.ts"');
     await expect(completion(review)).toContainText("2 commits · 2 files");
     await expect(mergeButton).toBeEnabled();
@@ -275,7 +275,7 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
   await button(octave.page, "Start").click();
   const { folder } = await work(agents, "Raise the price", (checkout) => {
     commit(checkout, { "src/price.ts": "export const price = 2;\n" });
-    write(checkout, { ".env": "secret\n", "node_modules/a.js": "" });
+    write(checkout, { ".env": "secret\n", "node_modules/a.js": "", "test-reports/a.txt": "" });
   });
   await expect(octave.reply.last()).toHaveText("Done.");
   const target = commit(root, { "src/price.ts": "export const price = 9;\n" });
@@ -303,8 +303,8 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
     await expect(button(review, "Merge into main")).toHaveCount(0);
     await octave.page.evaluate(async () => {
       const { octave: bridge } = globalThis as unknown as Window;
-      const { repositories } = await bridge.getWorkspace();
-      await bridge.completion.saveDelivery(repositories[0]!.id, { mode: null, targetRef: null, removesCheckout: true });
+      const { id, delivery } = (await bridge.getWorkspace()).repositories[0]!;
+      await bridge.completion.saveDelivery(id, { ...delivery!, mode: null });
     });
     await button(review, "Direct local merge").click();
     await expect(button(review, "Merge into main")).toBeEnabled();
@@ -313,13 +313,12 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
   // As a terminal would, that nobody has closed.
   const terminal = spawn("/bin/sleep", ["120"], { cwd: folder, stdio: "ignore" });
   try {
-    await test.step("files that exist only once are named, and their loss is a choice", async () => {
+    await test.step("one checkbox decides about the worktree, whatever Git ignores in it", async () => {
       const removal = review.getByRole("checkbox", { name: "Remove worktree after merge" });
       await expect(removal).toBeChecked();
-      await expect(completion(review)).toContainText("Cleanup will wait for your permission to delete .env, which Git cannot bring back.");
-      await review.getByRole("checkbox", { name: "Allow deletion of these files" }).check();
-      await expect(completion(review)).toContainText("This also deletes .env");
-      await shot(review, "13-personal-files");
+      await expect(completion(review).getByRole("checkbox")).toHaveCount(1);
+      await expect(completion(review)).not.toContainText(/\.env|node_modules|test-reports/);
+      await shot(review, "13-ignored-files");
     });
 
     await test.step("the merge counts, although the cleanup cannot finish", async () => {
@@ -352,7 +351,7 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
     expect(readFileSync(join(folder, ".env"), "utf8")).toBe("secret\n");
     await button(octave.page, "Keep worktree").click();
     await expect(completion(octave.page)).toContainText("The worktree is kept.");
-    await button(octave.page, "Delete these files and the worktree").click();
+    await button(octave.page, "Remove worktree").click();
     await expect(completion(octave.page)).toContainText("The worktree was removed.");
     expect(existsSync(folder)).toBe(false);
     expect(head(root, "main")).toBe(merged);
@@ -392,7 +391,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await button(review, "Ask agent to commit").click();
   await expect(completion(review)).toContainText("2 commits · 1 file");
   await button(review, "Merge result").click();
-  await review.getByRole("checkbox", { name: "Remove worktree after merge" }).check();
+  await expect(review.getByRole("checkbox", { name: "Remove worktree after merge" })).toBeChecked();
   await button(review, "Merge into main").click();
   await expect(completion(review)).toContainText("The worktree was removed.");
   await expect(completion(page)).toContainText("Merged into main");

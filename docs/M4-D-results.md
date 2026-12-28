@@ -36,7 +36,7 @@ The demo contacts nobody. It makes a small repository, `/private/tmp/octave-merg
 3. Click "Review code". The bar says that your folder has 2 files with changes that are not committed. Octave does not touch them.
 4. In a terminal, run `git -C /tmp/octave-merge/shop add --all && git -C /tmp/octave-merge/shop commit -m "My own work"`. The bar now says "main advanced by 1 commit", and asks how this repository is merged. Click "Direct local merge".
 5. Send `One more line, please` in the discussion. The review says "One file has changes that are not committed." Click "Ask agent to commit". After a few seconds, it says "2 commits".
-6. Click "Merge result" to see what `main` gets. Tick "Remove worktree after merge", then click "Merge into main".
+6. Click "Merge result" to see what `main` gets. "Remove worktree after merge" is ticked. Click "Merge into main".
 7. The discussion says "Merged into main" with the commit, and then "The worktree was removed." The files are still readable in the review.
 8. The row in the list says "Merged", the agent gets no more messages, and "New implementation…" starts the next one.
 9. Run `git -C /tmp/octave-merge/shop log --oneline --graph` and `git -C /tmp/octave-merge/shop worktree list`. There is one merge commit with your name, and one worktree.
@@ -44,7 +44,7 @@ The demo contacts nobody. It makes a small repository, `/private/tmp/octave-merg
 
 ![Merge result](previews/m4d/05-merge-result.png)
 
-More: [settings](previews/m4d/01-settings.png), [launch](previews/m4d/02-launch.png), [ready](previews/m4d/03-ready.png), [not committed](previews/m4d/04-uncommitted.png), [destination with edits](previews/m4d/06-destination-dirty.png), [smallest review](previews/m4d/07-smallest-window.png), [merged](previews/m4d/08-merged.png), [discussion](previews/m4d/09-discussion.png), [conflict](previews/m4d/10-conflict.png), [draft to resolve it](previews/m4d/11-resolution-draft.png), [first choice](previews/m4d/12-first-choice.png), [files that exist once](previews/m4d/13-personal-files.png), [cleanup pending](previews/m4d/14-cleanup-pending.png), [in the discussion](previews/m4d/15-cleanup-pending-discussion.png), [smallest main window](previews/m4d/16-smallest-discussion.png).
+More: [settings](previews/m4d/01-settings.png), [launch](previews/m4d/02-launch.png), [ready](previews/m4d/03-ready.png), [not committed](previews/m4d/04-uncommitted.png), [destination with edits](previews/m4d/06-destination-dirty.png), [smallest review](previews/m4d/07-smallest-window.png), [merged](previews/m4d/08-merged.png), [discussion](previews/m4d/09-discussion.png), [conflict](previews/m4d/10-conflict.png), [draft to resolve it](previews/m4d/11-resolution-draft.png), [first choice](previews/m4d/12-first-choice.png), [cleanup pending](previews/m4d/14-cleanup-pending.png), [in the discussion](previews/m4d/15-cleanup-pending-discussion.png), [smallest main window](previews/m4d/16-smallest-discussion.png).
 
 ## How it behaves
 
@@ -63,7 +63,7 @@ More: [settings](previews/m4d/01-settings.png), [launch](previews/m4d/02-launch.
 | Octave ends during a merge | The next start asks Git. Done counts as merged, not done can be approved again, and anything unclear waits for you |
 | After a merge | The discussion is read-only for the agent. The result stays readable from Git, also without the worktree |
 | Cleanup | Stops for edits, new commits, running programs, and when the destination lost the work. The branch and the discussion always stay |
-| Ignored files | Folders like `node_modules` can be made again. All others, such as `.env`, are named and only deleted after you agreed to those files |
+| Ignored files | Everything that Git ignores goes with the worktree for good, also a `.env` or a local database. Octave neither lists it nor asks. Changed on 28 December 2026: before, Octave kept a list of folders that can be made again and asked about all others |
 
 ## Tests
 
@@ -93,7 +93,6 @@ Ran on 26 December 2026, in a hidden Octave with a made-up repository. The last 
 ## What was fixed on the way
 
 - Merge commits named Octave as the committer. `changeGit` dropped the variables of its caller, because it replaced them with its own.
-- "Retry cleanup" asked again for ignored files that the person had agreed to lose. The window did not know about the consent. The core now keeps it until "Keep worktree".
 - "Merge result" would have shown an error when a conflict appeared while it was open. The window kept a comparison that no longer existed.
 - Claude Code committed a debug log. The message said both "commit only these files" and "leave out what does not belong", and it followed the first. The message now calls them the files that the person saw, and asks to look at each one first. Found by the live check.
 - "Cleanup pending: a program works in this checkout" could appear when nobody was there. An open review keeps reading the checkout with Git, and the check counted these reads of Octave itself. They no longer count. Agents, terminals and any Git that they start still do. Found by repeating the scenarios on a busy computer.
@@ -107,7 +106,6 @@ Ran on 26 December 2026, in a hidden Octave with a made-up repository. The last 
 - Between the last check and the move by Git, some milliseconds remain in which another program could switch the branch of the destination folder.
 - Two profiles of Octave do not share a lock. Git still refuses to move a branch from another commit than the expected one.
 - Changed files in Git LFS block a merge into a folder that is checked out. Submodules get their new commit, but their folders are not updated.
-- An `.env` inside an ignored folder like `dist` is not named, because the whole folder counts as something that can be made again.
 - A merge that you make yourself outside of Octave does not complete the work here. The project memory does see it ([Memory D](Memory-D-results.md)).
 
 ## Bringing it into the installed app

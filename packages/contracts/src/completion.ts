@@ -15,6 +15,9 @@ export interface RepositoryDelivery {
   removesCheckout: boolean;
 }
 
+/** Until the person has chosen something else. */
+export const defaultDelivery: Readonly<RepositoryDelivery> = { mode: null, targetRef: null, removesCheckout: true };
+
 /**
  * `none`: nobody asked for it. `pending`: asked for, and at work as long as there is no issue.
  * `kept`: the person decided to keep the checkout.
@@ -71,17 +74,6 @@ export const mergeBlocks = [
 ] as const;
 export type MergeBlock = (typeof mergeBlocks)[number];
 
-/** Ignored files go away with a checkout, although Git never mentions them. */
-export interface IgnoredFiles {
-  /** Can be made again, such as `node_modules`. */
-  rebuildable: string[];
-  /** Everything else, such as `.env`. The first ones by name. */
-  personal: string[];
-  personalCount: number;
-  /** Stands for the personal ones, so a consent cannot cover others. */
-  version: string;
-}
-
 /** What the person sees before a merge. Both commits and the result are fixed by the token. */
 export interface MergePreview {
   branch: string;
@@ -103,12 +95,11 @@ export interface MergePreview {
   /** Only a merge that is possible has one. */
   token: string | null;
   uncommitted: { files: string[]; count: number; version: string; hasMixedEdits: boolean; commitToken: string | null } | null;
-  ignored: IgnoredFiles | null;
   /** The checkout of the implementation, for a person who wants to commit there. */
   checkout: string | null;
 }
 
-export type CompletionLook = { status: "open"; preview: MergePreview } | { status: "started"; branch: string; targetRef: string; completion: Completion; ignored: IgnoredFiles | null };
+export type CompletionLook = { status: "open"; preview: MergePreview } | { status: "started"; branch: string; targetRef: string; completion: Completion };
 
 export type CompletionCommand =
   | { type: "delivery.save"; repositoryId: string; delivery: RepositoryDelivery }
@@ -120,13 +111,13 @@ export type CompletionCommand =
   | { type: "completion.files"; discussionId: string }
   | { type: "completion.file"; discussionId: string; path: string }
   /** `operationId` is made once for each click that a person means. `token` is that of the preview on screen. */
-  | { type: "completion.merge"; discussionId: string; operationId: string; token: string; removesCheckout: boolean; ignoredVersion: string | null }
+  | { type: "completion.merge"; discussionId: string; operationId: string; token: string; removesCheckout: boolean }
   /** Looks at Git again after an interruption. Never merges. */
   | { type: "completion.check"; discussionId: string }
   /** The person has looked, and the merge did not happen. */
   | { type: "completion.discard"; discussionId: string }
-  /** Without a version, an earlier consent for the ignored files still counts. */
-  | { type: "completion.clean-up"; discussionId: string; ignoredVersion: string | null }
+  /** Deletes the checkout with its ignored files. */
+  | { type: "completion.clean-up"; discussionId: string }
   | { type: "completion.keep"; discussionId: string }
   | { type: "completion.ask-commit"; discussionId: string; submissionId: string; version: string }
   | { type: "completion.ask-resolution"; discussionId: string; submissionId: string; version: string };
@@ -162,10 +153,10 @@ export interface CompletionBridge {
   look(discussionId: string): Promise<CompletionResults["completion.look"]>;
   getFiles(discussionId: string): Promise<CompletionResults["completion.files"]>;
   getFile(discussionId: string, path: string): Promise<CompletionResults["completion.file"]>;
-  merge(discussionId: string, operationId: string, token: string, cleanup: { removesCheckout: boolean; ignoredVersion: string | null }): Promise<CompletionResults["completion.merge"]>;
+  merge(discussionId: string, operationId: string, token: string, removesCheckout: boolean): Promise<CompletionResults["completion.merge"]>;
   check(discussionId: string): Promise<CompletionResults["completion.check"]>;
   discard(discussionId: string): Promise<CompletionResults["completion.discard"]>;
-  cleanUp(discussionId: string, ignoredVersion: string | null): Promise<CompletionResults["completion.clean-up"]>;
+  cleanUp(discussionId: string): Promise<CompletionResults["completion.clean-up"]>;
   keep(discussionId: string): Promise<CompletionResults["completion.keep"]>;
   askCommit(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-commit"]>;
   askResolution(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-resolution"]>;
@@ -183,7 +174,6 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
   const flag = (value: unknown, name: string) => (typeof value === "boolean" ? value : read.refuse(`Invalid ${name}`));
   const ref = (value: unknown) => (isBranchRef(value) ? value : read.refuse("Invalid targetRef"));
   const mode = (value: unknown) => deliveryModes.find((option) => option === value) ?? read.refuse("Invalid mode");
-  const ignoredVersion = () => (input["ignoredVersion"] === null ? null : id("ignoredVersion"));
   switch (input["type"]) {
     case "delivery.save": {
       read.fields("repositoryId", "delivery");
@@ -204,6 +194,7 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
     case "completion.files":
     case "completion.check":
     case "completion.discard":
+    case "completion.clean-up":
     case "completion.keep":
       read.fields("discussionId");
       return { type: input["type"], discussionId: id("discussionId") };
@@ -211,11 +202,8 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
       read.fields("discussionId", "path");
       return { type: "completion.file", discussionId: id("discussionId"), path: read.text(input["path"], "path") };
     case "completion.merge":
-      read.fields("discussionId", "operationId", "token", "removesCheckout", "ignoredVersion");
-      return { type: "completion.merge", discussionId: id("discussionId"), operationId: id("operationId"), token: id("token"), removesCheckout: flag(input["removesCheckout"], "removesCheckout"), ignoredVersion: ignoredVersion() };
-    case "completion.clean-up":
-      read.fields("discussionId", "ignoredVersion");
-      return { type: "completion.clean-up", discussionId: id("discussionId"), ignoredVersion: ignoredVersion() };
+      read.fields("discussionId", "operationId", "token", "removesCheckout");
+      return { type: "completion.merge", discussionId: id("discussionId"), operationId: id("operationId"), token: id("token"), removesCheckout: flag(input["removesCheckout"], "removesCheckout") };
     case "completion.ask-resolution":
     case "completion.ask-commit":
       read.fields("discussionId", "submissionId", "version");

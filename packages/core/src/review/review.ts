@@ -1,5 +1,7 @@
+import { tmpdir } from "node:os";
+import { isSvg, localImage } from "./local-image.ts";
 import { generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
-import { pathPattern, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
+import { isRepositoryPath, type ImageRequest, pathPattern, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
 import type { Store } from "../store.ts";
 import { inspectRepository, RepositoryError } from "./git.ts";
@@ -95,21 +97,34 @@ export class Review {
     if (!this.#stop.signal.aborted) await this.#generated(id);
   }
 
-  async #preview(discussionId: string, path: string, message?: string) {
+  async #preview(discussionId: string, path: string, message?: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]> {
     const images = this.#store.images;
-    const saved = message && images.read(discussionId, message, path);
-    if (saved) return saved.mediaType === "image/svg+xml"
+    const saved = image !== "retry" && message && images.read(discussionId, message, path);
+    if (saved) return !image && saved.mediaType === "image/svg+xml"
       ? { type: "text" as const, text: Buffer.from(saved.data, "base64").toString() }
       : saved;
-    const content = await this.#original(discussionId, path);
-    const svg = content.type === "text" && /\.svg$/i.test(path) && content.text ? Buffer.from(content.text) : undefined;
+    let content = await this.#original(discussionId, path);
+    if (image && content.type === "absent") {
+      const absolute = path.startsWith("/");
+      if (!isRepositoryPath(path.replace(/^\.?\//, "")) || path.includes("/.codex/generated_images/") || !this.#store.hasDiscussion(discussionId)) {
+        return { type: "unavailable", reason: "special-file" };
+      }
+      if (!absolute) return content;
+      // A reply alone cannot authorize reading or retaining a private image.
+      if (image === "inline") return { type: "external" };
+      content = await localImage(path);
+      if (content.type === "absent" && (path.startsWith(tmpdir() + "/") || /^\/(?:private\/)?(?:tmp|var\/tmp|var\/folders)\//.test(path))) {
+        return { type: "temporary-missing" };
+      }
+    }
+    const svg = content.type === "text" && /\.svg$/i.test(path) && isSvg(content.text) ? Buffer.from(content.text) : undefined;
+    const picture = svg ? { type: "image" as const, mediaType: "image/svg+xml", bytes: svg.length, data: svg.toString("base64") } : content;
     if (message && !this.#stop.signal.aborted) {
       try {
-        if (content.type === "image") images.save(discussionId, message, path, content);
-        if (svg) images.save(discussionId, message, path, { type: "image", mediaType: "image/svg+xml", bytes: svg.length, data: svg.toString("base64") });
+        if (picture.type === "image") images.save(discussionId, message, path, picture, image === "retry");
       } catch { /* A full disk should not hide a readable image. */ }
     }
-    return content;
+    return image ? picture : content;
   }
 
   async #original(discussionId: string, path: string) {
@@ -137,7 +152,7 @@ export class Review {
       const { discussionId, path, entryId } = command;
       const generated = path.includes("/.codex/generated_images/") && this.#store.images.generated(discussionId).find(file => file.path === path);
       const message = generated ? "generated:" + (generated.runId ?? "") : entryId;
-      return this.#preview(discussionId, path, message);
+      return this.#preview(discussionId, path, message, command.image);
     }
     if (command.type === "review.check") return this.#check(command.discussionId);
     const { discussionId, repositoryId } = command;

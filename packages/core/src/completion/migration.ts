@@ -1,3 +1,4 @@
+// `ignored_version` is no longer used. Older profiles still have it.
 export const completionMigration = `
   -- What a person decided once about a repository. No row means that nothing was decided.
   CREATE TABLE repository_delivery (

@@ -39,6 +39,7 @@
 .compact-brief footer .select { border-radius: 7px; padding: 8px 6px; line-height: 1.55; color: #464962; }
 .compact-brief footer .select span { max-width: 136px; }
 .compact-brief footer .select svg { color: inherit; }
+.compact-brief footer .select kbd { margin-left: 0; }
 .compact-brief footer .select svg:last-of-type { width: 12px; }
 .loading-brief { padding: 6px 0; }
 .loading-brief i { display: block; height: 10px; border-radius: 5px; background: #e8e9f3; }
@@ -52,7 +53,7 @@
   @keyframes brief-appear { from { opacity: 0; } }
 }
 @media (max-height: 550px) { .compact-brief[open] { display: block; } }
-@media (max-width: 540px) { .compact-brief fieldset { width: 100%; } .dialog.compact-brief footer { padding: 10px 12px; } }
+@media (max-width: 540px) { .compact-brief footer .select kbd { display: none; } .compact-brief fieldset { width: 100%; } .dialog.compact-brief footer { padding: 10px 12px; } }
 
 .compact-brief .brief-lightbox:popover-open {
   width: min(830px, 96vw);

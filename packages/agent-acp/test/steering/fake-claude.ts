@@ -40,6 +40,7 @@ export class FakeClaude {
   refuseModeChange = false;
   holdModeChange?: () => void;
   weeklyUsage: number | undefined;
+  weeklyReset: string | null = null;
   #total = 0;
   #answers = new Map<string, (response: Frame) => void>();
   #servers: Servers = {};
@@ -107,7 +108,7 @@ export class FakeClaude {
           session: { total_cost_usd: 0, total_api_duration_ms: 0, total_duration_ms: 0, model_usage: {} },
           subscription_type: "max",
           rate_limits_available: true,
-          rate_limits: { seven_day: { utilization: this.weeklyUsage, resets_at: null } },
+          rate_limits: { seven_day: { utilization: this.weeklyUsage, resets_at: this.weeklyReset } },
           behaviors: null,
         };
       case "get_settings":

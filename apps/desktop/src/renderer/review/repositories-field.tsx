@@ -1,6 +1,6 @@
-import type { ProjectRepository } from "@octave/contracts";
+import { defaultDelivery, type ProjectRepository } from "@octave/contracts";
 import { useState } from "react";
-import { DeliveryFields, noDelivery } from "../completion/delivery-fields.tsx";
+import { DeliveryFields } from "../completion/delivery-fields.tsx";
 import { Icon } from "../controls.tsx";
 import { repositoryProblems } from "./review-text.ts";
 
@@ -40,7 +40,7 @@ export function RepositoriesField({ repositories, onChange }: { repositories: Re
               {id === undefined ? (
                 <small className="delivery">Save first. Then you can choose here how finished work is merged.</small>
               ) : (
-                <DeliveryFields repositoryId={id} name={name} delivery={delivery ?? noDelivery} onChange={(next) => onChange(repositories.map((other) => (other.path === path ? { ...other, delivery: next } : other)))} />
+                <DeliveryFields repositoryId={id} name={name} delivery={delivery ?? defaultDelivery} onChange={(next) => onChange(repositories.map((other) => (other.path === path ? { ...other, delivery: next } : other)))} />
               )}
             </li>
           ))}

@@ -1,7 +1,8 @@
 import { useState } from "react";
 
 type TogglePane = "ideas" | "studio" | "review" | "knowledge" | "brief";
-type Pane = { type: TogglePane } | { type: "file"; target: string };
+export type ImageTarget = { entryId: string | undefined };
+type Pane = { type: TogglePane } | { type: "file"; target: string; image?: ImageTarget | undefined };
 
 /** One pane per discussion, remembered until the window reloads. */
 export function useDiscussionPanes() {

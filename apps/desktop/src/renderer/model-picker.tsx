@@ -1,0 +1,249 @@
+import type { AgentCatalog, AgentDefault, ModelRef } from "@octave/contracts";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Icon } from "./controls.tsx";
+import { isSameModel, modelName, modelOptions, type ModelOption } from "./model-options.ts";
+import { shortcutHint, shortcutKeys } from "./shortcuts.ts";
+import { Typeahead } from "./typeahead.ts";
+import "./model-picker.css";
+
+interface Props {
+  label: string;
+  icon?: ReactNode;
+  catalog: AgentCatalog;
+  pins: ModelRef[];
+  /** The explicit choice. `null` when there is none, also while the project default applies. */
+  value: AgentDefault;
+  /** Offers to follow the default of the project. Only a new discussion has one to follow. */
+  projectDefault?: { agent: AgentDefault; isChosen: boolean; onChoose: () => void };
+  disabled?: boolean;
+  onChange: (model: { backendId: string; modelId: string | null }) => void;
+}
+
+const shortcut = "M";
+const pinOf = (element: Element) => element.getAttribute("data-pin");
+const pinKey = ({ backendId, modelId }: Pick<ModelOption, "backendId" | "modelId">) => JSON.stringify([backendId, modelId]);
+
+/**
+ * Chooses a model, with the pinned ones on top. Pins belong to the workspace, so each picker shows the same ones.
+ * The focus moves into the list, because every line can have a second button for its pin.
+ */
+export function ModelPicker({ label, icon, catalog, pins, value, projectDefault, disabled = false, onChange }: Props) {
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const typeahead = useRef(new Typeahead());
+  /** The pin that was just used. Its line moves to another section, which would lose the focus. */
+  const moved = useRef<{ key: string; byPointer: boolean }>(undefined);
+  const [isOpen, setIsOpen] = useState(false);
+  /** `undefined` until the user decides. */
+  const [expanded, setExpanded] = useState<boolean>();
+  const [problem, setProblem] = useState("");
+  const { pinned, current, groups } = modelOptions(catalog, pins, value);
+  const isExpanded = expanded ?? pinned.length === 0;
+
+  // What an agent offers can change while its list is open.
+  useEffect(() => {
+    if (disabled) list.current!.hidePopover();
+  }, [disabled]);
+  useLayoutEffect(() => {
+    const pin = moved.current;
+    moved.current = undefined;
+    if (!pin || document.activeElement !== document.body) return;
+    const target = [...list.current!.querySelectorAll<HTMLElement>("[data-pin]")].find((element) => pinOf(element) === pin.key);
+    // A click keeps its place in the list, so the next model can be pinned right away.
+    target?.focus({ preventScroll: pin.byPointer });
+  }, [pins]);
+
+  /** The lines that the arrows reach, in the order on screen. */
+  const stops = () => [...list.current!.querySelectorAll<HTMLElement>(".model:enabled:not(details:not([open]) *), summary")];
+  const enter = () => {
+    const targets = stops();
+    (targets.find((element) => element.ariaPressed === "true") ?? targets[0] ?? list.current!).focus();
+  };
+  const close = () => list.current!.hidePopover();
+  const toggle = () => {
+    if (isOpen) return close();
+    // The source anchors the list to the button.
+    list.current!.showPopover({ source: button.current! });
+    enter();
+  };
+
+  const pin = async (option: ModelOption, isPinned: boolean, byPointer: boolean) => {
+    if (option.modelId === null) return;
+    setProblem("");
+    // The full list stays open for the next pin, and shows where an unpinned model went.
+    setExpanded(isExpanded || !isPinned);
+    moved.current = { key: pinKey(option), byPointer };
+    const result = await window.octave.pinModel({ backendId: option.backendId, modelId: option.modelId }, isPinned).catch(() => undefined);
+    if (result?.status === "accepted") return;
+    moved.current = undefined;
+    setProblem(`${option.name} was not ${isPinned ? "pinned" : "unpinned"}. Try again.`);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const { key, altKey, ctrlKey, metaKey, shiftKey, repeat, timeStamp, nativeEvent } = event;
+    if (nativeEvent.isComposing) return;
+    if (key === "Enter" && (repeat || metaKey || ctrlKey)) {
+      // Neither a held key nor the shortcut that sends may choose the line under the focus.
+      event.preventDefault();
+      return;
+    }
+    if (altKey || ctrlKey || metaKey) return;
+    if (key === "Escape") {
+      // Closes the list only, not the dialog around it.
+      event.preventDefault();
+      close();
+      return;
+    }
+    const targets = stops();
+    const line = document.activeElement?.closest(".model-line")?.querySelector<HTMLElement>(".model") ?? (document.activeElement as HTMLElement);
+    const isTyping = typeahead.current.isTyping(timeStamp);
+    if (key.length === 1 && (key !== " " || isTyping)) {
+      event.preventDefault();
+      const names = targets.map((element) => element.querySelector(".name")?.textContent ?? undefined);
+      targets[typeahead.current.find(key, timeStamp, names, targets.indexOf(line))]?.focus();
+      return;
+    }
+    if (shiftKey) return;
+    if (key === "Home") targets[0]?.focus();
+    else if (key === "End") targets.at(-1)?.focus();
+    else if (key === "ArrowDown" || key === "ArrowUp") {
+      const isAhead = (element: HTMLElement) => (line.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const others = targets.filter((element) => element !== line);
+      const next = key === "ArrowDown" ? (others.find(isAhead) ?? others[0]) : (others.findLast((element) => !isAhead(element)) ?? others.at(-1));
+      next?.focus();
+    } else return;
+    event.preventDefault();
+  };
+
+  const renderModel = (name: string, isChosen: boolean, isDisabled: boolean, choose: () => void, source?: string) => (
+    <button
+      type="button"
+      className="model"
+      aria-pressed={isChosen}
+      disabled={isDisabled}
+      onClick={() => {
+        close();
+        if (!isChosen) choose();
+      }}
+    >
+      <span className="check" aria-hidden>{isChosen && "✓"}</span>
+      <span className="name">{name}</span>
+      {source && <small>{source}</small>}
+    </button>
+  );
+  const renderOption = (option: ModelOption, showSource = false) => {
+    const isPinned = pinned.includes(option);
+    const action = `${isPinned ? "Unpin" : "Pin"} ${option.name}`;
+    const isChosen = value !== null && isSameModel(option, value);
+    return (
+      <div key={pinKey(option)} className="model-line">
+        {renderModel(option.name, isChosen, option.disabled, () => onChange({ backendId: option.backendId, modelId: option.modelId }), showSource ? option.source : undefined)}
+        {option.isPinnable && (
+          <button type="button" className="pin" data-pin={pinKey(option)} aria-label={action} title={action} aria-pressed={isPinned} onClick={(event) => void pin(option, !isPinned, event.detail > 0)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden><path d="M14 3l7 7-3 1-4 5v4L4 10h4l5-4zM9 15l-6 6" /></svg>
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        role="combobox"
+        className="select compact"
+        aria-label={label}
+        title={`${label} (${shortcutHint(shortcut)})`}
+        data-shortcut={shortcut}
+        aria-keyshortcuts={shortcutKeys(shortcut)}
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        aria-controls={`${id}-list`}
+        // Tells the browser that a press on this button is not one outside the list.
+        popoverTarget={`${id}-list`}
+        disabled={disabled}
+        onClick={(event) => {
+          // Opened here instead, so the focus is in the list before the next key.
+          event.preventDefault();
+          toggle();
+        }}
+        onKeyDown={(event) => {
+          if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          event.preventDefault();
+          if (isOpen) enter();
+          else toggle();
+        }}
+      >
+        {icon}
+        <span>{modelName(catalog, projectDefault?.isChosen ? projectDefault.agent : value) ?? "Choose model"}</span>
+        <kbd aria-hidden>{shortcutHint(shortcut)}</kbd>
+        <Icon name="down" />
+      </button>
+      <div
+        id={`${id}-list`}
+        ref={list}
+        popover="auto"
+        role="dialog"
+        aria-label={label}
+        tabIndex={-1}
+        className="popover options model-picker"
+        onKeyDown={onKeyDown}
+        onBeforeToggle={(event) => {
+          const willOpen = event.newState === "open";
+          setIsOpen(willOpen);
+          typeahead.current.reset();
+          if (willOpen) return;
+          setExpanded(undefined);
+          setProblem("");
+        }}
+        // React passes this on to parents, and a popover around the field would take it for its own.
+        onToggle={(event) => event.stopPropagation()}
+        onBlur={({ relatedTarget, currentTarget }) => {
+          if (relatedTarget && relatedTarget !== button.current && !currentTarget.contains(relatedTarget)) close();
+        }}
+      >
+        {projectDefault && (
+          <div className="model-line">
+            {renderModel(`Project default · ${modelName(catalog, projectDefault.agent) ?? "Not set"}`, projectDefault.isChosen && projectDefault.agent !== null, projectDefault.agent === null, projectDefault.onChoose)}
+          </div>
+        )}
+        {problem && <p role="alert">{problem}</p>}
+        {pinned.length > 0 && (
+          <div role="group" aria-label="Pinned models">
+            <div className="heading" aria-hidden>Pinned</div>
+            {pinned.map((option) => renderOption(option, true))}
+          </div>
+        )}
+        {current && (
+          <div role="group" aria-label="Current model">
+            <div className="heading" aria-hidden>Current</div>
+            {renderOption(current, true)}
+          </div>
+        )}
+        <details
+          open={isExpanded}
+          // The focused line can end up below the edge while the list grows.
+          onTransitionEnd={({ currentTarget }) => currentTarget.contains(document.activeElement) && document.activeElement!.scrollIntoView({ block: "nearest" })}
+        >
+          <summary
+            onClick={(event) => {
+              event.preventDefault();
+              setExpanded(!isExpanded);
+            }}
+          >
+            All models
+          </summary>
+          {groups.map(({ backendId, name, options }) => (
+            <div key={backendId} role="group" aria-label={name}>
+              <div className="heading" aria-hidden>{name}</div>
+              {options.map((option) => renderOption(option))}
+            </div>
+          ))}
+        </details>
+      </div>
+    </>
+  );
+}

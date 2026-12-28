@@ -397,6 +397,11 @@ export class Core {
           this.#store.saveDefaultAgent(command.agent);
           return [{ type: "default-agent.changed", defaultAgent: command.agent }];
         });
+      case "model.pin":
+        return this.#accept(() => {
+          this.#store.setPinned(command.model, command.isPinned);
+          return [{ type: "pinned-models.changed", pinnedModels: this.#store.pinnedModels() }];
+        });
       case "decision.save": {
         const { decision } = command;
         const existing = this.#store.findDecision(decision.id);

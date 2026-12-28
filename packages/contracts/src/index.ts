@@ -18,7 +18,7 @@ export * from "./quota.ts";
 export * from "./review.ts";
 export * from "./steering.ts";
 export * from "./usage.ts";
-import type { AgentCatalog, AgentDefault, AgentSelection, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
+import type { AgentCatalog, AgentDefault, AgentSelection, ModelRef, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefExportCommand, type BriefResults, type BriefWork } from "./brief.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import type { DesignComment } from "./design-comments.ts";
@@ -142,6 +142,8 @@ export interface WorkspaceSnapshot {
   sidebarOrders?: Record<string, string[]>;
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
+  /** Kept at the top of every model picker, oldest first. Also those that no agent offers at the moment. */
+  pinnedModels: ModelRef[];
   memorySettings: MemorySettings;
 }
 
@@ -158,6 +160,7 @@ export type WorkspaceChange =
   /** Removed by the user, or sent. Also those on code and on mockups. */
   | { type: "comments.removed"; commentIds: string[] }
   | { type: "default-agent.changed"; defaultAgent: AgentDefault }
+  | { type: "pinned-models.changed"; pinnedModels: ModelRef[] }
   | { type: "quota.changed"; quota: AgentQuota }
   | SteerChange
   | IdeasChange
@@ -231,6 +234,7 @@ export type CoreCommand =
   | { type: "discussion.link"; discussionId: string; projectIds: string[]; researchProjectIds?: string[] }
   | { type: "discussion.choose-agent"; discussionId: string; agent: AgentSelection | null }
   | { type: "default-agent.save"; agent: AgentDefault }
+  | { type: "model.pin"; model: ModelRef; isPinned: boolean }
   | { type: "decision.save"; decision: DecisionRecord }
   | { type: "comment.save"; comment: PassageComment }
   | { type: "comment.remove"; discussionId: string; commentId: string }
@@ -273,6 +277,7 @@ export interface CommandResults extends IdeasResults, BriefResults, DesignsResul
   "discussion.link": ChangeResult<"unknown-discussion" | "unknown-project">;
   "discussion.choose-agent": ChangeResult<"unknown-discussion">;
   "default-agent.save": ChangeResult;
+  "model.pin": ChangeResult;
   "decision.save": ChangeResult<"unknown-discussion" | "unknown-source">;
   "comment.save": ChangeResult<"unknown-discussion" | "unknown-source" | "already-sent">;
   "comment.remove": ChangeResult<"unknown-discussion">;
@@ -321,6 +326,7 @@ export interface OctaveBridge {
   linkDiscussion(discussionId: string, projectIds: string[], researchProjectIds?: string[]): Promise<CommandResults["discussion.link"]>;
   chooseAgent(discussionId: string, agent: AgentSelection | null): Promise<CommandResults["discussion.choose-agent"]>;
   saveDefaultAgent(agent: AgentDefault): Promise<CommandResults["default-agent.save"]>;
+  pinModel(model: ModelRef, isPinned: boolean): Promise<CommandResults["model.pin"]>;
   saveDecision(decision: DecisionRecord): Promise<CommandResults["decision.save"]>;
   saveComment(comment: PassageComment): Promise<CommandResults["comment.save"]>;
   removeComment(discussionId: string, commentId: string): Promise<CommandResults["comment.remove"]>;
@@ -562,6 +568,12 @@ export function parseCommand(value: unknown): Command {
     case "default-agent.save":
       fields("agent");
       return { type: "default-agent.save", agent: parseAgent(input["agent"]) };
+    case "model.pin": {
+      fields("model", "isPinned");
+      const model = object(input["model"], "backendId", "modelId");
+      if (typeof input["isPinned"] !== "boolean") throw new InvalidCommandError("Invalid pin");
+      return { type: "model.pin", model: { backendId: parseId(model["backendId"], "backendId"), modelId: parseId(model["modelId"], "modelId") }, isPinned: input["isPinned"] };
+    }
     case "decision.save":
       fields("decision");
       return { type: "decision.save", decision: parseDecision(input["decision"]) };

@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   branchNameOf,
+  defaultDelivery,
   resolveAgent,
   type AgentSelection,
   type Completion,
   type CompletionCommand,
   type CompletionIssue,
-  type CompletionLook,
   type CompletionResults,
   type MergePreview,
   type RepositoryDelivery,
@@ -26,7 +26,6 @@ import { inodeOf } from "../worktrees/paths.ts";
 import { isInArguments } from "../worktrees/processes.ts";
 import { commitEdits, pendingEdits } from "./commit-edits.ts";
 import { lookAtDestination, type Block, type Destination } from "./destination.ts";
-import { listIgnored } from "./ignored.ts";
 import { combine, countCommits, findIdentity, isAncestor, makeCommit, markOf, mergeBase, moveDestination, treeOf, type Combined } from "./merge-git.ts";
 import { askForCommit, askForResolution } from "./messages.ts";
 import type { MergeIntent, StoredCompletion } from "./store.ts";
@@ -95,7 +94,7 @@ export class Completions {
     switch (command.type) {
       case "completion.choose-mode": {
         const { repositoryId } = implementation;
-        const known = this.#host.store.completions.delivery(repositoryId) ?? { targetRef: null, removesCheckout: false };
+        const known = this.#host.store.completions.delivery(repositoryId) ?? defaultDelivery;
         return this.#keepDelivery(repositoryId, { ...known, mode: command.mode });
       }
       case "completion.choose-target":
@@ -109,7 +108,7 @@ export class Completions {
       case "completion.discard":
         return this.#discard(implementation);
       case "completion.clean-up":
-        return this.#startCleanUp(implementation, command.ignoredVersion);
+        return this.#startCleanUp(implementation);
       case "completion.keep":
         return this.#keep(implementation);
       case "completion.ask-commit":
@@ -174,22 +173,12 @@ export class Completions {
     const { completion, branch } = implementation;
     const access = this.#accessTo(implementation);
     if (!access || branch === null) return { status: "rejected", reason: "not-prepared" };
-    if (completion) {
-      const canRemove = completion.status === "merged" && completion.cleanup.state !== "removed";
-      const path = canRemove ? await this.#readyPath(access) : undefined;
-      const look: CompletionLook = { status: "started", branch, targetRef: completion.targetRef, completion, ignored: path === undefined ? null : await listIgnored(path, this.#host.store, implementation).catch(() => null) };
-      return { status: "found", look };
-    }
+    if (completion) return { status: "found", look: { status: "started", branch, targetRef: completion.targetRef, completion } };
     const inspection = await access.worktrees.inspect(access.key);
     const { preview, outcome } = await this.#examine(implementation, inspection);
     if (outcome) this.#shown.set(implementation.id, outcome);
     else this.#shown.delete(implementation.id);
     return { status: "found", look: { status: "open", preview } };
-  }
-
-  async #readyPath({ worktrees, key }: Access) {
-    const inspection = await worktrees.inspect(key).catch(() => undefined);
-    return inspection?.state === "ready" ? inspection.binding.path : undefined;
   }
 
   /** Reads everything again. The token covers all that a person agrees to, so a merge can tell whether anything is different. */
@@ -215,7 +204,6 @@ export class Completions {
       blocked: null,
       token: null,
       uncommitted: null,
-      ignored: null,
       checkout: inspection.state === "ready" ? binding.path : null,
     };
     let outcome: Examined["outcome"];
@@ -229,7 +217,6 @@ export class Completions {
       return { preview, outcome, destination };
     }
 
-    preview.ignored = await listIgnored(binding.path, this.#host.store, implementation);
     await this.#examineCheckout(binding, preview, block);
     if (!preview.uncommitted && head === binding.base) block({ code: "no-commits", message: "There is no commit yet, so there is nothing to merge." });
     if (delivery?.mode === "manual") block({ code: "manual", message: `This repository is merged by hand, for example with a pull request. Octave changes nothing in ${targetName}.` });
@@ -269,7 +256,7 @@ export class Completions {
       const edits = preview.uncommitted;
       if (!preview.blocked && destination) {
         if (!(await findIdentity(binding.path))) block(missingIdentity);
-        else edits.commitToken = tokenOf(["commit", id, binding.path, inodeOf(binding.path), binding.branch, head, targetRef, target, destination, edits.version, preview.ignored.version]);
+        else edits.commitToken = tokenOf(["commit", id, binding.path, inodeOf(binding.path), binding.branch, head, targetRef, target, destination, edits.version]);
       }
       block({ code: "uncommitted", message: edits.count === 1 ? "One file has changes that are not committed." : `${edits.count} files have changes that are not committed.`, files: edits.files, count: edits.count });
     }
@@ -347,7 +334,7 @@ export class Completions {
     }
   }
 
-  async #mergeOnce(implementation: StoredImplementation, { operationId, token, removesCheckout, ignoredVersion }: Extract<CompletionCommand, { type: "completion.merge" }>): Promise<CompletionResults["completion.merge"]> {
+  async #mergeOnce(implementation: StoredImplementation, { operationId, token, removesCheckout }: Extract<CompletionCommand, { type: "completion.merge" }>): Promise<CompletionResults["completion.merge"]> {
     const { store, isBusy, implementations } = this.#host;
     const { id, discussionId, scope } = implementation;
     await this.#recovered;
@@ -386,7 +373,7 @@ export class Completions {
         if (isBusy(discussionId) || implementations.isBusy(discussionId)) return stale;
         const intent: MergeIntent = { id: operationId, implementationId: id, kind, sourceRef: `refs/heads/${preview.branch}`, source, targetRef, target, result, tree };
         this.#change(id, () => {
-          store.completions.add(intent, { state: removesCheckout ? "pending" : "none", ignoredVersion });
+          store.completions.add(intent, removesCheckout ? "pending" : "none");
           store.implementations.update(id, { targetRef });
         });
         this.#host.record("completion.started", { implementationId: id, discussionId, reason: kind });
@@ -492,17 +479,17 @@ export class Completions {
 
   // Tidying up
 
-  #startCleanUp({ id, completion }: StoredImplementation, ignoredVersion: string | null): CompletionResults["completion.clean-up"] {
+  #startCleanUp({ id, completion }: StoredImplementation): CompletionResults["completion.clean-up"] {
     if (completion?.status !== "merged" || completion.cleanup.state === "removed") return notApplicable;
     if (this.#cleanups.has(id)) return { status: "accepted" };
-    this.#change(id, () => this.#host.store.completions.update(completion.operationId, { cleanup: "pending", cleanupIssue: null, ...(ignoredVersion !== null && { ignoredVersion }) }));
+    this.#change(id, () => this.#host.store.completions.update(completion.operationId, { cleanup: "pending", cleanupIssue: null }));
     void this.#cleanUp(id);
     return { status: "accepted" };
   }
 
   #keep({ id, completion }: StoredImplementation): CompletionResults["completion.keep"] {
     if (completion?.status !== "merged" || completion.cleanup.state !== "pending" || this.#cleanups.has(id)) return notApplicable;
-    this.#change(id, () => this.#host.store.completions.update(completion.operationId, { cleanup: "kept", cleanupIssue: null, ignoredVersion: null }));
+    this.#change(id, () => this.#host.store.completions.update(completion.operationId, { cleanup: "kept", cleanupIssue: null }));
     return { status: "accepted" };
   }
 
@@ -523,7 +510,7 @@ export class Completions {
       const access = this.#accessTo(store.implementations.find(id)!);
       if (!access) throw new WorktreeError("records-unreadable", "Octave cannot use its folder for checkouts.");
       await implementations.free(id);
-      await access.worktrees.cleanup(access.key, (binding) => requireDelivered(stored, binding, store, store.implementations.find(id)!));
+      await access.worktrees.cleanup(access.key, (binding) => requireDelivered(stored, binding));
     } catch (error) {
       if (this.#isClosed) return;
       if (error instanceof WorktreeError) issue = { code: error.blockers[0]?.code ?? error.code, message: error.message };
@@ -609,7 +596,6 @@ export class Completions {
   }
 }
 
-type Access = NonNullable<ReturnType<Implementations["accessTo"]>>;
 type Outcome = { status: Exclude<Completion["status"], "merging"> | "not-merged"; issue?: CompletionIssue };
 
 const notApplicable = { status: "rejected", reason: "not-applicable" } as const;
@@ -617,15 +603,10 @@ const asDuplicate = (answer: CompletionResults["completion.merge"]) => (answer.s
 const tokenOf = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /** Runs right before the removal. Being clean is not enough: the work has to be where the person sent it. */
-async function requireDelivered({ sourceRef, source, targetRef, result, ignoredVersion }: StoredCompletion, { path, repository: { commonDir } }: WorktreeBinding, store: Store, implementation: StoredImplementation) {
+async function requireDelivered({ sourceRef, source, targetRef, result }: StoredCompletion, { repository: { commonDir } }: WorktreeBinding) {
   const refuse = (code: CleanupBlockerCode, message: string) => new WorktreeError("cleanup-refused", `The checkout stays. ${message}`, { blockers: [{ code, message }] });
   const name = branchNameOf(targetRef);
   if ((await commitOf(commonDir, sourceRef)) !== source) throw refuse("branch-advanced", `${branchNameOf(sourceRef)} has other commits than the ones that were merged.`);
   const target = await commitOf(commonDir, targetRef);
   if (target === undefined || !(await isAncestor(commonDir, result, target))) throw refuse("not-integrated", `${name} does not have the merged work any more.`);
-  const ignored = await listIgnored(path, store, implementation);
-  if (ignored.personalCount > 0 && ignored.version !== ignoredVersion) {
-    const names = ignored.personal.slice(0, 5).join(", ");
-    throw refuse("ignored-files", `It has ignored files that Git cannot bring back: ${names}${ignored.personalCount > 5 ? ` and ${ignored.personalCount - 5} more` : ""}.`);
-  }
 }

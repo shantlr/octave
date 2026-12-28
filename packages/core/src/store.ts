@@ -1,7 +1,7 @@
 import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type ModelRef, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -582,6 +582,15 @@ export class Store {
     this.#run(`INSERT INTO workspace_settings (only_row, default_agent) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET default_agent = excluded.default_agent`, toJson(agent));
   }
 
+  pinnedModels() {
+    return this.#all(`SELECT backend_id AS backendId, model_id AS modelId FROM pinned_models ORDER BY rowid`) as ModelRef[];
+  }
+
+  setPinned({ backendId, modelId }: ModelRef, isPinned: boolean) {
+    if (isPinned) this.#run(`INSERT INTO pinned_models (backend_id, model_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, backendId, modelId);
+    else this.#run(`DELETE FROM pinned_models WHERE backend_id = ? AND model_id = ?`, backendId, modelId);
+  }
+
   historyTools(discussionId: string, active: () => boolean) {
     return historyTools(this.#database, discussionId, active);
   }
@@ -636,6 +645,7 @@ export class Store {
       ...(orders.length && { sidebarOrders: Object.fromEntries(orders.map(({ id, sidebar_order }) => [id, JSON.parse(sidebar_order)])) }),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       defaultAgent: this.defaultAgent(),
+      pinnedModels: this.pinnedModels(),
     };
   }
 

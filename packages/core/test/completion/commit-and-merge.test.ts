@@ -49,7 +49,6 @@ test("commit and merge respects a staged removal even when the ignored local fil
   git(checkout, "rm", "--cached", "price.txt");
   write(checkout, { ".gitignore": "price.txt\n", "price.txt": "local only\n" });
   const preview = await octave.preview(discussionId);
-  expect(preview.ignored?.personal).toContain("price.txt");
   const token = preview.uncommitted!.commitToken!;
   expect(await merge(octave, discussionId, { token })).toMatchObject({ status: "merged" });
   expect(git(root, "ls-tree", "HEAD", "price.txt")).toBe("");
@@ -98,7 +97,7 @@ test("a conflict after committing keeps the new commit and leaves the destinatio
 });
 
 test("asks the agent to commit exactly the files that were shown", async () => {
-  const { octave, checkout, discussionId } = await prepared();
+  const { octave, checkout, discussionId, branch } = await prepared();
   write(checkout, { "a b.txt": "1\n", "price.txt": "12\n" });
   const { version } = (await octave.preview(discussionId)).uncommitted!;
   write(checkout, { "late.txt": "1\n" });
@@ -109,8 +108,7 @@ test("asks the agent to commit exactly the files that were shown", async () => {
   expect(await ask("commit-1", version)).toMatchObject({ status: "accepted", duplicate: true });
   await eventually(() => octave.agent.runs.length === 2, "the agent");
   const { prompt } = octave.agent.runs.at(-1)!;
-  expect(prompt).toContain('- "a b.txt"');
-  expect(prompt).toContain('- "price.txt"');
+  expect(prompt).toContain(`Commit the listed changes on ${branch} with a clear message. Skip generated artifacts. Don’t modify files or push.\n\n- "price.txt"\n- "a b.txt"`);
   expect(prompt).not.toContain("late.txt");
   // Nothing was staged by Octave.
   expect(git(checkout, "diff", "--cached", "--name-only")).toBe("");
