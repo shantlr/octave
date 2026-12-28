@@ -696,11 +696,13 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   await expect(again.page.locator(".reply-designs button")).toHaveText([/Created · A1/, /Updated · A1/, /Created · B1/]);
 });
 
+const warningRequest = "Could we add a button to this warning so the agent can check what went wrong?";
+
 test("quick replies send ordinary messages beneath a working Studio card", async ({ lab }) => {
   const octave = await lab.open("quick");
   await openDiagnostics(octave);
   await resize(octave, 1360, 840);
-  await octave.message.fill("Could we add a button to this warning so the agent can check what went wrong?");
+  await octave.message.fill(warningRequest);
   await send(octave, 2);
   const choice = button(octave, "Use this wording");
   await expect(octave.reply.last()).toContainText("investigation");
@@ -713,6 +715,12 @@ test("quick replies send ordinary messages beneath a working Studio card", async
   await octave.page.reload();
   await openDiagnostics(octave);
   await expect(choice).toBeVisible();
+  await expect(octave.message).toHaveValue("");
+  await octave.message.click();
+  await expect(octave.message).toBeFocused();
+  await expect(choice).toBeVisible();
+  await expect(choice).toBeInViewport();
+  await octave.screenshot("quick-focused");
   await octave.message.fill("Wait");
   await expect(choice).toHaveCount(0);
   await octave.message.fill("");
@@ -733,11 +741,47 @@ test("quick replies send ordinary messages beneath a working Studio card", async
   await expect(action).toHaveText("Checking…");
   await octave.screenshot("quick-studio");
   await toggle(octave).click();
+  await octave.message.click();
+  await octave.page.getByTestId("thread").focus();
+  await expect(octave.message).not.toBeFocused();
+  await expect(choice).toBeVisible();
+  await octave.message.click();
+  await expect(octave.message).toBeFocused();
   await choice.click();
   await expect(choice).toHaveCount(0);
   await expect(octave.page.locator(".bubble").last()).toHaveText("Use this wording");
   await octave.finishLatest(answerSteps);
   await expect(choice).toHaveCount(0);
   await expect(approvals(octave)).toHaveCount(0);
+  await expect(octave.page.locator(".bubble").filter({ hasText: /^Use this wording$/ })).toHaveCount(1);
   await octave.screenshot("quick-sent");
+});
+
+test("quick replies stay visible with comments and send them with the reply", async ({ lab }) => {
+  const octave = await lab.open("quick-comments");
+  await openDiagnostics(octave);
+  await resize(octave, 1360, 840);
+  await octave.message.fill(warningRequest);
+  await send(octave, 4);
+  const choice = button(octave, "Use this wording");
+  await expect(choice).toBeVisible();
+  await octave.reply.last().getByText("Ask agent to check", { exact: true }).dblclick();
+  await octave.page.getByRole("textbox", { name: "Comment", exact: true }).fill("Shorten this");
+  await expect(choice).toBeVisible();
+  await button(octave, /^Add comment/).click();
+  const remove = button(octave, "Remove comment: Shorten this");
+  await expect(remove).toBeVisible();
+  await expect(choice).toBeVisible();
+  await octave.screenshot("quick-comment");
+  await octave.message.fill("Wait");
+  await expect(choice).toHaveCount(0);
+  await octave.message.fill("");
+  await expect(choice).toBeVisible();
+  await choice.click();
+  await expect(remove).toHaveCount(0);
+  const sent = octave.page.locator(".bubble").filter({ hasText: "Use this wording" });
+  await expect(sent).toHaveCount(1);
+  await expect(sent).toContainText("Shorten this");
+  await octave.finishLatest(answerSteps);
+  await octave.screenshot("quick-comment-sent");
 });
