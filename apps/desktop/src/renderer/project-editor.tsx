@@ -1,3 +1,4 @@
+import { newDiscussion } from "./shortcuts.ts";
 import { maxTitleLength, projectColors, type Discussion, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
@@ -28,7 +29,7 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
   const canSave = name.trim() !== "" && !isSaving;
 
   return (
-    <Dialog label={project ? "Project settings" : "New project"} className="editor" isChanged={JSON.stringify([edited, repositories]) !== JSON.stringify([original, originalRepositories])} onClose={onClose}>
+    <Dialog shortcuts={!project && !workspace.projects.length ? [{ ...newDiscussion, editing: true, run: onClose }] : []} label={project ? "Project settings" : "New project"} className="editor" isChanged={JSON.stringify([edited, repositories]) !== JSON.stringify([original, originalRepositories])} onClose={onClose}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();

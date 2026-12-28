@@ -1,8 +1,9 @@
+import { Popover } from "./ui/popover.tsx";
 import type { AgentCatalog, AgentDefault, ModelRef } from "@octave/contracts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./controls.tsx";
 import { isSameModel, modelName, modelOptions, type ModelOption } from "./model-options.ts";
-import { shortcutHint, shortcutKeys } from "./shortcuts.ts";
+import { pickerKeys, shortcutHint, shortcutKeys } from "./shortcuts.ts";
 import { Typeahead } from "./typeahead.ts";
 import "./model-picker.css";
 
@@ -182,10 +183,10 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
         <kbd aria-hidden>{shortcutHint(shortcut)}</kbd>
         <Icon name="down" />
       </button>
-      <div
+      <Popover
         id={`${id}-list`}
         ref={list}
-        popover="auto"
+        allow={pickerKeys}
         role="dialog"
         aria-label={label}
         tabIndex={-1}
@@ -243,7 +244,7 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
             </div>
           ))}
         </details>
-      </div>
+      </Popover>
     </>
   );
 }

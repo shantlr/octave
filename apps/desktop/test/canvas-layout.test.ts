@@ -1,6 +1,7 @@
 import type { DesignRevision } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { canvasCommand } from "../src/renderer/studio/canvas-command.ts";
+import { readPress, resolve } from "../src/renderer/ui/resolve.ts";
+import { canvasBindings, type CanvasCommand } from "../src/renderer/studio/canvas-command.ts";
 import { cardsWithThumbnail, centerOn, firstLook, fitAll, followLayout, layoutOf, maxThumbnails, panBy, resized, reveal, revealChild, zoomAt, type Camera, type CanvasLayout, type Point, type Rect } from "../src/renderer/studio/canvas-layout.ts";
 
 const revision = (directionId: string, number = 1): DesignRevision => ({ id: `${directionId}${number}`, directionId, discussionId: "d", number, parentId: null, title: "", source: { kind: "paste" }, createdAt: "" });
@@ -168,7 +169,14 @@ test("only cards on screen have a picture, and never more than the limit", () =>
 });
 
 test("keys with a modifier, a held V and text that is being composed are left alone", () => {
-  const key = (key: string, change = {}) => canvasCommand({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, repeat: false, ...change });
+  const key = (key: string, change = {}) => {
+    const press = readPress({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, repeat: false, ...change }, true);
+    if (!press) return;
+    let command: CanvasCommand | undefined;
+    const result = resolve([{ name: "canvas", bindings: canvasBindings(value => { command = value; }) }], { ...press, editing: false });
+    if (result.reason === "matched") result.binding.run();
+    return command;
+  };
   expect(["v", "V", "0", "+", "=", "-", "x"].map((name) => key(name))).toEqual(["toggle", "toggle", "fit", "in", "in", "out", undefined]);
   expect([key("+", { shiftKey: true }), key("+", { repeat: true })]).toEqual(["in", "in"]);
   for (const change of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }, { defaultPrevented: true }, { repeat: true }, { shiftKey: true }]) expect(key("v", change)).toBeUndefined();

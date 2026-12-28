@@ -1,7 +1,7 @@
 import type { Discussion, WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
-import { isMac, isSendShortcut } from "./shortcuts.ts";
+import { send, isMac } from "./shortcuts.ts";
 
 function busySessions(workspace?: WorkspaceSnapshot) {
   const busy = new Set<string>();
@@ -98,11 +98,7 @@ export function useSessionClose(workspace: WorkspaceSnapshot | undefined, stoppe
       setError("");
       setLeaving(false);
     }}>
-      <Dialog label="Close discussion" className="session-close" onClose={dismiss} onKeyDown={event => {
-        if (!isSendShortcut(event)) return;
-        event.preventDefault();
-        confirm();
-      }}>
+      <Dialog label="Close discussion" className="session-close" onClose={dismiss} shortcuts={[{ ...send, editing: true, run: confirm }]}>
         <h2>{selection ? "Close discussion?" : "Session still open"}</h2>
         {selection && <>
           <p className="lead">{selection.parent.title}</p>

@@ -1,10 +1,10 @@
+import { useShortcuts } from "../ui/keys.ts";
 import { maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
 import { Select } from "../select.tsx";
-import { isMac } from "../shortcuts.ts";
 import { FileTree } from "./file-tree.tsx";
 import { useNotes } from "./notes.tsx";
 import { OpenFile } from "./open-file.tsx";
@@ -42,16 +42,7 @@ export function ReviewPane(props: PaneProps) {
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.key.toLowerCase() !== "w") return;
-      if (event.metaKey !== isMac || event.ctrlKey === isMac || event.altKey || event.shiftKey || document.querySelector("dialog[open]")) return;
-      event.preventDefault();
-      props.onClose();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [props.onClose]);
+  useShortcuts("workspace", [{ key: "w", mod: true, editing: true, run: props.onClose }]);
 
   return (
     <>
@@ -86,13 +77,21 @@ function Review({ discussionId, review, reload, isStopped, wantedId, onHandled, 
 
   const navigation = useReviewNavigation({ discussionId, review, isStopped, narrow, notes, wantedId, onHandled, onReport: setReport });
   const { repository, completion, isStarted, isResult, source, look, files, path, comments, shown, outdated } = navigation;
+  useShortcuts(root, [false, true].map(shift => ({
+    key: "d", shift, run: () => {
+      const current = reviewViews.indexOf(navigation.view);
+      const next = reviewViews.at((current + (shift ? -1 : 1)) % reviewViews.length)!;
+      navigation.showView(next);
+      if (document.activeElement?.closest(".views")) root.current?.querySelector<HTMLElement>(`.views [data-view="${next}"]`)?.focus();
+    },
+  })));
   const states = useCommentStates(discussionId, look?.changes, review.comments);
   const viewedCount = files.filter(({ change }) => change?.viewed === "yes").length;
   const changeCount = look?.changes?.files.length ?? 0;
   const draftCount = review.comments.filter(({ isAdded }) => isAdded).length;
 
   return (
-    <div ref={root} className="review" onKeyDown={navigation.onKeyDown}>
+    <div ref={root} className="review">
       <header>
         <div className="origin-discussion">
           <small>{review.isImplementation ? "Implementation · Review code" : "Review for"}{review.discussion.isClosed && (review.isImplementation ? " · Closed" : " the closed discussion")}</small>

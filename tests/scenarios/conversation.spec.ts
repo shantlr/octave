@@ -514,10 +514,13 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
     await expect(pane).toBeVisible();
 
     await octave.message.fill("Keep these words");
+    await octave.message.press("ArrowLeft");
     await page.keyboard.press("Escape");
     await expect(pane).toHaveCount(0);
     await expect(octave.message).toHaveValue("Keep these words");
     await expect(octave.message).toBeFocused();
+    await page.keyboard.type("!");
+    await expect(octave.message).toHaveValue("Keep these word!s");
     await octave.screenshot("file-pane-closed-with-escape");
   });
   await reply.getByRole("button", { name: "Enlarge logo.png" }).click();

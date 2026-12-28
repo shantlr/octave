@@ -1,5 +1,5 @@
-import { reviewViews, type ReviewState, type ReviewView } from "@octave/contracts";
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { type ReviewState, type ReviewView } from "@octave/contracts";
+import { useEffect, useMemo, useState } from "react";
 import type { ReviewSource } from "../completion/completion-bar.tsx";
 import { useCompletion } from "../completion/use-completion.ts";
 import type { Notes } from "./notes.tsx";
@@ -85,18 +85,6 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
   const previous = index < 0 ? files.at(-1) : files[index - 1];
   const next = files[index + 1];
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
-    if (event.target.closest("input, textarea, select, [contenteditable]")) return;
-    if (event.key.toLowerCase() !== "d" || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing || event.defaultPrevented || event.repeat) return;
-    event.preventDefault();
-    const current = reviewViews.indexOf(place.view);
-    const next = reviewViews.at((current + (event.shiftKey ? -1 : 1)) % reviewViews.length)!;
-    showView(next);
-    // Keep the focus outline on the active view when using the shortcut from a view button.
-    if (event.target.closest(".views")) event.currentTarget.querySelector<HTMLElement>(`.views [data-view="${next}"]`)?.focus();
-  };
-
   /** A comment was opened from the discussion. Its repository and its file come first. */
   useEffect(() => {
     const wanted = review.comments.find(({ id }) => id === wantedId);
@@ -145,7 +133,7 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
     chooseSource: (value: ReviewSource) => value === source ? onReport("") : navigate({ source: value }),
     look, lookNow, rootFolder, files, comments, path, openFile, shown, outdated, refresh, markViewed,
     stalePath: shown?.file && shown.file.version !== change?.version ? shown.path : undefined,
-    view: place.view, showView, onKeyDown,
+    view: place.view, showView,
     isTreeOpen, toggleTree: () => setIsTreeOpen(!isTreeOpen),
     previous: previous && (() => void openFile(previous.path)),
     next: next && (() => void openFile(next.path)),

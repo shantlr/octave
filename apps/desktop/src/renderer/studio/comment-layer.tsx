@@ -72,17 +72,10 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
     ask({ type: "pick" });
   };
 
-  useStudioKeys(
-    ({ key, metaKey, ctrlKey, altKey, shiftKey, repeat, isComposing, defaultPrevented }) => {
-      if (metaKey || ctrlKey || altKey || shiftKey || repeat || isComposing || defaultPrevented) return undefined;
-      return key.toLowerCase() === "c" ? "toggle" : key === "Escape" ? "leave" : undefined;
-    },
-    (command) => {
-      if (disabled || (command === "leave" && !isOn)) return false;
-      toggle(command === "toggle" ? !isOn : false);
-      return true;
-    },
-  );
+  useStudioKeys(disabled ? [] : [
+    { key: "c", run: () => toggle(!isOn) },
+    ...(isOn ? [{ key: "Escape", run: () => toggle(false) }] : []),
+  ]);
 
   // Only when the person starts or closes a note. A discussion that opens in this state leaves the focus where it is.
   const before = useRef({ isOn, noteId: note?.comment.id });

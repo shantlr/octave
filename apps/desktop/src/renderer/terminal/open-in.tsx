@@ -1,3 +1,4 @@
+import { Popover } from "../ui/popover.tsx";
 import type { Destination, DestinationId } from "@octave/contracts/terminal";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
@@ -61,13 +62,13 @@ export function OpenInMenu({ discussionId, control: { popover, apps, message, se
   };
 
   return (
-    <div ref={popover} popover="auto" className="popover menu open-in" aria-label="Open in" role="group" aria-busy={isBusy} onKeyDown={move}>
+    <Popover ref={popover} className="popover menu open-in" aria-label="Open in" role="group" aria-busy={isBusy} onKeyDown={move}>
       {apps.map(({ id, name }) => (
         <button key={id} type="button" onClick={() => void launch(id)}>
           {name}
         </button>
       ))}
       {message && <p role="alert">{message}</p>}
-    </div>
+    </Popover>
   );
 }

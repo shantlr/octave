@@ -1,3 +1,5 @@
+import { settingsKey } from "./shortcuts.ts";
+import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
 import { emptyBrief, resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
@@ -81,16 +83,10 @@ export function App() {
     if (isReady) void window.octave.reportReady();
   }, [isReady]);
 
-  useEffect(() => {
-    const open = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "," || !(event.metaKey || event.ctrlKey)) return;
-      event.preventDefault();
-      const id = crypto.randomUUID();
-      setOpened((current) => (current.some(({ isLeaving }) => !isLeaving) ? current : replacePanel(current, { type: "settings", page: { section: "agents" } }, id)));
-    };
-    window.addEventListener("keydown", open);
-    return () => window.removeEventListener("keydown", open);
-  }, []);
+  useShortcuts("workspace", [{ ...settingsKey, editing: true, run: () => {
+    const id = crypto.randomUUID();
+    setOpened(current => replacePanel(current, { type: "settings", page: { section: "agents" } }, id));
+  } }]);
 
   const setPanel = (next: Panel | undefined) => {
     const id = crypto.randomUUID();
@@ -234,7 +230,6 @@ export function App() {
           ideas.clearJump();
           select(discussionId);
         }}
-        newDialogOpen={panel?.type === "discussion" || (panel?.type === "project" && !panel.project && !workspace?.projects.length)}
         onNewProject={() => setPanel({ type: "project" })}
         onNewDiscussion={openNewDiscussion}
         onSettings={(page) => setPanel({ type: "settings", page })}

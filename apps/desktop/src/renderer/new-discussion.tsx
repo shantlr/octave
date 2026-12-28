@@ -1,5 +1,5 @@
 import { findSelectionProblem, maxGoalLength, maxMessageLength, resolveAgent, type AgentDefault, type AgentSelection, type WorkspaceSnapshot } from "@octave/contracts";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAttachments } from "./attachments.tsx";
 import { Dialog } from "./controls.tsx";
 import { DiscussionModel } from "./discussion-model.tsx";
@@ -7,8 +7,10 @@ import { DiscussionProjects, modifier } from "./discussion-projects.tsx";
 import { LaunchRepositoryFields, useLaunchRepository } from "./implementation/launch-repository.tsx";
 import { explainLaunch } from "./implementation/words.ts";
 import { Select } from "./select.tsx";
-import { followShortcut, isMac, isSendShortcut } from "./shortcuts.ts";
+import { ariaKeys, newDiscussion, send } from "./shortcuts.ts";
 import "./new-discussion.css";
+
+const switchMode = { key: "i", mod: true };
 
 interface Props {
   workspace: WorkspaceSnapshot;
@@ -84,33 +86,24 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
     }
   }
 
-  function shortcut(event: KeyboardEvent<HTMLDialogElement>) {
-    if (saving || event.defaultPrevented || event.nativeEvent.isComposing) return;
-    if (review && event.key === "Escape" && !event.currentTarget.querySelector(":popover-open")) {
-      event.preventDefault();
-      edit(true);
-      return;
-    }
-    if (event.altKey || event.metaKey !== isMac || event.ctrlKey === isMac) return;
-    if (followShortcut(event) || event.shiftKey) return;
-    const key = event.key.toUpperCase();
-    const step = key === "ARROWUP" ? -1 : key === "ARROWDOWN" ? 1 : 0;
+  const cycle = (step: number) => {
     const index = projects.findIndex(({ id }) => id === projectId);
-    const next = step ? (index + step + projects.length) % projects.length : Number(key) - 1;
-    const target = projects[next];
+    const target = projects[(index + step + projects.length) % projects.length];
     if (target) pick(target.id);
-    else if (key === "I") {
-      if (!event.repeat) edit(!implementation);
-    } else if (isSendShortcut(event)) {
-      // An open list still shows a choice that is not made.
-      if (!event.repeat && !event.currentTarget.querySelector(".options:popover-open")) submit.current?.click();
-    } else return;
-    event.preventDefault();
-  }
+  };
 
   return (
     <Dialog label={implementation ? "New implementation" : "New discussion"} className="discussion-start"
-      isChanged={!!prompt || choice !== undefined || projectId !== initialProjectId} onKeyDown={shortcut}
+      isChanged={!!prompt || choice !== undefined || projectId !== initialProjectId} pickers={!saving}
+      shortcuts={[
+        { ...newDiscussion, editing: true, disabled: saving, run: onClose },
+        { ...send, editing: true, disabled: saving, run: () => submit.current?.click() },
+        { ...switchMode, editing: true, disabled: saving, run: () => edit(!implementation) },
+        { key: "ArrowUp", mod: true, editing: true, disabled: saving, repeat: true, run: () => cycle(-1) },
+        { key: "ArrowDown", mod: true, editing: true, disabled: saving, repeat: true, run: () => cycle(1) },
+        ...projects.slice(0, 9).map(({ id }, index) => ({ key: String(index + 1), mod: true, editing: true, disabled: saving, run: () => pick(id) })),
+        ...(review ? [{ key: "Escape", editing: true, disabled: saving, run: () => edit(true) }] : []),
+      ]}
       onClose={() => !saving && onClose()}>
       <form inert={saving} {...attachments.events} onSubmit={(event) => { event.preventDefault(); void start(); }}>
         <DiscussionProjects projects={projects} selected={projectId} onPick={pick} />
@@ -127,7 +120,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
                   Implementation
                 </button>
               </div>
-              <button type="button" aria-label="Switch mode" aria-keyshortcuts={isMac ? "Meta+I" : "Control+I"} onClick={() => edit(!implementation)}><kbd>{modifier}I</kbd></button>
+              <button type="button" aria-label="Switch mode" aria-keyshortcuts={ariaKeys(switchMode)} onClick={() => edit(!implementation)}><kbd>{modifier}I</kbd></button>
             </div>
             <textarea id="discussion-prompt" ref={input} autoFocus hidden={review} maxLength={attachments.maxLength}
               aria-label={implementation ? "Implementation goal" : "First message"}
@@ -173,7 +166,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
               setChoice(value);
               if (!review) input.current?.focus();
             }} />
-            <button ref={submit} className="primary" disabled={disabled} aria-keyshortcuts={isMac ? "Meta+Enter" : "Control+Enter"}>
+            <button ref={submit} className="primary" disabled={disabled} aria-keyshortcuts={ariaKeys(send)}>
               {action}<kbd aria-hidden>{modifier}↵</kbd>
             </button>
           </footer>

@@ -1,27 +1,30 @@
+import { chord, readPress, type Shortcut } from "./ui/resolve.ts";
 import type { KeyboardEvent } from "react";
 
 // Decided once, so the key that works is always the key that is shown.
 export const isMac = navigator.platform.startsWith("Mac");
-export const sendKey = isMac ? "⌘Enter" : "Ctrl+Enter";
+export const settingsKey = { key: ",", mod: true };
+export const newDiscussion = { key: "n", mod: true };
+export const send = { key: "Enter", mod: true };
+const picker = (key: string) => ({ key, mod: true, shift: true });
+export const pickerKeys = ["M", "L"].map(picker);
+
+export function label({ key, mod, shift }: Shortcut) {
+  return (isMac ? (shift ? "⇧" : "") + (mod ? "⌘" : "") : (mod ? "Ctrl+" : "") + (shift ? "Shift+" : "")) +
+    (key.length === 1 ? key.toUpperCase() : key);
+}
+
+export function ariaKeys({ key, mod, shift }: Shortcut) {
+  return (mod ? (isMac ? "Meta+" : "Control+") : "") + (shift ? "Shift+" : "") + (key.length === 1 ? key.toUpperCase() : key);
+}
+
+export const sendKey = label(send);
 
 /** Finishes what is being written: a message or a comment. While text is being composed, every key belongs to the input method. */
-export function isSendShortcut({ key, metaKey, ctrlKey, altKey, shiftKey, nativeEvent }: KeyboardEvent) {
-  return key === "Enter" && !nativeEvent.isComposing && !altKey && !shiftKey && metaKey === isMac && ctrlKey === !isMac;
+export function isSendShortcut(event: KeyboardEvent) {
+  const press = readPress(event.nativeEvent, isMac);
+  return !!press && chord(press) === chord(send);
 }
 
-/** For a button with a letter of its own inside a dialog. */
-export const shortcutHint = (letter: string) => (isMac ? "⇧⌘" : "Ctrl+Shift+") + letter;
-export const shortcutKeys = (letter: string) => `${isMac ? "Meta" : "Control"}+Shift+${letter}`;
-
-/** Clicks the button in this dialog that shows the pressed shortcut. Says whether there is one. */
-export function followShortcut(event: KeyboardEvent<HTMLElement>) {
-  if (!event.shiftKey || event.altKey || event.metaKey !== isMac || event.ctrlKey === isMac || !/^[a-z]$/i.test(event.key)) return false;
-  const button = event.currentTarget.querySelector<HTMLButtonElement>(`[data-shortcut="${event.key.toUpperCase()}"]`);
-  if (!button) return false;
-  event.preventDefault();
-  if (!event.repeat) {
-    button.focus();
-    button.click();
-  }
-  return true;
-}
+export const shortcutHint = (letter: string) => label(picker(letter));
+export const shortcutKeys = (letter: string) => ariaKeys(picker(letter));
