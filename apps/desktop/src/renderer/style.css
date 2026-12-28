@@ -255,6 +255,11 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 ::highlight(comment-overlap) { background-color: #c3bbff; color: #282546; }
 ::highlight(comment-open) { background-color: #b3a9fb; color: #1d1a3d; }
 .note { position: absolute; z-index: 3; width: min(356px, 100%); padding: 10px 12px; border: 1px solid var(--accent); border-radius: 14px; background: var(--paper); box-shadow: 0 10px 32px #21194c24; font-size: 13px; line-height: 1.45; }
+@media (prefers-reduced-motion: no-preference) {
+  /* A chosen comment takes the place of a card that is already there, so it does not fade in again. */
+  .note:not([data-chosen]) { animation: note-enter 180ms var(--ease-out); }
+  @keyframes note-enter { from { opacity: 0; transform: translateY(var(--enter-from)); } }
+}
 .note textarea { display: block; width: 100%; height: 62px; padding: 2px 4px; resize: none; border: 0; outline: 0; background: none; font-size: 14px; }
 .note textarea::placeholder { color: var(--sub); }
 .note footer { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }

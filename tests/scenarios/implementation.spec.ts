@@ -123,7 +123,7 @@ test("a comment on a streaming implementation reply steers the same run", async 
   finishReply("\n\n[prices]: https://example.com/prices");
   await expect(reply.getByRole("link")).toHaveText("prices");
   await octave.page.getByRole("button", { name: "Edit comment: Include tax?", exact: true }).click();
-  await expect(octave.page.locator(".note blockquote")).toHaveText("Checking [prices].");
+  await expect(octave.page.getByRole("dialog", { name: "Passage comment" }).locator("blockquote")).toHaveText("Checking [prices].");
   await octave.screenshot("implementation-quote");
   await field.press("Escape");
   await octave.message.press("ControlOrMeta+Enter");

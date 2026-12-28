@@ -173,7 +173,7 @@ export function useCommenting({ surface = "replies", discussionId, comments, thr
         initialText={text.current}
         isSaving={isSaving}
         onText={edit}
-        onChoose={(comment) => void open({ type: "write", comment, isNew: false })}
+        onChoose={(comment) => void open({ type: "write", comment, isNew: false, isChosen: true })}
         onSave={() => void keep(true).then((isDone) => isDone && message.current?.focus())}
         onSaveIdea={onSaveIdea && (() => void saveIdea())}
         onCancel={() => {
@@ -197,6 +197,26 @@ export function useCommenting({ surface = "replies", discussionId, comments, thr
   };
 }
 
+const prefersStill = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** The note is over at once. Only a picture of it fades, which takes no clicks, keys or focus. Call it while the card is still on the page. */
+function fadeOut(card: HTMLElement) {
+  const column = card.parentElement!;
+  // It can be dismissed while it still appears, and goes on from there.
+  const { opacity, transform } = getComputedStyle(card);
+  queueMicrotask(() => {
+    // Effects also end without the card going away, and the whole discussion can go with it.
+    if (prefersStill.matches || card.isConnected || !column.isConnected) return;
+    const picture = card.cloneNode(true) as HTMLElement;
+    for (const name of ["role", "aria-label"]) picture.removeAttribute(name);
+    picture.ariaHidden = "true";
+    picture.inert = true;
+    picture.style.animation = "none";
+    column.append(picture);
+    picture.animate([{ opacity, transform }, { opacity: 0, transform }], { duration: 100, easing: "ease-out" }).onfinish = () => picture.remove();
+  });
+}
+
 interface NoteCardProps {
   note: Note;
   thread: RefObject<HTMLElement | null>;
@@ -215,6 +235,8 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
   const card = useRef<HTMLFormElement>(null);
   const [text, setText] = useState(initialText);
   const [isLost, setIsLost] = useState(false);
+  /** The chosen comment opens in the same place, so nothing fades. */
+  const hasChosen = useRef(false);
 
   useLayoutEffect(() => {
     let range: Range | undefined;
@@ -236,8 +258,10 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
     field.focus({ preventScroll: true });
     if (field instanceof HTMLTextAreaElement) field.setSelectionRange(field.value.length, field.value.length);
     const observer = new ResizeObserver(place);
-    for (const element of [thread.current!, card.current!, card.current!.offsetParent!]) observer.observe(element);
+    const element = card.current!;
+    for (const observed of [thread.current!, element, element.offsetParent!]) observer.observe(observed);
     return () => {
+      if (!hasChosen.current) fadeOut(element);
       observer.disconnect();
       changes.disconnect();
       clear?.();
@@ -248,6 +272,7 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
     <form
       ref={card}
       className="note"
+      data-chosen={(note.type === "write" && note.isChosen) || undefined}
       role="dialog"
       aria-label={note.type === "write" ? "Passage comment" : "Comments on this passage"}
       onSubmit={(event: FormEvent) => {
@@ -264,7 +289,10 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
         <>
           <small>Comments on this passage</small>
           {note.comments.map((option) => (
-            <button key={option.id} type="button" className="choice" onClick={() => onChoose(option)}>
+            <button key={option.id} type="button" className="choice" onClick={() => {
+              hasChosen.current = true;
+              onChoose(option);
+            }}>
               {option.text}
             </button>
           ))}
