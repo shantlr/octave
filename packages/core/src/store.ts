@@ -40,7 +40,7 @@ export interface StoredSession {
   providerSessionId: string | null;
 }
 
-const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, finished_ms AS finishedMs, outage, pause`;
+const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, finished_ms AS finishedMs, outage, pause, activity_count AS actionCount`;
 const liveStatuses = `('streaming', 'waiting', 'stopping')`;
 const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval`;
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
@@ -432,7 +432,13 @@ export class Store {
   }
 
   setRunStatus(id: string, status: RunStatus, failure: RunFailure | null = null) {
-    this.#run(`UPDATE runs SET status = ?, failure = ?, finished_ms = ? WHERE id = ?`, status, failure, isLive(status) ? null : Date.now(), id);
+    if (status === "completed") {
+      // The completed transcript only needs the count. Background output is now in the corresponding action.
+      this.#run(`UPDATE runs SET status = ?, failure = ?, finished_ms = ?, background_checks = CASE WHEN EXISTS (SELECT 1 FROM run_activity WHERE run_id = runs.id) THEN NULL ELSE background_checks END,
+        activity_count = (SELECT count(*) FROM run_activity WHERE run_id = ?) WHERE id = ?`, status, failure, Date.now(), id, id);
+    } else {
+      this.#run(`UPDATE runs SET status = ?, failure = ?, finished_ms = ? WHERE id = ?`, status, failure, isLive(status) ? null : Date.now(), id);
+    }
   }
 
   setOutage(id: string, outage: RunOutage | null) {
@@ -457,6 +463,21 @@ export class Store {
 
   setQuickReplies(id: string, labels: string[]) {
     this.#run("UPDATE runs SET quick_replies = ? WHERE id = ?", JSON.stringify(labels), id);
+  }
+
+  recordActivity(runId: string, item: NonNullable<Run["activity"]>[number], detail: string) {
+    this.#run(`INSERT INTO run_activity (run_id, call_id, title, status, detail) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(run_id, call_id) DO UPDATE SET title = excluded.title, status = excluded.status, detail = excluded.detail`,
+      runId, item.id, item.title, item.status, detail);
+  }
+
+  listActivity(runId: string) {
+    return this.#all("SELECT CAST(id AS TEXT) AS id, title, status FROM run_activity WHERE run_id = ? ORDER BY run_activity.id", runId) as NonNullable<Run["activity"]>;
+  }
+
+  activityDetail(runId: string, actionId: string) {
+    const row = this.#get("SELECT detail FROM run_activity WHERE run_id = ? AND id = ?", runId, actionId) as { detail: string } | undefined;
+    return row?.detail ?? null;
   }
 
   setChecks(id: string, checks: NonNullable<Run["checks"]>) {
@@ -763,7 +784,7 @@ function readSteer<Row extends { hold: QueueHold | null }>({ hold, ...steer }: R
 }
 
 function readRun(row: unknown): Run {
-  const { agent, effectiveAgent, usage, repliesJson, checksJson, finishedMs, outage: outageJson, pause: pauseJson, ...run } = row as { outage: string | null; pause: string | null; repliesJson: string | null; checksJson: string | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage" | "outage" | "pause"> & { agent: string; effectiveAgent: string | null; usage: string | null };
+  const { actionCount, agent, effectiveAgent, usage, repliesJson, checksJson, finishedMs, outage: outageJson, pause: pauseJson, ...run } = row as { actionCount: number | null; outage: string | null; pause: string | null; repliesJson: string | null; checksJson: string | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage" | "outage" | "pause"> & { agent: string; effectiveAgent: string | null; usage: string | null };
   const quickReplies = parseJson<string[]>(repliesJson);
   const checks = parseJson<NonNullable<Run["checks"]>>(checksJson);
   if (checks && finishedMs !== null) {
@@ -771,7 +792,7 @@ function readRun(row: unknown): Run {
   }
   const outage = parseJson<RunOutage>(outageJson);
   const pause = parseJson<RunPause>(pauseJson);
-  return { ...run, ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
+  return { ...run, ...(actionCount && { activityCount: actionCount }), ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
 }
 
 /** Runs from before the breakdown was kept only have their totals. */

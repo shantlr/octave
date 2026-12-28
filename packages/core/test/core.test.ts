@@ -299,6 +299,7 @@ test("recent activity updates in place and leaves no history after a run", () =>
   expect(runOf("s")?.activity).toEqual([{ id: "a", title: call.title, status: "completed" }]);
   send({ type: "completed", sequence: 3 });
   expect(runOf("s")?.activity).toBeUndefined();
+  expect(core.handle({ type: "activity.list", runId: runOf("s")!.id })).toEqual([]);
   core.close();
 });
 

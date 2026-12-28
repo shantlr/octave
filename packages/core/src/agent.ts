@@ -21,7 +21,7 @@ export type AgentMessage =
    */
   | { type: "session"; sequence: number; providerSessionId: string; effective: { modelId: string | null; thinkingId: string | null } | null }
   | { type: "text"; sequence: number; text: string; startsMessage?: boolean }
-  | { type: "activity"; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
+  | { type: "activity"; detail?: string; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
   | { type: "usage"; sequence: number; usage: RunUsage }
   /** Something only this backend has, such as a plan or a subagent, in the backend's own form. Bounded, but not checked for private text. */
   | { type: "native"; sequence: number; name: string; payload: unknown }

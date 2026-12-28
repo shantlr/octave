@@ -350,6 +350,10 @@ export class Core {
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return { status: "loaded", page: this.#store.history(discussionId, before) };
       }
+      case "activity.list":
+        return this.#store.listActivity(command.runId);
+      case "activity.detail":
+        return this.#store.activityDetail(command.runId, command.actionId);
       case "usage.get": {
         const usage = this.usageOf(command.runId);
         return usage ? { status: "loaded", usage } : { status: "rejected", reason: "unknown-run" };
@@ -1161,6 +1165,12 @@ export class Core {
           return [this.#runChanged(runId)];
         case "activity": {
           const { check } = message;
+          const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
+          const item = { id: message.activityId, title, status: message.status };
+          if (this.#implementations.find(run.discussionId)) {
+            const output = check ? [check.exitCode === undefined ? "" : `Exit ${check.exitCode}`, check.output].filter(Boolean).join("\n") : message.detail;
+            this.#store.recordActivity(runId, item, storableText([output ? title : message.tool, output || title].join("\n")));
+          }
           if (check) {
             const checks = run.checks ?? [];
             const index = checks.findIndex(({ id }) => id === check.id);
@@ -1171,8 +1181,6 @@ export class Core {
             return [this.#runChanged(runId)];
           }
           const recent = this.#activity.get(runId) ?? [];
-          const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
-          const item = { id: message.activityId, title, status: message.status };
           this.#activity.set(runId, [item, ...recent.filter(({ id }) => id !== item.id)].slice(0, 5));
           return [this.#runChanged(runId)];
         }
@@ -1339,8 +1347,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, quickReplies, checks, outage, pause } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, activityCount, quickReplies, checks, outage, pause } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

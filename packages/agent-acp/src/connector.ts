@@ -236,6 +236,7 @@ export class AcpConnector implements AgentConnector {
     const roots = research ? run.researchRoots : undefined;
     const adapter = this.#options.start(research ? researching(provider, roots) : provider, cwd, run);
     const session = new Session({
+      keepActivityDetails: !!run.workspace,
       ...(roots && { researchRoots: roots }),
       ...(run.homeRootCount !== undefined && { homeRootCount: run.homeRootCount }),
       ...(role && { role }),

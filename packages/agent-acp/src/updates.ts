@@ -1,6 +1,7 @@
+import type { BackgroundCheck } from "@octave/contracts";
 import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
-import { ContentBlock, SessionUpdate, type ToolCallUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import { ContentBlock, SessionUpdate, ToolCallContent, type ToolCallUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { BackendId } from "./backends.ts";
 import { effectOf } from "./effects.ts";
 import type { SessionEvent } from "./events.ts";
@@ -24,6 +25,8 @@ export class Updates {
   readonly #emit: (event: SessionEvent) => void;
   readonly #cwd: string;
   readonly #backendId: BackendId;
+  readonly #keepDetails: boolean;
+  readonly #output = new Map<string, string>();
   readonly #calls = new Map<string, ToolCallUpdate>();
   readonly #activities = new Map<string, SessionEvent>();
   readonly #messages = new Map<string, string>();
@@ -32,10 +35,18 @@ export class Updates {
   #lastMessageId: string | undefined;
   readonly counts: UpdateCounts = { received: 0, duplicates: 0, ignored: 0 };
 
-  constructor(emit: (event: SessionEvent) => void, cwd: string, backendId: BackendId) {
+  constructor(emit: (event: SessionEvent) => void, cwd: string, backendId: BackendId, keepDetails = false) {
+    this.#keepDetails = keepDetails;
     this.#emit = emit;
     this.#backendId = backendId;
     this.#cwd = cwd;
+  }
+
+  terminalFinished({ id, exitCode, output }: BackgroundCheck) {
+    if (!this.#keepDetails) return;
+    this.#output.set(id, [exitCode === undefined ? "" : `Exit ${exitCode}`, output].filter(Boolean).join("\n"));
+    const call = this.#calls.get(id);
+    if (call && (call.status === "completed" || call.status === "failed")) this.#updateCall(call);
   }
 
   apply(update: SessionUpdate) {
@@ -48,7 +59,10 @@ export class Updates {
       if (text.length > known.length && text.startsWith(known)) this.#addText(update.messageId, text.slice(known.length));
       else this.counts.duplicates += 1;
     } else if (SessionUpdate.isToolCallUpdate(update)) this.#updateCall(update);
-    else if (ignored.has(update.sessionUpdate)) this.counts.ignored += 1;
+    else if (this.#keepDetails && SessionUpdate.isToolCallContentChunk(update)) {
+      const text = displayText(update.content);
+      if (text) this.#output.set(update.toolCallId, ((this.#output.get(update.toolCallId) ?? "") + text).slice(0, maxPayload + 1));
+    } else if (ignored.has(update.sessionUpdate)) this.counts.ignored += 1;
     else this.#passOn(update);
   }
 
@@ -73,7 +87,14 @@ export class Updates {
     const call = { ...this.#calls.get(update.toolCallId), ...given } as ToolCallUpdate;
     this.#calls.set(update.toolCallId, call);
     const status = call.status === "completed" ? "completed" : call.status === "failed" || call.status === "cancelled" ? "failed" : "running";
-    const event: SessionEvent = { type: "activity", activityId: call.toolCallId, tool: call.name ?? call.kind ?? "tool", title: shortenPaths(call.title ?? "", this.#cwd).slice(0, 500), status, effect: effectOf(call, this.#backendId) };
+    const detail = this.#keepDetails && status !== "running"
+      ? shortenPaths(call.content?.map(displayText).filter(Boolean).join("\n") || this.#output.get(call.toolCallId) || "", this.#cwd)
+      : "";
+    const event: SessionEvent = {
+      type: "activity", activityId: call.toolCallId, tool: call.name ?? call.kind ?? "tool",
+      title: shortenPaths(call.title ?? "", this.#cwd).slice(0, 500), status, effect: effectOf(call, this.#backendId),
+      ...(detail && { detail: detail.length > maxPayload ? detail.slice(0, maxPayload) + "…" : detail }),
+    };
     if (isDeepStrictEqual(this.#activities.get(call.toolCallId), event)) {
       this.counts.duplicates += 1;
       return;
@@ -97,4 +118,11 @@ export class Updates {
 /** Codex names files by their full path, which says a lot about this computer and nothing about the work. */
 export function shortenPaths(text: string, cwd: string) {
   return text.replaceAll(`${cwd}/`, "").replaceAll(cwd, ".").replaceAll(homedir(), "~");
+}
+
+// Only the adapter's display content, never raw arguments or response objects.
+function displayText(part: ToolCallContent) {
+  if (ToolCallContent.isContent(part) && ContentBlock.isText(part.content)) return part.content.text;
+  if (ToolCallContent.isDiff(part)) return part.patch?.text;
+  return undefined;
 }

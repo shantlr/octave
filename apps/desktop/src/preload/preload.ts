@@ -35,6 +35,8 @@ const bridge: OctaveBridge = {
   saveSidebarOrder: (projectId, discussionIds) => send({ type: "sidebar.order", projectId, discussionIds }),
   saveSidebarWidth: (width) => send({ type: "sidebar.resize", width }),
   getHistory: (discussionId, before) => send({ type: "history.get", discussionId, before }),
+  listActivity: (runId) => send({ type: "activity.list", runId }),
+  activityDetail: (runId, actionId) => send({ type: "activity.detail", runId, actionId }),
   getUsage: (runId) => send({ type: "usage.get", runId }),
   createProject: ({ id: projectId, name, color, agentOverride }, discussionId) => send({ type: "project.create", projectId, discussionId, name, color, agentOverride }),
   setProjectPermissions: (projectId, auto, runId) => send({ type: "project.permissions", projectId, auto, ...(runId !== undefined && { runId }) }),

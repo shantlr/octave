@@ -179,6 +179,7 @@ export interface Run {
   id: string;
   discussionId: string;
   submissionId: string;
+  activityCount?: number;
   status: RunStatus;
   /** Only set for `failed`. */
   failure: RunFailure | null;

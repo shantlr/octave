@@ -47,7 +47,7 @@ export class BackgroundChecks {
     };
     const finish = (check: BackgroundCheck) => {
       this.#terminals.delete(check.id);
-      if (!this.#pending.delete(check.id)) return;
+      if (!this.#pending.delete(check.id)) return check;
       check.ended = Date.now();
       this.#awaitingReply = true;
       this.#requested = false;

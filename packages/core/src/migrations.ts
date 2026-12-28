@@ -328,6 +328,16 @@ export const migrations: readonly string[] = [
    ALTER TABLE new_steers RENAME TO steers;
    CREATE INDEX open_steers ON steers (discussion_id) WHERE status <> 'read' AND resolution IS NULL;`,
   turnsMigration,
+  `ALTER TABLE runs ADD COLUMN activity_count INTEGER;
+   CREATE TABLE run_activity (
+     id INTEGER PRIMARY KEY,
+     run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+     call_id TEXT NOT NULL,
+     title TEXT NOT NULL,
+     status TEXT NOT NULL,
+     detail TEXT NOT NULL,
+     UNIQUE(run_id, call_id)
+   ) STRICT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

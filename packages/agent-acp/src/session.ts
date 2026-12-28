@@ -47,6 +47,7 @@ export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { 
 
 export interface SessionOptions {
   role?: SessionRole;
+  keepActivityDetails?: boolean;
   researchRoots?: string[];
   homeRootCount?: number;
   provider: Provider;
@@ -186,7 +187,7 @@ export class Session {
         if (event.text.trim()) this.#checks.replied();
       }
       this.#emit(event);
-    }, options.cwd, options.provider.backendId);
+    }, options.cwd, options.provider.backendId, options.keepActivityDetails);
     // Its verdicts also reach a session that is over, because the text belongs to a person.
     this.#steering = new Steering(options.provider.steering, (submissionId, verdict, isRepeated) => {
       const startsRun = verdict === "read" && !isRepeated && this.#startTurnIfOver();
@@ -413,7 +414,8 @@ export class Session {
     // Only its provider can send these.
     else if (SessionUpdate.isAgentMessageChunk(update) || SessionUpdate.isAgentThoughtChunk(update)) this.#setLost(false);
     if (this.#turn && this.#prompt && !this.#stopRequest && this.#options.provider.backendId === "claude-code") {
-      this.#checks.apply(update, event => this.#emit(event));
+      const finished = this.#checks.apply(update, event => this.#emit(event));
+      if (finished) this.#updates.terminalFinished(finished);
     }
     if (SessionUpdate.isStateUpdate(update)) {
       clearTimeout(this.#reportTimer);
