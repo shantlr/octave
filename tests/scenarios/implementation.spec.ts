@@ -1698,6 +1698,66 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   expect((await workspace(octave)).implementations).toHaveLength(1);
 });
 
+for (const [size, checks] of [["short", 2], ["long", 60]] as const) {
+  test(`the handoff keeps a ${size} brief in place while it fades out`, async ({ lab, agents }) => {
+    const octave = await open(lab, agents, `fade-${size}`, createApp(lab));
+    const { page } = octave;
+    await button(octave, "Handoff").click();
+    await button(octave, "Edit brief").click();
+    await page.getByRole("textbox", { name: "Brief" }).fill(`Show the currency next to each price.\n\n## Acceptance checks\n${Array.from({ length: checks }, (_, index) => `- Price ${index + 1} shows its currency.`).join("\n")}`);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(button(octave, "Approve & start")).toBeEnabled();
+
+    const handoff = page.locator("dialog.compact-brief");
+    const scrolled = await handoff.locator("article").evaluate((article) => {
+      article.scrollTop = 200;
+      return article.scrollTop;
+    });
+    expect(scrolled).toBe(size === "long" ? 200 : 0);
+    // Offsets leave out the scale of the fade.
+    const layout = () => handoff.evaluate((element) => ({
+      size: [element.offsetWidth, element.offsetHeight],
+      parts: [...element.querySelectorAll(":scope > :is(header, article, footer)")].map((part: any) => [part.localName, part.offsetLeft, part.offsetTop, part.offsetWidth, part.offsetHeight]),
+      scrolled: element.querySelector("article")!.scrollTop,
+    }));
+    const before = await layout();
+    expect(before.parts.map(([name]) => name)).toEqual(["header", "article", "footer"]);
+    await octave.screenshot(`handoff-${size}-open`);
+
+    // Holds the fade from its first frame, so the test does not depend on timing.
+    await handoff.evaluate((element) => {
+      const hold = () => {
+        if (element.open) return element.ownerDocument.defaultView!.requestAnimationFrame(hold);
+        for (const animation of element.getAnimations({ subtree: true })) animation.pause();
+        element.dataset["held"] = "";
+      };
+      hold();
+    });
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(handoff).toHaveAttribute("data-held");
+    const opacities: number[] = [];
+    for (const time of [0, 16, 40, 100, 175, 240]) {
+      opacities.push(await handoff.evaluate((element, currentTime) => {
+        for (const animation of element.getAnimations({ subtree: true })) animation.currentTime = currentTime;
+        return Number(element.ownerDocument.defaultView!.getComputedStyle(element).opacity);
+      }, time));
+      expect(await layout(), `${time} ms into the fade`).toEqual(before);
+      const folder = process.env["OCTAVE_SCREENSHOTS"];
+      if (folder && time === 40) await page.screenshot({ path: join(folder, `handoff-${size}-fading.png`) });
+    }
+    expect(opacities[0]).toBe(1);
+    expect(opacities).toEqual(opacities.toSorted((a, b) => b - a));
+    expect(opacities.at(-1)).toBeLessThan(0.1);
+    await handoff.evaluate((element) => {
+      for (const animation of element.getAnimations({ subtree: true })) animation.play();
+    });
+    await expect(handoff).toHaveCount(0);
+    const claude = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
+    await claude.message(1);
+    await octave.quit();
+  });
+}
+
 test("reopening an active implementation keeps its checkout until the runner releases it", async ({ lab, agents }) => {
   const original = await open(lab, agents, "active", createApp(lab));
   await openQuickFix(original, "Check the currency");

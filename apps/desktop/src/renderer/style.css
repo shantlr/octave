@@ -430,8 +430,9 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 @media (forced-colors: active) { .options [data-active] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .dialog textarea { display: block; padding: 9px 11px; line-height: 1.45; resize: none; }
 
-/* Position and overflow repeat what the browser gives only to an open modal, so nothing jumps while one fades out. */
-.dialog { position: fixed; inset: 0; margin: auto; overflow: auto; padding: 0; border: 0; border-radius: 20px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); color: inherit; background: var(--paper); box-shadow: 0 24px 80px #17183030; }
+/* Position and overflow repeat what the browser gives only to an open modal, so nothing jumps while one fades out.
+   For the same reason only `display` may depend on `[open]`. The fade keeps that one until its end, but no other layout. */
+.dialog { flex-direction: column; position: fixed; inset: 0; margin: auto; overflow: auto; padding: 0; border: 0; border-radius: 20px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); color: inherit; background: var(--paper); box-shadow: 0 24px 80px #17183030; }
 .dialog::backdrop { background: #16153142; }
 /* Both ways take equally long, so the shade stays even when one dialog replaces another. */
 .dialog, .dialog::backdrop { opacity: 0; transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out), overlay 250ms allow-discrete, display 250ms allow-discrete; }
@@ -566,7 +567,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .session-close label:has(:disabled) small { color: var(--accent); }
 .session-note { color: var(--sub); font-size: 12px; margin-top: 12px; }
 .bulk-close { max-height: 92dvh; }
-.bulk-close[open] { display: flex; flex-direction: column; }
+.bulk-close[open] { display: flex; }
 .bulk-close > :is(h2, p, footer, .bulk-children) { flex: none; }
 .bulk-close h2 { line-height: 1.5; }
 .bulk-close p { margin: 8px 0; font-size: 13px; color: var(--sub); }

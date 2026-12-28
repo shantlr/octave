@@ -9,7 +9,7 @@
   overflow-wrap: anywhere;
 }
 .compact-brief::backdrop { background: #20213938; backdrop-filter: blur(3px); }
-.compact-brief[open] { display: flex; flex-direction: column; }
+.compact-brief[open] { display: flex; }
 .compact-brief > :not(article) { flex: none; }
 .compact-brief header, .compact-brief nav, .compact-brief small, .compact-brief section, .compact-brief .inline-design, .inline-design span { display: flex; align-items: center; gap: 5px; }
 .compact-brief header { min-height: 61px; padding: 14px 62px 14px 22px; border-bottom: 1px solid var(--line); gap: 8px; }

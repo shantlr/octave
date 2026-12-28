@@ -1391,7 +1391,19 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
 
   await confirmation.getByRole("button", { name: "Hide" }).click();
   await expect(total).toHaveText("Close 144 sessions");
+  // The parts stay below each other in the first frame of the fade.
+  const parts = await confirmation.evaluateHandle((node: any) => {
+    const tops = () => [...node.children].map(({ offsetTop }) => offsetTop);
+    const open = tops();
+    const closing = new Promise<number[]>((resolve) => {
+      const look = () => node.open ? node.ownerDocument.defaultView.requestAnimationFrame(look) : resolve(tops());
+      look();
+    });
+    return { open, closing };
+  });
   await page.keyboard.press("Escape");
+  const { open, closing } = await parts.evaluate(async ({ open, closing }) => ({ open, closing: await closing }));
+  expect(closing).toEqual(open);
   await expect(page.locator("dialog")).toHaveCount(0);
   expect(await openTitles()).toEqual(before);
   await expect(page.locator(".close-selected")).toHaveText("Close 50 sessions");
