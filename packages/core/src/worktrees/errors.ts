@@ -21,6 +21,7 @@ export type WorktreeCode =
   | "branch-collision"
   | "branch-in-use"
   | "branch-missing"
+  | "commit-missing"
   | "branch-changed"
   | "directory-occupied"
   | "checkout-missing"

@@ -77,7 +77,8 @@ function control(action: AgentControl): AgentStats {
 
 function answer(id: number, command: CoreQuestion) {
   if (command.type === "storage.inspect" || command.type === "storage.cleanup") {
-    void getRunning().core.storage(command.type === "storage.cleanup").then(
+    const { core } = getRunning();
+    void (command.type === "storage.cleanup" ? core.cleanUpStorage() : core.storage()).then(
       result => send({ type: "result", id, result }),
       () => send({ type: "error", id, message: "Storage unavailable" }),
     );

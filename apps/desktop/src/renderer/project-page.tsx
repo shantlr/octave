@@ -1,7 +1,8 @@
 import type { WorkspaceData } from "./workspace-state.ts";
-import { defaultDelivery, maxTitleLength, type Project } from "@octave/contracts";
+import { defaultDelivery, maxTitleLength, overrideCleanup, type CleanupKind, type CleanupWait, type Project } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DeliveryFields } from "./completion/delivery-fields.tsx";
+import { CleanupOverrideFields } from "./cleanup-fields.tsx";
 import { GitTab } from "./commits/git-tab.tsx";
 import { Icon, Tile } from "./controls.tsx";
 import { ProjectOptions } from "./project-editor.tsx";
@@ -94,6 +95,11 @@ function ProjectForm({ project, workspace, drafts, setDraft, onSave, disabled }:
     const reset = !next.busy && !next.problem && JSON.stringify([next.project, next.repositories]) === JSON.stringify([project, original]);
     setDraft(project.id, reset ? undefined : next);
   };
+  const chooseCleanup = (kind: CleanupKind, wait: CleanupWait | null) => {
+    const { cleanup: _, ...others } = edited;
+    const cleanup = overrideCleanup(edited.cleanup, kind, wait);
+    update({ project: { ...others, ...(cleanup && { cleanup }) } });
+  };
   const replace = (index: number, repo: RepositoryChoice) => update({ repositories: repositories.with(index, repo) });
 
   async function choose(next: RepositoryChoice[], index: number) {
@@ -149,6 +155,10 @@ function ProjectForm({ project, workspace, drafts, setDraft, onSave, disabled }:
             </div>
           ))}
           <button type="button" className="add-path" onClick={() => update({ repositories: [...repositories, { name: "", path: "" }] })}><Icon name="plus" />Add repository</button>
+        </section>
+        <h2>Cleanup</h2>
+        <section className="project-box" aria-label="Cleanup">
+          <CleanupOverrideFields override={edited.cleanup} timing={workspace.cleanupTiming} onChange={chooseCleanup} />
         </section>
         <footer>
           {problem ? <span role="alert">{problem}</span> : <small role="status">{saved ? "Changes saved" : repositories.some(repo => !repo.name) ? "Confirm new paths in the folder picker when saving." : ""}</small>}

@@ -7,6 +7,7 @@ import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
 import { StartupError } from "./errors.ts";
 import { IdeaStore } from "./ideas/store.ts";
+import { CleanupStore } from "./cleanup/store.ts";
 import { CompletionStore } from "./completion/store.ts";
 import { ImplementationStore } from "./implementations/store.ts";
 import { MemoryStore } from "./memory/capture/store.ts";
@@ -75,6 +76,7 @@ export class Store {
   readonly memory: MemoryStore;
   readonly lifecycle: LifecycleStore;
   readonly completions: CompletionStore;
+  readonly cleanup: CleanupStore;
 
   constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false) {
     this.#database = open(path);
@@ -100,6 +102,7 @@ export class Store {
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
     this.designComments = new DesignCommentStore(this.#database);
+    this.cleanup = new CleanupStore(this.#database);
     this.completions = new CompletionStore(this.#database);
     this.review = new ReviewStore(this.#database, this.completions);
     this.implementations = new ImplementationStore(this.#database, this.completions);
@@ -775,6 +778,7 @@ export class Store {
       commitDetailsWidth: commits?.width ?? null,
       defaultAgent: this.defaultAgent(),
       pinnedModels: this.pinnedModels(),
+      cleanupTiming: this.cleanup.timing(),
     };
   }
 
@@ -785,7 +789,11 @@ export class Store {
 
   #projects(where = "", ...values: SQLInputValue[]) {
     const rows = this.#all(`SELECT id, name, color, agent_override AS agentOverride, auto_permissions AS auto FROM projects ${where} ORDER BY position, rowid`, ...values) as (Omit<Project, "agentOverride"> & { auto: number; agentOverride: string | null })[];
-    return rows.map(({ auto, ...row }): Project => ({ ...row, ...(auto === 1 && { autoPermissions: true }), agentOverride: parseJson<NonNullable<ProjectAgentOverride>>(row.agentOverride) }));
+    const overrides = this.cleanup.overrides();
+    return rows.map(({ auto, ...row }): Project => {
+      const cleanup = overrides.get(row.id);
+      return { ...row, ...(auto === 1 && { autoPermissions: true }), agentOverride: parseJson<NonNullable<ProjectAgentOverride>>(row.agentOverride), ...(cleanup && { cleanup }) };
+    });
   }
 
   #discussions(where = "", ...values: SQLInputValue[]) {

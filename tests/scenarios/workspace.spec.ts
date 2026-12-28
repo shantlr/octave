@@ -54,9 +54,11 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
     await octave.screenshot("04-settings-agents");
     const settings = page.getByRole("navigation", { name: "Settings" });
     await settings.getByRole("button", { name: "Storage" }).click();
-    await expect(page.getByText("Transcript images", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Clean up now" }).click();
-    await expect(page.getByText("Cleanup complete.")).toBeVisible();
+    await expect(field(page, "Compress closed discussions")).toHaveText("After 24 hours");
+    await expect(field(page, "Delete merged branches")).toHaveText("After 7 days");
+    await expect(page.getByLabel("Usage")).toContainText("Merged branches ready to delete0");
+    // There is nothing to clean up yet.
+    await expect(page.getByRole("button", { name: "Clean up now" })).toBeDisabled();
     await octave.screenshot("storage");
     await settings.getByRole("button", { name: "Agents" }).click();
     // A backend without these controls clears them, and the first one does not get them back.

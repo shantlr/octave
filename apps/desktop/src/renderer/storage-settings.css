@@ -1,0 +1,17 @@
+.storage-settings {
+  > .lead { margin: 5px 0 0; }
+  .settings-page & > h3 { margin: 26px 0 10px; font-size: 14px; color: var(--ink); }
+
+  .box { border: 1px solid var(--line); border-radius: 11px; }
+  .field { grid-template-columns: minmax(0, 1fr) auto; gap: 20px; padding: 16px; }
+  .field + .field { border-top: 1px solid var(--line); }
+  .field small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--sub); }
+  .field > .select { width: 165px; }
+
+  dl { margin: 0; font-size: 13px; }
+  dl > div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+  .storage-actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+  .storage-actions [role="status"] { font-size: 12px; color: var(--sub); }
+}

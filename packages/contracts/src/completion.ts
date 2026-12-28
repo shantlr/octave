@@ -123,6 +123,8 @@ export type CompletionCommand =
   /** Deletes the checkout with its ignored files. */
   | { type: "completion.clean-up"; discussionId: string }
   | { type: "completion.keep"; discussionId: string }
+  /** Makes the checkout again after it was removed, and its branch when that is gone too. */
+  | { type: "completion.restore"; discussionId: string }
   | { type: "completion.ask-commit"; discussionId: string; submissionId: string; version: string }
   | { type: "completion.ask-check"; discussionId: string; submissionId: string; version: string }
   | { type: "completion.ask-resolution"; discussionId: string; submissionId: string; version: string };
@@ -147,6 +149,7 @@ export interface CompletionResults {
   "completion.discard": Changed<NoCompletion>;
   "completion.clean-up": Changed<NoCompletion>;
   "completion.keep": Changed<NoCompletion>;
+  "completion.restore": { status: "accepted" } | (Refused<NoCompletion | "failed"> & { message?: string });
   "completion.ask-commit": SubmitResult | Refused<NoCompletion | "stale" | "no-agent">;
   "completion.ask-check": CompletionResults["completion.ask-commit"];
   "completion.ask-resolution": CompletionResults["completion.ask-commit"];
@@ -164,6 +167,7 @@ export interface CompletionBridge {
   discard(discussionId: string): Promise<CompletionResults["completion.discard"]>;
   cleanUp(discussionId: string): Promise<CompletionResults["completion.clean-up"]>;
   keep(discussionId: string): Promise<CompletionResults["completion.keep"]>;
+  restore(discussionId: string): Promise<CompletionResults["completion.restore"]>;
   askCommit(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-commit"]>;
   askCheck(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-check"]>;
   askResolution(discussionId: string, submissionId: string, version: string): Promise<CompletionResults["completion.ask-resolution"]>;
@@ -203,6 +207,7 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
     case "completion.discard":
     case "completion.clean-up":
     case "completion.keep":
+    case "completion.restore":
       read.fields("discussionId");
       return { type: input["type"], discussionId: id("discussionId") };
     case "completion.file":

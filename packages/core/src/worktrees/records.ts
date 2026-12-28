@@ -9,7 +9,7 @@ import { WorktreeError } from "./errors.ts";
  * ready       handed out
  * restoring   the person asked for the checkout again, and maybe not finished
  * removing    the person asked for cleanup, and maybe not finished
- * removed     the checkout is gone, the branch is not
+ * removed     the checkout is gone. The branch stays until its merged work has waited long enough
  */
 export type RecordState = "creating" | "ready" | "restoring" | "removing" | "removed";
 

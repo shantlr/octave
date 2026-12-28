@@ -32,7 +32,7 @@
 .project-page :is(input[type=text],.select) { border: 1px solid #dedfeb; border-radius: 8px; width: min(100%,280px); height: 35px; padding: 0 10px; font-weight: 400; }
 .project-page .colors { margin: 0; gap: 10px; flex-wrap: wrap; }
 .project-page .colors input { width: 23px; height: 23px; outline-offset: 2px; outline-width: 2px; }
-.project-page .agent-fields .field small { display: block; color: var(--sub); font-size: 12px; font-weight: 400; }
+.project-page :is(.project-box,.agent-fields) > .field small { display: block; color: var(--sub); font-size: 12px; font-weight: 400; }
 .project-page .no-agents { padding: 12px 19px; }
 .project-page .project-repo > .field { flex-wrap: nowrap; color: var(--accent); }
 .project-repo input[type=text] { flex: 1; min-width: 0; color: var(--ink); }

@@ -18,11 +18,11 @@ export function Outcome({ discussionId, completion, disabled, children }: Outcom
   const [problem, setProblem] = useState("");
   const [isSending, setIsSending] = useState(false);
   const target = branchNameOf(targetRef);
-  const send = async (work: () => Promise<{ status: string }>) => {
+  const send = async (work: () => Promise<{ status: string; message?: string }>) => {
     setIsSending(true);
     const answer = await work().catch(() => undefined);
     // Refused: it went on in the meantime, and that arrives as an event.
-    setProblem(answer ? "" : "That did not reach Octave. Try again.");
+    setProblem(answer ? (answer.message ?? "") : "That did not reach Octave. Try again.");
     setIsSending(false);
   };
   const bridge = window.octave.completion;
@@ -74,6 +74,11 @@ export function Outcome({ discussionId, completion, disabled, children }: Outcom
             )}
           </>
         )}
+        {status === "merged" && cleanup.state === "removed" && (
+          <button type="button" className="outline" disabled={isOff} title="Brings the worktree back, with its branch as it was at the merge." onClick={() => void send(() => bridge.restore(discussionId))}>
+            Make it again
+          </button>
+        )}
         {children}
       </div>
     </section>
@@ -83,7 +88,7 @@ export function Outcome({ discussionId, completion, disabled, children }: Outcom
 function describeCleanup({ cleanup }: Completion) {
   switch (cleanup.state) {
     case "removed":
-      return "The worktree was removed. The branch and this discussion are kept.";
+      return "The worktree was removed. This discussion is kept.";
     case "pending":
       return "Removing the worktree…";
     case "none":

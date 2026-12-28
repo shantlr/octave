@@ -43,6 +43,7 @@ export function openCore(folder: string, afterStep?: (step: CompletionStep) => v
   const core = new Core({
     databasePath: join(folder, "octave.db"),
     implementationFolder: join(folder, "implementations"),
+    projectsFolder: join(folder, "projects"),
     scenario, agent, onEvent: () => {},
     ...(afterStep && { afterCompletionStep: afterStep }),
     record(name, details) {
