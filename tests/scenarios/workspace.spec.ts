@@ -139,6 +139,13 @@ test("a discussion linked to another project stays one discussion", async ({ lab
   await expect(octave.row("OES", "Passenger types")).toContainText("Question");
   await expect(page.getByRole("region", { name: "Permission request" })).toHaveCount(1);
   await octave.screenshot("10-shared-request");
+  const permission = page.getByRole("region", { name: "OES", exact: true }).getByRole("button", { name: "Permission", exact: true });
+  await permission.focus();
+  const panel = page.getByRole("dialog", { name: "Permission requested" });
+  await expect(panel).toBeVisible();
+  await octave.screenshot("sidebar-permission");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
   await menu(octave, "Discussion menu", "Show in other projects…")();
   await onlyDialog(octave, "Show in other projects");
   await expect(research).toBeChecked();

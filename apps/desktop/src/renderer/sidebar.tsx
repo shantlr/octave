@@ -1,3 +1,4 @@
+import { QuickAction } from "./quick-action.tsx";
 import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import { useShallow } from "zustand/react/shallow";
@@ -145,7 +146,13 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
               </div>
               <div className="project-fold" inert={!!collapsedProjects[project.id]}>
                 <DiscussionList
-                  actions={discussion => <>{close.actions(discussion, notes.menuItem(discussion))}{notes.preview(discussion)}</>}
+                  actions={discussion => (
+                    <>
+                      <QuickAction session={discussion} stopped={coreStopped} />
+                      {close.actions(discussion, notes.menuItem(discussion))}
+                      {notes.preview(discussion)}
+                    </>
+                  )}
                   sessionButton={selection.button}
                   parents={parents}
                   order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}

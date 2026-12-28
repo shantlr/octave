@@ -181,7 +181,8 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
 
   // An edit that belongs to the work, a file that a tool left behind, and one that appears after the click.
   write(checkout, { [file]: `${readFileSync(join(checkout, file), "utf8")}export const ${word}Unit = "cm";\n`, [debug]: "DEBUG started\nDEBUG ended\n" });
-  await says("files with uncommitted changes");
+  // Before the first merge method is chosen, the file count appears in the setup message.
+  await bar().getByText(/files (?:with uncommitted changes|have changes that are not committed)/).waitFor();
   await shoot(`${backendId}-uncommitted`);
   const beforeCommit = head(branch!);
   await converse(selection, "commit what the review names", async () => {

@@ -74,8 +74,12 @@ export const mergeBlocks = [
 ] as const;
 export type MergeBlock = (typeof mergeBlocks)[number];
 
+/** Resolution applies only to the same branches at the same two commits. */
+export interface MergeConflict { ref: string; version: string }
+
 /** What the person sees before a merge. Both commits and the result are fixed by the token. */
 export interface MergePreview {
+  conflict?: MergeConflict;
   branch: string;
   source: string | null;
   target: { ref: string; commit: string | null; /** Taken from the start, because nobody has chosen one for this older implementation. */ isSuggested: boolean };
@@ -136,9 +140,9 @@ export interface CompletionResults {
   "completion.file": { status: "loaded"; file: ReviewFile } | Refused<"unknown-repository" | "not-changed" | RepositoryProblem>;
   /**
    * `stale`: something is different from what was on screen. `already-started`: another click was first.
-   * `not-merged`: Git refused, and nothing changed. `uncertain`: look at it.
+   * `not-merged`: The destination was not updated. The worktree may have a new commit. `uncertain`: look at it.
    */
-  "completion.merge": { status: "merged"; duplicate: boolean } | (Refused<"unknown-implementation" | "stale" | "already-started" | "operation-conflict" | "not-merged" | "uncertain"> & { message?: string });
+  "completion.merge": { status: "merged"; duplicate: boolean } | (Refused<"unknown-implementation" | "stale" | "already-started" | "operation-conflict" | "not-merged" | "uncertain"> & { message?: string; conflict?: MergeConflict });
   "completion.check": Changed<NoCompletion>;
   "completion.discard": Changed<NoCompletion>;
   "completion.clean-up": Changed<NoCompletion>;

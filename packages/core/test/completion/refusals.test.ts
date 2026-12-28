@@ -27,7 +27,9 @@ test("does not overwrite an ignored file of the person", async () => {
   git(checkout, "commit", "--quiet", "--message", "Add it");
   write(root, { ".env": "secret\n" });
   const before = stateOf(root);
-  expect(await merge(octave, discussionId)).toMatchObject({ status: "rejected", reason: "not-merged", message: expect.stringContaining(".env") });
+  const refused = await merge(octave, discussionId);
+  expect(refused).not.toHaveProperty("conflict");
+  expect(refused).toMatchObject({ status: "rejected", reason: "not-merged", message: expect.stringContaining(".env") });
   expect(stateOf(root)).toEqual(before);
   expect(head(root, "main")).toBe(start);
   // It is no merge, so the next one is possible.
@@ -45,8 +47,9 @@ test("shows a conflict without leaving one behind, and asks the agent directly w
   octave.handle({ type: "draft.save", discussionId, text: "For later" });
   const ask = (version: string) => octave.complete({ type: "completion.ask-resolution", discussionId, submissionId: "resolve-1", version });
   expect(await ask("outdated")).toEqual({ status: "rejected", reason: "stale" });
-  expect(await ask(target)).toMatchObject({ status: "accepted", duplicate: false });
-  expect(await ask(target)).toMatchObject({ status: "accepted", duplicate: true });
+  const version = (await octave.preview(discussionId)).conflict!.version;
+  expect(await ask(version)).toMatchObject({ status: "accepted", duplicate: false });
+  expect(await ask(version)).toMatchObject({ status: "accepted", duplicate: true });
   await eventually(() => octave.agent.runs.length === count + 1, "the agent");
   const { prompt } = octave.agent.runs.at(-1)!;
   expect(prompt).toContain(`Merge commit ${target} into this branch`);
@@ -179,4 +182,16 @@ test("while an agent works, nothing is merged, and after the merge no agent gets
   expect(say("two")).toEqual({ status: "rejected", reason: "workspace-unavailable" });
   expect(octave.handle({ type: "implementation.decide", implementationId: octave.found(discussionId).id, choice: "recreate" })).toEqual({ status: "rejected", reason: "not-applicable" });
   expect(head(root, "main")).toBe(source);
+});
+
+test("a stale merge reports a conflict and resolution checks both tips", async () => {
+  const { octave, root, checkout, discussionId } = await prepared();
+  const token = (await octave.preview(discussionId)).token!;
+  commit(root, { "price.txt": "20\n" });
+  const conflict = (await octave.preview(discussionId)).conflict!;
+  expect(conflict).toBeDefined();
+  expect(await merge(octave, discussionId, { token })).toMatchObject({ reason: "stale", conflict });
+  const ask = () => octave.complete({ type: "completion.ask-resolution", discussionId, submissionId: "resolve", version: conflict.version });
+  commit(checkout, { "price.txt": "21\n" });
+  expect(await ask()).toEqual({ status: "rejected", reason: "stale" });
 });
