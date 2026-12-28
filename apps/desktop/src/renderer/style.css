@@ -469,9 +469,9 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .link-list .research-access { margin-left: 26px; min-height: 30px; color: var(--sub); font-size: 13px; }
 .link-list span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.settings { width: 810px; height: 560px; grid-template-columns: 194px minmax(0, 1fr); }
+.settings { width: 960px; height: 680px; grid-template: minmax(0, 1fr) / 194px minmax(0, 1fr); }
 .settings[open] { display: grid; }
-.settings nav { padding: 24px 12px; background: var(--side); border-right: 1px solid var(--line); }
+.settings nav { overflow-y: auto; padding: 24px 12px; background: var(--side); border-right: 1px solid var(--line); }
 .settings .build-revision { display: block; padding: 12px 11px; color: var(--sub); font-size: 11px; overflow-wrap: anywhere; }
 .settings nav h2 { padding: 0 11px 20px; font-size: 18px; }
 .settings nav button { width: 100%; height: 40px; margin-bottom: 3px; padding: 0 11px; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 550; }

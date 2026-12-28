@@ -5,6 +5,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
 import type { Locator } from "@playwright/test";
 import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
+import { updateCheckout } from "../support/update-demo.ts";
 
 const shortReply = 4;
 const menu = (octave: Instance, name: string, item: string) => async () => {
@@ -470,6 +471,62 @@ test("long names stay inside a narrow window", async ({ lab }) => {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   expect(await isInside()).toBe(true);
   await octave.screenshot("18-narrow-projects");
+  await octave.quit();
+});
+
+test("Settings uses the room of a large window, and keeps every section and its close button in reach in a small one", async ({ lab }) => {
+  // With updates, the sidebar has all of its sections.
+  const demo = updateCheckout(join(lab.root, "sample-app"));
+  const octave = await lab.open("settings-size", { updates: { checkout: demo.checkout, revision: demo.installed } });
+  const { page } = octave;
+  await page.keyboard.press("ControlOrMeta+,");
+  await onlyDialog(octave, "Settings");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const sidebar = dialog.getByRole("navigation", { name: "Settings" });
+  const content = dialog.locator(".settings-page");
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  const sections = ["Agents", "Projects", "Memory", "Notifications", "Storage", "Updates"];
+  await expect(sidebar.getByRole("button")).toHaveCount(sections.length);
+
+  // Layout sizes, because the dialog is still scaled while it fades in.
+  const size = (locator: Locator) => locator.evaluate((element) => [element.offsetWidth, element.offsetHeight]);
+  expect(await size(dialog)).toEqual([960, 680]);
+  expect(await size(sidebar)).toEqual([194, 680]);
+  await octave.screenshot("settings-large-agents");
+  await sidebar.getByRole("button", { name: "Memory" }).click();
+  await expect(content.getByRole("heading", { name: "Memory", exact: true })).toBeVisible();
+  await octave.screenshot("settings-large-memory");
+
+  // The smallest window, and the room it has left at 150%.
+  for (const [width, height] of [[760, 480], [507, 320]] as const) {
+    await octave.app.evaluate(({ BrowserWindow }, [w, h]) => {
+      const [window] = BrowserWindow.getAllWindows();
+      window!.setMinimumSize(1, 1);
+      window!.setContentSize(w, h);
+    }, [width, height] as const);
+    await expect.poll(() => size(dialog)).toEqual([width - 48, height - 48]);
+    expect(await size(sidebar)).toEqual([194, height - 48]);
+    for (const name of sections) {
+      const section = sidebar.getByRole("button", { name });
+      await section.click();
+      await expect(section).toHaveAttribute("aria-current", "true");
+      await expect(section).toBeInViewport({ ratio: 1 });
+      await expect(close).toBeInViewport({ ratio: 1 });
+    }
+
+    // A long page scrolls to its end, while the sidebar and the close button stay.
+    await sidebar.getByRole("button", { name: "Memory" }).click();
+    await expect(content.getByRole("heading", { name: "Memory", exact: true })).toBeVisible();
+    await octave.screenshot(`settings-${width}-top`);
+    await content.hover();
+    await page.mouse.wheel(0, 5000);
+    await expect.poll(() => content.evaluate((element) => element.scrollTop > 0 && element.scrollTop + element.clientHeight >= element.scrollHeight - 1)).toBe(true);
+    expect(await dialog.evaluate((element) => [element.scrollTop, element.scrollHeight - element.clientHeight])).toEqual([0, 0]);
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await octave.screenshot(`settings-${width}-end`);
+  }
+  await close.click();
+  await expect(page.locator("dialog")).toHaveCount(0);
   await octave.quit();
 });
 
