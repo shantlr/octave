@@ -57,6 +57,8 @@ export function Conversation({ discussion, project, implementation, workspace, d
   /** Its text returns to the draft with events that can come after the answer, so the card has to be gone first. */
   const [editedId, setEditedId] = useState<string>();
   const isEditing = steers.some((steer) => steer.id === editedId);
+  const [replySlot, setReplySlot] = useState<HTMLDivElement | null>(null);
+  const latest = runs.at(-1);
   const older = workspace.older[id] ?? null;
   const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, onHistory: (page) => dispatch({ type: "history", discussionId: id, page }) });
   // Text that arrives changes no order, but another number of entries can.
@@ -118,7 +120,12 @@ export function Conversation({ discussion, project, implementation, workspace, d
             agent={agent}
             coreStopped={coreStopped}
             blocked={blocked !== undefined}
-            afterReply={(runId) => <ReplyDesigns runId={runId} discussionId={id} designs={workspace.designs} control={studio} />}
+            afterReply={(runId) => (
+              <>
+                <ReplyDesigns runId={runId} discussionId={id} designs={workspace.designs} control={studio} />
+                {latest?.id === runId && latest.quickReplies && <div ref={setReplySlot} data-reply={runId} />}
+              </>
+            )}
             footer={(runId) => <ReplySources runId={runId} discussionId={id} workspace={workspace} knowledge={replyKnowledge.get(runId)} panes={panes} />}
             afterRun={(runId) => (
               <>
@@ -154,6 +161,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
           <StudioButton discussion={discussion} control={studio} message={message} />
         </ConversationTools>
         <Composer
+          replySlot={replySlot}
           permissions={implementation ? project : undefined}
           discussion={discussion}
           agent={agent}

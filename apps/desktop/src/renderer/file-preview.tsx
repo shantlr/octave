@@ -1,9 +1,9 @@
 import { useShortcuts } from "./ui/keys.ts";
-import { createPortal } from "react-dom";
 import type { ImageTarget } from "./panes.ts";
 import { maxImageBytes, type ImageRequest, type Entry, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Dialog, Icon } from "./controls.tsx";
+import { Icon } from "./controls.tsx";
+import { ImageDialog } from "./image-dialog.tsx";
 import { RightPane } from "./right-pane.tsx";
 import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
@@ -97,15 +97,10 @@ function Picture({ path, image, fallback }: { path: string; image: Image; fallba
       <button className="file-thumbnail" onClick={() => setOpen(true)} title={path} aria-label={`Enlarge ${name}`}>
         <img src={address} alt={name} onError={() => setBroken(image)} />
       </button>
-      {open && createPortal(
-        <Dialog label="Image preview" className="file-picture" onClose={() => setOpen(false)}>
-          <div>
-            <strong>{name}</strong>
-            <span role="status">{status}</span>
-            {data && <button className="outline" onClick={() => void save()}>Save image</button>}
-          </div>
-          <img src={address} alt={name} />
-        </Dialog>, document.body
+      {open && (
+        <ImageDialog name={name} address={address} status={status} onClose={() => setOpen(false)}>
+          {data && <button className="outline" onClick={() => void save()}>Save image</button>}
+        </ImageDialog>
       )}
     </>
   );

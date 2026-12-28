@@ -138,6 +138,7 @@ export interface BackgroundCheck {
 }
 
 export interface Run {
+  quickReplies?: string[];
   checks?: (BackgroundCheck & { afterEntryId: string })[];
   /** The permission mode of the live implementation connection, independent of later project changes. */
   autoPermissions?: boolean;

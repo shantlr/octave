@@ -1,5 +1,6 @@
-import { describeLines, readCodeComments, readDesignComments, readSelectedDesign, type SentCodeComment, type SentDesignComment } from "@octave/contracts";
+import { describeLines, readCodeComments, readDesignComments, readSelectedDesign, splitAttachments, type SentCodeComment, type SentDesignComment } from "@octave/contracts";
 import { useMemo } from "react";
+import { AttachmentList } from "../attachment-list.tsx";
 import { Icon } from "../controls.tsx";
 import { sideNames } from "./review-text.ts";
 
@@ -13,12 +14,24 @@ function readParts(whole: string) {
   return { selected: selected?.design, before: designs?.before ?? code?.before ?? "", designs: designs?.comments ?? [], between: code && designs?.text, code: code?.comments ?? [], text: code?.text ?? designs?.text };
 }
 
+/** The attached files stand apart from the words. Their lines are only for the agent, so no path shows. */
+function readMessage(whole: string) {
+  const { text, ...parts } = readParts(whole) ?? { selected: undefined, before: "", designs: [], between: undefined, code: [], text: whole };
+  // What the person wrote comes last, after all comments.
+  const last = text ? "text" : "before";
+  const { body, files } = splitAttachments(text || parts.before);
+  // The line that parts the comments from the words has nothing below it when only files were sent with them.
+  const words = files.length > 0 ? body.replace(/(^|\n\n)---\n$/, "") : body;
+  return { ...parts, text, [last]: words, files };
+}
+
 /** A message of the person. The agent got the selected mockup and the comments on code and mockups as text, which people read more easily as cards. */
 export function MessageText({ text }: { text: string }) {
-  const parts = useMemo(() => readParts(text), [text]);
-  if (!parts) return <p className="bubble">{text}</p>;
+  const parts = useMemo(() => readMessage(text), [text]);
+  if (!parts.selected && !parts.designs.length && !parts.code.length && !parts.files.length) return <p className="bubble">{text}</p>;
   return (
     <div className="bubble with-code">
+      <AttachmentList files={parts.files} />
       {parts.selected && (
         <p className="sent-selection" title={parts.selected.path === null ? undefined : `studio/${parts.selected.path}`}>
           <Icon name="studio" />

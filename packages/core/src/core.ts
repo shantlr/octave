@@ -1,3 +1,4 @@
+import { QuickReplies } from "./quick-replies.ts";
 import { watch } from "node:fs";
 import { Archives } from "./archives.ts";
 import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
@@ -736,6 +737,7 @@ export class Core {
         if (link.title.instruction) request.titleInstruction = link.title.instruction;
         if (this.#options.projectsFolder) {
           const folder = openBrainstorm(this.#options.projectsFolder, discussion.homeProjectId, discussionId);
+          link.replies = new QuickReplies();
           request.brainstormFolder = folder;
           this.#briefs.prepareFile(discussionId);
           const briefEdit = this.#briefs.describeEdit(discussionId);
@@ -785,6 +787,7 @@ export class Core {
     if (request.discussionId !== discussionId) throw Error("Runner discussion mismatch");
     const link = createLink(discussionId, id, request.origin, request.workspace ? !!request.workspace.autoPermissions : undefined, run.connectionId);
     if (request.brainstormFolder) {
+      link.replies = new QuickReplies();
       try {
         this.#watchWorkspace(link, request.brainstormFolder);
       } catch {
@@ -802,7 +805,9 @@ export class Core {
       pending: this.#store.pendingSteers(discussionId).map(s => s.id),
       restore: message => {
         if (message.type === "text") {
-          link.title?.read(message.text);
+          if (message.startsMessage && link.replies) link.replies = new QuickReplies();
+          const text = link.title?.read(message.text) ?? message.text;
+          link.replies?.read(text);
           split = false;
         }
         if (message.type === "permission") {
@@ -813,6 +818,7 @@ export class Core {
           if (saved?.status === "allowed") link.connection?.answer(saved.id, saved.sessionApproval === "granted" ? "allow-session" : "allow");
         }
         if (message.type === "steer-read") split = true;
+        if (split && link.replies) link.replies = new QuickReplies();
         if (message.type === "session" && run.sessionId && !this.#store.hasProviderSession(run.sessionId)) this.#unprovenSessions.set(id, message.providerSessionId);
         if ("sequence" in message && message.sequence === lastSequence && split && parts) link.part++;
       },
@@ -1086,7 +1092,15 @@ export class Core {
           changes.push({ type: "discussion.changed", discussion: this.#store.findDiscussion(run.discussionId)! });
         }
       }
-      for (const id of this.#store.replyIds(run.id)) this.#store.finishEntry(id);
+      const labels = link?.replies?.labels();
+      if (link?.replies) {
+        const tail = link.replies.finish();
+        link.replies = new QuickReplies();
+        changes.push(...this.#appendVisibleText(link, tail));
+      }
+      const replies = this.#store.replyIds(run.id);
+      if (status === "completed" && labels && replies.some(id => this.#store.findEntry(id)?.text.trim())) this.#store.setQuickReplies(run.id, labels);
+      for (const id of replies) this.#store.finishEntry(id);
       // The next message then starts a new session, instead of failing on the lost one again.
       const session = failure === "session-lost" ? this.#store.latestSession(run.discussionId) : undefined;
       if (session) this.#store.setProviderSession(session.id, null);
@@ -1115,6 +1129,10 @@ export class Core {
   }
 
   #addReplyText(link: Link, text: string): WorkspaceChange[] {
+    return this.#appendVisibleText(link, link.replies?.read(text) ?? text);
+  }
+
+  #appendVisibleText(link: Link, text: string): WorkspaceChange[] {
     if (!text) return [];
     const { discussionId, runId, part } = link;
     const id = replyIdOf(link);
@@ -1155,8 +1173,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, checks } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(checks && { checks }) }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, quickReplies, checks } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

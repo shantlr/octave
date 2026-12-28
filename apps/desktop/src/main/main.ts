@@ -6,8 +6,9 @@ import { notificationFor, parseSettings, readSettings } from "./notifications.ts
 import { join } from "node:path";
 import { app, clipboard, dialog, protocol, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
 import studioInspector from "virtual:studio-inspector";
-import { designPolicy, attachment, channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type UpdateState, type WorkspaceEvent } from "@octave/contracts";
+import { designPolicy, attachment, channels, hasDesignPolicy, InvalidCommandError, maxAttachmentBytes, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type UpdateState, type WorkspaceEvent } from "@octave/contracts";
 import { imageTypeOf } from "@octave/core/image";
+import { localImage } from "@octave/core/local-image";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { attachmentMarker } from "../core/attachments.ts";
 import type { AgentControl } from "../core/protocol.ts";
@@ -301,6 +302,7 @@ function run(launch: Launch, paths: ProfilePaths) {
         .then(() => writeFile(file, command.bytes, { flag: "wx", mode: 0o600 }))
         .then(() => attachment(id, name));
     }
+    if (command.type === "attachment.load") return localImage(join(paths.data, "attachments", command.attachmentId, command.name), maxAttachmentBytes);
     if (command.type === "text.copy") {
       clipboard.writeText(command.text);
       return null;

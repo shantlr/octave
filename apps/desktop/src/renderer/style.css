@@ -491,11 +491,6 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { transition: none !important; } }
 
-.attachment-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 88px; overflow-y: auto; margin-block: 4px 8px; }
-.attachment-list button { min-width: 0; max-width: 100%; height: 28px; font-size: 12px; }
-.attachment-list span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.attachment-list svg { flex: none; }
-
 .file-link { display: inline; padding: 0; color: var(--accent); text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .file-link:hover { background: var(--bubble); }
 .file-thumbnail { display: block; max-width: 100%; margin: 10px 0; padding: 0; overflow: hidden; border-radius: 12px; background: var(--side); box-shadow: 0 0 0 1px var(--line); }
@@ -507,6 +502,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .file-picture > div { display: flex; align-items: center; gap: 20px; padding: 16px 60px 16px 20px; min-height: 60px; }
 .file-picture strong, .reference-pane strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .file-picture button { flex: none; }
+.file-picture > .missing { width: min(90vw, 480px); height: 200px; }
 .file-picture img { display: block; width: min(90vw, 1600px); height: min(80vh, calc(100vh - 112px)); object-fit: contain; background: var(--side); }
 .reference-pane { display: flex; flex-direction: column; background: var(--paper); }
 .reference-pane header { display: flex; align-items: center; gap: 8px; height: 60px; flex: none; padding: 0 14px; background: var(--side); border-bottom: 1px solid var(--line); }
@@ -581,3 +577,9 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .discussion[aria-pressed="true"] .title::before { content: "✓"; margin-right: 6px; font-weight: 700; }
 .close-selected { width: 100%; margin-bottom: 8px; }
 .close-notice { max-height: 100px; overflow: auto; overflow-wrap: anywhere; padding: 8px; font-size: 13px; color: var(--sub); }
+
+.quick-replies { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+.quick-replies button { display: flex; align-items: center; gap: 6px; padding: 8px 13px; font-size: 13px; font-weight: 550; line-height: normal; color: #5945b6; background: white; border: 1px solid #d6d1ef; border-radius: 8px; overflow-wrap: anywhere; }
+.quick-replies svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.quick-replies button:hover { background: #eeeffc; }
+.quick-replies button:active { transform: translateY(1px); }

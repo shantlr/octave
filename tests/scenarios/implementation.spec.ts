@@ -550,6 +550,16 @@ test("two agents implement in one repository at the same time, and a double clic
   const claude = await agents.claude(goal);
   const one = await claude.message(1);
   expect((await workspace(octave)).implementations).toHaveLength(1);
+  await test.step("the goal names its file, and no path", async () => {
+    await button(octave, "Read").click();
+    const scope = octave.page.locator("dialog.scope");
+    await expect(scope.locator(".attachment-file")).toHaveText("example.txt");
+    await expect(scope.locator("pre")).toHaveText("Add a currency");
+    await expect(scope).not.toContainText(".octave");
+    await octave.screenshot("goal-with-file");
+    await scope.getByRole("button", { name: "Close" }).click();
+    await expect(scope).toHaveCount(0);
+  });
 
   const toggle = button(octave, "Implementation sessions");
   await toggle.click();

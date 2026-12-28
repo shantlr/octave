@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./diagnostics": "./src/diagnostics.ts",
     "./image": "./src/review/image.ts",
+    "./local-image": "./src/review/local-image.ts",
     "./ids": "./src/ids.ts",
     "./scenarios": "./src/scenarios.ts"
   },

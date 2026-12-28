@@ -12,6 +12,7 @@ const paths = {
   arrow: "M2 8h12m-4-4 4 4-4 4",
   pen: "M3 10 11.5 1.5l3 3L6 13l-4 1zM10 3l3 3",
   code: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5",
+  paperclip: "M13.5 7.2 8 12.7a3.4 3.4 0 0 1-4.8-4.8l5.6-5.6a2.3 2.3 0 0 1 3.2 3.2l-5.6 5.6a1.1 1.1 0 0 1-1.6-1.6l5.1-5.1",
   plus: "M8 3v10M3 8h10",
   more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   close: "m4 4 8 8M12 4l-8 8",
@@ -168,6 +169,8 @@ export function Dialog({ label, className, isChanged = false, onClose, shortcuts
         if (event.detail === 1 && event.target === event.currentTarget && isPressedOutside.current && isOutside(event) && !isChanged) onClose();
       }}
       onCancel={(event) => {
+        // Also arrives from a file picker inside, and through React from a dialog on top.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         onClose();
       }}
