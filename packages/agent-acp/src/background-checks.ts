@@ -10,12 +10,16 @@ export class BackgroundChecks {
   #awaitingReply = false;
   #requested = false;
 
+  get hasPending() {
+    return this.#pending.size > 0;
+  }
+
   get waiting() {
-    return this.#pending.size > 0 || this.#awaitingReply;
+    return this.hasPending || this.#awaitingReply;
   }
 
   get needsReport() {
-    return this.#pending.size === 0 && this.#awaitingReply;
+    return !this.hasPending && this.#awaitingReply;
   }
 
   requestReport() {

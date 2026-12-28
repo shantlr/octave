@@ -754,3 +754,69 @@ test.each([0, 1])("Claude's idle and terminal exit wait for the background repor
   expect(messages.find(message => message.type === "usage")?.usage).toMatchObject({ totalTokens: 22, leftOut: null });
   expect(textOf(messages)).toBe(exitCode ? "Failed" : "Passed");
 });
+
+const minute = 60_000;
+
+async function silentClaude(...ids: string[]) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  let turn!: FakeTurn;
+  const run = connect({
+    ...subscription,
+    onPrompt(current) {
+      turn = current;
+      return "open";
+    },
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  if (ids.length) {
+    await turn.end("end_turn", { background: ids.map(terminalId => ({ type: "terminal", terminalId })) });
+  }
+  const exit = (terminalId: string) => turn.update({ sessionUpdate: "terminal_update", terminalId, exitStatus: { exitCode: 0 } });
+  const stillOpen = () => expect(run.calls.some(call => call.method === "cancel")).toBe(false);
+  async function timesOutAfter(minutes: number) {
+    await vi.advanceTimersByTimeAsync(minutes * minute - 1);
+    stillOpen();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run.calls.some(call => call.method === "cancel")).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await run.ended()).toMatchObject({ type: "failed", code: "no-progress" });
+  }
+  return { ...run, turn, exit, stillOpen, timesOutAfter };
+}
+
+afterEach(() => { vi.useRealTimers(); });
+
+test("idle Claude gets 30 fresh minutes for each update while a background check remains", async () => {
+  const { turn, exit, stillOpen, timesOutAfter } = await silentClaude("first", "second");
+  await vi.advanceTimersByTimeAsync(5 * minute);
+  stillOpen();
+  await exit("first");
+  await vi.advanceTimersByTimeAsync(29 * minute);
+  stillOpen();
+  await turn.update({ sessionUpdate: "terminal_output_chunk", terminalId: "second", data: Buffer.from("progress").toString("base64") });
+  await timesOutAfter(30);
+});
+
+test("resuming work restores ten minutes even with a pending check", async () => {
+  const { turn, timesOutAfter } = await silentClaude("check");
+  await turn.update({ sessionUpdate: "state_update", state: "running" });
+  await timesOutAfter(10);
+});
+
+test("the last terminal exit restores ten minutes while awaiting a report", async () => {
+  const { exit, timesOutAfter } = await silentClaude("check");
+  await exit("check");
+  await timesOutAfter(10);
+});
+
+test("silence without background checks lasts ten minutes", async () => {
+  const { timesOutAfter } = await silentClaude();
+  await timesOutAfter(10);
+});
+
+test("Stop cancels Claude while a background check is pending", async () => {
+  const { connection, ended } = await silentClaude("check");
+  connection.cancel();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await ended()).toMatchObject({ type: "cancelled" });
+});

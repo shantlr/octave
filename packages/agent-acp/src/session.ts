@@ -25,6 +25,8 @@ export interface Limits {
   start: number;
   /** Without any sign of life. Waiting for a person does not count. */
   progress: number;
+  /** While Claude is idle waiting for a background terminal to exit. */
+  backgroundProgress: number;
   /** Until the backend says who is signed in. */
   identity: number;
   /** Without a word from the agent, until Octave checks whether the provider can be reached. */
@@ -39,7 +41,7 @@ export interface Limits {
   tokens?: number;
 }
 
-export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, identity: 10_000, quiet: 20_000, recheck: 15_000, cancel: 4000, settle: 10_000 };
+export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, backgroundProgress: 30 * 60_000, identity: 10_000, quiet: 20_000, recheck: 15_000, cancel: 4000, settle: 10_000 };
 
 export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { type: "failed" };
 
@@ -387,7 +389,11 @@ export class Session {
     if (this.#isOver) return;
     this.#updates.counts.received += 1;
     this.#lastSign = performance.now();
+    this.#applyUpdate(sessionId, update);
     this.#sawProgress();
+  }
+
+  #applyUpdate(sessionId: string, update: SessionUpdate) {
     // Record announced descendants for manual approvals, keeping their output out of the parent reply.
     const root = this.#sessionId ?? this.#options.providerSessionId;
     if (sessionId === root || this.#children.has(sessionId)) {
@@ -509,12 +515,13 @@ export class Session {
     clearTimeout(this.#progressTimer);
     // Without a connection, there is nothing to wait for but the connection. That has no limit.
     if (this.#isOver || !this.#turn || !this.#prompt || this.#stopRequest || this.#permissions.pending || this.#isLost) return;
-    const due = performance.now() + this.#limits.progress;
+    const timeout = !this.#isWorking && this.#checks.hasPending ? this.#limits.backgroundProgress : this.#limits.progress;
+    const due = performance.now() + timeout;
     this.#progressTimer = setTimeout(() => {
       // Far too late means that the computer slept, and that was no silence of the agent.
       if (performance.now() - due > sleepMargin) this.#sawProgress();
       else this.#abort("no-progress");
-    }, this.#limits.progress);
+    }, timeout);
   }
 
   /** Claude Code says nothing at all while it tries again, so Octave looks for itself when it gets quiet. */
