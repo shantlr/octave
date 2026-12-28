@@ -181,7 +181,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
 
   // An edit that belongs to the work, a file that a tool left behind, and one that appears after the click.
   write(checkout, { [file]: `${readFileSync(join(checkout, file), "utf8")}export const ${word}Unit = "cm";\n`, [debug]: "DEBUG started\nDEBUG ended\n" });
-  await says("files have changes that are not committed.");
+  await says("files with uncommitted changes");
   await shoot(`${backendId}-uncommitted`);
   const beforeCommit = head(branch!);
   await converse(selection, "commit what the review names", async () => {
@@ -238,7 +238,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   await says("would discard staged changes");
   check(`${backendId}: the staged note is protected`, await button("Merge into main").isDisabled() && git(checkout, "show", `:${note}`) === "Reviewed locally\n");
   write(checkout, { [note]: "Reviewed locally\n" });
-  await says("One file has changes that are not committed.");
+  await says("1 file with uncommitted changes");
   await page.getByRole("checkbox", { name: "Remove worktree after merge" }).check();
   await shoot(`${backendId}-ready`);
   await button("Merge into main").click();

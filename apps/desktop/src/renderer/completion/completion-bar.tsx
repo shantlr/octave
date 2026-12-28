@@ -63,6 +63,22 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   const options = branches.map((ref) => ({ value: ref, label: branchNameOf(ref) }));
   if (!branches.includes(target.ref)) options.unshift({ value: target.ref, label: name });
 
+  const askCommit = uncommitted && (
+    <button
+      type="button"
+      className="outline"
+      disabled={isOff}
+      onClick={() =>
+        void send(
+          () => bridge.askCommit(discussionId, `commit-${crypto.randomUUID()}`, uncommitted.version),
+          (answer) => (answer?.status === "accepted" ? "The agent was asked to commit these edits." : answer?.reason === "stale" ? "The edits have changed. Look at them again." : answer?.reason === "no-agent" ? "Choose an agent in the discussion first." : "The agent was not asked. Try again."),
+        )
+      }
+    >
+      Ask agent to commit
+    </button>
+  );
+
   return (
     <section className="completion" aria-label="Completion">
       <div className="merge-row">
@@ -116,7 +132,11 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           }}
         />
       )}
-      {blocked && !working && (
+      {blocked?.code === "uncommitted" ? (
+        <UncommittedNotice key={discussionId} files={blocked.files} total={blocked.count} checkout={checkout}>
+          {askCommit}
+        </UncommittedNotice>
+      ) : blocked && !working && (
         <div className={blocked.code === "checkout-busy" ? "completion-row blocked unfinished" : "completion-row blocked"}>
           <p>
             {target.isSuggested && blocked.code === "undecided" && `This implementation started from ${name}. `}
@@ -130,7 +150,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
             {blocked.code === "undecided" && uncommitted && (
               <> {uncommitted.count === 1 ? "One file has" : `${uncommitted.count} files have`} changes that are not committed. <Names files={uncommitted.files} count={uncommitted.count} /></>
             )}
-            {(blocked.code === "uncommitted" || blocked.code === "staged-only") && checkout && (
+            {blocked.code === "staged-only" && checkout && (
               <small>
                 {/* A click marks the whole path. */}
                 Commit by hand in <code title={checkout}>{checkout}</code>
@@ -147,21 +167,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
               </button>
             </>
           )}
-          {(blocked.code === "uncommitted" || blocked.code === "undecided") && uncommitted && (
-            <button
-              type="button"
-              className="outline"
-              disabled={isOff}
-              onClick={() =>
-                void send(
-                  () => bridge.askCommit(discussionId, `commit-${crypto.randomUUID()}`, uncommitted.version),
-                  (answer) => (answer?.status === "accepted" ? "The agent was asked to commit these edits." : answer?.reason === "stale" ? "The edits have changed. Look at them again." : answer?.reason === "no-agent" ? "Choose an agent in the discussion first." : "The agent was not asked. Try again."),
-                )
-              }
-            >
-              Ask agent to commit
-            </button>
-          )}
+          {blocked.code === "undecided" && askCommit}
           {blocked.code === "checkout-busy" && checkoutHead && (
             <button
               type="button"
@@ -218,6 +224,34 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
         </div>
       )}
     </section>
+  );
+}
+
+function UncommittedNotice({ files, total, checkout, children }: { files: readonly string[]; total: number; checkout: string | null; children: React.ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  const details = useId();
+  const shown = files.slice(0, 5);
+  return (
+    <div className="blocked uncommitted">
+      <div className="completion-row">
+        <button type="button" className="file-count" aria-expanded={expanded} aria-controls={details} onClick={() => setExpanded(!expanded)}>
+          <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {count(total, "file")} with uncommitted changes
+        </button>
+        {children}
+      </div>
+      <div className="commit-details" id={details} aria-hidden={!expanded}>
+        <div>
+          <div className="commit-paths">
+            {shown.map((file) => <div key={file}><code>{file}</code></div>)}
+            {total > shown.length && <div>and {total - shown.length} more</div>}
+            {checkout && <div className="manual-path">Commit by hand in <code>{checkout}</code></div>}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

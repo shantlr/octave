@@ -186,10 +186,11 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await expect(review.getByRole("checkbox", { name: "Remove worktree after merge" })).toBeChecked();
     await shot(review, "03-ready");
     write(folder, { "src/price.ts": "export const price = 2;\n" });
-    await expect(completion(review)).toContainText("One file has changes that are not committed.");
+    await expect(completion(review)).toContainText("1 file with uncommitted changes");
     await expect(mergeButton).toBeEnabled();
     await shot(review, "04-uncommitted");
-    await review.locator(".completion small code").click();
+    await button(review, "1 file with uncommitted changes").click();
+    await review.locator(".manual-path code").click();
     expect(await review.evaluate<string>("String(getSelection())")).toBe(folder);
     await button(review, "Ask agent to commit").click();
     const { text } = await work(agents, (received) => received.includes("Commit the listed changes on "), (checkout) => void commit(checkout, { "src/price.ts": "export const price = 2;\n" }));
@@ -387,7 +388,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
 
   await octave.message.fill("One more line, please");
   await octave.message.press("ControlOrMeta+Enter");
-  await expect(completion(review)).toContainText("One file has changes that are not committed.");
+  await expect(completion(review)).toContainText("1 file with uncommitted changes");
   await button(review, "Ask agent to commit").click();
   await expect(completion(review)).toContainText("2 commits · 1 file");
   await button(review, "Merge result").click();
@@ -440,4 +441,50 @@ test("ask about an unfinished Git operation without enabling merge", async ({ la
   git(folder, "merge", "--abort");
   await expect(completion(page)).not.toContainText("Prompt sent");
   await expect(ask).toHaveCount(0);
+});
+
+test("62 uncommitted files fit in one row and disclose their details", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, createShop(lab));
+  await openQuickFix(octave, "Add examples");
+  await button(octave.page, "Start").click();
+  const files = Object.fromEntries(Array.from({ length: 62 }, (_, index) => [`examples/sample-${String(index).padStart(2, "0")}.ts`, "export {};\n"]));
+  await work(agents, "Add examples", (folder) => write(folder, files));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const page = await openReview(octave);
+  await button(page, "Direct local merge").click();
+  const toggle = button(page, "62 files with uncommitted changes");
+  const ask = button(page, "Ask agent to commit");
+  const notice = completion(page).locator(".uncommitted");
+  const details = notice.locator(".commit-details");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(details).toBeHidden();
+  const resize = (width: number) => page.locator(".review-pane").evaluate((pane, size) => {
+    Object.assign(pane.style, { position: "fixed", inset: "0 0 0 auto", width: size + "px", maxWidth: "none" });
+  }, width);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await resize(948);
+  await expect(notice).toHaveCSS("width", "948px");
+  await expect.poll(async () => (await notice.boundingBox())!.height).toBeLessThanOrEqual(42);
+  await expect(ask).toBeInViewport();
+  const halfway = await details.evaluate(async (panel) => {
+    panel.parentElement.querySelector(".file-count").click();
+    await new Promise(resolve => panel.ownerDocument.defaultView.requestAnimationFrame(resolve));
+    const motion = panel.getAnimations().find(({ transitionProperty }: { transitionProperty: string }) => transitionProperty === "grid-template-rows")!;
+    motion.currentTime = Number(motion.effect!.getTiming().duration) / 2;
+    const height = panel.clientHeight;
+    await motion.finished;
+    return height / panel.clientHeight;
+  });
+  expect(halfway).toBeGreaterThan(0);
+  expect(halfway).toBeLessThan(1);
+  await expect(details).toContainText("examples/sample-00.ts");
+  await expect(details).toContainText("and 57 more");
+  await expect(details.getByText("Commit by hand in", { exact: false })).toBeVisible();
+  await resize(340);
+  await expect(notice).toHaveCSS("width", "340px");
+  await expect(ask).toBeInViewport();
+  expect(await notice.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+  await toggle.press("Enter");
+  await expect(details).toBeHidden();
+  await expect(ask).toBeEnabled();
 });
