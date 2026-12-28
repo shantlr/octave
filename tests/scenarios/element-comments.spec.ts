@@ -334,6 +334,120 @@ test("a pasted page without scripts takes comments and still runs nothing", asyn
   });
 });
 
+test("comment mode keeps the preview and the version tabs in place, and its button tells how it works", async ({ lab }) => {
+  const octave = await lab.open("in-place");
+  const { keyboard, mouse } = octave.page;
+  const tip = octave.page.getByRole("tooltip").filter({ hasText: "Click an element." });
+  const divider = octave.page.getByRole("separator", { name: "Resize Design Studio" });
+  const paneWidth = async () => (await studio(octave).boundingBox())!.width;
+  const add = (revisionId: string, html: string, baseId?: string) => octave.page.evaluate(
+    async ([discussionId, id, markup, base]) => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      await bridge.designs.add({ revisionId: id!, discussionId: discussionId!, title: "Cash flow", html: markup!, source: { kind: "paste" }, place: base ? { type: "iterate", baseId: base } : { type: "separate" } });
+    },
+    [fixtureIds.diagnostics, revisionId, html, baseId] as const,
+  );
+  /** Every place that something had in any frame, so a shift that is undone counts as well. */
+  const placesWhile = async (act: () => Promise<void>) => {
+    await octave.page.evaluate(`{
+      const seen = globalThis.seen = new Set();
+      const look = () => {
+        seen.add(JSON.stringify([".preview", ".versions", ".versions .viewports"].map((part) => document.querySelector(".studio " + part)?.getBoundingClientRect())));
+        if (globalThis.seen === seen) requestAnimationFrame(look);
+      };
+      look();
+    }`);
+    await act();
+    return octave.page.evaluate<string[]>("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => { const all = [...globalThis.seen]; globalThis.seen = undefined; resolve(all); })))");
+  };
+  const staysInPlace = async () => {
+    const places = await placesWhile(async () => {
+      await inStudio(octave, "Comment").click();
+      await expect(surface(octave)).toBeFocused();
+      await keyboard.press("Escape");
+      await expect(surface(octave)).toHaveCount(0);
+    });
+    expect(places).toHaveLength(1);
+  };
+  const tipFits = async () => {
+    await inStudio(octave, "Comment").hover();
+    await expect(tip).toBeVisible();
+    const [inner, outer, button] = [(await tip.boundingBox())!, (await studio(octave).boundingBox())!, (await inStudio(octave, "Comment").boundingBox())!];
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x + 11);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width - 11);
+    expect(inner.y).toBeCloseTo(button.y + button.height + 5, 0);
+  };
+  const narrowTo = async (width: number) => {
+    const box = (await divider.boundingBox())!;
+    const x = box.x + box.width / 2;
+    await mouse.move(x, box.y + 200);
+    await mouse.down();
+    await mouse.move(x + (await paneWidth()) - width, box.y + 200, { steps: 4 });
+    await mouse.up();
+    await expect.poll(async () => Math.abs((await paneWidth()) - width)).toBeLessThanOrEqual(1);
+  };
+
+  const clean = page.replace(/<script.*<\/script>/, "");
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900));
+  await octave.row("Octave", "Agent diagnostics").click();
+  await add("first", clean);
+  await add("clean", clean, "first");
+  await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await expect(preview(octave, "A2").locator("h1")).toBeVisible();
+  await paneSettled(octave.page);
+
+  await test.step("the pointer and the keyboard both show the instructions", async () => {
+    await expect(tip).toBeHidden();
+    await tipFits();
+    await expect(tip).toHaveText("Click an element. ↑ ↓ Select parent or child. Esc Exit.");
+    await expect(inStudio(octave, "Comment")).toHaveAccessibleDescription(/Click an element.*parent or child.*Esc Exit/);
+    await inStudio(octave, "Comment").click();
+    await expect(tip).toBeVisible();
+    await octave.screenshot("89-tip-commenting");
+    await surface(octave).hover();
+    await expect(tip).toBeHidden();
+    await octave.screenshot("89-commenting");
+    await keyboard.press("Escape");
+    await inStudio(octave, "Phone").focus();
+    await keyboard.press("Tab");
+    await expect(inStudio(octave, "Comment")).toBeFocused();
+    await expect(tip).toBeVisible();
+    await octave.screenshot("89-tip-focus");
+  });
+
+  for (const width of [620, 540, 440, 340]) {
+    await test.step(`nothing moves at ${width} px, and no row appears`, async () => {
+      await narrowTo(width);
+      await staysInPlace();
+      await expect(octave.page.locator(".studio-facts")).toHaveCount(0);
+      await tipFits();
+      await octave.screenshot(`89-tip-${width}`);
+    });
+  }
+
+  await test.step("a notice and the way to the newest version stay where they are", async () => {
+    await add("notice", page, "clean");
+    await expect(preview(octave, "A3").locator("h1")).toBeVisible();
+    await expect(studio(octave).getByText("Left out 1 script.")).toBeVisible();
+    for (const width of [620, 440]) {
+      await narrowTo(width);
+      await staysInPlace();
+    }
+    await inStudio(octave, "A2").click();
+    for (const width of [620, 440]) {
+      await narrowTo(width);
+      await staysInPlace();
+    }
+    await inStudio(octave, "Comment").click();
+    await expect(surface(octave)).toBeFocused();
+    await octave.screenshot("89-older");
+    await inStudio(octave, "Go to A3, the newest").click();
+    await expect(preview(octave, "A3").locator("h1")).toBeVisible();
+    await expect(studio(octave).getByText("Left out 1 script.")).toBeVisible();
+    await octave.screenshot("89-notice");
+  });
+});
+
 test("words that could not be saved wait in the note, also in another discussion, and can be sent after returning", async ({ lab }) => {
   const { octave } = await openFile(lab, "failed");
   const { mouse, keyboard } = octave.page;

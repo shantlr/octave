@@ -1,6 +1,11 @@
 .studio .comment-toggle { height: 30px; padding: 0 9px; }
 .comment-toggle[aria-pressed="true"], .comment-toggle[aria-pressed="true"]:hover:enabled { color: var(--accent); border-color: #d6d3fa; background: var(--selected); }
-.studio-facts small { flex: 0 1 auto; min-width: 0; font-size: 12px; }
+/* Over the preview, which keeps its place. It is centered on the button, and moves aside or breaks its line where the pane ends. */
+.studio > header:has(.comment-toggle) { position: relative; }
+.comment-toggle { anchor-name: --comment-toggle; }
+.comment-tip { display: none; position: absolute; z-index: 5; position-anchor: --comment-toggle; top: calc(anchor(bottom) + 5px); inset-inline: 12px; justify-self: anchor-center; width: max-content; max-width: calc(100% - 24px); padding: 10px 13px; border-radius: 10px; pointer-events: none; white-space: normal; color: #fff; background: #29293e; box-shadow: 0 5px 16px #2222; font-size: 12px; line-height: 1.7; }
+.studio .comment-tip kbd { font: inherit; color: inherit; margin: 0; padding: 1px 4px; border: 1px solid #ffffff50; border-radius: 4px; background: none; }
+.comment-toggle:is(:hover, :focus-visible) + .comment-tip { display: block; }
 
 .comment-layer { position: absolute; inset: 0; overflow: hidden; }
 .comment-surface { position: absolute; inset: 0; cursor: crosshair; outline: 0; user-select: none; -webkit-user-select: none; }
@@ -45,9 +50,6 @@
 }
 @container studio (max-width: 740px) {
   .comment-toggle span, .comment-toggle ~ .canvas-toggle kbd { display: none; }
-}
-@container studio (max-width: 540px) {
-  .studio-facts small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .comment-note { animation: none; }
