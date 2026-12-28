@@ -353,14 +353,12 @@ interface CommentChipsProps {
   disabled: boolean;
   onOpen: (comment: PassageComment) => void;
   onRemove: (comment: PassageComment) => void;
-  /** Stands before them, and is no comment. */
-  before?: ReactNode;
   /** More chips for the same row. `undefined` when there are none. */
   children?: ReactNode;
 }
 
 /** Lies over the empty end of the thread, so the text does not move when the first comment arrives. */
-export function CommentChips({ comments, disabled, onOpen, onRemove, before, children }: CommentChipsProps) {
+export function CommentChips({ comments, disabled, onOpen, onRemove, children }: CommentChipsProps) {
   const list = useRef<HTMLUListElement>(null);
   const known = useRef(new Set(comments.map(({ id }) => id)));
   useLayoutEffect(() => {
@@ -370,11 +368,10 @@ export function CommentChips({ comments, disabled, onOpen, onRemove, before, chi
   }, [comments]);
 
   const hasComments = comments.length > 0 || !!children;
-  if (!hasComments && !before) return null;
+  if (!hasComments) return null;
   return (
     <div className="comments">
       <div className="chips">
-        {before}
         {hasComments && (
           <ul ref={list} aria-label="Comments in this draft">
             {comments.map((comment) => (

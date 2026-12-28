@@ -4,7 +4,7 @@ import type { ImageTarget } from "./panes.ts";
 import { maxImageBytes, type ImageRequest, type Entry, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, Icon } from "./controls.tsx";
-import { useResizableWidth } from "./resize.ts";
+import { RightPane } from "./right-pane.tsx";
 import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
 
@@ -145,21 +145,13 @@ export function GeneratedImages({ paths, unassigned = false }: { paths: string[]
 }
 
 export function FilePane({ discussionId, target, image, onClose }: { image: ImageTarget | undefined; discussionId: string; target: string; onClose: () => void }) {
-  const { width, dividerProps } = useResizableWidth({
-    label: "Resize file preview", initial: Math.round(window.innerWidth * 0.46), side: "right",
-    limits: { min: 280, max: 4096 }, save: async () => {},
-    room: () => window.innerWidth - (document.querySelector<HTMLElement>(".conversation")?.offsetLeft ?? 0) - 320,
-  });
   const path = target.replace(location, "");
   useShortcuts("workspace", [{ key: "Escape", editing: true, run: onClose }]);
   return (
-    <>
-      <div className="divider" {...dividerProps} />
-      <aside className="reference-pane" aria-label="File preview" style={{ width }}>
-        <header><strong title={path}><bdi>{path}</bdi></strong><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>
-        <FileBody key={JSON.stringify([discussionId, target, image])} image={image} discussionId={discussionId} path={path} line={Number(location.exec(target)?.[1])} />
-      </aside>
-    </>
+    <RightPane className="reference-pane" label="File preview" resizeLabel="Resize file preview" initialWidth={Math.round(window.innerWidth * 0.46)} limits={{ min: 280, max: 4096 }} onWidth={async () => {}} onClose={onClose}>
+      <header><strong title={path}><bdi>{path}</bdi></strong><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>
+      <FileBody key={JSON.stringify([discussionId, target, image])} image={image} discussionId={discussionId} path={path} line={Number(location.exec(target)?.[1])} />
+    </RightPane>
   );
 }
 

@@ -1,21 +1,6 @@
 import { targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
-import type { Selected, StudioControl } from "./use-studio.ts";
-
-/** After closing an overlay, the next message still includes this mockup. */
-export function SelectedDesignChip({ selected: { revision: { discussionId }, design: { label, title } }, control }: { selected: Selected; control: StudioControl }) {
-  return (
-    <div className="selected-design" role="group" aria-label={`Selected mockup ${label}`} title={`${label} · ${title}\nGoes along with your next message.`}>
-      <Icon name="studio" />
-      <span>
-        <b>{label}</b> {title}
-      </span>
-      <button type="button" aria-label={`Leave out ${label}`} title="Leave it out" onClick={() => control.dropKept(discussionId)}>
-        <Icon name="close" />
-      </button>
-    </div>
-  );
-}
+import type { StudioControl } from "./use-studio.ts";
 
 /** Stand in one row with the comments on replies. */
 export function DesignCommentChips({ comments, revisions, control, disabled }: { comments: DesignComment[]; revisions: DesignRevision[]; control: StudioControl; disabled: boolean }) {

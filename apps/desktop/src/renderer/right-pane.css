@@ -1,0 +1,35 @@
+/* A conversation and its pane share what the sidebar leaves. */
+.stage { flex: 1; min-width: 0; display: flex; position: relative; container: stage / inline-size; }
+.right-pane { flex: 0 1 auto; min-width: 0; display: flex; }
+.right-pane > aside { flex: 0 1 auto; min-width: 0; }
+.message-area { flex: none; display: flex; flex-direction: column; anchor-name: --message-area; }
+
+/* The numbers are in right-pane.tsx as well. */
+@container stage (width >= 800px) {
+  .conversation { min-width: 320px; }
+}
+/* The conversation keeps its size, and the pane lies over it, down to where someone writes. */
+@container stage (width < 800px) {
+  .right-pane { position: absolute; z-index: 4; inset: 0 0 anchor(--message-area top, 0) auto; min-height: min(100%, 260px); max-width: max(280px, 100% - 120px); border-bottom: 1px solid var(--line); border-bottom-left-radius: 12px; box-shadow: 0 0 40px #21194c30; }
+  .right-pane > aside { border-bottom-left-radius: 11px; overflow: clip; }
+  /* They usually float over the last messages. Here they would float over the pane. */
+  .stage:has(> .right-pane) .comments { height: 40px; }
+}
+
+/* In a wide window, the conversation gives way along with it. */
+@media (prefers-reduced-motion: no-preference) {
+  .right-pane:not([data-still]) { animation: pane-enter 200ms var(--ease-out); }
+  .right-pane[data-leaving] { animation: pane-leave 200ms var(--ease-out) forwards; }
+  @keyframes pane-enter { from { margin-right: calc(-1 * var(--width)); } }
+  @keyframes pane-leave { to { margin-right: calc(-1 * var(--width)); } }
+}
+
+/* A short window leaves little between its top and the message, so both sides give some room. */
+@media (max-height: 600px) {
+  @container stage (width < 800px) {
+    .stage:has(> .right-pane) .composer { margin-bottom: 10px; padding-block: 8px; }
+    .stage:has(> .right-pane) .composer textarea { height: 42px; }
+    .review-pane .review > .head { display: none; }
+    .review-pane .review .toolbar { min-height: 40px; padding-block: 3px; }
+  }
+}

@@ -43,6 +43,7 @@ Identify the smallest owner that survives every transition the user expects. Sto
 | State | Owner and lifetime |
 | --- | --- |
 | [File pane](../apps/desktop/src/renderer/panes.ts) | The discussion owns its active pane. Only a file pane carries a file target. |
+| [Right pane](../apps/desktop/src/renderer/right-pane.tsx) | Every pane beside a discussion uses it. It alone decides width, motion and whether the pane stands beside the discussion or over it. The sidebar and the message field stay where they are. |
 | [Setup command](../apps/desktop/src/renderer/implementation/launch-dialog.tsx) | The open dialog keeps edits by repository. Switching back restores the edit, including an explicit empty command. |
 | [Pending comment](../apps/desktop/src/renderer/use-comment-draft.ts) | The window keeps the passage and edited words by discussion until acceptance or dismissal. This covers navigation. Reloading the window clears in-memory recovery data. |
 

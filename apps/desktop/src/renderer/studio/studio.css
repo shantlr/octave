@@ -24,17 +24,6 @@
   .reply-designs strong { font-size: 12px; }
 }
 
-/* Keep the live preview mounted as the same pane moves into the top layer. */
-.studio-shell:not([open]) { display: contents; color: inherit; }
-.studio-shell[open] { inset: 0 0 0 auto; margin: 0; border: 0; padding: 0; height: 100%; max-height: none; width: min(94%, 400px); max-width: none; color: inherit; box-shadow: -8px 0 24px #20213918; }
-.studio-shell::backdrop { background: #21194c14; }
-.studio-shell[open] .studio-divider { display: none; }
-.studio-shell[open] .studio { width: 100% !important; height: 100%; }
-@media (prefers-reduced-motion: no-preference) {
-  .studio-shell[open] { animation: studio-enter 220ms var(--ease-out); }
-  @keyframes studio-enter { from { transform: translateX(100%); } }
-}
-
 .approvals { margin: 0 0 28px; font-size: 13px; }
 .approvals li { min-height: 36px; padding: 4px 4px 4px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; border-left: 3px solid var(--accent); }
 .approvals li + li { margin-top: 8px; }
@@ -43,7 +32,7 @@
 .approvals small { color: var(--sub); }
 .approvals .quiet { font-weight: 550; color: var(--accent); }
 
-.studio { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; background: var(--side); }
+.studio { display: flex; flex-direction: column; background: var(--side); }
 .studio > header, .paste > header { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; }
 .studio h2 { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 620; }
 .studio header > button, .studio .viewports { flex: none; }
@@ -87,16 +76,6 @@
 .paste footer [role="status"] { flex: 1; min-width: 120px; font-size: 12px; color: var(--sub); }
 .paste footer .primary { margin-left: 0; }
 
-/* The Studio gives way first. The same number is in studio.tsx. */
-.app:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge, .source-pane)) > .conversation { min-width: 320px; }
-.app .show-discussions, .app .hide-discussions { display: none; }
-/* Details of a reply lie over the conversation instead, in reply-sources.css. */
-@media (max-width: 1000px) {
-  .app:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar, .app:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar + .divider { display: none; }
-  .app:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) .show-discussions { display: inline-flex; order: -1; margin-left: -8px; }
-  .app[data-list]:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .sidebar { position: fixed; z-index: 6; inset: 0 auto 0 0; display: flex; box-shadow: 0 0 40px #21194c30; }
-  .app[data-list]:has(> :is(.studio-shell, .brief-pane, .review-pane, .reference-pane, .knowledge)) > .hide-discussions { position: fixed; z-index: 5; inset: 0; display: block; border-radius: 0; background: #21194c14; }
-}
 @media (max-height: 600px) {
   .studio > header, .paste > header { height: 48px; }
   .studio footer { padding-block: 6px 8px; }

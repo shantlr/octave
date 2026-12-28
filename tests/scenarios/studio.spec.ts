@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance } from "../support/lab.ts";
+import { paneSettled } from "../support/right-pane.ts";
 
 type Window = { octave: OctaveBridge };
 /** The parts of a page that these tests read. The types of a browser are not part of this project. */
@@ -69,7 +70,6 @@ async function chooseLatest(octave: Instance) {
 
 /** What the agent got last. */
 const lastRequest = async (octave: Instance) => (await workspace(octave)).entries.findLast(({ role }) => role === "user")!.text;
-const selected = (octave: Instance, label: string) => octave.page.getByRole("group", { name: `Selected mockup ${label}`, exact: true });
 
 async function exportTo(octave: Instance, path: string) {
   await octave.app.evaluate(({ dialog }, filePath) => {
@@ -114,7 +114,6 @@ test("a discussion goes from a request to directions, a branch, an approval and 
       expect(inner.x).toBeGreaterThanOrEqual(outer.x);
       expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
     }
-    await expect(button(octave, "Show discussions")).toBeHidden();
     await pictureOfCanvas(octave, "62-directions");
   });
 
@@ -126,7 +125,6 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     // Nothing is below the preview, so it goes down to the edge.
     const [pane, area] = [(await studio(octave).boundingBox())!, (await studio(octave).locator(".preview").boundingBox())!];
     expect(pane.y + pane.height - area.y - area.height).toBeLessThanOrEqual(12);
-    await expect(selected(octave, "A1")).toHaveCount(0);
     await expect(octave.message).toHaveValue("");
     await octave.screenshot("62b-selected");
     await octave.message.fill("Change the mockup to warmer colors");
@@ -403,16 +401,16 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     expect(await width(octave, ".conversation")).toBeGreaterThanOrEqual(320);
   });
 
-  await test.step("at 840 × 480, the list of discussions gives way and comes back on request", async () => {
+  await test.step("at 840 × 480, the Studio lies over the conversation, and the list and the message stay", async () => {
     await resize(octave, 840, 480);
-    await expect(window.getByRole("navigation", { name: "Workspace" })).toBeHidden();
-    expect(await width(octave, ".conversation")).toBeGreaterThanOrEqual(320);
-    expect(await width(octave, ".studio")).toBeGreaterThanOrEqual(400);
+    const list = (await window.getByRole("navigation", { name: "Workspace" }).boundingBox())!;
+    expect(list.x).toBe(0);
+    const side = (await studio(octave).boundingBox())!;
+    expect(side.x).toBeGreaterThan(list.width);
+    expect(side.width).toBeGreaterThanOrEqual(400);
+    expect(side.y + side.height).toBeLessThanOrEqual((await window.locator(".composer").boundingBox())!.y);
     expect(await window.evaluate("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight")).toBe(true);
-    for (const control of [octave.message, button(octave, "Handoff"), inStudio(octave, "Approve A1"), inStudio(octave, "Close Design Studio"), toggle(octave)]) await expect(control).toBeInViewport({ ratio: 1 });
-    // The Studio would cover whatever does not fit.
-    const handoff = (await button(octave, "Handoff").boundingBox())!;
-    expect(handoff.x + handoff.width).toBeLessThanOrEqual((await studio(octave).boundingBox())!.x);
+    for (const control of [octave.message, inStudio(octave, "Approve A1"), inStudio(octave, "Close Design Studio"), toggle(octave)]) await expect(control).toBeInViewport({ ratio: 1 });
     await expect(preview(octave, "A1").getByRole("heading")).toBeInViewport();
     await octave.message.fill("Still room to write");
     await inStudio(octave, "Desktop").click();
@@ -427,7 +425,6 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     await inStudio(octave, "Canvas").click();
     await expect(cards(octave)).toHaveCount(1);
     await pictureOfCanvas(octave, "68-small-directions");
-    await button(octave, "Show discussions").click();
     await octave.row("OES", "Passenger types").click();
     await expect(window.getByRole("heading", { name: "Passenger types", level: 1 })).toBeVisible();
     await expect(studio(octave)).toHaveCount(0);
@@ -474,20 +471,18 @@ test("a request says which page it means, and a passage in a long page can be fo
     await octave.screenshot("61-html-reply");
   });
 
-  await test.step("a source inside the page scrolls its block as well, and the list of a small window is gone after Ideas", async () => {
+  await test.step("a source inside the page scrolls its block as well, and the Studio is still there after Ideas", async () => {
     const entryId = (await workspace(octave)).entries.findLast(({ role, discussionId }) => role === "agent" && discussionId === fixtureIds.diagnostics)!.id;
     await window.evaluate(
       ([discussionId, projectId, entry]) => (globalThis as unknown as Window).octave.ideas.save("idea-far", projectId!, "Rules", { discussionId: discussionId!, entryId: entry!, quote: "Fare rules", start: null }),
       [fixtureIds.diagnostics, fixtureIds.octave, entryId],
     );
     await resize(octave, 840, 480);
-    await button(octave, "Show discussions").click();
     await button(octave, "Octave menu").click();
     await window.locator(".sidebar").getByRole("button", { name: "Ideas", exact: true }).click();
     await button(octave, "Back to chat").click();
     await expect(studio(octave)).toBeVisible();
-    await expect(button(octave, "Hide discussions")).toBeHidden();
-    await window.locator("main > header").getByRole("button", { name: "Ideas", exact: true }).click();
+    await button(octave, "Octave ideas").click();
     await window.getByRole("button", { name: /Rules/, expanded: false }).click();
     await window.getByRole("region", { name: "Where it came from" }).getByRole("button", { name: "Agent diagnostics" }).click();
     const isSeen = `(() => {
@@ -546,6 +541,7 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   const button = frame.locator("button");
   await expect(button).toHaveCSS("color", "rgb(1, 2, 3)");
   await expect(frame.locator("img")).toHaveJSProperty("naturalWidth", 12);
+  await paneSettled(octave.page);
   await button.click({ trial: true });
   await button.click();
   await expect(button).toHaveText("First undefined");
@@ -621,75 +617,48 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   await expect(field).toHaveValue("Second");
   await field.fill("Kept");
   await expect(window.locator(".reply-designs [aria-current]")).toHaveCount(1);
-  const overlay = window.locator(".studio-shell[open]");
+  const isOver = () => studio(octave).evaluate((element: any) => (globalThis as any).getComputedStyle(element.parentElement).position === "absolute");
   // The sidebar alone can take the layout across the threshold.
   await resize(octave, 1060, 700);
-  await expect(overlay).toHaveCount(0);
+  await expect.poll(isOver).toBe(false);
   await window.getByRole("separator", { name: "Resize sidebar" }).press("ArrowRight");
-  await expect(overlay).toBeVisible();
+  await expect.poll(isOver).toBe(true);
   await expect(field).toHaveValue("Kept");
-  await resize(octave, 900, 600);
-  await expect(overlay).toHaveCount(0);
   await resize(octave, 760, 600);
-  await expect(overlay).toBeVisible();
   await expect(field).toHaveValue("Kept");
-  await expect(overlay).toHaveCSS("animation-name", "studio-enter");
   await octave.screenshot("mockups-overlay");
   // Exercise the same narrow viewport as the design reference in this disposable window.
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setMinimumSize(640, 480));
   await resize(octave, 640, 600);
-  await expect(overlay).toBeVisible();
+  await expect.poll(isOver).toBe(true);
   for (const name of ["Approve A1", "More actions", "Close Design Studio"]) await expect(inStudio(octave, name)).toBeInViewport({ ratio: 1 });
   await octave.screenshot("mockups-small");
   await resize(octave, 1440, 900);
-  await expect(overlay).toHaveCount(0);
+  await expect.poll(isOver).toBe(false);
   await expect(field).toHaveValue("Kept");
+  // Beside the discussion, Escape in the page is no reason to close it.
+  await field.focus();
+  await window.keyboard.press("Escape");
+  await expect(field).toBeFocused();
   await resize(octave, 760, 600);
-  await expect(overlay).toBeVisible();
-  await expect(overlay).toHaveCSS("transform", "none");
+  await expect.poll(isOver).toBe(true);
   await field.focus();
   await expect(field).toBeFocused();
   await window.keyboard.press("Escape");
   await expect(studio(octave)).toHaveCount(0);
-  const slide = window.evaluate(`new Promise(resolve => document.addEventListener("animationstart", function check(event) {
-    if (event.animationName !== "studio-enter") return;
-    document.removeEventListener("animationstart", check);
-    resolve(new DOMMatrix(getComputedStyle(event.target).transform).m41);
-  }))`);
-  await rows.last().click();
-  expect(await slide).toBeGreaterThan(0);
-  await expect(overlay).toBeVisible();
-  await window.mouse.click(30, 200);
-  await expect(studio(octave)).toHaveCount(0);
   await rows.first().click();
   await inStudio(octave, "Close Design Studio").press("Escape");
   await expect(studio(octave)).toHaveCount(0);
-  await rows.first().click();
-  await inStudio(octave, "Close Design Studio").click();
-  await expect(studio(octave)).toHaveCount(0);
+  await expect(rows.first()).toBeFocused();
   await rows.last().click();
-  await expect(overlay).toBeVisible();
-  // The Studio covers the message, so it has to close before anyone can write about what it showed.
-  await inStudio(octave, "Close Design Studio").click();
-  await expect(studio(octave)).toHaveCount(0);
-  await expect(selected(octave, "B1")).toContainText("Discussion side panel");
-  await octave.screenshot("mockups-kept");
+  await expect.poll(isOver).toBe(true);
+  // The message field stays free, so nobody has to close the Studio to write about what it shows.
+  await octave.message.click();
   await octave.message.fill("Make it wider");
   await send(octave, 4);
   expect(await lastRequest(octave)).toBe("Selected in the Studio: mockup B1 “Discussion side panel” (./studio/panel/index.html)\n\n---\n\nMake it wider");
-  // Only that one message. Later ones can be about something else.
-  await expect(selected(octave, "B1")).toHaveCount(0);
-  await rows.last().click();
   await inStudio(octave, "Close Design Studio").click();
-  await button(octave, "Leave out B1").click();
-  await expect(selected(octave, "B1")).toHaveCount(0);
-  // Beside the discussion, closing it ends the selection as well.
-  await resize(octave, 1440, 900);
-  await rows.last().click();
-  await expect(studio(octave)).toBeVisible();
-  await expect(selected(octave, "B1")).toHaveCount(0);
-  await inStudio(octave, "Close Design Studio").click();
-  await expect(selected(octave, "B1")).toHaveCount(0);
+  await expect(studio(octave)).toHaveCount(0);
   await octave.quit();
   const again = await lab.open("mockups");
   await openDiagnostics(again);

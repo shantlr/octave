@@ -9,7 +9,7 @@ import { conflictText, saveDocument } from "../handoff/save-document.ts";
 import { Markdown } from "../markdown.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import { formatAge } from "../quota-text.ts";
-import { useResizableWidth } from "../resize.ts";
+import { RightPane } from "../right-pane.tsx";
 import { ariaKeys, isSendShortcut, send, sendKey } from "../shortcuts.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
 import { useShortcuts } from "../ui/keys.ts";
@@ -17,8 +17,6 @@ import type { BriefControl } from "./use-brief.ts";
 import "./brief.css";
 
 const widths = { min: 350, max: 1100 };
-/** The conversation stays wide enough to read and write in, as beside the Studio. */
-const conversationWidth = 320;
 
 interface BriefPaneProps {
   discussion: Discussion;
@@ -34,16 +32,7 @@ interface BriefPaneProps {
 /** The brief that the agent maintains, beside its discussion. The person reads, comments and edits. Approval has its own dialog. */
 export function BriefPane({ discussion, workspace, control, studio, panes, coreStopped, onBrief, onHandoff }: BriefPaneProps) {
   const { id } = discussion;
-  const pane = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  const { width, dividerProps } = useResizableWidth({
-    label: "Resize brief",
-    initial: panes.briefWidth ?? Math.max(widths.min, Math.round(window.innerWidth * 0.4)),
-    limits: widths,
-    side: "right",
-    save: (next) => Promise.resolve(panes.setBriefWidth(next)),
-    room: () => pane.current!.offsetWidth + pane.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - conversationWidth,
-  });
   const { brief, approved, designs, updates, lastRevision, isApproved } = currentHandoff(workspace, discussion);
   const { updateId, edit, wanted } = control.view(id);
   const text = documentText(brief);
@@ -94,79 +83,76 @@ export function BriefPane({ discussion, workspace, control, studio, panes, coreS
     : `Draft${lastRevision ? `, changed since Ready ${lastRevision.number}` : ""}`;
 
   return (
-    <>
-      <div className="divider" {...dividerProps} />
-      <aside ref={pane} className="brief-pane" aria-label="Brief" style={{ width }}>
-        <header>
-          <h2>Brief</h2>
-          {isPast && <button type="button" className="quiet" onClick={() => change(id, { updateId: undefined })}>Show current</button>}
-          {!isPast && lastByAgent && <button type="button" className="quiet" aria-pressed={shown !== undefined} disabled={edit !== undefined} onClick={() => change(id, { updateId: shown ? undefined : lastByAgent.id })}>Changes</button>}
-          {edit && <button type="button" className="quiet" disabled={saving} onClick={() => change(id, { edit: undefined })}>Cancel</button>}
-          {!isPast && (
-            <button type="button" className="quiet" disabled={isLocked || (edit !== undefined && !edit.text.trim())} onClick={() => (edit ? void save() : change(id, { updateId: undefined, edit: { text, agentVersion: brief.agentVersion, problem: "" } }))}>
-              {edit ? (saving ? "Saving…" : "Save") : "Edit"}
-            </button>
-          )}
-          <button type="button" className="quiet" aria-label="Close brief" title="Close brief" onClick={() => control.close(id)}><Icon name="close" /></button>
-        </header>
-        <div className="brief-page" ref={page} role="region" aria-label="Brief text" tabIndex={0} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
-          <div className="brief-column">
-            {edit ? (
-              <>
-                {edit.problem && <p className="problem" role="alert">{edit.problem}</p>}
-                <textarea
-                  aria-label="Edit brief"
-                  autoFocus
-                  readOnly={isLocked}
-                  maxLength={maxBriefLength}
-                  value={edit.text}
-                  onChange={({ target }) => change(id, { edit: { ...edit, text: target.value } })}
-                  onKeyDown={(event) => {
-                    if (!isSendShortcut(event)) return;
-                    event.preventDefault();
-                    if (!event.repeat && edit.text.trim()) void save();
-                  }}
-                />
-              </>
-            ) : text === "" ? (
-              <div className="brief-empty">
-                <h1>No brief yet</h1>
-                <p>The agent writes it here once your use case and direction are clear, and updates it as you decide more.</p>
-                <p>Say “start the brief” to have it now, or “let’s keep exploring” to wait.</p>
-              </div>
-            ) : (
-              <>
-                <small>{state}{!isPast && last && <> · {last.author === "user" ? "Edited by you" : <>Updated <Age time={last.updatedAt} /></>}</>}</small>
-                {!isPast && <small>Select text to comment</small>}
-                <h1>{discussion.title}</h1>
-                {isPast ? (
-                  changes?.status === "loaded" ? <div inert className="brief-past"><Markdown text={changes.text} entryId={null} comments={undefined} before={changes.before} /></div>
-                  : changes && <p className="problem" role="alert">This change could not be loaded. Close the brief and try again.</p>
-                ) : <Markdown text={text} entryId={null} comments={own} before={changes?.status === "loaded" ? changes.before : undefined} />}
-                {!isPast && decisions.length > 0 && (
-                  <section aria-label="Decisions" className="brief-decisions">
-                    <h2>Decisions</h2>
-                    <ul>{decisions.map(({ id: decisionId, text: words, rationale }) => <li key={decisionId}>{words}{rationale && ` · ${rationale}`}</li>)}</ul>
-                  </section>
-                )}
-                {!isPast && approved && <Design revision={approved} label={designs.label(approved)} onOpen={() => studio.open(approved)} />}
-              </>
-            )}
-            {commenting.note}
-          </div>
-        </div>
-        {text !== "" && (
-          <footer>
-            {comments.length > 0 ? (
-              <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
-            ) : <span>{approved && "1 design included"}</span>}
-            <button type="button" className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!canHandOff} onClick={onHandoff}>
-              Review handoff <kbd aria-hidden>{sendKey}</kbd>
-            </button>
-          </footer>
+    <RightPane className="brief-pane" label="Brief" resizeLabel="Resize brief" initialWidth={panes.briefWidth ?? Math.max(widths.min, Math.round(window.innerWidth * 0.4))} limits={widths} onWidth={async (next) => panes.setBriefWidth(next)} onClose={() => control.close(id)}>
+      <header>
+        <h2>Brief</h2>
+        {isPast && <button type="button" className="quiet" onClick={() => change(id, { updateId: undefined })}>Show current</button>}
+        {!isPast && lastByAgent && <button type="button" className="quiet" aria-pressed={shown !== undefined} disabled={edit !== undefined} onClick={() => change(id, { updateId: shown ? undefined : lastByAgent.id })}>Changes</button>}
+        {edit && <button type="button" className="quiet" disabled={saving} onClick={() => change(id, { edit: undefined })}>Cancel</button>}
+        {!isPast && (
+          <button type="button" className="quiet" disabled={isLocked || (edit !== undefined && !edit.text.trim())} onClick={() => (edit ? void save() : change(id, { updateId: undefined, edit: { text, agentVersion: brief.agentVersion, problem: "" } }))}>
+            {edit ? (saving ? "Saving…" : "Save") : "Edit"}
+          </button>
         )}
-      </aside>
-    </>
+        <button type="button" className="quiet" aria-label="Close brief" title="Close brief" onClick={() => control.close(id)}><Icon name="close" /></button>
+      </header>
+      <div className="brief-page" ref={page} role="region" aria-label="Brief text" tabIndex={0} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
+        <div className="brief-column">
+          {edit ? (
+            <>
+              {edit.problem && <p className="problem" role="alert">{edit.problem}</p>}
+              <textarea
+                aria-label="Edit brief"
+                autoFocus
+                readOnly={isLocked}
+                maxLength={maxBriefLength}
+                value={edit.text}
+                onChange={({ target }) => change(id, { edit: { ...edit, text: target.value } })}
+                onKeyDown={(event) => {
+                  if (!isSendShortcut(event)) return;
+                  event.preventDefault();
+                  if (!event.repeat && edit.text.trim()) void save();
+                }}
+              />
+            </>
+          ) : text === "" ? (
+            <div className="brief-empty">
+              <h1>No brief yet</h1>
+              <p>The agent writes it here once your use case and direction are clear, and updates it as you decide more.</p>
+              <p>Say “start the brief” to have it now, or “let’s keep exploring” to wait.</p>
+            </div>
+          ) : (
+            <>
+              <small>{state}{!isPast && last && <> · {last.author === "user" ? "Edited by you" : <>Updated <Age time={last.updatedAt} /></>}</>}</small>
+              {!isPast && <small>Select text to comment</small>}
+              <h1>{discussion.title}</h1>
+              {isPast ? (
+                changes?.status === "loaded" ? <div inert className="brief-past"><Markdown text={changes.text} entryId={null} comments={undefined} before={changes.before} /></div>
+                : changes && <p className="problem" role="alert">This change could not be loaded. Close the brief and try again.</p>
+              ) : <Markdown text={text} entryId={null} comments={own} before={changes?.status === "loaded" ? changes.before : undefined} />}
+              {!isPast && decisions.length > 0 && (
+                <section aria-label="Decisions" className="brief-decisions">
+                  <h2>Decisions</h2>
+                  <ul>{decisions.map(({ id: decisionId, text: words, rationale }) => <li key={decisionId}>{words}{rationale && ` · ${rationale}`}</li>)}</ul>
+                </section>
+              )}
+              {!isPast && approved && <Design revision={approved} label={designs.label(approved)} onOpen={() => studio.open(approved)} />}
+            </>
+          )}
+          {commenting.note}
+        </div>
+      </div>
+      {text !== "" && (
+        <footer>
+          {comments.length > 0 ? (
+            <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
+          ) : <span>{approved && "1 design included"}</span>}
+          <button type="button" className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!canHandOff} onClick={onHandoff}>
+            Review handoff <kbd aria-hidden>{sendKey}</kbd>
+          </button>
+        </footer>
+      )}
+    </RightPane>
   );
 }
 

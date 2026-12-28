@@ -5,7 +5,7 @@ import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
 import { resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
-import { Fragment, useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
 import { NewDiscussionDialog } from "./new-discussion.tsx";
@@ -77,8 +77,6 @@ export function App() {
   const [problem, setProblem] = useState("");
   /** Why the first prompt of a discussion is still a draft. */
   const [unsentPrompts, setUnsentPrompts] = useState<ReadonlyMap<string, { prompt: string; warning: string }>>(new Map());
-  /** Only matters in a small window with the Studio open. */
-  const [isListShown, setIsListShown] = useState(false);
   const { workspace, selectedId, ideasAt, unread, coreStopped } = state;
   const isReady = instance !== undefined && (workspace !== undefined || coreStopped);
 
@@ -109,7 +107,6 @@ export function App() {
   const close = () => setPanel(undefined);
   const select = (discussionId: string) => {
     setProblem("");
-    setIsListShown(false);
     dispatch({ type: "selected", discussionId });
   };
   const showNew = (discussionId: string) => {
@@ -128,14 +125,12 @@ export function App() {
   const openProject = (projectId: string, tab: "Settings" | "History" = "Settings") => {
     ideas.clearJump();
     setProblem("");
-    setIsListShown(false);
     dispatch({ type: "project-opened", place: { projectId, tab } });
     close();
   };
 
   const openIdeas = (projectId: string, ideaId?: string) => {
     setProblem("");
-    setIsListShown(false);
     ideas.clearJump();
     dispatch({ type: "ideas-opened", place: { projectId, ...(ideaId !== undefined && { ideaId }) } });
     close();
@@ -257,7 +252,7 @@ export function App() {
     <OpenSession value={(id) => {
       if (workspace?.discussions.some(d => d.id === id)) openDiscussion(id);
     }}>
-    <div className="app" data-list={isListShown || undefined}>
+    <div className="app">
       <Sidebar
         initialWidth={workspace?.sidebarWidth ?? sidebarWidths.initial}
         instance={instance}
@@ -306,7 +301,7 @@ export function App() {
           onBack={discussion && (() => dispatch({ type: "ideas-closed" }))}
         />
       ) : workspace && discussion && project ? (
-        <Fragment key={discussion.id}>
+        <div key={discussion.id} className="stage">
           <Conversation
             discussion={discussion}
             project={project}
@@ -315,8 +310,6 @@ export function App() {
             dispatch={dispatch}
             coreStopped={coreStopped}
             isNew={discussion.id === createdId}
-            isListShown={isListShown}
-            hasUpdateFailed={updateNotice?.status === "failed"}
             problem={problem || promptProblem(discussion.id) || ideas.unsentProblem(discussion.id)}
             ideas={ideas}
             studio={studio}
@@ -332,7 +325,6 @@ export function App() {
               onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
               onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
               onScope: () => setPanel({ type: "scope" }),
-              onShowList: () => setIsListShown(true),
               onSuggestions: () => setPanel({ type: "suggestions", projectId: project.id }),
               onIdeas: () => openIdeas(project.id),
               onRecords: () => setPanel({ type: "records" }),
@@ -354,9 +346,8 @@ export function App() {
             knowledge={knowledge}
             replyKnowledge={replyKnowledge}
             onOpenIdea={(id) => openIdeas(project.id, id)}
-            onHideList={() => setIsListShown(false)}
           />
-        </Fragment>
+        </div>
       ) : (
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={() => setPanel({ type: "project" })} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
       )}

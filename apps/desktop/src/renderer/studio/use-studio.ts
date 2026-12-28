@@ -14,8 +14,6 @@ export type Viewport = "pane" | "desktop" | "phone";
 
 interface View extends Look {
   replyRunId?: string | undefined;
-  /** The Studio covered the message and had to close first, so the selection still goes with the next one. */
-  isKept?: boolean;
   /** Kept while another pane or discussion is open. */
   pasted?: string;
   /** What just happened, or did not. */
@@ -26,8 +24,6 @@ interface View extends Look {
 export interface Selected {
   revision: DesignRevision;
   design: SelectedDesign;
-  /** The Studio is closed, and only the next message gets it. */
-  isKept: boolean;
 }
 
 interface StudioOptions {
@@ -77,7 +73,6 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   }, [workspace]);
 
   const change = (discussionId: string, next: View) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], notice: undefined, ...next } }));
-  const setKept = (discussionId: string, isKept: boolean) => setViews((current) => ((current[discussionId]?.isKept ?? false) === isKept ? current : { ...current, [discussionId]: { ...current[discussionId], isKept } }));
   const problem = (discussionId: string, text: string) => change(discussionId, { notice: { text, isProblem: true } });
   /** A second click while the first is being saved would make the same design twice. */
   const once = async <Result,>(work: () => Promise<Result>) => {
@@ -90,7 +85,7 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     }
   };
   const show = (discussionId: string, view: View) => {
-    change(discussionId, { ...view, isKept: false });
+    change(discussionId, view);
     panes.show(discussionId, { type: "studio" });
   };
   const withRevision = async (revision: Pick<DesignRevision, "id" | "discussionId">, design: SelectedDesign, message: string, backendId: string) => {
@@ -129,25 +124,14 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   return {
     view: (discussionId: string): View => views[discussionId] ?? {},
     isOpen: (discussionId: string) => panes.isOpen(discussionId, "studio"),
-    /** `isCovering` when nobody could write beside it. */
-    close: (discussionId: string, isCovering: boolean) => {
-      setKept(discussionId, isCovering);
-      panes.close(discussionId);
-    },
-    toggle: (discussionId: string) => {
-      setKept(discussionId, false);
-      panes.toggle(discussionId, "studio");
-    },
+    close: panes.close,
+    toggle: (discussionId: string) => panes.toggle(discussionId, "studio"),
     /** What the next message is about. */
     selected: (designs: Designs, discussionId: string): Selected | undefined => {
-      const view = views[discussionId] ?? {};
-      const isOpen = panes.isOpen(discussionId, "studio");
-      if (!isOpen && !view.isKept) return undefined;
-      const { selected } = lookAt(designs, view);
-      return selected && { revision: selected, design: { label: designs.label(selected), title: selected.title, path: selected.studio?.path ?? null }, isKept: !isOpen };
+      if (!panes.isOpen(discussionId, "studio")) return undefined;
+      const { selected } = lookAt(designs, views[discussionId] ?? {});
+      return selected && { revision: selected, design: { label: designs.label(selected), title: selected.title, path: selected.studio?.path ?? null } };
     },
-    /** After the message has left, or when the person does not want it. */
-    dropKept: (discussionId: string) => setKept(discussionId, false),
     /** The message with the selected revision in front. A page without a file goes along once for each agent. Undefined when it could not be read. */
     withSelected: ({ revision, design }: Selected, message: string, backendId: string) => withRevision(revision, design, message, backendId),
     /** Shows a revision as it was, whatever came after it. */

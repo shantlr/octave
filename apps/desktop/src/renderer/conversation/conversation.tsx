@@ -16,7 +16,7 @@ import type { DiscussionPanes } from "../panes.ts";
 import { ReplySources } from "../reply-sources/reply-sources.tsx";
 import type { KnowledgeByReply } from "../reply-sources/use-reply-knowledge.ts";
 import { Approvals } from "../studio/approvals.tsx";
-import { DesignCommentChips, SelectedDesignChip } from "../studio/comment-chips.tsx";
+import { DesignCommentChips } from "../studio/comment-chips.tsx";
 import { ReplyDesigns } from "../studio/reply-designs.tsx";
 import { StudioButton } from "../studio/studio-button.tsx";
 import { designsOf } from "../studio/studio-state.ts";
@@ -37,8 +37,6 @@ interface ConversationProps {
   dispatch: (action: Action) => void;
   coreStopped: boolean;
   isNew: boolean;
-  isListShown: boolean;
-  hasUpdateFailed: boolean;
   problem: string;
   ideas: IdeasControl;
   studio: StudioControl;
@@ -50,7 +48,7 @@ interface ConversationProps {
   onOpenIdea: (id: string) => void;
 }
 
-export function Conversation({ discussion, project, implementation, workspace, dispatch, coreStopped, isNew, isListShown, hasUpdateFailed, problem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
+export function Conversation({ discussion, project, implementation, workspace, dispatch, coreStopped, isNew, problem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
   const { id } = discussion;
   const agent = resolveAgent(workspace.defaultAgent, project, discussion);
   const blocked = implementation && explainSilence(implementation);
@@ -89,8 +87,6 @@ export function Conversation({ discussion, project, implementation, workspace, d
         implementation={implementation}
         panes={panes}
         isWorking={live !== undefined || isSettling || (implementation !== undefined && isPreparing(implementation))}
-        isListShown={isListShown}
-        hasUpdateFailed={hasUpdateFailed}
         coreStopped={coreStopped}
         problem={problem}
         actions={actions}
@@ -143,44 +139,43 @@ export function Conversation({ discussion, project, implementation, workspace, d
           {commenting.note}
         </MessageColumn>
       </div>
-      <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment} before={selected?.isKept && <SelectedDesignChip selected={selected} control={studio} />}>
-        {codeComments.length + designComments.length > 0 && (
-          <>
-            <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />
-            {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
-          </>
-        )}
-      </CommentChips>
-      {implementation && <ImplementationState implementation={implementation} disabled={coreStopped || (implementation.issue?.code === "writer-unconfirmed" && (live !== undefined || isSettling))} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
-      <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
-        {!implementation && <BriefButton discussionId={id} control={brief} />}
-        <StudioButton discussion={discussion} control={studio} message={message} />
-      </ConversationTools>
-      <Composer
-        permissions={implementation ? project : undefined}
-        discussion={discussion}
-        agent={agent}
-        projectAgent={resolveAgent(workspace.defaultAgent, project, { agent: null })}
-        catalog={workspace.catalog}
-        quotas={workspace.quotas}
-        draft={workspace.drafts[id] ?? ""}
-        passageDraft={passageDraft}
-        codeComments={codeComments}
-        selected={selected?.design}
-        withSelected={async (text, backendId) => (selected ? studio.withSelected(selected, text, backendId) : text)}
-        message={message}
-        activity={activity}
-        isEditing={isEditing}
-        blocked={blocked}
-        placeholder={implementation ? "Write to the agent…" : "Capture a thought or decision…"}
-        coreStopped={coreStopped}
-        isNew={isNew}
-        onDraft={(text) => dispatch({ type: "draft", discussionId: id, text })}
-        onDraftSent={(text) => {
-          dispatch({ type: "draft-sent", discussionId: id, text });
-          studio.dropKept(id);
-        }}
-      />
+      <div className="message-area">
+        <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment}>
+          {codeComments.length + designComments.length > 0 && (
+            <>
+              <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />
+              {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
+            </>
+          )}
+        </CommentChips>
+        {implementation && <ImplementationState implementation={implementation} disabled={coreStopped || (implementation.issue?.code === "writer-unconfirmed" && (live !== undefined || isSettling))} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
+        <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
+          {!implementation && <BriefButton discussionId={id} control={brief} />}
+          <StudioButton discussion={discussion} control={studio} message={message} />
+        </ConversationTools>
+        <Composer
+          permissions={implementation ? project : undefined}
+          discussion={discussion}
+          agent={agent}
+          projectAgent={resolveAgent(workspace.defaultAgent, project, { agent: null })}
+          catalog={workspace.catalog}
+          quotas={workspace.quotas}
+          draft={workspace.drafts[id] ?? ""}
+          passageDraft={passageDraft}
+          codeComments={codeComments}
+          selected={selected?.design}
+          withSelected={async (text, backendId) => (selected ? studio.withSelected(selected, text, backendId) : text)}
+          message={message}
+          activity={activity}
+          isEditing={isEditing}
+          blocked={blocked}
+          placeholder={implementation ? "Write to the agent…" : "Capture a thought or decision…"}
+          coreStopped={coreStopped}
+          isNew={isNew}
+          onDraft={(text) => dispatch({ type: "draft", discussionId: id, text })}
+          onDraftSent={(text) => dispatch({ type: "draft-sent", discussionId: id, text })}
+        />
+      </div>
     </main>
   );
 }

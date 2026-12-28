@@ -5,6 +5,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { paneSettled } from "../support/right-pane.ts";
 import { cardPath, changedCard, createApp, picture } from "../support/review-demo.ts";
 
 type Window = { octave: OctaveBridge };
@@ -51,6 +52,7 @@ async function openReview(octave: Instance, open = () => reviewButton(octave).cl
   await open();
   const { page } = octave;
   await page.locator(".review").waitFor();
+  await paneSettled(page);
   expect(octave.app.windows()).toHaveLength(1);
   const discussion = (await page.locator(".conversation").boundingBox())!;
   const pane = (await page.locator(".review-pane").boundingBox())!;
@@ -485,6 +487,8 @@ test("a restart keeps the place, the marks, the draft and unfinished words", asy
   await dragLines(page, "line two hundred", "line 202", "code", '.half[data-side="current"]');
   await page.keyboard.type("Added before the restart");
   await page.keyboard.press("ControlOrMeta+Enter");
+  // Its note closes once it is saved, and that moves the lines below.
+  await expect(editor(page)).toHaveCount(0);
   await dragLines(page, "line 203", "line 204", "code", '.half[data-side="current"]');
   await page.keyboard.type("Not finished\nyet");
   await page.waitForTimeout(600);
@@ -890,10 +894,14 @@ test("a narrow window has everything within reach", async ({ lab }) => {
   await dragLines(page, "export const isExpired = (at: number) => at < Date.now();", "export const isExpired = (at: number) => at < Date.now();", "code", '.half[data-side="current"]');
   await page.keyboard.type("Fine");
   await fits();
+  await screenshot(page, "15-narrow-comment");
   await expect(page.getByRole("button", { name: /^Add to draft/ })).toBeInViewport();
   await screenshot(page, "15-narrow-comment");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(chips(octave)).toHaveCount(1);
+  // The pane ends above the comments of the draft.
+  await expect.poll(async () => { const [side, chip] = [(await page.locator(".review-pane").boundingBox())!, (await chips(octave).boundingBox())!]; return side.y + side.height <= chip.y; }).toBe(true);
+  await screenshot(page, "16-narrow-chip");
 
   // The file is already selected, but the overlay still has to get out of the way.
   await page.getByRole("button", { name: /^Files/ }).click();
@@ -905,33 +913,26 @@ test("a narrow window has everything within reach", async ({ lab }) => {
   await editor(page).press("Escape");
 
   const knowledge = page.getByRole("complementary", { name: "Knowledge" });
+  // The pane lies over the buttons of the header, so it closes before another one opens from there.
+  await page.getByRole("button", { name: "Close review" }).click();
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
   await expect(knowledge).toBeVisible();
   await expect(page.locator(".review-pane")).toHaveCount(0);
-  await openReview(octave);
-  await expect(knowledge).toHaveCount(0);
+  await page.getByRole("button", { name: "Close Knowledge" }).click();
+  await reviewButton(octave).click();
   await expect(page.locator(".file-heading")).toContainText("src/lib/expiry.ts");
 
-  // The narrowest window with the Design Studio beside the discussion, which then has its smallest width.
+  // The Design Studio over the discussion in a small window.
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(800, 480));
   await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
   const studio = octave.page.getByRole("complementary", { name: "Design Studio" });
   await expect(studio).toBeVisible();
-  await expect(octave.page.locator(".studio-shell[open]")).toHaveCount(0);
-  await screenshot(octave.page, "18-beside-studio");
-  const edge = (await studio.boundingBox())!.x;
-  for (const control of [reviewButton(octave), octave.page.getByRole("button", { name: "Handoff", exact: true })]) {
-    await expect(control).toBeInViewport({ ratio: 1 });
-    const box = (await control.boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(edge);
-  }
+  await screenshot(octave.page, "18-over-discussion-studio");
   await octave.message.press("ControlOrMeta+Enter");
   const card = octave.page.getByRole("figure", { name: "Comment on src/lib/expiry.ts, Current, line 1" });
   await expect(card).toContainText("Fine");
   const cardBox = (await card.boundingBox())!;
   expect(cardBox.x).toBeGreaterThanOrEqual(0);
-  expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(edge);
-  await screenshot(octave.page, "20-card-beside-studio");
   await octave.quit();
 });
 

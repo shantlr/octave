@@ -221,7 +221,8 @@ test("a small window and long text leave the composer free", async ({ lab }) => 
     await resize(octave, width, height);
     await expect(octave.message).toBeVisible();
     const [composer, side] = await Promise.all([octave.page.locator(".composer").boundingBox(), pane(octave).boundingBox()]);
-    expect(composer!.x + composer!.width, `at ${width}`).toBeLessThanOrEqual(side!.x);
+    // Beside the message field, or above it.
+    expect(composer!.x + composer!.width <= side!.x || side!.y + side!.height <= composer!.y, `at ${width}`).toBe(true);
     expect(side!.x + side!.width).toBeLessThanOrEqual(width);
     expect(await pane(octave).evaluate((element) => [...element.querySelectorAll(".knowledge-body, .knowledge-entry")].every((box) => box.scrollWidth <= box.clientWidth + 1))).toBe(true);
     expect(await octave.page.locator("main > header").evaluate((header) => header.scrollWidth <= header.clientWidth)).toBe(true);

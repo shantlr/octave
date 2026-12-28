@@ -4,6 +4,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { delayNextComment } from "../support/comment-save.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { paneSettled } from "../support/right-pane.ts";
 
 type Window = { octave: OctaveBridge };
 
@@ -95,6 +96,7 @@ test("parts of a component and the whole of it take comments, which can be sent 
 
   await test.step("the page works as before until someone comments, and then nothing in it is pressed", async () => {
     await expect(surface(octave)).toHaveCount(0);
+    await paneSettled(octave.page);
     // Let Chromium install the new frame's hit region. A premature click focuses only the
     // iframe element, leaving the fixture's forged shortcut running over the next click.
     await octave.page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))");

@@ -68,47 +68,49 @@ function Host({ discussions }: { discussions: HostDiscussion[] }) {
         </ul>
       </nav>
       <div className="divider" />
-      <main className="conversation">
-        <header>
-          <strong>{title}</strong>
-          <span ref={openIn.anchor}>
-            <Menu label="Discussion menu" className="quiet" icon={<Icon name="more" />}>
-              <OpenInItem control={openIn} disabled={!hasImplementation} />
-              <button disabled={!hasImplementation} onClick={() => void window.terminalHost.cleanUp(id).then(setProblem)}>
-                Clean up checkout…
-              </button>
-            </Menu>
-          </span>
-          <OpenInMenu key={id} discussionId={id} control={openIn} />
-          <span className="also" role="status">
-            {problem}
-          </span>
-          {hasImplementation && <TerminalButton isOpen={open[id] === true} onToggle={toggle} />}
-        </header>
-        <div className="thread" data-testid="transcript">
-          <div className="column">
-            <h1>{title}</h1>
-            {(messages[id] ?? []).map((text, index) => (
-              <div key={index} className="request">
-                <div className="bubble">{text}</div>
-              </div>
-            ))}
+      <div className="stage">
+        <main className="conversation">
+          <header>
+            <strong>{title}</strong>
+            <span ref={openIn.anchor}>
+              <Menu label="Discussion menu" className="quiet" icon={<Icon name="more" />}>
+                <OpenInItem control={openIn} disabled={!hasImplementation} />
+                <button disabled={!hasImplementation} onClick={() => void window.terminalHost.cleanUp(id).then(setProblem)}>
+                  Clean up checkout…
+                </button>
+              </Menu>
+            </span>
+            <OpenInMenu key={id} discussionId={id} control={openIn} />
+            <span className="also" role="status">
+              {problem}
+            </span>
+            {hasImplementation && <TerminalButton isOpen={open[id] === true} onToggle={toggle} />}
+          </header>
+          <div className="thread" data-testid="transcript">
+            <div className="column">
+              <h1>{title}</h1>
+              {(messages[id] ?? []).map((text, index) => (
+                <div key={index} className="request">
+                  <div className="bubble">{text}</div>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-        <div className="composer">
-          <textarea aria-label="Message" placeholder="Write a message. T and O are letters here." value={drafts[id] ?? ""} onChange={({ target }) => setDrafts((current) => ({ ...current, [id]: target.value }))} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), send())} />
-        </div>
-      </main>
-      {hasImplementation && open[id] && (
-        <TerminalPane
-          key={id}
-          discussionId={id}
-          {...(width !== undefined && { initialWidth: width })}
-          onWidth={async (next) => setWidth(next)}
-          takesFocus={askedFor === id}
-          onHide={() => setOpen((current) => ({ ...current, [id]: false }))}
-        />
-      )}
+          <div className="composer">
+            <textarea aria-label="Message" placeholder="Write a message. T and O are letters here." value={drafts[id] ?? ""} onChange={({ target }) => setDrafts((current) => ({ ...current, [id]: target.value }))} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), send())} />
+          </div>
+        </main>
+        {hasImplementation && open[id] && (
+          <TerminalPane
+            key={id}
+            discussionId={id}
+            {...(width !== undefined && { initialWidth: width })}
+            onWidth={async (next) => setWidth(next)}
+            takesFocus={askedFor === id}
+            onHide={() => setOpen((current) => ({ ...current, [id]: false }))}
+          />
+        )}
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { paneSettled } from "../support/right-pane.ts";
 
 type Window = { octave: OctaveBridge };
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
@@ -251,6 +252,7 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await toggle(again).click();
     await expect(text(again)).toHaveText("Mine, and more.");
     await expect(again.page.getByRole("button", { name: "Brief updated · View changes" })).not.toHaveCount(0);
+    await paneSettled(again.page);
     const [box, conversation] = [(await pane(again).boundingBox())!, (await again.page.locator(".conversation").boundingBox())!];
     expect(conversation.width).toBeGreaterThanOrEqual(320);
     expect(box.x + box.width).toBeLessThanOrEqual(821);

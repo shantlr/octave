@@ -1,19 +1,15 @@
 import { useShortcuts } from "../ui/keys.ts";
 import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CommentLayer } from "./comment-layer.tsx";
-import { Icon, Menu, PaneDialog } from "../controls.tsx";
-import { useResizableWidth } from "../resize.ts";
-import { StudioScope } from "./canvas-keys.ts";
+import { Icon, Menu } from "../controls.tsx";
+import { isOver, RightPane } from "../right-pane.tsx";
 import { Canvas } from "./canvas.tsx";
 import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
 import { CanvasButton, CloseButton, type ScreenProps } from "./studio-parts.tsx";
 import { designsOf, lookAt } from "./studio-state.ts";
 import type { StudioControl, Viewport } from "./use-studio.ts";
-
-/** The conversation stays wide enough to read and write in. The styles keep to the same number. */
-const conversationWidth = 320;
 
 interface StudioProps {
   discussion: Discussion;
@@ -25,51 +21,17 @@ interface StudioProps {
 /** Mockups beside their discussion. */
 export function Studio({ discussion: { id }, workspace, control, coreStopped }: StudioProps) {
   const pane = useRef<HTMLElement>(null);
-  const [modal, setModal] = useState(false);
-  const shell = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = shell.current!;
-    const app = dialog.parentElement!;
-    const conversation = app.querySelector<HTMLElement>(".conversation")!;
+  const close = useEffectEvent(() => control.close(id));
+  useEffect(() => {
+    // A page in its sandbox keeps its keys to itself.
     const escape = (event: MessageEvent) => {
-      if (!dialog.open || event.data !== "studio-escape") return;
-      const frame = dialog.querySelector("iframe");
-      if (frame && frame === document.activeElement && event.source === frame.contentWindow) dialog.requestClose();
+      if (event.data !== "studio-escape" || !isOver(pane.current!)) return;
+      const frame = pane.current!.querySelector("iframe");
+      if (frame && frame === document.activeElement && event.source === frame.contentWindow) close();
     };
     window.addEventListener("message", escape);
-    // Measure the entire content area independently of the current split.
-    const layout = () => {
-      const room = app.getBoundingClientRect().right - conversation.getBoundingClientRect().left;
-      setModal(room < 800);
-      if (room < 800) {
-        if (!dialog.open) {
-          dialog.role = "dialog";
-          dialog.showModal();
-        }
-      } else {
-        if (dialog.open) dialog.close();
-        dialog.role = "group";
-      }
-    };
-    layout();
-    const observer = new ResizeObserver(layout);
-    observer.observe(app);
-    observer.observe(conversation);
-    observer.observe(app.querySelector(".sidebar")!);
-    return () => {
-      window.removeEventListener("message", escape);
-      observer.disconnect();
-      dialog.close();
-    };
+    return () => window.removeEventListener("message", escape);
   }, []);
-  const { width, dividerProps } = useResizableWidth({
-    label: "Resize Design Studio",
-    initial: control.paneWidth ?? workspace.designs.paneWidth,
-    limits: studioWidths,
-    side: "right",
-    save: control.savePaneWidth,
-    room: () => pane.current!.offsetWidth + shell.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - conversationWidth,
-  });
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const invalid = workspace.designs.invalidStudioPaths?.[id];
   const view = control.view(id);
@@ -77,15 +39,14 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
   const comments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   /** The composer decides whether and what it sends, as with its own button. */
-  const sendDraft = () => shell.current!.parentElement!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
+  const sendDraft = () => pane.current!.closest(".stage")!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
   const toggleCanvas = () => {
     if (!base || screen === "paste") return false;
     if (screen === "canvas") control.showRevision(id);
     else control.showCanvas(id);
     return true;
   };
-  const scope = modal ? shell : "workspace";
-  useShortcuts(scope, screen !== "canvas" && base && screen !== "paste" ? [{ key: "v", run: toggleCanvas }] : []);
+  useShortcuts("workspace", screen !== "canvas" && base && screen !== "paste" ? [{ key: "v", run: toggleCanvas }] : []);
 
   // The button that had the focus goes away with its screen. Without this, the keyboard would start again at the top of the window.
   const lastScreen = useRef(screen);
@@ -99,20 +60,15 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   }, [screen]);
 
   return (
-    <PaneDialog ref={shell} className="studio-shell" label="Studio" onClose={() => control.close(id, shell.current!.open)}>
-      <StudioScope value={scope}>
-        <div className="divider studio-divider" {...dividerProps} />
-        <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
-          {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
-          {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
-          {view.notice && (
-            <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
-              {view.notice.text}
-            </p>
-          )}
-        </aside>
-      </StudioScope>
-    </PaneDialog>
+    <RightPane ref={pane} className="studio" label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDown={ignoreHeldEnter}>
+      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
+      {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
+      {view.notice && (
+        <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
+          {view.notice.text}
+        </p>
+      )}
+    </RightPane>
   );
 }
 

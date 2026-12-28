@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
+import { RightPane } from "../right-pane.tsx";
 import { Select } from "../select.tsx";
 import { FileTree } from "./file-tree.tsx";
 import { useNotes } from "./notes.tsx";
@@ -24,14 +25,6 @@ interface PaneProps {
 export function ReviewPane(props: PaneProps) {
   const { review, reload, isStopped } = useReviewState(props.discussionId);
   const pane = useRef<HTMLElement>(null);
-  const { width, dividerProps } = useResizableWidth({
-    label: "Resize review",
-    initial: props.initialWidth,
-    limits: { min: 360, max: 4096 },
-    side: "right",
-    save: async (next) => props.onWidth(next),
-    room: () => pane.current!.offsetWidth + pane.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - 320,
-  });
   const [narrow, setNarrow] = useState<boolean>();
   useLayoutEffect(() => {
     const element = pane.current!;
@@ -45,15 +38,12 @@ export function ReviewPane(props: PaneProps) {
   useShortcuts("workspace", [{ key: "w", mod: true, editing: true, run: props.onClose }]);
 
   return (
-    <>
-      <div className="divider" {...dividerProps} />
-      <aside ref={pane} style={{ width }} className="review-pane" aria-label="Code review">
-        <button className="quiet close-review" aria-label="Close review" title="Close review" onClick={props.onClose}><Icon name="close" /></button>
-        {review && narrow !== undefined ? (
-          <Review {...props} review={review} reload={reload} isStopped={isStopped} narrow={narrow} />
-        ) : isStopped ? <Message title="Octave stopped working">Quit and start Octave again. Your work is saved.</Message> : null}
-      </aside>
-    </>
+    <RightPane ref={pane} className="review-pane" label="Code review" resizeLabel="Resize review" initialWidth={props.initialWidth} limits={{ min: 360, max: 4096 }} onWidth={async (next) => props.onWidth(next)} onClose={props.onClose}>
+      <button className="quiet close-review" aria-label="Close review" title="Close review" onClick={props.onClose}><Icon name="close" /></button>
+      {review && narrow !== undefined ? (
+        <Review {...props} review={review} reload={reload} isStopped={isStopped} narrow={narrow} />
+      ) : isStopped ? <Message title="Octave stopped working">Quit and start Octave again. Your work is saved.</Message> : null}
+    </RightPane>
   );
 }
 

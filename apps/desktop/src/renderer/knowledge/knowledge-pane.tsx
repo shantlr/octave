@@ -1,14 +1,12 @@
 import { isLive, type AgentDefault, type Discussion, type KnowledgePreview, type PastKnowledge, type Run, type WorkspaceSnapshot } from "@octave/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "../controls.tsx";
-import { useResizableWidth } from "../resize.ts";
+import { RightPane } from "../right-pane.tsx";
 import { KnowledgeEntry, type ItemActions } from "./knowledge-item.tsx";
 import { useEdits, usePreview, type KnowledgeControl } from "./use-knowledge.ts";
 import { describeSession, pastUses, uses, whyNot } from "./words.ts";
 
 const paneWidths = { min: 280, max: 560, initial: 360 };
-/** The conversation stays wide enough to read and write in. The styles keep to the same number. */
-const conversationWidth = 320;
 
 interface KnowledgePaneProps {
   discussion: Discussion;
@@ -23,15 +21,6 @@ interface KnowledgePaneProps {
 /** What the agent is told besides the message. Looking at it uses no agent. */
 export function KnowledgePane({ discussion, workspace, agent, memoryVersion, control, coreStopped, onShow }: KnowledgePaneProps) {
   const { id } = discussion;
-  const pane = useRef<HTMLElement>(null);
-  const { width, dividerProps } = useResizableWidth({
-    label: "Resize Knowledge",
-    initial: control.paneWidth ?? paneWidths.initial,
-    limits: paneWidths,
-    side: "right",
-    save: control.savePaneWidth,
-    room: () => pane.current!.offsetWidth + pane.current!.parentElement!.querySelector<HTMLElement>(".conversation")!.offsetWidth - conversationWidth,
-  });
   const [tab, setTab] = useState<"next" | "related">("next");
   const { preview, problem, reload } = usePreview({ discussion, workspace, agent, memoryVersion, disabled: coreStopped });
   const { notice, isSaving, save, undo } = useEdits({ discussionId: id, preview, projects: workspace.projects, reload });
@@ -46,46 +35,43 @@ export function KnowledgePane({ discussion, workspace, agent, memoryVersion, con
   };
 
   return (
-    <>
-      <div className="divider" {...dividerProps} />
-      <aside ref={pane} className="knowledge" aria-label="Knowledge" style={{ width }}>
-        <header>
-          <h2>Knowledge</h2>
-          <button type="button" className="quiet" aria-label="Close Knowledge" title="Close" onClick={() => control.toggle(id)}>
-            <Icon name="close" />
-          </button>
-        </header>
-        <div className="viewports" role="group" aria-label="What to show">
-          <button type="button" aria-pressed={tab === "next"} onClick={() => setTab("next")}>
-            For the next reply
-          </button>
-          <button type="button" aria-pressed={tab === "related"} onClick={() => setTab("related")}>
-            Related history
-          </button>
-        </div>
-        <div className="knowledge-body">
-          {problem && (
-            <p role="alert">
-              {problem !== "failed" && problem.reason === "decisions-too-long"
-                ? `Decisions take ${problem.characters.toLocaleString("en")} of ${problem.limit.toLocaleString("en")} characters, so a new agent session cannot start. Shorten or withdraw some in Handoff.`
-                : "The knowledge could not be read. Close this and try again."}
-            </p>
-          )}
-          {!problem && preview && tab === "next" && <Next preview={preview} discussionId={id} workspace={workspace} memoryVersion={memoryVersion} actions={actions} />}
-          {!problem && preview && tab === "related" && <Related preview={preview} actions={actions} />}
-        </div>
-        {notice && (
-          <p className="knowledge-notice" role={notice.isProblem ? "alert" : "status"}>
-            <span>{notice.text}</span>
-            {undo && (
-              <button type="button" className="quiet" disabled={actions.disabled} onClick={undo}>
-                Undo
-              </button>
-            )}
+    <RightPane className="knowledge" label="Knowledge" resizeLabel="Resize Knowledge" initialWidth={control.paneWidth ?? paneWidths.initial} limits={paneWidths} onWidth={control.savePaneWidth} onClose={() => control.toggle(id)}>
+      <header>
+        <h2>Knowledge</h2>
+        <button type="button" className="quiet" aria-label="Close Knowledge" title="Close" onClick={() => control.toggle(id)}>
+          <Icon name="close" />
+        </button>
+      </header>
+      <div className="viewports" role="group" aria-label="What to show">
+        <button type="button" aria-pressed={tab === "next"} onClick={() => setTab("next")}>
+          For the next reply
+        </button>
+        <button type="button" aria-pressed={tab === "related"} onClick={() => setTab("related")}>
+          Related history
+        </button>
+      </div>
+      <div className="knowledge-body">
+        {problem && (
+          <p role="alert">
+            {problem !== "failed" && problem.reason === "decisions-too-long"
+              ? `Decisions take ${problem.characters.toLocaleString("en")} of ${problem.limit.toLocaleString("en")} characters, so a new agent session cannot start. Shorten or withdraw some in Handoff.`
+              : "The knowledge could not be read. Close this and try again."}
           </p>
         )}
-      </aside>
-    </>
+        {!problem && preview && tab === "next" && <Next preview={preview} discussionId={id} workspace={workspace} memoryVersion={memoryVersion} actions={actions} />}
+        {!problem && preview && tab === "related" && <Related preview={preview} actions={actions} />}
+      </div>
+      {notice && (
+        <p className="knowledge-notice" role={notice.isProblem ? "alert" : "status"}>
+          <span>{notice.text}</span>
+          {undo && (
+            <button type="button" className="quiet" disabled={actions.disabled} onClick={undo}>
+              Undo
+            </button>
+          )}
+        </p>
+      )}
+    </RightPane>
   );
 }
 

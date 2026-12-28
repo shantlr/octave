@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { Icon } from "../controls.tsx";
 import "./comments.css";
 import { isSendShortcut, sendKey } from "../shortcuts.ts";
-import { useStudioKeys } from "./canvas-keys.ts";
+import { useShortcuts } from "../ui/keys.ts";
 import { besideBox, pinPlaces } from "./comment-layout.ts";
 import type { Box, Place } from "./inspector-messages.ts";
 import type { DesignCommentsControl, DesignNote } from "./use-design-comments.ts";
@@ -72,7 +72,7 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
     ask({ type: "pick", requestId: pendingPick.current });
   };
 
-  useStudioKeys(disabled ? [] : [
+  useShortcuts("workspace", disabled ? [] : [
     { key: "c", run: () => toggle(!isOn) },
     ...(isOn ? [{ key: "Escape", run: () => toggle(false) }] : []),
   ]);

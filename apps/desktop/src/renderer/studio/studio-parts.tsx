@@ -23,7 +23,7 @@ export function CanvasButton({ onClick }: { onClick: () => void }) {
 
 export function CloseButton({ discussionId, control }: Pick<ScreenProps, "discussionId" | "control">) {
   return (
-    <button type="button" className="quiet" aria-label="Close Design Studio" title="Close" onClick={({ currentTarget }) => control.close(discussionId, currentTarget.closest("dialog")!.open)}>
+    <button type="button" className="quiet" aria-label="Close Design Studio" title="Close" onClick={() => control.close(discussionId)}>
       <Icon name="close" />
     </button>
   );

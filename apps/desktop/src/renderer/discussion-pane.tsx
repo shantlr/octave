@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { resolveAgent, type Brief, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefPane } from "./brief/brief-pane.tsx";
 import type { BriefControl } from "./brief/use-brief.ts";
@@ -7,6 +8,7 @@ import type { IdeasControl } from "./ideas/use-ideas.ts";
 import { KnowledgePane } from "./knowledge/knowledge-pane.tsx";
 import type { KnowledgeControl } from "./knowledge/use-knowledge.ts";
 import type { DiscussionPanes } from "./panes.ts";
+import { PaneMotion } from "./right-pane.tsx";
 import { SourcePane } from "./reply-sources/source-pane.tsx";
 import type { KnowledgeByReply } from "./reply-sources/use-reply-knowledge.ts";
 import { ReviewPane } from "./review/review-app.tsx";
@@ -28,18 +30,20 @@ interface Props {
   knowledge: KnowledgeControl;
   replyKnowledge: KnowledgeByReply;
   onOpenIdea: (id: string) => void;
-  onHideList: () => void;
 }
 
-export function DiscussionPane({ discussion, project, workspace, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, replyKnowledge, onOpenIdea, onHideList }: Props) {
+export function DiscussionPane({ discussion, project, workspace, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, replyKnowledge, onOpenIdea }: Props) {
   const { id } = discussion;
   const pane = panes.active(id);
-  if (!pane) return null;
+  // This starts anew with each discussion. What was open there stays where it was, and what was on its way out is gone.
+  const [initial] = useState(pane);
+  if (!pane || (pane === initial && pane.isLeaving)) return null;
   const close = () => panes.close(id);
   let content;
   switch (pane.type) {
     case "ideas":
-      return <LinkedNotes discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
+      content = <LinkedNotes discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
+      break;
     case "file":
       content = <FilePane discussionId={id} target={pane.target} image={pane.image} onClose={close} />;
       break;
@@ -78,10 +82,5 @@ export function DiscussionPane({ discussion, project, workspace, coreStopped, me
       );
       break;
   }
-  return (
-    <>
-      {content}
-      <button className="hide-discussions" aria-label="Hide discussions" onClick={onHideList} />
-    </>
-  );
+  return <PaneMotion value={{ isStill: pane === initial || pane.isSwitch === true, isLeaving: pane.isLeaving === true, onGone: () => panes.gone(id) }}>{content}</PaneMotion>;
 }

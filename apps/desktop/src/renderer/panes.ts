@@ -8,36 +8,51 @@ export interface ReplySource {
   runId: string;
   name: SkillId | "knowledge";
 }
-type Pane = { type: TogglePane } | { type: "file"; target: string; image?: ImageTarget | undefined } | { type: "source"; source: ReplySource; /** It slides out, and counts as closed. */ isLeaving?: true };
+type Pane = { type: TogglePane } | { type: "file"; target: string; image?: ImageTarget | undefined } | { type: "source"; source: ReplySource };
+type OpenPane = Pane & {
+  /** It slides out, and counts as closed. */
+  isLeaving?: true;
+  /** It took the place of another one. */
+  isSwitch?: true;
+};
 
 /** One pane per discussion, remembered until the window reloads. */
 export function useDiscussionPanes() {
-  const [open, setOpen] = useState<Readonly<Record<string, Pane | undefined>>>({});
+  const [open, setOpen] = useState<Readonly<Record<string, OpenPane | undefined>>>({});
   const [briefWidth, setBriefWidth] = useState<number>();
   const [reviewWidth, setReviewWidth] = useState<number>();
   const [sourceWidth, setSourceWidth] = useState<number>();
   // Only the latest jump is pending, even when the discussion changes.
   const [jump, setJump] = useState<{ discussionId: string; id: string }>();
-  const show = (discussionId: string, pane: Pane) => setOpen((current) => ({ ...current, [discussionId]: pane }));
+  const opened = (before: OpenPane | undefined, pane: Pane): OpenPane => ({ ...pane, ...(before && !before.isLeaving && { isSwitch: true }) });
+  const show = (discussionId: string, pane: Pane) => setOpen((current) => ({ ...current, [discussionId]: opened(current[discussionId], pane) }));
+  const shown = (discussionId: string) => (open[discussionId]?.isLeaving ? undefined : open[discussionId]);
   return {
+    /** Also while it slides out. */
     active: (discussionId: string) => open[discussionId],
-    isOpen: (discussionId: string, type: TogglePane) => open[discussionId]?.type === type,
+    isOpen: (discussionId: string, type: TogglePane) => shown(discussionId)?.type === type,
     show,
     toggle(discussionId: string, type: TogglePane) {
       if (type === "review") setJump(undefined);
-      setOpen((current) => ({ ...current, [discussionId]: current[discussionId]?.type === type ? undefined : { type } }));
+      setOpen((current) => {
+        const before = current[discussionId];
+        return { ...current, [discussionId]: before?.type === type && !before.isLeaving ? { ...before, isLeaving: true } : opened(before, { type }) };
+      });
     },
-    close: (discussionId: string) => setOpen((current) => ({ ...current, [discussionId]: undefined })),
+    close: (discussionId: string) => setOpen((current) => {
+      const pane = current[discussionId];
+      return pane && !pane.isLeaving ? { ...current, [discussionId]: { ...pane, isLeaving: true } } : current;
+    }),
+    /** It has slid out. Does nothing when something else took its place. */
+    gone: (discussionId: string) => setOpen((current) => (current[discussionId]?.isLeaving ? { ...current, [discussionId]: undefined } : current)),
     showComment(discussionId: string, id: string) {
       setJump({ discussionId, id });
       show(discussionId, { type: "review" });
     },
     sourceOf(discussionId: string) {
-      const pane = open[discussionId];
-      return pane?.type === "source" && !pane.isLeaving ? pane.source : undefined;
+      const pane = shown(discussionId);
+      return pane?.type === "source" ? pane.source : undefined;
     },
-    /** Does nothing when something else took its place. */
-    closeSource: (discussionId: string) => setOpen((current) => (current[discussionId]?.type === "source" ? { ...current, [discussionId]: { ...current[discussionId], isLeaving: true } } : current)),
     briefWidth,
     setBriefWidth,
     reviewWidth,

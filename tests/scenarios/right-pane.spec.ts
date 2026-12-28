@@ -1,0 +1,173 @@
+import { join } from "node:path";
+import type { Locator } from "@playwright/test";
+import type { AgentSelection, OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { expect, test as base, type Instance } from "../support/lab.ts";
+import { createApp } from "../support/review-demo.ts";
+import { paneSettled } from "../support/right-pane.ts";
+import { StandInAgents } from "../support/stand-ins.ts";
+
+/** Every pane beside a discussion behaves the same. A new one belongs in `panes`. */
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
+const pane = (octave: Instance) => octave.page.locator(".right-pane > aside");
+type Window = { octave: OctaveBridge };
+
+const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
+const test = base.extend<{ agents: StandInAgents }>({
+  agents: async ({}, use) => {
+    const agents = await new StandInAgents().open();
+    try {
+      await use(agents);
+    } finally {
+      await agents.close();
+    }
+  },
+});
+
+/** A discussion in which every pane can open. */
+async function prepare(octave: Instance, agents: StandInAgents, repository: string) {
+  const { page } = octave;
+  await octave.app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+  }, repository);
+  await page.evaluate(async ([id, projectId, path, agent]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.refreshCatalog();
+    await bridge.saveDraft(id, "");
+    await bridge.chooseAgent(id, agent);
+    await bridge.review.chooseRepository();
+    await bridge.review.saveRepositories(projectId, [path]);
+  }, [fixtureIds.diagnostics, fixtureIds.octave, repository, claudeCode] as const);
+  await expect.poll(() => page.evaluate(async () => (await (globalThis as unknown as Window).octave.getWorkspace()).catalog.backends.find(({ id }) => id === "claude-code")?.availability.status), { timeout: 15_000 }).toBe("available");
+  await page.reload();
+  await octave.row("Octave", "Agent diagnostics").click();
+  await octave.message.fill("Where is the card?");
+  await octave.message.press("ControlOrMeta+Enter");
+  const claude = await agents.claude((prompt) => prompt.includes("Where is the card?"));
+  const message = await claude.message(1);
+  claude.takes(message);
+  claude.init();
+  claude.says("See [the card](src/components/ApprovalCard.tsx).");
+  claude.result([message], 100);
+  claude.idle();
+  await expect(octave.reply.last()).toHaveText("See the card.");
+  const entryId = await page.evaluate(async (id) => (await (globalThis as unknown as Window).octave.getWorkspace()).entries.findLast((entry) => entry.discussionId === id && entry.role === "agent")!.id, fixtureIds.diagnostics);
+  await page.evaluate(([discussionId, projectId, entry]) => (globalThis as unknown as Window).octave.ideas.save("idea-card", projectId, "Smaller cards", { discussionId, entryId: entry, quote: "the card", start: null }), [fixtureIds.diagnostics, fixtureIds.octave, entryId] as const);
+}
+
+interface Seen { sidebar: number[]; divider: number[]; conversation: number[]; edge: number[]; pane: number[]; scrolled: number[] }
+
+/** Clicks, and follows the layout on every frame until the pane has stopped moving. */
+const follow = (button: Locator) => button.evaluate(async (element: any): Promise<Seen> => {
+  const { document, performance, requestAnimationFrame } = globalThis as any;
+  const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+  const seen: Seen = { sidebar: [], divider: [], conversation: [], edge: [], pane: [], scrolled: [] };
+  const look = () => {
+    seen.sidebar.push(box(".sidebar").left);
+    seen.divider.push(box(".sidebar + .divider").left);
+    seen.conversation.push(box(".conversation").left);
+    seen.edge.push(box(".conversation").right);
+    seen.pane.push(box(".right-pane")?.left ?? -1);
+    seen.scrolled.push(Math.max(...["html", "body", "#root", ".app", ".stage"].map((area) => document.querySelector(area).scrollLeft)));
+  };
+  look();
+  element.click();
+  const end = performance.now() + 400;
+  while (performance.now() < end) {
+    await new Promise(requestAnimationFrame);
+    look();
+  }
+  return Object.fromEntries(Object.entries(seen).map(([name, values]) => [name, [...new Set(values)]])) as unknown as Seen;
+});
+
+const button = (name: string | RegExp) => ({ page }: Instance) => page.getByRole("button", { name, exact: true });
+/** A new pane belongs here. */
+const panes: [name: string, open: (octave: Instance) => Locator, close: string][] = [
+  ["Knowledge", button("Knowledge"), "Close Knowledge"],
+  ["Brief", button("Brief"), "Close brief"],
+  ["Design Studio", button("Design Studio"), "Close Design Studio"],
+  ["Code review", button("Review code"), "Close review"],
+  ["Linked ideas", button("Linked idea"), "Close linked ideas"],
+  ["File preview", ({ reply }) => reply.last().getByRole("button", { name: "the card" }), "Close file preview"],
+  ["Project knowledge", ({ page }) => page.locator(".reply-sources button").last(), "Close source details"],
+];
+
+test("every pane slides alone, stands beside the discussion or over it, and leaves the message free", async ({ lab, agents }) => {
+  const octave = await lab.open("panes", { agents: agents.access, scenario: "project-knowledge" });
+  const { page } = octave;
+  await prepare(octave, agents, createApp(join(lab.root, "app")));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  for (const [width, height] of [[1728, 900], [1000, 700], [760, 480]] as const) {
+    await resize(octave, width, height);
+    await expect.poll(() => page.evaluate<number>("innerWidth")).toBe(width);
+    const isOver = width <= 1000;
+    for (const [name, open, close] of panes) {
+      await test.step(`${name} at ${width}`, async () => {
+        const opening = await follow(open(octave));
+        await expect(pane(octave)).toHaveAccessibleName(name);
+        const [side, conversation, composer] = (await Promise.all([pane(octave), page.locator(".conversation"), page.locator(".composer")].map((part) => part.boundingBox()))).map((box) => box!);
+        expect.soft(side!.x + side!.width).toBeCloseTo(width, 0);
+        expect.soft(side!.width).toBeGreaterThan(270);
+        expect.soft(side!.x).toBeGreaterThan(opening.divider[0]! + 60);
+        if (isOver) {
+          expect.soft(side!.y + side!.height).toBeLessThanOrEqual(composer!.y);
+          expect.soft(side!.height).toBeGreaterThan(250);
+        } else expect.soft(conversation!.x + conversation!.width).toBeLessThanOrEqual(side!.x);
+        await octave.screenshot(`pane-${name.toLowerCase().replaceAll(" ", "-")}-${width}`);
+        const closing = await follow(page.getByRole("button", { name: close, exact: true }));
+        await expect(pane(octave)).toHaveCount(0);
+        for (const seen of [opening, closing]) {
+          // It has to be a real transition, or standing still would prove nothing.
+          expect.soft(seen.pane.length).toBeGreaterThan(3);
+          expect.soft(seen.scrolled).toEqual([0]);
+          expect.soft(seen.sidebar).toEqual([0]);
+          expect.soft(seen.divider).toHaveLength(1);
+          expect.soft(seen.conversation).toEqual([seen.divider[0]! + 1]);
+          if (isOver) expect.soft(seen.edge).toEqual([width]);
+        }
+      });
+    }
+  }
+
+  await test.step("one pane takes the place of another without sliding, and is still there after another discussion", async () => {
+    await resize(octave, 1340, 840);
+    await button("Brief")(octave).click();
+    await paneSettled(page);
+    const swap = await follow(button("Design Studio")(octave));
+    await expect(pane(octave)).toHaveAccessibleName("Design Studio");
+    expect(swap.pane.length).toBeLessThanOrEqual(2);
+    await octave.row("OES", "Passenger types").click();
+    await expect(pane(octave)).toHaveCount(0);
+    const back = await follow(octave.row("Octave", "Agent diagnostics"));
+    expect(back.pane.filter((left) => left !== -1)).toHaveLength(1);
+  });
+
+  await test.step("closed with the keyboard, the focus goes back to what opened it, and Escape closes only what lies over", async () => {
+    await button("Close Design Studio")(octave).click();
+    await expect(pane(octave)).toHaveCount(0);
+    const knowledge = button("Knowledge")(octave);
+    await knowledge.focus();
+    await page.keyboard.press("Enter");
+    await button("Close Knowledge")(octave).focus();
+    await page.keyboard.press("Escape");
+    await expect(pane(octave)).toHaveCount(1);
+    await resize(octave, 1000, 700);
+    await expect.poll(() => page.evaluate<string>("getComputedStyle(document.querySelector('.right-pane')).position")).toBe("absolute");
+    await page.keyboard.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    await expect(knowledge).toBeFocused();
+  });
+
+  await test.step("the divider works over the discussion as well, and someone can write beneath it", async () => {
+    await button("Knowledge")(octave).click();
+    await paneSettled(page);
+    const before = (await pane(octave).boundingBox())!.width;
+    await page.getByRole("separator", { name: "Resize Knowledge" }).press("ArrowLeft");
+    await expect.poll(async () => (await pane(octave).boundingBox())!.width).toBe(before + 16);
+    await octave.message.click();
+    await page.keyboard.type("Still room to write");
+    await expect(octave.message).toHaveValue("Still room to write");
+    await octave.screenshot("pane-over-writing");
+  });
+  await octave.quit();
+});

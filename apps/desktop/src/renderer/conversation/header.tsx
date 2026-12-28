@@ -14,7 +14,6 @@ export interface HeaderActions {
   onDrop: (implementation: Implementation) => void;
   onQuickFix: () => void;
   onScope: () => void;
-  onShowList: () => void;
   onSuggestions: () => void;
   onIdeas: () => void;
   onRecords: () => void;
@@ -27,16 +26,13 @@ interface HeaderProps {
   implementation: Implementation | undefined;
   panes: DiscussionPanes;
   isWorking: boolean;
-  isListShown: boolean;
-  /** The line that says so is in the sidebar, which can be hidden. */
-  hasUpdateFailed: boolean;
   coreStopped: boolean;
   problem: string;
   actions: HeaderActions;
 }
 
-export function Header({ discussion, workspace, implementation, panes, isWorking, isListShown, hasUpdateFailed, coreStopped, problem, actions }: HeaderProps) {
-  const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onShowList, onSuggestions, onIdeas, onHandoff } = actions;
+export function Header({ discussion, workspace, implementation, panes, isWorking, coreStopped, problem, actions }: HeaderProps) {
+  const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onSuggestions, onIdeas, onHandoff } = actions;
   const pending = pendingOf(workspace.ideas, discussion.homeProjectId);
   const [title, setTitle] = useState<string>();
   const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
@@ -97,10 +93,6 @@ export function Header({ discussion, workspace, implementation, panes, isWorking
       <span className="also" role={problem ? "alert" : undefined}>
         {problem || (discussion.linkedProjectIds.length > 0 && `Also in ${discussion.linkedProjectIds.map(projectName).join(", ")}`)}
       </span>
-      {/* Only seen while a small window gives the place of the list to the Studio. */}
-      <button className="quiet show-discussions" aria-label="Show discussions" aria-description={hasUpdateFailed ? "Update failed" : undefined} data-failed={hasUpdateFailed || undefined} title="Show discussions" aria-expanded={isListShown} onClick={onShowList}>
-        <Icon name="list" />
-      </button>
       {pending.length > 0 && <SuggestionsButton count={pending.length} onOpen={onSuggestions} />}
       {implementation ? (
         <>

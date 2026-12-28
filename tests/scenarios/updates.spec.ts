@@ -138,15 +138,11 @@ test("a failed rebuild from the menu leaves Octave open, says why, and can be tr
   await expect(notice).toBeVisible();
   await octave.screenshot("update-sidebar-failed");
 
-  await test.step("a small window hides the sidebar, and its button has a mark", async () => {
-    const list = page.getByRole("button", { name: "Show discussions" });
+  await test.step("a pane in a small window leaves the notice in sight", async () => {
     await page.getByRole("button", { name: "Knowledge", exact: true }).click();
     await page.setViewportSize({ width: 900, height: 700 });
-    await expect(notice).toBeHidden();
-    await expect(list).toHaveAccessibleDescription("Update failed");
-    await octave.screenshot("update-sidebar-hidden");
-    await list.click();
-    await expect(notice).toBeVisible();
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("update-sidebar-small");
     await page.setViewportSize({ width: 1340, height: 808 });
   });
 

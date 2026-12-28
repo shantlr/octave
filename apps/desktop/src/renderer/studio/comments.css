@@ -33,13 +33,11 @@
 .studio .comment-note footer .primary { height: 30px; margin-left: 0; padding: 0 10px; font-size: 12px; }
 .comment-note .danger { color: #ad4343; }
 .comments .design-chip { max-width: 320px; }
-:is(.selected-design, .sent-selection) { display: flex; align-items: center; gap: 6px; }
-.comments .selected-design { max-width: min(260px, 60%); padding: 0 8px; }
-.comments .selected-design button { flex: none; margin-right: -8px; padding: 0 8px 0 2px; }
+.sent-selection { display: flex; align-items: center; gap: 6px; }
 .sent-selection { font-size: 12px; color: var(--sub); }
 .sent-selection svg { flex: none; width: 14px; height: 14px; color: var(--accent); }
 .sent-selection span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:is(.design-chip, .selected-design, .sent-selection) b { margin-right: 4px; font-weight: 650; color: var(--accent); }
+:is(.design-chip, .sent-selection) b { margin-right: 4px; font-weight: 650; color: var(--accent); }
 
 /* The title keeps some room beside the actions. */
 @container studio (max-width: 820px) {

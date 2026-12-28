@@ -39,7 +39,7 @@ export function ReplySources({ runId, discussionId, workspace, knowledge, panes 
     const source = { runId, name };
     const isShown = shown?.runId === runId && shown.name === name;
     return (
-      <button key={name} id={chipId(source)} type="button" data-kind={name === "knowledge" ? "knowledge" : "skill"} aria-expanded={isShown} aria-controls={isShown ? sourcePaneId : undefined} onClick={() => (isShown ? panes.closeSource(discussionId) : panes.show(discussionId, { type: "source", source }))}>
+      <button key={name} id={chipId(source)} type="button" data-kind={name === "knowledge" ? "knowledge" : "skill"} aria-expanded={isShown} aria-controls={isShown ? sourcePaneId : undefined} onClick={() => (isShown ? panes.close(discussionId) : panes.show(discussionId, { type: "source", source }))}>
         <Icon name={name === "knowledge" ? "knowledge" : "skill"} />
         {label}
       </button>

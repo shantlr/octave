@@ -6,6 +6,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
 import { migrations } from "../../packages/core/src/migrations.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
+import { paneSettled } from "../support/right-pane.ts";
 import { choose } from "../support/select.ts";
 
 const shortReply = 4;
@@ -242,6 +243,7 @@ test("notes start a discussion once, stay after it closes, and start a new one a
     await pane.getByRole("textbox", { name: "Linked idea" }).fill("Phone approvals\n\nOnly when an agent is blocked.");
     await expect(pane.getByRole("status")).toHaveText("Saved");
     await expect(bubbles(octave)).toHaveText([single]);
+    await paneSettled(page);
     const before = (await pane.boundingBox())!;
     const divider = page.getByRole("separator", { name: "Resize linked idea" });
     const place = (await divider.boundingBox())!;

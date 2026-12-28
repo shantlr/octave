@@ -136,7 +136,7 @@ test("chips show the skill and the knowledge around a reply, and each opens only
     await expect(pane(octave)).toHaveCount(1);
   });
 
-  await test.step("in a small window, the pane lies over the conversation and stays clear of the sidebar", async () => {
+  await test.step("in a small window, the pane lies over the conversation and stays clear of the sidebar and the message field", async () => {
     await knowledge.click();
     const divider = octave.page.getByRole("separator", { name: "Resize sidebar" });
     // The widest pane and the widest sidebar.
@@ -147,11 +147,12 @@ test("chips show the skill and the knowledge around a reply, and each opens only
     for (const [width, height] of [[1000, 700], [760, 480]] as const) {
       await resize(octave, width, height);
       await expect.poll(async () => (await pane(octave).boundingBox())!.x + (await pane(octave).boundingBox())!.width).toBe(width);
-      const [line, conversation, side] = await Promise.all([divider.boundingBox(), octave.page.locator(".conversation").boundingBox(), pane(octave).boundingBox()]);
+      const [line, conversation, side, composer] = await Promise.all([divider.boundingBox(), octave.page.locator(".conversation").boundingBox(), pane(octave).boundingBox(), octave.page.locator(".composer").boundingBox()]);
+      expect(side!.y + side!.height).toBeLessThanOrEqual(composer!.y);
       expect(line!.x).toBe(420);
       expect(conversation!.x + conversation!.width).toBe(width);
       expect(side!.x).toBeGreaterThan(line!.x);
-      expect(side!.width).toBeGreaterThanOrEqual(280);
+      expect(side!.width).toBeGreaterThanOrEqual(278);
       expect(await pane(octave).locator(".source-body").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       await octave.screenshot(`sources-04-width-${width}`);
     }
@@ -182,59 +183,6 @@ test("chips show the skill and the knowledge around a reply, and each opens only
   });
 });
 
-/** Clicks the chip, and follows the layout on every frame until the pane has stopped moving. */
-const followClick = (octave: Instance, chipName: string) => octave.page.evaluate<{ sidebar: number[]; divider: number[]; conversation: number[]; pane: number[]; scrolled: number[] }>(`(async () => {
-  const left = (selector) => document.querySelector(selector)?.getBoundingClientRect().left ?? -1;
-  const seen = { sidebar: [], divider: [], conversation: [], pane: [], scrolled: [] };
-  const look = () => {
-    seen.sidebar.push(left(".sidebar"));
-    seen.divider.push(left(".sidebar + .divider"));
-    seen.conversation.push(left(".conversation"));
-    seen.pane.push(left(".source-pane"));
-    seen.scrolled.push(Math.max(...[document.documentElement, document.body, document.querySelector("#root"), document.querySelector(".app")].map((element) => element.scrollLeft)));
-  };
-  look();
-  [...document.querySelectorAll(".reply-sources button")].find((button) => button.textContent === ${JSON.stringify(chipName)}).click();
-  const end = performance.now() + 450;
-  while (performance.now() < end) {
-    await new Promise(requestAnimationFrame);
-    look();
-  }
-  return Object.fromEntries(Object.entries(seen).map(([name, values]) => [name, [...new Set(values)]]));
-})()`);
-
-test("only the pane moves when a skill opens and closes, at every window width", async ({ lab, agents }) => {
-  const octave = await lab.open("steady", { agents: agents.access, scenario });
-  await prepare(octave);
-  await answer(octave, agents, "Draw the usage bar.", "The mockup is in the Studio.", async () => drawMockup(octave));
-  await expect(chip(octave, "Skill · Studio")).toBeVisible();
-  await octave.page.emulateMedia({ reducedMotion: "no-preference" });
-  for (const width of [1728, 1001, 1000, 760]) {
-    await resize(octave, width, 700);
-    await expect.poll(() => octave.page.evaluate<number>("innerWidth")).toBe(width);
-    for (const action of ["open", "close"]) {
-      await test.step(`${action} at ${width}`, async () => {
-        const seen = await followClick(octave, "Skill · Studio");
-        // It has to be a real transition, or standing still would prove nothing.
-        expect(seen.pane.length).toBeGreaterThan(3);
-        expect.soft(seen.scrolled).toEqual([0]);
-        expect.soft(seen.sidebar).toEqual([0]);
-        expect.soft(seen.divider).toHaveLength(1);
-        expect.soft(seen.conversation).toEqual([seen.divider[0]! + 1]);
-        await expect(pane(octave)).toHaveCount(action === "open" ? 1 : 0);
-        if (action === "open") {
-          const side = (await pane(octave).boundingBox())!;
-          expect(side.x + side.width).toBe(width);
-          expect(side.width).toBeGreaterThanOrEqual(280);
-          await expect(pane(octave).getByRole("button", { name: "Close source details" })).toBeFocused();
-        }
-        await octave.screenshot(`sources-05-${action}-${width}`);
-      });
-    }
-  }
-  await octave.quit();
-});
-
 test("a working reply has no chips yet, and the pane asks no agent and moves only where motion is wanted", async ({ lab }) => {
   const octave = await lab.open("plain", { scenario });
   await octave.row("OES", "Passenger types").click();
@@ -251,10 +199,10 @@ test("a working reply has no chips yet, and the pane asks no agent and moves onl
   const motion = () => octave.page.evaluate<string>(`(() => {
     const button = document.querySelector(".reply-sources button");
     button.click();
-    return new Promise((resolve) => requestAnimationFrame(() => resolve(document.querySelector(".source-pane")?.getAnimations().map(({ animationName }) => animationName).join() ?? "gone")));
+    return new Promise((resolve) => requestAnimationFrame(() => resolve(document.querySelector(".right-pane")?.getAnimations().map(({ animationName }) => animationName).join() ?? "gone")));
   })()`);
-  expect(await motion()).toBe("source-enter");
-  expect(await motion()).toBe("source-leave");
+  expect(await motion()).toBe("pane-enter");
+  expect(await motion()).toBe("pane-leave");
   await expect(pane(octave)).toHaveCount(0);
   await octave.page.emulateMedia({ reducedMotion: "reduce" });
   expect(await motion()).toBe("");

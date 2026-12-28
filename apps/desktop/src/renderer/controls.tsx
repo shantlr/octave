@@ -28,7 +28,6 @@ const paths = {
   sparkle: "M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z",
   skill: "M5.5 3.5 1.5 8l4 4.5M10.5 3.5l4 4.5-4 4.5M9.3 2 6.7 14",
   knowledge: "M8 4C6.5 3 4.5 2.7 2.5 3v9.5c2-.3 4 0 5.5 1 1.5-1 3.5-1.3 5.5-1V3c-2-.3-4 0-5.5 1M8 4v9.5",
-  list: "M3 4h10M3 8h10M3 12h10",
   brief: "M3.5 2h9v12h-9zM6 5.5h4M6 8h4M6 10.5h2.5",
   studio: "M2.5 3h11v10h-11zM2.5 6h11M6.5 6v7",
   canvas: "M5.5 2h5v3.5h-5zM1.5 10.5h5V14h-5zM9.5 10.5h5V14h-5zM8 5.5V8M4 10.5V8h8v2.5",
@@ -179,18 +178,4 @@ export function Dialog({ label, className, isChanged = false, onClose, shortcuts
       </button>
     </dialog>
   );
-}
-
-/** A docked pane can promote itself to a native modal when space runs out. */
-export function PaneDialog({ ref, label, className, children, onClose }: {
-  ref: React.RefObject<HTMLDialogElement | null>;
-  label: string;
-  className: string;
-  children: ReactNode;
-  onClose: () => void;
-}) {
-  return <dialog ref={ref} className={className} aria-label={label} closedby="any" onCancel={event => {
-    event.preventDefault();
-    onClose();
-  }}>{children}</dialog>;
 }

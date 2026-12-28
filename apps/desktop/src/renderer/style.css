@@ -297,7 +297,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .comments { flex: none; position: relative; z-index: 2; width: min(810px, 100% - 48px); height: 0; margin-inline: auto; }
 .comments .chips { position: absolute; bottom: 8px; max-width: 100%; display: flex; gap: 6px; }
 .comments ul { min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; border-radius: 8px; }
-.comments :is(li, .selected-design) { flex: none; max-width: 260px; height: 30px; display: flex; align-items: center; border-radius: 8px; background: var(--bubble); font-size: 12px; font-weight: 570; }
+.comments li { flex: none; max-width: 260px; height: 30px; display: flex; align-items: center; border-radius: 8px; background: var(--bubble); font-size: 12px; font-weight: 570; }
 .comments button { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px; }
 .comments li button:first-child { min-width: 0; padding-right: 4px; }
 .comments button:hover:enabled { background: var(--selected); }
@@ -508,7 +508,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .file-picture strong, .reference-pane strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .file-picture button { flex: none; }
 .file-picture img { display: block; width: min(90vw, 1600px); height: min(80vh, calc(100vh - 112px)); object-fit: contain; background: var(--side); }
-.reference-pane { min-width: 0; display: flex; flex-direction: column; background: var(--paper); }
+.reference-pane { display: flex; flex-direction: column; background: var(--paper); }
 .reference-pane header { display: flex; align-items: center; gap: 8px; height: 60px; flex: none; padding: 0 14px; background: var(--side); border-bottom: 1px solid var(--line); }
 .reference-pane strong { direction: rtl; text-align: left; }
 .reference-pane p { margin: 20px; color: var(--sub); }
