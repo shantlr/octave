@@ -20,6 +20,8 @@ interface Host {
   free: (implementationId: string) => Promise<void>;
   /** Throws when the checkout cannot be used now. */
   checkoutOf: (discussionId: string) => Promise<string>;
+  /** The files as the turn left them. May not throw. */
+  captured: (turn: { runId: string; implementationId: string; checkout: string; tree: string }) => Promise<void>;
 }
 
 interface NewTurn {
@@ -130,6 +132,11 @@ export class Turns {
     }
   }
 
+  /** Resolves when every turn that is over was captured. */
+  async settled(implementationId: string) {
+    await this.#jobs.get(implementationId);
+  }
+
   find(discussionId: string, runId: string) {
     const turn = this.#host.store.turns.find(runId);
     return turn?.discussionId === discussionId ? turn : undefined;
@@ -210,6 +217,7 @@ export class Turns {
       if (startTree === null || path === null) throw new RepositoryError("failed");
       const tree = await captureTree(path, { since: startTree, signal: this.#stop.signal });
       await this.#pin(implementationId, `${ref}/end`, tree);
+      await this.#host.captured({ runId, implementationId, checkout: path, tree });
       const folder = this.#folderOf(turn);
       const [files, lines] = await Promise.all([compareTrees(folder, startTree, tree), countLines(folder, startTree, tree)]);
       return () => store.turns.finish(runId, tree, { files: files.length, ...lines });

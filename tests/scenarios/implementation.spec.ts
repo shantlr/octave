@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { emptyBrief, type AgentSelection, type Implementation, type OctaveBridge } from "@octave/contracts";
+import { defaultDelivery, emptyBrief, type AgentSelection, type Implementation, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { instructions } from "../../packages/agent-acp/src/instructions.ts";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
@@ -472,6 +472,11 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   await test.step("the review keeps the comparison and disabled merge together while working", async () => {
     write(checkout, { "src/price.ts": "export const price = 1;\nexport const currency = \"EUR\";\n", "src/currency.ts": "export type Currency = \"EUR\";\n" });
     git(root, "branch", "develop");
+    // The button of a merge that keeps all commits folds its label.
+    await page.evaluate(async (delivery) => {
+      const { octave: bridge } = globalThis as unknown as { octave: OctaveBridge };
+      await bridge.completion.saveDelivery((await bridge.getWorkspace()).repositories[0]!.id, delivery);
+    }, { ...defaultDelivery, method: "merge" as const });
     await openReview(octave);
     await page.mouse.move(0, 0);
     const pane = page.locator(".review-pane");

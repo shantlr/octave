@@ -50,10 +50,10 @@ test("a branch that nobody has checked out moves alone, and develop is a destina
   const other = createRepository(join(folder, "other"), { "price.txt": "1\n" });
   const octave = open();
   const [app, second] = await addRepository(octave, root, other);
-  await octave.complete({ type: "delivery.save", repositoryId: app!, delivery: { mode: "local", targetRef: "refs/heads/develop", removesCheckout: true } });
-  await octave.complete({ type: "delivery.save", repositoryId: second!, delivery: { mode: "manual", targetRef: null, removesCheckout: false } });
+  await octave.complete({ type: "delivery.save", repositoryId: app!, delivery: { mode: "local", targetRef: "refs/heads/develop", removesCheckout: true, method: "merge" } });
+  await octave.complete({ type: "delivery.save", repositoryId: second!, delivery: { mode: "manual", targetRef: null, removesCheckout: false, method: "merge" } });
   expect(octave.workspace().repositories.map(({ delivery }) => delivery?.mode)).toEqual(["local", "manual"]);
-  expect(await octave.complete({ type: "delivery.save", repositoryId: app!, delivery: { mode: "local", targetRef: "refs/heads/nowhere", removesCheckout: true } })).toEqual({ status: "rejected", reason: "unknown-branch" });
+  expect(await octave.complete({ type: "delivery.save", repositoryId: app!, delivery: { mode: "local", targetRef: "refs/heads/nowhere", removesCheckout: true, method: "merge" } })).toEqual({ status: "rejected", reason: "unknown-branch" });
 
   const { discussionId, checkout } = await launch(octave, app!, { baseRef: "refs/heads/develop", targetRef: "refs/heads/develop" });
   const source = commit(checkout, { "price.txt": "11\n" });
@@ -73,9 +73,9 @@ test("the first merge needs a choice, and later settings do not move the destina
   const { octave, root, repositoryId, discussionId } = await prepared({ delivery: null });
   git(root, "branch", "develop");
   expect(await blockOf(octave, discussionId)).toBe("undecided");
-  await octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: null, targetRef: "refs/heads/develop", removesCheckout: true } });
+  await octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: null, targetRef: "refs/heads/develop", removesCheckout: true, method: "merge" } });
   await octave.complete({ type: "completion.choose-mode", discussionId, mode: "local" });
-  expect(octave.workspace().repositories[0]!.delivery).toEqual({ mode: "local", targetRef: "refs/heads/develop", removesCheckout: true });
+  expect(octave.workspace().repositories[0]!.delivery).toEqual({ mode: "local", targetRef: "refs/heads/develop", removesCheckout: true, method: "merge" });
   const first = await octave.preview(discussionId);
   expect(first).toMatchObject({ blocked: null, target: { ref: "refs/heads/main" } });
   // Another destination needs another look.
@@ -103,10 +103,11 @@ test("the worktree goes after a merge unless the settings say otherwise", async 
   const { octave, repositoryId, discussionId } = await prepared({ delivery: null });
   const delivery = () => octave.workspace().repositories[0]!.delivery;
   await octave.complete({ type: "completion.choose-mode", discussionId, mode: "local" });
-  expect(delivery()).toEqual({ mode: "local", targetRef: null, removesCheckout: true });
-  await octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: null, targetRef: null, removesCheckout: false } });
+  // A new repository starts with a squash.
+  expect(delivery()).toEqual({ mode: "local", targetRef: null, removesCheckout: true, method: "squash" });
+  await octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: null, targetRef: null, removesCheckout: false, method: "merge" } });
   await octave.complete({ type: "completion.choose-mode", discussionId, mode: "local" });
-  expect(delivery()).toEqual({ mode: "local", targetRef: null, removesCheckout: false });
+  expect(delivery()).toEqual({ mode: "local", targetRef: null, removesCheckout: false, method: "merge" });
 });
 
 test("a double click merges once, and so do two clicks with different IDs", async () => {
@@ -164,6 +165,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
   // Whatever came after it goes as well, newest first.
+  database.exec("DROP TABLE squash_message_requests; DROP TABLE squash_messages;");
   database.exec("DROP TABLE phone_sizes;");
   database.exec("DROP TABLE project_cleanup_timing; DROP TABLE cleanup_timing;");
   database.exec("DROP TABLE commit_settings;");
@@ -211,7 +213,7 @@ test("implementation branches are reserved within their Git repository, includin
   git(other, "branch", branch);
   const [first, shared, separate] = await addRepository(octave, root, linked, other);
   const targetRef = "refs/heads/" + branch;
-  const save = (repositoryId: string) => octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: "local", targetRef, removesCheckout: false } });
+  const save = (repositoryId: string) => octave.complete({ type: "delivery.save", repositoryId, delivery: { mode: "local", targetRef, removesCheckout: false, method: "merge" } });
   for (const id of [first!, shared!]) expect(await save(id)).toEqual({ status: "rejected", reason: "unknown-branch" });
   expect(await save(separate!)).toEqual({ status: "accepted" });
   for (const repositoryId of [first!, shared!, separate!]) {

@@ -5,6 +5,7 @@ import { methods, type AgentContext } from "@agentclientprotocol/sdk/experimenta
 import type { AgentTool } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AcpConnector } from "../../src/connector.ts";
+import { squashTool } from "../../src/instructions.ts";
 import { fakeAdapter, run, type FakeBehavior } from "../support.ts";
 
 let folder: string;
@@ -78,4 +79,16 @@ test("an adapter that cannot carry it, a run without it and an isolated request 
   expect((await play({ carriesTools: true }, { tool: undefined } as never)).opened.mcpServers).toBeUndefined();
   expect((await play({ carriesTools: true }, {}, true)).opened.mcpServers).toBeUndefined();
   expect(offered).toBe(0);
+});
+
+test("Codex is reminded of the message for a squash beside its message, only where it can save one", async () => {
+  const squash = { ...tool, name: squashTool };
+  const promptOf = async (backendId: string, historyTools: AgentTool[]) => {
+    const { calls: sent } = await play({ carriesTools: true }, { historyTools, selection: { backendId, modelId: "small", thinkingId: null } });
+    return JSON.stringify(sent.find(({ method }) => method === "prompt")!.params);
+  };
+  expect(await promptOf("codex", [squash])).toContain(`call the tool ${squashTool}`);
+  expect(await promptOf("codex", [])).not.toContain(squashTool);
+  // Claude Code does it from the instructions of its session.
+  expect(await promptOf("claude-code", [squash])).not.toContain(squashTool);
 });

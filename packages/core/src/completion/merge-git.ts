@@ -16,6 +16,10 @@ export async function treeOf(folder: string, commit: string) {
   return (await git(folder, ["rev-parse", "--verify", `${commit}^{tree}`])).output.trim();
 }
 
+export async function parentsOf(folder: string, commit: string) {
+  return (await git(folder, ["rev-list", "--parents", "-1", commit])).output.trim().split(" ").slice(1);
+}
+
 export async function countCommits(folder: string, not: string, of: string) {
   return Number((await git(folder, ["rev-list", "--count", `${not}..${of}`])).output);
 }

@@ -3,8 +3,9 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Locator, Page } from "@playwright/test";
-import type { AgentSelection, Implementation, OctaveBridge } from "@octave/contracts";
+import { defaultDelivery, type AgentSelection, type Implementation, type MergeMethod, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
+import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import { createRepository, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect as baseExpect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { createShop as createDemoShop, implementAlone } from "../support/implementers.ts";
@@ -54,30 +55,32 @@ function commit(folder: string, files: Record<string, string>, message = "Change
   return head(folder);
 }
 
-async function open(lab: Lab, agents: StandInAgents, repository?: string) {
+/** Most tests here are about the merge itself, so they keep all commits. New repositories squash. */
+async function open(lab: Lab, agents: StandInAgents, repository?: string, method: MergeMethod = "merge") {
   const octave = await lab.open("completion", { agents: agents.access });
   const stop = button(octave.page, "Stop");
   if (await stop.isVisible()) await stop.click();
   if (repository) await octave.app.evaluate(({ dialog }, folder) => void (dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] })), repository);
-  await octave.page.evaluate(async ([projectId, agent, path]) => {
+  await octave.page.evaluate(async ([projectId, agent, path, delivery]) => {
     const { octave: bridge } = globalThis as unknown as Window;
     await bridge.refreshCatalog();
     await bridge.saveDefaultAgent(agent);
     if (!path) return;
     await bridge.review.chooseRepository();
     await bridge.review.saveRepositories(projectId, [path]);
-  }, [fixtureIds.octave, claudeCode, repository ?? null] as const);
+    if (delivery) await bridge.completion.saveDelivery((await bridge.getWorkspace()).repositories[0]!.id, delivery);
+  }, [fixtureIds.octave, claudeCode, repository ?? null, method === defaultDelivery.method ? null : { ...defaultDelivery, method }] as const);
   await expect.poll(() => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace().then(({ catalog }) => catalog.backends.filter(({ kind, availability }) => kind === "live" && availability.status === "available").length)), { timeout: 15_000 }).toBe(2);
   return octave;
 }
 
 /** Plays the agent for one message. */
-async function work(agents: StandInAgents, end: Parameters<StandInAgents["claude"]>[0], edit: (folder: string) => void) {
+async function work(agents: StandInAgents, end: Parameters<StandInAgents["claude"]>[0], edit: (folder: string, claude: FakeClaude) => void | Promise<unknown>) {
   const claude = await agents.claude(end);
   const message = await claude.message(1);
   claude.takes(message);
   claude.init();
-  edit(claude.folder);
+  await edit(claude.folder, claude);
   claude.says("Done.");
   claude.result([message], 200);
   claude.idle();
@@ -186,7 +189,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
   await test.step("the agent can still be asked for exactly the edits on screen", async () => {
     await expect(completion(review)).toContainText("1 commit · 1 file");
     await expect(mergeButton).toBeEnabled();
-    await expect(review.getByRole("checkbox", { name: "Remove worktree after merge" })).toBeChecked();
+    await expect(review.getByRole("checkbox", { name: "Remove the worktree after a merge" })).toBeChecked();
     await shot(review, "03-ready");
     write(folder, { "src/price.ts": "export const price = 2;\n" });
     await expect(completion(review)).toContainText("1 file with uncommitted changes");
@@ -427,7 +430,7 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
   const terminal = spawn("/bin/sleep", ["120"], { cwd: folder, stdio: "ignore" });
   try {
     await test.step("one checkbox decides about the worktree, whatever Git ignores in it", async () => {
-      const removal = review.getByRole("checkbox", { name: "Remove worktree after merge" });
+      const removal = review.getByRole("checkbox", { name: "Remove the worktree after a merge" });
       await expect(removal).toBeChecked();
       await expect(completion(review).getByRole("checkbox")).toHaveCount(1);
       await expect(completion(review)).not.toContainText(/\.env|node_modules|test-reports/);
@@ -493,7 +496,7 @@ test("a merged branch goes after its time, which each project can choose, and co
   await expect(button(octave.page, "Merge into main")).toBeEnabled();
   await test.step("the merge asks nothing about the branch and promises nothing", async () => {
     await expect(completion(octave.page).getByRole("checkbox")).toHaveCount(1);
-    await expect(completion(octave.page)).toContainText("The discussion is kept.");
+    await expect(completion(octave.page).getByTitle("The discussion is kept.")).toBeVisible();
     await shot(octave.page, "20-merge-view");
     await button(octave.page, "Merge into main").click();
     await expect(completion(octave.page)).toContainText("The worktree was removed. This discussion is kept.");
@@ -583,7 +586,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   const shop = createDemoShop(join(lab.root, "shop"));
   git(shop, "config", "user.name", "Person");
   git(shop, "config", "user.email", "person@example.com");
-  const octave = await open(lab, agents, shop);
+  const octave = await open(lab, agents, shop, "squash");
   const { page } = octave;
   await openQuickFix(octave, "Add a currency");
   await button(page, "Start").click();
@@ -596,20 +599,23 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   git(shop, "commit", "--quiet", "--message", "My own work");
   await expect(completion(review)).toContainText("main advanced by 1 commit");
   await button(review, "Direct local merge").click();
-  await expect(button(review, "Merge into main")).toBeEnabled();
+  await expect(button(review, "Squash and merge…")).toBeEnabled();
 
   await octave.message.fill("One more line, please");
   await octave.message.press("ControlOrMeta+Enter");
   await expect(completion(review)).toContainText("1 file with uncommitted changes");
   await button(review, "Ask agent to commit").click();
-  await expect(completion(review)).toContainText("2 commits · 1 file");
+  await expect(completion(review)).toContainText("2 commits → 1 commit · 1 file");
   await button(review, "Merge result").click();
-  await expect(review.getByRole("checkbox", { name: "Remove worktree after merge" })).toBeChecked();
-  await button(review, "Merge into main").click();
+  await expect(review.getByRole("checkbox", { name: "Remove the worktree after a merge" })).toBeChecked();
+  const before = head(shop);
+  await button(review, "Squash and merge…").click();
+  await expect(squashDialog(page).getByRole("textbox", { name: "Commit message" })).toHaveValue("Add the currency");
+  await button(squashDialog(page), "Squash into main").click();
   await expect(completion(review)).toContainText("The worktree was removed.");
   await expect(completion(page)).toContainText("Merged into main");
   expect(git(shop, "status", "--short")).toBe("");
-  expect(git(shop, "log", "--oneline", "--merges").trim().split("\n")).toHaveLength(1);
+  expect(parentsOf(shop)).toEqual([before]);
   expect(worktrees(shop)).toBe(1);
   await octave.quit();
 });
@@ -878,7 +884,7 @@ test("each turn keeps its own changes in the review, until the merge", async ({ 
     await choose(page, "Changes to review", "Turn 1 · Raise the price");
     await expect(files).toHaveCount(2);
     rmSync(join(root, "notes.txt"));
-    await page.getByRole("checkbox", { name: "Remove worktree after merge" }).uncheck();
+    await page.getByRole("checkbox", { name: "Remove the worktree after a merge" }).uncheck();
     await button(page, "Merge into main").click();
     await button(page, "Commit and merge").click();
     await expect(completion(page)).toContainText("Merged into main");
@@ -919,4 +925,190 @@ test("a late merge result cannot replace the working copy of the same file", asy
   await octave.app.evaluate(({ ipcMain }) => ipcMain.emit("release-result"));
   await expect(page.locator(".review-loading")).toHaveCount(0);
   await expect(page.getByTestId("code")).toContainText("price = 3");
+});
+
+const draft = (message: string) => (_: string, claude: FakeClaude) => claude.callTool("octave", "draft_squash_message", { message });
+const parentsOf = (root: string) => git(root, "rev-list", "--parents", "-1", "HEAD").trim().split(" ").slice(1);
+const squashDialog = (page: Page) => page.getByRole("dialog", { name: "Squash and merge" });
+
+test("a squash is reviewed with the message of the agent, and becomes one commit", async ({ lab, agents }) => {
+  test.setTimeout(240_000);
+  const root = createShop(lab);
+  commit(root, { "AGENTS.md": "Use Conventional Commits.\n" }, "docs: say how to commit");
+  const octave = await open(lab, agents, root, "squash");
+  const { page } = octave;
+  await openQuickFix(octave, "Review line counts");
+  await button(page, "Start").click();
+  const { folder } = await work(agents, "Review line counts", async (checkout, claude) => {
+    commit(checkout, { "src/price.ts": "export const price = 2;\n" }, "Try it");
+    commit(checkout, { "src/count.ts": "export const count = 1;\n" }, "Again");
+    commit(checkout, { "src/count.ts": "export const count = 2;\n" }, "And again");
+    await draft("feat(review): show line counts for changed files")(checkout, claude);
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  await openReview(octave);
+  await button(page, "Direct local merge").click();
+  const opener = button(page, "Squash and merge…");
+  const dialog = squashDialog(page);
+  const message = dialog.getByRole("textbox", { name: "Commit message" });
+  const confirm = button(dialog, "Squash into main");
+  const target = head(root);
+  const source = head(folder);
+  await expect(opener).toBeEnabled();
+  await expect(completion(page)).toContainText("3 commits → 1 commit · 2 files");
+  await expect(button(page, "Merge into main")).toHaveCount(0);
+
+  await test.step("the prepared message is there without another request", async () => {
+    await page.locator(".review-pane").evaluate((pane) => Object.assign(pane.style, { position: "fixed", inset: "0 0 0 auto", width: "780px", maxWidth: "none" }));
+    await octave.screenshot("squash-01-review");
+    for (const width of [493, 360]) {
+      await page.locator(".review-pane").evaluate((pane, size) => { (pane as unknown as { style: { width: string } }).style.width = `${size}px`; }, width);
+      await expect(opener).toBeInViewport({ ratio: 1 });
+      await expect(completion(page).getByRole("checkbox")).toBeInViewport({ ratio: 1 });
+      expect(await completion(page).evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(0);
+      await octave.screenshot(`squash-01-review-${width}`);
+    }
+    await page.locator(".review-pane").evaluate((pane) => { (pane as unknown as { style: { width: string } }).style.width = "780px"; });
+    const known = agents.claudes.length;
+    await opener.click();
+    await expect(message).toHaveValue("feat(review): show line counts for changed files");
+    await expect(dialog).toContainText("3 commits across 2 files will become one commit on main.");
+    await expect(button(dialog, "Cancel")).toBeFocused();
+    await expect(dialog).toHaveCSS("width", "460px");
+    // As in the approved mockup.
+    expect(Math.abs((await dialog.boundingBox())!.height - 280)).toBeLessThan(4);
+    await octave.screenshot("squash-02-dialog");
+    await message.fill("");
+    await expect(confirm).toBeDisabled();
+    await message.fill("feat(review): count the lines");
+    await button(dialog, "Cancel").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeEnabled();
+    expect([head(root), head(folder)]).toEqual([target, source]);
+    await opener.click();
+    await expect(message).toHaveValue("feat(review): count the lines");
+    expect(agents.claudes).toHaveLength(known);
+  });
+
+  await test.step("another draft comes from a request of its own, and a failed one keeps the words", async () => {
+    const answer = async (index: number, text: string) => {
+      const requests = () => agents.claudes.filter(({ received }) => received[0]?.text.includes("<approved-scope>"));
+      await expect.poll(() => requests().length).toBe(index);
+      const claude = requests().at(-1)!;
+      const [request] = claude.received;
+      claude.takes(request!);
+      claude.init();
+      await expect(message).toHaveValue("Drafting message…");
+      await expect(message).toBeDisabled();
+      await expect(confirm).toBeDisabled();
+      if (index === 1) await octave.screenshot("squash-03-drafting");
+      claude.says(text);
+      claude.result([request!], 100);
+      claude.idle();
+      return request!.text;
+    };
+    await button(dialog, "Regenerate").click();
+    await answer(1, "I cannot do that.");
+    await expect(dialog.getByRole("alert")).toContainText("The message was not drafted.");
+    await expect(message).toHaveValue("feat(review): count the lines");
+    await octave.screenshot("squash-04-failed");
+    await button(dialog, "Regenerate").click();
+    expect(await answer(2, '{"message":"feat(review): display changed lines per file"}')).toContain("Use Conventional Commits.");
+    await expect(message).toHaveValue("feat(review): display changed lines per file");
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+  });
+
+  await test.step("it fits the smallest window", async () => {
+    await resize(octave, 760, 480);
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("squash-05-smallest");
+    await resize(octave, 1340, 808);
+  });
+
+  const moved = commit(root, { "src/theirs.ts": "export {};\n" }, "feat: add theirs");
+  await test.step("a destination that moved meanwhile is looked at again", async () => {
+    await expect(dialog.getByRole("alert")).toContainText("The review changed.");
+    await expect(confirm).toBeDisabled();
+    await octave.screenshot("squash-06-changed");
+    await button(dialog, "Cancel").click();
+    await opener.click();
+    await expect(message).toHaveValue("feat(review): display changed lines per file");
+  });
+
+  await test.step("one commit on top of the destination, with the words on screen", async () => {
+    await message.fill("feat(review): display changed lines\n\nPer file.");
+    await confirm.click();
+    await expect(completion(page)).toContainText(/Merged into main · \w{7}/);
+    await expect(completion(page)).toContainText("The worktree was removed.");
+    expect(parentsOf(root)).toEqual([moved]);
+    expect(git(root, "log", "-1", "--format=%B").trim()).toBe("feat(review): display changed lines\n\nPer file.");
+    expect(git(root, "diff", "--name-only", "HEAD^", "HEAD").trim().split("\n")).toEqual(["src/count.ts", "src/price.ts"]);
+    expect(git(root, "status", "--porcelain")).toBe("");
+    expect(existsSync(folder)).toBe(false);
+    await octave.screenshot("squash-07-merged");
+  });
+  await octave.quit();
+});
+
+test("each repository keeps its own merge method, and edits without a commit join a squash", async ({ lab, agents }) => {
+  test.setTimeout(240_000);
+  const root = createShop(lab);
+  let octave = await open(lab, agents, root, "squash");
+  const settings = async () => {
+    await button(octave.page, "Octave menu").click();
+    await button(octave.page, "Project settings").click();
+    await octave.page.locator(".delivery summary").first().click();
+  };
+  // Without the path of the repository above them.
+  const shotFields = async (name: string) => {
+    if (process.env["OCTAVE_SCREENSHOTS"]) await octave.page.locator(".delivery").first().screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], `${name}.png`), animations: "disabled" });
+  };
+  const save = async () => {
+    await button(octave.page, "Save changes").click();
+    await expect(octave.page.getByText("Changes saved")).toBeVisible();
+  };
+  await test.step("a new repository squashes, and a choice survives a restart", async () => {
+    await settings();
+    const method = () => field(octave.page, "Merge method");
+    await expect(method()).toHaveText("Squash into one commit");
+    await method().scrollIntoViewIfNeeded();
+    await shotFields("squash-10-settings");
+    await choose(octave.page, "Merging", "Manual");
+    await expect(method()).toHaveCount(0);
+    await choose(octave.page, "Merging", "Direct local merge");
+    await choose(octave.page, "Merge method", "Keep all commits");
+    await shotFields("squash-11-settings-keep");
+    await save();
+    await octave.quit();
+    octave = await open(lab, agents);
+    await settings();
+    await expect(method()).toHaveText("Keep all commits");
+    await choose(octave.page, "Merge method", "Squash into one commit");
+    await save();
+  });
+
+  const { page } = octave;
+  await octave.row("Octave", "Agent diagnostics").click();
+  await openQuickFix(octave, "Raise the price");
+  await button(page, "Start").click();
+  const { folder } = await work(agents, "Raise the price", async (checkout, claude) => {
+    write(checkout, { "src/price.ts": "export const price = 2;\n" });
+    await draft("Raise the price")(checkout, claude);
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  await openReview(octave);
+  const target = head(root);
+  await button(page, "Squash and merge…").click();
+  const dialog = squashDialog(page);
+  await expect(dialog.getByRole("textbox", { name: "Commit message" })).toHaveValue("Raise the price");
+  await expect(dialog).toContainText("Octave will commit the current contents of 1 file");
+  await expect(dialog).toContainText("src/price.ts");
+  await octave.screenshot("squash-12-uncommitted");
+  await button(dialog, "Squash into main").click();
+  await expect(completion(page)).toContainText("Merged into main");
+  expect(parentsOf(root)).toEqual([target]);
+  expect(git(root, "log", "-1", "--format=%s").trim()).toBe("Raise the price");
+  expect(git(root, "show", "HEAD:src/price.ts")).toContain("price = 2");
+  await expect.poll(() => existsSync(folder)).toBe(false);
+  await octave.quit();
 });

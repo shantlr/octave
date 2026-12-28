@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
-import type { AgentSelection, OctaveBridge, PermissionRequest } from "@octave/contracts";
+import { defaultDelivery, type AgentSelection, type OctaveBridge, type PermissionRequest } from "@octave/contracts";
 import type { AgentAccess, Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { createRepository, git, write } from "../../../packages/core/test/support/repository.ts";
 import { implementAlone } from "../../../tests/support/implementers.ts";
@@ -152,6 +152,11 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
     await until("the launch", async () => (await workspace()).implementations.length > known, 10_000);
     return (await workspace()).implementations.at(-1)!.discussionId;
   });
+  // This test follows the commits of the branch into main. The test for squash messages covers the other method.
+  await page.evaluate(async (delivery) => {
+    const { octave } = globalThis as unknown as Global;
+    for (const repository of (await octave.getWorkspace()).repositories) if (!repository.delivery) await octave.completion.saveDelivery(repository.id, delivery);
+  }, { ...defaultDelivery, method: "merge" as const });
   const { branch, base } = (await workspace()).implementations.find((one) => one.discussionId === discussionId)!;
   const checkout = /^worktree (.+)$/m.exec(git(shop, "worktree", "list", "--porcelain").split("\n\n").find((text) => text.includes(`branch refs/heads/${branch}`))!)![1]!;
   const contentOf = (ref: string, path: string) => git(shop, "show", `${ref}:${path}`);
@@ -250,7 +255,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   check(`${backendId}: the staged note is protected`, await button("Merge into main").isDisabled() && git(checkout, "show", `:${note}`) === "Reviewed locally\n");
   write(checkout, { [note]: "Reviewed locally\n" });
   await says("1 file with uncommitted changes");
-  await page.getByRole("checkbox", { name: "Remove worktree after merge" }).check();
+  await page.getByRole("checkbox", { name: "Remove the worktree after a merge" }).check();
   await shoot(`${backendId}-ready`);
   await button("Merge into main").click();
   await button("Commit and merge").click();

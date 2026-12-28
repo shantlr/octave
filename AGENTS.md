@@ -52,6 +52,14 @@ Limits that stay:
 
 More about this is in [docs/agent-testing.md](docs/agent-testing.md).
 
+## Write Conventional Commits
+
+Every commit and every squash message in this repository follows [Conventional Commits](https://www.conventionalcommits.org): `type(scope): subject`. This also applies where older commits look different.
+
+- Use `feat` for something new, `fix` for a bug, and otherwise `docs`, `refactor`, `perf`, `test`, `build`, `ci` or `chore`. The scope names the part of Octave.
+- Write the subject in the imperative, in lowercase and without a period. For example, `feat(merge): support squash merges` or `fix(cleanup): preserve unmerged branches`.
+- Add a body only when the reason is not clear from the subject. Mark a breaking change with `!` before the colon.
+
 ## Keep real projects unrecognizable
 
 This repository is public. That covers code, tests, sample data, documents, screenshots, recordings and commit messages.

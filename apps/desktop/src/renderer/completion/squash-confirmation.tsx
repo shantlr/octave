@@ -1,0 +1,60 @@
+import type { MergePreview } from "@octave/contracts";
+import { useEffect, useId, useState } from "react";
+import { Dialog } from "../controls.tsx";
+import type { Confirmation } from "./completion-rules.ts";
+import { useSquashMessage } from "./squash-message.ts";
+import { UncommittedEdits } from "./uncommitted-edits.tsx";
+
+interface SquashConfirmationProps {
+  discussionId: string;
+  /** Of the destination. */
+  name: string;
+  preview: MergePreview;
+  confirmation: Confirmation;
+  /** The review still shows what this was opened for. */
+  isCurrent: boolean;
+  disabled: boolean;
+  onClose: () => void;
+  onConfirm: (message: string) => void;
+}
+
+const count = (amount: number, one: string) => `${amount} ${amount === 1 ? one : `${one}s`}`;
+/** A draft that is ready comes faster than this, and needs no word about it. */
+const noticeDelay = 250;
+
+/** The last look before a squash. What stands in the field is what the commit says. */
+export function SquashConfirmation({ discussionId, name, preview, confirmation, isCurrent, disabled, onClose, onConfirm }: SquashConfirmationProps) {
+  const { text, amount = preview.result, isDrafting, problem, edit, redraft } = useSquashMessage(discussionId, confirmation.token);
+  const [isSlow, setIsSlow] = useState(false);
+  const field = useId();
+  useEffect(() => {
+    if (!isDrafting) return setIsSlow(false);
+    const timer = setTimeout(() => setIsSlow(true), noticeDelay);
+    return () => clearTimeout(timer);
+  }, [isDrafting]);
+  const canConfirm = isCurrent && !disabled && !isDrafting && text.trim() !== "";
+  const { uncommitted } = preview;
+
+  return (
+    <Dialog label="Squash and merge" className="commit-merge squash-merge" onClose={onClose}>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (canConfirm) onConfirm(text);
+      }}>
+        <h2>Squash and merge</h2>
+        <p className="summary">{amount ? `${count(amount.commits, "commit")} across ${count(amount.files, "file")}` : "This work"} will become one commit on {name}.</p>
+        {isCurrent && uncommitted && <UncommittedEdits branch={preview.branch} uncommitted={uncommitted} removesCheckout={confirmation.removesCheckout} />}
+        <div className="message-head">
+          <label htmlFor={field}>Commit message</label>
+          <button type="button" disabled={isDrafting || disabled || !isCurrent} onClick={redraft}><span aria-hidden>↻</span> Regenerate</button>
+        </div>
+        <textarea id={field} rows={4} value={isDrafting && isSlow ? "Drafting message…" : text} disabled={isDrafting} aria-busy={isDrafting} onChange={({ target }) => edit(target.value)} />
+        {(problem || !isCurrent) && <p role="alert">{isCurrent ? problem : "The review changed. Cancel and check it again."}</p>}
+        <footer>
+          <button type="button" className="outline" autoFocus onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!canConfirm}><span>Squash into {name}</span></button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}

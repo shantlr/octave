@@ -6,6 +6,10 @@ import type { RepositoryChanges, RepositoryProblem, ReviewFile } from "./review.
 export const deliveryModes = ["local", "manual"] as const;
 export type DeliveryMode = (typeof deliveryModes)[number];
 
+/** What a local merge leaves in the destination. `squash`: one commit with the whole change. `merge`: every commit of the implementation. */
+export const mergeMethods = ["squash", "merge"] as const;
+export type MergeMethod = (typeof mergeMethods)[number];
+
 /** How finished work leaves its own branch. A repository has none until the person has chosen. */
 export interface RepositoryDelivery {
   /** `null` until the person has chosen. */
@@ -13,10 +17,18 @@ export interface RepositoryDelivery {
   /** The full name of a local branch. New implementations start from it and go back to it. */
   targetRef: string | null;
   removesCheckout: boolean;
+  /** Only counts for `local`. */
+  method: MergeMethod;
 }
 
-/** Until the person has chosen something else. */
-export const defaultDelivery: Readonly<RepositoryDelivery> = { mode: null, targetRef: null, removesCheckout: true };
+/** For a new repository, until the person has chosen something else. Those from before there was a choice keep all commits. */
+export const defaultDelivery: Readonly<RepositoryDelivery> = { mode: null, targetRef: null, removesCheckout: true, method: "squash" };
+
+/** Far above a useful commit message. */
+export const maxSquashMessageLength = 20_000;
+
+/** `squash`: the destination got one new commit, and does not have the commits of the implementation. */
+export type MergeKind = "fast-forward" | "merge" | "squash";
 
 /**
  * `none`: nobody asked for it. `pending`: asked for, and at work as long as there is no issue.
@@ -35,6 +47,7 @@ export interface Completion {
   operationId: string;
   /** `uncertain`: Octave was interrupted, and Git does not say clearly what happened. */
   status: "merging" | "merged" | "uncertain";
+  kind: MergeKind;
   targetRef: string;
   /** Where both branches were. */
   source: string;
@@ -86,9 +99,10 @@ export interface MergePreview {
   /** Local branches that can be the destination. */
   branches: string[];
   delivery: RepositoryDelivery | null;
+  method: MergeMethod;
   /** `null` while there is no result. */
   result: {
-    kind: "fast-forward" | "merge";
+    kind: MergeKind;
     /** Of the implementation, that the destination does not have. */
     commits: number;
     files: number;
@@ -115,7 +129,12 @@ export type CompletionCommand =
   | { type: "completion.files"; discussionId: string }
   | { type: "completion.file"; discussionId: string; path: string }
   /** `operationId` is made once for each click that a person means. `token` is that of the preview on screen. */
-  | { type: "completion.merge"; discussionId: string; operationId: string; token: string; removesCheckout: boolean }
+  | { type: "completion.merge"; discussionId: string; operationId: string; token: string; removesCheckout: boolean; /** Of the one commit that a squash makes, exactly as it was on screen. */ message?: string }
+  /**
+   * The message for a squash of what the preview with this `token` shows. Takes the one that is saved for these changes. Without one,
+   * or with `isRefresh`, an agent writes it now, which takes a while.
+   */
+  | { type: "completion.message"; discussionId: string; token: string; isRefresh: boolean }
   /** Looks at Git again after an interruption. Never merges. */
   | { type: "completion.check"; discussionId: string }
   /** The person has looked, and the merge did not happen. */
@@ -131,6 +150,8 @@ export type CompletionCommand =
 
 type Refused<Reason extends string> = { status: "rejected"; reason: Reason };
 type Changed<Reason extends string> = { status: "accepted" } | Refused<Reason>;
+/** Why no agent could write a message. The person can still write one. */
+export type MessageProblem = "no-agent" | "backend-unavailable" | "drafting-unsupported" | "failed";
 type NoCompletion = "unknown-implementation" | "not-applicable";
 
 export interface CompletionResults {
@@ -144,7 +165,12 @@ export interface CompletionResults {
    * `stale`: something is different from what was on screen. `already-started`: another click was first.
    * `not-merged`: The destination was not updated. The worktree may have a new commit. `uncertain`: look at it.
    */
-  "completion.merge": { status: "merged"; duplicate: boolean } | (Refused<"unknown-implementation" | "stale" | "already-started" | "operation-conflict" | "not-merged" | "uncertain"> & { message?: string; conflict?: MergeConflict });
+  "completion.merge": { status: "merged"; duplicate: boolean } | (Refused<"unknown-implementation" | "stale" | "already-started" | "operation-conflict" | "message-missing" | "not-merged" | "uncertain"> & { message?: string; conflict?: MergeConflict });
+  /** `changes` names what the message is about, so an edit of it is not offered for other changes. Also there when no message could be written. */
+  "completion.message":
+    | { status: "ready"; message: string; changes: string; commits: number; files: number }
+    | { status: "failed"; problem: MessageProblem; changes: string; commits: number; files: number }
+    | Refused<NoCompletion | "stale">;
   "completion.check": Changed<NoCompletion>;
   "completion.discard": Changed<NoCompletion>;
   "completion.clean-up": Changed<NoCompletion>;
@@ -162,7 +188,8 @@ export interface CompletionBridge {
   look(discussionId: string): Promise<CompletionResults["completion.look"]>;
   getFiles(discussionId: string): Promise<CompletionResults["completion.files"]>;
   getFile(discussionId: string, path: string): Promise<CompletionResults["completion.file"]>;
-  merge(discussionId: string, operationId: string, token: string, removesCheckout: boolean): Promise<CompletionResults["completion.merge"]>;
+  merge(discussionId: string, operationId: string, token: string, removesCheckout: boolean, message?: string): Promise<CompletionResults["completion.merge"]>;
+  getMessage(discussionId: string, token: string, isRefresh: boolean): Promise<CompletionResults["completion.message"]>;
   check(discussionId: string): Promise<CompletionResults["completion.check"]>;
   discard(discussionId: string): Promise<CompletionResults["completion.discard"]>;
   cleanUp(discussionId: string): Promise<CompletionResults["completion.clean-up"]>;
@@ -185,14 +212,15 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
   const flag = (value: unknown, name: string) => (typeof value === "boolean" ? value : read.refuse(`Invalid ${name}`));
   const ref = (value: unknown) => (isBranchRef(value) ? value : read.refuse("Invalid targetRef"));
   const mode = (value: unknown) => deliveryModes.find((option) => option === value) ?? read.refuse("Invalid mode");
+  const method = (value: unknown) => mergeMethods.find((option) => option === value) ?? read.refuse("Invalid method");
   switch (input["type"]) {
     case "delivery.save": {
       read.fields("repositoryId", "delivery");
-      const delivery = read.object(input["delivery"], "mode", "targetRef", "removesCheckout");
+      const delivery = read.object(input["delivery"], "mode", "targetRef", "removesCheckout", "method");
       return {
         type: "delivery.save",
         repositoryId: id("repositoryId"),
-        delivery: { mode: delivery["mode"] === null ? null : mode(delivery["mode"]), targetRef: delivery["targetRef"] === null ? null : ref(delivery["targetRef"]), removesCheckout: flag(delivery["removesCheckout"], "removesCheckout") },
+        delivery: { mode: delivery["mode"] === null ? null : mode(delivery["mode"]), targetRef: delivery["targetRef"] === null ? null : ref(delivery["targetRef"]), removesCheckout: flag(delivery["removesCheckout"], "removesCheckout"), method: method(delivery["method"]) },
       };
     }
     case "completion.choose-mode":
@@ -213,9 +241,15 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
     case "completion.file":
       read.fields("discussionId", "path");
       return { type: "completion.file", discussionId: id("discussionId"), path: read.text(input["path"], "path") };
-    case "completion.merge":
-      read.fields("discussionId", "operationId", "token", "removesCheckout");
-      return { type: "completion.merge", discussionId: id("discussionId"), operationId: id("operationId"), token: id("token"), removesCheckout: flag(input["removesCheckout"], "removesCheckout") };
+    case "completion.message":
+      read.fields("discussionId", "token", "isRefresh");
+      return { type: "completion.message", discussionId: id("discussionId"), token: id("token"), isRefresh: flag(input["isRefresh"], "isRefresh") };
+    case "completion.merge": {
+      read.fields("discussionId", "operationId", "token", "removesCheckout", "message");
+      const message = input["message"] === undefined ? undefined : read.text(input["message"], "message");
+      if (message !== undefined && message.length > maxSquashMessageLength) read.refuse("Message too long");
+      return { type: "completion.merge", discussionId: id("discussionId"), operationId: id("operationId"), token: id("token"), removesCheckout: flag(input["removesCheckout"], "removesCheckout"), ...(message !== undefined && { message }) };
+    }
     case "completion.ask-check":
     case "completion.ask-resolution":
     case "completion.ask-commit":

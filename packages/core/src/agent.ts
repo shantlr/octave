@@ -116,6 +116,7 @@ export interface AgentRun {
   workspace?: AgentWorkspace;
   /** Ends with the connection. An adapter that cannot offer it runs without it, and says nothing. */
   tool?: AgentTool;
+  /** Further tools besides `tool`: for the history, and for the message of a squash. */
   historyTools?: AgentTool[];
   /** The most tokens that an isolated request may use, as far as the adapter can estimate them. */
   tokenLimit?: number;

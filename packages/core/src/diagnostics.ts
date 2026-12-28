@@ -108,6 +108,8 @@ export type DiagnosticName =
   | "completion.settled"
   | "completion.cleaned"
   | "completion.restored"
+  | "squash-message.saved"
+  | "squash-message.failed"
   | "cleanup.failed"
   | "branch.deleted"
   | "branch.delete-failed"

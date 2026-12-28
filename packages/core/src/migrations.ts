@@ -2,7 +2,7 @@ import { historyMigration } from "./session-history.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cleanupMigration } from "./cleanup/migration.ts";
 import { turnsMigration } from "./turns/migration.ts";
-import { completionMigration } from "./completion/migration.ts";
+import { completionMigration, squashMigration } from "./completion/migration.ts";
 import { designCommentsMigration } from "./designs/comment-store.ts";
 import { designsMigration, phoneSizesMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
@@ -384,6 +384,7 @@ export const migrations: readonly string[] = [
   `-- The quote is an open question of the brief, and the text answers it.
    ALTER TABLE passage_comments ADD COLUMN is_question INTEGER NOT NULL DEFAULT 0;`,
   phoneSizesMigration,
+  squashMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

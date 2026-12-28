@@ -5,18 +5,24 @@ export interface Confirmation {
   removesCheckout: boolean;
 }
 
+type Shown = Pick<MergePreview, "delivery" | "token" | "uncommitted" | "blocked" | "method">;
+
 /** `choice` is what the person did with the checkbox. Until then, the setting of the repository counts. */
-export function mergeRules(preview: Pick<MergePreview, "delivery" | "token" | "uncommitted" | "blocked">, choice?: boolean, confirmation?: Confirmation) {
+export function mergeRules(preview: Shown, choice?: boolean, confirmation?: Confirmation) {
   const removesCheckout = choice ?? (preview.delivery ?? defaultDelivery).removesCheckout;
   const automatic = preview.delivery?.mode !== "manual";
-  const direct = automatic ? preview.token : null;
-  const commit = automatic && !direct ? preview.uncommitted?.commitToken : null;
+  const isSquash = preview.method === "squash";
+  const ready = automatic ? preview.token : null;
+  const commit = automatic && !ready ? preview.uncommitted?.commitToken : null;
+  // The message of a squash is always looked at first.
+  const asks = isSquash ? (ready ?? commit) : commit;
   return {
     removesCheckout,
     showMerge: automatic,
     showCleanup: !preview.blocked || !!commit,
-    direct,
-    confirmationNeeded: commit ? { token: commit, removesCheckout } : undefined,
-    canConfirm: !!commit && confirmation?.token === commit && confirmation.removesCheckout === removesCheckout,
+    isSquash,
+    direct: isSquash ? null : ready,
+    confirmationNeeded: asks ? { token: asks, removesCheckout } : undefined,
+    canConfirm: !!asks && confirmation?.token === asks && confirmation.removesCheckout === removesCheckout,
   };
 }

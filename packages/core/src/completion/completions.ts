@@ -10,6 +10,7 @@ import {
   type CompletionCommand,
   type CompletionIssue,
   type CompletionResults,
+  type MergeKind,
   type MergePreview,
   type RepositoryDelivery,
   type SubmitResult,
@@ -19,6 +20,7 @@ import type { Record as RecordDiagnostic } from "../diagnostics.ts";
 import type { Implementations } from "../implementations/implementations.ts";
 import { toView, type StoredImplementation } from "../implementations/store.ts";
 import { RepositoryError } from "../review/git.ts";
+import { captureTree } from "../review/snapshot.ts";
 import type { Store } from "../store.ts";
 import { findUnsavedWork } from "../worktrees/cleanup-checks.ts";
 import { commitOf, git } from "../worktrees/git.ts";
@@ -27,7 +29,8 @@ import { inodeOf } from "../worktrees/paths.ts";
 import { isInArguments } from "../worktrees/processes.ts";
 import { commitEdits, pendingEdits } from "./commit-edits.ts";
 import { lookAtDestination, type Block, type Destination } from "./destination.ts";
-import { combine, countCommits, findIdentity, isAncestor, isIntegrated, makeCommit, markOf, mergeBase, moveDestination, treeOf, type Combined } from "./merge-git.ts";
+import { combine, countCommits, findIdentity, isAncestor, isIntegrated, makeCommit, markOf, mergeBase, moveDestination, parentsOf, treeOf, type Combined } from "./merge-git.ts";
+import { nameChanges, type SquashMessages } from "./squash-messages.ts";
 import { askForCheck, askForCommit, askForResolution } from "./messages.ts";
 import type { MergeIntent, StoredCompletion } from "./store.ts";
 import { bringsLargeFiles, compareTrees, listTreeChanges, readTreeChange } from "./tree-changes.ts";
@@ -39,6 +42,9 @@ interface Host {
   store: Store;
   record: RecordDiagnostic;
   implementations: Implementations;
+  messages: SquashMessages;
+  /** Resolves when the last turn was captured, so the message that it wrote belongs to its files. */
+  captured: (implementationId: string) => Promise<void>;
   catalog: () => AgentCatalog;
   change: (work: () => WorkspaceChange[]) => void;
   submit: (message: { discussionId: string; submissionId: string; text: string; selection: AgentSelection }) => SubmitResult;
@@ -54,7 +60,7 @@ class Closed extends Error {}
 interface Examined {
   preview: MergePreview;
   /** What the destination would get. Also there when something else is in the way. */
-  outcome: { source: string; target: string; tree: string; kind: MergeIntent["kind"] } | undefined;
+  outcome: { source: string; target: string; tree: string; kind: MergeKind } | undefined;
   destination: Destination | undefined;
 }
 
@@ -103,6 +109,8 @@ export class Completions {
         return this.#chooseTarget(implementation, command.targetRef);
       case "completion.look":
         return this.#look(implementation);
+      case "completion.message":
+        return this.#message(implementation, command);
       case "completion.merge":
         return this.#merge(implementation, command);
       case "completion.check":
@@ -195,6 +203,7 @@ export class Completions {
     const targetRef = implementation.targetRef ?? baseRef;
     const targetName = branchNameOf(targetRef);
     const delivery = store.completions.delivery(repositoryId);
+    const { method } = delivery ?? defaultDelivery;
     const own = store.implementations.branchRefs(binding.repository.id);
     const isReachable = !["repository-missing", "repository-replaced", "root-moved"].includes(inspection.issue?.code ?? "");
     const target = isReachable ? await commitOf(commonDir, targetRef) : undefined;
@@ -205,6 +214,7 @@ export class Completions {
       target: { ref: targetRef, commit: target ?? null, isSuggested: implementation.targetRef === null },
       branches,
       delivery,
+      method,
       result: null,
       blocked: null,
       token: null,
@@ -237,8 +247,9 @@ export class Completions {
     // Pending edits can resolve conflicts between the current tips. Compare
     // the actual commits on the second examination, after confirmation.
     else if (!preview.uncommitted) {
-      const kind = base === target ? "fast-forward" : "merge";
-      const combined = kind === "fast-forward" ? { tree: await treeOf(commonDir, head) } : await this.#combine(binding.path, target, head);
+      const isAhead = base === target;
+      const kind = method === "squash" ? "squash" : isAhead ? "fast-forward" : "merge";
+      const combined = isAhead ? { tree: await treeOf(commonDir, head) } : await this.#combine(binding.path, target, head);
       if ("isUnsupported" in combined) block({ code: "git-unsupported", message: `${targetName} has moved on, and this version of Git cannot show the result before a merge. Update Git to 2.38 or later.` });
       else if ("conflicts" in combined) block({ code: "conflicts", message: `${targetName} and this branch changed the same places. Nothing was merged.`, files: combined.conflicts.slice(0, maxNames), count: combined.conflicts.length });
       else {
@@ -246,7 +257,7 @@ export class Completions {
         outcome = { source: head, target, tree, kind };
         const [commits, advanced, changes] = await Promise.all([countCommits(commonDir, target, head), countCommits(commonDir, head, target), this.#compare(commonDir, target, tree)]);
         preview.result = { kind, commits, advanced, files: changes.length };
-        if (kind === "merge" && !(await findIdentity(commonDir))) block(missingIdentity);
+        if (kind !== "fast-forward" && !(await findIdentity(commonDir))) block(missingIdentity);
       }
     }
 
@@ -262,7 +273,7 @@ export class Completions {
       const edits = preview.uncommitted;
       if (!preview.blocked && destination) {
         if (!(await findIdentity(binding.path))) block(missingIdentity);
-        else edits.commitToken = tokenOf(["commit", id, binding.path, inodeOf(binding.path), binding.branch, head, targetRef, target, destination, edits.version]);
+        else edits.commitToken = tokenOf(["commit", id, binding.path, inodeOf(binding.path), binding.branch, head, targetRef, target, destination, edits.version, method]);
       }
       block({ code: "uncommitted", message: edits.count === 1 ? "One file has changes that are not committed." : `${edits.count} files have changes that are not committed.`, files: edits.files, count: edits.count });
     }
@@ -334,6 +345,39 @@ export class Completions {
     }
   }
 
+  // The message of a squash
+
+  async #message(implementation: StoredImplementation, { token, isRefresh }: Extract<CompletionCommand, { type: "completion.message" }>): Promise<CompletionResults["completion.message"]> {
+    const access = this.#accessTo(implementation);
+    if (!access || implementation.completion) return notApplicable;
+    await this.#host.captured(implementation.id);
+    const stale = { status: "rejected", reason: "stale" } as const;
+    try {
+      const { preview, tree, commonDir } = await this.#squashed(implementation, await access.worktrees.inspect(access.key), token) ?? {};
+      if (!preview) return stale;
+      const { source, target, result } = preview;
+      const changes = await nameChanges(commonDir!, target.commit!, source!, tree!);
+      if (!changes) return stale;
+      // Octave commits the edits first, so they count as one more commit.
+      const amount = { changes: changes.name, commits: result?.commits ?? (await countCommits(commonDir!, target.commit!, source!)) + 1, files: result?.files ?? changes.files };
+      this.#requireOpen();
+      const answer = await this.#host.messages.get({ implementation, folder: commonDir!, target: target.commit!, tree: tree!, changes, isRefresh });
+      return "message" in answer ? { status: "ready", message: answer.message, ...amount } : { status: "failed", problem: answer.problem, ...amount };
+    } catch (error) {
+      if (error instanceof WorktreeError || error instanceof RepositoryError || error instanceof Closed) return stale;
+      throw error;
+    }
+  }
+
+  /** What a squash with this token would bring, with the files that are not committed yet. Undefined when something is different by now. */
+  async #squashed(implementation: StoredImplementation, inspection: WorktreeInspection, token: string) {
+    const { preview } = await this.#examine(implementation, inspection);
+    const { path, repository: { commonDir } } = inspection.binding;
+    if (preview.method !== "squash" || !preview.source || !preview.target.commit) return undefined;
+    if (preview.token === token) return { preview, commonDir, tree: await treeOf(commonDir, preview.source) };
+    return preview.uncommitted?.commitToken === token ? { preview, commonDir, tree: await captureTree(path) } : undefined;
+  }
+
   // Merging
 
   async #merge(implementation: StoredImplementation, command: Extract<CompletionCommand, { type: "completion.merge" }>): Promise<CompletionResults["completion.merge"]> {
@@ -352,7 +396,7 @@ export class Completions {
     }
   }
 
-  async #mergeOnce(implementation: StoredImplementation, { operationId, token, removesCheckout }: Extract<CompletionCommand, { type: "completion.merge" }>): Promise<CompletionResults["completion.merge"]> {
+  async #mergeOnce(implementation: StoredImplementation, { operationId, token, removesCheckout, message }: Extract<CompletionCommand, { type: "completion.merge" }>): Promise<CompletionResults["completion.merge"]> {
     const { store, isBusy, implementations } = this.#host;
     const { id, discussionId, scope } = implementation;
     await this.#recovered;
@@ -365,6 +409,8 @@ export class Completions {
         if (this.#current(id)) return { status: "rejected", reason: "already-started" };
         let examined = await this.#examine(implementations.find(discussionId)!, inspection);
         const before = examined.preview;
+        // Before the edits are committed, so a refusal changes nothing.
+        if (before.method === "squash" && !message?.trim()) return { status: "rejected", reason: "message-missing" };
         if (before.uncommitted?.commitToken === token && before.source) {
           const canCommit = () => {
             this.#requireOpen();
@@ -384,7 +430,10 @@ export class Completions {
         const { commonDir } = inspection.binding.repository;
         const { kind, source, target, tree } = outcome;
         const targetRef = preview.target.ref;
-        const result = kind === "fast-forward" ? source : await makeCommit(commonDir, tree, [target, source], `Merge branch '${preview.branch}' into ${branchNameOf(targetRef)}\n\n${scope.title}\n`);
+        const result =
+          kind === "fast-forward" ? source
+          : kind === "squash" ? await makeCommit(commonDir, tree, [target], `${message!.trim()}\n`)
+          : await makeCommit(commonDir, tree, [target, source], `Merge branch '${preview.branch}' into ${branchNameOf(targetRef)}\n\n${scope.title}\n`);
         if (result === undefined) return stale;
         this.#requireOpen();
         // Nothing can come between this look and the next save. From there on, the discussion takes no message.
@@ -430,15 +479,16 @@ export class Completions {
 
   /** Asks Git what became of a merge, and never repeats it. Only runs while nothing else happens to the repository. */
   async #settleMerge(intent: MergeIntent, commonDir: string) {
-    const { id, implementationId, source, targetRef, target, result, tree } = intent;
+    const { id, implementationId, kind, source, targetRef, target, result, tree } = intent;
     const name = branchNameOf(targetRef);
     const found = await this.#findOutcome(intent, commonDir, name).catch((error: unknown): Outcome => {
       if (!(error instanceof WorktreeError)) throw error;
       return { status: "uncertain", issue: { code: "unreadable", message: `Octave cannot read the repository, so it does not know whether ${name} has the change. Bring the repository back, then check again.` } };
     });
-    // Both approved commits are in it, and its files are the ones that were shown.
+    // It continues from the approved commits, and its files are the ones that were shown. A squash only has the destination behind it.
     if (found.status === "merged") {
-      const isRight = (await isAncestor(commonDir, source, result)) && (await isAncestor(commonDir, target, result)) && (await treeOf(commonDir, result)) === tree;
+      const hasBoth = kind === "squash" ? (await parentsOf(commonDir, result)).join() === target : (await isAncestor(commonDir, source, result)) && (await isAncestor(commonDir, target, result));
+      const isRight = hasBoth && (await treeOf(commonDir, result)) === tree;
       if (!isRight) Object.assign(found, { status: "uncertain", issue: { code: "other-result", message: `${name} did not get what was shown. Look at its history before you go on.` } });
     }
     this.#requireOpen();

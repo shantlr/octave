@@ -3,6 +3,8 @@ import { branchNameOf, type CompletionResults, type MergePreview } from "@octave
 import { Icon } from "../controls.tsx";
 import { useId, useRef, useState } from "react";
 import { CommitConfirmation } from "./commit-confirmation.tsx";
+import { SquashConfirmation } from "./squash-confirmation.tsx";
+import { forgetEdit } from "./squash-message.ts";
 import { Select } from "../select.tsx";
 import { mergeRules, type Confirmation } from "./completion-rules.ts";
 import { Names } from "./outcome.tsx";
@@ -39,7 +41,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   const isBusy = useRef(false);
   const [wish, setWish] = useState<boolean>();
   const [confirmation, setConfirmation] = useState<Confirmation>();
-  const { removesCheckout, showMerge, showCleanup, direct, confirmationNeeded, canConfirm } = mergeRules(preview, wish, confirmation);
+  const { removesCheckout, showMerge, showCleanup, isSquash, direct, confirmationNeeded, canConfirm } = mergeRules(preview, wish, confirmation);
   const isOff = disabled || isSending;
 
   const send = async <Answer extends { status: string; reason?: string; message?: string }>(work: () => Promise<Answer | undefined>, explain: (answer: Answer | undefined) => string) => {
@@ -57,8 +59,9 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   };
   const unlessRefused = (text: string) => (answer: { status: string } | undefined) => (answer?.status === "accepted" ? "" : text);
   const bridge = window.octave.completion;
-  const merge = (approval: string) => void send(async () => {
-    const answer = await bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, removesCheckout);
+  const merge = (approval: string, message?: string) => void send(async () => {
+    const answer = await bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, removesCheckout, message);
+    if (answer.status === "merged") forgetEdit(discussionId);
     recordMerge(discussionId, answer);
     return answer;
   }, explainMerge);
@@ -68,6 +71,12 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
 
   const options = branches.map((ref) => ({ value: ref, label: branchNameOf(ref) }));
   if (!branches.includes(target.ref)) options.unshift({ value: target.ref, label: name });
+
+  const cleanup = showCleanup && (
+    <label className="cleanup" title="The discussion is kept.">
+      <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish(box.checked)} /> Remove the worktree after a merge
+    </label>
+  );
 
   const askCommit = uncommitted && (
     <button
@@ -102,7 +111,12 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
             <span role="tooltip" id={agentTip}>Wait for the agent to finish or stop it before merging this checkout.</span>
           </span>
         )}
-        {showMerge && (
+        {showMerge && isSquash && (
+          <button type="button" className="primary" disabled={isOff || working || !confirmationNeeded} onClick={() => setConfirmation(confirmationNeeded)}>
+            Squash and merge…
+          </button>
+        )}
+        {showMerge && !isSquash && (
           <button type="button" className="primary" aria-label={`Merge into ${name}`} disabled={isOff || working || (!direct && !confirmationNeeded)} onClick={() => direct ? merge(direct) : setConfirmation(confirmationNeeded)}>
             Merge<span>into {name}</span>
           </button>
@@ -111,7 +125,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
       {result && (
         <div className="completion-row">
           <span className="amount">
-            {count(result.commits, "commit")} · {count(result.files, "file")}
+            {count(result.commits, "commit")}{isSquash && " → 1 commit"} · {count(result.files, "file")}
             {result.advanced > 0 && ` · ${name} advanced by ${count(result.advanced, "commit")}`}
           </span>
           <div className="views" role="group" aria-label="Compare">
@@ -122,9 +136,26 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
               Merge result
             </button>
           </div>
+          {cleanup}
         </div>
       )}
-      {confirmation && (
+      {confirmation && isSquash && (
+        <SquashConfirmation
+          key={confirmation.token}
+          discussionId={discussionId}
+          name={name}
+          preview={preview}
+          confirmation={confirmation}
+          isCurrent={canConfirm}
+          disabled={isOff}
+          onClose={() => setConfirmation(undefined)}
+          onConfirm={(message) => {
+            setConfirmation(undefined);
+            merge(confirmation.token, message);
+          }}
+        />
+      )}
+      {confirmation && !isSquash && (
         <CommitConfirmation
           branch={branch}
           name={name}
@@ -221,14 +252,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           )}
         </div>
       )}
-      {showCleanup && (
-        <div className="completion-row cleanup">
-          <label>
-            <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish(box.checked)} /> Remove worktree after merge
-          </label>
-          <small>{removesCheckout ? "The discussion is kept." : "The worktree is kept."}</small>
-        </div>
-      )}
+      {!result && cleanup && <div className="completion-row">{cleanup}</div>}
     </section>
   );
 }

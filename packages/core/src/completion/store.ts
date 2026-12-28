@@ -1,11 +1,13 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { CleanupState, Completion, CompletionIssue, DeliveryMode, RepositoryDelivery } from "@octave/contracts";
+import type { AgentSelection, CleanupState, Completion, CompletionIssue, DeliveryMode, MergeKind, MergeMethod, RepositoryDelivery, RunUsage, UsageScope, UsageSource } from "@octave/contracts";
+import type { RunRates } from "../pricing/rates.ts";
+import type { UsageRecord } from "../pricing/usage.ts";
 
 /** Everything that was approved. Written before Git changes anything. */
 export interface MergeIntent {
   id: string;
   implementationId: string;
-  kind: "fast-forward" | "merge";
+  kind: MergeKind;
   sourceRef: string;
   source: string;
   targetRef: string;
@@ -20,6 +22,15 @@ export interface StoredCompletion extends MergeIntent {
   mergedAt: string | null;
   cleanup: CleanupState;
   cleanupIssue: CompletionIssue | null;
+}
+
+/** A message for a squash. */
+export interface SquashMessage {
+  message: string;
+  /** The turn that wrote it. */
+  runId: string | null;
+  /** Names the changes that it describes. `null` while its turn goes on. */
+  changes: string | null;
 }
 
 type Progress = Pick<StoredCompletion, "status" | "issue" | "mergedAt" | "cleanup" | "cleanupIssue">;
@@ -37,14 +48,14 @@ export class CompletionStore {
   }
 
   delivery(repositoryId: string): RepositoryDelivery | null {
-    const row = this.#database.prepare(`SELECT mode, target_ref AS targetRef, removes_checkout AS removesCheckout FROM repository_delivery WHERE repository_id = ?`).get(repositoryId) as { mode: DeliveryMode | null; targetRef: string | null; removesCheckout: number } | undefined;
-    return row ? { mode: row.mode, targetRef: row.targetRef, removesCheckout: row.removesCheckout === 1 } : null;
+    const row = this.#database.prepare(`SELECT mode, target_ref AS targetRef, removes_checkout AS removesCheckout, method FROM repository_delivery WHERE repository_id = ?`).get(repositoryId) as { mode: DeliveryMode | null; targetRef: string | null; removesCheckout: number; method: MergeMethod } | undefined;
+    return row ? { mode: row.mode, targetRef: row.targetRef, removesCheckout: row.removesCheckout === 1, method: row.method } : null;
   }
 
-  saveDelivery(repositoryId: string, { mode, targetRef, removesCheckout }: RepositoryDelivery) {
+  saveDelivery(repositoryId: string, { mode, targetRef, removesCheckout, method }: RepositoryDelivery) {
     this.#database
-      .prepare(`INSERT INTO repository_delivery (repository_id, mode, target_ref, removes_checkout) VALUES (?, ?, ?, ?) ON CONFLICT (repository_id) DO UPDATE SET mode = excluded.mode, target_ref = excluded.target_ref, removes_checkout = excluded.removes_checkout`)
-      .run(repositoryId, mode, targetRef, Number(removesCheckout));
+      .prepare(`INSERT INTO repository_delivery (repository_id, mode, target_ref, removes_checkout, method) VALUES (?, ?, ?, ?, ?) ON CONFLICT (repository_id) DO UPDATE SET mode = excluded.mode, target_ref = excluded.target_ref, removes_checkout = excluded.removes_checkout, method = excluded.method`)
+      .run(repositoryId, mode, targetRef, Number(removesCheckout), method);
   }
 
   add({ id, implementationId, kind, sourceRef, source, targetRef, target, result, tree }: MergeIntent, cleanup: CleanupState) {
@@ -86,8 +97,42 @@ export class CompletionStore {
   view(implementationId: string): Completion | null {
     const found = this.current(implementationId);
     if (!found || found.status === "not-merged") return null;
-    const { id, status, targetRef, source, target, result, mergedAt, issue, cleanup, cleanupIssue } = found;
-    return { operationId: id, status, targetRef, source, target, result, mergedAt, issue, cleanup: { state: cleanup, issue: cleanupIssue } };
+    const { id, status, kind, targetRef, source, target, result, mergedAt, issue, cleanup, cleanupIssue } = found;
+    return { operationId: id, status, kind, targetRef, source, target, result, mergedAt, issue, cleanup: { state: cleanup, issue: cleanupIssue } };
+  }
+
+  squashMessage(implementationId: string) {
+    return this.#database.prepare(`SELECT message, run_id AS runId, changes FROM squash_messages WHERE implementation_id = ?`).get(implementationId) as unknown as SquashMessage | undefined;
+  }
+
+  saveSquashMessage(implementationId: string, { message, runId, changes }: SquashMessage) {
+    this.#database
+      .prepare(`INSERT INTO squash_messages (implementation_id, message, run_id, changes) VALUES (?, ?, ?, ?) ON CONFLICT (implementation_id) DO UPDATE SET message = excluded.message, run_id = excluded.run_id, changes = excluded.changes`)
+      .run(implementationId, message, runId, changes);
+  }
+
+  addMessageRequest(id: string, discussionId: string, agent: AgentSelection) {
+    this.#database.prepare(`INSERT INTO squash_message_requests (id, discussion_id, agent) VALUES (?, ?, ?)`).run(id, discussionId, JSON.stringify(agent));
+  }
+
+  setMessageSource(id: string, source: UsageSource) {
+    this.#database.prepare(`UPDATE squash_message_requests SET source = ? WHERE id = ?`).run(source, id);
+  }
+
+  setMessageUsage(id: string, usage: RunUsage, rates: RunRates | null) {
+    this.#database.prepare(`UPDATE squash_message_requests SET usage = ?, rates = ? WHERE id = ?`).run(JSON.stringify(usage), rates && JSON.stringify(rates), id);
+  }
+
+  /** Each request had a session of its own. One without a source never began. */
+  usageRecords(scope: UsageScope): UsageRecord[] {
+    const [where, value] =
+      scope === "everything" ? ["1 = 1"]
+      : "discussionId" in scope ? ["discussion_id = ?", scope.discussionId]
+      : ["discussion_id IN (SELECT id FROM discussions WHERE home_project_id = ?1 UNION SELECT discussion_id FROM discussion_links WHERE project_id = ?1)", scope.projectId];
+    const rows = this.#database
+      .prepare(`SELECT id AS runId, json_extract(agent, '$.backendId') AS backendId, source, usage, rates FROM squash_message_requests WHERE source IS NOT NULL AND ${where} ORDER BY rowid`)
+      .all(...(value === undefined ? [] : [value])) as unknown as { runId: string; backendId: string; source: UsageSource; usage: string | null; rates: string | null }[];
+    return rows.map(({ usage, rates, ...row }) => ({ ...row, usage: usage === null ? null : (JSON.parse(usage) as RunUsage), rates: rates === null ? null : (JSON.parse(rates) as RunRates), turnInSession: 1, previousQuoteUsd: null }));
   }
 
   #read(sql: string, value?: string): StoredCompletion[] {

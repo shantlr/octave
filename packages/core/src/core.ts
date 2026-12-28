@@ -70,6 +70,7 @@ import { RepositoryError } from "./review/git.ts";
 import { Review } from "./review/review.ts";
 import { Commits } from "./commits/commits.ts";
 import type { Scenario } from "./scenarios.ts";
+import { SquashMessages } from "./completion/squash-messages.ts";
 import { sampleSelection } from "./sample-catalog.ts";
 import { RunLinks } from "./run-links.ts";
 import { DiscussionTitle } from "./discussion-title.ts";
@@ -155,6 +156,7 @@ export class Core {
   /** For whoever answers a command about the memory. An edit here is a change like any other, so every window hears of it. */
   readonly knowledge: MemoryPort;
   readonly #recall: Recall;
+  readonly #squashMessages: SquashMessages;
   readonly #completions: Completions;
   readonly #turns: Turns;
   /** Also answers what has to be read from a repository. */
@@ -193,6 +195,7 @@ export class Core {
         if (workspace.status !== "ready") throw new RepositoryError("workspace-unavailable");
         return workspace.binding.path;
       },
+      captured: (turn) => this.#squashMessages.captured(turn),
     });
     this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId), options.projectsFolder, this.#turns);
     this.commits = new Commits((projectId) => this.#store.review.repositories(projectId));
@@ -219,6 +222,16 @@ export class Core {
       onLive: () => void this.#refreshRates(),
       cancelTimeout: options.cancelTimeout ?? 5000,
       options: options.memory ?? {},
+    });
+    // Before a run is taken up again below, because its agent may have the tool.
+    this.#squashMessages = new SquashMessages({
+      store: this.#store,
+      agent: options.agent,
+      record: options.record,
+      catalog: () => this.#catalog,
+      ratesFor,
+      onLive: () => void this.#refreshRates(),
+      cancelTimeout: options.cancelTimeout ?? 5000,
     });
     this.#lifecycle = new Lifecycle({
       store: this.#store,
@@ -293,6 +306,8 @@ export class Core {
       store: this.#store,
       record: options.record,
       implementations: this.#implementations,
+      messages: this.#squashMessages,
+      captured: (implementationId) => this.#turns.settled(implementationId),
       catalog: () => this.#catalog,
       change: (work) => this.#change(work),
       submit: (message) => this.#submit({ ...message, origin: "user", draft: { text: "", commentIds: [] } }),
@@ -633,8 +648,8 @@ export class Core {
   }
 
   usageTotals(scope: UsageScope): UsageTotals {
-    // A draft of a brief and a request for the memory are no replies, but they use the same subscription.
-    return sumReplies([...this.#store.usageRecords(scope), ...this.#store.briefs.usageRecords(scope), ...this.#memory.usageRecords(scope)].map((record) => describeReply(record, this.#rates)));
+    // A draft of a brief, a request for the memory and one for a squash message are no replies, but they use the same subscription.
+    return sumReplies([...this.#store.usageRecords(scope), ...this.#store.briefs.usageRecords(scope), ...this.#memory.usageRecords(scope), ...this.#store.completions.usageRecords(scope)].map((record) => describeReply(record, this.#rates)));
   }
 
   /** What was captured in a discussion and what it cost, as counts and codes. */
@@ -706,6 +721,7 @@ export class Core {
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     this.#links.closeAll();
     this.#briefs.close();
+    this.#squashMessages.close();
     this.#completions.close();
     this.#turns.close();
     this.#implementations.close();
@@ -1093,7 +1109,8 @@ export class Core {
     const link = this.#links.get(request.discussionId)!;
     const offered = this.#memory.offer(request, link);
     if (agent.offersTool?.(request.selection.backendId)) {
-      offered.historyTools = this.#store.historyTools(request.discussionId, () => link.state === "open");
+      const squash = this.#squashMessages.toolFor(link);
+      offered.historyTools = [...this.#store.historyTools(request.discussionId, () => link.state === "open"), ...(squash ? [squash] : [])];
     }
     return this.#memory.attach(offered, link, agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage));
   }

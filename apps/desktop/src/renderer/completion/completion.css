@@ -21,7 +21,7 @@
 .branch-info [role="tooltip"] { white-space: pre-line; }
 .agent-info [role="tooltip"] { left: auto; right: 0; width: 225px; }
 .merge-row :is(:hover, :focus-within) > [role="tooltip"] { visibility: visible; opacity: 1; transform: none; }
-.merge-row .primary { flex: none; display: flex; align-items: center; padding: 0 11px; height: 30px; white-space: nowrap; }
+.merge-row .primary { flex: none; display: flex; align-items: center; padding: 0 11px; height: 34px; white-space: nowrap; }
 .merge-row .primary:disabled { opacity: 1; background: #efedfa; color: #8781ab; }
 .merge-row .primary span { interpolate-size: allow-keywords; width: max-content; max-width: 140px; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; transition: width 200ms cubic-bezier(.22,1,.36,1), margin-left 200ms ease-out, opacity 110ms ease-out 65ms; }
 @container (width > 560px) {
@@ -54,9 +54,7 @@
 .completion small { font-size: 12px; color: var(--sub); overflow-wrap: anywhere; }
 .completion .blocked small { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .completion .blocked small code { min-width: 0; overflow: hidden; text-overflow: ellipsis; user-select: all; }
-.completion .cleanup { padding-top: 0; gap: 4px 12px; }
-.completion .cleanup label { display: flex; align-items: center; gap: 7px; font-weight: 550; }
-.completion .cleanup small { flex: 1 1 240px; }
+.completion .cleanup { margin-left: auto; display: flex; align-items: center; gap: 7px; color: var(--sub); font-size: 12px; }
 .completion input[type="checkbox"], .delivery input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .completion .loss { color: var(--warning); }
 
@@ -83,7 +81,23 @@
 .commit-merge h2 { margin-right: 32px; }
 .commit-merge ul { max-height: 28vh; overflow: auto; margin: 12px 0; padding: 10px 12px; list-style: none; background: var(--side); border-radius: 8px; }
 .commit-merge li { white-space: pre-wrap; }
-.completion .blocked + .cleanup { padding-top: 8px; }
+
+/* Its sizes come from the approved mockup. */
+.dialog.squash-merge { width: 460px; border-radius: 15px; font-size: 13px; }
+.dialog.squash-merge .close { display: none; }
+.dialog.squash-merge form { padding: 22px; }
+.dialog.squash-merge h2 { margin: 0 0 5px; font-size: 18px; line-height: 1.5; letter-spacing: normal; }
+.dialog.squash-merge .summary { font-size: 12px; color: var(--sub); }
+.dialog.squash-merge .lead { margin: 12px 0 0; }
+.message-head { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.message-head label { font-weight: 600; }
+.message-head button { padding: 4px; font-size: 12px; color: var(--accent); }
+.message-head button:hover:enabled { text-decoration: underline; }
+.dialog.squash-merge textarea { width: 100%; margin-top: 5px; padding: 7px 11px; line-height: 1.55; resize: vertical; }
+.dialog.squash-merge [role="alert"] { margin-top: 8px; }
+.dialog.squash-merge footer { margin-top: 0; padding-top: 12px; border: 0; gap: 10px; }
+.dialog.squash-merge footer .primary { min-width: 0; max-width: 75%; }
+.dialog.squash-merge footer .primary span { display: block; font: inherit; color: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .completion .unfinished { padding-inline: 14px; gap: 8px 14px; color: #a64812; line-height: 1.45; }
 .completion .unfinished .outline { padding-inline: 10px; color: #20213b; border-color: #d8daea; box-shadow: 0 1px 2px #1919440a; }

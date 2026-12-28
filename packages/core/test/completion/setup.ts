@@ -42,7 +42,7 @@ export function open(afterStep?: (step: CompletionStep) => void | Promise<void>)
   return octave;
 }
 
-export const direct: RepositoryDelivery = { mode: "local", targetRef: "refs/heads/main", removesCheckout: false };
+export const direct: RepositoryDelivery = { mode: "local", targetRef: "refs/heads/main", removesCheckout: false, method: "merge" };
 
 /** A repository with a name for merge commits, and one implementation with one commit. */
 export async function prepared({ delivery = direct, afterStep, change = { "price.txt": "11\n" } }: { delivery?: RepositoryDelivery | null; afterStep?: (step: CompletionStep) => void | Promise<void>; change?: Record<string, string> | null } = {}) {
@@ -56,7 +56,7 @@ export async function prepared({ delivery = direct, afterStep, change = { "price
 }
 export let operations = 0;
 
-export async function merge(octave: Octave, discussionId: string, more: { token?: string; operationId?: string; removesCheckout?: boolean } = {}) {
+export async function merge(octave: Octave, discussionId: string, more: { token?: string; operationId?: string; removesCheckout?: boolean; message?: string } = {}) {
   const token = more.token ?? (await octave.preview(discussionId)).token ?? "none";
   return octave.complete({ type: "completion.merge", discussionId, operationId: `operation-${++operations}`, removesCheckout: false, ...more, token });
 }

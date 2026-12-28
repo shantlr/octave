@@ -7,7 +7,7 @@ import type { Decision, ModelUsage, RunFailure } from "@octave/contracts";
 import type { AgentTool } from "@octave/core";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
-import { promptBlocks, systemPrompt, type SessionRole } from "./instructions.ts";
+import { promptBlocks, squashTool, systemPrompt, type SessionRole } from "./instructions.ts";
 import { isPlanUsedUp, offering, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
 import { isAgentGone, isConnectionProblem, retriedConnection, saysAgentIsGone } from "./outage.ts";
@@ -288,9 +288,10 @@ export class Session {
       this.#watchConnection();
       const { prompt, handoff, submissionId, providerSessionId } = this.#options;
       const text = handoff !== undefined && providerSessionId === undefined ? `${handoff}\n\n${prompt}` : prompt;
-      // Codex can skip the Studio and Quick Replies instructions even on the first Brainstorm turn.
+      // Codex can skip the instructions of its session even on the first turn, so what it has to do at the end stands beside the message.
       const codex = this.#options.provider.backendId === "codex";
-      await agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, codex && providerSessionId !== undefined ? this.#options.role : undefined, codex && this.#options.role === "brainstorm"), idempotencyKey: submissionId });
+      const offersSquash = codex && this.#options.tools?.some(({ name }) => name === squashTool);
+      await agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, codex && providerSessionId !== undefined ? this.#options.role : undefined, codex && this.#options.role === "brainstorm", offersSquash), idempotencyKey: submissionId });
       this.#prompt.inserted = true;
       this.#follow();
       this.#deliver();

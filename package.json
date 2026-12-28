@@ -45,6 +45,7 @@
     "live:outage": "node packages/agent-acp/live/outage-desktop.ts",
     "live:research": "node packages/agent-acp/live/research.ts",
     "live:review": "node packages/agent-acp/live/review-desktop.ts",
+    "live:squash": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/squash-desktop.ts",
     "live:steering": "node packages/agent-acp/live/steering-desktop.ts"
   },
   "devDependencies": {

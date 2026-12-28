@@ -20,7 +20,7 @@ interface Host {
 /** Who merges says what was approved. Git decides whether it happened. */
 export interface MergeClaim {
   implementationId: string;
-  /** The commit of the implementation. */
+  /** The commit of the implementation that the destination got. After a squash, that is the one that was made from it. */
   source: string;
   /** The full name of the branch that got it, and where it was before. */
   targetRef: string;
@@ -207,8 +207,9 @@ export class Lifecycle {
   }
 
   async #lookAt(implementation: StoredImplementation, branches: ReadonlyMap<string, string>) {
-    const { id, branch, base, baseRef, repositoryPath: repository } = implementation;
+    const { id, branch, base, baseRef, completion, repositoryPath: repository } = implementation;
     const events = this.#host.store.lifecycle.events(id);
+    const squash = completion?.status === "merged" && completion.kind === "squash" ? completion : undefined;
     const standing = standingOf(events);
     const tip = branches.get(`refs/heads/${branch}`);
     const watched = new Set([...standing.merges, ...standing.seen].map(({ targetRef }) => targetRef));
@@ -263,7 +264,8 @@ export class Lifecycle {
         isMerged = true;
         break;
       }
-      if (tip === undefined) continue;
+      // Its commits never reach the destination. What stands for them there is among the merges above.
+      if (tip === undefined || (tip === squash?.source && targetRef === squash.targetRef)) continue;
       const isThere = await has(target, tip);
       const open = unmergedIn(standing, targetRef);
       const isKnown = open?.tip === tip || standing.merges.some((merge) => merge.source === tip && merge.targetRef === targetRef);
@@ -328,8 +330,8 @@ export class Lifecycle {
   /** Octave has merged it. Its record says where to look, and Git still decides. */
   #followCompletion({ id, completion }: Pick<StoredImplementation, "id" | "completion">) {
     if (completion?.status !== "merged") return;
-    const { source, targetRef, target } = completion;
-    void this.confirmMerge({ implementationId: id, source, targetRef, target });
+    const { kind, source, targetRef, target, result } = completion;
+    void this.confirmMerge({ implementationId: id, source: kind === "squash" ? result : source, targetRef, target });
   }
 
   /** The latest approval of a discussion counts. Work that started from an earlier one keeps that one. */

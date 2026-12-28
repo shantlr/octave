@@ -37,6 +37,9 @@ function prepareMerge(folder: string, text: string) {
   return "I merged it. Where both had changed the same line, the line of this branch stays.";
 }
 
+/** What a separate request for the message of a squash gets. Undefined for any other message. */
+const squashMessage = (text: string) => (text.includes("<approved-scope>") && text.includes("<final-diff>") ? JSON.stringify({ message: "Add the currency" }) : undefined);
+
 /** One change to a file, and a second one for each later message. */
 function edit(folder: string, count: number) {
   const path = join(folder, "src/price.ts");
@@ -49,8 +52,16 @@ const commit = (folder: string, message = "Add the currency") => {
 
 async function implementWithClaude(claude: FakeClaude, step: number) {
   while (claude.received.length === 0) await wait(50);
-  if (!isCheckout(claude.folder)) return playAlone(claude, step);
   const [first] = claude.received;
+  const message = squashMessage(first!.text);
+  if (message) {
+    claude.takes(first!);
+    claude.init();
+    claude.says(message);
+    claude.result([first!], 300);
+    return claude.idle();
+  }
+  if (!isCheckout(claude.folder)) return playAlone(claude, step);
   const isFirst = !claude.resumed;
   claude.takes(first!);
   claude.init();
@@ -80,8 +91,15 @@ async function implementWithClaude(claude: FakeClaude, step: number) {
 async function implementWithCodex(codex: FakeCodex, step: number) {
   while (codex.starts.length === 0) await wait(50);
   const folder = codex.thread["cwd"] as string;
-  if (!isCheckout(folder)) return playAlone(codex, step);
   const [first] = codex.starts;
+  const message = squashMessage(first!.text);
+  if (message) {
+    codex.records(first!);
+    codex.says(first!.turnId, message);
+    codex.uses(first!.turnId, 300);
+    return codex.completes(first!.turnId);
+  }
+  if (!isCheckout(folder)) return playAlone(codex, step);
   const { turnId } = first!;
   codex.records(first!);
   codex.says(turnId, "I am changing `src/price.ts`.");

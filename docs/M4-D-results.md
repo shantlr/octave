@@ -11,7 +11,7 @@ Finished work of an implementation can be merged into a local branch from the re
     Review code ── Since launch ⟷ Merge result
               │         blocked: reason + next step (commit, resolve, choose)
               ▼
-    "Merge into main"  the click approves exactly: both commits, the files of the result, the folder
+    "Merge into main" or "Squash and merge…"  the click approves exactly: both commits, the files of the result, the folder
               │
               ├─ 1 look again under the lock ── different? nothing happens
               ├─ 2 save the intent
@@ -36,11 +36,11 @@ The demo contacts nobody. It makes a small repository, `/private/tmp/octave-merg
 3. Click "Review code". The bar says that your folder has 2 files with changes that are not committed. Octave does not touch them.
 4. In a terminal, run `git -C /tmp/octave-merge/shop add --all && git -C /tmp/octave-merge/shop commit -m "My own work"`. The bar now says "main advanced by 1 commit", and asks how this repository is merged. Click "Direct local merge".
 5. Send `One more line, please` in the discussion. The review says "One file has changes that are not committed." Click "Ask agent to commit". After a few seconds, it says "2 commits".
-6. Click "Merge result" to see what `main` gets. "Remove worktree after merge" is ticked. Click "Merge into main".
+6. Click "Merge result" to see what `main` gets. "Remove the worktree after a merge" is ticked. Click "Squash and merge…", read the message, and click "Squash into main".
 7. The discussion says "Merged into main" with the commit, and then "The worktree was removed." The files are still readable in the review.
 8. The row in the list says "Merged", the agent gets no more messages, and "New implementation…" starts the next one.
-9. Run `git -C /tmp/octave-merge/shop log --oneline --graph` and `git -C /tmp/octave-merge/shop worktree list`. There is one merge commit with your name, and one worktree.
-10. Open the project settings from the menu of "Octave". Below the repository, click "Merges directly". Here are the way, the branch and the removal of the worktree.
+9. Run `git -C /tmp/octave-merge/shop log --oneline --graph` and `git -C /tmp/octave-merge/shop worktree list`. There is one new commit with your name on top of your own work, and one worktree.
+10. Open the project settings from the menu of "Octave". Below the repository, click "Squashes and merges". Here are the way, the method, the branch and the removal of the worktree.
 
 ![Merge result](previews/m4d/05-merge-result.png)
 
@@ -53,7 +53,9 @@ More: [settings](previews/m4d/01-settings.png), [launch](previews/m4d/02-launch.
 | First merge | Needs a choice between "Direct local merge" and "Manual". Manual has no merge button |
 | Destination | Any local branch that does not belong to an implementation. A configured branch that is gone is named, and no other one takes its place |
 | Older implementations | The branch they started from is suggested, and they still need the choice above |
-| Kind of merge | Fast-forward where possible. Otherwise one merge commit with two parents and your name |
+| Squash | One commit on top of the destination, with the message from the dialog. The default for a new repository. One that was there before keeps all commits until its settings say otherwise |
+| Message of a squash | The agent saves it at the end of a turn, with a tool. It is offered as long as the changes are the same, also after they were committed. For other changes, or with "Regenerate", one separate request writes it. The rules in the files of the repository come before its recent commits |
+| Keep all commits | Fast-forward where possible. Otherwise one merge commit with two parents and your name |
 | Destination checked out | Branch, index and files move together with `git merge --ff-only`. Any edit, new file or unfinished Git operation there stops it. An ignored file is never overwritten |
 | Destination not checked out | Only the branch moves, and only from the commit that was shown |
 | Never | Push, network, hooks, reset, stash, forced checkout, or deleting a branch |
