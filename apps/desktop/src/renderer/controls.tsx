@@ -7,6 +7,7 @@ import { createContext, memo, useContext, useEffectEvent, useId, useLayoutEffect
 
 const paths = {
   search: "M11 6.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M10 10l4 4",
+  note: "M4 2h8q1.6 0 1.6 1.6v6L9.2 14H4q-1.6 0-1.6-1.6V3.6Q2.4 2 4 2ZM9.2 13.6v-3.2q0-.8.8-.8h3.6",
   repository: "M4 13h9V2H4a2 2 0 0 0-2 2v9a2 2 0 0 1 2-2h9M6 2v9",
   branch: "M4 10V2m8 4q0 5-6 6M6 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M14 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
   arrow: "M2 8h12m-4-4 4 4-4 4",

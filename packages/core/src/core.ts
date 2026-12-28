@@ -363,6 +363,8 @@ export class Core {
       }
       case "discussion.rename":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
+      case "discussion.note":
+        return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setNote(id, command.note));
       case "discussion.close": {
         // Check the whole selection before changing anything. A run can start while the dialog is open.
         const { discussionId, childIds = [] } = command;

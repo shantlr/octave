@@ -276,6 +276,7 @@ export const migrations: readonly string[] = [
   livingBriefsMigration,
   `ALTER TABLE runs ADD COLUMN background_checks TEXT;`,
   `ALTER TABLE runs ADD COLUMN quick_replies TEXT;`,
+  `ALTER TABLE discussions ADD COLUMN note TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

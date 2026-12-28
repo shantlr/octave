@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { InvalidCommandError, maxDesignLength, maxMessageLength, parseCommand } from "../src/index.ts";
+import { InvalidCommandError, maxDesignLength, maxMessageLength, maxNoteLength, parseCommand } from "../src/index.ts";
 
 test("valid commands pass unchanged", () => {
   const commands = [
@@ -11,6 +11,8 @@ test("valid commands pass unchanged", () => {
     { type: "run.cancel", runId: "r" },
     { type: "usage.get", runId: "r" },
     { type: "request.answer", runId: "r", requestId: "q", decision: "deny" },
+    { type: "discussion.note", discussionId: "d", note: "First\nSecond" },
+    { type: "discussion.note", discussionId: "d", note: "" },
     { type: "link.open", address: "https://example.com/a?b=c#d" },
     { type: "link.open", address: "mailto:a@example.com" },
     { type: "idea.save", ideaId: "i", projectId: "p", text: "", source: { discussionId: "d", entryId: null, quote: "", start: null } },
@@ -28,6 +30,14 @@ test("valid commands pass unchanged", () => {
 
 test.each(["file:///Applications/Calculator.app", "javascript:alert(1)", "data:text/html,x", "vscode://file/x", "smb://host/share", "/etc/hosts", "example.com", "", 1, null, `https://example.com/${"a".repeat(8000)}`])("only web and mail addresses can be opened, not %s", (address) => {
   expect(() => parseCommand({ type: "link.open", address })).toThrow(InvalidCommandError);
+});
+
+test("a note loses the space around it and has a limit", () => {
+  const note = (text: string) => parseCommand({ type: "discussion.note", discussionId: "d", note: text });
+  expect(note("  Ask first \n")).toEqual({ type: "discussion.note", discussionId: "d", note: "Ask first" });
+  expect(note(" \n ")).toEqual({ type: "discussion.note", discussionId: "d", note: "" });
+  expect(note("a".repeat(maxNoteLength))).toBeTruthy();
+  expect(() => note("a".repeat(maxNoteLength + 1))).toThrow(InvalidCommandError);
 });
 
 test("text loses characters that the database cannot return", () => {

@@ -71,7 +71,7 @@ test("a profile from the first version upgrades and keeps its data", () => {
 
 test("only migrations that are new to a database run", () => {
   createStore().close();
-  const next = [...migrations, "ALTER TABLE discussions ADD COLUMN note TEXT"];
+  const next = [...migrations, "ALTER TABLE discussions ADD COLUMN remark TEXT"];
   new Store(path, next).close();
   new Store(path, next).close();
   expect(codeOf(() => new Store(path))).toBe("database-newer-than-app");

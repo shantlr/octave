@@ -507,13 +507,20 @@ test("long session names leave room for sidebar states and actions", async ({ la
       const { octave } = globalThis as unknown as Window;
       await octave.renameDiscussion(parent, title);
       await octave.renameDiscussion(child, title);
+      await octave.saveSessionNote(parent, "Remember this about the session. ".repeat(4));
+      await octave.saveSessionNote(child, "Remember".repeat(20));
     }, [fixtureIds.diagnostics, childId, title] as const);
     await expect(child.locator(".title")).toHaveText(title);
+    await expect(child.locator(".note-preview")).toBeInViewport({ ratio: 1 });
+    const [toggleBox, titleBox] = [await toggle.boundingBox(), await page.locator(".session-parent .discussion").boundingBox()];
+    expect(toggleBox!.y + toggleBox!.height / 2).toBeCloseTo(titleBox!.y + titleBox!.height / 2, 0);
     await fits();
     if (mode === "hover") await child.hover();
     else {
       await page.mouse.move(500, 300);
       await page.locator(".session-parent .session-more").press("Tab");
+      await expect(page.locator(".session-parent .note-preview")).toBeFocused();
+      await page.keyboard.press("Tab");
       await expect(child.locator(".discussion")).toBeFocused();
       // Even in the narrowest sidebar, the name of the agent leaves the title readable.
       const agent = child.locator(".agent-name");
@@ -699,7 +706,7 @@ test("two agents implement in one repository at the same time, and a double clic
   await row(octave, "Remove what is old").click();
   const { page } = octave;
   const actions = page.locator(".session-parent .session-more");
-  const close = page.locator(".session-row :popover-open button");
+  const close = page.locator(".session-row :popover-open button", { hasText: "Close" });
   const confirmation = dialog(octave, "Close discussion");
   await row(octave, "Agent diagnostics").hover();
   await expect(actions).toHaveCSS("opacity", "1");
@@ -749,6 +756,8 @@ test("two agents implement in one repository at the same time, and a double clic
     await page.evaluate(id => (globalThis as unknown as Window).octave.reopenDiscussion(id), fixtureIds.diagnostics);
     const childActions = page.locator(".sessions .session-more");
     await childActions.press("Enter");
+    await expect(page.locator(".session-row :popover-open button").first()).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
     await close.press("Enter");
     await expect(row(octave, "Remove what is old")).toHaveCount(0);

@@ -1,0 +1,35 @@
+/* It reaches into the row of the title, which would otherwise cover the top of the text. */
+.note-preview { position: relative; display: flex; margin: -7px 8px 0 41px; padding: 1px 4px 8px; max-width: calc(100% - 49px); font-size: 11.5px; color: #686b80; text-align: left; }
+.note-preview span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-preview:is(:hover, :focus-visible) { color: var(--accent); }
+.note-preview:focus-visible { outline-offset: -2px; }
+.note-preview strong { flex: none; margin-right: 4px; font-weight: 600; color: var(--warning); }
+.sessions .note-preview { margin-left: 61px; max-width: calc(100% - 69px); }
+
+/* Beside the title, not halfway down to the note. */
+.session-row:has(> .note-preview) .session-toggle { margin: 3.5px 0 0; }
+
+/* The title and the note are one row, so the selection and the row in hand cover both. */
+.session-row:has(> .discussion[aria-current="true"], > .discussion[aria-pressed="true"]) { background: #e7e7fd; }
+.discussion-list[data-moving] .held .session-row:has(> .note-preview) { background: var(--paper); box-shadow: 0 2px 8px #20213922; }
+.discussion-list[data-moving] .held .session-row:has(> .note-preview) .discussion { box-shadow: none; }
+
+.note-editor { inset: auto; margin: 0; width: min(316px, calc(100vw - 16px)); padding: 15px; border: 1px solid #dddde9; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 12px 38px #211b4920, 0 2px 6px #211b490b; }
+@media (prefers-reduced-motion: no-preference) {
+  .note-editor { animation: note-editor-appear 160ms ease-out; }
+}
+@keyframes note-editor-appear { from { opacity: 0; transform: translateY(4px); } }
+.note-editor header { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.note-editor header small { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--sub); }
+.note-editor header svg { color: #ab7925; }
+.note-editor header path { fill: #ffedb9; stroke-width: 1.2; }
+.note-editor textarea { display: block; width: 100%; height: 105px; margin: 12px 0; padding: 9px; resize: none; border: 1px solid #dcddea; border-radius: 8px; }
+.note-editor textarea:focus-visible { outline: 1px auto var(--accent); outline-offset: 0; }
+.note-editor [role="alert"] { margin-bottom: 12px; font-size: 13px; color: #a03939; }
+.note-editor footer { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.note-editor footer button { padding: 6px 10px; }
+.note-editor footer button:not(.save):hover:enabled { background: #2021390c; }
+.note-editor footer .remove { padding-left: 4px; color: #a03939; }
+.note-editor footer .cancel { margin-left: auto; color: var(--sub); }
+.note-editor footer .save { padding: 6px 15px; font-weight: 550; background: var(--accent); color: white; }
+.note-editor footer .save:hover:enabled { background: #46359c; }

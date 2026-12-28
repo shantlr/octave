@@ -1,4 +1,4 @@
-import { maxMessageLength } from "./limits.ts";
+import { maxMessageLength, maxNoteLength } from "./limits.ts";
 import { attachmentId, validAttachmentName, type Attachment } from "./attachments.ts";
 export * from "./attachments.ts";
 export * from "./agents.ts";
@@ -65,6 +65,8 @@ export interface Discussion {
   closedAt: string | null;
   /** Chosen for this discussion. `null` follows the project, then the global default. */
   agent: AgentSelection | null;
+  /** What the user wants to remember on returning. Only the user sees it, never an agent. Missing when there is none. */
+  note?: string;
 }
 
 /** Something the user settled. Withdrawing keeps the record. */
@@ -234,6 +236,8 @@ export type CoreCommand =
   | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "discussion.create"; discussionId: string; projectId: string; title?: string }
   | { type: "discussion.rename"; discussionId: string; title: string }
+  /** Replaces the note. Empty text removes it. */
+  | { type: "discussion.note"; discussionId: string; note: string }
   | { type: "discussion.close"; discussionId: string; childIds?: string[] }
   | { type: "discussion.reopen"; discussionId: string }
   | { type: "discussion.link"; discussionId: string; projectIds: string[]; researchProjectIds?: string[] }
@@ -277,6 +281,7 @@ export interface CommandResults extends IdeasResults, BriefResults, DesignsResul
   "project.update": ChangeResult<"unknown-project">;
   "discussion.create": ChangeResult<"unknown-project" | "id-conflict">;
   "discussion.rename": ChangeResult<"unknown-discussion">;
+  "discussion.note": ChangeResult<"unknown-discussion">;
   "discussion.close": ChangeResult<"unknown-discussion" | "run-active" | "draft-active">;
   "discussion.reopen": ChangeResult<"unknown-discussion">;
   "discussion.link": ChangeResult<"unknown-discussion" | "unknown-project">;
@@ -327,6 +332,7 @@ export interface OctaveBridge {
   updateProject(project: Project): Promise<CommandResults["project.update"]>;
   createDiscussion(discussionId: string, projectId: string, title?: string): Promise<CommandResults["discussion.create"]>;
   renameDiscussion(discussionId: string, title: string): Promise<CommandResults["discussion.rename"]>;
+  saveSessionNote(discussionId: string, note: string): Promise<CommandResults["discussion.note"]>;
   closeDiscussion(discussionId: string, childIds?: string[]): Promise<CommandResults["discussion.close"]>;
   reopenDiscussion(discussionId: string): Promise<CommandResults["discussion.reopen"]>;
   linkDiscussion(discussionId: string, projectIds: string[], researchProjectIds?: string[]): Promise<CommandResults["discussion.link"]>;
@@ -569,6 +575,12 @@ export function parseCommand(value: unknown): Command {
     case "discussion.rename":
       fields("discussionId", "title");
       return { type: "discussion.rename", discussionId: id("discussionId"), title: parseTitle(input["title"], "title") };
+    case "discussion.note": {
+      fields("discussionId", "note");
+      const note = parseText(input["note"], "note").trim();
+      if (note.length > maxNoteLength) throw new InvalidCommandError("Invalid note");
+      return { type: "discussion.note", discussionId: id("discussionId"), note };
+    }
     case "discussion.close":
       fields("discussionId", "childIds");
       return { type: "discussion.close", discussionId: id("discussionId"), ...("childIds" in input && { childIds: parseIds(input["childIds"], "childIds") }) };

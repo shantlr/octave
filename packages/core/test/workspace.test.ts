@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyBrief, type CoreCommand, type ScenarioName, type WorkspaceEvent } from "@octave/contracts";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
@@ -58,6 +58,48 @@ test("the first message names a discussion, and a name the user gave stays", () 
   handle({ type: "discussion.rename", discussionId: "e", title: "Mine" });
   submit("e", "three");
   expect(workspace().discussions).toMatchObject([{ id: "e", title: "Mine" }, { id: "d" }]);
+  core.close();
+});
+
+test("a session note stays with its session and out of the conversation", () => {
+  const first = start();
+  first.handle(newProject);
+  first.handle({ type: "discussion.create", discussionId: "e", projectId: "p" });
+  first.submit("d", "one");
+  first.finish("one");
+  const conversation = ({ entries, runs, drafts, decisions, briefs, sequence: _, ...rest } = first.workspace()) => ({ entries, runs, drafts, decisions, briefs, order: rest.discussions.map(({ id }) => id) });
+  const before = conversation();
+  const seen = first.events.length;
+  const note = (note: string, discussionId = "d") => first.handle({ type: "discussion.note", discussionId, note });
+  expect(note("Ask about the copy")).toEqual({ status: "accepted" });
+  expect(note("Check the smaller screen")).toEqual({ status: "accepted" });
+  expect(note("Lost", "missing")).toEqual({ status: "rejected", reason: "unknown-discussion" });
+  expect(first.events.slice(seen)).toMatchObject([{ type: "discussion.changed", discussion: { id: "d", note: "Ask about the copy" } }, { type: "discussion.changed", discussion: { id: "d", note: "Check the smaller screen" } }]);
+  expect(conversation()).toEqual(before);
+  // Other changes to the session keep it.
+  first.handle({ type: "discussion.rename", discussionId: "d", title: "Mine" });
+  first.handle({ type: "discussion.close", discussionId: "d" });
+  first.core.close();
+
+  const second = start();
+  const notes = () => Object.fromEntries(second.workspace().discussions.map(({ id, note }) => [id, note]));
+  expect(notes()).toEqual({ d: "Check the smaller screen", e: undefined });
+  second.handle({ type: "discussion.reopen", discussionId: "d" });
+  second.handle({ type: "discussion.note", discussionId: "d", note: "" });
+  expect(second.workspace().discussions.find(({ id }) => id === "d")).not.toHaveProperty("note");
+  expect(conversation(second.workspace())).toEqual(before);
+  second.core.close();
+});
+
+test("an agent never receives the session note", () => {
+  const { core, agent, handle, submit } = start();
+  const prompts = vi.spyOn(agent, "connectSteerable");
+  handle(newProject);
+  handle({ type: "discussion.note", discussionId: "d", note: "PRIVATE reminder" });
+  submit("d", "one");
+  expect(prompts).toHaveBeenCalledOnce();
+  expect(JSON.stringify(prompts.mock.calls)).toContain("Hello");
+  expect(JSON.stringify(prompts.mock.calls)).not.toContain("PRIVATE");
   core.close();
 });
 

@@ -9,6 +9,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { UpdateNotice } from "./updates/update-notice.tsx";
 import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
+import { useSessionNotes } from "./session-notes.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
 import { ariaKeys, label, newDiscussion, settingsKey } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
@@ -66,6 +67,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
   const open = new Set(discussions.map(item => item.id));
   const byPlan = Map.groupBy(parents, ([, parent]) => parent);
   const close = useSessionClose(coreStopped);
+  const notes = useSessionNotes(coreStopped);
   const selection = useSessionSelection(discussions, coreStopped);
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
@@ -110,7 +112,10 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
             <Icon name="plus" />
           </button>
         </div>
-        <div className="projects" onScroll={event => event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover()}>
+        <div className="projects" onContextMenu={notes.openFromRow} onScroll={event => {
+          event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
+          notes.hide();
+        }}>
           {projects.map((project) => (
             <section key={project.id} aria-label={project.name}>
               <div className="project-heading">
@@ -140,7 +145,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
               </div>
               <div className="project-fold" inert={!!collapsedProjects[project.id]}>
                 <DiscussionList
-                  actions={close.actions}
+                  actions={discussion => <>{close.actions(discussion, notes.menuItem(discussion))}{notes.preview(discussion)}</>}
                   sessionButton={selection.button}
                   parents={parents}
                   order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
@@ -175,6 +180,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
         </div>
       </nav>
       {close.dialog}
+      {notes.editor}
       {selection.dialog}
       <div className="divider" {...dividerProps} />
     </>
