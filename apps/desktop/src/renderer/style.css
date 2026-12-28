@@ -580,3 +580,9 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .discussion[aria-pressed="true"] .title::before { content: "✓"; margin-right: 6px; font-weight: 700; }
 .close-selected { width: 100%; margin-bottom: 8px; }
 .close-notice { max-height: 100px; overflow: auto; overflow-wrap: anywhere; padding: 8px; font-size: 13px; color: var(--sub); }
+
+.quick-replies { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+.quick-replies button { display: flex; align-items: center; gap: 6px; padding: 8px 13px; font-size: 13px; font-weight: 550; line-height: normal; color: #5945b6; background: white; border: 1px solid #d6d1ef; border-radius: 8px; overflow-wrap: anywhere; }
+.quick-replies svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.quick-replies button:hover { background: #eeeffc; }
+.quick-replies button:active { transform: translateY(1px); }

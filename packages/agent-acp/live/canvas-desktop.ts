@@ -24,7 +24,7 @@ import { forget, settle } from "./agents.ts";
  * `--pasted` selects a page that has no file, asks for a change without naming it, and then asks about it again without sending it twice.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
-const { values } = parseArgs({ options: { brainstorm: { type: "boolean" }, comments: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { quick: { type: "boolean" }, brainstorm: { type: "boolean" }, comments: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 150_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -87,7 +87,7 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
     await meanwhile?.((await newest())!.discussionId);
     await until(purpose, async () => {
       const run = await newest();
-      if (values.brainstorm) for (const step of run?.activity ?? []) {
+      if (values.brainstorm || values.quick) for (const step of run?.activity ?? []) {
         const key = step.id + step.status;
         if (!logged.has(key)) console.log("     activity", step.status, step.title.slice(0, 130));
         logged.add(key);
@@ -109,7 +109,7 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   const reply = (await workspace()).entries.filter(({ runId, role }) => runId === run.id && role === "agent").map(({ text }) => text).join("\n");
   if (values.save) writeFileSync(join(values.save, `${who}-${purpose.replaceAll(" ", "-")}.md`), reply);
   check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
-  if (values.brainstorm || values.comments || values.pasted) console.log("     reply", reply.slice(-400));
+  if (values.quick || values.brainstorm || values.comments || values.pasted) console.log("     reply", reply.slice(-400));
   return { run };
 }
 
@@ -148,6 +148,26 @@ async function run(who: string, selection: AgentSelection) {
     if (selection.modelId) await choose(page, "Model", { value: selection.modelId }, 30_000);
     if (selection.thinkingId) await choose(page, "Thinking level", { value: selection.thinkingId });
     await page.keyboard.press("Escape");
+  }
+  if (values.quick) {
+    await message().fill("Could we add a button to this warning so the agent can check what went wrong? The warning says ‘Couldn’t load changes. Git couldn’t find the base branch.’ Recommend wording for me to confirm. Keep it short.");
+    const { run } = await send(who, "warning", selection);
+    check("offered a quick reply", !!run.quickReplies?.length);
+    console.log("     choices", run.quickReplies);
+    const state = await workspace();
+    const discussion = state.discussions.find(d => d.id === run.discussionId)!;
+    const dir = join(profile.root, "projects", discussion.homeProjectId, "discussions", discussion.id, "workspace", "studio");
+    console.log("     Studio files", existsSync(dir) ? readdirSync(dir, { recursive: true }) : []);
+    await page.locator(".reply-designs button").first().click({ timeout: 8000 });
+    const frame = studio().frameLocator("iframe");
+    const action = frame.getByRole("button").first();
+    const before = await frame.locator("body").innerText();
+    await action.click({ timeout: 8000 });
+    await until("the button does something", async () => await frame.locator("body").innerText() !== before, 8000);
+    await message().fill("Text only. What does git status do? One short sentence.");
+    const next = await send(who, "technical answer", selection);
+    check("finished answer has no choices or new design", !next.run.quickReplies && !(await workspace()).designs.replyDesigns?.some(item => item.runId === next.run.id));
+    return;
   }
   if (values.comments) return comments(who, selection);
   if (values.pasted) return pastedPage(who, selection);
@@ -393,7 +413,7 @@ try {
     await run(who, selection);
     await app!.close().catch(() => {});
   }
-  await wait(1000);
+  for (let i = 0; i < 10 && [...seen].some(isAlive); i++) await wait(500);
   const left = [...seen].filter(isAlive);
   if (left.length > 0) console.log(spawnSync("ps", ["-o", "pid,ppid,etime,command", "-p", left.join()], { encoding: "utf8" }).stdout.slice(0, 1500));
   check(`none of ${seen.size} processes is left`, left.length === 0);

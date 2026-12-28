@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { AgentPicker } from "../ui/agent-picker.tsx";
 import { useAttachments } from "../attachments.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
@@ -12,6 +13,7 @@ import type { PassageDraft } from "../use-comment-draft.ts";
 import type { DiscussionActivity } from "./activity.ts";
 
 interface ComposerProps {
+  replySlot: HTMLDivElement | null;
   permissions: WorkspaceSnapshot["projects"][number] | undefined;
   discussion: Discussion;
   agent: AgentDefault;
@@ -37,7 +39,7 @@ interface ComposerProps {
   onDraftSent: (text: string) => void;
 }
 
-export function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+export function Composer({ replySlot, permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
   const discussionId = discussion.id;
   const { live, pending, workerName, isSettling } = activity;
   const [problem, setProblem] = useState("");
@@ -60,14 +62,17 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
   const isSending = useRef(false);
   /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
   const hasReceiver = live ? live.status !== "stopping" : blocked === undefined && !isSettling && agent !== null && !selectionProblem;
-  const canSend = comments !== undefined && !attachments.saving && whole.trim() !== "" && !isTooLong && !coreStopped && !isEditing && hasReceiver;
-  const send = async () => {
+  const ready = comments !== undefined && !attachments.saving && !isTooLong && !coreStopped && !isEditing && hasReceiver;
+  const canSend = ready && whole.trim() !== "";
+  const latest = activity.runs.at(-1);
+  const choices = ready && !live && !draft && !whole && latest?.status === "completed" && latest.id === replySlot?.dataset.reply ? latest.quickReplies : undefined;
+  const send = async (choice?: string) => {
     const backendId = (live?.agent ?? agent)?.backendId;
-    if (!canSend || isSending.current || backendId === undefined) return;
+    if (!ready || !(choice ? choices?.includes(choice) : canSend) || isSending.current || backendId === undefined) return;
     isSending.current = true;
     const parts = { text: draft, commentIds: [...comments, ...codeComments].map((comment) => comment.id) };
     try {
-      const text = await withSelected(whole, backendId);
+      const text = await withSelected(choice ?? whole, backendId);
       if (text === undefined) return setProblem("The selected mockup could not be read, so nothing was sent. Try again.");
       if (live) {
         const result = await sendDraft(discussionId, text, (id) => window.octave.steerRun(discussionId, live.id, id, text, parts));
@@ -110,6 +115,17 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
         void send();
       }}
     >
+      {replySlot && choices && createPortal(
+        <div className="quick-replies" role="group" aria-label="Quick replies">
+          {choices.map(label => (
+            <button type="button" key={label} onClick={() => void send(label)}>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></svg>
+              {label}
+            </button>
+          ))}
+        </div>,
+        replySlot,
+      )}
       {attachments.chips}
       <textarea
         {...attachments.events}

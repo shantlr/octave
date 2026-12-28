@@ -1,3 +1,4 @@
+import { QuickReplies } from "./quick-replies.ts";
 import { randomUUID } from "node:crypto";
 import { maxMessageLength, returnToDraft, type Entry, type ResolveSteerResult, type SteerChoice, type SteerResult, type SubmittedDraft, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentMessage, AgentRun } from "./agent.ts";
@@ -46,6 +47,7 @@ export function isSteerMessage<Message extends { type: string }>(message: Messag
  * and can then go on with another run.
  */
 export interface Link {
+  replies?: QuickReplies;
   title?: import("./discussion-title.ts").DiscussionTitle;
   closeStudio?: () => void;
   autoPermissions?: boolean;
@@ -74,6 +76,7 @@ export function createLink(discussionId: string, runId: string, origin: AgentRun
 }
 
 export function splitReply(store: Store, link: Link) {
+  if (link.replies) link.replies = new QuickReplies();
   const id = replyIdOf(link);
   if (!store.findEntry(id)) return;
   store.finishEntry(id);
