@@ -1,6 +1,6 @@
 import { QuickReplies } from "./quick-replies.ts";
 import { randomUUID } from "node:crypto";
-import { maxMessageLength, returnToDraft, type AgentSelection, type Entry, type QueueHold, type ResolveSteerResult, type Steer, type SteerChoice, type SteerResult, type SubmittedDraft, type WorkspaceChange } from "@octave/contracts";
+import { maxMessageLength, returnToDraft, type AgentSelection, type Entry, type QueueHold, type ResolveSteerResult, type Steer, type SteerChoice, type SteerResult, type SubmittedDraft, type TweakCommit, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import type { Store, StoredRun, StoredSteer } from "./store.ts";
@@ -85,6 +85,9 @@ export function splitReply(store: Store, link: Link) {
 
 export const replyIdOf = ({ runId, part }: Link) => (part === 1 ? `${runId}-reply` : `${runId}-reply-${part}`);
 
+/** With the parts of mockups that messages settled. */
+export const designsChanged = (store: Store): WorkspaceChange => ({ type: "design.synced", designs: store.designs.snapshot() });
+
 export function pendingOf({ connection }: Link) {
   return connection && isSteerable(connection) ? connection.pendingSteers : [];
 }
@@ -157,11 +160,12 @@ export class Steers {
 
   #save({ discussionId, runId, submissionId, text, draft, replaces }: SteerRequest, status: "pending" | "queued", selection?: AgentSelection): WorkspaceChange[] {
     const { store } = this.#host;
-    const { changes, commentIds } = this.takeOver(replaces, draft);
+    const { changes, commentIds, commits } = this.takeOver(replaces, draft);
     const steer = { id: submissionId, discussionId, runId, text, status };
     const taken = store.addSteer(steer, replaces?.draft ?? draft.text, commentIds, selection);
+    for (const commit of commits) store.designs.commit(commit, submissionId);
     if (!replaces) store.clearSubmittedDraft(discussionId, draft.text);
-    return [...changes, { type: "steer.changed", steer }, ...(taken.length > 0 ? [{ type: "comments.removed" as const, commentIds: taken }] : [])];
+    return [...changes, ...(commits.length > 0 ? [designsChanged(store)] : []), { type: "steer.changed", steer }, ...(taken.length > 0 ? [{ type: "comments.removed" as const, commentIds: taken }] : [])];
   }
 
   /** Belongs into a change. Says for each queued message of a discussion whether it still has to wait for the person. */
@@ -175,11 +179,11 @@ export class Steers {
   }
 
   /** Belongs into the change that saves the new message, so the old one can never be sent twice or get lost in between. */
-  takeOver(replaced: StoredSteer | undefined, draft: SubmittedDraft): { changes: WorkspaceChange[]; commentIds: string[] } {
-    if (!replaced) return { changes: [], commentIds: draft.commentIds };
+  takeOver(replaced: StoredSteer | undefined, draft: SubmittedDraft): { changes: WorkspaceChange[]; commentIds: string[]; commits: TweakCommit[] } {
+    if (!replaced) return { changes: [], commentIds: draft.commentIds, commits: draft.commit ? [draft.commit] : [] };
     const { store } = this.#host;
     store.resolveSteer(replaced.id, "resent");
-    return { changes: [{ type: "steer.removed", steerId: replaced.id }], commentIds: [...store.releaseComments(replaced.id), ...store.designComments.release(replaced.id), ...store.review.releaseComments(replaced.id)].map(({ id }) => id) };
+    return { changes: [{ type: "steer.removed", steerId: replaced.id }], commentIds: [...store.releaseComments(replaced.id), ...store.designComments.release(replaced.id), ...store.review.releaseComments(replaced.id)].map(({ id }) => id), commits: store.designs.releaseCommits(replaced.id) };
   }
 
   /** A verdict counts whenever it comes, but only the first one for each message. */
@@ -207,7 +211,8 @@ export class Steers {
     if (choice === "edit" && joined.length > maxMessageLength) return { status: "rejected", reason: "draft-too-long" };
     change(() => {
       store.resolveSteer(steerId, choice);
-      if (choice === "discard") return [{ type: "steer.removed", steerId }];
+      const released = store.designs.releaseCommits(steerId).length > 0 ? [designsChanged(store)] : [];
+      if (choice === "discard") return [...released, { type: "steer.removed", steerId }];
       const { discussionId, draft } = steer;
       const comments = store.releaseComments(steerId);
       const designComments = store.designComments.release(steerId);
@@ -215,6 +220,7 @@ export class Steers {
       if (draft.trim() !== "") store.saveDraft(discussionId, joined);
       // The card leaves last. Until then, a window lets nobody type over the text that comes back.
       return [
+        ...released,
         ...(draft.trim() === "" ? [] : [{ type: "draft.returned" as const, discussionId, text: draft }]),
         ...comments.map((comment) => ({ type: "comment.changed" as const, comment })),
         ...designComments.map((comment) => ({ type: "design-comment.changed" as const, comment })),

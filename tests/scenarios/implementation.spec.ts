@@ -93,7 +93,7 @@ async function setUp(octave: Instance, command: string) {
 const start = (octave: Instance) => button(octave, "Start").click();
 
 async function openReview(octave: Instance) {
-  await button(octave, "Review code").click();
+  await button(octave, "Review").click();
   const { page } = octave;
   await page.locator(".review").first().waitFor();
   return page;
@@ -632,7 +632,7 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   });
 
   await test.step("the approved brief stays in reach, and so does the plan", async () => {
-    await button(octave, "Approved brief").click();
+    await button(octave, "Brief").click();
     await expect(page.getByRole("complementary", { name: "Approved brief" })).toContainText("Prices have a currency.");
     await octave.screenshot("08-approved-brief");
     await page.keyboard.press("Escape");
@@ -1076,6 +1076,162 @@ test("setup edits stay with their repository when switching in Quick fix", async
   await octave.quit();
 });
 
+test("each header button shows its shortcut, which opens and closes the same pane", async ({ lab, agents }) => {
+  test.setTimeout(120_000);
+  const octave = await open(lab, agents, "pane-shortcuts", createApp(lab));
+  const { page } = octave;
+  await openQuickFix(octave, "Fix the price");
+  await start(octave);
+  const claude = await agents.claude((await workspace(octave)).implementations[0]!.scope.markdown);
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  write(claude.folder, { "src/price.ts": "export const price = 2;\n" });
+  claude.says("The price is fixed.");
+  claude.result([first], 100);
+  claude.idle();
+  await expect(octave.reply.last()).toHaveText("The price is fixed.");
+
+  const pane = page.locator(".right-pane > aside");
+  const buttons = [["Goal", "g", "Goal"], ["Memory", "k", "Knowledge"], ["Review", "d", "Review code"]] as const;
+  const resize = async (width: number, height: number) => {
+    await octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
+    await expect.poll(() => page.evaluate<number>("innerWidth")).toBe(width);
+  };
+  const thread = page.getByTestId("thread");
+
+  await test.step("the key does what a click does", async () => {
+    await thread.focus();
+    for (const [name, key, title] of buttons) {
+      await expect(button(octave, name)).toHaveAttribute("aria-pressed", "false");
+      await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+      await expect(pane).toHaveAccessibleName(title);
+      await expect(button(octave, name)).toHaveAttribute("aria-pressed", "true");
+      await paneSettled(page);
+      await octave.screenshot(`pane-shortcuts-${name.toLowerCase()}`);
+      await button(octave, name).click();
+      await expect(pane).toHaveCount(0);
+      await button(octave, name).click();
+      await expect(pane).toHaveAccessibleName(title);
+      await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+      await expect(pane).toHaveCount(0);
+    }
+    // One pane takes the place of another, and its own keys and focus do not get in the way.
+    for (const [, key, title] of buttons) {
+      await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+      await expect(pane).toHaveAccessibleName(title);
+      await paneSettled(page);
+    }
+    await page.getByRole("group", { name: "View", exact: true }).getByRole("button").first().focus();
+    await page.keyboard.press("ControlOrMeta+Shift+d");
+    await expect(pane).toHaveCount(0);
+  });
+
+  await test.step("a held key counts once", async () => {
+    await thread.focus();
+    await page.keyboard.down("ControlOrMeta");
+    await page.keyboard.down("Shift");
+    for (let count = 0; count < 4; count += 1) await page.keyboard.down("k");
+    for (const key of ["k", "Shift", "ControlOrMeta"]) await page.keyboard.up(key);
+    await paneSettled(page);
+    await expect(pane).toHaveAccessibleName("Knowledge");
+    await page.keyboard.press("ControlOrMeta+Shift+k");
+    await expect(pane).toHaveCount(0);
+  });
+
+  await test.step("typing, menus and dialogs keep their keys", async () => {
+    const nothing = async () => {
+      for (const [, key] of buttons) await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+      await expect(page.locator(".right-pane")).toHaveCount(0);
+    };
+    await octave.message.fill("Half a thought");
+    await nothing();
+    await expect(octave.message).toHaveValue("Half a thought");
+    await octave.message.fill("");
+    await button(octave, "Discussion menu").click();
+    await nothing();
+    await button(octave, "Rename").click();
+    await expect(page.getByRole("textbox", { name: "Discussion name" })).toBeFocused();
+    await nothing();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+n");
+    await expect(dialog(octave, "New discussion")).toBeVisible();
+    await dialog(octave, "New discussion").getByRole("button").last().focus();
+    await nothing();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog")).toHaveCount(0);
+    // The terminal is not in the window yet. Its screen is known by this class.
+    await page.evaluate(`(() => {
+      const screen = document.createElement("div");
+      screen.className = "terminal-screen";
+      screen.tabIndex = 0;
+      document.querySelector(".conversation").append(screen);
+      screen.focus();
+    })()`);
+    await expect(page.locator(".terminal-screen")).toBeFocused();
+    await nothing();
+    await page.evaluate("document.querySelector('.terminal-screen').remove()");
+  });
+
+  const inSight = async (names: string[]) => {
+    for (const name of names) {
+      await expect(button(octave, name)).toBeInViewport({ ratio: 1 });
+      await expect(button(octave, name).locator("kbd")).toBeInViewport({ ratio: 1 });
+    }
+    expect(await page.locator(".conversation > header").evaluate((header: any) => {
+      const area = header.getBoundingClientRect();
+      const parts = [...header.querySelectorAll(".title-line, .pane-button, .pane-button kbd")].map((part: any) => part.getBoundingClientRect());
+      return header.scrollWidth <= header.clientWidth && parts.every(({ left, right, top, bottom }) => left >= area.left && right <= area.right && top >= area.top && bottom <= area.bottom);
+    })).toBe(true);
+    expect((await page.locator(".conversation > header strong").boundingBox())!.width).toBeGreaterThanOrEqual(40);
+  };
+  const names = buttons.map(([name]) => name);
+  const sizes = async (suffix: string) => {
+    for (const width of [1340, 1000, 860, 760]) {
+      await resize(width, 700);
+      await inSight(names);
+      await octave.screenshot(`pane-shortcuts-${width}${suffix}`);
+    }
+    // Beside the review, the conversation is at its narrowest.
+    await resize(1100, 700);
+    await button(octave, "Review").click();
+    await paneSettled(page);
+    await page.mouse.move(0, 0);
+    await inSight(names);
+    await octave.screenshot(`pane-shortcuts-beside${suffix}`);
+    await button(octave, "Review").click();
+    await expect(pane).toHaveCount(0);
+  };
+  await test.step("the keys stay in sight at every width", () => sizes(""));
+
+  await test.step("other systems use Ctrl+Shift", async () => {
+    await page.addInitScript("Object.defineProperty(navigator, 'platform', { get: () => 'Win32' })");
+    await page.reload();
+    await row(octave, "Fix the price").last().click();
+    await expect(button(octave, "Goal").locator("kbd")).toHaveText("Ctrl+Shift+G");
+    await expect(button(octave, "Review")).toHaveAttribute("aria-keyshortcuts", "Control+Shift+D");
+    await thread.focus();
+    await page.keyboard.press("Control+Shift+k");
+    await expect(pane).toHaveAccessibleName("Knowledge");
+    await page.keyboard.press("Control+Shift+k");
+    await expect(pane).toHaveCount(0);
+    await sizes("-ctrl");
+  });
+
+  await test.step("a disabled button has a disabled key", async () => {
+    await resize(1340, 808);
+    await octave.app.evaluate(({ app }) => void process.kill(app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid, "SIGKILL"));
+    await expect(button(octave, "Review")).toBeDisabled();
+    await thread.focus();
+    await page.keyboard.press("Control+Shift+d");
+    await expect(page.locator(".right-pane")).toHaveCount(0);
+    await octave.screenshot("pane-shortcuts-disabled");
+    await page.keyboard.press("Control+Shift+g");
+    await expect(pane).toHaveAccessibleName("Goal");
+  });
+  await octave.quit();
+});
+
 test("a failed setup waits for the person, and the agent starts only after that", async ({ lab, agents }) => {
   const root = createApp(lab);
   const before = original(root);
@@ -1094,7 +1250,7 @@ test("a failed setup waits for the person, and the agent starts only after that"
   await test.step("the smallest window has everything in reach", async () => {
     const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
     await resize(720, 480);
-    for (const name of ["Goal", "Review code"]) await expect(button(octave, name)).toBeInViewport({ ratio: 1 });
+    for (const name of ["Goal", "Memory", "Review"]) await expect(button(octave, name)).toBeInViewport({ ratio: 1 });
     await button(octave, "Continue without setup").scrollIntoViewIfNeeded();
     await expect(button(octave, "Continue without setup")).toBeInViewport({ ratio: 1 });
     await octave.screenshot("17-small-window");
@@ -1706,23 +1862,31 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
   });
 
   await test.step("the header shows the same brief, and the plan is one click away", async () => {
-    await button(octave, "Approved brief").click();
+    await button(octave, "Brief").click();
     const pane = page.getByRole("complementary", { name: "Approved brief" });
     await expect(pane.getByRole("heading", { name: "Acceptance checks" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(button(octave, "Approved brief")).toHaveAttribute("aria-pressed", "true");
+    await expect(button(octave, "Brief")).toHaveAttribute("aria-pressed", "true");
     await octave.screenshot("brief-pane");
+    await page.keyboard.press("ControlOrMeta+Shift+b");
+    await expect(pane).toHaveCount(0);
+    // Goal is not there, so its key does nothing.
+    await page.keyboard.press("ControlOrMeta+Shift+g");
+    await expect(page.locator(".right-pane")).toHaveCount(0);
+    await octave.screenshot("pane-shortcuts-brief");
+    await page.keyboard.press("ControlOrMeta+Shift+b");
+    await expect(pane).toBeVisible();
     // It stays beside a message that is being written, also on Escape.
     await octave.message.fill("While reading");
     await octave.message.press("Escape");
-    await expect(button(octave, "Approved brief")).toHaveAttribute("aria-pressed", "true");
+    await expect(button(octave, "Brief")).toHaveAttribute("aria-pressed", "true");
     await octave.message.fill("");
     await button(octave, "Close approved brief").press("Escape");
     await expect(pane).toHaveCount(0);
-    await button(octave, "Approved brief").click();
-    await button(octave, "Approved brief").click();
+    await button(octave, "Brief").click();
+    await button(octave, "Brief").click();
     await expect(pane).toHaveCount(0);
-    await button(octave, "Approved brief").click();
+    await button(octave, "Brief").click();
     await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 600));
     await octave.screenshot("brief-pane-narrow");
     await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1340, 840));
@@ -1730,7 +1894,7 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
     await expect(pane).toHaveCount(0);
     await expect(page.frameLocator(".mockup-pane iframe").getByText("As approved")).toBeVisible();
     await button(octave, "Close mockup").click();
-    await expect(button(octave, "Approved brief")).toBeFocused();
+    await expect(button(octave, "Brief")).toBeFocused();
     await card.getByRole("button", { name: "Open", exact: true }).click();
     await expect(page.getByText("Change it.")).toBeVisible();
   });

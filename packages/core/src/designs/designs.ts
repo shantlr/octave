@@ -1,4 +1,4 @@
-import { designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
+import { designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type TweakCommit, type WorkspaceChange } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -72,14 +72,14 @@ export class Designs {
           store.addDirection({ id: directionId, discussionId, position: store.nextPosition(discussionId) });
         }
         const sameDirection = existing?.directionId === directionId;
-        if (sameDirection && existing.parentId === parentId && existing.studio?.digest === page.digest && existing.title === page.title && JSON.stringify(existing.flows) === JSON.stringify(page.flows)) continue;
+        if (sameDirection && existing.parentId === parentId && existing.studio?.digest === page.digest && existing.title === page.title && JSON.stringify([existing.flows, existing.tweaks]) === JSON.stringify([page.flows, page.tweaks])) continue;
         const number = sameDirection ? existing.number : store.lastNumber(directionId) + 1;
         if (existing) {
           store.move(id, parentId, directionId, number);
         } else {
           store.add({ id, discussionId, directionId, number, parentId, title: page.title, source: { kind: "paste" }, createdAt: new Date().toISOString() }, page.html);
         }
-        store.refresh(id, page.title, page.html, page.path, page.digest, page.flows);
+        store.refresh(id, page.title, page.html, page.path, page.digest, page);
         if (runId) store.recordChange(runId, id, !existing);
         changed = true;
       }
@@ -192,6 +192,13 @@ export class Designs {
   mayJoin(discussionId: string, { id, label, revision: revisionId }: ArtifactReference) {
     const revision = revisionId === null ? undefined : this.#designs.find(revisionId);
     return revision !== undefined && revision.discussionId === discussionId && revision.directionId === id && this.#label(revision) === label && this.#designs.wasApproved(revision.id);
+  }
+
+  /** Whether a message to this discussion may settle the part. A thread shows the mockups of its main discussion. */
+  canCommit(discussionId: string, { revisionId, part }: TweakCommit) {
+    const revision = this.#designs.find(revisionId);
+    const mainId = this.#options.store.findDiscussion(discussionId)?.focus?.mainId;
+    return (revision?.discussionId === discussionId || (mainId !== undefined && revision?.discussionId === mainId)) && revision!.tweaks?.some(({ id }) => id === part) === true && !this.#designs.isCommitted(revisionId, part);
   }
 
   #label({ discussionId, directionId, number }: DesignRevision) {

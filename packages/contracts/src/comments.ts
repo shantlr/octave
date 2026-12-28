@@ -1,3 +1,4 @@
+import type { TweakCommit } from "./design-tweaks.ts";
 import { renderDesignComment, type DesignComment } from "./design-comments.ts";
 import { renderCodeComment, type CodeComment } from "./review.ts";
 
@@ -29,6 +30,8 @@ export interface SubmittedDraft {
   text: string;
   /** Of comments on replies, on mockups and on code. */
   commentIds: string[];
+  /** The part of a mockup that this message settles. */
+  commit?: TweakCommit;
 }
 
 export function describePlace({ text, quote, start }: { text: string; quote: string; start: number }) {

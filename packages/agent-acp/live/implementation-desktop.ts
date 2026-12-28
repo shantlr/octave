@@ -216,7 +216,7 @@ async function placeOf(discussionId: string) {
 
 async function review(discussionId: string, name: string, during?: (window: Page) => Promise<void>) {
   const { path } = await placeOf(discussionId);
-  await button("Review code").click();
+  await button("Review").click();
   const review = page.locator(".review").first();
   await review.locator("[data-row]").first().waitFor();
   const shown = await review.innerText();

@@ -189,12 +189,20 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .home { flex: 0 1 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
 .rename { flex: 0 1 420px; min-width: 60px; height: 32px; margin-left: -9px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; outline: 0; background: var(--paper); font-weight: 600; }
 .also { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 12px; }
+.title-line { display: contents; }
+/* The keys stay in sight, so the buttons take a line of their own before the title gets too short. */
+.conversation > header:has(> .pane-buttons) { height: auto; min-height: 60px; flex-wrap: wrap; row-gap: 6px; padding-block: 8px; }
+header:has(> .pane-buttons) > .title-line { flex: 1 1 170px; min-width: 0; min-height: 32px; display: flex; align-items: center; gap: inherit; }
+.pane-buttons { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: inherit; }
+.pane-button { gap: 8px; color: var(--ink); font-weight: 600; }
+.pane-button kbd { padding: 1px 5px; border-color: #dcddec; border-radius: 4px; background: var(--side); color: var(--sub); }
+.pane-button:is(:hover:enabled, [aria-pressed="true"]) { border-color: #c7bcff; background: #f2efff; color: var(--accent); }
 .header-action { flex: none; }
 .header-action svg { display: none; }
 /* Leave room for the project and title. */
 @container (max-width: 840px) {
   .conversation > header { gap: 6px; }
-  .conversation > header > .home { max-width: 22%; }
+  .conversation > header .home { max-width: 22%; }
   .header-action { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 34px; padding-inline: 8px; }
   .header-action svg { display: block; }
   .header-action span { display: none; }
@@ -205,9 +213,11 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 }
 @container (max-width: 430px) {
   .conversation > header { gap: 4px; padding-inline: 10px; }
-  .conversation > header > .home, .conversation > header > .home + span, .conversation > header > .also:empty { display: none; }
-  .conversation > header > strong { flex-grow: 1; min-width: 40px; }
+  .conversation > header .home, .conversation > header .home + span, .conversation > header .also:empty { display: none; }
+  .conversation > header strong { flex-grow: 1; min-width: 40px; }
   .conversation > header > :is(.outline, .primary) { padding-inline: 6px; }
+  .pane-button { gap: 5px; padding-inline: 6px; font-size: 12px; }
+  .pane-button kbd { padding-inline: 4px; }
 }
 /* The page keeps its own place when older messages are added, so the browser must not correct it as well. */
 .thread { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; }

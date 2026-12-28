@@ -15,7 +15,7 @@ function showActive(row: HTMLElement) {
   else if (own.right + besideActive > seen.right) row.scrollLeft += own.right + besideActive - seen.right;
 }
 
-/** Every revision of every direction, one click away. A single design has nothing to switch to. */
+/** Every revision of every direction, one click away. A single design has nothing to switch to. Beside them is what concerns all tweaks at once. */
 export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "designs" | "control"> & { revision: DesignRevision }) {
   const row = useRef<HTMLElement>(null);
   const versions = designs.directions.flatMap(({ revisions }) => revisions);
@@ -28,10 +28,15 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
     return () => observer.disconnect();
   }, [revision.id, count]);
 
-  if (count < 2) return null;
+  const { tweaks } = control;
+  const parts = tweaks.views(revision);
+  if (count < 2 && parts.length === 0) return null;
+  const isOriginal = tweaks.isOriginal(revision);
+  const settled = parts.filter(({ isCommitted }) => isCommitted).length;
   return (
-    <footer className="versions">
-      <nav ref={row} className="viewports" aria-label="Design versions">
+    <footer className="versions" data-tweaks={parts.length > 0 || undefined}>
+      {parts.length > 0 && <span className="tweak-summary">{isOriginal ? "Viewing original" : <>{settled} of {parts.length} <span>{parts.length === 1 ? "part " : "parts "}</span>committed</>}</span>}
+      {count > 1 && <nav ref={row} className="viewports" aria-label="Design versions">
         {versions.map((version) => {
           const label = designs.label(version);
           const isApproved = designs.approvedIds.has(version.id);
@@ -42,7 +47,17 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
             </button>
           );
         })}
-      </nav>
+      </nav>}
+      {parts.length > 0 && (
+        <div className="tweak-actions">
+          <button type="button" className="outline" aria-pressed={isOriginal} onClick={() => tweaks.showOriginal(revision, !isOriginal)}>
+            {isOriginal ? "Back to edits" : "Show original"}
+          </button>
+          <button type="button" className="outline" title="Parts that are committed stay as they are" onClick={() => tweaks.reset(revision)}>
+            Reset drafts
+          </button>
+        </div>
+      )}
     </footer>
   );
 }

@@ -384,6 +384,16 @@ export const migrations: readonly string[] = [
   `-- The quote is an open question of the brief, and the text answers it.
    ALTER TABLE passage_comments ADD COLUMN is_question INTEGER NOT NULL DEFAULT 0;`,
   phoneSizesMigration,
+  `ALTER TABLE design_revisions ADD COLUMN tweaks TEXT;
+   -- A part of a mockup that the person settled with a message.
+   CREATE TABLE design_commits (
+     revision_id TEXT NOT NULL REFERENCES design_revisions (id) ON DELETE CASCADE,
+     part TEXT NOT NULL,
+     settings TEXT NOT NULL,
+     -- The message that carries it, for as long as that can still come back unread.
+     steer_id TEXT REFERENCES steers (id),
+     PRIMARY KEY (revision_id, part)
+   ) STRICT;`,
   squashMigration,
 ];
 

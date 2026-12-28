@@ -1,10 +1,10 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize } from "@octave/contracts";
+import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize, type TweakCommit, type TweakSettings } from "@octave/contracts";
 
-type RevisionRow = { membershipJson: string | null; flowJson: string | null; orderJson: string | null; groupId: string | null; tried: string | null; path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
+type RevisionRow = { membershipJson: string | null; flowJson: string | null; tweakJson: string | null; orderJson: string | null; groupId: string | null; tried: string | null; path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
 
 const revisions = `
-  SELECT membership AS membershipJson, screen AS groupId, flows AS flowJson, orders AS orderJson, trial AS tried, studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
+  SELECT membership AS membershipJson, screen AS groupId, flows AS flowJson, tweaks AS tweakJson, orders AS orderJson, trial AS tried, studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
   FROM design_revisions AS revision JOIN design_directions AS direction ON direction.id = direction_id`;
 const approvals = `
   SELECT approval.ended, approval.id, discussion_id AS discussionId, revision_id AS revisionId, after_run_id AS afterRunId, approval.created_at AS createdAt
@@ -52,8 +52,8 @@ export class DesignStore {
     this.#run("UPDATE design_approvals SET ended = ? WHERE id = ?", reason, id);
   }
 
-  refresh(id: string, title: string, html: string, path: string, digest: string, flows?: DesignRevision["flows"]) {
-    this.#run("UPDATE design_revisions SET title = ?, html = ?, studio_path = ?, studio_digest = ?, flows = ? WHERE id = ?", title, html, path, digest, flows ? JSON.stringify(flows) : null, id);
+  refresh(id: string, title: string, html: string, path: string, digest: string, { flows, tweaks }: Pick<DesignRevision, "flows" | "tweaks"> = {}) {
+    this.#run("UPDATE design_revisions SET title = ?, html = ?, studio_path = ?, studio_digest = ?, flows = ?, tweaks = ? WHERE id = ?", title, html, path, digest, flows ? JSON.stringify(flows) : null, tweaks ? JSON.stringify(tweaks) : null, id);
   }
 
   workspaceRevisions(discussionId: string) {
@@ -131,6 +131,24 @@ export class DesignStore {
     this.#run(`INSERT INTO reply_designs VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, runId, revisionId, created ? "Created" : "Updated");
   }
 
+  /** Belongs into the change that saves its message. `steerId` while that message can still come back unread. */
+  commit({ revisionId, part, settings }: TweakCommit, steerId: string | null) {
+    this.#run(`INSERT INTO design_commits (revision_id, part, settings, steer_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, revisionId, part, JSON.stringify(settings), steerId);
+  }
+
+  isCommitted(revisionId: string, part: string) {
+    return this.#all(`SELECT 1 FROM design_commits WHERE revision_id = ? AND part = ?`, revisionId, part).length > 0;
+  }
+
+  /** The person can adjust these parts again, unless another message takes them over. */
+  releaseCommits(steerId: string) {
+    return this.#commits(this.#all(`DELETE FROM design_commits WHERE steer_id = ? RETURNING revision_id AS revisionId, part, settings`, steerId));
+  }
+
+  #commits(rows: unknown[]) {
+    return (rows as (Omit<TweakCommit, "settings"> & { settings: string })[]).map((row): TweakCommit => ({ ...row, settings: JSON.parse(row.settings) as TweakSettings }));
+  }
+
   snapshot(): DesignsSnapshot {
     const [settings] = this.#all(`SELECT pane_width AS paneWidth FROM design_settings`) as { paneWidth: number }[];
     return {
@@ -139,13 +157,14 @@ export class DesignStore {
       revisions: this.#revisions(``),
       approvals: this.#all(`${approvals} ORDER BY approval.rowid`) as DesignApproval[],
       ...(this.invalid.size && { invalidStudioPaths: Object.fromEntries(this.invalid) }),
+      commits: this.#commits(this.#all(`SELECT revision_id AS revisionId, part, settings FROM design_commits ORDER BY rowid`)),
       paneWidth: settings?.paneWidth ?? studioWidths.initial,
     };
   }
 
   #revisions(where: string, ...values: SQLInputValue[]) {
     const rows = this.#all(`${revisions} ${where} ORDER BY revision.rowid`, ...values) as RevisionRow[];
-    return rows.map(({ membershipJson, flowJson, orderJson, groupId, tried, sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(membershipJson && { membership: JSON.parse(membershipJson) }), ...(flowJson && { flows: JSON.parse(flowJson) }), ...(orderJson && { orders: JSON.parse(orderJson) }), ...(groupId && { screen: groupId }), ...(tried && { trial: tried }), ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
+    return rows.map(({ membershipJson, flowJson, tweakJson, orderJson, groupId, tried, sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(membershipJson && { membership: JSON.parse(membershipJson) }), ...(flowJson && { flows: JSON.parse(flowJson) }), ...(tweakJson && { tweaks: JSON.parse(tweakJson) }), ...(orderJson && { orders: JSON.parse(orderJson) }), ...(groupId && { screen: groupId }), ...(tried && { trial: tried }), ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {

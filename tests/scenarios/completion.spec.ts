@@ -95,7 +95,7 @@ async function openQuickFix({ page }: Instance, goal: string) {
 
 /** It stands beside the discussion, in the same window. */
 async function openReview({ page }: Instance) {
-  await button(page, "Review code").click();
+  await button(page, "Review").click();
   await completion(page).waitFor();
   return page;
 }

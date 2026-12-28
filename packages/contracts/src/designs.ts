@@ -1,4 +1,5 @@
 import { parseDesignComment, type DesignComment, type NewDesignComment } from "./design-comments.ts";
+import type { TweakCommit, TweakPart } from "./design-tweaks.ts";
 import type { CommandReader } from "./ideas.ts";
 
 /** Where the markup of a revision came from. It never changes. */
@@ -41,6 +42,8 @@ export interface DesignRevision {
   title: string;
   source: DesignSource;
   studio?: { path: string; digest: string };
+  /** What the person can adjust in the preview. Missing when there is nothing. */
+  tweaks?: TweakPart[];
   /** ISO time. */
   createdAt: string;
 }
@@ -64,6 +67,8 @@ export interface DesignsSnapshot {
   revisions: DesignRevision[];
   approvals: DesignApproval[];
   paneWidth: number;
+  /** Parts that were settled with a message. */
+  commits?: TweakCommit[];
   /** A workspace revision can be edited in place by many runs. */
   replyDesigns?: { runId: string; revisionId: string; change: "Created" | "Updated" }[];
   invalidStudioPaths?: Record<string, string[]>;

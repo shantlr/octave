@@ -12,6 +12,10 @@ The adapter.finished diagnostic records instructionProfile and blockedPermission
 
 Run `pnpm live codex discussion --purpose "Discussion regression"` or substitute `claude-code`. Each uses four metered turns and a disposable Git repository. The test verifies clean Git state and unchanged refs after each turn. Inspect the language separately. The connector tests inject permission attempts even if a live model never asks.
 
+## Understanding
+
+The [Understanding skill](../packages/agent-acp/src/understanding-skill.ts) applies to every Brainstorm reply, also when the Studio is closed. The agent keeps a picture of the aim and refines it with each reaction. Clear intent gets a change without a question. A doubt that does not block progress gets one sentence with a hypothesis, and the work goes on. When feedback seems contradictory, the agent first compares what changed between the attempts. When another attempt would repeat the same misunderstanding, it makes nothing, names the assumption in doubt and asks about the aim. A short reminder goes along with each message, because the other skills ask for a result in every reply. `pnpm live:understanding` checks this with both agents.
+
 ## Brief file
 
 The brief of a discussion is `brief/brief.md` in its workspace, next to `studio/`. The [Brief skill](../packages/agent-acp/src/brief-skill.ts) tells both providers when to write it. A vague idea gets questions first. A clear direction or an explicit request gets a brief in the same reply. "Start the brief" and "let's keep exploring" override that judgment. There is no separate generation step. Handoff still offers one while the goal is empty.
@@ -31,6 +35,12 @@ For a design, create `studio/<direction>/v1/index.html` and sibling `design.json
 Branch copies the revision files into a separate direction and records the original path as the parent. Shared assets outside the direction remain shared. Changing the parent in design.json updates the canvas on the next scan.
 
 The open preview can run vanilla JavaScript in a sandbox. Relative stylesheets, scripts and images resolve inside Studio. Thumbnails, pasted HTML and exported HTML remain static, and so do designs that older versions saved from replies.
+
+### Tweaks
+
+`tweaks` in design.json names the parts of a page that a person can adjust. Each part has named alternatives, sliders or both. [parseTweaks](../packages/contracts/src/design-tweaks.ts) checks them. A wrong description leaves the page without a palette, and the Studio names its path. The open preview gets `data-tweak-<part>` attributes and custom properties on its root element through the script that also finds elements for comments. A page that draws with a script can listen for the window event `tweak`.
+
+What a person tries stays in the window, also when the agent changes the page or another pane is open. A restart clears it. **Commit & send** sends the settings of one part. The core records the commit together with the message, so a part is settled exactly as long as its message counts. If a working agent did not read the message and the person takes it back, the part opens again. A commit belongs to one revision. **Rethink** sends the same settings as an example of what misses the mark and settles nothing. Both go to the conversation beside the Studio.
 
 HTML in a reply is shown as code and never becomes a design. In an implementation the Studio cannot see the agent’s files, so its requests ask for HTML in the reply, which the person can paste.
 

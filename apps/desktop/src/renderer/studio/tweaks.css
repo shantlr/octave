@@ -1,0 +1,48 @@
+/* Over the page and over the layer for comments. The script keeps the same gap from every edge. */
+.tweaks { position: absolute; z-index: 3; width: min(292px, calc(100% - 12px)); max-height: min(398px, calc(100% - 12px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: #fffffffa; backdrop-filter: blur(16px); box-shadow: 0 6px 24px #2320431c, 0 1px 5px #23204312; font-size: 12px; line-height: normal; }
+.tweaks > header { flex: none; display: flex; align-items: center; gap: 1px; height: 40px; padding: 0 10px; background: #f8f8fb; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tweaks > header:active { cursor: grabbing; }
+.tweaks > header strong { flex: 1; font-size: 12px; font-weight: 700; }
+.tweaks > header .quiet { min-width: 24px; height: 24px; padding: 0; }
+.tweaks > header .quiet:hover:enabled { background: #e8e7ef; }
+.tweaks-grip { padding: 0 5px 0 0; border-radius: 4px; color: #9996ad; font-size: 17px; line-height: 24px; }
+.tweaks > header .tweaks-grip { cursor: inherit; }
+.tweaks > header .tweaks-fold { color: var(--accent); }
+.tweaks-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.tweak-parts { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c3bfd5 transparent; }
+.tweak-part { padding: 8px 12px 10px; border-top: 1px solid var(--line); outline: 0; }
+.tweak-line { display: flex; align-items: center; gap: 8px; }
+.tweak-line:has(button) { min-height: 23px; }
+.tweak-line b { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tweak-line button { flex: none; height: 21px; font-size: 11px; font-weight: 500; }
+.tweak-line small { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #217358; }
+.tweak-line small:empty { display: none; }
+.tweak-line small svg { width: 12px; height: 12px; }
+.tweak-rethink { padding: 0 2px; color: var(--sub); }
+.tweak-rethink:hover:not([aria-disabled="true"]) { color: var(--accent); }
+/* It says what happened, so it stays readable. */
+.tweaks .tweak-rethink[aria-disabled="true"]:enabled { opacity: 1; cursor: default; }
+.tweak-line .tweak-commit { padding: 0 8px; font-weight: 600; color: var(--accent); background: #f0edff; }
+.tweak-commit:hover:enabled { background: #e5dfff; }
+.tweak-alternatives { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin-top: 5px; padding: 3px; border-radius: 9px; background: #f1f0f5; }
+.tweak-alternatives[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.tweak-alternatives[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tweak-alternatives button { height: 22px; padding: 0 4px; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
+.tweak-alternatives [aria-pressed="true"] { color: var(--accent); background: var(--paper); box-shadow: 0 1px 4px #23204324; }
+.tweak-slider { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+.tweak-slider span { flex: none; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tweak-slider input { flex: 1; min-width: 40px; margin: 0; accent-color: var(--accent); }
+.tweak-slider output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.preview .tweak-part p { margin: 5px 0 0; font-size: 12px; color: var(--sub); }
+.preview .tweak-part [role="alert"] { color: var(--warning); }
+.tweaks-show { position: absolute; z-index: 3; bottom: 10px; left: 50%; transform: translateX(-50%); box-shadow: 0 3px 12px #24204826; }
+
+/* Below the preview, beside the versions. */
+.studio .versions[data-tweaks] { justify-content: space-between; }
+.versions .tweak-summary { flex: 1 1 0; min-width: 0; font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.versions .tweak-actions { flex: 1 0 auto; display: flex; justify-content: flex-end; gap: 6px; }
+.versions .tweak-actions button { height: 30px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+@container studio (max-width: 500px) {
+  .tweak-summary span { display: none; }
+}

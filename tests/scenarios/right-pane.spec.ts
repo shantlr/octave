@@ -86,7 +86,7 @@ const panes: [name: string, open: (octave: Instance) => Locator, close: string][
   ["Knowledge", button("Knowledge"), "Close Knowledge"],
   ["Brief", button("Brief"), "Close brief"],
   ["Design Studio", button("Design Studio"), "Close Design Studio"],
-  ["Code review", button("Review code"), "Close review"],
+  ["Review code", button("Review code"), "Close review"],
   ["Linked ideas", button("Linked idea"), "Close linked ideas"],
   ["File preview", ({ reply }) => reply.last().getByRole("button", { name: "the card" }), "Close file preview"],
   ["Project knowledge", ({ page }) => page.locator(".reply-sources button").last(), "Close source details"],

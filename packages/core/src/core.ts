@@ -74,7 +74,7 @@ import { SquashMessages } from "./completion/squash-messages.ts";
 import { sampleSelection } from "./sample-catalog.ts";
 import { RunLinks } from "./run-links.ts";
 import { DiscussionTitle } from "./discussion-title.ts";
-import { createLink, isSteerMessage, replyIdOf, splitReply, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
+import { createLink, designsChanged, isSteerMessage, replyIdOf, splitReply, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
 import { Store, type StoredRun, type StoredSteer } from "./store.ts";
 import { Turns } from "./turns/turns.ts";
 
@@ -867,6 +867,7 @@ export class Core {
     if (this.#implementations.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
     const problem = findSelectionProblem(this.#catalog, selection);
     if (problem) return { status: "rejected", reason: problem };
+    if (draft.commit && !this.#designs.canCommit(discussionId, draft.commit)) return { status: "rejected", reason: "part-settled" };
     this.#steers.queue({ discussionId, runId, submissionId, text, draft }, selection);
     // Writing on is a decision to go on.
     this.#change(() => this.#steers.hold(discussionId, () => null));
@@ -927,6 +928,7 @@ export class Core {
     // A window can be behind, so the choice is checked again against what the backends offer now.
     const problem = origin === "user" ? findSelectionProblem(this.#catalog, selection) : undefined;
     if (problem) return { status: "rejected", reason: problem };
+    if (draft.commit && !this.#designs.canCommit(discussionId, draft.commit)) return { status: "rejected", reason: "part-settled" };
 
     const runId = runIdFor(submissionId);
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -963,11 +965,13 @@ export class Core {
       const request = { id: `${runId}-request`, discussionId, runId, role: "user" as const, text };
       this.#store.addEntry(request);
       if (!replaces) this.#store.clearSubmittedDraft(discussionId, draft.text);
+      for (const commit of taken.commits) this.#store.designs.commit(commit, null);
       const commentIds = this.#store.markCommentsSent(discussionId, taken.commentIds, runId);
       const isFirst = discussion.isTitleProvisional;
       if (isFirst) this.#store.startTitle(discussionId, titleFrom(this.#thoughtOf(draft) || text));
       return [
         ...taken.changes,
+        ...(taken.commits.length > 0 ? [designsChanged(this.#store)] : []),
         ...(isFirst ? [{ type: "discussion.changed" as const, discussion: this.#store.findDiscussion(discussionId)! }] : []),
         { type: "run.changed", run: this.#withLiveDetails(run, link) },
         { type: "entry.added", entry: request },
@@ -1136,6 +1140,7 @@ export class Core {
     if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
     const previous = this.#previousSubmission(request);
     if (previous) return previous.isSame ? { status: "accepted", duplicate: true } : { status: "rejected", reason: "submission-conflict" };
+    if (request.draft.commit && !this.#designs.canCommit(discussionId, request.draft.commit)) return { status: "rejected", reason: "part-settled" };
     const run = this.#store.findRun(runId);
     const link = this.#links.get(discussionId);
     // Without a connection, nobody could tell whether it arrived. It also may not overtake what waits already.

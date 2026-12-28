@@ -1,4 +1,4 @@
-import { describeLines, readCodeComments, readDesignComments, readSelectedDesign, splitAttachments, type SentCodeComment, type SentDesignComment } from "@octave/contracts";
+import { describeLines, readCodeComments, readDesignComments, readSelectedDesign, readTweak, splitAttachments, type SentCodeComment, type SentDesignComment, type SentTweak } from "@octave/contracts";
 import { useMemo } from "react";
 import { AttachmentList } from "../attachment-list.tsx";
 import { Icon } from "../controls.tsx";
@@ -27,6 +27,34 @@ function readMessage(whole: string) {
 
 /** A message of the person. The agent got the selected mockup and the comments on code and mockups as text, which people read more easily as cards. */
 export function MessageText({ text }: { text: string }) {
+  const tweak = useMemo(() => {
+    const selected = readSelectedDesign(text);
+    const sent = selected && readTweak(selected.message);
+    return sent && { ...sent, label: selected.design.label, title: selected.design.title };
+  }, [text]);
+  return tweak ? <SentTweakCard tweak={tweak} /> : <WrittenText text={text} />;
+}
+
+/** The agent got the settings with the names that they have in the page. */
+function SentTweakCard({ tweak: { action, name, settings, label, title } }: { tweak: SentTweak & { label: string; title: string } }) {
+  const what = `${action === "commit" ? "Commit" : "Rethink"} ${name}`;
+  return (
+    <div className="bubble with-code">
+      <figure className="sent-comment" aria-label={`${what}, ${label}`}>
+        <figcaption title={`${label}, ${title}`}>
+          <Icon name={action === "commit" ? "check" : "settings"} />
+          <strong>{what}</strong>
+          <span>
+            {label} · {title}
+          </span>
+        </figcaption>
+        <p>{settings.join(" · ")}</p>
+      </figure>
+    </div>
+  );
+}
+
+function WrittenText({ text }: { text: string }) {
   const parts = useMemo(() => readMessage(text), [text]);
   if (!parts.selected && !parts.designs.length && !parts.code.length && !parts.files.length) return <p className="bubble">{text}</p>;
   return (

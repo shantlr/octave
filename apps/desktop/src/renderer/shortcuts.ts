@@ -11,8 +11,10 @@ export const rebuildKey = { key: "r", mod: true, shift: true };
 export const noteKey = { key: "n" };
 export const closeKey = { key: "c" };
 export const send = { key: "Enter", mod: true };
-const picker = (key: string) => ({ key, mod: true, shift: true });
-export const pickerKeys = ["M", "L"].map(picker);
+const modShift = (key: string) => ({ key, mod: true, shift: true });
+export const pickerKeys = ["M", "L"].map(modShift);
+/** The buttons in the header of an implementation. Goal takes the place of Brief. */
+export const paneKeys = { brief: modShift("B"), goal: modShift("G"), memory: modShift("K"), review: modShift("D") };
 /** Reaches the button of a picker when its shortcut is pressed. A picker that prevents the default does something else than open or close its list. */
 export const pickerPressed = "octave:picker-pressed";
 
@@ -33,5 +35,5 @@ export function isSendShortcut(event: KeyboardEvent) {
   return !!press && chord(press) === chord(send);
 }
 
-export const shortcutHint = (letter: string) => label(picker(letter));
-export const shortcutKeys = (letter: string) => ariaKeys(picker(letter));
+export const shortcutHint = (letter: string) => label(modShift(letter));
+export const shortcutKeys = (letter: string) => ariaKeys(modShift(letter));
