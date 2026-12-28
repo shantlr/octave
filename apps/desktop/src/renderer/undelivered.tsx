@@ -7,11 +7,34 @@ import { forgetSubmission } from "./submissions.ts";
 /** On their way to the agent. They stand where they will be when the agent reads them. */
 export function PendingMessages({ steers, isWaiting, agentName }: { steers: Steer[]; /** The agent waits for a permission. */ isWaiting: boolean; agentName: string }) {
   return steers.map(({ id, text }) => (
-    <div key={id} className="pending-message" role="group" aria-label="Message on its way">
-      <MessageText text={text} />
-      <small>{isWaiting ? "Waits for your answer above. It does not answer the request." : `On its way to ${agentName}`}</small>
+    <div key={id} className="follow-up" role="group" aria-label={isWaiting ? "Message waiting for permission" : "Message on its way"}>
+      <div className="follow-up-bubble">
+        <MessageText text={text} />
+        {!isWaiting && <SendingCue agentName={agentName} />}
+      </div>
+      {isWaiting && <small>Waiting for your answer above. This message won’t answer the permission request.</small>}
     </div>
   ));
+}
+
+function SendingCue({ agentName }: { agentName: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const label = `Sending to ${agentName}`;
+  return (
+    <>
+      <button
+        className="sending-cue"
+        aria-label={label}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        onBlur={() => setExpanded(false)}
+        onKeyDown={event => {
+          if (event.key === "Escape") setExpanded(false);
+        }}
+      />
+      <span role="tooltip">{label}</span>
+    </>
+  );
 }
 
 const holds: Record<QueueHold, string> = {

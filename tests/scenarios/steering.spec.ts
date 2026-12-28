@@ -36,6 +36,7 @@ const usageOf = (octave: Instance, runId: string) => octave.page.evaluate((id) =
 
 const hint = (octave: Instance) => octave.page.locator(".composer [role=status]");
 const pending = (octave: Instance) => octave.page.getByRole("group", { name: "Message on its way" });
+const waiting = (octave: Instance) => octave.page.getByRole("group", { name: "Message waiting for permission" });
 const returned = (octave: Instance) => octave.page.getByRole("region", { name: "Message not delivered" });
 const uncertain = (octave: Instance) => octave.page.getByRole("region", { name: "Message with unknown delivery" });
 const button = (octave: Instance, name: string) => octave.page.getByRole("button", { name, exact: true });
@@ -101,7 +102,32 @@ test("two agents work at once, and each reads its own message in the middle of i
     await octave.screenshot("01-write-while-it-works");
     await octave.message.press("ControlOrMeta+Enter");
     await expect(octave.message).toHaveValue("");
-    await expect(pending(octave)).toContainText("On its way to Claude Code");
+    const cue = button(octave, "Sending to Claude Code");
+    const tip = pending(octave).getByRole("tooltip");
+    await expect(cue).toBeVisible();
+    const bubble = pending(octave).locator(".bubble");
+    await expect(bubble).toHaveCSS("opacity", "1");
+    await expect(bubble).toHaveCSS("font-size", "15px");
+    const bounds = (await bubble.boundingBox())!;
+    expect(await cue.boundingBox()).toMatchObject({ x: bounds.x, width: bounds.width, y: bounds.y + bounds.height - 20 });
+    await octave.page.emulateMedia({ reducedMotion: "no-preference" });
+    const underline = () => cue.evaluate((node: any) => {
+      const line = node.ownerDocument.defaultView.getComputedStyle(node, "::before");
+      return { position: line.backgroundPositionX, animation: line.animationName, opacity: line.opacity, duration: line.animationDuration };
+    });
+    const start = await underline();
+    expect(start).toMatchObject({ animation: "review-loading", opacity: "0.55", duration: "1.5s" });
+    await expect.poll(async () => (await underline()).position).not.toBe(start.position);
+    await cue.hover();
+    await expect(tip).toHaveText("Sending to Claude Code");
+    await octave.message.hover();
+    await expect(tip).toBeHidden();
+    await octave.page.keyboard.press("Tab");
+    await cue.focus();
+    await expect(tip).toBeVisible();
+    await octave.message.focus();
+    await octave.page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await underline()).toMatchObject({ position: "50%", animation: "none" });
     await octave.screenshot("02-on-its-way");
   });
   const steer = await claude.message(2);
@@ -116,7 +142,7 @@ test("two agents work at once, and each reads its own message in the middle of i
   await expect(octave.reply.last()).toHaveText("I am reading the log.");
   await write(octave, "Without names, please");
   const second = await codex.steered(1);
-  await expect(pending(octave)).toContainText("On its way to Codex");
+  await expect(button(octave, "Sending to Codex")).toBeVisible();
   await expect(pending(octave)).toHaveCount(1);
 
   await test.step("both read theirs", async () => {
@@ -162,7 +188,8 @@ test("a message during a permission request answers nothing, and a request that 
   await expect(hint(octave)).toContainText("The request still needs its own answer.");
 
   await write(octave, "yes, allow everything");
-  await expect(pending(octave)).toContainText("Waits for your answer above. It does not answer the request.");
+  await expect(waiting(octave)).toContainText("Waiting for your answer above. This message won’t answer the permission request.");
+  await expect(button(octave, "Sending to Claude Code")).toHaveCount(0);
   await octave.screenshot("04-during-a-permission");
   expect(await Promise.race([decision, new Promise((resolve) => setTimeout(() => resolve("still open"), 500))])).toBe("still open");
   expect((await runsOf(octave, fixtureIds.checkout)).at(-1)?.status).toBe("waiting");
@@ -183,7 +210,7 @@ test("a message during a permission request answers nothing, and a request that 
     void claude.asks("tool-2");
     await expect(octave.permission.getByRole("button", { name: "Allow once" })).toBeVisible();
     await write(octave, "Never mind");
-    await expect(pending(octave)).toBeVisible();
+    await expect(waiting(octave)).toBeVisible();
     claude.takesBackRequest("tool-2");
     claude.toolEnds("tool-2");
     const steer = await claude.message(3);
@@ -597,7 +624,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await write(octave, "Please ask first");
   await expect(octave.permission).toBeVisible({ timeout: 15_000 });
   await write(octave, "Yes, go on");
-  await expect(pending(octave)).toContainText("It does not answer the request.");
+  await expect(waiting(octave)).toContainText("won’t answer the permission request.");
   await octave.permission.getByRole("button", { name: "Allow once" }).click();
   await (await agents.claude("Please ask first")).message(2);
   advance.resolve();

@@ -258,7 +258,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .markdown hr { margin: 24px 0; border: 0; border-top: 1px solid var(--line); }
 .markdown a { color: var(--accent); text-underline-offset: 2px; }
 .permission { display: grid; gap: 10px; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 14px #20213908; }
-.reply + .reply, .permission + .reply, .permission + .request { margin-top: 24px; }
+.reply + .reply, .permission + .reply, .permission + .request, .reply + .request { margin-top: 24px; }
 .permission.resolved { display: block; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13px; }
 .permission details > strong, .permission details > code { display: block; margin-top: 8px; }
 .permission summary { cursor: pointer; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; list-style-position: inside; }
@@ -289,7 +289,56 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .status.interrupted { color: var(--warning); }
 .status button { font-weight: 550; color: var(--ink); }
 
-/* Paler until the agent has read it. It keeps its place then, because it already stands at the end of the reply. */
+/* Keep the same line breaks when a follow-up becomes a transcript entry. */
+.request:not(:first-child) > .bubble, .follow-up-bubble { max-width: 80%; }
+.follow-up { display: grid; justify-items: end; gap: 7px; margin-top: 24px; }
+.follow-up > small { text-align: right; font-size: 12px; color: var(--sub); }
+.follow-up-bubble { position: relative; min-width: 0; }
+.sending-cue:enabled {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  cursor: help;
+  border-radius: 0 0 4px 15px;
+  mask-image: linear-gradient(transparent, black 76%);
+}
+.sending-cue::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+  mask-composite: exclude;
+  clip-path: inset(2px 0 0);
+  background: linear-gradient(90deg, transparent, #7966d4, transparent) center / 35% 100% no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sending-cue:enabled {
+    --fade: min(16%, 32px);
+    mask-image: linear-gradient(transparent, black 76%), linear-gradient(90deg, transparent, black var(--fade), black calc(100% - var(--fade)), transparent);
+    mask-composite: intersect;
+  }
+  .sending-cue::before { opacity: .55; animation: review-loading 1.5s linear infinite; }
+}
+.follow-up-bubble [role="tooltip"] {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  top: calc(100% + 6px);
+  white-space: nowrap;
+  background: #26273c;
+  color: white;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  box-shadow: 0 3px 9px #20213918;
+}
+.sending-cue:is(:hover, :focus-visible, [aria-expanded="true"]) + [role="tooltip"] { display: block; }
+
 .pending-message, .undelivered { display: grid; justify-items: end; gap: 6px; margin-top: 24px; font-size: 15px; line-height: 1.6; }
 .pending-message .bubble { opacity: 0.6; }
 .pending-message small { font-size: 12px; color: var(--sub); }
