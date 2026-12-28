@@ -7,6 +7,9 @@ export const settingsKey = { key: ",", mod: true };
 export const newDiscussion = { key: "n", mod: true };
 /** The menu of the app handles it, so it also works without a window. */
 export const rebuildKey = { key: "r", mod: true, shift: true };
+/** In the menu of a session in the sidebar. */
+export const noteKey = { key: "n" };
+export const closeKey = { key: "c" };
 export const send = { key: "Enter", mod: true };
 const picker = (key: string) => ({ key, mod: true, shift: true });
 export const pickerKeys = ["M", "L"].map(picker);

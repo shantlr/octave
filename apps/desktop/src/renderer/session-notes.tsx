@@ -2,7 +2,7 @@ import { maxNoteLength, type Discussion } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import "./session-notes.css";
 import { Icon } from "./controls.tsx";
-import { ariaKeys, send } from "./shortcuts.ts";
+import { ariaKeys, label, noteKey, send } from "./shortcuts.ts";
 import { Popover } from "./ui/popover.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
 
@@ -38,8 +38,8 @@ export function useSessionNotes(stopped: boolean) {
       else show();
     },
     menuItem: (discussion: Discussion) => (
-      <button ref={button => { if (button) button.autofocus = true; }} onClick={event => open(discussion.id, event.currentTarget)}>
-        <Icon name="note" /> {discussion.note ? "Edit note" : "Add note"}
+      <button ref={button => { if (button) button.autofocus = true; }} aria-keyshortcuts={ariaKeys(noteKey)} onClick={event => open(discussion.id, event.currentTarget)}>
+        <Icon name="note" /> {discussion.note ? "Edit note" : "Add note"} <kbd aria-hidden>{label(noteKey)}</kbd>
       </button>
     ),
     preview: (discussion: Discussion) => <NotePreview discussion={discussion} onOpen={row => open(discussion.id, row)} />,

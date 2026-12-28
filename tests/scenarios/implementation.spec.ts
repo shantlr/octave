@@ -879,7 +879,7 @@ test("two agents implement in one repository at the same time, and a double clic
   await expect(actions).toHaveCSS("opacity", "1");
   await octave.screenshot("close-hover");
   await actions.click();
-  await expect(close).toHaveText("Close");
+  await expect(close).toHaveText("Close C");
   await octave.screenshot("close-menu");
   await close.click();
   const running = confirmation.getByRole("checkbox", { name: /Remove what is old/ });

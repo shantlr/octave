@@ -1,4 +1,4 @@
-import { pickerKeys, pickerPressed } from "./shortcuts.ts";
+import { ariaKeys, pickerKeys, pickerPressed } from "./shortcuts.ts";
 import { Popover } from "./ui/popover.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import type { Binding, Shortcut } from "./ui/resolve.ts";
@@ -81,17 +81,25 @@ export function Tile({ name, color }: Pick<Project, "name" | "color">) {
   );
 }
 
-/** Opens under its button. The browser closes it on Escape, on a click elsewhere and when another one opens. */
-export function Menu({ label, description, className, icon, children }: { label: string; description?: string; className?: string; icon: ReactNode; children: ReactNode }) {
+/**
+ * Opens under its button. The browser closes it on Escape, on a click elsewhere and when another one opens.
+ * Each of the `shortcuts` clicks the item with the same `aria-keyshortcuts`, while the focus is in the menu.
+ */
+export function Menu({ label, description, className, icon, shortcuts = [], children }: { label: string; description?: string; className?: string; icon: ReactNode; shortcuts?: readonly Shortcut[]; children: ReactNode }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
+  // Keys of the popover itself would also work while the focus is elsewhere.
+  const items = useRef<HTMLDivElement>(null);
+  useShortcuts(items, shortcuts.map(shortcut => ({
+    ...shortcut, run: () => items.current?.querySelector<HTMLButtonElement>(`[aria-keyshortcuts="${ariaKeys(shortcut)}"]`)?.click(),
+  })));
   return (
     <>
       <button type="button" className={className} aria-label={label} aria-description={description} title={label} popoverTarget={id}>
         {icon}
       </button>
       <Popover id={id} ref={menu} className="popover menu" onClick={() => menu.current?.hidePopover()}>
-        {children}
+        <div ref={items}>{children}</div>
       </Popover>
     </>
   );

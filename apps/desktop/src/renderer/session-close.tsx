@@ -3,7 +3,7 @@ import { useWorkspaceStore } from "./workspace.ts";
 import type { Discussion } from "@octave/contracts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
-import { send, isMac } from "./shortcuts.ts";
+import { ariaKeys, closeKey, isMac, label, noteKey, send } from "./shortcuts.ts";
 
 export async function closeSession(id: string, childIds: string[] = []) {
   try {
@@ -90,10 +90,10 @@ export function useSessionClose(stopped: boolean) {
 function SessionActions({ session, stopped, request, children }: { session: Discussion; stopped: boolean; request: (session: Discussion) => void; children: ReactNode }) {
   const running = useWorkspaceStore(state => sessionStatus(state).busy.has(session.id));
   return (
-    <Menu label="Session actions" description={session.title} className="session-more" icon="•••">
+    <Menu label="Session actions" description={session.title} className="session-more" icon="•••" shortcuts={[noteKey, closeKey]}>
       {children}
-      <button disabled={stopped || running} title={running ? "Stop the agent first" : undefined} onClick={() => request(session)}>
-        <Icon name="close" /> Close
+      <button aria-keyshortcuts={ariaKeys(closeKey)} disabled={stopped || running} title={running ? "Stop the agent first" : undefined} onClick={() => request(session)}>
+        <Icon name="close" /> Close <kbd aria-hidden>{label(closeKey)}</kbd>
       </button>
     </Menu>
   );

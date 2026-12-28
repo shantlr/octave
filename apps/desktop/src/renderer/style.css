@@ -628,6 +628,7 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .session-row .menu { min-width: 154px; position-area: bottom span-left; }
 .session-row .menu button { display: flex; align-items: center; gap: 9px; }
 .session-row .menu svg { color: var(--sub); }
+.session-row .menu kbd { margin-left: auto; color: var(--sub); }
 .session-close { width: 432px; padding: 24px; overflow-wrap: anywhere; }
 .session-close > .close { display: none; }
 .session-close label { display: flex; align-items: center; gap: 10px; padding: 10px 0; font-size: 13px; cursor: pointer; }

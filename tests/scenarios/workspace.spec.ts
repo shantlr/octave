@@ -1491,6 +1491,96 @@ test("bulk close floats over the list and clears without closing sessions", asyn
   await octave.quit();
 });
 
+test("N and C in the menu of a session act on that session, only while the menu has focus", async ({ lab }) => {
+  const { octave, page, row, openTitles } = await openFamilies(lab, [
+    { title: "Plan the search", children: [{ title: "Build the index" }, { title: "Rank the results", running: true }] },
+    { title: "Compare the exports", children: [] },
+  ]);
+  const session = (title: string) => row(title).locator("..");
+  const menu = page.locator(".session-row .menu:popover-open");
+  const item = (name: string) => menu.getByRole("button", { name, exact: true });
+  const editor = page.getByRole("dialog", { name: "Session note" });
+  const field = editor.getByRole("textbox");
+  const confirmation = page.getByRole("dialog", { name: "Close discussion" });
+  async function openMenu(title: string) {
+    await row(title).hover();
+    await session(title).locator(":scope > .session-more").click();
+    await expect(menu.getByRole("button").first()).toBeFocused();
+  }
+  const before = await openTitles();
+  await octave.row("Octave", "Agent diagnostics").click();
+
+  await test.step("N adds and edits the note of another session than the selected one", async () => {
+    await openMenu("Compare the exports");
+    await expect(item("Add note")).toHaveText("Add note N");
+    await expect(item("Close")).toHaveText("Close C");
+    await octave.screenshot("session-menu-add");
+    await page.keyboard.press("n");
+    await expect(menu).toHaveCount(0);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("");
+    await page.keyboard.type("nice cache");
+    await expect(field).toHaveValue("nice cache");
+    await editor.getByRole("button", { name: "Save" }).click();
+    await expect(session("Compare the exports").locator(".note-preview")).toHaveText("nice cache");
+    await expect(page.locator(".note-preview")).toHaveCount(1);
+    await openMenu("Compare the exports");
+    await expect(item("Edit note")).toHaveText("Edit note N");
+    await octave.screenshot("session-menu-edit");
+    await page.keyboard.press("n");
+    await expect(field).toHaveValue("nice cache");
+    await octave.screenshot("session-menu-editor");
+    await editor.getByRole("button", { name: "Cancel" }).click();
+  });
+
+  await test.step("nothing happens without focus in the menu", async () => {
+    await octave.message.fill("");
+    await page.keyboard.type("nc");
+    await expect(octave.message).toHaveValue("nc");
+    // A menu can stay open while the focus is elsewhere.
+    await openMenu("Compare the exports");
+    await octave.message.focus();
+    await page.keyboard.type("nc");
+    await expect(octave.message).toHaveValue("ncnc");
+    await page.getByRole("button", { name: "Settings", exact: true }).focus();
+    await page.keyboard.press("n");
+    await page.keyboard.press("c");
+    await expect(menu).toHaveCount(1);
+    await expect(editor).toHaveCount(0);
+    expect(await openTitles()).toEqual(before);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  });
+
+  await test.step("C respects a running session and the confirmation", async () => {
+    await openMenu("Rank the results");
+    await expect(item("Close")).toBeDisabled();
+    await octave.screenshot("session-menu-running");
+    await page.keyboard.press("c");
+    await expect(menu).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await openMenu("Plan the search");
+    await page.keyboard.press("c");
+    await expect(confirmation).toContainText("Plan the search");
+    await expect(confirmation.getByRole("checkbox", { name: /Rank the results/ })).toBeDisabled();
+    await octave.screenshot("session-menu-confirmation");
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirmation).toHaveCount(0);
+    expect(await openTitles()).toEqual(before);
+  });
+
+  await openMenu("Compare the exports");
+  // From the other item too.
+  await page.keyboard.press("Tab");
+  await expect(item("Close")).toBeFocused();
+  await page.keyboard.press("c");
+  await expect(row("Compare the exports")).toHaveCount(0);
+  await expect(confirmation).toHaveCount(0);
+  expect(await openTitles()).toEqual(before.filter(title => title !== "Compare the exports"));
+  await expect(octave.row("Octave", "Agent diagnostics")).toHaveAttribute("aria-current", "true");
+  await octave.quit();
+});
+
 test("bulk close counts 95 idle children, reviews them and leaves 5 running", async ({ lab }) => {
   const families = Array.from({ length: 50 }, (_, index) => ({
     title: `Topic ${index + 1}`,
