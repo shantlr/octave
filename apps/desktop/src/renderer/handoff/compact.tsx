@@ -1,7 +1,7 @@
 import type { WorkspaceData } from "../workspace-state.ts";
 import { send, ariaKeys } from "../shortcuts.ts";
 import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type Discussion } from "@octave/contracts";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
 import { LaunchDialog } from "../implementation/launch-dialog.tsx";
 import { useLaunchRepository } from "../implementation/launch-repository.tsx";
@@ -12,6 +12,7 @@ import { MockupNotice, useMockupChoice } from "./mockup-notice.tsx";
 import { designsToOffer, summaryOf } from "./mockups.ts";
 import type { Designs } from "../studio/studio-state.ts";
 import { lists, parkQuestion } from "./document.ts";
+import { QuestionNotice } from "./question-notice.tsx";
 import { conflictText, saveDocument } from "./save-document.ts";
 import { Settings } from "./settings.tsx";
 import type { useDraft } from "./use-draft.ts";
@@ -60,6 +61,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
   const locked = starting || pending || saving || disabled;
   const decisions = includedDecisions({ discussion, decisions: workspace.decisions, brief });
   const { approved } = designs;
+  const openQuestions = briefLines(brief.openQuestions).length;
   // Without mockups, and before there is a brief that could leave one behind, there is nothing to say.
   const canTellMockups = !busy && !editing && !empty && designs.screens.length > 0;
   const offer = designsToOffer(designs, brief, decisions);
@@ -72,15 +74,39 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
     draftProblem ? describeProblem(draftProblem) : latest?.failure ? describeFailure(latest.failure) :
     latest?.proposal ? "Review the draft in Decisions & brief history. Your saved text is unchanged." : "Generate a brief from this discussion or use the pen to write one."
   ));
-  const cannotSubmit = busy || locked || mockups.isPending || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing || !!brief.openQuestions.trim());
+  const cannotSubmit = busy || locked || mockups.isPending || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing || openQuestions > 0);
+  const isBlockedByQuestions = !busy && !editing && !empty && openQuestions > 0;
 
-  async function park(question: string) {
+  const noticeId = useId();
+  const questions = useRef<HTMLHeadingElement>(null);
+  const questionList = useRef<HTMLUListElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const review = () => {
+    questions.current?.focus({ preventScroll: true });
+    questions.current?.scrollIntoView({ block: "start" });
+  };
+
+  /** Where the question stood that is being parked. */
+  const parkedAt = useRef<number>(undefined);
+  async function park(question: string, index: number) {
+    parkedAt.current = index;
     setSaving(true);
     const next = await parkQuestion(discussion.id, brief, question);
     if (next) onBrief(next);
     setProblem(next ? "" : "The question could not be parked. Review the current brief and try again.");
     setSaving(false);
   }
+
+  // The button of a parked question takes the focus with it. The keyboard goes on from the next question, or from the approval after the last one.
+  useLayoutEffect(() => {
+    const index = parkedAt.current;
+    if (saving || index === undefined) return;
+    parkedAt.current = undefined;
+    if (document.activeElement !== document.body) return;
+    const left = questionList.current?.querySelectorAll("button") ?? [];
+    const next = left[Math.min(index, left.length - 1)] ?? submitButton.current;
+    (next?.disabled ? pen.current : next)?.focus();
+  }, [saving]);
 
   // The text field takes the focus with it. The keyboard goes on from the pen.
   const wasEditing = useRef(false);
@@ -146,9 +172,9 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
       <div aria-label="Brief preview">
         <Markdown text={brief.goal} entryId={null} comments={undefined} />
         {lists.map((key) => briefLines(brief[key]).length > 0 && <Fragment key={key}>
-          <h2>{sectionNames[key]}</h2>
-          <ul>{briefLines(brief[key]).map((line, i) => <li key={i}>{line}
-            {key === "openQuestions" && <button className="quiet" disabled={locked} onClick={() => void park(line)}>Park for later</button>}
+          {key === "openQuestions" ? <h2 ref={questions} tabIndex={-1}>{sectionNames[key]}</h2> : <h2>{sectionNames[key]}</h2>}
+          <ul ref={key === "openQuestions" ? questionList : undefined}>{briefLines(brief[key]).map((line, i) => <li key={i}>{line}
+            {key === "openQuestions" && <button className="quiet" disabled={locked} onClick={() => void park(line, i)}>Park for later</button>}
           </li>)}</ul>
         </Fragment>)}
       </div>}
@@ -158,6 +184,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
       {listed.map(revision => <DesignChoice key={revision.id} revision={revision} label={designs.label(revision)} inline />)}
       {brief.artifacts.filter(a => a.kind === "studio-flow").map(a => <p className="handoff-flow" key={a.id}>{a.label}</p>)}
     </article>
+    {isBlockedByQuestions && <QuestionNotice id={noticeId} count={openQuestions} onReview={review} />}
     <footer>
       {!editing && <fieldset><Settings catalog={workspace.catalog} pins={workspace.pinnedModels} agent={selection} disabled={locked} choose={(value) => {
         choose(value);
@@ -166,7 +193,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
       {busy ? <><small>Drafting…</small><button className="quiet" disabled={drafting.isStarting || latest?.status === "stopping"} onClick={() => void drafting.stop()}>Stop</button></> : <>
         {canTellMockups && <small className="handoff-summary" role="status" aria-label="Goes to Implementation">{summaryOf(approved.length)}</small>}
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}
-        <button className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={cannotSubmit} onClick={submit}>
+        <button ref={submitButton} className="primary" aria-describedby={isBlockedByQuestions ? noticeId : undefined} aria-keyshortcuts={ariaKeys(send)} disabled={cannotSubmit} onClick={submit}>
           {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : configure && !ready ? "Approve & configure" : canTellMockups && approved.length === 0 ? "Start with brief only" : ready ? "Start implementation" : "Approve & start"}<kbd aria-hidden>⌘↵</kbd>
         </button>
       </>}

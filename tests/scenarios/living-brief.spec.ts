@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { OctaveBridge } from "@octave/contracts";
+import { emptyBrief, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
@@ -300,5 +300,113 @@ test("a reply that writes the brief shows the skill beside the others, and one t
   await expect(octave.page.getByRole("button", { name: "Stop", exact: true })).toBeHidden();
   await expect(octave.page.getByRole("button", { name: "Skill · Brief" })).toHaveCount(1);
   await expect(chip("Skill · Brief")).toHaveCount(0);
+  await octave.quit();
+});
+
+test("a handoff says which open questions block the approval, and leads to them", async ({ lab }) => {
+  const octave = await lab.open("question-notice");
+  const { page } = octave;
+  const file = fileOf(lab, "question-notice");
+  const checks = Array.from({ length: 14 }, (_, i) => `- [ ] Check ${i + 1} keeps the chosen event in view while the list next to it changes its width.`).join("\n");
+  const questions = ["Should the list sit directly below the tabs with a simple divider?", "Should details stay visible beside the list or open on demand?", "Should the width be shared by all projects?"];
+  const written = (open: string[]) => `Let people resize the event details.\n\n${open.length ? `## Open questions\n${open.map((question) => `- ${question}`).join("\n")}\n\n` : ""}## Acceptance checks\n${checks}\n`;
+  await resize(octave, 1200, 800);
+  await octave.row("Octave", "Agent diagnostics").click();
+  await reply(octave, file, "Let people resize the event details.", written(questions));
+  // This reply still runs while Handoff is open.
+  await start(octave, "The width is shared by all projects.");
+  await page.getByRole("button", { name: "Handoff", exact: true }).click();
+
+  const handoff = page.getByRole("dialog", { name: "Handoff" });
+  const notice = handoff.getByRole("region", { name: "Question notice" });
+  const approve = handoff.getByRole("button", { name: /^Approve &/ });
+  const heading = handoff.getByRole("heading", { name: "Open questions" });
+  const review = notice.getByRole("button", { name: "Review questions" });
+  const park = handoff.getByRole("button", { name: "Park for later" });
+  const article = handoff.locator("article");
+  const edit = async (change: (text: string) => string) => {
+    await handoff.getByRole("button", { name: "Edit brief" }).click();
+    const box = handoff.getByRole("textbox", { name: "Brief" });
+    await box.fill(change(await box.inputValue()));
+    // While editing, the button saves the text, and no question stands in its way.
+    await expect(notice).toHaveCount(0);
+    await handoff.getByRole("button", { name: /^Save changes/ }).click();
+    await expect(box).toHaveCount(0);
+  };
+
+  await test.step("the notice stays in view while the questions are not", async () => {
+    await expect(notice).toContainText("3 open questions block approval.Answer them in Brainstorm or park them here.");
+    await expect(approve).toBeDisabled();
+    await expect(approve).toHaveAccessibleDescription(/3 open questions block approval/);
+    await article.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await expect(heading).not.toBeInViewport();
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("question-notice-scrolled");
+  });
+
+  await test.step("the action leads to the heading", async () => {
+    await review.click();
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("question-notice-review");
+  });
+
+  await test.step("an answer that the agent writes down changes the count", async () => {
+    write(file, written(questions.slice(0, 2)));
+    await expect(notice).toContainText("2 open questions block approval.");
+    await octave.screenshot("question-notice-two");
+  });
+
+  await test.step("parking from the keyboard goes on with the next question, and then with the approval", async () => {
+    await park.first().focus();
+    await page.keyboard.press("Enter");
+    await expect(notice).toContainText("1 open question blocks approval.Answer it in Brainstorm or park it here.");
+    await expect(park).toBeFocused();
+    await octave.screenshot("question-notice-one");
+    await page.keyboard.press("Enter");
+    await expect(notice).toHaveCount(0);
+    await expect(approve).toBeEnabled();
+    await expect(approve).toBeFocused();
+    await expect(approve).toHaveAccessibleDescription("");
+    await octave.screenshot("question-notice-gone");
+  });
+
+  await test.step("an answer to the last question ends the notice too", async () => {
+    await edit((words) => `${words}\n\n## Open questions\n- ${questions[2]}\n`);
+    await expect(notice).toContainText("1 open question blocks approval.");
+    await expect(approve).toBeDisabled();
+    await edit((words) => words.replace(`- ${questions[2]}`, ""));
+    await expect(notice).toHaveCount(0);
+    await expect(approve).toBeEnabled();
+  });
+
+  await test.step("a low window keeps the notice in view as well", async () => {
+    await edit((words) => `${words}\n\n## Open questions\n- ${questions[2]}\n`);
+    await octave.app.evaluate(({ BrowserWindow }) => {
+      const [window] = BrowserWindow.getAllWindows();
+      window!.setMinimumSize(1, 1);
+      window!.setSize(507, 420);
+    });
+    await expect.poll(() => page.evaluate("innerWidth")).toBe(507);
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("question-notice-low-window");
+    await review.click();
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+  });
+  await octave.quit();
+});
+
+test("a handoff without a goal does not blame its open questions", async ({ lab }) => {
+  const octave = await lab.open("question-no-goal");
+  await octave.page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [fixtureIds.diagnostics, { ...emptyBrief, openQuestions: "Should the width be shared?" }] as const);
+  await octave.page.reload();
+  await octave.row("Octave", "Agent diagnostics").click();
+  await octave.page.getByRole("button", { name: "Handoff", exact: true }).click();
+  const handoff = octave.page.getByRole("dialog", { name: "Handoff" });
+  await expect(handoff.getByRole("button", { name: /^Generate handoff/ })).toBeDisabled();
+  await expect(handoff).toContainText("Should the width be shared?");
+  await expect(handoff.getByRole("region", { name: "Question notice" })).toHaveCount(0);
+  await octave.screenshot("question-notice-other-blocker");
   await octave.quit();
 });
