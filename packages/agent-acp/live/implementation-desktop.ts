@@ -177,7 +177,7 @@ const setup = "mkdir node_modules && echo installed > node_modules/shop";
 
 async function chooseAgent({ backendId, modelId, thinkingId }: AgentSelection) {
   if (await button("Change agent").isVisible()) await button("Change agent").click();
-  await choose(page, "Agent", { value: `agent:${backendId}` });
+  await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
   await choose(page, "Model", { value: modelId! }, 30_000);
   if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
 }

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { StartupError } from "../src/errors.ts";
-import { migrations } from "../src/migrations.ts";
+import { migrate, migrations } from "../src/migrations.ts";
 import { Store } from "../src/store.ts";
 
 let folder: string;
@@ -163,4 +163,21 @@ test("links alone never share repositories and unlinking revokes research access
   reopened.setLinks("d", ["q"]);
   expect(reopened.researchRoots("d")).toEqual(["/home-project"]);
   reopened.close();
+});
+
+test.each(["main", "investigation", "interrupted"])("upgrades the %s activity schema without losing records", version => {
+  const db = new DatabaseSync(":memory:");
+  const first = migrations.findIndex(sql => sql.includes("CREATE TABLE run_activity"));
+  const [activity, disabled, events] = migrations.slice(first);
+  const old = version === "main" ? [activity!, disabled!] : version === "investigation" ? [events!] : [events!, activity!];
+  migrate(db, [...migrations.slice(0, first), ...old]);
+  if (version === "main") db.exec("INSERT INTO disabled_agents VALUES ('codex')");
+  else db.exec("INSERT INTO knowledge_dates VALUES ('sample', 1, 123)");
+  migrate(db);
+  expect(db.prepare("SELECT activity_count,recorded,context_prefix FROM runs").all()).toEqual([]);
+  expect(db.prepare("SELECT * FROM run_activity").all()).toEqual([]);
+  expect(db.prepare("SELECT * FROM run_events").all()).toEqual([]);
+  expect(db.prepare("SELECT backend_id FROM disabled_agents").all()).toEqual(version === "main" ? [{ backend_id: "codex" }] : []);
+  expect(db.prepare("SELECT at_ms FROM knowledge_dates").all()).toEqual(version === "main" ? [] : [{ at_ms: 123 }]);
+  db.close();
 });

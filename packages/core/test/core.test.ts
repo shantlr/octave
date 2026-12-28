@@ -299,6 +299,7 @@ test("recent activity updates in place and leaves no history after a run", () =>
   expect(runOf("s")?.activity).toEqual([{ id: "a", title: call.title, status: "completed" }]);
   send({ type: "completed", sequence: 3 });
   expect(runOf("s")?.activity).toBeUndefined();
+  expect(core.handle({ type: "activity.list", runId: runOf("s")!.id })).toEqual([]);
   core.close();
 });
 
@@ -332,7 +333,7 @@ test("a start restores the last known catalog and asks no backend", () => {
   first.core.close();
 
   const calls: string[] = [];
-  const connector = { ...manual(() => {}), restoreCatalog: () => calls.push("restore"), refreshCatalog: () => calls.push("refresh") };
+  const connector = { ...manual(() => {}), restoreCatalog: () => calls.push("restore"), refreshCatalog: () => void calls.push("refresh") };
   const second = start({ connector });
   expect(calls).toEqual(["restore"]);
   second.core.handle({ type: "catalog.refresh" });

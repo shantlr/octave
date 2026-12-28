@@ -81,7 +81,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .project-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; height: 35px; padding: 0 7px 0 0; font-size: 14px; font-weight: 620; }
 .project-link span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: white; background: var(--tile); }
-.discussion-list { position: relative; }
+.discussion-list { position: relative; overflow-anchor: none; }
 .discussion-list .discussion { user-select: none; touch-action: pan-x; }
 .discussion[aria-keyshortcuts]:hover::after {
   content: ""; position: absolute; left: 1px; width: 8px; height: 12px;
@@ -93,7 +93,6 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion-list[data-moving] .held :is(.session-row, .discussion):not([aria-pressed="true"], :has(> [aria-pressed="true"])) { background-color: var(--paper); }
 .discussion-list .insertion { position: absolute; z-index: 2; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .discussion-list[data-moving] > li:not(.held) { transition: transform 150ms var(--ease-out); }
   .discussion-list[data-moving] > .held { transition: translate 180ms var(--ease-out); }
 }
 .discussion { width: 100%; height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 34px; position: relative; font-size: 13px; line-height: normal; color: var(--sub); text-align: left; }
@@ -220,11 +219,19 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .column h1, .blank h1 { font-size: 28px; line-height: 1.25; letter-spacing: -1px; margin-bottom: 24px; overflow-wrap: anywhere; }
 .earlier { display: flex; margin: 0 auto 24px; padding: 0 12px; font-size: 13px; }
 .system-prompt { margin: 12px 0 24px; font-size: 13px; }
-.system-prompt summary { width: fit-content; cursor: pointer; color: var(--sub); font-weight: 550; }
-.system-prompt summary:hover { color: var(--accent); }
+.system-prompt button { padding: 0; color: var(--sub); font-weight: 550; }
+.system-prompt button:hover { color: var(--accent); }
+.system-prompt button::before { content: ""; display: inline-block; border: 5px solid transparent; border-left: 8px solid currentColor; border-right: 0; margin-right: 5px; transition: transform 200ms ease; }
+.system-prompt button[aria-expanded="true"]::before { transform: rotate(90deg); }
+.system-prompt-panel { display: grid; grid-template-rows: 1fr; transition-property: grid-template-rows, visibility; transition-duration: 260ms; transition-timing-function: cubic-bezier(.25, .8, .25, 1); }
+.system-prompt-panel[inert] { grid-template-rows: 0fr; visibility: hidden; }
+.system-prompt-panel > div { min-height: 0; overflow: hidden; }
 .system-prompt p { margin: 10px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--side); white-space: pre-wrap; line-height: 1.6; user-select: text; }
 .first-thought { margin-top: -14px; color: var(--sub); font-size: 15px; }
 article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
+/* While a divider moves, turns out of view keep the height they had. Otherwise each frame would wrap the whole discussion again. */
+.thread article { contain-intrinsic-block-size: auto 500px; }
+body:has(.divider:active) .thread article { content-visibility: auto; }
 .request { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 24px; }
 .reply small { font-size: 12px; font-weight: 400; color: var(--sub); }
 .bubble { min-width: 0; padding: 12px 15px; border-radius: 15px 15px 4px; background: var(--bubble); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -433,6 +440,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .agent-popover { width: 340px; padding: 16px; position-area: top span-right; }
 .agent-popover { max-height: calc(100vh - 120px); overflow-y: auto; }
 .agent-popover small { display: block; margin-top: 12px; color: var(--sub); }
+.subscriptions:empty { display: none; }
 .subscriptions { margin-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
 .subscription { padding-top: 12px; }
 .subscription .line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--sub); }
@@ -464,6 +472,7 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .details dd { margin: 0; }
 
 .agent-fields { display: grid; gap: 10px; }
+.agent-fields .no-agents { margin: 0; text-align: left; white-space: normal; font-size: 12px; line-height: 1.5; font-weight: 400; color: var(--sub); }
 .field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; font-weight: 550; }
 .select, .dialog input:not([type]), .dialog textarea { width: 100%; padding: 0 11px; border: 1px solid #d9daea; border-radius: 9px; background: var(--paper); }
 .select { height: 38px; padding-right: 10px; display: flex; align-items: center; gap: 6px; text-align: left; font-weight: 400; }
@@ -702,7 +711,6 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
   box-shadow: 0 4px 14px #23165030, 0 1px 3px #24155830;
   white-space: nowrap;
 }
-.selection-actions::before { content: ""; position: absolute; right: 35px; height: 16px; width: 1px; background: #ffffff50; }
 .close-selected { height: 32px; border-radius: 18px; padding: 0 15px; }
 .close-selected:hover:enabled { background: #483698; }
 .clear-selection { width: 30px; height: 30px; margin-left: 3px; border-radius: 50%; font-size: 19px; line-height: 1; }

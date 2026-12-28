@@ -46,6 +46,30 @@ async function working() {
   return { ...all, discussionId, first: all.crew.workers[0]!, ended, turn };
 }
 
+test("completed activity separates counts, ordered calls and details by turn", async () => {
+  const { octave, crew, first, ended, turn } = await working();
+  const { runId } = first.run;
+  const call = { type: "activity", activityId: "a", tool: "Bash", title: "Check prices" } as const;
+  first.send({ ...call, status: "running" });
+  first.send({ ...call, activityId: "b", title: "Check sizes", status: "completed" });
+  first.send({ ...call, status: "failed", detail: "No prices found" });
+  first.reply();
+  await ended(1);
+  const second = await turn("Try again", () => crew.workers.at(-1)!.send({ ...call, status: "completed", detail: "Found two prices" }));
+  const snapshot = octave.workspace();
+  expect(snapshot.runs.find(run => run.id === runId)).toMatchObject({ activityCount: 2 });
+  expect(snapshot.runs.find(run => run.id === second)).toMatchObject({ activityCount: 1 });
+  expect(JSON.stringify(snapshot)).not.toMatch(/Check prices|No prices found|Found two prices/);
+  const actions = octave.core.handle({ type: "activity.list", runId });
+  expect(actions).toEqual([
+    { id: expect.any(String), title: "Check prices", status: "failed" },
+    { id: expect.any(String), title: "Check sizes", status: "completed" },
+  ]);
+  const actionId = actions[0]!.id;
+  expect(octave.core.handle({ type: "activity.detail", runId, actionId })).toContain("No prices found");
+  expect(octave.core.handle({ type: "activity.detail", runId: second, actionId })).toBeNull();
+});
+
 test("each turn keeps its own net changes, also of a file that a later one changes again", async () => {
   const { octave, discussionId, first, ended, turn, root } = await working();
   write(first.folder, { "price.txt": "10\n11\n", "new.txt": "one\ntwo\n", "undone.txt": "not for long\n" });

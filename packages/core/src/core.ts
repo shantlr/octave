@@ -5,6 +5,9 @@ import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
 import { randomUUID } from "node:crypto";
 import {
   findSelectionProblem,
+  resolveAgent,
+  unlessOff,
+  type AgentCatalog,
   isLive,
   isReviewCommand,
   storableText,
@@ -201,6 +204,7 @@ export class Core {
       record: options.record,
       change: (work) => this.#change(work),
       isBusy: () => this.#links.isBusy || this.#briefs.isAnyDrafting,
+      catalog: () => this.#catalog,
       ratesFor,
       onLive: () => void this.#refreshRates(),
       cancelTimeout: options.cancelTimeout ?? 5000,
@@ -245,7 +249,7 @@ export class Core {
       this.#change(() => {
         // A backend that is still being asked would otherwise look that way after the next start.
         if (catalog.backends.every(({ availability }) => availability.status !== "checking")) this.#store.saveCatalog(catalog);
-        return [{ type: "catalog.changed", catalog }];
+        return [{ type: "catalog.changed", catalog: this.#catalog }];
       });
       // One of them can have waited for this agent.
       this.#sendAllQueued();
@@ -256,6 +260,7 @@ export class Core {
       projectsFolder: options.projectsFolder,
       liveRunId: (discussionId) => this.#links.get(discussionId)?.runId ?? null,
       agent: options.agent,
+      catalog: () => this.#catalog,
       record: options.record,
       change: (work) => this.#change(work),
       ratesFor,
@@ -267,7 +272,7 @@ export class Core {
     this.#implementations = new Implementations({
       store: this.#store,
       record: options.record,
-      catalog: () => options.agent.catalog,
+      catalog: () => this.#catalog,
       runner: id => this.#links.get(id)?.connection?.ended,
       change: (work) => this.#change(work),
       submit: (message) => this.#submit({ ...message, origin: "user" }),
@@ -278,6 +283,7 @@ export class Core {
       store: this.#store,
       record: options.record,
       implementations: this.#implementations,
+      catalog: () => this.#catalog,
       change: (work) => this.#change(work),
       submit: (message) => this.#submit({ ...message, origin: "user", draft: { text: "", commentIds: [] } }),
       isBusy: (discussionId) => this.#isBusy(discussionId),
@@ -313,7 +319,7 @@ export class Core {
     switch (command.type) {
       case "workspace.get": {
         const snapshot = this.#store.snapshot();
-        return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, memorySettings: this.#memory.settings, runs: snapshot.runs.map((run) => this.#withLiveDetails(run)) };
+        return { sequence: this.#sequence, catalog: this.#catalog, ...snapshot, memorySettings: this.#memory.settings, runs: snapshot.runs.map((run) => this.#withLiveDetails(run)) };
       }
       case "draft.get":
         if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
@@ -335,7 +341,7 @@ export class Core {
       case "run.cancel":
         return this.#links.cancel(command.runId);
       case "catalog.refresh":
-        this.#options.agent.refreshCatalog();
+        void this.refreshCatalog();
         return null;
       case "request.answer":
         return this.#answer(command.runId, command.requestId, command.decision);
@@ -350,6 +356,10 @@ export class Core {
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return { status: "loaded", page: this.#store.history(discussionId, before) };
       }
+      case "activity.list":
+        return this.#store.listActivity(command.runId);
+      case "activity.detail":
+        return this.#store.activityDetail(command.runId, command.actionId);
       case "usage.get": {
         const usage = this.usageOf(command.runId);
         return usage ? { status: "loaded", usage } : { status: "rejected", reason: "unknown-run" };
@@ -429,10 +439,14 @@ export class Core {
       case "discussion.choose-agent":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setDiscussionAgent(id, command.agent));
       case "default-agent.save":
+        // A window can be behind. An agent that is off would otherwise come back as the default.
+        if (command.agent && !unlessOff(this.#catalog, command.agent)) return { status: "rejected", reason: "agent-off" };
         return this.#accept(() => {
           this.#store.saveDefaultAgent(command.agent);
           return [{ type: "default-agent.changed", defaultAgent: command.agent }];
         });
+      case "agent.set-enabled":
+        return this.#setAgentEnabled(command.backendId, command.isEnabled);
       case "model.pin":
         return this.#accept(() => {
           this.#store.setPinned(command.model, command.isPinned);
@@ -564,6 +578,42 @@ export class Core {
   /** What was captured in a discussion and what it cost, as counts and codes. */
   memoryStatus(discussionId: string) {
     return this.#memory.status(discussionId);
+  }
+
+  /** Resolves when every agent has said whether it can be used. */
+  async refreshCatalog(): Promise<null> {
+    await this.#options.agent.refreshCatalog();
+    return null;
+  }
+
+  /** What the agents report, with what the person decided about them. The only catalog that anything else may use. */
+  get #catalog(): AgentCatalog {
+    const disabled = this.#store.disabledAgents();
+    return { backends: this.#options.agent.catalog.backends.map((backend) => (disabled.has(backend.id) ? { ...backend, isOff: true } : backend)) };
+  }
+
+  #setAgentEnabled(backendId: string, isEnabled: boolean): CommandResults["agent.set-enabled"] {
+    const store = this.#store;
+    if (!this.#catalog.backends.some(({ id }) => id === backendId)) return { status: "rejected", reason: "unknown-agent" };
+    return this.#accept(() => {
+      const changes: WorkspaceChange[] = [];
+      if (!isEnabled) {
+        const defaults = { catalog: this.#catalog, defaultAgent: store.defaultAgent() };
+        // They would lose their agent together with the default that names it.
+        for (const discussion of store.followingDefault()) {
+          const agent = resolveAgent(defaults, store.findProject(discussion.homeProjectId)!, discussion);
+          if (agent?.backendId !== backendId) continue;
+          store.setDiscussionAgent(discussion.id, agent);
+          changes.push({ type: "discussion.changed", discussion: store.findDiscussion(discussion.id)! });
+        }
+        if (defaults.defaultAgent?.backendId === backendId) {
+          store.saveDefaultAgent(null);
+          changes.push({ type: "default-agent.changed", defaultAgent: null });
+        }
+      }
+      store.setAgentEnabled(backendId, isEnabled);
+      return [...changes, { type: "catalog.changed", catalog: this.#catalog }];
+    });
   }
 
   /** A subscription report from a discussion or a background check. */
@@ -727,7 +777,7 @@ export class Core {
     if (!discussion || !runId || isKnown || discussion.closedAt !== null || this.#isBusy(discussionId) || !waits) return this.#submit({ ...message, origin: "user" });
 
     if (this.#implementations.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
-    const problem = findSelectionProblem(this.#options.agent.catalog, selection);
+    const problem = findSelectionProblem(this.#catalog, selection);
     if (problem) return { status: "rejected", reason: problem };
     this.#steers.queue({ discussionId, runId, submissionId, text, draft }, selection);
     // Writing on is a decision to go on.
@@ -786,7 +836,7 @@ export class Core {
     if (this.#isBusy(discussionId)) return { status: "rejected", reason: "run-active" };
     if (this.#implementations?.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
     // A window can be behind, so the choice is checked again against what the backends offer now.
-    const problem = origin === "user" ? findSelectionProblem(this.#options.agent.catalog, selection) : undefined;
+    const problem = origin === "user" ? findSelectionProblem(this.#catalog, selection) : undefined;
     if (problem) return { status: "rejected", reason: problem };
 
     const runId = runIdFor(submissionId);
@@ -1160,9 +1210,14 @@ export class Core {
           this.#store.setEffectiveAgent(runId, { backendId: run.agent.backendId, ...message.effective });
           return [this.#runChanged(runId)];
         case "activity": {
-          const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
-          this.#store.recordRunEvent(runId, "tool", { id: message.activityId, tool: message.tool, title, status: message.status });
           const { check } = message;
+          const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
+          const item = { id: message.activityId, title, status: message.status };
+          this.#store.recordRunEvent(runId, "tool", { ...item, tool: message.tool });
+          if (this.#implementations.find(run.discussionId)) {
+            const output = check ? [check.exitCode === undefined ? "" : `Exit ${check.exitCode}`, check.output].filter(Boolean).join("\n") : message.detail;
+            this.#store.recordActivity(runId, item, storableText([output ? title : message.tool, output || title].join("\n")));
+          }
           if (check) {
             const checks = run.checks ?? [];
             const index = checks.findIndex(({ id }) => id === check.id);
@@ -1173,7 +1228,6 @@ export class Core {
             return [this.#runChanged(runId)];
           }
           const recent = this.#activity.get(runId) ?? [];
-          const item = { id: message.activityId, title, status: message.status };
           this.#activity.set(runId, [item, ...recent.filter(({ id }) => id !== item.id)].slice(0, 5));
           return [this.#runChanged(runId)];
         }
@@ -1341,8 +1395,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, quickReplies, checks, outage, pause } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, activityCount, quickReplies, checks, outage, pause } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

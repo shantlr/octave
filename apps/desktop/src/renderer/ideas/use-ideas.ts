@@ -64,7 +64,7 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
       const discussionId = `discussion-${crypto.randomUUID()}`;
       const created = await window.octave.ideas.start(discussionId, projectId, ideaIds).catch(() => undefined);
       if (created?.status !== "accepted") return onProblem((created && refusals[created.reason]) ?? "No discussion was started. Try again.");
-      const agent = resolveAgent(workspace.defaultAgent, project, { agent: null });
+      const agent = resolveAgent(workspace, project, { agent: null });
       const sent = agent && await sendDraft(discussionId, created.text, (id) =>
         window.octave.submitMessage(discussionId, id, created.text, agent),
       ).catch(() => undefined);

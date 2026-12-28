@@ -6,7 +6,7 @@ import { settingsKey } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
-import { resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project } from "@octave/contracts";
+import { resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary, type Project } from "@octave/contracts";
 import { useEffect, useEffectEvent, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
@@ -438,7 +438,7 @@ export function App() {
               disabled={coreStopped}
               discussion={discussion}
               workspace={detail}
-              agent={resolveAgent(detail.defaultAgent, project, discussion)}
+              agent={unlessOff(detail.catalog, resolveAgent(detail, project, discussion))}
               onBrief={(brief) => dispatch({ type: "brief", discussionId: discussion.id, brief })}
               onDecide={(decision) => {
                 setProblem("");
@@ -483,10 +483,11 @@ export function App() {
   );
 }
 
-/** The agent of the discussion where the work comes from, or that of its project. */
-function launchAgent({ defaultAgent, projects, discussions }: WorkspaceData, intent: LaunchIntent) {
+/** The agent of the discussion where the work comes from, or that of its project. New work never starts with one that is off. */
+function launchAgent(workspace: WorkspaceData, intent: LaunchIntent) {
+  const { catalog, projects, discussions } = workspace;
   const originId = intent.type === "brief" ? intent.revision.discussionId : intent.discussionId;
-  return resolveAgent(defaultAgent, projects.find(({ id }) => id === intent.projectIds[0])!, discussions.find(({ id }) => id === originId) ?? { agent: null });
+  return unlessOff(catalog, resolveAgent(workspace, projects.find(({ id }) => id === intent.projectIds[0])!, discussions.find(({ id }) => id === originId) ?? { agent: null }));
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */

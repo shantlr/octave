@@ -21,7 +21,7 @@ export type AgentMessage =
    */
   | { type: "session"; sequence: number; providerSessionId: string; effective: { modelId: string | null; thinkingId: string | null } | null }
   | { type: "text"; sequence: number; text: string; startsMessage?: boolean }
-  | { type: "activity"; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
+  | { type: "activity"; detail?: string; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
   | { type: "usage"; sequence: number; usage: RunUsage }
   /** Something only this backend has, such as a plan or a subagent, in the backend's own form. Bounded, but not checked for private text. */
   | { type: "native"; sequence: number; name: string; payload: unknown }
@@ -131,8 +131,8 @@ export interface AgentConnector {
   onCatalogChange(listener: (catalog: AgentCatalog) => void): void;
   /** Called once at startup with the last known catalog. Must not start a process. */
   restoreCatalog(cached: AgentCatalog): void;
-  /** Called when the user opens an agent choice, never at startup. Sends no prompt. */
-  refreshCatalog(): void;
+  /** Called when the user opens an agent choice, never at startup. Sends no prompt. A promise resolves when every agent has answered. */
+  refreshCatalog(): void | Promise<void>;
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection;
   /** Used instead of `connect` where it exists. Without it, nobody can write while the agent works. */
   connectSteerable?(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection;

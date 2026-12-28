@@ -1,4 +1,4 @@
-import { thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ResendSteerResult, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult, type UnavailableReason } from "@octave/contracts";
+import { configurableAgents, offeredAgents, thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ResendSteerResult, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult, type UnavailableReason } from "@octave/contracts";
 import { useEffect } from "react";
 import { Select } from "./select.tsx";
 
@@ -11,11 +11,21 @@ const unavailable: Record<UnavailableReason, string> = {
 };
 
 export const problems: Record<SelectionProblem, string> = {
+  "agent-off": "This agent is turned off. Turn it on in Settings → Agents, or choose another one.",
   "unknown-backend": "This agent is no longer offered. Choose another one.",
   "backend-unavailable": "Not available right now. Choose another agent, or open this choice to check again.",
   "unsupported-model": "This model is no longer offered. Choose another one.",
   "unsupported-thinking": "This thinking level is not offered for the model. Choose another one.",
 };
+
+/** Set while there is nothing to choose from, with the way out of it. */
+export function explainNoAgents(catalog: AgentCatalog) {
+  if (offeredAgents(catalog).length > 0) return undefined;
+  const agents = configurableAgents(catalog);
+  if (agents.some(({ availability, isOff }) => !isOff && (availability.status === "unchecked" || availability.status === "checking"))) return "Checking this Mac for agents…";
+  if (agents.some(({ availability }) => availability.status === "available")) return "No agent is enabled. Turn one on in Settings → Agents.";
+  return "No agent is ready to use. Settings → Agents shows what is missing.";
+}
 
 /** Why a message was not sent, and what to do about it. */
 export function explainRejection(result: Extract<SubmitResult, { status: "rejected" }>) {
@@ -99,12 +109,21 @@ interface AgentFieldsProps {
   onChange: (value: AgentSelection | string) => void;
 }
 
-/** Offers only what the backends report. A saved choice that disappeared stays visible until the user replaces it. */
+/** Only for a choice that was made before its agent went away. No list offers it. */
+function nameUnoffered(backend: AgentBackend | undefined, id: string) {
+  if (!backend) return `${id} (no longer offered)`;
+  if (backend.isOff) return `${backend.name} (turned off)`;
+  return backend.availability.status === "unavailable" ? `${backend.name} (${unavailable[backend.availability.reason]})` : backend.name;
+}
+
+/** Offers only agents that are ready and turned on. A saved choice that disappeared stays visible until the user replaces it. */
 export function AgentFields({ label = "Agent", hint, emptySelection, catalog, value, others, onChange }: AgentFieldsProps) {
   useEffect(() => void window.octave.refreshCatalog().catch(() => {}), []);
 
   const selection = typeof value === "string" ? undefined : value;
   const backend = catalog.backends.find((candidate) => candidate.id === selection?.backendId);
+  const offered = offeredAgents(catalog);
+  const noAgents = explainNoAgents(catalog);
   const levels = backend ? thinkingLevelsFor(backend, selection!.modelId) : [];
   const status = backend?.availability.status;
 
@@ -116,15 +135,12 @@ export function AgentFields({ label = "Agent", hint, emptySelection, catalog, va
         value={selection ? agentValue(selection.backendId) : (value as string)}
         options={[
           ...others,
-          ...catalog.backends.map(({ id, name, availability }) => ({
-            value: agentValue(id),
-            label: availability.status === "unavailable" ? `${name} (${unavailable[availability.reason]})` : name,
-            disabled: availability.status === "unavailable",
-          })),
-          ...(selection && !backend ? [{ value: agentValue(selection.backendId), label: `${selection.backendId} (no longer offered)` }] : []),
+          ...offered.map(({ id, name }) => ({ value: agentValue(id), label: name })),
+          ...(selection && !offered.some(({ id }) => id === selection.backendId) ? [{ value: agentValue(selection.backendId), label: nameUnoffered(backend, selection.backendId) }] : []),
         ]}
         onChange={(chosen) => onChange(chosen.startsWith(agentPrefix) ? { backendId: chosen.slice(agentPrefix.length), modelId: null, thinkingId: null } : chosen)}
       />
+      {noAgents && <p className="no-agents" role="status">{noAgents}</p>}
       <Options
         label="Model"
         options={backend?.models ?? []}

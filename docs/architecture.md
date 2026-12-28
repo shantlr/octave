@@ -100,6 +100,8 @@ See the [Electron app API](https://www.electronjs.org/docs/latest/api/app) for p
 
 Run the same offline fixture with one and three desktop instances on the target Mac. Measure total memory across the complete process trees including the core, idle CPU, cold launch to usable history, input latency during streaming and time to rerun an isolated test. Repeat with the same build mode, fixture and viewport. Use these measurements to catch regressions.
 
+[Resize performance](resize-performance.md) covers the frames while a divider moves.
+
 Use [recorded agent sessions and a shared live allowance](agent-testing.md) to make the experiment repeatable without multiplying subscription use by the number of instances.
 
 ## Parallel implementation boundaries

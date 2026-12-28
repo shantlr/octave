@@ -70,7 +70,7 @@ async function openDiscussion(selection: AgentSelection) {
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await page.getByRole("dialog", { name: "New discussion" }).waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Agent for this discussion" }).click();
-  await choose(page, "Agent", { value: `agent:${selection.backendId}` });
+  await choose(page, "Agent", { value: `agent:${selection.backendId}` }, 60_000);
   if (selection.modelId) await choose(page, "Model", { value: selection.modelId }, 30_000);
   if (selection.thinkingId) await choose(page, "Thinking level", { value: selection.thinkingId });
   await page.keyboard.press("Escape");

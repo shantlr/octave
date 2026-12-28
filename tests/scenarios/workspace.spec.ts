@@ -48,7 +48,7 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
   await test.step("a global default applies here", async () => {
     await page.keyboard.press("ControlOrMeta+,");
     await onlyDialog(octave, "Settings");
-    await choose(page, "Agent", "Sample agent");
+    await choose(page, "Default agent", "Sample agent");
     await choose(page, "Model", "Detailed");
     await choose(page, "Thinking level", "High");
     await octave.screenshot("04-settings-agents");
@@ -60,9 +60,9 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
     await octave.screenshot("storage");
     await settings.getByRole("button", { name: "Agents" }).click();
     // A backend without these controls clears them, and the first one does not get them back.
-    await choose(page, "Agent", "Sample without options");
+    await choose(page, "Default agent", "Sample without options");
     await expect(field(page, "Model")).toBeDisabled();
-    await choose(page, "Agent", "Sample agent");
+    await choose(page, "Default agent", "Sample agent");
     await expect(field(page, "Thinking level")).toHaveText("Default (Low)");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample agent");
@@ -77,6 +77,8 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
   });
 
   await test.step("the project overrides the default and goes back to it", async () => {
+    // Settings has a field of the same name, also while it fades out.
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
     await menu(octave, "Octave menu", "Project settings")();
     await expect(page.getByRole("form", { name: "Project settings" })).toBeVisible();
     await choose(page, "Default agent", "Sample without options");
@@ -193,7 +195,7 @@ test("a list of options works with the keyboard alone and says what it does", as
   const octave = await lab.open("select");
   const { page } = octave;
   const { keyboard } = page;
-  const agent = field(page, "Agent");
+  const agent = field(page, "Default agent");
   const model = field(page, "Model");
   const list = page.getByRole("listbox");
   /** What a screen reader announces: the option that the focused field points to. */
@@ -219,14 +221,14 @@ test("a list of options works with the keyboard alone and says what it does", as
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   });
 
-  await test.step("moving chooses nothing, and an option that is not available is passed over", async () => {
+  await test.step("moving chooses nothing, and an agent that is not ready is not offered", async () => {
     await press("Home");
     expect(await active()).toBe("Ask each time");
     await press("ArrowUp");
     expect(await active()).toBe("Ask each time");
     await press("PageDown", "ArrowDown");
     expect(await active()).toBe("Sample without options");
-    await expect(list.getByRole("option", { name: /not installed/ })).toBeDisabled();
+    await expect(list.getByRole("option")).toHaveText(["Ask each time", "Sample agent", "Sample without options"]);
     await octave.screenshot("20-select-open");
     await press("Escape");
     await expect(agent).toHaveText("Sample agent");
@@ -276,8 +278,6 @@ test("a list of options works with the keyboard alone and says what it does", as
     await agent.click();
     await expect(list).toHaveCount(0);
     await agent.click();
-    await list.getByRole("option", { name: /not installed/ }).click({ force: true });
-    await expect(list).toBeVisible();
     await page.getByRole("heading", { name: "Agents" }).click();
     await expect(list).toHaveCount(0);
     await expect(agent).toHaveText("Sample agent");
@@ -287,13 +287,13 @@ test("a list of options works with the keyboard alone and says what it does", as
 
   await test.step("inside the popover of the composer, only the list closes", async () => {
     await page.getByRole("button", { name: "Agent for this discussion" }).click();
-    await agent.click();
+    await field(page, "Agent").click();
     await octave.screenshot("21-select-in-popover");
     await press("Escape");
-    await expect(list).toHaveCount(0);
-    await expect(agent).toBeFocused();
+    await expect(page.getByRole("listbox", { name: "Agent", exact: true })).toHaveCount(0);
+    await expect(field(page, "Agent")).toBeFocused();
     await press("Escape");
-    await expect(agent).toHaveCount(0);
+    await expect(field(page, "Agent")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toBeFocused();
   });
   await octave.quit();
@@ -573,7 +573,7 @@ test("a dialog closes on a click outside and fades both ways", async ({ lab }) =
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
 
   // With a list open, a click outside closes only that list.
-  await field(page, "Agent").click();
+  await field(page, "Default agent").click();
   await expect(page.getByRole("listbox")).toBeVisible();
   await page.mouse.click(outside.x, outside.y);
   await expect(page.getByRole("listbox")).toHaveCount(0);
@@ -862,18 +862,15 @@ test("the lists of a new discussion open by shortcut, group their models and fol
     await expect(prompt).toBeFocused();
   });
 
-  await test.step("an agent that is not available keeps its models in view, but out of reach", async () => {
+  await test.step("an agent that is not available leaves the list, and only the chosen model stays in view", async () => {
     await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
     await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.refreshCatalog());
     await model.click();
-    const brief = line("Brief");
-    await expect(brief).toBeDisabled();
+    await expect(line("Brief")).toHaveCount(0);
+    const chosen = list.getByRole("group", { name: "Current model" }).getByRole("button", { name: /Detailed/ });
+    await expect(chosen).toBeDisabled();
     await octave.screenshot("discussion-model-unavailable");
-    await brief.click({ force: true });
-    await expect(list).toBeVisible();
-    await page.keyboard.press("Home");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
     await expect(line("Sample without options")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(model).toContainText("Detailed");
@@ -1395,8 +1392,63 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
   return { octave, page, row, confirmation, openTitles };
 }
 
+test("the system prompt moves messages with it and reverses without scrolling", async ({ lab }) => {
+  const octave = await lab.open("prompt-motion");
+  const { page } = octave;
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await octave.row("OES", "Passenger types").click();
+  const thread = page.getByTestId("thread");
+  const toggle = thread.getByRole("button", { name: "System prompt" });
+  await expect(thread.locator(".bubble").first()).toBeVisible();
+  await thread.evaluate(node => { node.scrollTop = 0; });
+  await octave.screenshot("prompt-closed");
+  const motion = await toggle.evaluate(async (button: any) => {
+    const panel = button.nextElementSibling;
+    const message = button.closest(".thread").querySelector(".bubble");
+    const height = () => panel.getBoundingClientRect().height;
+    const top = message.getBoundingClientRect().top;
+    const toggleAt = async (time: number) => {
+      button.click();
+      await Promise.resolve();
+      for (const animation of panel.getAnimations()) {
+        animation.pause();
+        animation.currentTime = time;
+      }
+      return height();
+    };
+    const middle = await toggleAt(80);
+    const reversed = await toggleAt(0);
+    for (const animation of panel.getAnimations()) animation.finish();
+    const closed = height();
+    let drift = 0;
+    const play = async () => {
+      button.click();
+      await Promise.resolve();
+      do {
+        await new Promise(resolve => (globalThis as any).requestAnimationFrame(resolve));
+        drift = Math.max(drift, Math.abs(message.getBoundingClientRect().top - top - height()));
+      } while (panel.getAnimations().length);
+      return height();
+    };
+    const full = await play();
+    const collapsed = await play();
+    return { middle, reversed, closed, full, collapsed, drift };
+  });
+  expect(motion.middle).toBeGreaterThan(0);
+  expect(motion.middle).toBeLessThan(motion.full);
+  expect(Math.abs(motion.reversed - motion.middle)).toBeLessThan(2);
+  expect(motion.closed).toBe(0);
+  expect(motion.collapsed).toBe(0);
+  expect(motion.drift).toBeLessThan(2);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(await toggle.evaluate(node => node.nextElementSibling!.getAnimations().length)).toBe(0);
+  await octave.screenshot("prompt-open");
+});
+
 test("bulk close floats over the list and clears without closing sessions", async ({ lab }) => {
-  const families = Array.from({ length: 16 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
+  const families = Array.from({ length: 28 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
   const { octave, page, row, openTitles } = await openFamilies(lab, families);
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
   const projects = page.locator(".projects");
@@ -1404,21 +1456,26 @@ test("bulk close floats over the list and clears without closing sessions", asyn
   const pill = page.locator(".selection-actions");
   const toggle = (topic: number) => row(`Topic ${topic}`).click({ modifiers: ["ControlOrMeta"] });
   const before = await openTitles();
-  await toggle(16);
+  await toggle(27);
   await expect(pill).toHaveCount(0);
   const list = (await projects.boundingBox())!;
   const first = await sessions.first().boundingBox();
-  await toggle(15);
+  await toggle(28);
   await expect(pill).toBeVisible();
   expect(await projects.boundingBox()).toEqual(list);
   expect(await sessions.first().boundingBox()).toEqual(first);
-  await toggle(15);
+  await toggle(28);
   await expect(pill).toHaveCount(0);
-  for (const topic of [15, 14, 13, 12]) await toggle(topic);
-  await expect(pill.locator(".close-selected")).toHaveText("Close 5 sessions");
+  await row("Topic 1").click({ modifiers: ["Shift"] });
+  await expect(pill.locator(".close-selected")).toHaveText("Close 28 sessions");
   const position = (await pill.boundingBox())!;
   expect(position.x + position.width / 2).toBeCloseTo(list.x + list.width / 2);
-  await octave.screenshot("bulk-floating");
+  for (const target of ["floating", "close-selected", "clear-selection"]) {
+    if (target !== "floating") await pill.locator(`.${target}`).hover();
+    expect(await pill.evaluate(node => (globalThis as any).getComputedStyle(node, "::before").content)).toBe("none");
+    expect(await pill.boundingBox()).toEqual(position);
+    await octave.screenshot(`bulk-${target}`);
+  }
   await projects.evaluate(node => { node.scrollTop = node.scrollHeight; });
   await expect(sessions.last()).toBeInViewport({ ratio: 1 });
   expect(await pill.boundingBox()).toEqual(position);
@@ -1587,6 +1644,70 @@ test("a brainstorm is selected, counted and deselected with its implementation s
   await octave.screenshot("family-close-review");
   await confirmation.getByRole("button", { name: "Close 2 sessions" }).click();
   await expect.poll(openTitles).toEqual(["Agent diagnostics", "Export", "Passenger types", "Search one"]);
+  await octave.quit();
+});
+
+test("dropping a session down the scrolled sidebar preserves neighbor motion", async ({ lab }) => {
+  const families = Array.from({ length: 20 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
+  const { octave, page, row } = await openFamilies(lab, families);
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const projects = page.locator(".projects");
+  await projects.evaluate(node => { node.scrollTop = 120; });
+  const titles = rows(octave, "Octave");
+  const order = await titles.allTextContents();
+  const top = async (title: string) => (await row(title).boundingBox())!.y;
+  const scroll = () => projects.evaluate(node => node.scrollTop);
+  const fixed = order[4]!;
+  const before = await top(fixed);
+  const held = order[5]!;
+  for (const distance of [1, 3]) {
+    const index = order.indexOf(held);
+    const neighbor = row(order[index + 1]!).locator("xpath=ancestor::li[1]");
+    const box = (await row(held).boundingBox())!;
+    const destination = await top(order[index + distance]!);
+    const x = box.x + box.width / 2;
+    await page.mouse.move(x, box.y + box.height / 2);
+    await page.mouse.down();
+    if (distance === 1) {
+      // Hold the neighbor partway through its glide even on a slow test runner.
+      await neighbor.evaluate(node => {
+        const observer = new node.ownerDocument.defaultView.MutationObserver(() => {
+          const motion = node.getAnimations()[0];
+          if (!motion) return;
+          observer.disconnect();
+          motion.pause();
+          motion.currentTime = 30;
+        });
+        observer.observe(node, { attributes: true, attributeFilter: ["style"] });
+      });
+    }
+    await page.mouse.move(x, destination + box.height / 2 - 5);
+    await expect(page.locator(".discussion-list[data-moving]")).toHaveCount(1);
+    if (distance === 3) {
+      await neighbor.evaluate(node => Promise.all(node.getAnimations().map((motion: any) => motion.finished)));
+      await octave.screenshot("sidebar-drag");
+    }
+    const y = (await neighbor.boundingBox())!.y;
+    expect(await top(held)).toBe(destination - 5);
+    await page.mouse.up();
+    const released = await top(held);
+    expect(released).toBeGreaterThanOrEqual(destination - 5);
+    expect(released).toBeLessThanOrEqual(destination);
+    expect(await top(fixed)).toBe(before);
+    expect(await scroll()).toBe(120);
+    expect((await neighbor.boundingBox())!.y).toBeCloseTo(y, 1);
+    expect(await neighbor.evaluate(node => node.getAnimations().map((motion: any) => motion.playState))).toEqual(distance === 1 ? ["paused"] : []);
+    if (distance === 1) await neighbor.evaluate(node => node.getAnimations()[0].play());
+    order.splice(index, 1);
+    order.splice(index + distance, 0, held);
+    await expect(titles).toHaveText(order);
+    await expect.poll(() => top(held)).toBe(destination);
+    await expect.poll(async () => (await neighbor.boundingBox())!.y).toBe(box.y);
+    expect(await top(fixed)).toBe(before);
+    expect(await scroll()).toBe(120);
+  }
+  await octave.screenshot("sidebar-dropped");
   await octave.quit();
 });
 

@@ -102,7 +102,7 @@ export function useStudio({ panes }: StudioOptions) {
     const project = snapshot.projects.find((item) => item.id === discussion?.homeProjectId);
     if (!comment || !discussion || !project) return false;
     const live = snapshot.runs.find((run) => run.discussionId === discussionId && isLive(run.status));
-    const agent = live?.agent ?? resolveAgent(snapshot.defaultAgent, project, discussion);
+    const agent = live?.agent ?? resolveAgent(snapshot, project, discussion);
     if (!agent) return false;
     const { revisionId, label, title, path } = comment;
     const text = await withRevision({ id: revisionId, discussionId }, { label, title, path }, renderMessage("", [], [], [comment]), agent.backendId);

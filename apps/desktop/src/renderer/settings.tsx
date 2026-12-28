@@ -1,7 +1,8 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { useEffect, useState } from "react";
 import { resolveAgent, type StorageUsage, type NotificationSettings, type AgentDefault, type Discussion, type Project } from "@octave/contracts";
-import { AgentFields, describeAgent } from "./agent-choice.tsx";
+import { describeAgent } from "./agent-choice.tsx";
+import { AgentSettingsPage } from "./agent-settings.tsx";
 import { Dialog, Icon, Tile } from "./controls.tsx";
 import { MemorySettingsPage } from "./knowledge/memory-settings.tsx";
 import { isUpdateAvailable, shortRevision } from "./updates/update-words.ts";
@@ -65,18 +66,7 @@ export function Settings(props: SettingsProps) {
         {page.section === "updates" && updates && <UpdatesPage updates={updates} />}
         {page.section === "notifications" && <Notifications />}
         {page.section === "memory" && <MemorySettingsPage workspace={workspace} memoryVersion={props.memoryVersion} disabled={props.coreStopped} />}
-        {page.section === "agents" && (
-          <>
-            <h2>Agents</h2>
-            <p className="lead">The default for every project that has none of its own. A reply that is under way keeps the choice it started with.</p>
-            <AgentFields
-              catalog={workspace.catalog}
-              others={[{ value: "ask", label: "Ask each time" }]}
-              value={workspace.defaultAgent ?? "ask"}
-              onChange={(value) => onDefaultAgent(typeof value === "string" ? null : value)}
-            />
-          </>
-        )}
+        {page.section === "agents" && <AgentSettingsPage workspace={workspace} disabled={props.coreStopped} onDefaultAgent={onDefaultAgent} />}
         {page.section === "projects" && !project && <ProjectList {...props} />}
         {project && <ProjectPage {...props} project={project} />}
         <p role="alert">{problem}</p>
@@ -157,7 +147,7 @@ function ProjectList({ workspace, onPage, onNewProject }: SettingsProps) {
 function ProjectPage({ project, workspace, onPage, onEditProject, onNewDiscussion, onOpen, onReopen, onIdeas }: SettingsProps & { project: Project }) {
   const discussions = workspace.discussions.filter(isIn(project));
   const open = discussions.filter(({ closedAt }) => closedAt === null);
-  const agent = resolveAgent(workspace.defaultAgent, project, { agent: null });
+  const agent = resolveAgent(workspace, project, { agent: null });
   return (
     <>
       <button className="quiet back" onClick={() => onPage({ section: "projects" })}>

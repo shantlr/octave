@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { backgroundTokenLimits, findSelectionProblem, type AgentQuota, type AgentSelection, type BackgroundSkip, type MemoryUsage, type RunUsage, type WorkspaceChange } from "@octave/contracts";
+import { backgroundTokenLimits, findSelectionProblem, type AgentCatalog, type AgentQuota, type AgentSelection, type BackgroundSkip, type MemoryUsage, type RunUsage, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage } from "../../agent.ts";
 import type { Record as RecordDiagnostic } from "../../diagnostics.ts";
 import type { RunRates } from "../../pricing/rates.ts";
@@ -23,6 +23,7 @@ interface Options {
   ledger: Ledger;
   checker: Checker;
   agent: AgentConnector;
+  catalog: () => AgentCatalog;
   record: RecordDiagnostic;
   change: (work: () => WorkspaceChange[]) => void;
   isBusy: () => boolean;
@@ -198,7 +199,7 @@ export class Reconciler {
     // The provider that has this discussion already. No other one ever takes its place.
     const selection = store.findRun(read.at(-1)!.runId)!.agent;
     if (!agent.connectIsolated || !agent.canIsolate?.(selection.backendId)) return "unsupported-backend";
-    if (findSelectionProblem(agent.catalog, selection)) return "backend-unavailable";
+    if (findSelectionProblem(this.#options.catalog(), selection)) return "backend-unavailable";
     if (store.quotas().some((quota) => quota.backendId === selection.backendId && isUsedUp(quota))) return "limit-reached";
     const { tokensPerJob = defaults.tokensPerJob } = this.#options.options;
     const tokenLimit = Math.min(tokensPerJob, this.#tokensPerDay - ledger.tokensSince(Date.now() - day));

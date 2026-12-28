@@ -1,0 +1,76 @@
+.turn-toggle, .turn-activity button {
+  margin-left: auto;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--side);
+  font-size: 12px;
+  line-height: normal;
+  color: var(--sub);
+}
+.turn-toggle { display: inline-flex; align-items: center; gap: 5px; line-height: 16px; white-space: nowrap; }
+.turn-toggle:hover, .turn-activity button:hover { color: var(--accent); }
+.turn-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.popover.turn-activity {
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  width: min(330px, 95vw);
+  margin-block: 6px;
+  padding: 14px;
+  box-shadow: 0 6px 28px #2021391a;
+}
+.turn-activity > div { display: flex; align-items: center; margin-bottom: 6px; }
+.turn-activity ul {
+  position: relative;
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+  overflow: auto;
+  max-height: min(210px, 45vh);
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  font-size: 12px;
+}
+.turn-activity li button {
+  display: grid;
+  grid-template-columns: 48px 1fr 14px;
+  align-items: center;
+  background: none;
+  text-align: left;
+  width: 100%;
+  padding: 6px 3px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.turn-activity li button:is(:hover, [aria-expanded=true]) { background: var(--side); color: var(--accent); }
+.turn-activity li span { color: var(--sub); }
+.turn-activity [data-state=failed] { color: var(--warning); }
+.turn-activity li button::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.4px 1.4px 0 0;
+  transform: rotate(45deg);
+}
+.turn-activity li button[aria-expanded=true]::after { transform: rotate(135deg); }
+.turn-activity pre { font: 11px/1.6 monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--side); padding: 9px; border-radius: 6px; margin: 4px 0 8px; }
+.turn-fold { display: grid; grid-template-rows: 1fr; }
+.turn-fold[inert] { grid-template-rows: 0fr; opacity: 0; }
+.turn-fold > div { min-height: 0; overflow: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .turn-activity {
+    transform-origin: top right;
+    opacity: 0;
+    transform: translateY(-4px) scale(.98);
+    transition: opacity 130ms ease, transform 160ms cubic-bezier(.2,.8,.2,1), display 160ms allow-discrete, overlay 160ms allow-discrete;
+  }
+  .turn-activity:popover-open {
+    opacity: 1;
+    transform: none;
+    transition-duration: 180ms, 220ms, 220ms, 220ms;
+    @starting-style { opacity: 0; transform: translateY(-4px) scale(.98); }
+  }
+  .turn-fold { transition: grid-template-rows 240ms cubic-bezier(.2,.75,.25,1), opacity 170ms ease; }
+  .turn-activity li button::after, .turn-toggle svg { transition: transform 190ms ease; }
+}

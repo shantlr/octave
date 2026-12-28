@@ -1,3 +1,4 @@
+import { TurnActivity } from "./turn-activity.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { entryOf, useEntryOrder, useRequests } from "./selectors.ts";
 import { Check } from "./check.tsx";
@@ -96,6 +97,7 @@ const EntryView = memo(function EntryView({ entryId, run, isLast, onHold, commen
       <div className="byline">
         <img src={icon} alt="" width="24" height="24" /> <strong>Octave</strong> <small>{agentName}</small>
         {isFinished && isLast && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}
+        {isLast && !!run.activityCount && <TurnActivity runId={run.id} count={run.activityCount} onHold={onHold} />}
       </div>
       <Markdown text={entry.text} entryId={entry.id} comments={comments} />
     </div>

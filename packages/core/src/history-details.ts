@@ -80,7 +80,13 @@ export function inspect(db: DatabaseSync, current: string, ids: string[], sectio
     const detail = () => {
       switch (section) {
         case "tools":
-          return recorded ? page("SELECT at_ms,json_extract(detail,'$.id') AS id,json_extract(detail,'$.tool') AS tool,json_extract(detail,'$.status') AS status,json_extract(detail,'$.title') AS title FROM run_events WHERE run_id=? AND kind='tool' ORDER BY rowid") : unavailable;
+          // Earlier implementations kept the final state per call without event times.
+          if (!recorded) {
+            const saved = db.prepare(`SELECT 1 FROM runs r JOIN implementations i ON i.discussion_id=r.discussion_id
+              WHERE r.id=? AND (r.activity_count IS NOT NULL OR EXISTS (SELECT 1 FROM run_activity WHERE run_id=r.id))`).get(id);
+            return saved ? page("SELECT NULL AS at_ms,call_id AS id,title,status FROM run_activity WHERE run_id=? ORDER BY run_activity.id") : unavailable;
+          }
+          return page("SELECT at_ms,json_extract(detail,'$.id') AS id,json_extract(detail,'$.tool') AS tool,json_extract(detail,'$.status') AS status,json_extract(detail,'$.title') AS title FROM run_events WHERE run_id=? AND kind='tool' ORDER BY rowid");
         case "timeline":
           return { ...page(`SELECT started_ms AS at_ms,'start' AS kind,NULL AS detail FROM runs WHERE id=?1
             UNION ALL SELECT at_ms,kind,detail FROM run_events WHERE run_id=?1

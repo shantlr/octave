@@ -1,6 +1,6 @@
 import { useRuns } from "../conversation/selectors.ts";
 import type { WorkspaceData } from "../workspace-state.ts";
-import { briefSections, type AgentSelection, type Brief, type BriefDraft, type BriefResults } from "@octave/contracts";
+import { briefSections, unlessOff, type AgentSelection, type Brief, type BriefDraft, type BriefResults } from "@octave/contracts";
 import { useEffect, useEffectEvent, useState } from "react";
 import { ensureSaved } from "../ideas/written-notes.ts";
 import { describeProblem } from "./words.ts";
@@ -25,7 +25,7 @@ export function useDraft({ discussionId, workspace, brief, agent, draft, onGener
   const [inspected, setInspected] = useState<Extract<BriefResults["brief.inspect"], { status: "loaded" }>>();
   const [problem, setProblem] = useState("");
   const [isStarting, setIsStarting] = useState(false);
-  const selection = chosen ?? agent;
+  const selection = unlessOff(workspace.catalog, chosen ?? null) ?? agent;
   const runs = useRuns(discussionId);
   const { decisions, catalog, ideas } = workspace;
   const { excludedDecisionIds, includedNoteIds } = brief;

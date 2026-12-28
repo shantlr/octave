@@ -2,7 +2,7 @@ import { useShortcuts } from "./ui/keys.ts";
 import type { AgentCatalog, AgentQuota } from "@octave/contracts";
 import { useState } from "react";
 import { summarizeQuota } from "./quota-text.ts";
-import { useQuotaTime } from "./subscriptions.tsx";
+import { trackedAgents, useQuotaTime } from "./subscriptions.tsx";
 import { AgentLogo } from "./agent-logo.tsx";
 import "./subscription-row.css";
 
@@ -11,7 +11,7 @@ export function SubscriptionRow({ catalog, quotas }: { catalog: AgentCatalog; qu
   const now = useQuotaTime();
   useShortcuts("interaction", open ? [{ key: "Escape", editing: true, run: () => setOpen(undefined) }] : []);
 
-  const providers = catalog.backends.filter(({ kind }) => kind === "live").sort((a, b) => a.id === "codex" ? -1 : b.id === "codex" ? 1 : 0);
+  const providers = trackedAgents(catalog, quotas).sort((a, b) => a.id === "codex" ? -1 : b.id === "codex" ? 1 : 0);
   if (!providers.length) return null;
   return (
     <section className="quota-row" aria-label="Subscription limits">

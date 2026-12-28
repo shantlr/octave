@@ -109,10 +109,13 @@ test("knowledge dates, sources and replacements are project scoped", () => {
 test("implementation history includes revisions, related discussions and distinguishes missing telemetry", () => {
   const app = start();
   const old = app.turn("Build", undefined, { agent: "codex" }).connection.run.runId;
+  const saved = app.turn("Review", undefined, { agent: "codex" }).connection.run.runId;
   const recent = app.turn("Check", undefined, { agent: "codex" }).connection.run.runId;
   app.core.close();
   const db = new DatabaseSync(join(folder, "octave.db"));
-  db.prepare("UPDATE runs SET recorded=NULL WHERE id=?").run(old);
+  db.prepare("UPDATE runs SET recorded=NULL,activity_count=NULL WHERE id=?").run(old);
+  db.prepare("UPDATE runs SET recorded=NULL,activity_count=1 WHERE id=?").run(saved);
+  db.prepare("INSERT INTO run_activity(run_id,call_id,title,status,detail) VALUES(?, 'a', 'Review', 'completed', '')").run(saved);
   db.exec(`
     INSERT INTO project_repositories(id,project_id,path,position) VALUES('repo','octave','sample',1);
     INSERT INTO implementations(id,launch_id,request,discussion_id,planning_discussion_id,repository_id,scope,base_ref,agent,created_at,base,status,setup_state)
@@ -133,7 +136,7 @@ test("implementation history includes revisions, related discussions and disting
   expect(first.items[0].content + section("brief", { revision: "brief", ...first.next }).items[0].content).toBe(markdown);
   expect(section("outcomes").items[0].status).toBe("started");
   expect(section("handoff").items[0].content).toContain("Build");
-  expect(JSON.parse(inspect!.call({ runIds: [old, recent], section: "tools" }).text).result)
-    .toMatchObject([{ tools: { unavailable: true } }, { tools: { items: [] } }]);
+  expect(JSON.parse(inspect!.call({ runIds: [old, recent, saved], section: "tools" }).text).result)
+    .toMatchObject([{ tools: { unavailable: true } }, { tools: { items: [] } }, { tools: { items: [{ id: "a", title: "Review", at_ms: null }] } }]);
   db.close();
 });

@@ -16,6 +16,7 @@
 .project-page .colors { margin: 0; gap: 10px; flex-wrap: wrap; }
 .project-page .colors input { width: 23px; height: 23px; outline-offset: 2px; outline-width: 2px; }
 .project-page .agent-fields .field small { display: block; color: var(--sub); font-size: 12px; font-weight: 400; }
+.project-page .no-agents { padding: 12px 19px; }
 .project-page .project-repo > .field { flex-wrap: nowrap; color: var(--accent); }
 .project-repo input[type=text] { flex: 1; min-width: 0; color: var(--ink); }
 .project-repo .delivery { padding: 0 19px 12px; }

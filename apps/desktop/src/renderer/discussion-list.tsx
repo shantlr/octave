@@ -31,7 +31,7 @@ interface Press {
 function rowStyle(id: string, { moving, rows }: Press) {
   if (!moving) return undefined;
   const gather = rows.gather.get(id);
-  if (gather === undefined) return { transform: `translateY(${shiftOf(rows, id)}px)` };
+  if (gather === undefined) return { translate: `0 ${shiftOf(rows, id)}px` };
   return { translate: `0 ${gather}px`, transform: `translateY(${rows.top - rows.home}px)` };
 }
 
@@ -96,25 +96,32 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
     return isSelected(id) ? isSelected : (other: string) => other === id;
   }
 
-  /** Ends a drag or a keyboard move. Without a new order, every row returns to its place. */
-  function settle(next = ids) {
-    const items = Array.from(list.current!.querySelectorAll(":scope > li:not(.insertion)"));
-    const tops = items.map((item) => item.getBoundingClientRect().top);
-    for (const item of items) {
+  // Neighbors use translate for their slot and animate only the remaining distance
+  // with transform. On drop the DOM takes over the slot without disturbing that animation.
+  function moveRows(selector: string, update: () => void, timing: KeyframeAnimationOptions) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      flushSync(update);
+      return;
+    }
+    const items = Array.from(list.current!.querySelectorAll(selector));
+    const positions = items.map(item => ({ item, top: item.getBoundingClientRect().top }));
+    flushSync(update);
+    const changed = positions.filter(({ item, top }) => Math.abs(item.getBoundingClientRect().top - top) > 0.01);
+    for (const { item } of changed) {
       for (const animation of item.getAnimations()) animation.cancel();
     }
-    // Keep each row at its current visual position across the DOM reorder,
-    // including neighbors still gliding when the pointer was released.
-    flushSync(() => {
+    const moves = changed.map(({ item, top }) => ({ item, delta: top - item.getBoundingClientRect().top }));
+    for (const { item, delta } of moves) {
+      if (delta) item.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }], timing);
+    }
+  }
+
+  /** Ends a drag or a keyboard move. Without a new order, every row returns to its place. */
+  function settle(next = ids) {
+    moveRows(":scope > li:not(.insertion)", () => {
       setDrag(undefined);
       if (next.join() !== ids.join()) onOrder(next.flatMap((id) => [id, ...(groups.get(id) ?? []).map((child) => child.id)]));
-    });
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      items.forEach((item, index) => {
-        const delta = tops[index]! - item.getBoundingClientRect().top;
-        if (delta) item.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }], { duration: 160, easing: "ease-out" });
-      });
-    }
+    }, { duration: 160, easing: "ease-out" });
   }
 
   return (
@@ -165,7 +172,12 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
                     const dy = event.clientY - drag.start;
                     if (!drag.moving && Math.abs(dy) < 4) return;
                     suppressClick.current = true;
-                    setDrag({ ...drag, moving: true, rows: dragBy(drag.rows, dy) });
+                    const rows = dragBy(drag.rows, dy);
+                    const move = () => setDrag({ ...drag, moving: true, rows });
+                    if (drag.moving && rows.to === drag.rows.to) move();
+                    else moveRows(":scope > li:not(.held, .insertion)", move, {
+                      duration: 150, easing: getComputedStyle(list.current!).getPropertyValue("--ease-out"),
+                    });
                   }}
                   onPointerUp={(event) => {
                     if (drag?.pointer !== event.pointerId) return;

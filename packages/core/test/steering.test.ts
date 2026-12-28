@@ -686,6 +686,24 @@ test("a delivery that nobody knows the outcome of holds later messages until the
   core.close();
 });
 
+test("a queued message for an agent that was turned off is kept for the person, and no new one is taken", async () => {
+  const { core, submit, steer, resend, connections, workspace, handle } = start();
+  const agent = submit("one");
+  agent.say("Working.");
+  lose(agent);
+  steer("a", "First");
+  handle({ type: "agent.set-enabled", backendId: "claude-code", isEnabled: false });
+  agent.tell({ type: "completed" });
+  await vi.waitFor(() => expect(workspace().steers).toMatchObject([{ id: "a", status: "queued", hold: "refused" }]));
+  expect(handle({ type: "message.submit", discussionId: diagnostics, submissionId: "b", text: "Second", selection: choice("claude-code"), draft: { text: "Second", commentIds: [] } })).toEqual({ status: "rejected", reason: "agent-off" });
+  expect(connections).toHaveLength(1);
+  // Another agent can take it, and so can this one once it is on again.
+  handle({ type: "agent.set-enabled", backendId: "claude-code", isEnabled: true });
+  expect(resend("a", null)).toEqual({ status: "accepted", duplicate: false });
+  expect(connections[1]!.run.prompt).toContain("First");
+  core.close();
+});
+
 test("after a stop or a pause, queued messages wait for the person, and one that is cancelled unsent holds nothing", async () => {
   const { core, submit, steer, resend, connections, workspace, handle } = start();
   const agent = submit("one");

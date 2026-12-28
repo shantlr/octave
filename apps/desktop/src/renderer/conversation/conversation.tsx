@@ -4,7 +4,7 @@ import { instructions } from "@octave/agent-acp/instructions";
 import { useThreadScroll } from "./use-thread-scroll.ts";
 import { MessageColumn } from "../file-preview.tsx";
 import { isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { BriefButton, BriefNotice } from "../brief/brief-notice.tsx";
 import type { BriefControl } from "../brief/use-brief.ts";
 import { CommentChips, useCommenting } from "../comments.tsx";
@@ -53,7 +53,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
   const { id } = discussion;
   const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(work => work.discussionId === id));
   const dispatch = useWorkspaceStore(state => state.dispatch);
-  const agent = resolveAgent(workspace.defaultAgent, project, discussion);
+  const agent = resolveAgent(workspace, project, discussion);
   const blocked = implementation && explainSilence(implementation);
   const activity = useDiscussionActivity(workspace, id);
   const { runs, steers, undelivered, queued, live, isSettling, backendName } = activity;
@@ -109,10 +109,9 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
           )}
           {runs.length === 0 && !implementation && discussion.isTitleProvisional && <p className="first-thought">Start with your first thought. The agent will suggest a title you can change at any time.</p>}
           {older === null && (
-            <details className="system-prompt">
-              <summary onClick={thread.preservePosition}>System prompt</summary>
-              <p>{implementation ? instructions.implementation : instructions.discussion}</p>
-            </details>
+            <SystemPrompt onFold={thread.preserveDuring}>
+              {implementation ? instructions.implementation : instructions.discussion}
+            </SystemPrompt>
           )}
           <MessageThread
             discussionId={id}
@@ -177,7 +176,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
           permissions={implementation ? project : undefined}
           discussion={discussion}
           agent={agent}
-          projectAgent={resolveAgent(workspace.defaultAgent, project, { agent: null })}
+          projectAgent={resolveAgent(workspace, project, { agent: null })}
           catalog={workspace.catalog}
           quotas={workspace.quotas}
           passageDraft={passageDraft}
@@ -194,5 +193,29 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
         />
       </div>
     </main>
+  );
+}
+
+function SystemPrompt({ children, onFold }: { children: string; onFold: (panel: Element) => void }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  return (
+    <div className="system-prompt">
+      <button
+        type="button"
+        aria-controls={id}
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          onFold(panel.current!);
+        }}
+      >
+        System prompt
+      </button>
+      <div className="system-prompt-panel" id={id} ref={panel} inert={!open}>
+        <div><p>{children}</p></div>
+      </div>
+    </div>
   );
 }

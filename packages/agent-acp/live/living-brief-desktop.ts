@@ -64,7 +64,7 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
   await button("Create discussion").waitFor({ state: "hidden" });
   if (!values.rehearse) {
     await button("Agent for this discussion").click();
-    await choose(page, "Agent", { value: `agent:${backendId}` });
+    await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
     if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
     if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
     await page.keyboard.press("Escape");

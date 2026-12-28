@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type RefObject } from "react";
-import { useResizableWidth } from "./resize.ts";
+import { ResizeHandle } from "./resize-handle.tsx";
 import "./right-pane.css";
 
 /** The conversation stays wide enough to read and write in. The styles keep to the same numbers. */
@@ -43,17 +43,11 @@ export function RightPane({ ref, label, resizeLabel, initialWidth, limits, onWid
   const frame = useRef<HTMLDivElement>(null);
   // Read before a field in the pane can take the focus.
   const [opener] = useState(() => document.activeElement);
-  const { width, dividerProps } = useResizableWidth({
-    label: resizeLabel,
-    initial: initialWidth,
-    limits,
-    side: "right",
-    save: onWidth,
-    room: () => {
-      const all = frame.current!.parentElement!.clientWidth;
-      return isOver(frame.current!) ? Math.max(smallest, all - inSight) : all - conversationWidth - 1;
-    },
-  });
+  const width = useRef(initialWidth);
+  const room = () => {
+    const all = frame.current!.parentElement!.clientWidth;
+    return isOver(frame.current!) ? Math.max(smallest, all - inSight) : all - conversationWidth - 1;
+  };
 
   const reportGone = useEffectEvent(onGone);
   useLayoutEffect(() => {
@@ -82,9 +76,9 @@ export function RightPane({ ref, label, resizeLabel, initialWidth, limits, onWid
   }, []);
 
   return (
-    <div ref={frame} className="right-pane" data-still={isStill || undefined} data-leaving={isLeaving || undefined} inert={isLeaving} style={{ "--width": `${width + 1}px` } as CSSProperties}>
-      <div className="divider" {...dividerProps} />
-      <aside ref={ref} aria-label={label} style={{ width }} {...rest}>
+    <div ref={frame} className="right-pane" data-still={isStill || undefined} data-leaving={isLeaving || undefined} inert={isLeaving} style={{ "--width": `${width.current}px` } as CSSProperties}>
+      <ResizeHandle className="divider" label={resizeLabel} width={width} pane={frame} property="--width" limits={limits} side="right" room={room} save={onWidth} />
+      <aside ref={ref} aria-label={label} {...rest}>
         {children}
       </aside>
     </div>

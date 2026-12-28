@@ -420,6 +420,47 @@ test("the catalog lists models with their own thinking levels, and sends no mess
   expect(fakes.flatMap(({ calls }) => calls.map(({ method }) => method)).filter((method) => ["prompt", "new"].includes(method))).toEqual([]);
 });
 
+test("an agent without an account counts as missing only when the person does not have it", async () => {
+  const find = async (identity: string | undefined, isInstalled: boolean) => {
+    const connector = new AcpConnector({ folder, isInstalled: () => isInstalled, start: () => fakeAdapter({ identity }).adapter });
+    // Resolves after the answer, so a window can tell what a check found.
+    await connector.refreshCatalog();
+    return connector.catalog.backends.map(({ availability }) => ("reason" in availability ? availability.reason : availability.status));
+  };
+  expect(await find("none", false)).toEqual(["not-installed", "not-installed"]);
+  expect(await find("api_key", false)).toEqual(["not-installed", "not-installed"]);
+  expect(await find("none", true)).toEqual(["signed-out", "signed-out"]);
+  // The copy that comes with the adapter does the work, so an account is enough.
+  expect(await find("account", false)).toEqual(["available", "available"]);
+});
+
+test("an adapter that does not start is not mistaken for a missing agent", async () => {
+  const connector = new AcpConnector({ folder, isInstalled: (id) => id === "codex", start: () => { throw new Error("no adapter"); } });
+  await connector.refreshCatalog();
+  expect(connector.catalog.backends.map(({ availability }) => availability)).toEqual([{ status: "unavailable", reason: "not-installed" }, { status: "unavailable", reason: "start-failed" }]);
+});
+
+test("a check that is under way is joined, and the next one asks again", async () => {
+  const identities = ["none", "account"];
+  const connector = new AcpConnector({ folder, start: () => fakeAdapter({ identity: identities[Math.floor((connector.stats.refreshes - 1) / 2)]! }).adapter });
+  await Promise.all([connector.refreshCatalog(), connector.refreshCatalog()]);
+  expect(connector.stats.refreshes).toBe(2);
+  expect(connector.catalog.backends.every(({ availability }) => availability.status === "unavailable")).toBe(true);
+  await connector.refreshCatalog();
+  expect(connector.catalog.backends.every(({ availability }) => availability.status === "available")).toBe(true);
+});
+
+test("what is known about an agent stands while it is checked again", async () => {
+  const connector = new AcpConnector({ folder, isInstalled: () => false, start: () => fakeAdapter({ identity: "none" }).adapter });
+  const states = () => connector.catalog.backends.map(({ availability }) => ("reason" in availability ? availability.reason : availability.status));
+  const first = connector.refreshCatalog();
+  expect(states()).toEqual(["checking", "checking"]);
+  await first;
+  const second = connector.refreshCatalog();
+  expect(states()).toEqual(["not-installed", "not-installed"]);
+  await second;
+});
+
 test("sample data never reaches a real agent, whatever its selection says", () => {
   const start = vi.fn(() => fakeAdapter(subscription).adapter);
   const live = new AcpConnector({ folder, start });
