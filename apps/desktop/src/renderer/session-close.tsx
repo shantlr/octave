@@ -90,7 +90,7 @@ export function useSessionClose(stopped: boolean) {
 function SessionActions({ session, stopped, request, children }: { session: Discussion; stopped: boolean; request: (session: Discussion) => void; children: ReactNode }) {
   const running = useWorkspaceStore(state => sessionStatus(state).busy.has(session.id));
   return (
-    <Menu label="Session actions" description={session.title} className="session-more" icon="•••" shortcuts={[noteKey, closeKey]}>
+    <Menu label="Session actions" description={session.title} className="session-more" icon={<Icon name="more" />} shortcuts={[noteKey, closeKey]}>
       {children}
       <button aria-keyshortcuts={ariaKeys(closeKey)} disabled={stopped || running} title={running ? "Stop the agent first" : undefined} onClick={() => request(session)}>
         <Icon name="close" /> Close <kbd aria-hidden>{label(closeKey)}</kbd>

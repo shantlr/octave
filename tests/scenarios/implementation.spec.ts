@@ -877,6 +877,12 @@ test("two agents implement in one repository at the same time, and a double clic
   const confirmation = dialog(octave, "Close discussion");
   await row(octave, "Agent diagnostics").hover();
   await expect(actions).toHaveCSS("opacity", "1");
+  const icon = actions.locator("svg");
+  expect(await icon.innerHTML()).toBe(await button(octave, "Octave menu").locator("svg").innerHTML());
+  const [actionsBox, iconBox] = [(await actions.boundingBox())!, (await icon.boundingBox())!];
+  expect(actionsBox).toMatchObject({ width: 24, height: 24 });
+  expect(iconBox.x + iconBox.width / 2).toBeCloseTo(actionsBox.x + 12, 1);
+  expect(iconBox.y + iconBox.height / 2).toBeCloseTo(actionsBox.y + 12, 1);
   await octave.screenshot("close-hover");
   await actions.click();
   await expect(close).toHaveText("Close C");
