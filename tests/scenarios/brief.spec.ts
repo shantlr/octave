@@ -586,6 +586,10 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
   await page.keyboard.press("Meta+Enter");
   await expect(preview(octave)).toContainText("Explain each stop.");
   await expect(permissions).toHaveText("Auto");
+  // An open question blocks approval.
+  await expect(page.getByText("1 open question blocks approval.")).toBeVisible();
+  await button(octave, "Park for later").click();
+  await expect(page.getByText("1 open question blocks approval.")).toHaveCount(0);
   await choose(page, "Project permissions", "Ask");
   await select(page, "Implementation model").click();
   await octave.screenshot("compact-model");

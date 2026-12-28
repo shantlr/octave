@@ -1270,6 +1270,8 @@ test("reorder discussions within one project without opening them", async ({ lab
   await again.page.keyboard.press("Escape");
   await again.page.mouse.up();
   await expect(rows(again, "Octave")).toHaveText(original.toReversed());
+  // The cancelled row glides back from the drop point. Grabbing it there would leave no distance to drag.
+  await expect.poll(() => bottom.evaluate((row) => row.closest("li").getAnimations().length)).toBe(0);
   await bottom.hover();
   await again.page.mouse.down();
   await again.page.mouse.move(x, y, { steps: 8 });

@@ -2074,6 +2074,8 @@ test("completed turn activity loads on demand and survives the next turn", async
   await octave.screenshot("turn-expanded");
   await expect(panel.locator("pre")).toContainText("Expected no matches for maple");
   const fold = panel.locator(".turn-fold").nth(2);
+  // Reversing a fold that is still opening shortens the transition, so 90 ms could already be its end.
+  await expect.poll(() => fold.evaluate(node => node.getAnimations().length)).toBe(0);
   const height = await fold.evaluate(node => node.clientHeight);
   const midway = await fold.evaluate(async node => {
     node.previousElementSibling.click();
