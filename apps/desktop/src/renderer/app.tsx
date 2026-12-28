@@ -3,7 +3,7 @@ import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
 import { resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
 import { NewDiscussionDialog } from "./new-discussion.tsx";
@@ -29,6 +29,9 @@ import "./review/associations.css";
 import "./review/review.css";
 import { Settings, type SettingsPage } from "./settings.tsx";
 import { Sidebar } from "./sidebar.tsx";
+import "./updates/updates.css";
+import { useUpdateNotice } from "./updates/use-update-notice.ts";
+import { useUpdates } from "./updates/use-updates.ts";
 import { useWorkspace } from "./workspace.ts";
 
 /** One dialog at a time. */
@@ -85,10 +88,16 @@ export function App() {
     if (isReady) void window.octave.reportReady();
   }, [isReady]);
 
-  useShortcuts("workspace", [{ ...settingsKey, editing: true, run: () => {
+  const openSettings = () => {
     const id = crypto.randomUUID();
     setOpened(current => replacePanel(current, { type: "settings", page: { section: "agents" } }, id));
-  } }]);
+  };
+  useShortcuts("workspace", [{ ...settingsKey, editing: true, run: openSettings }]);
+  // An open overlay blocks the key above, and macOS then offers the same key to the menu. It must not get past the overlay there.
+  const openFromMenu = useEffectEvent(() => {
+    if (!document.querySelector("dialog[open], :popover-open")) openSettings();
+  });
+  useEffect(() => window.octave.onOpenSettings(() => openFromMenu()), []);
 
   const setPanel = (next: Panel | undefined) => {
     const id = crypto.randomUUID();
@@ -161,6 +170,8 @@ export function App() {
     close();
     return true;
   };
+  const updates = useUpdates(instance?.canUpdate === true);
+  const updateNotice = useUpdateNotice(updates?.state, panel?.type === "settings" && panel.page.section === "updates");
   const panes = useDiscussionPanes();
   const knowledge = useKnowledge(panes);
   const replyKnowledge = useReplyKnowledge(selectedId, state.memoryVersion);
@@ -225,6 +236,7 @@ export function App() {
       <Sidebar
         initialWidth={workspace?.sidebarWidth ?? sidebarWidths.initial}
         instance={instance}
+        updateNotice={updateNotice}
         workspace={workspace}
         selectedId={ideasProject ? undefined : selectedId}
         projectId={ideasProject?.id ?? project?.id}
@@ -264,6 +276,7 @@ export function App() {
             coreStopped={coreStopped}
             isNew={discussion.id === createdId}
             isListShown={isListShown}
+            hasUpdateFailed={updateNotice?.status === "failed"}
             problem={problem || promptProblem(discussion.id) || ideas.unsentProblem(discussion.id)}
             ideas={ideas}
             studio={studio}
@@ -313,6 +326,7 @@ export function App() {
           {workspace && panel.type === "settings" && (
             <Settings
               revision={instance?.buildRevision}
+              updates={updates}
               page={panel.page}
               workspace={workspace}
               memoryVersion={state.memoryVersion}

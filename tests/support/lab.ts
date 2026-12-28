@@ -7,7 +7,7 @@ import type { ProfileKind, ScenarioName } from "@octave/contracts";
 import { runIdFor } from "@octave/core/ids";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { AgentControl, AgentStats } from "../../apps/desktop/src/core/protocol.ts";
-import type { AgentAccess, Launch } from "../../apps/desktop/src/main/launch.ts";
+import type { AgentAccess, Launch, UpdateSource } from "../../apps/desktop/src/main/launch.ts";
 import { electronPath, launchEnvironment, newId } from "../../tools/launch.ts";
 import { expectGone, isAlive, listeners, processTree } from "./processes.ts";
 import { readDiagnostics, writeReport, type ReportedInstance } from "./report.ts";
@@ -26,6 +26,7 @@ interface LaunchOptions {
   rendererUrl?: string;
   agents?: AgentAccess;
   askBeforeQuit?: boolean;
+  updates?: UpdateSource;
 }
 
 /** One running Octave with a real window. */
@@ -158,7 +159,7 @@ export class Lab {
     mkdirSync(join(this.root, "profiles"));
   }
 
-  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents }: LaunchOptions = {}): Launch {
+  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents, updates }: LaunchOptions = {}): Launch {
     return {
       profile: { id: profileId, root: join(this.root, "profiles", profileId), kind },
       launchId: `${this.run.id}-${newId()}`,
@@ -168,6 +169,7 @@ export class Lab {
       ...(askBeforeQuit !== undefined && { askBeforeQuit }),
       ...(rendererUrl !== undefined && { rendererUrl }),
       ...(agents && { agents }),
+      ...(updates && { updates }),
     };
   }
 

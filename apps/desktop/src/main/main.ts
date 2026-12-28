@@ -1,20 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { Notification } from "electron";
 import { notificationFor, parseSettings, readSettings } from "./notifications.ts";
 import { join } from "node:path";
 import { app, clipboard, dialog, protocol, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
 import studioInspector from "virtual:studio-inspector";
-import { designPolicy, attachment, channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type WorkspaceEvent } from "@octave/contracts";
+import { designPolicy, attachment, channels, hasDesignPolicy, InvalidCommandError, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type UpdateState, type WorkspaceEvent } from "@octave/contracts";
 import { imageTypeOf } from "@octave/core/image";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { attachmentMarker } from "../core/attachments.ts";
 import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
-import { launchVariable, parseLaunch, type Launch } from "./launch.ts";
+import { launchVariable, parseLaunch, type Launch, type UpdateSource } from "./launch.ts";
+import { macMenu, rebuildItem } from "./menu.ts";
 import { personalLaunch, prepareProfile, type ProfilePaths } from "./profile.ts";
+import { installedApp } from "./update-record.ts";
+import { Updates } from "./updates.ts";
 import { createWindow, focusWindow, isTrustedSender, pageAddress } from "./window.ts";
 
 /** A page that crashes again this soon would only keep crashing. */
@@ -42,6 +45,16 @@ function start() {
     return;
   }
   run(launch, paths);
+}
+
+const packagedRevision = () => app.getVersion().split("+").at(-1)!;
+
+/** A copy elsewhere, as in a test, must never replace the installed app. */
+function updateSource(launch: Launch): UpdateSource | undefined {
+  if (!app.isPackaged) return launch.updates;
+  if (process.platform !== "darwin" || !app.getPath("exe").startsWith(`${installedApp}/`)) return undefined;
+  const { checkout } = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as { checkout?: unknown };
+  return typeof checkout === "string" ? { checkout, revision: packagedRevision() } : undefined;
 }
 
 function run(launch: Launch, paths: ProfilePaths) {
@@ -87,6 +100,29 @@ function run(launch: Launch, paths: ProfilePaths) {
       if (window === opened) window = undefined;
       record("window.closed");
     });
+  };
+
+  const showUpdate = (state: UpdateState) => {
+    if (state.status === "failed") record("update.failed");
+    const item = Menu.getApplicationMenu()?.getMenuItemById(rebuildItem);
+    if (item) item.enabled = state.status !== "running";
+    window?.webContents.send(channels.updateChanged, state);
+  };
+  const source = updateSource(launch);
+  const updates = source && new Updates({ ...source, file: join(paths.data, "update.json"), logPath: join(paths.logs, "update.log"), onChange: showUpdate });
+  if (updates?.state.status === "restarted") record("update.restarted");
+  const rebuild = async () => {
+    record("update.started");
+    await updates?.start();
+    return null;
+  };
+
+  let isSettingsPending = false;
+  const openSettings = () => {
+    if (isStopping || !core) return;
+    openWindow();
+    if (isShown) window?.webContents.send(channels.openSettings);
+    else isSettingsPending = true;
   };
 
   const settingsPath = join(paths.data, "notifications.json");
@@ -226,7 +262,8 @@ function run(launch: Launch, paths: ProfilePaths) {
       return {
         profileId: profile.id,
         profileKind: profile.kind,
-        ...(app.isPackaged && { buildRevision: app.getVersion().split("+").at(-1)! }),
+        ...(app.isPackaged ? { buildRevision: packagedRevision() } : source && { buildRevision: source.revision }),
+        canUpdate: updates !== undefined,
         branch: launch.branch,
         launchId,
         scenario: launch.scenario,
@@ -243,6 +280,10 @@ function run(launch: Launch, paths: ProfilePaths) {
       if (pendingDiscussion) {
         window?.webContents.send(channels.notificationClicked, pendingDiscussion);
         pendingDiscussion = undefined;
+      }
+      if (isSettingsPending) {
+        window?.webContents.send(channels.openSettings);
+        isSettingsPending = false;
       }
       isShown = true;
       hasBeenReady = true;
@@ -269,6 +310,9 @@ function run(launch: Launch, paths: ProfilePaths) {
         () => ({ status: "failed" as const }),
       );
     }
+    if (command.type === "update.look") return updates ? updates.look() : null;
+    if (command.type === "update.start") return rebuild();
+    if (command.type === "update.open-log") return shell.openPath(join(paths.logs, "update.log")).then((problem) => ({ status: problem ? ("failed" as const) : ("opened" as const) }));
     if (command.type === "brief.export") return exportFile(command.fileName, command.text);
     if (command.type === "brief.export-folder") return exportHandoff(command);
     if (command.type === "design.export") return exportFile(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
@@ -352,10 +396,19 @@ function run(launch: Launch, paths: ProfilePaths) {
         "X-DNS-Prefetch-Control": "off",
       } });
     });
-    // Electron's own menu also has a File menu, whose only entry on macOS is Close Window with ⌘W. Octave has one window
-    // and no tabs, so that key would mostly be pressed by habit.
     if (process.platform === "darwin") {
-      Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }]));
+      Menu.setApplicationMenu(macMenu({
+        onSettings: openSettings,
+        ...(updates && {
+          onRebuild: () => {
+            if (isStopping || !core) return;
+            // Without a window, nobody would see how it goes.
+            if (!window) openWindow();
+            void rebuild();
+          },
+        }),
+      }));
+      if (updates) showUpdate(updates.state);
     }
     if (!launch.hidden) app.dock?.setIcon(join(import.meta.dirname, "icon.png"));
 

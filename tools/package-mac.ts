@@ -32,7 +32,8 @@ try {
   }
   run("iconutil", "-c", "icns", icons, "-o", join(resources, "electron.icns"));
   await buildDesktop(payload);
-  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "Octave", main: "main.js", type: "module", version: "0.0.0+" + revision }));
+  // The app builds its next version from the same checkout.
+  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "Octave", main: "main.js", type: "module", version: "0.0.0+" + revision, checkout: repositoryRoot }));
   // The ACP adapters and native terminal helper resolve their dependencies at runtime.
   const deploy = join(staging, "runtime");
   run("pnpm", "--filter", "@octave/desktop", "deploy", "--legacy", "--prod", "--offline", deploy);

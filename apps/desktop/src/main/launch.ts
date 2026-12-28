@@ -23,6 +23,14 @@ export interface Launch {
   agents?: AgentAccess;
   /** What a profile starts with where nobody has changed the settings of the memory. The installed app names nothing, and so has the defaults. */
   memory?: Partial<MemorySettings>;
+  /** Only for tests: stands in for the checkout and commit that an installed app was built from. */
+  updates?: UpdateSource;
+}
+
+/** Where the installed app came from, and so where its next build comes from. */
+export interface UpdateSource {
+  checkout: string;
+  revision: string;
 }
 
 export const launchVariable = "OCTAVE_LAUNCH";
@@ -45,7 +53,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -64,6 +72,7 @@ export function parseLaunch(json: string | undefined): Launch {
   return {
     ...(agents !== undefined && { agents: parseAgents(agents, kind as ProfileKind) }),
     ...(memory !== undefined && { memory: parseMemory(memory) }),
+    ...(updates !== undefined && { updates: parseUpdates(updates, kind as ProfileKind) }),
     profile: { id, root, kind: kind as ProfileKind },
     launchId,
     branch,
@@ -86,6 +95,12 @@ function parseAgents(value: unknown, kind: ProfileKind): AgentAccess {
   // Tests run often and without anyone watching.
   if (mode === "live" && kind === "development") return { mode };
   throw new LaunchError("The agent setting is not valid");
+}
+
+function parseUpdates(value: unknown, kind: ProfileKind): UpdateSource {
+  const { checkout, revision } = object(value);
+  if (kind !== "test" || typeof checkout !== "string" || typeof revision !== "string") throw new LaunchError("The update setting is not valid");
+  return { checkout, revision };
 }
 
 function parseMemory(value: unknown): Partial<MemorySettings> {
