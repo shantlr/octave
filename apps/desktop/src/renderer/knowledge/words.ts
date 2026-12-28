@@ -18,7 +18,9 @@ export function scopeOf({ scope }: Pick<KnowledgeItem, "scope">, projects: Proje
   }
 }
 
-export const kinds: Record<KnowledgeItem["kind"], string> = { decision: "Decision", preference: "Preference", problem: "Open problem", proposal: "Proposal", observation: "Background" };
+const kinds: Record<KnowledgeItem["kind"], string> = { decision: "Decision", preference: "Preference", problem: "Open problem", proposal: "Proposal", observation: "Background" };
+
+export const kindOf = ({ kind, state, isEvidence }: KnowledgeItem) => (isEvidence ? "On record" : state === "resolved" ? "Problem" : kinds[kind]);
 
 export const uses: Record<KnowledgeUse, string> = {
   new: "Goes with your message",
@@ -31,7 +33,7 @@ export const uses: Record<KnowledgeUse, string> = {
 /** For a message that was sent already. */
 export const pastUses: Record<KnowledgeUse, string> = { new: "Sent", changed: "Sent", known: "The agent had it", handoff: "Sent", ended: "Told that it no longer holds" };
 
-const states: Partial<Record<KnowledgeItem["state"], string>> = { tentative: "Not settled", deferred: "Set aside for later", abandoned: "Dropped", superseded: "Replaced" };
+const states: Partial<Record<KnowledgeItem["state"], string>> = { tentative: "Not settled", deferred: "Set aside for later", abandoned: "Dropped", superseded: "Replaced", resolved: "Solved" };
 
 export function whyNot({ item, reason }: KnowledgePreview["related"][number]) {
   if (reason === "unrelated") return "Not related to your message";

@@ -148,6 +148,8 @@ test("steering: a read message counts, an uncertain and a returned one never do,
   connection.say();
   const lost = app.steer(connection, "lost", "Remove the search field completely");
   connection.settle("lost", "steer-uncertain");
+  // Until the person decides about it, later messages stay in Octave.
+  app.core.handle({ type: "steer.resolve", steerId: "lost", choice: "discard" });
   const back = app.steer(connection, "back", "Colour every project icon red");
   connection.settle("back", "steer-returned");
   const read = app.steer(connection, "read", "Keep the project order stable");
@@ -393,5 +395,131 @@ test("a long discussion does not hold up the core when many items are reported",
   segment.mockRestore();
   expect(app.outcomes()).toEqual([...lines.map(() => "saved"), "agent-words", "agent-words"]);
   expect(long).toHaveLength(1);
+  app.core.close();
+});
+
+const offer = "Three directions for the comment overlay:\n\n1. **Gentle reveal**: the overlay fades in within 200 ms\n2. **Snap**: it appears at once\n\nAnd for the button:\n\n### Even simpler\nCommit with agent";
+/** The agent offers something, and the person chooses in the next message. */
+function choose(text: string, items: (ref: string) => unknown[], reply = offer) {
+  const app = start();
+  const first = app.submit("Suggest some directions");
+  first.say(reply);
+  first.complete();
+  return { app, ...app.turn(text, items) };
+}
+
+test.each([
+  ["Use the first mockup for the overlay", "Use the Gentle reveal entrance from the first mockup for the comment overlay"],
+  ["Use the even simpler wording", "Use the shorter ‘Even simpler’ wording for the commit button"],
+  ["Option 1 for the overlay please", "Use option 1 for the overlay"],
+])("“%s” is not settled while nobody can tell what it means", (quote, statement) => {
+  const { app, reply } = choose(quote, (ref) => [claim(ref, quote, { statement })]);
+  expect(reply).toMatchObject({ isError: true, text: expect.stringContaining("not settled") });
+  expect(app.outcomes()).toEqual(["unclear"]);
+  expect(app.states()).toEqual([`tentative: ${statement}`]);
+  app.core.close();
+});
+
+test("an agent that says what was chosen settles it", () => {
+  const app = start();
+  const first = app.submit("Suggest some directions");
+  first.say(offer);
+  first.complete();
+  const quote = "The first one";
+  const second = app.submit(quote);
+  const [ref] = refsIn(second.run.prompt);
+  expect(second.report(claim(ref!, quote, { statement: "Use the first mockup for the overlay" }))).toMatchObject({ isError: true });
+  expect(second.report(claim(ref!, quote, { statement: "The comment overlay fades in within 200 ms" }))).toMatchObject({ isError: false });
+  second.say();
+  second.complete();
+  expect(app.outcomes()).toEqual(["unclear", "replaced"]);
+  expect(app.states()[0]).toBe("active: The comment overlay fades in within 200 ms");
+  app.core.close();
+});
+
+test("a clear statement takes the place of the vague one from the same words", () => {
+  const app = start();
+  const first = app.submit("Suggest some directions");
+  first.say(offer);
+  first.complete();
+  const quote = "Use the first mockup for the overlay";
+  const second = app.submit(quote);
+  const [ref] = refsIn(second.run.prompt);
+  second.report(claim(ref!, quote));
+  second.report(claim(ref!, quote, { statement: "The comment overlay fades in within 200 ms" }));
+  second.say();
+  second.complete();
+  expect(app.outcomes()).toEqual(["unclear", "replaced"]);
+  expect(app.states()).toEqual([`superseded: ${quote}`, "active: The comment overlay fades in within 200 ms"].sort());
+  expect(app.core.memoryStatus("sidebar").gaps).toEqual([]);
+  app.core.close();
+});
+
+test("a clear statement also ends the older decision that the vague one was about", () => {
+  const app = start();
+  const old = "The comment overlay appears at once";
+  app.turn(old, (ref) => [claim(ref, old, { topic: "Overlay" })]);
+  const first = app.submit("Suggest some directions");
+  first.say(offer);
+  first.complete();
+  const quote = "Use the first mockup for the overlay";
+  const clear = "The comment overlay fades in within 200 ms";
+  const second = app.submit(quote);
+  const [ref] = refsIn(second.run.prompt);
+  second.report(claim(ref!, quote, { topic: "Overlay", corrects: old }));
+  expect(app.states()).toContain(`active: ${old}`);
+  second.report(claim(ref!, quote, { topic: "Overlay", statement: clear, corrects: old }));
+  second.complete();
+  expect(app.states()).toEqual([`active: ${clear}`, `superseded: ${old}`, `superseded: ${quote}`].sort());
+  app.core.close();
+});
+
+test("what no reply shows stays unsettled, however sure the agent is", () => {
+  const quote = "Use the first mockup for the overlay";
+  const { app } = choose(quote, (ref) => [claim(ref, quote, { statement: "Panels slide upwards with a purple shadow" })], "Here are the mockups.");
+  expect(app.states()).toEqual(["tentative: Panels slide upwards with a purple shadow"]);
+  app.core.close();
+});
+
+test("words that only look like a pointer are settled as before", () => {
+  const quotes = ["Label the button ‘Save draft’, and use that wording everywhere", "Preselect the second option in the menu", "Keep the previous version of a file when saving", "Use the ‘Save draft’ wording for the button", "Offer to take back the last draft", "A brief carries the approved mockup"];
+  const app = start();
+  for (const quote of quotes) app.turn(quote, (ref) => [claim(ref, quote, { topic: quote.slice(0, 20) })]);
+  expect(app.outcomes()).toEqual(quotes.map(() => "saved"));
+  app.core.close();
+});
+
+const slow = "Exports take minutes to finish";
+const reportSlow = (ref: string) => [claim(ref, slow, { kind: "problem", topic: "Exports" })];
+const solved = (ref: string, quote: string, more = {}) => claim(ref, quote, { kind: "problem", status: "solved", topic: "Exports", statement: "Exports are fast now", corrects: slow, ...more });
+
+test("a problem that the person calls solved is open no longer, and keeps its words", () => {
+  const app = start();
+  app.turn(slow, reportSlow);
+  const quote = "The slow exports have now been fixed, it doesn't happen anymore";
+  app.turn(quote, (ref) => [solved(ref, quote)]);
+  expect(app.outcomes()).toEqual(["saved", "solved"]);
+  expect(app.states()).toEqual([`resolved: ${slow}`]);
+  const asked = app.submit("What about exports?", { discussionId: "redesign" });
+  expect(asked.run.prompt).not.toContain(slow);
+  asked.complete();
+  // The same report again changes nothing, and only a later message can bring it back.
+  app.turn("Exports take minutes to finish again", (ref) => [claim(ref, "Exports take minutes to finish", { kind: "problem", topic: "Exports" })]);
+  expect(app.states()).toEqual([`active: ${slow}`, `resolved: ${slow}`]);
+  // The person can take it back by hand.
+  const item = app.items().find(({ state }) => state === "resolved")!;
+  expect(app.edit(item, { action: "undo" })).toBe("saved");
+  expect(app.states()).toEqual([`active: ${slow}`, `active: ${slow}`]);
+  app.core.close();
+});
+
+test("a decision, an approval or a wish leaves the problem open", () => {
+  const app = start();
+  app.turn(slow, reportSlow);
+  const plan = "Exports will run in the background";
+  app.turn(plan, (ref) => [claim(ref, plan, { topic: "Exports", corrects: slow })]);
+  for (const quote of ["Approved, the brief is good to go", "Exports should be fixed by this", "Is it fixed now?", "Exports are still not fixed", "Once it is solved we can go on"]) app.turn(quote, (ref) => [solved(ref, quote)]);
+  expect(app.outcomes()).toEqual(["saved", "saved", ...Array.from({ length: 5 }, () => "not-solved")]);
+  expect(app.states()).toEqual([`active: ${plan}`, `active: ${slow}`].sort());
   app.core.close();
 });

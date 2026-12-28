@@ -56,7 +56,7 @@ let page!: Page;
 const workspace = () => page.evaluate(() => (globalThis as unknown as Global).octave.getWorkspace());
 const usage = () => page.evaluate(() => (globalThis as unknown as Global).octave.memory.getUsage());
 const known = async (discussionId: string) => {
-  const result = await page.evaluate((id) => (globalThis as unknown as Global).octave.memory.preview(id, "", null), discussionId);
+  const result = await page.evaluate((id) => (globalThis as unknown as Global).octave.memory.preview(id, "How are exports, the archive and dates?", null), discussionId);
   if (result.status !== "loaded") throw new Error(result.reason);
   return result.preview.used.map(({ item }) => item.text);
 };

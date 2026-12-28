@@ -9,6 +9,7 @@ import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
 import { brainstorming, drafting, isolated, providers, researching, writing, writingMode, type Provider } from "./providers.ts";
 import { fetchQuota, remainingCooldown } from "./quota-refresh.ts";
 import { refreshInterval, type QuotaObservation } from "./quota-meters.ts";
+import type { Reach } from "./reach.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
 /** Without the numbering, which the connection adds. */
@@ -26,6 +27,8 @@ export interface AcpConnectorOptions {
   /** Milliseconds to collect text before it is sent on. */
   batchTime?: number;
   limits?: Partial<Limits>;
+  /** Whether the provider can be reached from here. Without it, only the agent itself can say that it lost its connection. */
+  reach?: Reach;
   onStats?: (run: AgentRun, stats: SessionStats) => void;
   /** Hears each new observation. An error in it is dropped, because quota information may never disturb a run. */
   onQuota?: (observation: QuotaObservation) => void;
@@ -247,6 +250,7 @@ export class AcpConnector implements AgentConnector {
       ...(released && { released }),
       ...(run.handoff && { handoff: describeHandoff(run.handoff) }),
       ...(limits && { limits }),
+      ...(this.#options.reach && !draft && !provider.isIsolated && { reach: () => this.#options.reach!(backendId) }),
       // An isolated request is offered no tool at all.
       ...(!provider.isIsolated && { tools: [...(run.tool ? [run.tool] : []), ...(run.historyTools ?? [])] }),
       onEvent: (event) => {
@@ -412,7 +416,7 @@ class TextBatch {
 function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (key: string) => string): Unnumbered<SteerableMessage> | { type: "disconnected" } {
   switch (event.type) {
     case "permission":
-      return { type: "permission", requestId: requestId(event.key), ...(event.canAllowSession && { canAllowSession: true }), title: event.title, detail: event.detail };
+      return { type: "permission", requestId: requestId(event.key), ...(event.canAllowSession && { canAllowSession: true }), title: event.title, detail: event.detail, ...(event.activityId !== undefined && { activityId: event.activityId }) };
     case "permission-expired":
       return { type: "request-expired", requestId: requestId(event.key) };
     case "session":

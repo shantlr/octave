@@ -4,7 +4,9 @@ import type { Store, StoredSession } from "../../store.ts";
 import type { MemoryFrame, MemoryItem, MemoryPort, MemoryRef } from "../contract.ts";
 import { refOf } from "./render.ts";
 import { decisionOf, hasException, knowledgeLimit, selectKnowledge, type Selected, type Selection } from "./select.ts";
-import { buildQuery, topicOf } from "./terms.ts";
+import { buildQuery, subjectOf } from "./terms.ts";
+import { ownWords } from "../capture/ledger.ts";
+import { titleOfLaunch } from "../../implementations/scope.ts";
 import { withhold, type Revoked } from "./withhold.ts";
 
 interface Host {
@@ -61,11 +63,15 @@ export class Recall {
     // Until the first message or the person names it, the title says nothing.
     const title = discussion.isTitleProvisional ? "" : discussion.title;
     // The mockup beside the message would bring in knowledge about mockups, whatever the message is about.
-    const words = withoutSelectedDesign(text);
-    const topic = topicOf(words, title);
-    const frame = store.memory.read(discussion.id, latest?.id ?? null, buildQuery(words, title));
+    // Octave wrote the sentence around the title of a launched brief.
+    const words = titleOfLaunch(text) ?? withoutSelectedDesign(text);
+    const earlier = store.memory.latestMessages(discussion.id).map((message) => titleOfLaunch(message) ?? ownWords(message));
+    const request = { message: words, title, earlier, projectName: store.projects().find(({ id }) => id === discussion.homeProjectId)?.name ?? "" };
+    const joining = subjectOf({ ...request, isJoining: true });
+    const query = [buildQuery(words, title), ...joining.search].join(" ");
+    const frame = store.memory.read(discussion.id, latest?.id ?? null, query);
     if (previous && !this.#mustRenew(discussion.id, previous, frame)) {
-      const selection = selectKnowledge({ ...sourceOf(frame), sent: sentOf(frame), decisions: this.#decisionsOf(frame), handedOver: [], topic, homeProjectId: discussion.homeProjectId, limit: knowledgeLimit });
+      const selection = selectKnowledge({ ...sourceOf(frame), sent: sentOf(frame), decisions: this.#decisionsOf(frame), handedOver: [], subject: subjectOf(request), returned: new Set(frame.withheld), homeProjectId: discussion.homeProjectId, limit: knowledgeLimit });
       if (selection.untold.length === 0) {
         const prompt = selection.text === "" ? text : [selection.text, messageMarker, text].join("\n\n");
         return { status: "ready", session: "continued", previous, prompt, knowledge: { ...selection, frame, revokedIds: new Set() } };
@@ -79,7 +85,7 @@ export class Recall {
     const handedOver = decisions.filter(({ status }) => status === "active");
     const required = handedOver.reduce((sum, decision) => sum + decision.text.length + decision.rationale.length, 0);
     const room = Math.max(0, defaultHandoffLimits.characters - required);
-    const selection = selectKnowledge({ ...sourceOf(frame), sent: new Map(), decisions: records.decisions, handedOver, topic, corrected: correctedIds(frame, told), homeProjectId: discussion.homeProjectId, limit: Math.min(knowledgeLimit, room) });
+    const selection = selectKnowledge({ ...sourceOf(frame), sent: new Map(), decisions: records.decisions, handedOver, subject: joining, corrected: correctedIds(frame, told), homeProjectId: discussion.homeProjectId, limit: Math.min(knowledgeLimit, room) });
     const knowledge = selection.text;
     const entries = withhold(allowed, selection.untold.map(({ id }) => ({ id, text: undefined, entryId: null, runIds: told.get(id)!.runIds, isCorrected: true })));
     // Decisions that do not fit are reported against the whole limit. Then there is no room for knowledge either.

@@ -56,16 +56,36 @@ export class Repository {
     this.#signal = signal;
   }
 
-  async changes(limit = maxFiles): Promise<Omit<RepositoryChanges, "files"> & { files: Omit<ChangedFile, "viewed">[] }> {
-    const { head, files, omitted, branch } = await this.#look(limit);
+  // Only the first automatic read may use the list. Manual refreshes always rescan.
+  #listing: { id: string; head: string | null; files: Change[]; twins: Set<string>; tree: WorkingTree } | undefined;
+
+  async changes(limit = maxFiles, listingId?: string): Promise<Omit<RepositoryChanges, "files"> & { files: Omit<ChangedFile, "viewed">[] }> {
+    const { head, files, omitted, branch, twins, tree } = await this.#look(limit);
+    if (listingId) this.#listing = { id: listingId, head, files, twins, tree };
     return { head, base: this.#base ?? null, branch, omitted, files: files.map(({ path, oldPath, status, version }) => ({ path, oldPath, status, version })) };
   }
 
   /** Undefined when the file is like the original. */
-  async file(path: string): Promise<Omit<ReviewFile, "isViewed"> | undefined> {
+  async file(path: string, listingId?: string): Promise<Omit<ReviewFile, "isViewed"> | undefined> {
+    const listing = this.#listing;
+    if (listing && listing.id === listingId) {
+      this.#listing = undefined;
+      const change = listing.files.find((file) => file.path === path);
+      if (change) {
+        const options = await this.#prepare();
+        if (listing.head === await this.#readHead(options)) {
+          const file = await this.#readChange(change, listing.head, listing.tree, options, listing.twins);
+          if (file.version === change.version) return file;
+        }
+      }
+    }
     const { head, files, tree, options, twins } = await this.#look(maxFiles, path);
     const change = files.find((file) => file.path === path);
-    if (!change) return undefined;
+    return change && this.#readChange(change, head, tree, options, twins);
+  }
+
+  async #readChange(change: Change, head: string | null, tree: WorkingTree, options: RepositorySettings, twins: Set<string>) {
+    const { path } = change;
     const maxBytes = isImageName(path) ? maxImageBytes : maxTextBytes;
     const [before, work] = await Promise.all([this.#blob(change.before, options, maxBytes), this.#readWork(tree, path, change.before, options, { withBytes: true, maxBytes, hasTwin: twins.has(path) })]);
     const after = describeWork(work);

@@ -73,3 +73,59 @@ export function holdsInGeneral(text: string, { start, end }: { start: number; en
   if (passing.test(around)) return false;
   return standing.test(around) || (isPersonal && taste.test(around) && !/\bhere\b/i.test(around));
 }
+
+const counted = "first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th";
+const ordinal = `${counted}|last|latter|former|other|previous|earlier|original|chosen|selected|approved|suggested|proposed|(?:more |less )?(?:simpler|shorter|longer|smaller|larger|bigger|darker|lighter)`;
+/** Only ever part of the talk about a design. */
+const sketch = "mock-?ups?|prototypes?|variants?|variations?|proposals?|concepts?";
+/** Can also be a part of the product, so these only count as the thing that was chosen. */
+const choice = "drafts?|options?|versions?|alternatives?|approach|directions?|designs?|wording|phrasing|ones?";
+const choosing = "use|uses|using|choose|chose|chooses|pick|picks|picked|take|prefer|prefers|preferred|like|likes|adopt|follow|implement|build|want|wants|go(?:es)? (?:with|for)|from|per";
+const pointers = [
+  new RegExp(`\\b(?:the|that|this|your|my) (?:${counted}) (?:[\\w-]+ )?(?:${sketch})\\b`, "i"),
+  new RegExp(`\\b(?:${choosing}) (?:the|that|this|your|my) (?:${ordinal}) (?:[\\w-]+ )?(?:${sketch}|${choice})\\b`, "i"),
+  new RegExp(`\\b(?:${choosing}) (?:that|this) (?:one|${sketch})\\b`, "i"),
+  /\b(?:[Oo]ption|[Vv]ariant|[Vv]ariation|[Mm]ock-?up|[Pp]roposal|[Dd]irection|[Cc]oncept|[Pp]rototype) (?:#?\d+|[A-Z]\d*)\b/,
+  /\bversion [A-Z]\d*\b/,
+  /[“"'‘][^”"'’\n]{1,60}[”"'’] (?:mock-?up|prototype|variant|variation|proposal|concept|option|version|direction|approach|design)\b/i,
+  /\b(?:as (?:discussed|suggested|proposed|agreed)|(?:mock-?up|prototype|variant|proposal|suggestion|option|design|wording) (?:above|below))\b/i,
+];
+const quotedWording = /[“"'‘]([^”"'’\n]{1,60})[”"'’] (?:wording|phrasing|copy|text)\b/gi;
+
+/**
+ * What a statement points at instead of saying it, such as “the first mockup”. Nobody can follow that outside of the discussion.
+ * `labels`: the names that replies gave to what they offered, because “the ‘Even simpler’ wording” is one, and “the ‘Save’
+ * wording” is the wording itself. Only knows English. Anything else passes.
+ */
+export function findPointer(statement: string, labels: ReadonlySet<string> = new Set()): string | undefined {
+  for (const pointer of pointers) {
+    const found = pointer.exec(statement);
+    if (found) return found[0];
+  }
+  return [...statement.matchAll(quotedWording)].find(([, name]) => labels.has(plain(name!)))?.[0];
+}
+
+/** The names in a reply that offers something: a heading, or the bold start of a line. */
+export function labelsIn(reply: string): string[] {
+  return reply.split("\n").flatMap((line) => {
+    const name = /^\s*#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1] ?? /^\s*(?:[-*+]\s+|\d+[.)]\s+)?\*\*(.+?)\*\*/.exec(line)?.[1];
+    const words = name === undefined ? "" : plain(name.replace(/^\s*(?:\d+[.)]|option \w+[:.])\s*/i, ""));
+    return words === "" ? [] : [words];
+  });
+}
+
+const bareChoice = new RegExp(`^\\W*(?:(?:the|that|this) )?(?:(?:${ordinal}|\\d+)(?: (?:${sketch}|${choice}))?|(?:option|variant|version|mock-?up) \\w+|(?:that|this) one)\\W*$`, "i");
+/** An answer that is nothing but the name of what was offered. */
+export const isBareChoice = (answer: string, labels: ReadonlySet<string>) => bareChoice.test(answer) || labels.has(plain(answer));
+
+/** Whether most of what a statement says is also in one of the texts. */
+export function restsOn(statement: string, source: string) {
+  const words = [...new Set(longWords(statement))];
+  const known = longWords(source);
+  return words.length > 0 && words.filter((word) => known.some((other) => isAkin(word, other))).length * 2 >= words.length;
+}
+
+const over = /\b(?:fixed|solved|resolved|gone|works|working|sorted|no longer|not (?:a|an) (?:problem|issue) any ?more|(?:happen|occur|appear|break|fail|crash|flicker)s? any ?more|stopped|disappeared)\b/i;
+const notOver = /\?|\b(?:not|isn['’]t|aren['’]t|never|nothing|hardly|barely) (?:\w+ )?(?:fixed|solved|resolved|gone|works|working|sorted)\b|\b(?:doesn|don|didn|won|can)['’]?t (?:work|stop|disappear)\b|\bstill\b|\b(?:should|must|needs?|(?:has|have|had) to|want|wants|could|can|would|will|if|once|when|until|unless|after|before|get|to) (?:\w+ ){0,4}(?:be |get |is |are |it['’]?s )?(?:fixed|solved|resolved|gone|sorted|working|works)\b|\b(?:brief|plan|proposal|design|mock-?up) (?:is|looks|was)\b/i;
+/** Whether the person says that a problem is over. A plan, a wish or an approval is not that. Only knows English. */
+export const saysSolved = (text: string) => over.test(text) && !notOver.test(text.replace(/\bnot (?:a|an) (?:problem|issue) any ?more\b/gi, "solved"));

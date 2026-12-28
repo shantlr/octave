@@ -257,7 +257,7 @@ function prepend<Item extends { id: string }>(page: Item[], items: Item[]) {
 
 function markUnread({ unread, selectedId, ideasAt, projectAt }: WorkspaceState, event: WorkspaceEvent) {
   // A message that did not arrive needs the person as much as a reply does.
-  const isBack = event.type === "steer.changed" && event.steer.status !== "pending";
+  const isBack = event.type === "steer.changed" && event.steer.status !== "pending" && (event.steer.status !== "queued" || event.steer.hold !== undefined);
   const discussionId = event.type === "entry.appended" ? event.discussionId : event.type === "entry.added" ? event.entry.discussionId : isBack ? event.steer.discussionId : undefined;
   return discussionId === undefined || (discussionId === selectedId && !ideasAt && !projectAt) || unread.has(discussionId) ? unread : new Set(unread).add(discussionId);
 }

@@ -7,7 +7,7 @@ import { Sql } from "./sql.ts";
 import { isAboutWork, wordsOf } from "./words.ts";
 
 type State = MemoryItem["state"];
-type Cause = "captured" | "superseded" | "written" | "corrected" | "withdrawn" | "undone" | "restored" | "observed";
+type Cause = "captured" | "superseded" | "written" | "corrected" | "withdrawn" | "undone" | "restored" | "observed" | "resolved";
 
 interface CurrentRow {
   id: string;
@@ -23,6 +23,7 @@ interface CurrentRow {
   sourceId: string;
   cause: Cause;
   position: number;
+  replacedBy: string | null;
   isEvidence: number;
 }
 
@@ -51,19 +52,22 @@ export interface NewItem {
   scope: MemoryScope;
   topic: string;
   kind: MemoryItem["kind"];
-  state: Exclude<State, "superseded" | "withdrawn">;
+  state: Exclude<State, "superseded" | "resolved" | "withdrawn">;
   text: string;
   evidence: DecisionEvidence;
   /** Of the message that it comes from. */
   position: number;
-  /** The item whose place it takes. */
-  replaces: MemoryRef | null;
+  /** The items whose place it takes. */
+  replaces: readonly MemoryRef[];
 }
 
 /** Enough to choose from, and few enough to read for each message. */
-export const readLimits = { matches: 40, standing: 80, others: 40, words: 32 } as const;
+export const readLimits = { matches: 40, standing: 300, others: 40, evidence: 40, words: 32, messages: 6 } as const;
 
-const currentColumns = `item.id, item.revision, item.scope, item.discussion_id AS discussionId, item.topic, item.kind, item.decision_id AS decisionId, item.state, item.text, item.source_id AS sourceId, item.cause, item.position,
+/** What Octave notes about approvals and implementations grows with every piece of work, so it never shares a limit with the rest. */
+const isEvidence = `EXISTS (SELECT 1 FROM memory_lifecycle_items WHERE item_id = item.id)`;
+
+const currentColumns = `item.id, item.revision, item.scope, item.discussion_id AS discussionId, item.topic, item.kind, item.decision_id AS decisionId, item.state, item.text, item.source_id AS sourceId, item.cause, item.position, item.replaced_by AS replacedBy,
   EXISTS (SELECT 1 FROM memory_lifecycle_items WHERE item_id = item.id) AS isEvidence,
   (SELECT json_group_array(project_id) FROM (SELECT project_id FROM memory_item_projects WHERE item_id = item.id ORDER BY project_id)) AS projectIds`;
 
@@ -141,11 +145,17 @@ export class MemoryStore implements MemoryPort {
       ...this.#current(discussionId, `item.state = 'active' AND item.kind IN ('decision', 'preference')`, readLimits.standing),
       ...this.#current(discussionId, `item.state = 'active' AND item.cause = 'corrected'`, readLimits.standing),
       // Also without a word in common, so that the person sees what was dropped. What an agent gets of it is decided later.
-      ...this.#current(discussionId, `item.state <> 'withdrawn'`, readLimits.others),
+      ...this.#current(discussionId, `item.state <> 'withdrawn' AND NOT ${isEvidence}`, readLimits.others),
+      ...this.#current(discussionId, `item.state <> 'withdrawn' AND ${isEvidence}`, readLimits.evidence),
       ...this.#sql.all<CurrentRow>(`SELECT ${currentColumns} FROM memory_current AS item WHERE item.id IN (SELECT value FROM json_each(?2)) AND ${visible}`, discussionId, JSON.stringify(needed)),
     ];
     const candidates = [...new Map(rows.map((row) => [row.id, toItem(row)])).values()];
     return { version: this.#version(discussionId, excludedIds), candidates, excludedIds, sent, withheld: sessionId === null ? [] : this.#withheld(sessionId), older };
+  }
+
+  /** Of the person, the newest first. */
+  latestMessages(discussionId: string) {
+    return this.#sql.all<{ text: string }>(`SELECT text FROM entries WHERE discussion_id = ? AND role = 'user' ORDER BY position DESC LIMIT ${readLimits.messages}`, discussionId).map(({ text }) => text);
   }
 
   source(discussionId: string, ref: MemoryRef) {
@@ -304,11 +314,18 @@ export class MemoryStore implements MemoryPort {
     this.#addItem(id, { scope, topic, kind, decisionId: null });
     const sourceId = this.#addSource(id, evidence.discussionId, { ...evidence, entryId: evidence.messageId, runId: evidence.reportedByRunId, position });
     this.#append({ id, revision: 0, topic }, { state, text, sourceId, cause: "captured" });
-    if (replaces) {
-      const old = this.#byId(replaces.id)!;
+    for (const replaced of replaces) {
+      const old = this.#byId(replaced.id)!;
       this.#append(old, { state: "superseded", text: old.text, sourceId: old.sourceId, cause: "superseded", replacedBy: id });
     }
     return { id, revision: 1 };
+  }
+
+  /** The person said that this problem is over. It keeps its words, for whoever asks about it later. */
+  resolve({ id }: MemoryRef, evidence: DecisionEvidence, position: number) {
+    const problem = this.#byId(id)!;
+    const sourceId = this.#addSource(id, evidence.discussionId, { ...evidence, entryId: evidence.messageId, runId: evidence.reportedByRunId, position });
+    this.#append(problem, { state: "resolved", text: problem.text, sourceId, cause: "resolved" });
   }
 
   /** Follows a decision that the person wrote or changed elsewhere. */
@@ -375,11 +392,13 @@ export class MemoryStore implements MemoryPort {
     const words = [...new Set(wordsOf(query))].slice(0, readLimits.words);
     if (!this.#hasIndex || words.length === 0) return [];
     try {
-      return this.#sql.all<CurrentRow>(
-        `SELECT ${currentColumns} FROM memory_index JOIN memory_current AS item ON item.id = memory_index.item_id
-         WHERE memory_index MATCH ?2 AND item.state <> 'withdrawn' AND ${visible} ORDER BY bm25(memory_index), item.position DESC LIMIT ${readLimits.matches}`,
-        discussionId,
-        words.map((word) => `"${word.replaceAll('"', '""')}"`).join(" OR "),
+      return [`NOT ${isEvidence}`, isEvidence].flatMap((which) =>
+        this.#sql.all<CurrentRow>(
+          `SELECT ${currentColumns} FROM memory_index JOIN memory_current AS item ON item.id = memory_index.item_id
+           WHERE memory_index MATCH ?2 AND item.state <> 'withdrawn' AND ${which} AND ${visible} ORDER BY bm25(memory_index), item.position DESC LIMIT ${readLimits.matches}`,
+          discussionId,
+          words.map((word) => `"${word.replaceAll('"', '""')}"`).join(" OR "),
+        ),
       );
     } catch {
       this.#hasIndex = false;
@@ -446,7 +465,7 @@ export class MemoryStore implements MemoryPort {
     const { state, text, sourceId } = item;
     if (edit.action === "withdraw") return state === "withdrawn" ? undefined : { state: "withdrawn" as const, text, sourceId, cause: "withdrawn" as const };
     if (item.cause === "captured" || item.cause === "written") return { state: "withdrawn" as const, text, sourceId, cause: "undone" as const };
-    if (item.cause !== "corrected" && item.cause !== "withdrawn") return undefined;
+    if (item.cause !== "corrected" && item.cause !== "withdrawn" && item.cause !== "resolved") return undefined;
     const before = this.#sql.get<{ state: State; text: string; sourceId: string }>(`SELECT state, text, source_id AS sourceId FROM memory_revisions WHERE item_id = ? AND revision = ?`, item.id, item.revision - 1)!;
     return { ...before, cause: "restored" as const };
   }
@@ -527,9 +546,9 @@ export class MemoryStore implements MemoryPort {
   }
 }
 
-function toItem({ id, revision, scope, discussionId, projectIds, topic, kind, decisionId, state, text, sourceId, isEvidence }: CurrentRow): MemoryItem {
+function toItem({ id, revision, scope, discussionId, projectIds, topic, kind, decisionId, state, text, sourceId, position, replacedBy, isEvidence }: CurrentRow): MemoryItem {
   const projects = JSON.parse(projectIds ?? "[]") as string[];
-  return { id, revision, scope: scopeOf(scope, discussionId, projects), topic, kind, state, text, sourceId, ...(decisionId !== null && { decisionId }), ...(isEvidence === 1 && { isEvidence: true as const }) };
+  return { id, revision, scope: scopeOf(scope, discussionId, projects), topic, kind, state, text, sourceId, position, ...(replacedBy !== null && { replacedBy }), ...(decisionId !== null && { decisionId }), ...(isEvidence === 1 && { isEvidence: true as const }) };
 }
 
 function scopeOf(kind: MemoryScope["kind"], discussionId: string | null, projectIds: string[]): MemoryScope {

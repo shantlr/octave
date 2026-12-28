@@ -1,14 +1,15 @@
 import type { Discussion } from "@octave/contracts";
+import { brainstormOf, isSelected, type Parents } from "./session-families.ts";
 
 export interface Family {
   session: Discussion;
-  /** Open implementation sessions that were not selected themselves. */
+  /** Open implementation sessions, which the person can still leave out. */
   children: Discussion[];
 }
 
 interface Status {
   workspace: { discussions: Discussion[] } | undefined;
-  parents: ReadonlyMap<string, string | null>;
+  parents: Parents;
   busy: ReadonlySet<string>;
 }
 
@@ -16,15 +17,18 @@ interface Status {
 export function planBulkClose({ workspace, parents, busy }: Status, selected: ReadonlySet<string>, checked: ReadonlySet<string>) {
   const open = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
   const byParent = Map.groupBy(open, ({ id }) => parents.get(id));
-  const sessions = open.filter(({ id }) => selected.has(id));
-  const families = sessions.map((session): Family => ({ session, children: byParent.get(session.id)?.filter(({ id }) => !selected.has(id)) ?? [] }));
+  const highlighted = open.filter(({ id }) => isSelected(id, selected, parents));
+  // A child of a selected brainstorm belongs to that family, also when it was picked first.
+  const sessions = highlighted.filter(({ id }) => !selected.has(brainstormOf(id, parents) ?? ""));
+  const standalone = new Set(sessions.map(({ id }) => id));
+  const families = sessions.map((session): Family => ({ session, children: byParent.get(session.id)?.filter(({ id }) => !standalone.has(id)) ?? [] }));
   // A running session keeps its whole family open, as closing it alone would.
   const closing = families.filter(({ session }) => !busy.has(session.id));
   const children = closing.flatMap(family => family.children);
   const idle = children.filter(({ id }) => !busy.has(id));
   const included = new Set(idle.filter(({ id }) => checked.has(id)).map(({ id }) => id));
   return {
-    sessions,
+    selectedCount: highlighted.length,
     families: closing,
     idle,
     included,

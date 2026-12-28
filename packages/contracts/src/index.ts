@@ -197,7 +197,7 @@ export const profileKinds = ["development", "test", "personal"] as const;
 export type ProfileKind = (typeof profileKinds)[number];
 
 export type SubmitResult =
-  | { status: "accepted"; runId: string; duplicate: boolean }
+  | { status: "accepted"; runId: string; duplicate: boolean; /** It waits behind other messages. `runId` is the run before it. */ isQueued?: true }
   | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | "workspace-unavailable" | /** Project knowledge kept changing, so nothing was saved or sent. */ "knowledge-changed" | SelectionProblem }
   /** A new agent session gets every active decision whole, and these need more characters than the limit allows. Nothing was saved or sent. */
   | { status: "rejected"; reason: "decisions-too-long"; characters: number; limit: number };

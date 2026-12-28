@@ -888,10 +888,9 @@ test("two agents implement in one repository at the same time, and a double clic
   await confirmation.getByText("Cancel").click();
   await test.step("bulk close skips running work and leaves unselected implementations open", async () => {
     await parent.click({ modifiers: ["ControlOrMeta"] });
-    await row(octave, "Remove what is old").click({ modifiers: ["ControlOrMeta"] });
     await page.locator(".close-selected").click();
     const bulk = dialog(octave, "Close selected sessions");
-    await expect(bulk).toContainText("1 running session will stay open.");
+    await expect(bulk).toContainText("1 running child session will stay open.");
     await bulk.getByRole("checkbox", { name: "Include 1 child session" }).uncheck();
     await bulk.getByRole("button", { name: "Close 1 session" }).click();
     await expect(parent).toHaveCount(0);
@@ -1189,7 +1188,10 @@ test("a crash repeats neither the setup nor the message", async ({ lab, agents }
   claude.init();
   claude.says("I started.");
   write(claude.folder, { "src/half.ts": "export const half = 1;\n" });
+  // Nobody can check this one, so the work does not go on by itself.
+  claude.usesTool("push", { name: "Bash", input: { command: "git push origin HEAD" } });
   await expect(octave.reply.last()).toHaveText("I started.");
+  await expect.poll(async () => (await workspace(octave)).runs.some(({ activity }) => activity?.some(({ title }) => title.includes("git push")))).toBe(true);
   octave.crashRunner();
   await octave.crash();
 
@@ -1208,7 +1210,7 @@ test("a crash repeats neither the setup nor the message", async ({ lab, agents }
     await expect(group).toBeVisible();
     for (const child of leftovers) await expect(group).toContainText(String(child.pid));
 
-    await expect(octave.page.getByText("Interrupted before the reply was finished. Nothing was sent again.")).toBeVisible();
+    await expect(octave.page.getByText("Octave cannot check whether it took effect")).toBeVisible();
     await expect(warning()).toContainText("You can keep prompting");
     await expect(row(octave, "Slow setup")).not.toContainText("Blocked");
     await octave.message.fill("What is in half.ts?");
@@ -1253,6 +1255,66 @@ test("a crash repeats neither the setup nor the message", async ({ lab, agents }
   await expect(warning()).toHaveCount(0, { timeout: 20_000 });
   expect(agents.claudes.flatMap(({ received }) => received)).toHaveLength(messages + 2);
   expect(readFileSync(counter, "utf8")).toBe("run\n");
+  expect(original(root)).toEqual(before);
+  await octave.quit();
+});
+
+test("an implementation whose agent ended goes on in its checkout, and asks again for what it may do", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const before = original(root);
+  let octave = await open(lab, agents, "goes-on", root);
+  const counter = join(lab.root, "setups.txt");
+  await openQuickFix(octave, "Add a currency");
+  await setUp(octave, `echo run >> '${counter}'`);
+  await start(octave);
+  const claude = await agents.claude("Add a currency");
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  claude.says("I add it.");
+  claude.usesTool("edit", { name: "Edit", input: { file_path: join(claude.folder, "src/price.ts"), old_string: "1", new_string: "2" } });
+  write(claude.folder, { "src/price.ts": "export const price = 2;\n" });
+  claude.toolEnds("edit");
+  const push = { name: "Bash", input: { command: "git push origin HEAD" } };
+  claude.usesTool("push", push);
+  void claude.asks("push", push);
+  await expect(octave.permission).toBeVisible();
+  const latest = async () => {
+    const { discussionId } = await implementationOf(octave, "Add a currency");
+    return (await workspace(octave)).runs.findLast((run) => run.discussionId === discussionId)!;
+  };
+  const { id } = await latest();
+  octave.crashRunner();
+  await octave.app.close();
+
+  // The desktop is closed, and the work goes on.
+  const next = await agents.claude((text) => text.includes("Your last turn ended early"));
+  const rest = await next.message(1);
+  expect(next).toMatchObject({ folder: claude.folder, resumed: claude.sessionId, mode: claude.mode });
+  expect(rest.text).toMatch(/Do not repeat them: \[.*price\.ts/);
+  expect(rest.text).not.toContain("git push");
+  next.takes(rest);
+  next.init();
+  next.usesTool("push", push);
+  const decision = next.asks("push", push);
+  octave = await lab.open("goes-on", { agents: agents.access });
+  // The menu of a row covers its middle while the pointer is above it.
+  await row(octave, "Add a currency").dispatchEvent("click");
+  // The first request is over, and only the new one can be answered.
+  const deny = octave.permission.getByRole("button", { name: "Deny" });
+  await expect(deny).toHaveCount(1);
+  await deny.click();
+  expect(await decision).toMatchObject({ behavior: "deny" });
+  next.toolEnds("push");
+  next.says("The currency is there.");
+  next.result([rest], 100);
+  next.idle();
+  await expect(octave.reply.last()).toHaveText("The currency is there.");
+  await expect(button(octave, "Stop")).toBeHidden();
+  expect(await latest()).toMatchObject({ id, status: "completed" });
+  expect(agents.claudes.flatMap(({ received }) => received)).toHaveLength(2);
+  expect(readFileSync(counter, "utf8")).toBe("run\n");
+  expect(readFileSync(join(claude.folder, "src/price.ts"), "utf8")).toContain("2");
   expect(original(root)).toEqual(before);
   await octave.quit();
 });
@@ -1697,6 +1759,66 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   expect(claude.folder).not.toBe(root);
   expect((await workspace(octave)).implementations).toHaveLength(1);
 });
+
+for (const [size, checks] of [["short", 2], ["long", 60]] as const) {
+  test(`the handoff keeps a ${size} brief in place while it fades out`, async ({ lab, agents }) => {
+    const octave = await open(lab, agents, `fade-${size}`, createApp(lab));
+    const { page } = octave;
+    await button(octave, "Handoff").click();
+    await button(octave, "Edit brief").click();
+    await page.getByRole("textbox", { name: "Brief" }).fill(`Show the currency next to each price.\n\n## Acceptance checks\n${Array.from({ length: checks }, (_, index) => `- Price ${index + 1} shows its currency.`).join("\n")}`);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(button(octave, "Approve & start")).toBeEnabled();
+
+    const handoff = page.locator("dialog.compact-brief");
+    const scrolled = await handoff.locator("article").evaluate((article) => {
+      article.scrollTop = 200;
+      return article.scrollTop;
+    });
+    expect(scrolled).toBe(size === "long" ? 200 : 0);
+    // Offsets leave out the scale of the fade.
+    const layout = () => handoff.evaluate((element) => ({
+      size: [element.offsetWidth, element.offsetHeight],
+      parts: [...element.querySelectorAll(":scope > :is(header, article, footer)")].map((part: any) => [part.localName, part.offsetLeft, part.offsetTop, part.offsetWidth, part.offsetHeight]),
+      scrolled: element.querySelector("article")!.scrollTop,
+    }));
+    const before = await layout();
+    expect(before.parts.map(([name]) => name)).toEqual(["header", "article", "footer"]);
+    await octave.screenshot(`handoff-${size}-open`);
+
+    // Holds the fade from its first frame, so the test does not depend on timing.
+    await handoff.evaluate((element) => {
+      const hold = () => {
+        if (element.open) return element.ownerDocument.defaultView!.requestAnimationFrame(hold);
+        for (const animation of element.getAnimations({ subtree: true })) animation.pause();
+        element.dataset["held"] = "";
+      };
+      hold();
+    });
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(handoff).toHaveAttribute("data-held");
+    const opacities: number[] = [];
+    for (const time of [0, 16, 40, 100, 175, 240]) {
+      opacities.push(await handoff.evaluate((element, currentTime) => {
+        for (const animation of element.getAnimations({ subtree: true })) animation.currentTime = currentTime;
+        return Number(element.ownerDocument.defaultView!.getComputedStyle(element).opacity);
+      }, time));
+      expect(await layout(), `${time} ms into the fade`).toEqual(before);
+      const folder = process.env["OCTAVE_SCREENSHOTS"];
+      if (folder && time === 40) await page.screenshot({ path: join(folder, `handoff-${size}-fading.png`) });
+    }
+    expect(opacities[0]).toBe(1);
+    expect(opacities).toEqual(opacities.toSorted((a, b) => b - a));
+    expect(opacities.at(-1)).toBeLessThan(0.1);
+    await handoff.evaluate((element) => {
+      for (const animation of element.getAnimations({ subtree: true })) animation.play();
+    });
+    await expect(handoff).toHaveCount(0);
+    const claude = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
+    await claude.message(1);
+    await octave.quit();
+  });
+}
 
 test("reopening an active implementation keeps its checkout until the runner releases it", async ({ lab, agents }) => {
   const original = await open(lab, agents, "active", createApp(lab));

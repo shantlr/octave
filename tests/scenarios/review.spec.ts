@@ -987,3 +987,69 @@ test("project page confirms typed paths and checks picked folders for Git and du
   await expect(page.getByLabel("Repository path")).toHaveCount(1);
   await expect(path).toHaveValue(root);
 });
+
+test("slow Review keeps the list usable and ignores late file and repository replies", async ({ lab }) => {
+  const root = createRepository(join(lab.root, "shop"), { "README.md": "Sample" });
+  write(root, { "src/search/filter.ts": "first", "src/search/query.ts": "second", "src/search/results.ts": "third", "src/search/search.ts": "fourth", "src/search/sort.ts": "last" });
+  const empty = createRepository(join(lab.root, "site"), { "README.md": "Sample" });
+  const octave = await lab.open("loading");
+  await octave.row("Octave", "Agent diagnostics").click();
+  await addRepositories(octave, "Octave", root, empty);
+  const page = await openReview(octave);
+  await octave.app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    ipcMain.removeHandler("octave:command");
+    let first = true;
+    ipcMain.handle("octave:command", async (event, input) => {
+      const result = await original(event, input);
+      if (input.type === "review.files" && first) {
+        first = false;
+        await new Promise(resolve => ipcMain.once("list", resolve));
+      }
+      if (input.type === "review.file") {
+        if (input.path.endsWith("results.ts")) return { status: "rejected", reason: "failed" };
+        if (input.path.endsWith("filter.ts") || input.path.endsWith("sort.ts")) await new Promise(resolve => ipcMain.once(input.path, resolve));
+      }
+      return result;
+    });
+  });
+  const release = async (name: string) => {
+    await expect.poll(() => octave.app.evaluate(({ ipcMain }, key) => ipcMain.listenerCount(key), name)).toBe(1);
+    await octave.app.evaluate(({ ipcMain }, key) => ipcMain.emit(key), name);
+  };
+  const choose = async (name: string) => {
+    await page.getByRole("combobox", { name: "Repository" }).click();
+    await page.getByRole("option", { name }).click();
+  };
+  const capture = async (name: string) => {
+    const folder = process.env["OCTAVE_SCREENSHOTS"];
+    if (folder) await page.locator(".review").screenshot({ path: join(folder, name + ".png") });
+  };
+  const busy = page.locator('.workspace[aria-busy="true"]');
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await choose("shop");
+  await expect(busy).toContainText("Finding changed files…");
+  await expect.poll(() => page.evaluate("document.querySelector('.workspace').getAnimations({ subtree: true }).some(a => a.animationName === 'review-loading' && a.currentTime > 0)")).toBe(true);
+  await capture("finding");
+  await release("list");
+  await expect(busy).toContainText("Loading diff…");
+  await capture("loading");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(() => page.evaluate("document.querySelector('.workspace').getAnimations({ subtree: true }).some(a => a.animationName === 'review-loading')")).toBe(false);
+  await fileRow(page, "query.ts").click();
+  await expect(code(page)).toContainText("second");
+  await release("src/search/filter.ts");
+  await expect(busy).toHaveCount(0);
+  await capture("ready");
+  await expect(code(page)).toContainText("second");
+  await fileRow(page, "results.ts").click();
+  await expect(codePane(page)).toContainText("Git could not read this repository.");
+  await expect(busy).toHaveCount(0);
+  await fileRow(page, "sort.ts").click();
+  await expect(busy).toContainText("Loading diff…");
+  await choose("site");
+  await expect(page.getByRole("heading", { name: "No changes" })).toBeVisible();
+  await release("src/search/sort.ts");
+  await expect(busy).toHaveCount(0);
+  await expect(code(page)).toHaveCount(0);
+});

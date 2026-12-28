@@ -11,7 +11,9 @@ import { Preview } from "./preview.tsx";
 import { CanvasButton, CloseButton, type ScreenProps } from "./studio-parts.tsx";
 import { designsOf, lookAt } from "./studio-state.ts";
 import { useFrameEscape } from "./use-frame-escape.ts";
-import type { StudioControl, Viewport } from "./use-studio.ts";
+import type { StudioControl } from "./use-studio.ts";
+import { VersionTabs } from "./version-tabs.tsx";
+import { WidthControl } from "./width-control.tsx";
 
 interface StudioProps {
   discussion: Discussion;
@@ -93,12 +95,6 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
   );
 }
 
-const viewportNames: Record<Viewport, { name: string; title: string }> = {
-  pane: { name: "Pane", title: "As wide as this pane" },
-  desktop: { name: "Desktop", title: "1280 pixels wide, made smaller to fit" },
-  phone: { name: "Phone", title: "390 pixels wide" },
-};
-
 function Revision({ discussionId, designs, revision, control, disabled, comments, onCanvas, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onCanvas: () => void; onSend: () => void }) {
   const isCommenting = control.comments.isOn(discussionId) && !disabled;
   const label = designs.label(revision);
@@ -114,33 +110,8 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
   return (
     <>
       <header>
-        <Menu
-          label={`${label}, revisions of direction ${direction.letter}`}
-          className="outline revision-button"
-          icon={
-            <>
-              {label} <Icon name="down" />
-            </>
-          }
-        >
-          {direction.revisions.toReversed().map((other) => (
-            <button key={other.id} type="button" aria-current={other === revision} onClick={() => control.open(other)}>
-              {designs.label(other)}
-              <small>{[other === newest && "newest", designs.approvedIds.has(other.id) && "approved"].filter(Boolean).join(", ")}</small>
-            </button>
-          ))}
-          <button type="button" className="apart" disabled={disabled} onClick={() => control.startPaste(discussionId)}>
-            Paste HTML…
-          </button>
-        </Menu>
         <h2 title={revision.title}>{revision.title}</h2>
-        <div className="viewports" role="group" aria-label="Preview width">
-          {(Object.keys(viewportNames) as Viewport[]).map((name) => (
-            <button key={name} type="button" title={viewportNames[name].title} aria-pressed={control.viewport === name} onClick={() => control.setViewport(name)}>
-              {viewportNames[name].name}
-            </button>
-          ))}
-        </div>
+        <WidthControl control={control} />
         <button type="button" className="outline comment-toggle" aria-label="Comment" aria-pressed={isCommenting} aria-keyshortcuts="C" title="Comment on parts of the mockup (C)" disabled={disabled} onClick={() => control.comments.setOn(discussionId, !isCommenting)}>
           <Icon name="comment" /> <span>Comment</span>
         </button>
@@ -180,6 +151,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
           );
         }}
       </Preview>
+      <VersionTabs designs={designs} revision={revision} control={control} />
     </>
   );
 }

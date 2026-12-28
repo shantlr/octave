@@ -5,6 +5,7 @@ import type { AgentQuota, Decision } from "@octave/contracts";
 import type { AgentRun, SteerableMessage } from "@octave/core";
 import type { CoreSettings } from "./protocol.ts";
 
+type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : never;
 export type Approvals = { scope: string; commands: string[] };
 export type Job = { settings: CoreSettings; run: AgentRun; approvals?: Approvals | undefined };
 export type Command =
@@ -15,9 +16,37 @@ export type Command =
 export type Output =
   | { type: "approvals"; approvals: Approvals }
   | { type: "message"; message: SteerableMessage }
+  /** The worker ended before the work did. `isUnsent` when the prompt never left Octave. */
+  | { type: "lost"; how: "ended" | "exited"; isUnsent?: true }
+  /** Written before the answer goes to the agent, so nobody takes a tool that may have run for one that still waited. */
+  | { type: "answered"; requestId: string }
+  /** What the next worker goes on with. */
+  | { type: "continues"; session: string; done: string[]; cutOff: string[] }
   | { type: "quota"; quota: AgentQuota }
   | { type: "offered"; name: string }
   | { type: "call"; name: string; input: unknown };
+
+/** How the work goes on when a worker ended early. It is missing in the journal of an older version, which is only read then. */
+export interface Recovery {
+  /** Workers that went on with the work of another one. */
+  round: number;
+  /** Of those, how many followed a worker that ended without an outage. */
+  exits: number;
+  /** Rounds in a row that lasted only a moment. */
+  brief: number;
+  /** The first output of this round comes after this one. */
+  mark: number;
+  /** Attempts that belong to earlier rounds. */
+  base: number;
+  /** The last command that a worker has taken. It may have reached the agent. */
+  taken: number;
+  /** When the last worker took over, in milliseconds. */
+  started: number;
+  /** The leader of the process group of the last agent. */
+  provider: number;
+  /** Octave was told that there is no connection. */
+  offline: number;
+}
 
 export interface State {
   supervisor: number;
@@ -80,6 +109,9 @@ export class Journal {
           closed INTEGER DEFAULT 0, done INTEGER DEFAULT 0, job TEXT);
         CREATE TABLE commands(id INTEGER PRIMARY KEY, body TEXT, result TEXT);
         CREATE TABLE output(id INTEGER PRIMARY KEY, body TEXT, result TEXT);
+        CREATE TABLE recovery(round INTEGER DEFAULT 0, exits INTEGER DEFAULT 0, brief INTEGER DEFAULT 0, mark INTEGER DEFAULT 0,
+          base INTEGER DEFAULT 0, taken INTEGER DEFAULT 0, started INTEGER DEFAULT 0, provider INTEGER DEFAULT 0, offline INTEGER DEFAULT 0);
+        INSERT INTO recovery DEFAULT VALUES;
         PRAGMA user_version=1`);
       this.db.prepare("INSERT INTO state(job) VALUES (?)").run(JSON.stringify(job));
     }
@@ -91,6 +123,35 @@ export class Journal {
 
   state() {
     return this.db.prepare("SELECT supervisor, runner, attempts, retry, dispatched, cancelled, closed, done FROM state").get() as unknown as State;
+  }
+
+  /** Undefined for a journal from before there was any recovery. */
+  recovery() {
+    if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'recovery'").get()) return undefined;
+    return this.db.prepare("SELECT * FROM recovery").get() as unknown as Recovery;
+  }
+
+  setRecovery(change: Partial<Recovery>) {
+    const names = Object.keys(change);
+    this.db.prepare(`UPDATE recovery SET ${names.map((name) => `${name}=?`).join(", ")}`).run(...(Object.values(change) as number[]));
+  }
+
+  /** The number of the last message, over all workers. */
+  sequence() {
+    return Number(this.db.prepare("SELECT coalesce(max(json_extract(body, '$.message.sequence')), 0) AS last FROM output").get()!["last"]);
+  }
+
+  /** Only while no worker sends anything. */
+  tell(message: Unnumbered<SteerableMessage>) {
+    this.send("output", { type: "message", message: { ...message, sequence: this.sequence() + 1 } as SteerableMessage });
+  }
+
+  lastOutput() {
+    return Number(this.db.prepare("SELECT coalesce(max(id), 0) AS last FROM output").get()!["last"]);
+  }
+
+  outputs(after = 0) {
+    return this.db.prepare("SELECT body FROM output WHERE id > ? ORDER BY id").all(after).map((row) => JSON.parse(String(row["body"])) as Output);
   }
 
   job(): Job {

@@ -12,10 +12,12 @@ export interface MemoryItem extends MemoryRef {
   scope: MemoryScope;
   topic: string;
   kind: "decision" | "preference" | "problem" | "proposal" | "observation";
-  state: "active" | "tentative" | "deferred" | "abandoned" | "superseded" | "withdrawn";
+  state: "active" | "tentative" | "deferred" | "abandoned" | "superseded" | "resolved" | "withdrawn"; // Only a problem is resolved.
   text: string;
   sourceId: string; // Opaque. Resolve only after a fresh visibility check.
   decisionId?: string; // Existing manual decision, for deduplication.
+  replacedBy?: string; // The item that took its place.
+  position?: number; // Of its latest change, in the count of the whole profile.
   isEvidence?: true; // Made by Octave from approvals and Git. No report or edit can change what it says.
 }
 

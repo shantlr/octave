@@ -71,9 +71,14 @@ async function paste(octave: Instance, html: string, place?: string | RegExp) {
   await inStudio(octave, "Open preview").click();
 }
 
-async function chooseRevision(octave: Instance, current: string, label: string) {
-  await studio(octave).getByRole("button", { name: new RegExp(`^${current}, revisions`) }).click();
-  await studio(octave).locator(".menu").getByRole("button", { name: new RegExp(`^${label}\\b`) }).click();
+const versions = (octave: Instance) => studio(octave).getByRole("navigation", { name: "Design versions" }).getByRole("button");
+const activeVersion = (octave: Instance) => studio(octave).getByRole("navigation", { name: "Design versions" }).locator('[aria-current="true"]');
+
+/** The preview itself has no way to paste, so this goes through the canvas. */
+async function startPaste(octave: Instance) {
+  await inStudio(octave, "Canvas").click();
+  await inStudio(octave, "Add a design").click();
+  await inStudio(octave, "Paste HTML…").click();
 }
 
 /** The canvas opens once there are several directions. Its last card is the newest one here. */
@@ -135,11 +140,11 @@ test("a discussion goes from a request to directions, a branch, an approval and 
   await test.step("a change becomes the next revision of the same direction", async () => {
     await openCard(octave, "A1");
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
-    await expect(studio(octave).locator("footer")).toHaveCount(0);
+    await expect(versions(octave)).toHaveText(["A1", "B1", "C1"]);
     for (const name of ["Ask for changes", "Branch"]) await expect(inStudio(octave, name)).toHaveCount(0);
-    // Nothing is below the preview, so it goes down to the edge.
+    // Only the versions are below the preview.
     const [pane, area] = [(await studio(octave).boundingBox())!, (await studio(octave).locator(".preview").boundingBox())!];
-    expect(pane.y + pane.height - area.y - area.height).toBeLessThanOrEqual(12);
+    expect(pane.y + pane.height - area.y - area.height).toBeLessThanOrEqual(54);
     await expect(octave.message).toHaveValue("");
     await octave.screenshot("62b-selected");
     await octave.message.fill("Change the mockup to warmer colors");
@@ -157,7 +162,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
 
   await test.step("an older revision can be approved and branched, and stays as it was", async () => {
     await openCard(octave, "A2");
-    await chooseRevision(octave, "A2", "A1");
+    await inStudio(octave, "A1").click();
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
     await inStudio(octave, "Approve A1").click();
     await expect(approvals(octave)).toHaveText([/You approved A1 · Calm list/]);
@@ -168,8 +173,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await openCard(octave, "D1");
     await expect(studio(octave)).toContainText("Made from A1.");
     await expect(preview(octave, "D1").getByRole("heading")).toHaveText("Calm list");
-    await inStudio(octave, /^D1, revisions/).click();
-    await inStudio(octave, "Paste HTML…").click();
+    await startPaste(octave);
     await paste(octave, page("Branch goes on"));
     await expect(preview(octave, "D2").getByRole("heading")).toHaveText("Branch goes on");
     await inStudio(octave, "Canvas").click();
@@ -204,7 +208,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
   const read = await again.page.evaluate((id) => (globalThis as unknown as Window).octave.designs.get(id), approvedId);
   expect(read).toMatchObject({ status: "loaded", design: { id: approvedId, label: "A1", isApproved: true, html: expect.stringContaining("<title>Calm list</title>") as unknown } });
   // A newer approval takes over, and the older line stays.
-  await chooseRevision(again, "A1", "A2");
+  await inStudio(again, "A2").click();
   await inStudio(again, "Approve A2").click();
   await expect(approvals(again)).toHaveText([/You approved A1.*Replaced by a later approval/, /You approved A2 · Calm list, warmer/]);
   await again.quit();
@@ -270,8 +274,7 @@ test("two discussions keep their own designs, panes and drafts, also beside a li
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Diagnostics one");
     await expect(approvals(octave)).toHaveCount(0);
     await expect(octave.message).toHaveValue("Half a\nthought");
-    await inStudio(octave, /^A1, revisions/).click();
-    await inStudio(octave, "Paste HTML…").click();
+    await startPaste(octave);
     await paste(octave, page("Another way"), "New direction from A1");
     await inStudio(octave, "Canvas").click();
     await expect(cards(octave)).toHaveText([/A1.*Diagnostics one/]);
@@ -431,6 +434,7 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     for (const control of [octave.message, inStudio(octave, "Approve A1"), inStudio(octave, "Close Design Studio"), toggle(octave)]) await expect(control).toBeInViewport({ ratio: 1 });
     await expect(preview(octave, "A1").getByRole("heading")).toBeInViewport();
     await octave.message.fill("Still room to write");
+    await inStudio(octave, "Preview width, Auto").click();
     await inStudio(octave, "Desktop").click();
     await octave.screenshot("67-small");
     // The longer word fits as well.
@@ -447,6 +451,140 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     await expect(window.getByRole("heading", { name: "Passenger types", level: 1 })).toBeVisible();
     await expect(studio(octave)).toHaveCount(0);
     await expect(window.getByRole("navigation", { name: "Workspace" })).toBeVisible();
+  });
+  await octave.quit();
+});
+
+test("tabs below the preview switch versions, and the width controls stay compact", async ({ lab }) => {
+  const octave = await lab.open("versions");
+  const { page: window } = octave;
+  await resize(octave, 1500, 860);
+  await openDiagnostics(octave);
+  const add = (id: string, title: string, place: { type: "iterate" | "branch"; baseId: string } | { type: "separate" }) =>
+    window.evaluate((design) => (globalThis as unknown as Window).octave.designs.add(design), { revisionId: id, discussionId: fixtureIds.diagnostics, title, html: page(title, '<p style="height:3000px">Long</p><p>End</p>'), source: { kind: "paste" as const }, place });
+  const frame = studio(octave).locator(".preview iframe");
+  const area = studio(octave).locator(".preview");
+  const pageWidth = () => frame.evaluate((element) => (element as unknown as { offsetWidth: number }).offsetWidth);
+  const areaWidth = () => area.evaluate((element) => (element as unknown as { clientWidth: number }).clientWidth);
+  const divider = window.getByRole("separator", { name: "Resize Design Studio" });
+  const drag = async (dx: number) => {
+    const box = (await divider.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + 300];
+    await window.mouse.move(x, y);
+    await window.mouse.down();
+    await window.mouse.move(x + dx, y, { steps: 4 });
+    await window.mouse.up();
+  };
+  const paneWidth = () => width(octave, ".studio");
+
+  await test.step("a single design has no tabs", async () => {
+    await add("one", "Calm list", { type: "separate" });
+    await toggle(octave).click();
+    await paneSettled(window);
+    await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
+    await expect(versions(octave)).toHaveCount(0);
+  });
+
+  await test.step("one click opens any revision or alternative", async () => {
+    await add("two", "Calm list, warmer", { type: "iterate", baseId: "one" });
+    await add("three", "Bold cards", { type: "separate" });
+    await add("four", "Dense table", { type: "separate" });
+    await openCard(octave, "B1");
+    await expect(versions(octave)).toHaveText(["A1", "A2", "B1", "C1"]);
+    for (const [label, title] of [["A2", "Calm list, warmer"], ["C1", "Dense table"], ["A1", "Calm list"], ["B1", "Bold cards"]] as const) {
+      await inStudio(octave, label).click();
+      await expect(preview(octave, label).getByRole("heading")).toHaveText(title);
+      await expect(activeVersion(octave)).toHaveText(label);
+      await expect(inStudio(octave, label)).toHaveAttribute("title", title);
+    }
+    await inStudio(octave, "Approve B1").click();
+    await expect(inStudio(octave, "B1")).toHaveAttribute("title", "Bold cards, approved");
+    await octave.screenshot("80-version-tabs");
+  });
+
+  await test.step("the tabs are centered and stay while the page scrolls", async () => {
+    const row = studio(octave).getByRole("navigation", { name: "Design versions" });
+    const before = (await row.boundingBox())!;
+    const pane = (await studio(octave).boundingBox())!;
+    expect(Math.abs(before.x + before.width / 2 - pane.x - pane.width / 2)).toBeLessThanOrEqual(1);
+    await area.hover();
+    await expect(async () => {
+      await window.mouse.wheel(0, 5000);
+      await expect(preview(octave, "B1").getByText("End")).toBeInViewport({ timeout: 300 });
+    }).toPass();
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await row.boundingBox()).toEqual(before);
+    await octave.screenshot("81-scrolled");
+  });
+
+  await test.step("Auto follows the pane, and the others keep their width", async () => {
+    await expect(inStudio(octave, "Auto")).toHaveAttribute("aria-pressed", "true");
+    await expect(inStudio(octave, "Auto")).toHaveAttribute("title", /^Auto/);
+    for (const name of [/\bPane\b/, /Paste HTML/]) await expect(studio(octave).getByRole("button", { name })).toHaveCount(0);
+    const before = await pageWidth();
+    expect(before).toBe(await areaWidth());
+    await drag(-60);
+    await expect.poll(pageWidth).toBeGreaterThan(before);
+    expect(await pageWidth()).toBe(await areaWidth());
+    await inStudio(octave, "Desktop").click();
+    await expect.poll(pageWidth).toBe(1280);
+    await inStudio(octave, "Phone").click();
+    await expect.poll(pageWidth).toBe(390);
+    await octave.screenshot("82-phone");
+  });
+
+  await test.step("a narrow pane has one menu with all widths", async () => {
+    await drag(150);
+    await expect.poll(paneWidth).toBeLessThan(570);
+    await expect(studio(octave).getByRole("group", { name: "Preview width" })).toBeHidden();
+    for (const [from, to, size] of [["Phone", "Desktop", 1280], ["Desktop", "Phone", 390], ["Phone", "Auto", undefined]] as const) {
+      await inStudio(octave, `Preview width, ${from}`).click();
+      const choices = studio(octave).locator(".width-menu .menu");
+      await expect(choices.getByRole("button")).toHaveText([/Auto/, /Desktop/, /Phone/]);
+      await expect(choices.locator('[aria-pressed="true"]')).toHaveText(new RegExp(from));
+      if (to === "Auto") await octave.screenshot("83-width-menu");
+      await choices.getByRole("button", { name: to }).click();
+      await expect(choices).toBeHidden();
+      await expect(inStudio(octave, `Preview width, ${to}`)).toBeVisible();
+      await expect.poll(pageWidth).toBe(size ?? (await areaWidth()));
+    }
+    await inStudio(octave, "More actions").click();
+    await expect(inStudio(octave, "Export")).toBeVisible();
+    await expect(studio(octave).getByText("Paste HTML")).toHaveCount(0);
+    await window.keyboard.press("Escape");
+  });
+
+  await test.step("with many versions, the active tab stays in sight in the narrowest pane", async () => {
+    for (let number = 1; number <= 14; number += 1) await add(`more-${number}`, `More ${number}`, { type: "separate" });
+    await drag(600);
+    await expect.poll(paneWidth).toBe(280);
+    const isSeen = (label: string) => async () => {
+      const [row, tab, pane] = [(await studio(octave).locator(".versions .viewports").boundingBox())!, (await inStudio(octave, label).boundingBox())!, (await studio(octave).boundingBox())!];
+      return row.x >= pane.x && row.x + row.width <= pane.x + pane.width && tab.x >= row.x && tab.x + tab.width <= row.x + row.width;
+    };
+    await inStudio(octave, "Canvas").click();
+    await inStudio(octave, "Open Q1, More 14").press("Enter");
+    await button(octave, "Full preview ↗").click();
+    await expect(activeVersion(octave)).toHaveText("Q1");
+    await expect.poll(isSeen("Q1")).toBe(true);
+    const pane = (await studio(octave).boundingBox())!;
+    for (const control of await studio(octave).locator("header > button, header > .width-menu > button").all()) {
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(pane.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width);
+    }
+    // Two lines: the title with the way out, and everything else.
+    const middle = async (target: Locator) => { const box = (await target.boundingBox())!; return box.y + box.height / 2; };
+    await inStudio(octave, "Close Design Studio").focus();
+    expect(Math.abs((await middle(inStudio(octave, "Close Design Studio"))) - (await middle(studio(octave).getByRole("heading", { name: "More 14" }))))).toBeLessThanOrEqual(2);
+    for (const name of ["Comment", "Canvas", "More actions", "Approve Q1"]) expect(Math.abs((await middle(inStudio(octave, name))) - (await middle(inStudio(octave, "Preview width, Auto"))))).toBeLessThanOrEqual(2);
+    await octave.screenshot("84-narrowest");
+    await inStudio(octave, "Canvas").click();
+    await inStudio(octave, "Show designs of A2").press("Enter");
+    await inStudio(octave, "Open A1, Calm list").press("Enter");
+    await button(octave, "Full preview ↗").click();
+    await expect.poll(isSeen("A1")).toBe(true);
+    expect(await window.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#root').scrollLeft === 0")).toBe(true);
   });
   await octave.quit();
 });
@@ -526,10 +664,9 @@ test("a request says which page it means, and a passage in a long page can be fo
     // The pasted page has no file that a path could name.
     await openCard(again, "A1");
     // The agent of this window's messages has the page. Another discussion has one that no agent got.
-    await inStudio(again, /^A1, revisions/).click();
-    await inStudio(again, "Paste HTML…").click();
+    await startPaste(again);
     await paste(again, page("Never sent"), "New direction on its own");
-    await expect(inStudio(again, /^C1, revisions/)).toBeVisible();
+    await expect(activeVersion(again)).toHaveText("C1");
     await again.message.fill("Darker");
     await again.message.press("ControlOrMeta+Enter");
     await expect(again.page.locator(".composer [role=status]")).toContainText("could not be read, so nothing was sent");

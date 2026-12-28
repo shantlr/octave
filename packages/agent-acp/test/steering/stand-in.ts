@@ -65,11 +65,11 @@ export async function open<Played extends Agent>(backendId: BackendId, agent: Pl
 }
 
 /** Everything as in Octave, from the connector down to the real adapter. */
-export async function connect<Played extends Agent>(backendId: BackendId, agent: Played, limits: Partial<Limits> = {}) {
+export async function connect<Played extends Agent>(backendId: BackendId, agent: Played, limits: Partial<Limits> = {}, reach?: () => Promise<boolean>) {
   const { adapter, folder, close: closeAdapter } = await start(backendId, agent);
   const messages: SteerableMessage[] = [];
   const gate = gated(adapter.stream);
-  const connector = new AcpConnector({ folder, source: "replay", start: () => ({ ...adapter, stream: gate.stream }), batchTime: 1, limits });
+  const connector = new AcpConnector({ folder, source: "replay", start: () => ({ ...adapter, stream: gate.stream }), batchTime: 1, limits, ...(reach && { reach }) });
   const connection = connector.connectSteerable(
     run({ submissionId: "A", prompt: "A", selection: { backendId, modelId: null, thinkingId: null } }),
     (message) => messages.push(message),
@@ -131,6 +131,7 @@ function tell(message: SteerableMessage) {
     case "permission": return ["asks"];
     case "request-expired": return ["request expired"];
     case "usage": return [`${message.usage.totalTokens} tokens${message.usage.leftOut?.length ? ", incomplete" : ""}`];
+    case "connection": return [message.state];
     case "failed": return [`failed ${message.code}`];
     case "completed": case "cancelled": case "disconnected": return [message.type];
     default: return [];

@@ -10,6 +10,8 @@ export const rebuildKey = { key: "r", mod: true, shift: true };
 export const send = { key: "Enter", mod: true };
 const picker = (key: string) => ({ key, mod: true, shift: true });
 export const pickerKeys = ["M", "L"].map(picker);
+/** Reaches the button of a picker when its shortcut is pressed. A picker that prevents the default does something else than open or close its list. */
+export const pickerPressed = "octave:picker-pressed";
 
 export function label({ key, mod, shift }: Shortcut) {
   return (isMac ? (shift ? "⇧" : "") + (mod ? "⌘" : "") : (mod ? "Ctrl+" : "") + (shift ? "Shift+" : "")) +

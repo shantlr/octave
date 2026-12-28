@@ -127,6 +127,8 @@ export class Capture {
         }
         case "steer.changed": {
           const { id, discussionId, runId, text, status } = change.steer;
+          // It is no message to an agent yet. What takes its place will be.
+          if (status === "queued") break;
           if (status === "pending") this.#ledger.add({ submissionId: id, discussionId, runId, entryId: null, text, isPrompt: false, isGenerated: false, wasOff: !this.#isOn });
           else if (this.#ledger.setStatus(id, status)) this.#processReports(discussionId);
           break;
@@ -243,7 +245,8 @@ export class Capture {
     const good = looks.filter(({ problem }) => problem === null);
     const problems = looks.flatMap(({ problem }, index) => (problem === null ? [] : [`Item ${index + 1}: ${problemTexts[problem]}.`]));
     const targets = good.flatMap(({ item }) => this.#checker.possibleTargets(discussionId, item));
-    if (!items || problems.length > 0) this.#unfixed.add(runId);
+    const pointers = good.flatMap(({ item }) => this.#checker.pointerIn(discussionId, item) ?? []);
+    if (!items || problems.length > 0 || pointers.length > 0) this.#unfixed.add(runId);
     else this.#unfixed.delete(runId);
     this.#host.change(() => {
       this.#ledger.noteTool(id, discussionId, { calls: 1, inputCharacters: JSON.stringify(input)?.length ?? 0 });
@@ -260,6 +263,9 @@ export class Capture {
     this.#host.record("memory.reported", { discussionId, agentRunId: runId, eventCount: good.length });
     if (!items) return { text: "Nothing was saved. The report does not fit the schema, or is too long.", isError: true };
     if (problems.length > 0) return { text: `${good.length} of ${items.length} received. ${problems.join(" ")} Report only these again, or leave them out.`, isError: true };
+    if (pointers.length > 0) {
+      return { text: `Received, but kept as not settled, because nobody can follow this outside of the discussion: ${pointers.map((pointer) => JSON.stringify(pointer)).join(", ")}. If the conversation shows what it was, report that item again with the behavior or the exact words in the statement. If it does not, leave it as it is.`, isError: true };
+    }
     if (targets.length > 0) {
       const choices = [...new Map(targets.map(({ id: itemId, text }) => [itemId, { id: itemId, statement: text }])).values()];
       return { text: `Received, but it is not clear what a correction takes the place of. If it is one of these, report that item again with the ID in "corrects":\n${choices.map((choice) => JSON.stringify(choice)).join("\n")}`, isError: true };

@@ -4,8 +4,17 @@ import type { SelectionProblem } from "./agents.ts";
  * - `pending`: saved, and on its way to the agent. Nobody knows yet whether the agent will read it.
  * - `returned`: the agent never saw it. It is still only the person's text.
  * - `uncertain`: it may or may not have been read. Only a person may send it again.
+ * - `queued`: it waits in Octave, and is sent as the next message once those before it are done.
  */
-export type SteerStatus = "pending" | "returned" | "uncertain";
+export type SteerStatus = "pending" | "returned" | "uncertain" | "queued";
+
+/**
+ * Why a queued message waits for the person instead of being sent by itself.
+ * - `stopped`: the person stopped the work before it.
+ * - `attention`: the work before it did not finish.
+ * - `refused`: it could not be sent as it is.
+ */
+export type QueueHold = "stopped" | "attention" | "refused";
 
 /**
  * A message that was written while an agent worked, and that is not part of the discussion.
@@ -20,11 +29,13 @@ export interface Steer {
   /** The whole message, as the agent gets it. */
   text: string;
   status: SteerStatus;
+  /** Only for `queued`. Without it, the message is sent by itself. */
+  hold?: QueueHold;
 }
 
 export type SteerResult =
   /** Saved. `duplicate` when this message is known already, so nothing was sent for it again. */
-  | { status: "accepted"; duplicate: boolean }
+  | { status: "accepted"; duplicate: boolean; /** It waits its turn in Octave. */ isQueued?: true }
   /**
    * Nothing was saved or sent, and the draft is as it was.
    * `run-over`: the reply ended first. `run-stopping`: nothing may follow a stop. `not-supported`: this agent takes no messages while it works.

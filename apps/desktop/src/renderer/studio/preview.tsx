@@ -4,7 +4,7 @@ import type { FrameView } from "./comment-layer.tsx";
 import { prepareDesign } from "./preview-document.ts";
 import { useMarkup, type Viewport } from "./use-studio.ts";
 
-const viewports: Record<Viewport, number | null> = { pane: null, desktop: 1280, phone: 390 };
+const viewports: Record<Viewport, number | null> = { auto: null, desktop: 1280, phone: 390 };
 
 interface PageProps {
   /** Another page gets a new frame. */

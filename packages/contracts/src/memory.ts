@@ -14,7 +14,7 @@ export interface KnowledgeItem extends KnowledgeRef {
   scope: KnowledgeScope;
   topic: string;
   kind: "decision" | "preference" | "problem" | "proposal" | "observation";
-  state: "active" | "tentative" | "deferred" | "abandoned" | "superseded" | "withdrawn";
+  state: "active" | "tentative" | "deferred" | "abandoned" | "superseded" | "resolved" | "withdrawn";
   text: string;
   /** The words it came from can be shown here. */
   hasSource: boolean;

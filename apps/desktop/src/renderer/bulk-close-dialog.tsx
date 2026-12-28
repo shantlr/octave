@@ -33,7 +33,7 @@ export function BulkCloseDialog({ selected, stopped, onCancel, onConfirm }: {
 
   return (
     <Dialog label="Close selected sessions" className="session-close bulk-close" onClose={onCancel} shortcuts={[{ ...send, editing: true, run: confirm }]}>
-      <h2>Close {plan.sessions.length} selected {sessions(plan.sessions.length)}?</h2>
+      <h2>Close {plan.selectedCount} selected {sessions(plan.selectedCount)}?</h2>
       {running > 0 && (
         <p>
           {running} running {!plan.runningSessions.length && "child "}{sessions(running)} will stay open.

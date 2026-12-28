@@ -132,18 +132,18 @@ test("the first proof: another discussion keeps History reachable, and the previ
 test("a failed delivery sends it again, and the same submission only once", () => {
   const { memory, submit, last, prompt, connected } = start();
   memory.put({ id: "a", scope: inOctave, text: "Use Grid" });
-  submit("one", "First");
+  submit("one", "First the grid");
   last().send({ type: "failed", sequence: 1, code: "usage-limit" });
-  submit("two", "Second");
+  submit("two", "Second, the grid");
   expect(prompt().split("Use Grid")).toHaveLength(2);
-  expect(submit("two", "Second")).toMatchObject({ duplicate: true });
+  expect(submit("two", "Second, the grid")).toMatchObject({ duplicate: true });
   expect(connected).toHaveLength(2);
 });
 
 test("a correction reaches a session that continues, once", () => {
   const { memory, submit, answer, prompt, last, edit, events } = start();
   memory.put({ id: "h", scope: inOctave, topic: "History", text: "Drop History" });
-  submit("one", "First");
+  submit("one", "First the history");
   answer("OK");
   expect(edit("h", { action: "correct", text: "Keep History, less prominent" })).toEqual({ status: "accepted" });
   expect(events.at(-1)).toMatchObject({ type: "memory.changed" });
@@ -162,7 +162,7 @@ test("an exclusion starts the session over, and old messages cannot bring it bac
   submit("zero", "Hello there");
   answer("Welcome");
   memory.put({ id: "s", scope: inOctave, topic: "Order", text: "Sort discussions by activity" });
-  submit("one", "Look at the list");
+  submit("one", "Look at the list of discussions");
   answer("I will reorder rows by latest use");
   submit("two", "Now the header");
   answer("Header is done");
@@ -170,7 +170,7 @@ test("an exclusion starts the session over, and old messages cannot bring it bac
   expect(preview("Next").session).toBe("renewed");
   submit("three", "Next");
   expect(last().run.session.providerSessionId).toBeNull();
-  expect(prompt()).toMatch(/Hello there[^]*Welcome[^]*Look at the list[^]*Now the header/);
+  expect(prompt()).toMatch(/Hello there[^]*Welcome[^]*Look at the list of discussions[^]*Now the header/);
   expect(prompt()).not.toMatch(/activity|latest use|Header is done/);
   expect(prompt()).toContain("Some messages are not shown");
   expect(recorded).toContainEqual(expect.objectContaining({ name: "handoff.renewed" }));
@@ -190,7 +190,7 @@ test("an agent switch gets knowledge and history once, without what was withdraw
   const { memory, submit, answer, prompt, edit } = start();
   memory.put({ id: "keep", scope: inOctave, text: "Use Grid" });
   memory.put({ id: "gone", scope: inOctave, text: "Drop History" });
-  submit("one", "First question");
+  submit("one", "First question about the history grid");
   answer("History is dropped");
   edit("gone", { action: "withdraw" });
   submit("two", "Second question", "codex");
@@ -218,6 +218,8 @@ test("a comment that was read while the agent worked can be undone, and never co
   memory.put({ id: "r", scope: inOctave, topic: "Archive", text: "Archived rows stay hidden" }, source);
   memory.put({ id: "r", scope: inOctave, text: "Archived rows stay hidden", state: "withdrawn" });
 
+  // Until the person decides about it, nothing follows.
+  handle({ type: "steer.resolve", steerId: "uncertain", choice: "discard" });
   submit("two", "What is next?");
   expect(last().run.session.providerSessionId).toBeNull();
   expect(prompt()).toContain("Look at the sidebar");
@@ -245,7 +247,7 @@ test("a handoff to another agent carried the source, so that session starts over
 test("knowledge that is not visible any more counts as taken back", () => {
   const { memory, submit, answer, last, prompt } = start();
   memory.put({ id: "s", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Tickets use UTC" }, { discussionId: checkout });
-  submit("one", "First");
+  submit("one", "First the tickets");
   answer("UTC it is");
   memory.unshare("s", octave);
   submit("two", "Second");
@@ -257,7 +259,7 @@ test("a change between reading and sending is looked up again, before anything r
   const { memory, submit, prompt, connected, handle, recorded } = start();
   memory.put({ id: "a", scope: inOctave, text: "Old rule" });
   memory.changeAfterNextRead(() => memory.put({ id: "a", scope: inOctave, text: "New rule" }));
-  expect(submit("one", "First")).toMatchObject({ status: "accepted" });
+  expect(submit("one", "First rule")).toMatchObject({ status: "accepted" });
   expect(connected).toHaveLength(1);
   expect(prompt()).toContain("New rule");
   expect(prompt()).not.toContain("Old rule");
@@ -302,13 +304,13 @@ test("decisions, knowledge and messages share one limit, and decisions are never
   const decide = (id: string, length: number) => handle({ type: "decision.save", decision: { id, discussionId: diagnostics, sourceEntryId: null, text: id.repeat(length), rationale: "", status: "active" } });
   memory.put({ id: "k", scope: inOctave, text: "Use Grid" });
   decide("d", 11_950);
-  expect(submit("one", "First")).toMatchObject({ status: "accepted" });
+  expect(submit("one", "First grid")).toMatchObject({ status: "accepted" });
   expect(prompt()).not.toContain("Use Grid");
   answer("a".repeat(20_000));
   decide("d", 6000);
-  submit("two", "x".repeat(50_000), "codex");
+  submit("two", `grid ${"x".repeat(50_000)}`, "codex");
   expect(prompt()).toContain("Use Grid");
-  expect(prompt().endsWith("x".repeat(50_000))).toBe(true);
+  expect(prompt().endsWith(`grid ${"x".repeat(50_000)}`)).toBe(true);
   expect(prompt().length).toBeLessThan(50_000 + 13_000);
   decide("e", 7000);
   expect(submit("three", "Third", "claude-code")).toMatchObject({ reason: "run-active" });
@@ -328,7 +330,7 @@ test("a past message says what it brought, and hides what was taken back since",
   const { memory, submit, answer, edit, handle } = start();
   memory.put({ id: "a", scope: inOctave, text: "Rule A" });
   memory.put({ id: "b", scope: inOctave, text: "Rule B" });
-  submit("one", "First");
+  submit("one", "First rule");
   answer("OK");
   edit("a", { action: "correct", text: "Rule A2" });
   edit("b", { action: "withdraw" });
@@ -391,18 +393,18 @@ test("corrections that do not fit start a session over, and what has no room the
   const { memory, submit, answer, prompt, last } = start();
   const names = ["apple", "birch", "cedar"];
   for (const name of names) memory.put({ id: name, scope: inOctave, topic: name, text: `Old ${name}` });
-  submit("one", "First question");
+  submit("one", "First question on apple, birch and cedar");
   answer("I follow Old apple, Old birch and Old cedar");
   for (const name of names) memory.put({ id: name, scope: inOctave, text: `New ${name} ${"x".repeat(900)}` });
   submit("two", "Second question");
   expect(last().run.session.providerSessionId).toBeNull();
   expect(prompt()).toContain("New ");
-  expect(prompt()).toContain("First question");
+  expect(prompt()).toContain("First question on apple, birch and cedar");
   expect(prompt()).not.toContain("Old ");
   // The rest follows with the next message.
   const first = names.filter((name) => prompt().includes(`New ${name}`));
   answer("OK", "claude-code-2");
-  submit("three", "Third");
+  submit("three", "Third, on apple, birch and cedar");
   expect(last().run.session.providerSessionId).toBe("claude-code-2");
   expect(names.filter((name) => prompt().includes(`New ${name}`) && !first.includes(name)).length).toBeGreaterThan(0);
 });
@@ -468,9 +470,9 @@ test("what was dropped can be looked at whatever the message says, and never goe
 test("a correction may be as long as its field allows", () => {
   const { memory, edit, preview } = start();
   memory.put({ id: "grid", scope: inOctave, text: "Use Grid" });
-  const text = "x".repeat(maxKnowledgeLength);
+  const text = "grid ".padEnd(maxKnowledgeLength, "x");
   expect(edit("grid", { action: "correct", text })).toEqual({ status: "accepted" });
-  expect(preview("Hello").used).toMatchObject([{ item: { text } }]);
+  expect(preview("Hello grid").used).toMatchObject([{ item: { text } }]);
 });
 
 test("the project page lists only active knowledge scoped to that project", () => {
@@ -480,4 +482,41 @@ test("the project page lists only active knowledge scoped to that project", () =
   memory.put({ id: "shared", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Use short names" });
   expect(handle({ type: "memory.project", projectId: octave })).toEqual([{ id: "local", text: "Use a compact list" }]);
   expect(handle({ type: "memory.project", projectId: oes })).toEqual([]);
+});
+
+test("a follow-up stays with the topic of the talk, and an implementation with the title of its brief", () => {
+  const { memory, submit, answer, prompt, handle } = start();
+  handle({ type: "discussion.create", discussionId: "talk", projectId: octave, title: "Talk" });
+  memory.put({ id: "words", scope: inOctave, topic: "Knowledge", text: "Remembered statements stand on their own" });
+  memory.put({ id: "rows", scope: inOctave, topic: "Sidebar projects", text: "Projects expand independently" });
+  memory.put({ id: "canvas", scope: inOctave, topic: "Project canvas", text: "Use the running application" });
+  memory.put({ id: "pane", scope: inOctave, topic: "Review header", text: "Use Select for the merge destination of the review pane" });
+  memory.put({ id: "brief", scope: inOctave, topic: "Implementation brief", text: "The inline brief expands smoothly" });
+  const send = (id: string, text: string, agent: Agent = "claude-code") => submit(id, text, agent, "talk");
+  send("one", "Can you review the knowledge of the project?");
+  expect(prompt()).toContain("stand on their own");
+  expect(prompt()).not.toMatch(/Sidebar|canvas|Review header/);
+  answer("The sidebar, the canvas and the review pane came up");
+  send("two", "yep lets imrpove those");
+  expect(prompt()).toBe("yep lets imrpove those");
+  answer("Done");
+  // Another agent joins the same talk.
+  send("three", "yep lets imrpove those", "codex");
+  expect(prompt()).toContain("stand on their own");
+  expect(prompt()).not.toMatch(/"topic":"(?:Sidebar|Project canvas|Review header)/);
+  answer("Done");
+  handle({ type: "discussion.create", discussionId: "work", projectId: octave, title: "Work" });
+  submit("four", "Implement the approved brief “Review the project knowledge” (Ready 1).", "claude-code", "work");
+  expect(prompt()).toContain("stand on their own");
+  expect(prompt()).not.toMatch(/inline brief|Sidebar|canvas|Review header/);
+});
+
+test("a correction beyond the newest records still counts", () => {
+  const { memory, submit, prompt } = start();
+  memory.put({ id: "exception", scope: inOctave, topic: "Lists", text: "Rows have air" });
+  for (let index = 0; index < 120; index += 1) memory.put({ id: `n${index}`, scope: inOctave, topic: `Topic ${index}`, text: `Rule ${index}` });
+  memory.put({ id: "general", scope: { kind: "personal" }, topic: "Lists", text: "Everything is dense" });
+  submit("one", "Paint the footer");
+  expect(prompt()).toContain("Everything is dense");
+  expect(prompt()).toContain("Rows have air");
 });

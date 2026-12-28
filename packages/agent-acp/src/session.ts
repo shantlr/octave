@@ -10,6 +10,7 @@ import { SessionError, type Selection, type SessionEnd, type SessionEvent } from
 import { promptBlocks, systemPrompt, type SessionRole } from "./instructions.ts";
 import { isPlanUsedUp, offering, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
+import { isAgentGone, isConnectionProblem, retriedConnection, saysAgentIsGone } from "./outage.ts";
 import { announcesSteering, Steering } from "./steering.ts";
 import { ToolServer } from "./tool-server.ts";
 import { BackgroundChecks } from "./background-checks.ts";
@@ -26,6 +27,10 @@ export interface Limits {
   progress: number;
   /** Until the backend says who is signed in. */
   identity: number;
+  /** Without a word from the agent, until Octave checks whether the provider can be reached. */
+  quiet: number;
+  /** Between two checks while it cannot. */
+  recheck: number;
   /** After a request to stop. */
   cancel: number;
   /** After the end of a turn, until each message that was sent during it has a verdict. */
@@ -34,7 +39,7 @@ export interface Limits {
   tokens?: number;
 }
 
-export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, identity: 10_000, cancel: 4000, settle: 10_000 };
+export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, identity: 10_000, quiet: 20_000, recheck: 15_000, cancel: 4000, settle: 10_000 };
 
 export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { type: "failed" };
 
@@ -57,6 +62,8 @@ export interface SessionOptions {
   /** Left out when the adapter cannot carry it. A reply matters more than the tool. */
   tools?: AgentTool[];
   limits?: Partial<Limits>;
+  /** Whether the provider can be reached. Without it, silence has its limit whatever the reason, as for a request in the background. */
+  reach?: () => Promise<boolean>;
   onEvent: (event: SessionEvent) => void;
   /** Each quota answer and update. No event, because it is about the account and not the run. May not throw, because the usage limit is checked after it. */
   onQuota?: (report: QuotaReport) => void;
@@ -100,6 +107,9 @@ export function connectClient(capabilities: { _meta?: Record<string, unknown> } 
   };
 }
 
+/** A timer that is this late was held up by a computer that slept. */
+const sleepMargin = 5000;
+
 /** Milliseconds to read what a program wrote before it ended. */
 const drainTime = 1000;
 
@@ -135,6 +145,12 @@ export class Session {
   #progressTimer: NodeJS.Timeout | undefined;
   #cancelTimer: NodeJS.Timeout | undefined;
   #settleTimer: NodeJS.Timeout | undefined;
+  #isLost = false;
+  /** When the agent last sent anything, and when it last said that it has no connection. */
+  #lastSign = 0;
+  #lastRetry = Number.NEGATIVE_INFINITY;
+  #retryTimer: NodeJS.Timeout | undefined;
+  #reachTimer: NodeJS.Timeout | undefined;
 
   async setPermissionMode(value: string) {
     if (this.#prompt) return this.#applyMode(this.#prompt.connection.agent, this.#prompt.sessionId, value);
@@ -168,7 +184,7 @@ export class Session {
         if (event.text.trim()) this.#checks.replied();
       }
       this.#emit(event);
-    }, options.cwd);
+    }, options.cwd, options.provider.backendId);
     // Its verdicts also reach a session that is over, because the text belongs to a person.
     this.#steering = new Steering(options.provider.steering, (submissionId, verdict, isRepeated) => {
       const startsRun = verdict === "read" && !isRepeated && this.#startTurnIfOver();
@@ -266,6 +282,7 @@ export class Session {
       clearTimeout(startTimer);
       this.#prompt = { connection, sessionId, inserted: false };
       this.#sawProgress();
+      this.#watchConnection();
       const { prompt, handoff, submissionId, providerSessionId } = this.#options;
       const text = handoff !== undefined && providerSessionId === undefined ? `${handoff}\n\n${prompt}` : prompt;
       // Codex can skip the Studio and Quick Replies instructions even on the first Brainstorm turn.
@@ -283,8 +300,9 @@ export class Session {
         // A lost program also breaks the open request. Its exit says so more precisely.
         const isLost = await Promise.race([adapter.exited.then(() => true), wait(200).then(() => false)]);
         if (isLost) await lost;
-        const code = (error as { code?: unknown }).code;
-        this.#fail(code === codes.signIn ? "signed-out" : code === codes.quota ? "usage-limit" : this.#prompt ? "backend-error" : "start-failed");
+        const { code, message } = error as { code?: unknown; message?: unknown };
+        if (this.#prompt && isAgentGone(this.#options.provider.backendId, code, message)) return this.#finish({ type: "disconnected" });
+        this.#fail(this.#prompt ? this.#failureOf(code, message) : code === codes.signIn ? "signed-out" : code === codes.quota ? "usage-limit" : "start-failed");
       }
     } finally {
       clearTimeout(startTimer);
@@ -368,6 +386,7 @@ export class Session {
   #receive(sessionId: string, update: SessionUpdate) {
     if (this.#isOver) return;
     this.#updates.counts.received += 1;
+    this.#lastSign = performance.now();
     this.#sawProgress();
     // Record announced descendants for manual approvals, keeping their output out of the parent reply.
     const root = this.#sessionId ?? this.#options.providerSessionId;
@@ -383,6 +402,10 @@ export class Session {
       this.#updates.counts.ignored += 1;
       return;
     }
+    if (saysAgentIsGone(this.#options.provider.backendId, update)) return;
+    if (retriedConnection(update)) this.#agentRetries();
+    // Only its provider can send these.
+    else if (SessionUpdate.isAgentMessageChunk(update) || SessionUpdate.isAgentThoughtChunk(update)) this.#setLost(false);
     if (this.#turn && this.#prompt && !this.#stopRequest && this.#options.provider.backendId === "claude-code") {
       this.#checks.apply(update, event => this.#emit(event));
     }
@@ -484,8 +507,57 @@ export class Session {
 
   #sawProgress() {
     clearTimeout(this.#progressTimer);
-    if (this.#isOver || !this.#turn || !this.#prompt || this.#stopRequest || this.#permissions.pending) return;
-    this.#progressTimer = setTimeout(() => this.#abort("no-progress"), this.#limits.progress);
+    // Without a connection, there is nothing to wait for but the connection. That has no limit.
+    if (this.#isOver || !this.#turn || !this.#prompt || this.#stopRequest || this.#permissions.pending || this.#isLost) return;
+    const due = performance.now() + this.#limits.progress;
+    this.#progressTimer = setTimeout(() => {
+      // Far too late means that the computer slept, and that was no silence of the agent.
+      if (performance.now() - due > sleepMargin) this.#sawProgress();
+      else this.#abort("no-progress");
+    }, this.#limits.progress);
+  }
+
+  /** Claude Code says nothing at all while it tries again, so Octave looks for itself when it gets quiet. */
+  #watchConnection() {
+    const { reach } = this.#options;
+    if (!reach) return;
+    this.#lastSign = performance.now();
+    const isQuiet = () => performance.now() - this.#lastSign >= this.#limits.quiet;
+    const look = async () => {
+      if (this.#isLost || isQuiet()) {
+        // One failure can be a slow network. While it is down, one is enough.
+        const isReached = (await reach()) || (!this.#isLost && (await reach()));
+        if (this.#isOver) return;
+        if (!isReached) this.#setLost(this.#isLost || isQuiet());
+        else if (performance.now() - this.#lastRetry > 2 * this.#limits.quiet) this.#setLost(false);
+      }
+      this.#reachTimer = setTimeout(() => void look(), this.#isLost ? this.#limits.recheck : this.#limits.quiet / 2);
+    };
+    this.#reachTimer = setTimeout(() => void look(), this.#limits.quiet);
+  }
+
+  /** Codex says so, and waits for the network by itself. Most of the time it is back at once, which nobody needs to hear about. */
+  #agentRetries() {
+    if (!this.#options.reach) return;
+    this.#lastRetry = performance.now();
+    this.#retryTimer ??= setTimeout(() => this.#setLost(true), Math.min(3000, this.#limits.quiet));
+  }
+
+  #setLost(isLost: boolean) {
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
+    if (this.#isLost === isLost || (isLost && (!this.#turn || this.#stopRequest))) return;
+    this.#isLost = isLost;
+    this.#emit({ type: "connection", state: isLost ? "lost" : "connected" });
+    this.#sawProgress();
+  }
+
+  #failureOf(code: unknown, message: unknown): RunFailure {
+    if (code === codes.quota) return "usage-limit";
+    // Nobody can prove who they are without a connection.
+    if (this.#isLost) return "connection-lost";
+    if (code === codes.signIn) return "signed-out";
+    return isConnectionProblem(message) ? "connection-lost" : "backend-error";
   }
 
   #abort(reason: RunFailure) {
@@ -561,8 +633,8 @@ export class Session {
 
   #outcome(end: IdleStateUpdate): SessionEnd {
     if (IdleStateUpdate.isError(end)) {
-      const code = end.error?.code;
-      return { type: "failed", reason: code === codes.quota ? "usage-limit" : code === codes.signIn ? "signed-out" : "backend-error" };
+      if (isAgentGone(this.#options.provider.backendId, end.error?.code, end.error?.message)) return this.#stopRequest ?? { type: "disconnected" };
+      return { type: "failed", reason: this.#failureOf(end.error?.code, end.error?.message) };
     }
     if (this.#stopRequest?.type === "failed") return this.#stopRequest;
     if (IdleStateUpdate.isCancelled(end)) return { type: "cancelled" };
@@ -596,7 +668,7 @@ export class Session {
     const end: SessionEnd = !this.#prompt && (how.type === "failed" || how.type === "cancelled") ? { ...how, isUnsent: true } : how;
     this.#permissions.expireAll();
     this.#isOver = true;
-    for (const timer of [this.#reportTimer, this.#progressTimer, this.#cancelTimer, this.#settleTimer]) clearTimeout(timer);
+    for (const timer of [this.#reachTimer, this.#retryTimer, this.#reportTimer, this.#progressTimer, this.#cancelTimer, this.#settleTimer]) clearTimeout(timer);
     this.#steering.lost();
     if (this.#turn) {
       this.#turn.dispose();

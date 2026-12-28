@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Menu } from "../controls.tsx";
 import { isSendShortcut, sendKey } from "../shortcuts.ts";
 import type { Correction } from "./use-knowledge.ts";
-import { kinds, scopeOf } from "./words.ts";
+import { kindOf, scopeOf } from "./words.ts";
 
 export interface ItemActions {
   discussionId: string;
@@ -32,7 +32,7 @@ export function KnowledgeEntry({ item, status, note, isExcluded = false, place =
     <li ref={card} className="knowledge-entry" aria-label={item.text}>
       <div className="line">
         <small>
-          {item.isEvidence ? "On record" : kinds[item.kind]} · {label} · {item.topic}
+          {kindOf(item)} · {label} · {item.topic}
         </small>
         <Menu label={`Actions for ${item.topic}`} className="quiet entry-menu" icon={<Icon name="more" />}>
           <button disabled={disabled} onClick={() => void save(item, { action: isExcluded ? "include" : "exclude" })}>

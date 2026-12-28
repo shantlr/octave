@@ -5,6 +5,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
 import type { Locator } from "@playwright/test";
 import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
+import { updateCheckout } from "../support/update-demo.ts";
 
 const shortReply = 4;
 const menu = (octave: Instance, name: string, item: string) => async () => {
@@ -470,6 +471,62 @@ test("long names stay inside a narrow window", async ({ lab }) => {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   expect(await isInside()).toBe(true);
   await octave.screenshot("18-narrow-projects");
+  await octave.quit();
+});
+
+test("Settings uses the room of a large window, and keeps every section and its close button in reach in a small one", async ({ lab }) => {
+  // With updates, the sidebar has all of its sections.
+  const demo = updateCheckout(join(lab.root, "sample-app"));
+  const octave = await lab.open("settings-size", { updates: { checkout: demo.checkout, revision: demo.installed } });
+  const { page } = octave;
+  await page.keyboard.press("ControlOrMeta+,");
+  await onlyDialog(octave, "Settings");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const sidebar = dialog.getByRole("navigation", { name: "Settings" });
+  const content = dialog.locator(".settings-page");
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  const sections = ["Agents", "Projects", "Memory", "Notifications", "Storage", "Updates"];
+  await expect(sidebar.getByRole("button")).toHaveCount(sections.length);
+
+  // Layout sizes, because the dialog is still scaled while it fades in.
+  const size = (locator: Locator) => locator.evaluate((element) => [element.offsetWidth, element.offsetHeight]);
+  expect(await size(dialog)).toEqual([960, 680]);
+  expect(await size(sidebar)).toEqual([194, 680]);
+  await octave.screenshot("settings-large-agents");
+  await sidebar.getByRole("button", { name: "Memory" }).click();
+  await expect(content.getByRole("heading", { name: "Memory", exact: true })).toBeVisible();
+  await octave.screenshot("settings-large-memory");
+
+  // The smallest window, and the room it has left at 150%.
+  for (const [width, height] of [[760, 480], [507, 320]] as const) {
+    await octave.app.evaluate(({ BrowserWindow }, [w, h]) => {
+      const [window] = BrowserWindow.getAllWindows();
+      window!.setMinimumSize(1, 1);
+      window!.setContentSize(w, h);
+    }, [width, height] as const);
+    await expect.poll(() => size(dialog)).toEqual([width - 48, height - 48]);
+    expect(await size(sidebar)).toEqual([194, height - 48]);
+    for (const name of sections) {
+      const section = sidebar.getByRole("button", { name });
+      await section.click();
+      await expect(section).toHaveAttribute("aria-current", "true");
+      await expect(section).toBeInViewport({ ratio: 1 });
+      await expect(close).toBeInViewport({ ratio: 1 });
+    }
+
+    // A long page scrolls to its end, while the sidebar and the close button stay.
+    await sidebar.getByRole("button", { name: "Memory" }).click();
+    await expect(content.getByRole("heading", { name: "Memory", exact: true })).toBeVisible();
+    await octave.screenshot(`settings-${width}-top`);
+    await content.hover();
+    await page.mouse.wheel(0, 5000);
+    await expect.poll(() => content.evaluate((element) => element.scrollTop > 0 && element.scrollTop + element.clientHeight >= element.scrollHeight - 1)).toBe(true);
+    expect(await dialog.evaluate((element) => [element.scrollTop, element.scrollHeight - element.clientHeight])).toEqual([0, 0]);
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await octave.screenshot(`settings-${width}-end`);
+  }
+  await close.click();
+  await expect(page.locator("dialog")).toHaveCount(0);
   await octave.quit();
 });
 
@@ -1342,6 +1399,45 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
   return { octave, page, row, confirmation, openTitles };
 }
 
+test("bulk close floats over the list and clears without closing sessions", async ({ lab }) => {
+  const families = Array.from({ length: 16 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
+  const { octave, page, row, openTitles } = await openFamilies(lab, families);
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  const projects = page.locator(".projects");
+  const sessions = projects.locator(".discussion:visible");
+  const pill = page.locator(".selection-actions");
+  const toggle = (topic: number) => row(`Topic ${topic}`).click({ modifiers: ["ControlOrMeta"] });
+  const before = await openTitles();
+  await toggle(16);
+  await expect(pill).toHaveCount(0);
+  const list = (await projects.boundingBox())!;
+  const first = await sessions.first().boundingBox();
+  await toggle(15);
+  await expect(pill).toBeVisible();
+  expect(await projects.boundingBox()).toEqual(list);
+  expect(await sessions.first().boundingBox()).toEqual(first);
+  await toggle(15);
+  await expect(pill).toHaveCount(0);
+  for (const topic of [15, 14, 13, 12]) await toggle(topic);
+  await expect(pill.locator(".close-selected")).toHaveText("Close 5 sessions");
+  const position = (await pill.boundingBox())!;
+  expect(position.x + position.width / 2).toBeCloseTo(list.x + list.width / 2);
+  await octave.screenshot("bulk-floating");
+  await projects.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await expect(sessions.last()).toBeInViewport({ ratio: 1 });
+  expect(await pill.boundingBox()).toEqual(position);
+  await sessions.last().click({ modifiers: ["ControlOrMeta"] });
+  await expect(sessions.last()).toHaveAttribute("aria-pressed", "true");
+  const last = (await sessions.last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThan(position.y);
+  await octave.screenshot("bulk-end");
+  await pill.getByRole("button", { name: "Clear selection" }).click();
+  await expect(pill).toHaveCount(0);
+  await expect(projects.locator('[aria-pressed="true"]')).toHaveCount(0);
+  expect(await openTitles()).toEqual(before);
+  await octave.quit();
+});
+
 test("bulk close counts 95 idle children, reviews them and leaves 5 running", async ({ lab }) => {
   const families = Array.from({ length: 50 }, (_, index) => ({
     title: `Topic ${index + 1}`,
@@ -1357,7 +1453,7 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
   await row("Topic 1").click({ modifiers: ["Shift"] });
   await page.locator(".close-selected").click();
 
-  await expect(confirmation.getByRole("heading")).toHaveText("Close 50 selected sessions?");
+  await expect(confirmation.getByRole("heading")).toHaveText("Close 150 selected sessions?");
   await expect(confirmation).toContainText("5 running child sessions will stay open.");
   await expect(everything).toBeChecked();
   await expect(total).toHaveText("Close 145 sessions");
@@ -1391,10 +1487,22 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
 
   await confirmation.getByRole("button", { name: "Hide" }).click();
   await expect(total).toHaveText("Close 144 sessions");
+  // The parts stay below each other in the first frame of the fade.
+  const parts = await confirmation.evaluateHandle((node: any) => {
+    const tops = () => [...node.children].map(({ offsetTop }) => offsetTop);
+    const open = tops();
+    const closing = new Promise<number[]>((resolve) => {
+      const look = () => node.open ? node.ownerDocument.defaultView.requestAnimationFrame(look) : resolve(tops());
+      look();
+    });
+    return { open, closing };
+  });
   await page.keyboard.press("Escape");
+  const { open, closing } = await parts.evaluate(async ({ open, closing }) => ({ open, closing: await closing }));
+  expect(closing).toEqual(open);
   await expect(page.locator("dialog")).toHaveCount(0);
   expect(await openTitles()).toEqual(before);
-  await expect(page.locator(".close-selected")).toHaveText("Close 50 sessions");
+  await expect(page.locator(".close-selected")).toHaveText("Close 150 sessions");
 
   await page.locator(".close-selected").click();
   await expect(total).toHaveText("Close 145 sessions");
@@ -1431,11 +1539,11 @@ test("bulk close takes collapsed children along and never more than what was sel
   });
 
   await test.step("a child selected with its parent counts once, and one without it goes alone", async () => {
-    await select("Import");
     await select("Import one");
+    await select("Import");
     await select("Reports one");
     await page.locator(".close-selected").click();
-    await expect(confirmation.getByRole("checkbox", { name: "Include 1 child session" })).toBeChecked();
+    await expect(confirmation.getByRole("checkbox", { name: "Include 2 child sessions" })).toBeChecked();
     await expect(total).toHaveText("Close 4 sessions");
     await total.click();
     await expect(row("Import")).toHaveCount(0);
@@ -1443,6 +1551,169 @@ test("bulk close takes collapsed children along and never more than what was sel
     await expect.poll(openTitles).toEqual(["Agent diagnostics", "Passenger types", "Reports", "Reports two"]);
   });
   await octave.quit();
+});
+
+test("a brainstorm is selected, counted and deselected with its implementation sessions", async ({ lab }) => {
+  const { octave, page, row, confirmation, openTitles } = await openFamilies(lab, [
+    { title: "Search", children: [{ title: "Search one" }, { title: "Search two" }] },
+    { title: "Export", children: [] },
+  ]);
+  const toggle = (title: string) => row(title).click({ modifiers: ["ControlOrMeta"] });
+  const close = page.locator(".close-selected");
+  const pressed = page.locator('.discussion[aria-pressed="true"]');
+  const search = ["Search", "Search one", "Search two"];
+
+  await toggle("Search");
+  for (const title of search) await expect(row(title)).toHaveAttribute("aria-pressed", "true");
+  await expect(close).toHaveText("Close 3 sessions");
+  await octave.screenshot("family-selected");
+  await row("Search").locator("..").locator(".session-toggle").click();
+  await expect(close).toHaveText("Close 3 sessions");
+  await octave.screenshot("family-selected-collapsed");
+  await row("Search").locator("..").locator(".session-toggle").click();
+
+  for (const title of search) {
+    await toggle(title);
+    await expect(pressed).toHaveCount(0);
+    await toggle("Search");
+    await expect(pressed).toHaveCount(3);
+  }
+  await toggle("Search");
+  await toggle("Search one");
+  await expect(pressed).toHaveCount(1);
+  await toggle("Search");
+  await expect(close).toHaveText("Close 3 sessions");
+  await close.click();
+  await expect(confirmation.getByRole("heading")).toHaveText("Close 3 selected sessions?");
+  await expect(confirmation.getByRole("checkbox", { name: "Include 2 child sessions" })).toBeChecked();
+  await confirmation.getByRole("button", { name: "Review" }).click();
+  await confirmation.getByRole("checkbox", { name: "Search one Open" }).uncheck();
+  await octave.screenshot("family-close-review");
+  await confirmation.getByRole("button", { name: "Close 2 sessions" }).click();
+  await expect.poll(openTitles).toEqual(["Agent diagnostics", "Export", "Passenger types", "Search one"]);
+  await octave.quit();
+});
+
+test("selected sessions move together", async ({ lab }) => {
+  const { octave, page, row } = await openFamilies(lab, [
+    { title: "Alpha", children: [] },
+    { title: "Bravo", children: [{ title: "Bravo one" }, { title: "Bravo two" }] },
+    { title: "Charlie", children: [] },
+    { title: "Delta", children: [] },
+    { title: "Echo", children: [{ title: "Echo one" }] },
+    { title: "Foxtrot", children: [] },
+  ]);
+  await page.evaluate(async projectId => {
+    const { octave } = globalThis as unknown as { octave: OctaveBridge };
+    for (const title of ["Other one", "Other two"]) {
+      await octave.createDiscussion(title, projectId);
+      await octave.renameDiscussion(title, title);
+    }
+  }, fixtureIds.oes);
+  await expect(rows(octave, "OES")).toHaveCount(3);
+  const roots = page.getByRole("region", { name: "Octave", exact: true }).locator(".discussion-list > li > .session-row .title");
+  const item = (title: string) => page.locator(".discussion-list > li").filter({ has: page.locator(":scope > .session-row").getByText(title, { exact: true }) });
+  const toggle = (title: string) => row(title).click({ modifiers: ["ControlOrMeta"] });
+  const pressed = page.locator('.discussion[aria-pressed="true"]');
+  const pressedTitles = async () => (await pressed.locator(".title").allTextContents()).sort();
+  const close = page.locator(".close-selected");
+  const moving = page.locator(".discussion-list[data-moving]");
+  /** Leaves the row in hand, so that the caller can drop or cancel. */
+  async function drag(from: string, by: number) {
+    // Hovering waits until the row has glided back from the step before. Otherwise the pointer lands on its neighbor.
+    await row(from).hover();
+    const box = (await row(from).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + by, { steps: 8 });
+    await expect(moving).toHaveCount(1);
+  }
+
+  const start = await roots.allTextContents();
+  expect(start).toEqual(expect.arrayContaining(["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"]));
+  const other = await rows(octave, "OES").allTextContents();
+  const without = (titles: string[]) => start.filter(title => !titles.includes(title));
+  const group = start.filter(title => ["Bravo", "Delta", "Foxtrot"].includes(title));
+  const selection = ["Bravo", "Bravo one", "Bravo two", "Delta", "Echo one", "Foxtrot", "Other one"];
+
+  for (const title of ["Bravo", "Delta", "Foxtrot", "Echo one"]) await toggle(title);
+  await octave.row("OES", "Other one").click({ modifiers: ["ControlOrMeta"] });
+  await expect(close).toHaveText("Close 7 sessions");
+  const opened = page.locator('.discussion[aria-current="true"]');
+  const openedTitles = await opened.allTextContents();
+
+  await test.step("Esc restores the order and keeps the selection", async () => {
+    await drag("Delta", 60);
+    await page.keyboard.press("Escape");
+    await expect(moving).toHaveCount(0);
+    await page.mouse.up();
+    await expect(roots).toHaveText(start);
+    expect(await pressedTitles()).toEqual(selection);
+  });
+
+  await test.step("gathering glides, except with reduced motion", async () => {
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await drag("Delta", 6);
+      const property = await item(group.find(title => title !== "Delta")!).evaluate((node: any) => node.ownerDocument.defaultView.getComputedStyle(node).transitionProperty);
+      expect(property).toBe(reducedMotion === "reduce" ? "none" : "translate");
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    }
+    await expect(roots).toHaveText(start);
+  });
+
+  await test.step("separated rows gather into one block and land together", async () => {
+    await drag("Delta", 500);
+    await page.waitForTimeout(250);
+    const boxes = [];
+    for (const title of group) boxes.push((await item(title).boundingBox())!);
+    for (const [index, box] of boxes.slice(1).entries()) expect(box.y).toBeCloseTo(boxes[index]!.y + boxes[index]!.height, 0);
+    await octave.screenshot("group-drag-bottom");
+    await page.mouse.up();
+    await expect(roots).toHaveText([...without(group), ...group]);
+    expect(await pressedTitles()).toEqual(selection);
+    await expect(close).toHaveText("Close 7 sessions");
+    await expect(item("Bravo").locator(".sessions .title")).toHaveCount(2);
+    await expect(item("Echo").locator(".sessions .title")).toHaveText(["Echo one"]);
+    await expect(rows(octave, "OES")).toHaveText(other);
+    expect(await opened.allTextContents()).toEqual(openedTitles);
+    await octave.screenshot("group-dropped");
+  });
+
+  await test.step("Alt+Up and Alt+Down move the block one place and keep the focus", async () => {
+    const rest = without(group);
+    await row("Delta").press("Alt+ArrowUp");
+    await expect(roots).toHaveText([...rest.slice(0, -1), ...group, rest.at(-1)!]);
+    await expect(row("Delta")).toBeFocused();
+    await row("Delta").press("Alt+ArrowDown");
+    await expect(roots).toHaveText([...rest, ...group]);
+    await expect(row("Delta")).toBeFocused();
+    await row("Delta").press("Alt+ArrowDown");
+    await expect(roots).toHaveText([...rest, ...group]);
+    expect(await pressedTitles()).toEqual(selection);
+  });
+
+  await test.step("an unselected row moves alone", async () => {
+    const before = await roots.allTextContents();
+    const index = before.indexOf("Charlie");
+    await drag("Charlie", -500);
+    await octave.screenshot("group-drag-unselected");
+    await page.mouse.up();
+    await expect(roots).toHaveText(["Charlie", ...before.toSpliced(index, 1)]);
+    expect(await pressedTitles()).toEqual(selection);
+  });
+
+  await test.step("the order survives a restart", async () => {
+    const flat = await rows(octave, "Octave").allTextContents();
+    await octave.quit();
+    // The implementations exist only in this window, so their sessions now stand below their brainstorm.
+    const again = await lab.open("families");
+    await expect(rows(again, "Octave")).toHaveText(flat);
+    await expect(rows(again, "OES")).toHaveText(other);
+    await again.quit();
+  });
 });
 
 test("project pages and independent folding keep linked discussions and Ideas separate", async ({ lab }) => {

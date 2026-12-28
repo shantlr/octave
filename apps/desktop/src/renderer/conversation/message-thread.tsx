@@ -3,10 +3,10 @@ import { entryOf, useEntryOrder, useRequests } from "./selectors.ts";
 import { Check } from "./check.tsx";
 import type { useThreadScroll } from "./use-thread-scroll.ts";
 import { GeneratedImages, useGeneratedImages } from "../file-preview.tsx";
-import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run } from "@octave/contracts";
+import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run, type RunOutage } from "@octave/contracts";
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import icon from "../../../../../docs/brand/octave-app-icon.svg";
-import { describeAgent, explainRejection, failures } from "../agent-choice.tsx";
+import { describeAgent, explainRejection, explainPause, failures } from "../agent-choice.tsx";
 import { Markdown } from "../markdown.tsx";
 import { ReplyDetails } from "../reply-details.tsx";
 import { MessageText } from "../review/message-text.tsx";
@@ -59,7 +59,7 @@ export function MessageThread({ discussionId: id, activity, thread, comments, ag
             <GeneratedImages paths={pictures.get(run.id)} />
             {!isLive(run.status) && entries.get(run.id)?.some(({ role }) => role === "agent") && footer(run.id)}
             {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
-            <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.prompt : undefined} agent={agent} coreStopped={coreStopped || blocked} />
+            <RunState run={run} agentName={backendName(run)} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.prompt : undefined} agent={agent} coreStopped={coreStopped || blocked} />
           </article>
           {afterRun(run.id)}
         </Fragment>
@@ -125,6 +125,29 @@ function Working({ activity }: { activity: Run["activity"] }) {
   );
 }
 
+/** Octave keeps looking by itself, so there is nothing to press but Stop. */
+function Outage({ outage: { state, since }, agentName }: { outage: RunOutage; agentName: string }) {
+  const time = new Date(since);
+  const isToday = time.toDateString() === new Date().toDateString();
+  const when = time.toLocaleString([], isToday ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <p className="status outage" role="status">
+      <strong>{state === "unsent" ? "Waiting for a connection" : "Connection lost"}</strong>
+      {state === "unsent"
+        ? `${agentName} has been out of reach since ${when}. Your message has not been sent, and goes out when the connection is back.`
+        : `${agentName} has been out of reach since ${when}. Octave keeps checking and goes on by itself.`}
+    </p>
+  );
+}
+
+function Uncertain({ actions }: { actions: string[] }) {
+  return (
+    <span className="uncertain-actions">
+      {actions.map((action, index) => <code key={index}>{action}</code>)}
+    </span>
+  );
+}
+
 const outcomes = {
   waiting: "Waiting for your answer",
   stopping: "Stopping…",
@@ -133,14 +156,16 @@ const outcomes = {
 };
 
 /** `text` is what to send again. Only the latest message has it. */
-function RunState({ run, isSettling, text, agent, coreStopped }: { run: Run; isSettling: boolean; text: string | undefined; agent: AgentDefault; coreStopped: boolean }) {
+function RunState({ run, isSettling, text, agent, agentName, coreStopped }: { run: Run; agentName: string; isSettling: boolean; text: string | undefined; agent: AgentDefault; coreStopped: boolean }) {
   // Kept across a lost answer, so a second click cannot start a second run.
   const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
   const [problem, setProblem] = useState("");
   if (run.status === "completed") return null;
+  if (run.outage && run.status !== "stopping") return <Outage outage={run.outage} agentName={agentName} />;
   if (run.status === "streaming") return run.checks?.some(check => !check.ended) ? null : <Working activity={run.activity} />;
   const isProblem = run.status === "failed" || run.status === "interrupted";
-  const canRepeat = !isLive(run.status) && text !== undefined && !run.checks?.length;
+  // After a doubtful action, the same words could cause it twice.
+  const canRepeat = !isLive(run.status) && text !== undefined && !run.checks?.length && (!run.pause || run.pause.reason === "delivery-unknown");
 
   const repeat = async (selection: AgentSelection) => {
     const result = await window.octave.submitMessage(run.discussionId, submissionId, text!, selection).catch(() => undefined);
@@ -150,7 +175,8 @@ function RunState({ run, isSettling, text, agent, coreStopped }: { run: Run; isS
 
   return (
     <p className={`status ${isProblem ? "interrupted" : ""}`}>
-      {problem || (run.status === "failed" ? failures[run.failure ?? "backend-error"] : outcomes[run.status])}
+      {problem || (run.status === "failed" ? failures[run.failure ?? "backend-error"] : run.pause ? explainPause(run.pause, agentName) : outcomes[run.status])}
+      {!problem && run.pause && run.pause.actions.length > 0 && <Uncertain actions={run.pause.actions} />}
       {canRepeat && (
         <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose an agent below first"} onClick={() => agent && void repeat(agent)}>
           Send again

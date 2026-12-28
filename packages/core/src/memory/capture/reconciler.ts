@@ -345,7 +345,7 @@ export class Reconciler {
       const before = this.#replyBefore(delivery);
       return [...(before === undefined ? [] : [{ from: "agent", text: before }]), ...this.#recordsOf(delivery)];
     });
-    const current = known.filter(({ state }) => state !== "withdrawn" && state !== "superseded").slice(-windowLimits.known).map(({ id, kind, state, topic, text }) => ({ id, kind, state, topic, statement: text }));
+    const current = known.filter(({ state }) => state !== "withdrawn" && state !== "superseded" && state !== "resolved").slice(-windowLimits.known).map(({ id, kind, state, topic, text }) => ({ id, kind, state, topic, statement: text }));
     const lines = (items: readonly unknown[]) => items.map((item) => JSON.stringify(item)).join("\n");
     return [
       "Find what a person settled in the messages below, for the memory of their project.",

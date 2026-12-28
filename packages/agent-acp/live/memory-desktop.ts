@@ -156,17 +156,20 @@ async function converse() {
   check("no other fresh session was needed", renewals() === 1);
   await shoot("live-memory-3-codex");
 
+  const before = (await workspace()).discussions.map(({ id }) => id);
   await page.getByRole("button", { name: "New discussion" }).first().click();
-  await choose(page, "Project", "Octave");
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
+  // It has a choice of the agent as well.
+  await page.getByRole("dialog", { name: "New discussion" }).waitFor({ state: "detached" });
   await chooseAgent(claude);
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
-  await entry(/^Discussions keep/).waitFor();
-  await page.evaluate(async () => {
+  // Nothing is written yet, so only what holds everywhere is there.
+  await entry(/^Cmd\+Enter submits/).waitFor();
+  const created = (await workspace()).discussions.find(({ id }) => !before.includes(id))!.id;
+  await page.evaluate(async (discussionId) => {
     const { octave } = globalThis as unknown as Global;
-    const { discussions } = await octave.getWorkspace();
-    await octave.saveDecision({ id: "live-exports", discussionId: discussions.at(-1)!.id, sourceEntryId: null, text: "Exports are plain text.", rationale: "", status: "active" });
-  });
+    await octave.saveDecision({ id: "live-exports", discussionId, sourceEntryId: null, text: "Exports are plain text.", rationale: "", status: "active" });
+  }, created);
   await entry(/^Exports are plain text/).getByText("Goes with the decisions").waitFor();
   const colors = "warm grey beside deep violet with pale cream borders soft amber highlights muted teal icons light coral badges dark navy headings faint silver lines bright white cards dusty rose tabs olive tags slate footers indigo links";
   const quoted = await send("a question below a long quote", claude, `> ${colors}\n\nForget the colors. Which open problem do we have with agents that wait for an answer? One short sentence. Do not use any tool.`);

@@ -11,7 +11,7 @@ import { sendDraft } from "../submissions.ts";
 import { hasPage } from "../draft-message.ts";
 import { lookAt, type Designs, type Look } from "./studio-state.ts";
 
-export type Viewport = "pane" | "desktop" | "phone";
+export type Viewport = "auto" | "desktop" | "phone";
 
 interface View extends Look {
   flow?: string | undefined;
@@ -63,7 +63,7 @@ export function useMarkup(revisionId: string | undefined, digest?: string) {
 export function useStudio({ panes }: StudioOptions) {
   const changeDraft = useWorkspaceStore(state => state.changeDraft);
   const [views, setViews] = useState<Readonly<Record<string, View>>>({});
-  const [viewport, setViewport] = useState<Viewport>("pane");
+  const [viewport, setViewport] = useState<Viewport>("auto");
   const [paneWidth, setPaneWidth] = useState<number>();
   /** Where writing goes on after a request was put into the draft. The composer takes it once. */
   const [cursor, setCursor] = useState<{ discussionId: string; at: number }>();

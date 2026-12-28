@@ -2,6 +2,7 @@ import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import type { Discussion } from "@octave/contracts";
 import { useRef, useState, type MouseEvent } from "react";
+import { isSelected, toggleSelected, type Parents } from "./session-families.ts";
 import type { BulkClosePlan } from "./bulk-close.ts";
 import { BulkCloseDialog } from "./bulk-close-dialog.tsx";
 import { DialogPresence } from "./controls.tsx";
@@ -15,15 +16,18 @@ export type SessionButton = (id: string, open: () => void) => {
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 };
 
-export function useSessionSelection(openSessions: Discussion[], stopped: boolean) {
+export function useSessionSelection(openSessions: Discussion[], parents: Parents, stopped: boolean) {
+  // Only what the person picked. Implementation sessions follow their brainstorm without being in here.
   const [selected, setSelected] = useState(new Set<string>());
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [confirmation, setConfirmation] = useState<{ key: number; selected: ReadonlySet<string>; isLeaving: boolean }>();
   // A linked session can have several rows. Anchor the range to the actual row.
   const anchor = useRef<HTMLButtonElement | null>(null);
-  const sessions = openSessions.filter(session => selected.has(session.id));
-  if (sessions.length !== selected.size) setSelected(new Set(sessions.map(session => session.id)));
+  const picked = openSessions.filter(session => selected.has(session.id));
+  if (picked.length !== selected.size) setSelected(new Set(picked.map(session => session.id)));
+  const has = (id: string) => isSelected(id, selected, parents);
+  const count = openSessions.filter(session => has(session.id)).length;
 
   function clear() {
     anchor.current = null;
@@ -34,7 +38,7 @@ export function useSessionSelection(openSessions: Discussion[], stopped: boolean
 
   const button: SessionButton = (id, open) => ({
     "data-session": id,
-    "aria-pressed": selected.size ? selected.has(id) : undefined,
+    "aria-pressed": selected.size ? has(id) : undefined,
     onClick(event) {
       const row = event.currentTarget;
       const toggle = isMac ? event.metaKey : event.ctrlKey;
@@ -46,26 +50,26 @@ export function useSessionSelection(openSessions: Discussion[], stopped: boolean
       }
       if (pending) return;
       setNotice("");
-      const next = new Set(toggle ? selected : []);
+      const previous = toggle ? selected : new Set<string>();
       if (event.shiftKey) {
         const rows = Array.from(row.closest("nav")!.querySelectorAll<HTMLButtonElement>(".discussion:not([inert] *)"));
         const start = anchor.current ? rows.indexOf(anchor.current) : -1;
         const end = rows.indexOf(row);
         if (start >= 0) {
+          const next = new Set(previous);
           for (const item of rows.slice(Math.min(start, end), Math.max(start, end) + 1)) next.add(item.dataset["session"]!);
           setSelected(next);
           return;
         }
       }
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const next = toggleSelected(id, previous, parents);
       anchor.current = next.size ? row : null;
       setSelected(next);
     },
   });
 
   function request() {
-    if (pending || stopped || sessions.length < 2) return;
+    if (pending || stopped || count < 2) return;
     setConfirmation(previous => ({ key: (previous?.key ?? 0) + 1, selected, isLeaving: false }));
   }
 
@@ -101,9 +105,13 @@ export function useSessionSelection(openSessions: Discussion[], stopped: boolean
     setPending(false);
   }
 
-  const footer = sessions.length > 1 ? (
-    <button className="primary close-selected" disabled={stopped} onClick={request}>Close {sessions.length} sessions</button>
-  ) : notice && <div role="status" className="close-notice">{notice}</div>;
+  const actions = count > 1 && (
+    <div className="selection-actions">
+      <button className="primary close-selected" disabled={stopped} onClick={request}>Close {count} sessions</button>
+      <button className="clear-selection" aria-label="Clear selection" title="Clear selection" onClick={clear}>×</button>
+    </div>
+  );
+  const footer = notice && <div role="status" className="close-notice">{notice}</div>;
   const dialog = confirmation && (
     <DialogPresence key={confirmation.key} isLeaving={confirmation.isLeaving} onGone={() => {
       // The button can open the next dialog before this one has faded out.
@@ -112,5 +120,5 @@ export function useSessionSelection(openSessions: Discussion[], stopped: boolean
       <BulkCloseDialog selected={confirmation.selected} stopped={stopped} onCancel={dismiss} onConfirm={plan => void close(plan)} />
     </DialogPresence>
   );
-  return { button, footer, dialog };
+  return { button, has, actions, footer, dialog };
 }

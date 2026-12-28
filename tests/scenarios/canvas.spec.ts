@@ -334,7 +334,7 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
     await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.sendInputEvent({ type: "keyDown", keyCode: "v" }));
     await window.waitForTimeout(200);
     await expect(preview(octave, "C1").getByRole("heading")).toBeVisible();
-    await inStudio(octave, /^C1, revisions/).click();
+    await inStudio(octave, "More actions").click();
     await window.keyboard.press("v");
     await expect(preview(octave, "C1").getByRole("heading")).toBeVisible();
     await window.keyboard.press("Escape");
@@ -490,11 +490,11 @@ test("many directions stay light, and a narrow pane keeps what someone looks at"
     await picture(octave, "76-canvas-narrowest");
     await window.keyboard.press("v");
     await expect(preview(octave, "AN1").getByRole("heading")).toHaveText("Child 3");
-    await fits(["Canvas", "Close Design Studio", "Pane", "Phone", "Approve AN1"]);
+    await fits(["Canvas", "Close Design Studio", "Preview width, Auto", "AN1", "Approve AN1"]);
     await octave.screenshot("77-preview-narrowest");
     await drag(octave, await middleOf(divider), -400, 0);
     await expect.poll(async () => (await studio(octave).boundingBox())!.width).toBeGreaterThan(400);
-    await fits(["Canvas", "Close Design Studio", "Pane", "Phone", "Approve AN1"]);
+    await fits(["Canvas", "Close Design Studio", "Preview width, Auto", "AN1", "Approve AN1"]);
     await octave.screenshot("78-preview-small");
   });
   await octave.quit();

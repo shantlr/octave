@@ -655,11 +655,11 @@ test("a new discussion and a handoff share one model picker and its pins", async
     await expect(page.locator("dialog")).toHaveCount(0);
   });
 
-  await test.step("the handoff shows the same pins, opens with the same shortcut and has no project default", async () => {
+  await test.step("the handoff shows the same pins and has no project default", async () => {
     await openDiagnostics(octave);
     await button(octave, "Handoff").click();
     await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
-    await page.keyboard.press("ControlOrMeta+Shift+m");
+    await select(page, "Implementation model").click();
     await expect(line(pinned(second), /^Brief/)).toBeVisible();
     await expect(second).not.toContainText("Project default");
     await expect(line(second, /^Sample agent default/)).toBeFocused();
@@ -670,7 +670,7 @@ test("a new discussion and a handoff share one model picker and its pins", async
   });
 
   await test.step("a pin made here is there in the next new discussion, also after a restart of the window", async () => {
-    await page.keyboard.press("ControlOrMeta+Shift+m");
+    await select(page, "Implementation model").click();
     await all(second).click();
     await line(second, "Pin Detailed").click();
     await expect(line(pinned(second), "Unpin Detailed")).toBeVisible();
@@ -680,7 +680,7 @@ test("a new discussion and a handoff share one model picker and its pins", async
     await page.reload();
     await expect(octave.message).toBeVisible();
     await page.keyboard.press("ControlOrMeta+n");
-    await field(octave, "First message").press("ControlOrMeta+Shift+m");
+    await select(page, "Model").click();
     await expect(pinned(first).locator(".model")).toHaveText(["Detailed" + "Sample agent"]);
     expect((await workspace(octave)).defaultAgent).toEqual(defaultAgent);
   });

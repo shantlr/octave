@@ -23,12 +23,15 @@ import {
   type PermissionRequest,
   type ReplyUsage,
   type ResendSteerResult,
+  type ResolveSteerResult,
   type Run,
+  type RunPause,
   type RunFailure,
   type RunUsage,
   type PromptCommand,
   type PromptResults,
   type SaveDraftResult,
+  type SteerChoice,
   type SteerResult,
   type SubmitResult,
   type SubmittedDraft,
@@ -173,6 +176,7 @@ export class Core {
       stopping: (id) => this.#change(() => [...this.#expireRequests(id), this.#setRunStatus(id, "stopping")]),
       interrupt: (run, reason) => this.#finish(run, "interrupted", { reason }),
       timedOut: (run) => this.#finish(run, "cancelled", { reason: "stop-timeout" }),
+      closed: (discussionId) => this.#sendQueuedSoon(discussionId),
     });
     const ratesFor = (backendId: string, usage: RunUsage) => (usage.models ? pickRates(this.#rates, backendId, usage.models.map(({ modelId }) => modelId)) : null);
     // Before anything changes, so it hears of every message, also of those that the last start left open.
@@ -228,6 +232,8 @@ export class Core {
         if (catalog.backends.every(({ availability }) => availability.status !== "checking")) this.#store.saveCatalog(catalog);
         return [{ type: "catalog.changed", catalog }];
       });
+      // One of them can have waited for this agent.
+      this.#sendAllQueued();
     });
     this.#briefs = new Briefs({
       store: this.#store,
@@ -264,6 +270,7 @@ export class Core {
     });
     this.#memory.start();
     this.#lifecycle.start();
+    void this.#implementations.recovered.then(() => this.#sendAllQueued());
     if (options.projectsFolder) {
       this.#archives = new Archives(this.#store, options.projectsFolder,
         () => !this.#store.liveRuns().length,
@@ -302,11 +309,11 @@ export class Core {
       case "draft.save":
         return this.#saveDraft(command.discussionId, command.text);
       case "message.submit":
-        return this.#submit({ ...command, origin: "user" });
+        return this.#submitInOrder(command);
       case "message.steer":
         return this.#steer(command);
       case "steer.resolve":
-        return this.#steers.resolve(command.steerId, command.choice);
+        return this.#resolveSteer(command.steerId, command.choice);
       case "steer.resend":
         return this.#resend(command.steerId, command.selection);
       case "run.cancel":
@@ -389,9 +396,10 @@ export class Core {
           sessions.push(session);
         }
         const now = new Date().toISOString();
-        return this.#accept(() => sessions.map(({ id, closedAt }) => {
+        return this.#accept(() => sessions.flatMap(({ id, closedAt }): WorkspaceChange[] => {
           this.#store.setClosedAt(id, closedAt ?? now);
-          return { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! };
+          // Opening it again later is no request to send what was forgotten here.
+          return [...this.#steers.hold(id, ({ hold }) => hold ?? "stopped"), { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }];
         }));
       }
       case "discussion.reopen":
@@ -691,6 +699,66 @@ export class Core {
     return { isSame, runId: run.id };
   }
 
+  /** A message of a person never overtakes one that still waits, or one that nobody knows the outcome of. */
+  #submitInOrder(message: Extract<CoreCommand, { type: "message.submit" }>): SubmitResult {
+    const { discussionId, submissionId, text, selection, draft = { text, commentIds: [] } } = message;
+    const discussion = this.#store.findDiscussion(discussionId);
+    const runId = this.#store.latestRunId(discussionId);
+    const isKnown = this.#previousSubmission(message) !== undefined;
+    // Without a draft, it repeats the message before the queue, so it goes first.
+    const waits = message.draft ? this.#hasEarlier(discussionId) : this.#store.hasUncertainSteer(discussionId);
+    if (!discussion || !runId || isKnown || discussion.closedAt !== null || this.#isBusy(discussionId) || !waits) return this.#submit({ ...message, origin: "user" });
+
+    if (this.#implementations.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
+    const problem = findSelectionProblem(this.#options.agent.catalog, selection);
+    if (problem) return { status: "rejected", reason: problem };
+    this.#steers.queue({ discussionId, runId, submissionId, text, draft }, selection);
+    // Writing on is a decision to go on.
+    this.#change(() => this.#steers.hold(discussionId, () => null));
+    this.#sendQueuedSoon(discussionId);
+    return { status: "accepted", runId, duplicate: false, isQueued: true };
+  }
+
+  #hasEarlier(discussionId: string) {
+    return this.#store.queuedSteers(discussionId).length > 0 || this.#store.hasUncertainSteer(discussionId);
+  }
+
+  #sendAllQueued() {
+    if (!this.#isClosed) for (const id of this.#store.discussionsWithQueue()) this.#sendQueuedSoon(id);
+  }
+
+  /** Later, because what ends a run is often still being saved. */
+  #sendQueuedSoon(discussionId: string) {
+    setImmediate(() => {
+      if (!this.#isClosed) this.#sendQueued(discussionId);
+    });
+  }
+
+  /** One at a time. The next one follows when the run of this one is over. */
+  #sendQueued(discussionId: string) {
+    const [next] = this.#store.queuedSteers(discussionId);
+    if (!next || next.hold || this.#isBusy(discussionId) || this.#store.hasUncertainSteer(discussionId)) return;
+    const steer = this.#store.findSteer(next.id)!;
+    const result = this.#submit(this.#again(steer, steer.selection!));
+    if (result.status === "accepted" || result.reason === "run-active" || result.reason === "backend-unavailable") return;
+    this.#options.record("steer.held", { discussionId, reason: result.reason });
+    this.#change(() => this.#steers.hold(discussionId, () => "refused"));
+  }
+
+  /** The same words as a new message, because an agent takes a known one only once. */
+  #again(steer: StoredSteer, selection: AgentSelection) {
+    const { discussionId, text } = steer;
+    return { discussionId, submissionId: `submission-${randomUUID()}`, text, draft: { text: steer.draft, commentIds: [] }, replaces: steer, selection, origin: "user" as const };
+  }
+
+  #resolveSteer(steerId: string, choice: SteerChoice): ResolveSteerResult {
+    const result = this.#steers.resolve(steerId, choice);
+    const discussionId = this.#store.findSteer(steerId)?.discussionId;
+    // Others can have waited for this decision.
+    if (discussionId) this.#sendQueuedSoon(discussionId);
+    return result;
+  }
+
   #submit({ discussionId, submissionId, text, selection, origin, draft = { text, commentIds: [] }, replaces }: Submission): SubmitResult {
     const discussion = this.#store.findDiscussion(discussionId);
     if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
@@ -851,7 +919,7 @@ export class Core {
           if (saved?.status === "denied") link.connection?.answer(saved.id, "deny");
           if (saved?.status === "allowed") link.connection?.answer(saved.id, saved.sessionApproval === "granted" ? "allow-session" : "allow");
         }
-        if (message.type === "steer-read") split = true;
+        if (message.type === "steer-read" || (message.type === "connection" && message.continues)) split = true;
         if (split && link.replies) link.replies = new QuickReplies();
         if (message.type === "session" && run.sessionId && !this.#store.hasProviderSession(run.sessionId)) this.#unprovenSessions.set(id, message.providerSessionId);
         if ("sequence" in message && message.sequence === lastSequence && split && parts) link.part++;
@@ -894,7 +962,14 @@ export class Core {
     if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
     const previous = this.#previousSubmission(request);
     if (previous) return previous.isSame ? { status: "accepted", duplicate: true } : { status: "rejected", reason: "submission-conflict" };
-    return this.#steers.send(request, this.#links.get(discussionId), this.#store.findRun(runId));
+    const run = this.#store.findRun(runId);
+    const link = this.#links.get(discussionId);
+    // Without a connection, nobody could tell whether it arrived. It also may not overtake what waits already.
+    if (run && run.id === link?.runId && isLive(run.status) && run.status !== "stopping" && !link.isStopped && (run.outage || (!request.replaces && this.#hasEarlier(discussionId)))) {
+      this.#steers.queue(request, run.agent);
+      return { status: "accepted", duplicate: false, isQueued: true };
+    }
+    return this.#steers.send(request, link, run);
   }
 
   /** A person sends a message again that was not read, or that may not have been. It gets a new ID, because an agent takes a known one only once. */
@@ -904,12 +979,21 @@ export class Core {
     if (steer?.resolution === "resent") return { status: "accepted", duplicate: true };
     const problem = this.#steers.problemWith(steer);
     if (problem || !steer) return { status: "rejected", reason: problem ?? "unknown-message" };
-    const { discussionId, text } = steer;
-    const message = { discussionId, submissionId: `submission-${randomUUID()}`, text, draft: { text: steer.draft, commentIds: [] }, replaces: steer };
+    const { discussionId } = steer;
     const run = this.#store.findRun(this.#links.get(discussionId)?.runId ?? "");
-    if (run && isLive(run.status)) return this.#steer({ ...message, runId: run.id });
-    if (!selection) return { status: "rejected", reason: "unknown-backend" };
-    const result = this.#submit({ ...message, selection, origin: "user" });
+    if (run && isLive(run.status)) {
+      // It is in the queue already, and goes out as soon as it can.
+      if (steer.status === "queued") {
+        this.#change(() => this.#steers.hold(discussionId, () => null));
+        return { status: "accepted", duplicate: true };
+      }
+      return this.#steer({ ...this.#again(steer, run.agent), runId: run.id });
+    }
+    const agent = selection ?? steer.selection;
+    if (!agent) return { status: "rejected", reason: "unknown-backend" };
+    const result = this.#submit(this.#again(steer, agent));
+    // The others follow in their order.
+    if (result.status === "accepted") this.#change(() => this.#steers.hold(discussionId, () => null));
     return result.status === "accepted" ? { status: "accepted", duplicate: false } : result;
   }
 
@@ -1027,7 +1111,11 @@ export class Core {
     }
     if (message.type === "completed" || message.type === "cancelled") {
       this.#keepProvenSession(run, message);
-      this.#finish(run, message.type, { sequence: message.sequence });
+      this.#finish(run, message.type, { sequence: message.sequence, ...(message.type === "cancelled" && message.isUnsent && { isUnsent: true }) });
+      return;
+    }
+    if (message.type === "paused") {
+      this.#finish(run, "interrupted", { pause: message.pause, sequence: message.sequence });
       return;
     }
     if (message.type === "failed") {
@@ -1058,6 +1146,15 @@ export class Core {
           const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
           const item = { id: message.activityId, title, status: message.status };
           this.#activity.set(runId, [item, ...recent.filter(({ id }) => id !== item.id)].slice(0, 5));
+          return [this.#runChanged(runId)];
+        }
+        case "connection": {
+          if (message.continues) {
+            splitReply(this.#store, link);
+            this.#activity.delete(runId);
+          }
+          const outage = message.state === "connected" ? null : { state: message.state, since: run.outage?.since ?? new Date().toISOString() };
+          this.#store.setOutage(runId, outage);
           return [this.#runChanged(runId)];
         }
         case "native":
@@ -1109,7 +1206,7 @@ export class Core {
   }
 
   /** The only way a run ends. Whatever is still open around it ends with it. */
-  #finish(run: Run, status: FinalStatus, { reason, failure, sequence }: { reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
+  #finish(run: Run, status: FinalStatus, { reason, failure, sequence, pause, isUnsent }: { pause?: RunPause; isUnsent?: true; reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
     const link = this.#links.get(run.discussionId);
     this.#activity.delete(run.id);
     // Not the agent's own end, so nothing more is expected. Text that was on its way still counts, and so do verdicts.
@@ -1138,7 +1235,13 @@ export class Core {
       // The next message then starts a new session, instead of failing on the lost one again.
       const session = failure === "session-lost" ? this.#store.latestSession(run.discussionId) : undefined;
       if (session) this.#store.setProviderSession(session.id, null);
-      return [...changes, ...this.#expireRequests(run.id), this.#setRunStatus(run.id, status, failure)];
+      this.#store.setOutage(run.id, null);
+      if (pause) this.#store.setPause(run.id, pause);
+      const hold = status === "completed" || isUnsent ? null : status === "cancelled" ? "stopped" : "attention";
+      return [
+        ...changes, ...this.#expireRequests(run.id), this.#setRunStatus(run.id, status, failure),
+        ...this.#steers.hold(run.discussionId, (steer) => (steer.hold === "refused" ? steer.hold : hold)),
+      ];
     });
     if (!this.#isClosed && this.#options.projectsFolder) {
       void this.review.preserve(run.discussionId, run.id).catch(() => this.#options.record("images.capture-failed", { discussionId: run.discussionId }));
@@ -1154,7 +1257,7 @@ export class Core {
       agentRunId: run.id,
       ...counts,
       ...(startedAt !== undefined && { durationMs: Date.now() - startedAt }),
-      ...((failure ?? reason) !== undefined && { reason: (failure ?? reason)! }),
+      ...((failure ?? pause?.reason ?? reason) !== undefined && { reason: (failure ?? pause?.reason ?? reason)! }),
     });
   }
 
@@ -1207,8 +1310,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, quickReplies, checks } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, quickReplies, checks, outage, pause } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

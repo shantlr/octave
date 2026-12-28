@@ -53,6 +53,18 @@ export function modelOptions({ backends }: AgentCatalog, pins: ModelRef[], chose
   };
 }
 
+/**
+ * The pinned model that comes after the one in use, and after the last the first again. Models that cannot be used are skipped.
+ * Without a pin that can be used there is none.
+ */
+export function nextPinned({ backends }: AgentCatalog, pinned: ModelOption[], agent: AgentDefault) {
+  // An agent without a model uses its own default, which can be pinned by name.
+  const modelId = agent && (agent.modelId ?? backends.find(({ id }) => id === agent.backendId)?.defaults.modelId ?? null);
+  // Not found is -1, so everything comes after it.
+  const index = agent ? pinned.findIndex((option) => isSameModel(option, { backendId: agent.backendId, modelId })) : -1;
+  return [...pinned.slice(index + 1), ...pinned.slice(0, index + 1)].find(({ disabled }) => !disabled);
+}
+
 function missing({ backendId, modelId }: NonNullable<AgentDefault>, backend: AgentCatalog["backends"][number] | undefined): ModelOption {
   // An agent that was not asked yet has not said that the model is gone.
   const isGone = !backend || backend.availability.status === "available";

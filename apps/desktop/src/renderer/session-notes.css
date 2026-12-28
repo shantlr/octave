@@ -9,10 +9,8 @@
 /* Beside the title, not halfway down to the note. */
 .session-row:has(> .note-preview) .session-toggle { margin: 3.5px 0 0; }
 
-/* The title and the note are one row, so the selection and the row in hand cover both. */
+/* The title and the note are one row, so the selection covers both. */
 .session-row:has(> .discussion[aria-current="true"], > .discussion[aria-pressed="true"]) { background: #e7e7fd; }
-.discussion-list[data-moving] .held .session-row:has(> .note-preview) { background: var(--paper); box-shadow: 0 2px 8px #20213922; }
-.discussion-list[data-moving] .held .session-row:has(> .note-preview) .discussion { box-shadow: none; }
 
 .note-editor { inset: auto; margin: 0; width: min(316px, calc(100vw - 16px)); padding: 15px; border: 1px solid #dddde9; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 12px 38px #211b4920, 0 2px 6px #211b490b; }
 @media (prefers-reduced-motion: no-preference) {

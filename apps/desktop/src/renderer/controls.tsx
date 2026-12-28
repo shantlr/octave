@@ -1,4 +1,4 @@
-import { pickerKeys } from "./shortcuts.ts";
+import { pickerKeys, pickerPressed } from "./shortcuts.ts";
 import { Popover } from "./ui/popover.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import type { Binding, Shortcut } from "./ui/resolve.ts";
@@ -21,6 +21,8 @@ const paths = {
   down: "m4 6 4 4 4-4",
   folder: "M1.5 4Q1.5 2.5 3 2.5H7L8.5 4.5H13Q14.5 4.5 14.5 6V12.5Q14.5 14 13 14H3Q1.5 14 1.5 12.5Z",
   panel: "M2 3H14V13H2Z M6.5 3V13",
+  desktop: "M1.5 2.7h13v8.6h-13zM8 11.3V14M4.7 14h6.6",
+  phone: "M4.7 1.3h6.6q.7 0 .7.7v12q0 .7-.7.7H4.7Q4 14.7 4 14V2q0-.7.7-.7M7.3 12.4h1.4",
   mockup: "M3.5 2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 2v12",
   file: "M9 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V6L9 1.5ZM9 2v4h4",
   check: "m3.5 8.5 3 3 6-7",
@@ -136,8 +138,9 @@ export function Dialog({ label, className, isChanged = false, onClose, shortcuts
   useShortcuts(dialog, pickers ? [...shortcuts, ...pickerKeys.map(shortcut => ({
     ...shortcut, editing: true, run: () => {
       const button = dialog.current?.querySelector<HTMLButtonElement>(`[data-shortcut="${shortcut.key}"]`);
-      button?.focus();
-      button?.click();
+      if (!button?.dispatchEvent(new Event(pickerPressed, { cancelable: true }))) return;
+      button.focus();
+      button.click();
     },
   }))] : shortcuts, allow);
   const isPressedOutside = useRef(false);

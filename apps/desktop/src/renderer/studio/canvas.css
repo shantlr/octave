@@ -98,21 +98,17 @@
   .studio > .canvas-header h2 { flex: 1 0 calc(100% - 90px); }
   .canvas-header > :is(.flow-choice, .outline) { order: 1; }
 }
-@container studio (max-width: 470px) {
-  .viewports + .canvas-toggle kbd { display: none; }
+@container studio (max-width: 570px) {
+  .studio > header:has(.width-menu) { gap: 5px; }
+  .studio header > .viewports { display: none; }
+  .studio header > .width-menu { display: block; }
 }
-@container studio (max-width: 560px) {
-  .studio > header:has(.viewports) { gap: 5px; }
-}
-@container studio (480px < width <= 540px) {
-  /* One letter of it would be left. The menu before it and the chip in the chat say which one it is. */
-  .studio > header:has(.viewports) h2 { color: transparent; }
-}
-@container studio (max-width: 480px) {
-  /* The widths get a line of their own. All of it in one line would push the window sideways. */
-  .studio > header:has(.viewports) { height: auto; min-height: 48px; padding-block: 9px 10px; flex-wrap: wrap; }
-  .studio header > .viewports { order: 1; flex: 1 0 100%; }
-  .studio .viewports button { flex: 1; }
+@container studio (max-width: 380px) {
+  /* The title and the way out get the first line, and the other controls the second. One line would leave nothing of the title. */
+  .studio > header:has(.width-menu) { height: auto; padding-block: 9px 10px; flex-wrap: wrap; }
+  .studio > header:has(.width-menu) h2 { flex: 1 0 calc(100% - 40px); }
+  .studio > header:has(.width-menu) > :not(h2, :last-child) { order: 1; }
+  .studio header > .approve { margin-left: auto; }
 }
 @container studio (max-width: 380px) {
   .studio .canvas-controls { padding-inline: 8px; gap: 3px; }

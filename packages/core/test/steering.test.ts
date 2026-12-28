@@ -472,6 +472,8 @@ test("what the agent did not read stays out of the handoff to the next one, and 
   agent.settle("unclear", "steer-uncertain");
   agent.say("Answer");
   agent.tell({ type: "completed" });
+  // Until the person decides about it, nothing follows.
+  core.handle({ type: "steer.resolve", steerId: "unclear", choice: "discard" });
   submit("two", "codex");
   const { prompt } = connections.at(-1)!.run;
   expect(prompt).toContain("SECRET read");
@@ -610,5 +612,140 @@ test("session approval is offered on eligible requests and recorded in history",
   expect(workspace().requests).toMatchObject([{ status: "pending", sessionApproval: "available" }]);
   expect(handle({ type: "request.answer", runId: "run-one", requestId: "p", decision: "allow-session" })).toEqual({ status: "accepted" });
   expect(workspace().requests).toMatchObject([{ status: "allowed", sessionApproval: "granted" }]);
+  core.close();
+});
+
+const lose = (agent: Connection, state: "lost" | "unsent" | "connected" = "lost") => agent.tell({ type: "connection", state });
+const queueTurn = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+test("what is written during an outage waits on disk, can be cancelled, and goes out in order across a restart", async () => {
+  const first = start();
+  const agent = first.submit("one");
+  agent.say("Working.");
+  lose(agent);
+  const { since } = first.workspace().runs.at(-1)!.outage!;
+  lose(agent);
+  // It is the same outage.
+  expect(first.workspace().runs.at(-1)!.outage).toEqual({ state: "lost", since });
+  for (const id of ["a", "b", "c"]) {
+    first.draft(`Then ${id}`);
+    expect(first.steer(id, `Then ${id}`)).toEqual({ status: "accepted", duplicate: false, isQueued: true });
+  }
+  expect(first.steer("a", "Then a")).toEqual({ status: "accepted", duplicate: true });
+  first.draft("Not yet");
+  expect(agent.sent).toEqual([]);
+  expect(first.resolve("b", "discard")).toEqual({ status: "accepted" });
+
+  // It would overtake the others, although the connection is back.
+  lose(agent, "connected");
+  expect(first.workspace().runs.at(-1)).not.toHaveProperty("outage");
+  expect(first.steer("d", "Then d")).toMatchObject({ isQueued: true });
+  agent.tell({ type: "completed" });
+  first.core.close();
+
+  const again = start();
+  await vi.waitFor(() => expect(again.connections).toHaveLength(1));
+  expect(again.connections[0]!.run.prompt).toContain("Then a");
+  expect(again.steers()).toEqual(["c queued", "d queued"]);
+  again.connections[0]!.say("Did a.");
+  again.connections[0]!.tell({ type: "completed" });
+  await vi.waitFor(() => expect(again.connections).toHaveLength(2));
+  again.connections[1]!.say("Did c.");
+  again.connections[1]!.tell({ type: "completed" });
+  await vi.waitFor(() => expect(again.connections).toHaveLength(3));
+  again.connections[2]!.say("Did d.");
+  again.connections[2]!.tell({ type: "completed" });
+  await queueTurn();
+  expect(again.connections).toHaveLength(3);
+  expect(again.transcript().filter((line) => line.startsWith(">"))).toEqual(["> Question one", "> Then a", "> Then c", "> Then d"]);
+  expect(again.workspace().drafts[diagnostics]).toBe("Not yet");
+  again.core.close();
+});
+
+test("a delivery that nobody knows the outcome of holds later messages until the person decides", async () => {
+  const { core, submit, steer, resolve, connections, steers, handle } = start();
+  const agent = submit("one");
+  agent.say("Working.");
+  steer("a", "First");
+  agent.settle("a", "steer-uncertain");
+  expect(steer("b", "Second")).toMatchObject({ isQueued: true });
+  agent.tell({ type: "completed" });
+  await queueTurn();
+  expect(handle({ type: "message.submit", discussionId: diagnostics, submissionId: "c", text: "Third", selection: choice("codex"), draft: { text: "Third", commentIds: [] } })).toMatchObject({ status: "accepted", isQueued: true });
+  await queueTurn();
+  expect(connections).toHaveLength(1);
+  expect(steers()).toEqual(["a uncertain", "b queued", "c queued"]);
+  resolve("a", "discard");
+  await vi.waitFor(() => expect(connections).toHaveLength(2));
+  expect(connections[1]!.run).toMatchObject({ selection: { backendId: "claude-code" }, prompt: expect.stringContaining("Second") });
+  connections[1]!.say("Yes.");
+  connections[1]!.tell({ type: "completed" });
+  await vi.waitFor(() => expect(connections).toHaveLength(3));
+  // It keeps the agent that was chosen for it.
+  expect(connections[2]!.run).toMatchObject({ selection: { backendId: "codex" }, prompt: expect.stringContaining("Third") });
+  core.close();
+});
+
+test("after a stop or a pause, queued messages wait for the person, and one that is cancelled unsent holds nothing", async () => {
+  const { core, submit, steer, resend, connections, workspace, handle } = start();
+  const agent = submit("one");
+  agent.say("Working.");
+  lose(agent);
+  steer("a", "First");
+  steer("b", "Second");
+  agent.tell({ type: "paused", pause: { reason: "action-unknown", actions: ["git push"] } });
+  await queueTurn();
+  expect(workspace().runs.at(-1)).toMatchObject({ status: "interrupted", pause: { reason: "action-unknown", actions: ["git push"] } });
+  expect(workspace().runs.at(-1)).not.toHaveProperty("outage");
+  expect(workspace().steers.map(({ hold }) => hold)).toEqual(["attention", "attention"]);
+  expect(connections).toHaveLength(1);
+
+  expect(resend("a", null)).toEqual({ status: "accepted", duplicate: false });
+  expect(connections).toHaveLength(2);
+  lose(connections[1]!, "unsent");
+  handle({ type: "run.cancel", runId: workspace().runs.at(-1)!.id });
+  connections[1]!.tell({ type: "cancelled", isUnsent: true });
+  await vi.waitFor(() => expect(connections).toHaveLength(3));
+  expect(connections[2]!.run.prompt).toContain("Second");
+
+  connections[2]!.say("Working.");
+  lose(connections[2]!);
+  const runId = workspace().runs.at(-1)!.id;
+  handle({ type: "message.steer", discussionId: diagnostics, runId, submissionId: "c", text: "Third", draft: { text: "Third", commentIds: [] } });
+  handle({ type: "run.cancel", runId });
+  connections[2]!.tell({ type: "cancelled" });
+  await queueTurn();
+  expect(connections).toHaveLength(3);
+  expect(workspace().steers).toMatchObject([{ id: "c", hold: "stopped" }]);
+  core.close();
+});
+
+test("another program that goes on with the work stays in the same run, in a part of its own", () => {
+  const { core, submit, transcript, statuses } = start();
+  const agent = submit("one");
+  agent.say("Before.");
+  lose(agent);
+  agent.tell({ type: "connection", state: "connected", continues: true });
+  agent.say("After.");
+  agent.tell({ type: "completed" });
+  expect(transcript()).toEqual(["> Question one", "< Before.", "< After."]);
+  expect(statuses()).toEqual(["run-one completed"]);
+  core.close();
+});
+
+test("a queued message goes back to the draft with its comments", () => {
+  const { core, submit, steer, resolve, handle, workspace, steers, draft } = start();
+  const agent = submit("zero");
+  agent.say("Noted");
+  handle({ type: "comment.save", comment });
+  draft("Typed");
+  lose(agent);
+  expect(steer("a", "Typed, with a comment", { run: "zero", draft: "Typed", commentIds: ["c1"] })).toMatchObject({ isQueued: true });
+  expect(workspace().comments).toEqual([]);
+  expect(workspace().drafts[diagnostics]).toBeUndefined();
+  resolve("a", "edit");
+  expect(steers()).toEqual([]);
+  expect(workspace().drafts[diagnostics]).toBe("Typed");
+  expect(workspace().comments).toHaveLength(1);
   core.close();
 });

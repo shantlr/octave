@@ -77,7 +77,7 @@ function MockupPreview({ revision, label }: { revision: DesignRevision; label: s
           <strong>{label} · {revision.title}</strong>
           <button type="button" className="outline" popoverTarget={id} popoverTargetAction="hide" autoFocus>Close</button>
         </header>
-        {isOpen && <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport="pane" />}
+        {isOpen && <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport="auto" />}
       </Popover>
     </>
   );
