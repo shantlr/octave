@@ -43,9 +43,15 @@
   footer .starting-branch { flex: 0 1 auto; padding-left: 5px; margin-right: 6px; }
   /* The branch needs the room of the hints, which stay in the tooltips. Long names give way before the line breaks. */
   footer:has(.starting-branch) .select kbd { display: none; }
-  @container (min-width: 501px) {
-    footer:has(.starting-branch) { flex-wrap: nowrap; }
-    footer:has(.starting-branch) > :is(.attach, .primary, .select ~ .select) { flex: none; }
+  /* Only the name of the model gives way. The two together would leave nothing of a short branch. */
+  @container (min-width: 540px) { footer .starting-branch { flex: none; } }
+  @container (max-width: 500px) {
+    /* No room for both names beside the last button, which gets a line of its own. The model takes what is left of the first
+       line, so that no name can break it. */
+    footer:has(.starting-branch) { flex-wrap: wrap; }
+    footer:has(.starting-branch)::before { content: ""; order: 1; flex: 0 0 100%; }
+    footer:has(.starting-branch) > .primary { order: 2; }
+    footer:has(.starting-branch) > [data-shortcut="M"] { flex: 1 1 0; max-width: max-content; }
   }
   footer .starting-branch .select { max-width: 126px; padding-inline: 2px; color: var(--ink); }
 
@@ -53,7 +59,9 @@
   .attachments:not(:empty) { padding-bottom: 8px; }
   footer .attach { width: 32px; height: 32px; padding: 0; color: var(--sub); }
 
-  footer { margin-top: auto; padding: 12px; flex-wrap: wrap; justify-content: flex-start; gap: 1px; }
+  footer { margin-top: auto; padding: 12px; justify-content: flex-start; gap: 1px; }
+  /* One line for every name. Otherwise a long one would push the last button to a second line and change the height. */
+  footer > :is(.attach, .primary, .select ~ .select) { flex: none; }
   footer .select { max-width: 46%; font-size: 12px; font-weight: 550; }
   footer .select ~ .select { color: var(--sub); }
   footer .select:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--accent); background: var(--bubble); }

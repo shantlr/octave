@@ -1,4 +1,4 @@
-import { pickerKeys } from "./shortcuts.ts";
+import { pickerKeys, pickerPressed } from "./shortcuts.ts";
 import { Popover } from "./ui/popover.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import type { Binding, Shortcut } from "./ui/resolve.ts";
@@ -138,8 +138,9 @@ export function Dialog({ label, className, isChanged = false, onClose, shortcuts
   useShortcuts(dialog, pickers ? [...shortcuts, ...pickerKeys.map(shortcut => ({
     ...shortcut, editing: true, run: () => {
       const button = dialog.current?.querySelector<HTMLButtonElement>(`[data-shortcut="${shortcut.key}"]`);
-      button?.focus();
-      button?.click();
+      if (!button?.dispatchEvent(new Event(pickerPressed, { cancelable: true }))) return;
+      button.focus();
+      button.click();
     },
   }))] : shortcuts, allow);
   const isPressedOutside = useRef(false);

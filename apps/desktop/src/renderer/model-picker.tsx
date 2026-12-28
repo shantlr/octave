@@ -1,9 +1,10 @@
 import { Popover } from "./ui/popover.tsx";
 import type { AgentCatalog, AgentDefault, ModelRef } from "@octave/contracts";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Icon } from "./controls.tsx";
-import { isSameModel, modelName, modelOptions, type ModelOption } from "./model-options.ts";
-import { pickerKeys, shortcutHint, shortcutKeys } from "./shortcuts.ts";
+import { isSameModel, modelName, modelOptions, nextPinned, type ModelOption } from "./model-options.ts";
+import { pickerKeys, pickerPressed, shortcutHint, shortcutKeys } from "./shortcuts.ts";
 import { Typeahead } from "./typeahead.ts";
 import "./model-picker.css";
 
@@ -21,16 +22,21 @@ interface Props {
 }
 
 const shortcut = "M";
+/** How long the strip stays after the last switch. */
+const stripTime = 900;
+const glide = { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
 const pinOf = (element: Element) => element.getAttribute("data-pin");
 const pinKey = ({ backendId, modelId }: Pick<ModelOption, "backendId" | "modelId">) => JSON.stringify([backendId, modelId]);
 
 /**
  * Chooses a model, with the pinned ones on top. Pins belong to the workspace, so each picker shows the same ones.
  * The focus moves into the list, because every line can have a second button for its pin.
+ * With pins, the shortcut goes to the next pinned model and leaves the list closed.
  */
 export function ModelPicker({ label, icon, catalog, pins, value, projectDefault, disabled = false, onChange }: Props) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
+  const nameOnButton = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const typeahead = useRef(new Typeahead());
   /** The pin that was just used. Its line moves to another section, which would lose the focus. */
@@ -39,8 +45,13 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
   /** `undefined` until the user decides. */
   const [expanded, setExpanded] = useState<boolean>();
   const [problem, setProblem] = useState("");
+  /** The last switch by shortcut, while its strip is up. A new object for each one, so the time starts again. */
+  const [switched, setSwitched] = useState<object>();
+  const inUse = projectDefault?.isChosen ? projectDefault.agent : value;
   const { pinned, current, groups } = modelOptions(catalog, pins, value);
   const isExpanded = expanded ?? pinned.length === 0;
+  const landed = value ? pinned.find((option) => isSameModel(option, value)) : undefined;
+  const showsStrip = switched !== undefined && landed !== undefined && !isOpen && !disabled;
 
   // What an agent offers can change while its list is open.
   useEffect(() => {
@@ -68,6 +79,48 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
     list.current!.showPopover({ source: button.current! });
     enter();
   };
+
+  /** Changes the model. The button glides to the width of the new name, so what stands next to it does not jump. */
+  const change = (run: () => void) => {
+    const element = nameOnButton.current!;
+    // In the middle of a glide, this is where the next one goes on from.
+    const from = getComputedStyle(element).width;
+    flushSync(run);
+    for (const animation of element.getAnimations()) animation.cancel();
+    const to = getComputedStyle(element).width;
+    if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Cut off without dots on the way, which would flicker.
+    element.animate([{ width: from, textOverflow: "clip" }, { width: to, textOverflow: "clip" }], glide);
+  };
+
+  const onShortcut = useEffectEvent((event: Event) => {
+    // An open list closes, as with a click on the button.
+    if (disabled || list.current!.matches(":popover-open")) return;
+    const next = nextPinned(catalog, pinned, inUse);
+    if (!next) return;
+    event.preventDefault();
+    // Another picker closes its list when it loses the focus. It can also go away together with the old model.
+    if (document.activeElement?.role === "combobox") button.current!.focus();
+    change(() => {
+      setSwitched({});
+      if (!value || !isSameModel(next, value)) onChange({ backendId: next.backendId, modelId: next.modelId });
+    });
+  });
+  useEffect(() => {
+    const element = button.current!;
+    element.addEventListener(pickerPressed, onShortcut);
+    return () => element.removeEventListener(pickerPressed, onShortcut);
+  }, []);
+  useEffect(() => {
+    if (!switched) return;
+    const hide = () => setSwitched(undefined);
+    const timer = setTimeout(hide, stripTime);
+    document.addEventListener("input", hide);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("input", hide);
+    };
+  }, [switched]);
 
   const pin = async (option: ModelOption, isPinned: boolean, byPointer: boolean) => {
     if (option.modelId === null) return;
@@ -125,7 +178,7 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
       disabled={isDisabled}
       onClick={() => {
         close();
-        if (!isChosen) choose();
+        if (!isChosen) change(choose);
       }}
     >
       <span className="check" aria-hidden>{isChosen && "✓"}</span>
@@ -155,7 +208,7 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
         ref={button}
         type="button"
         role="combobox"
-        className="select compact"
+        className={showsStrip ? "select compact switched" : "select compact"}
         aria-label={label}
         title={`${label} (${shortcutHint(shortcut)})`}
         data-shortcut={shortcut}
@@ -179,10 +232,15 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
         }}
       >
         {icon}
-        <span>{modelName(catalog, projectDefault?.isChosen ? projectDefault.agent : value) ?? "Choose model"}</span>
+        <span ref={nameOnButton}>{modelName(catalog, inUse) ?? "Choose model"}</span>
         <kbd aria-hidden>{shortcutHint(shortcut)}</kbd>
         <Icon name="down" />
       </button>
+      {/* Not a popover: those take the keys, and this must not get in the way of typing. */}
+      <div className={showsStrip ? "pinned-strip shown" : "pinned-strip"} aria-hidden>
+        {pinned.map((option) => <span key={pinKey(option)} className={option === landed ? "chosen" : option.disabled ? "unavailable" : undefined}>{option.name}</span>)}
+      </div>
+      <div className="switched-to" role="status">{showsStrip && `${label}: ${landed.name}`}</div>
       <Popover
         id={`${id}-list`}
         ref={list}
