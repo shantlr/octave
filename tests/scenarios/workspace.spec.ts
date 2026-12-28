@@ -1399,6 +1399,45 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
   return { octave, page, row, confirmation, openTitles };
 }
 
+test("bulk close floats over the list and clears without closing sessions", async ({ lab }) => {
+  const families = Array.from({ length: 16 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
+  const { octave, page, row, openTitles } = await openFamilies(lab, families);
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  const projects = page.locator(".projects");
+  const sessions = projects.locator(".discussion:visible");
+  const pill = page.locator(".selection-actions");
+  const toggle = (topic: number) => row(`Topic ${topic}`).click({ modifiers: ["ControlOrMeta"] });
+  const before = await openTitles();
+  await toggle(16);
+  await expect(pill).toHaveCount(0);
+  const list = (await projects.boundingBox())!;
+  const first = await sessions.first().boundingBox();
+  await toggle(15);
+  await expect(pill).toBeVisible();
+  expect(await projects.boundingBox()).toEqual(list);
+  expect(await sessions.first().boundingBox()).toEqual(first);
+  await toggle(15);
+  await expect(pill).toHaveCount(0);
+  for (const topic of [15, 14, 13, 12]) await toggle(topic);
+  await expect(pill.locator(".close-selected")).toHaveText("Close 5 sessions");
+  const position = (await pill.boundingBox())!;
+  expect(position.x + position.width / 2).toBeCloseTo(list.x + list.width / 2);
+  await octave.screenshot("bulk-floating");
+  await projects.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await expect(sessions.last()).toBeInViewport({ ratio: 1 });
+  expect(await pill.boundingBox()).toEqual(position);
+  await sessions.last().click({ modifiers: ["ControlOrMeta"] });
+  await expect(sessions.last()).toHaveAttribute("aria-pressed", "true");
+  const last = (await sessions.last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThan(position.y);
+  await octave.screenshot("bulk-end");
+  await pill.getByRole("button", { name: "Clear selection" }).click();
+  await expect(pill).toHaveCount(0);
+  await expect(projects.locator('[aria-pressed="true"]')).toHaveCount(0);
+  expect(await openTitles()).toEqual(before);
+  await octave.quit();
+});
+
 test("bulk close counts 95 idle children, reviews them and leaves 5 running", async ({ lab }) => {
   const families = Array.from({ length: 50 }, (_, index) => ({
     title: `Topic ${index + 1}`,

@@ -60,7 +60,8 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .projects > section:not(:hover) .project-heading:not(:has(:focus-visible)) > .quiet:not([aria-current], :has(+ :popover-open)),
   .reply:not(:hover) > .byline > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
 }
-.projects { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
+.project-list { position: relative; flex: 1; min-height: 0; }
+.projects { height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
 .project-ideas[aria-current] { color: var(--accent); background: var(--selected); }
 .project-heading { display: flex; align-items: center; margin-top: 6px; border-radius: 8px; }
 .projects > section:first-child .project-heading { margin-top: 13px; }
@@ -631,7 +632,28 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
   }
 }
 .discussion[aria-pressed="true"] .title::before { content: "✓"; margin-right: 6px; font-weight: 700; }
-.close-selected { width: 100%; margin-bottom: 8px; }
+.projects:has(+ .selection-actions) { padding-bottom: 64px; scroll-padding-bottom: 64px; }
+.selection-actions {
+  position: absolute;
+  z-index: 2;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid #ffffff80;
+  border-radius: 22px;
+  background: var(--accent);
+  color: white;
+  box-shadow: 0 4px 14px #23165030, 0 1px 3px #24155830;
+  white-space: nowrap;
+}
+.selection-actions::before { content: ""; position: absolute; right: 35px; height: 16px; width: 1px; background: #ffffff50; }
+.close-selected { height: 32px; border-radius: 18px; padding: 0 15px; }
+.close-selected:hover:enabled { background: #483698; }
+.clear-selection { width: 30px; height: 30px; margin-left: 3px; border-radius: 50%; font-size: 19px; line-height: 1; }
+.clear-selection:hover { background: #ffffff24; }
 .close-notice { max-height: 100px; overflow: auto; overflow-wrap: anywhere; padding: 8px; font-size: 13px; color: var(--sub); }
 
 .quick-replies { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
