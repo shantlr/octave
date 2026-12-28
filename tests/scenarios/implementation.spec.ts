@@ -475,6 +475,66 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   expect(original(root)).toEqual(before);
 });
 
+test("long session names leave room for sidebar states and actions", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "long-names", createApp(lab));
+  const { page } = octave;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openQuickFix(octave, "Add a currency");
+  await button(octave, "Start").click();
+  const child = page.locator(".sessions .session-row");
+  await expect(child).toContainText("Working");
+  const childId = (await workspace(octave)).implementations[0]!.discussionId;
+  const divider = page.getByRole("separator", { name: "Resize sidebar" });
+  for (let i = 0; i < 3; i++) await divider.press("ArrowLeft");
+  await expect(divider).toHaveAttribute("aria-valuenow", "200");
+
+  const projects = page.locator(".projects");
+  const toggle = button(octave, "Implementation sessions");
+  const project = button(octave, "Toggle Octave");
+  const screenshots = process.env["OCTAVE_SCREENSHOTS"];
+  async function fits() {
+    expect(await projects.evaluate(list => list.scrollWidth - list.clientWidth)).toBe(0);
+    for (const status of await projects.locator('small[data-status]:not([aria-hidden="true"], [inert] *):visible').all()) {
+      await expect(status).toBeInViewport({ ratio: 1 });
+      expect(await status.evaluate(label => label.scrollWidth <= label.clientWidth)).toBe(true);
+    }
+  }
+
+  for (const [mode, title] of [["hover", "Show each price in the currency selected by the visitor"], ["focus", "Currency".repeat(12)]] as const) {
+    await page.evaluate(async ([parent, child, title]) => {
+      const { octave } = globalThis as unknown as Window;
+      await octave.renameDiscussion(parent, title);
+      await octave.renameDiscussion(child, title);
+    }, [fixtureIds.diagnostics, childId, title] as const);
+    await expect(child.locator(".title")).toHaveText(title);
+    await fits();
+    if (mode === "hover") await child.hover();
+    else {
+      await page.mouse.move(500, 300);
+      await page.locator(".session-parent .session-more").press("Tab");
+      await expect(child.locator(".discussion")).toBeFocused();
+    }
+    await expect(child.locator(".session-more")).toHaveCSS("opacity", "1");
+    await expect(child.locator(".session-more")).toBeInViewport({ ratio: 1 });
+    await expect(child.locator(".title")).toHaveCSS("text-overflow", "ellipsis");
+    expect(await child.locator(".title").evaluate(name => name.scrollWidth > name.clientWidth)).toBe(true);
+    await fits();
+    if (screenshots) await page.locator(".sidebar").screenshot({ path: join(screenshots, mode + ".png") });
+    await toggle.click();
+    await fits();
+    if (screenshots && mode === "focus") await page.locator(".sidebar").screenshot({ path: join(screenshots, "folded.png") });
+    await project.click();
+    await fits();
+    await project.click();
+    await toggle.click();
+  }
+
+  await page.addStyleTag({ content: ".projects { max-height: 100px }" });
+  await projects.locator(".discussion").last().scrollIntoViewIfNeeded();
+  expect(await projects.evaluate(list => list.scrollTop)).toBeGreaterThan(0);
+  await expect(projects.locator(".discussion").last()).toBeInViewport({ ratio: 1 });
+});
+
 test("two agents implement in one repository at the same time, and a double click starts one", async ({ lab, agents }) => {
   const root = createApp(lab);
   const before = original(root);

@@ -59,7 +59,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .projects > section:not(:hover) .project-heading:not(:has(:focus-visible)) > .quiet:not([aria-current], :has(+ :popover-open)),
   .reply:not(:hover) > .byline > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
 }
-.projects { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
+.projects { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
 .project-ideas[aria-current] { color: var(--accent); background: var(--selected); }
 .project-heading { display: flex; align-items: center; margin-top: 6px; border-radius: 8px; }
 .projects > section:first-child .project-heading { margin-top: 13px; }
