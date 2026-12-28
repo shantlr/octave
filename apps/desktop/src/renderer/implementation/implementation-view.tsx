@@ -155,6 +155,7 @@ function CheckoutProcesses({ processes }: { processes: { command: string; pid: n
 function ImplementationIssue({ implementation, disabled }: { implementation: Implementation; disabled: boolean }) {
   const [problem, setProblem] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const advisory = implementation.status === "started" && implementation.issue?.code === "writer-unconfirmed";
   const explanation = explain(implementation);
   const choices = choicesFor(implementation);
   if (!explanation && choices.length === 0) return null;
@@ -166,7 +167,7 @@ function ImplementationIssue({ implementation, disabled }: { implementation: Imp
     setIsSending(false);
   };
   return (
-    <section className="implementation-issue" aria-label="Implementation needs you" data-quiet={!explanation || undefined}>
+    <section className="implementation-issue" aria-label={advisory ? "Checkout warning" : "Implementation needs you"} data-quiet={!explanation || undefined}>
       {explanation && (
         <>
           <strong>{explanation.title}</strong>
@@ -177,7 +178,7 @@ function ImplementationIssue({ implementation, disabled }: { implementation: Imp
       {choices.length > 0 && (
         <div className="answers">
           {choices.map((choice, index) => (
-            <button key={choice} type="button" className={index === 0 && explanation ? "primary" : "outline"} disabled={disabled || isSending} onClick={() => void decide(choice)}>
+            <button key={choice} type="button" className={index === 0 && explanation && !advisory ? "primary" : "outline"} disabled={disabled || isSending} onClick={() => void decide(choice)}>
               {nameChoice(choice, implementation)}
             </button>
           ))}

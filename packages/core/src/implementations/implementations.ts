@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  blocksPrompt,
   branchNameOf,
   choicesFor,
   findSelectionProblem,
@@ -145,7 +146,8 @@ export class Implementations {
         ? problemOf({ ...inspection, writer: "active" }) : problemOf(inspection);
       if (!issue) {
         // Git can pass through a state that looks wrong, as in a rebase. A look that finds it well also says so.
-        if (implementation.status === "started" && implementation.issue && implementation.issue.code !== processesLeft.code && !this.#jobs.has(implementation.id)) this.#setIssue(implementation.id, null);
+        const keepsWarning = implementation.issue?.code === "writer-unconfirmed" && inspection.writer !== "none";
+        if (!keepsWarning && implementation.status === "started" && implementation.issue && implementation.issue.code !== processesLeft.code && !this.#jobs.has(implementation.id)) this.#setIssue(implementation.id, null);
         return { status: "ready", implementationId: implementation.id, binding: inspection.binding };
       }
       if (this.#jobs.has(implementation.id)) return { status: "unavailable", reason: "not-prepared" };
@@ -169,7 +171,7 @@ export class Implementations {
     if (!implementation || submissionId === submissionIdOf(implementation)) return false;
     // Merged work is over, and an agent would write into a checkout that may be going away.
     if (implementation.completion) return true;
-    return implementation.status !== "started" || implementation.issue !== null || this.#jobs.has(implementation.id);
+    return implementation.status !== "started" || blocksPrompt(implementation.issue) || this.#jobs.has(implementation.id);
   }
 
   /** For the merge and the cleanup, which both need the records of the checkouts. Undefined before there is a checkout. */
@@ -213,7 +215,7 @@ export class Implementations {
     if (!this.#worktrees || !key) throw refuse(this.#storageIssue ?? noStorage);
     let writer: WorktreeWriter;
     try {
-      writer = await this.#worktrees.openWriter(key);
+      writer = await this.#worktrees.openWriter(key, "prompt");
     } catch (error) {
       this.#requireOpen();
       throw refuse(error instanceof WorktreeError ? issueOf(error) : unexpected);
@@ -301,6 +303,8 @@ export class Implementations {
   #decide(id: string, choice: ImplementationChoice): ImplementationResults["implementation.decide"] {
     const implementation = this.#host.store.implementations.find(id);
     if (!implementation) return { status: "rejected", reason: "unknown-implementation" };
+    // A check during a follow-up would see the new writer instead of the interrupted one.
+    if (implementation.issue?.code === "writer-unconfirmed" && this.#host.runner?.(implementation.discussionId)) return { status: "rejected", reason: "not-applicable" };
     // A window can be behind, and a second click must not repeat what the first one started.
     if (!choicesFor(implementation).includes(choice) || (this.#jobs.has(id) && choice !== "stop-setup")) return { status: "rejected", reason: "not-applicable" };
     switch (choice) {
@@ -622,9 +626,9 @@ function problemOf({ state, issue, writer, binding, processes }: WorktreeInspect
   if (state !== "ready") return issue ? issueOf(issue) : unexpected;
   if (writer === "unconfirmed") {
     const code = "writer-unconfirmed";
-    if (!processes) return { code, message: "Octave could not check which programs are using this checkout. Check again before continuing." };
-    if (!processes.length) return { code, message: "No programs were found. Check again to unlock the checkout." };
-    return { code, processes, message: "Wait for the programs using this checkout to finish or close them, then check again. Your previous message will not be sent again." };
+    if (!processes) return { code, message: "Octave could not check which programs are using this checkout." };
+    if (!processes.length) return { code, message: "No programs were found." };
+    return { code, processes, message: "These programs may still be using the checkout." };
   }
   return undefined;
 }

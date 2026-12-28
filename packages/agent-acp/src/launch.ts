@@ -4,8 +4,11 @@ import { createRequire } from "node:module";
 import { adapterEnvironment, installedAdapter, startAdapter, type AdapterCommand } from "./adapter.ts";
 import type { Provider } from "./providers.ts";
 
-/** Takes 40 to 70 ms, and holds up the process of the core for that long. */
-const listTimeout = 3000;
+/**
+ * Usually takes about 100 ms, and holds up the process of the core for that long. macOS checks a newly installed Codex
+ * on its first start, which alone takes 4 to 6 seconds.
+ */
+const listTimeout = 20_000;
 const nowhere = "http://127.0.0.1:9";
 
 /** The command and settings that start an agent for Octave. `from` is a file whose package depends on the adapter. */

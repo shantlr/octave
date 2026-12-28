@@ -8,7 +8,7 @@
   },
   "scripts": {
     "postinstall": "pnpm --filter @octave/desktop exec install-electron --no",
-    "update:app": "pnpm install --frozen-lockfile && node tools/update-app.ts",
+    "update:app": "pnpm install --frozen-lockfile --config.confirmModulesPurge=false && node tools/update-app.ts",
     "package:mac": "node tools/package-mac.ts",
     "profiles": "node tools/profiles.ts",
     "dev": "node tools/dev.ts",

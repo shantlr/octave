@@ -145,7 +145,9 @@ test("programs that a repository names are never started", async () => {
   createRepository(root, { ".gitattributes": "*.x filter=evil diff=evil\n*.y filter=a=b\n", "a.x": "a\n", "b.y": "b\n", "c.ts": "c\n" });
   const program = join(folder, "program.sh");
   writeFileSync(program, `#!/bin/sh\ntouch "${mark}"\ncat\n`, { mode: 0o755 });
-  for (const [key, value] of [["filter.evil.clean", program], ["filter.evil.process", program], ["filter.evil.required", "true"], ["filter.a=b.clean", program], ["core.fsmonitor", program], ["diff.evil.textconv", program], ["diff.external", program], ["core.pager", program]] as const) git(root, "config", key, value);
+  // Git hands these to a shell, and the temporary folder can have a space in its path.
+  const command = `"${program}"`;
+  for (const [key, value] of [["filter.evil.clean", command], ["filter.evil.process", command], ["filter.evil.required", "true"], ["filter.a=b.clean", command], ["core.fsmonitor", command], ["diff.evil.textconv", command], ["diff.external", command], ["core.pager", command]] as const) git(root, "config", key, value);
   for (const hook of ["post-index-change", "fsmonitor-watchman"]) writeFileSync(join(root, ".git/hooks", hook), `#!/bin/sh\ntouch "${mark}"\n`, { mode: 0o755 });
   // Younger than the index, so Git would read them again to be sure.
   write(root, { "a.x": "b\n", "b.y": "c\n", "c.ts": "d\n" });

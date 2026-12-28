@@ -7,7 +7,7 @@ import type { ProfileKind, ScenarioName } from "@octave/contracts";
 import { runIdFor } from "@octave/core/ids";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { AgentControl, AgentStats } from "../../apps/desktop/src/core/protocol.ts";
-import type { AgentAccess, Launch } from "../../apps/desktop/src/main/launch.ts";
+import type { AgentAccess, Launch, UpdateSource } from "../../apps/desktop/src/main/launch.ts";
 import { electronPath, launchEnvironment, newId } from "../../tools/launch.ts";
 import { expectGone, isAlive, listeners, processTree } from "./processes.ts";
 import { readDiagnostics, writeReport, type ReportedInstance } from "./report.ts";
@@ -26,6 +26,7 @@ interface LaunchOptions {
   rendererUrl?: string;
   agents?: AgentAccess;
   askBeforeQuit?: boolean;
+  updates?: UpdateSource;
 }
 
 /** One running Octave with a real window. */
@@ -76,9 +77,15 @@ export class Instance {
     if (folder) await this.page.screenshot({ path: join(folder, `${name}.png`), animations: "disabled" });
   }
 
+  /** The oldest first. The workspace groups its runs by discussion, in the order of the list, so its last run can be an old one. */
+  startedRuns() {
+    return this.diagnostics().filter(({ name }) => name === "run.started").map(({ agentRunId }) => agentRunId!);
+  }
+
   /** Plays the rest of the newest run, up to the next request. */
   async finishLatest(steps: number) {
-    const runId = await this.page.evaluate(() => (globalThis as unknown as { octave: { getWorkspace(): Promise<{ runs: { id: string; status: string }[] }> } }).octave.getWorkspace().then(({ runs }) => runs.findLast(({ status }) => status === "streaming")!.id));
+    const live = await this.page.evaluate(() => (globalThis as unknown as { octave: { getWorkspace(): Promise<{ runs: { id: string; status: string }[] }> } }).octave.getWorkspace().then(({ runs }) => runs.filter(({ status }) => status === "streaming").map(({ id }) => id)));
+    const runId = this.startedRuns().findLast((id) => live.includes(id))!;
     for (let step = 0; step < steps; step += 1) await this.controlAgent({ type: "deliver", runId });
   }
 
@@ -158,7 +165,7 @@ export class Lab {
     mkdirSync(join(this.root, "profiles"));
   }
 
-  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents }: LaunchOptions = {}): Launch {
+  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents, updates }: LaunchOptions = {}): Launch {
     return {
       profile: { id: profileId, root: join(this.root, "profiles", profileId), kind },
       launchId: `${this.run.id}-${newId()}`,
@@ -168,6 +175,7 @@ export class Lab {
       ...(askBeforeQuit !== undefined && { askBeforeQuit }),
       ...(rendererUrl !== undefined && { rendererUrl }),
       ...(agents && { agents }),
+      ...(updates && { updates }),
     };
   }
 

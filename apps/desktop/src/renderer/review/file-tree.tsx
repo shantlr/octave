@@ -1,6 +1,6 @@
 import type { ChangedFile } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { Icon } from "../controls.tsx";
+import { Checkbox, Icon } from "../controls.tsx";
 import { statuses } from "./review-text.ts";
 import { nameOf, type Folder, type TreeFile } from "./review-files.ts";
 
@@ -81,17 +81,13 @@ function FileRow({ file: { path, change, commentCount }, isCurrent, stalePath, o
   return (
     <>
       {change && onViewed && (
-        <button
-          role="checkbox"
-          className="view-toggle"
-          aria-label={`Viewed ${path}`}
-          aria-checked={viewed}
+        <Checkbox
+          label={`Viewed ${path}`}
+          checked={viewed}
           disabled={path === stalePath}
           title={path === stalePath ? "Show the latest version before changing its viewed status" : viewed ? "Mark as unviewed" : "Mark as viewed"}
-          onClick={() => onViewed(change, !viewed)}
-        >
-          <span><Icon name="check" /></span>
-        </button>
+          onChange={() => onViewed(change, !viewed)}
+        />
       )}
       <button className={`file ${change?.status === "deleted" ? "deleted" : ""}`} aria-current={isCurrent} title={change?.oldPath ? `${change.oldPath} → ${path}` : path} onClick={() => onOpen(path)}>
         <Icon name="file" />

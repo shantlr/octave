@@ -1,9 +1,9 @@
 import { ideaTitle, matchesSearch, type Idea, type Project, type WorkspaceSnapshot } from "@octave/contracts";
-import { useState } from "react";
-import { Icon } from "../controls.tsx";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Checkbox, Icon } from "../controls.tsx";
 import { sendKey } from "../shortcuts.ts";
 import { notesOf, pendingOf } from "./ideas-state.ts";
-import { DiscussionLink, Sources, SuggestionsButton } from "./links.tsx";
+import { DiscussionLink, Sources } from "./links.tsx";
 import { NoteEditor } from "./note-editor.tsx";
 import type { IdeasControl } from "./use-ideas.ts";
 
@@ -16,47 +16,84 @@ interface IdeasViewProps {
   control: IdeasControl;
   coreStopped: boolean;
   problem: string;
-  onOpen: (ideaId?: string) => void;
   onSuggestions: () => void;
   /** Missing when no conversation is open. */
   onBack: (() => void) | undefined;
 }
 
 /** The notes of one project. Give it the project's ID as its key. */
-export function IdeasView({ project, ideaId, workspace, control, coreStopped, problem, onOpen, onSuggestions, onBack }: IdeasViewProps) {
+export function IdeasView({ project, ideaId, workspace, control, coreStopped, problem, onSuggestions, onBack }: IdeasViewProps) {
   const [search, setSearch] = useState("");
   const [removed, setRemoved] = useState<Idea>();
   const [failure, setFailure] = useState("");
-  const [blankId, setBlankId] = useState(newId);
   const notes = notesOf(workspace.ideas, project.id);
-  const found = notes.filter((note) => matchesSearch(note, search));
+  const [draftId, setDraftId] = useState(newId);
+  const [openId, setOpen] = useState(() => ideaId ?? (notes.length ? undefined : draftId));
+  const [explored, setExplored] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const linked = new Set(workspace.ideas.links.map(link => link.ideaId));
+  const discussed = notes.filter(item => linked.has(item.id));
+  const visible = explored ? discussed : notes;
+  // Keep the editor mounted when the user edits away the search words.
+  const found = visible.filter(item => item.id === openId || !search || matchesSearch(item, search));
   const checked = notes.filter(({ id }) => control.checked.has(id));
-  const openId = ideaId ?? notes[0]?.id ?? blankId;
   const note = notes.find(({ id }) => id === openId);
   const pending = pendingOf(workspace.ideas, project.id);
 
-  const create = () => {
-    const id = newId();
-    setBlankId(id);
+  // A link or Undo may open an older note below the fold.
+  useLayoutEffect(() => {
+    if (openId) body.current?.querySelector(".idea-row:has(.idea-page)")?.scrollIntoView({ block: "nearest" });
+  }, [openId]);
+
+  function browse(showExplored: boolean, id?: string) {
+    setExplored(showExplored);
     setSearch("");
-    onOpen(id);
-  };
+    setOpen(id);
+    body.current?.scrollTo(0, 0);
+  }
+  function create() {
+    // Reopen any unsaved first words if the first save failed.
+    const id = workspace.ideas.notes.some(item => item.id === draftId) ? newId() : draftId;
+    setDraftId(id);
+    browse(false, id);
+    if (openId === id) body.current?.querySelector<HTMLTextAreaElement>(".idea-page textarea")?.focus({ preventScroll: true });
+  }
   const remove = async (gone: Idea) => {
     const result = await window.octave.ideas.remove(gone.id).catch(() => undefined);
     setFailure(result?.status === "accepted" ? "" : "The note was not deleted. Try again.");
     if (result?.status !== "accepted") return;
     if (control.checked.has(gone.id)) control.toggle(gone.id);
     setRemoved(gone);
-    setBlankId(newId());
-    onOpen();
+    setOpen(current => current === gone.id ? undefined : current);
   };
   const restore = async (gone: Idea) => {
     const result = await window.octave.ideas.restore(gone.id).catch(() => undefined);
     setFailure(result?.status === "accepted" ? "" : "The note did not come back. Try again.");
     if (result?.status !== "accepted") return;
     setRemoved(undefined);
-    onOpen(gone.id);
+    browse(false, gone.id);
   };
+
+  const editor = openId && (
+    <section key="editor" className="idea-page" aria-label="Note">
+      <NoteEditor key={openId} ideaId={openId} projectId={project.id} idea={note} label="Note" placeholder="What do you want to come back to?" autoFocus={!note} disabled={coreStopped} onSubmit={() => void control.start(project.id, [openId])}>
+        {({ text, status, submit }) => (
+          <div className="idea-actions">
+            {note && (
+              <button className="quiet" disabled={coreStopped} onClick={() => void remove(note)}>
+                Delete
+              </button>
+            )}
+            {status}
+            <button className="primary" title={`Start discussion (${sendKey})`} disabled={coreStopped || text.trim() === ""} onClick={submit}>
+              Start discussion
+            </button>
+          </div>
+        )}
+      </NoteEditor>
+      {note && <Around note={note} workspace={workspace} control={control} coreStopped={coreStopped} />}
+    </section>
+  );
 
   return (
     <main className="ideas">
@@ -68,33 +105,58 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
           {problem || failure}
         </span>
         {onBack && (
-          <button className="outline" onClick={onBack}>
+          <button className="quiet" onClick={onBack}>
+            <Icon name="back" />
             Back to chat
           </button>
         )}
       </header>
-      <div className="ideas-body">
+      <div className="ideas-body" ref={body}>
         <section className="idea-list" aria-label="Notes">
           <div className="idea-list-top">
             <h1>Ideas</h1>
-            <SuggestionsButton count={pending.length} onOpen={onSuggestions} />
-            <button className="outline" disabled={coreStopped} onClick={create}>
+            <button className="primary" disabled={coreStopped} onClick={create}>
               <Icon name="plus" /> New idea
             </button>
           </div>
-          <input type="search" aria-label="Search ideas" placeholder="Search ideas" value={search} onChange={({ target }) => setSearch(target.value)} />
+          <div className="idea-filters">
+            <button aria-pressed={!explored} onClick={() => browse(false)}>Inbox <small>{notes.length}</small></button>
+            <button aria-label={`${pending.length} ${pending.length === 1 ? "suggestion" : "suggestions"}`} onClick={onSuggestions}>Suggestions <small>{pending.length}</small></button>
+            <button aria-pressed={explored} onClick={() => browse(true)}>Explored <small>{discussed.length}</small></button>
+            <label>
+              <Icon name="search" />
+              <input type="search" aria-label="Search ideas" placeholder="Search ideas" value={search} onChange={({ target }) => {
+                setSearch(target.value);
+                setOpen(undefined);
+              }} />
+            </label>
+          </div>
           <ul>
-            {found.map((item) => (
-              <li key={item.id} className="idea-row" data-open={item.id === openId || undefined}>
-                <input type="checkbox" aria-label={`Select ${ideaTitle(item.text)}`} checked={control.checked.has(item.id)} onChange={() => control.toggle(item.id)} />
-                <button aria-current={item.id === openId} onClick={() => onOpen(item.id)}>
-                  <span>{ideaTitle(item.text)}</span>
-                  <small>{describeOrigin(item, workspace)}</small>
-                </button>
-              </li>
-            ))}
+            {(openId && !note ? [undefined, ...found] : found).map(item => {
+              if (!item) return <li key={openId} role="presentation">{editor}</li>;
+              const expanded = item.id === openId;
+              const preview = item.text.trim().replace(/^[^\n]*/, "").trim();
+              const date = new Date(item.createdAt);
+              return (
+                <li key={item.id} className="idea-row">
+                  <div className="idea-summary">
+                    <Checkbox label={`Select ${ideaTitle(item.text)}`} checked={control.checked.has(item.id)} onChange={() => control.toggle(item.id)} />
+                    <button className="idea-expand" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : item.id)}>
+                      <Icon name="disclosure" />
+                      <span>
+                        <b>{ideaTitle(item.text)}</b>
+                        {!expanded && preview && <span>{preview}</span>}
+                        <small><Icon name={item.sources.length ? "comment" : "pen"} />{describeOrigin(item, workspace)}</small>
+                      </span>
+                      <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toDateString() === new Date().toDateString() ? "Today" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time>
+                    </button>
+                  </div>
+                  {expanded && editor}
+                </li>
+              );
+            })}
           </ul>
-          {found.length === 0 && <p className="none">{notes.length === 0 ? "Nothing here yet. Write down what you want to come back to." : "No note has these words."}</p>}
+          {!found.length && !openId && <p className="none">{search ? "No note has these words." : "No ideas here yet."}</p>}
           <footer>
             {removed && (
               <div role="status">
@@ -118,24 +180,6 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
             )}
           </footer>
         </section>
-        <section className="idea-page" aria-label="Note">
-          <NoteEditor key={openId} ideaId={openId} projectId={project.id} idea={note} label="Note" placeholder="What do you want to come back to?" autoFocus={!note} disabled={coreStopped} onSubmit={() => void control.start(project.id, [openId])}>
-            {({ text, status, submit }) => (
-              <div className="idea-actions">
-                {status}
-                {note && (
-                  <button className="quiet" disabled={coreStopped} onClick={() => void remove(note)}>
-                    Delete
-                  </button>
-                )}
-                <button className="primary" title={`Start discussion (${sendKey})`} disabled={coreStopped || text.trim() === ""} onClick={submit}>
-                  Start discussion
-                </button>
-              </div>
-            )}
-          </NoteEditor>
-          {note && <Around note={note} workspace={workspace} control={control} coreStopped={coreStopped} />}
-        </section>
       </div>
     </main>
   );
@@ -143,7 +187,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
 
 function describeOrigin({ sources }: Idea, { discussions }: WorkspaceSnapshot) {
   const [first, ...others] = sources;
-  if (!first) return "Quick note";
+  if (!first) return "Personal note";
   const title = discussions.find(({ id }) => id === first.discussionId)?.title ?? "";
   return others.length > 0 ? `${title} and ${others.length} more` : title;
 }

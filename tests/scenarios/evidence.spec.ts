@@ -93,6 +93,10 @@ test("the Knowledge pane follows a quick fix from its commit to a merge and its 
     await button(octave, "Related history").click();
     await expect(status(octave)).toContainText("Dropped");
     await octave.screenshot("evidence-05-dropped");
+    // Without open work, the sessions of a discussion fold away.
+    const sessions = button(octave, "Implementation sessions");
+    await expect(sessions).toHaveAttribute("aria-expanded", "false");
+    await sessions.click();
     await octave.row("Octave", "Add a currency").click();
     await button(octave, "Discussion menu").click();
     await button(octave, "Take this work up again").click();

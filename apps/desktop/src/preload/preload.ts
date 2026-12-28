@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { channels, type Command, type CommandResults, type OctaveBridge, type WorkspaceEvent } from "@octave/contracts";
+import { channels, type Command, type CommandResults, type OctaveBridge, type UpdateState, type WorkspaceEvent } from "@octave/contracts";
 
 function send<Type extends Command["type"]>(command: Extract<Command, { type: Type }>): Promise<CommandResults[Type]> {
   return ipcRenderer.invoke(channels.command, command);
@@ -118,7 +118,14 @@ const bridge: OctaveBridge = {
     cleanUp: (discussionId) => send({ type: "completion.clean-up", discussionId }),
     keep: (discussionId) => send({ type: "completion.keep", discussionId }),
     askCommit: (discussionId, submissionId, version) => send({ type: "completion.ask-commit", discussionId, submissionId, version }),
+    askCheck: (discussionId, submissionId, version) => send({ type: "completion.ask-check", discussionId, submissionId, version }),
     askResolution: (discussionId, submissionId, version) => send({ type: "completion.ask-resolution", discussionId, submissionId, version }),
+  },
+  updates: {
+    look: () => send({ type: "update.look" }),
+    start: () => send({ type: "update.start" }),
+    openLog: () => send({ type: "update.open-log" }),
+    onChange: (listener) => listen<UpdateState>(channels.updateChanged, listener),
   },
   saveAttachment: (name, bytes) => send({ type: "attachment.save", name, bytes }),
   copyText: (text) => send({ type: "text.copy", text }),
@@ -128,6 +135,7 @@ const bridge: OctaveBridge = {
   reportReady: () => send({ type: "window.ready" }),
   onWorkspaceEvent: (listener) => listen<WorkspaceEvent>(channels.workspaceEvent, listener),
   onCoreStopped: (listener) => listen<void>(channels.coreStopped, listener),
+  onOpenSettings: (listener) => listen<void>(channels.openSettings, listener),
 };
 
 contextBridge.exposeInMainWorld("octave", bridge);

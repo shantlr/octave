@@ -3,11 +3,15 @@ import { resolveAgent, type StorageUsage, type NotificationSettings, type AgentD
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Icon, Tile } from "./controls.tsx";
 import { MemorySettingsPage } from "./knowledge/memory-settings.tsx";
+import { isUpdateAvailable, shortRevision } from "./updates/update-words.ts";
+import { UpdatesPage } from "./updates/updates-page.tsx";
+import type { UpdatesControl } from "./updates/use-updates.ts";
 
-export type SettingsPage = { section: "storage" } | { section: "notifications" } | { section: "agents" } | { section: "memory" } | { section: "projects"; projectId?: string };
+export type SettingsPage = { section: "storage" } | { section: "notifications" } | { section: "agents" } | { section: "memory" } | { section: "updates" } | { section: "projects"; projectId?: string };
 
 interface SettingsProps {
   revision: string | undefined;
+  updates: UpdatesControl | undefined;
   page: SettingsPage;
   workspace: WorkspaceSnapshot;
   memoryVersion: number;
@@ -25,7 +29,7 @@ interface SettingsProps {
 }
 
 export function Settings(props: SettingsProps) {
-  const { page, workspace, problem, onPage, onClose, onDefaultAgent } = props;
+  const { page, workspace, problem, updates, onPage, onClose, onDefaultAgent } = props;
   const project = page.section === "projects" ? workspace.projects.find(({ id }) => id === page.projectId) : undefined;
 
   return (
@@ -47,10 +51,17 @@ export function Settings(props: SettingsProps) {
         <button aria-current={page.section === "storage"} onClick={() => onPage({ section: "storage" })}>
           <Icon name="folder" /> Storage
         </button>
-        {props.revision && <small className="build-revision">Build {props.revision}</small>}
+        {updates && (
+          <button aria-current={page.section === "updates"} onClick={() => onPage({ section: "updates" })}>
+            <Icon name="update" /> Updates
+            {isUpdateAvailable(updates.state, updates.comparison) && <span className="update-dot" role="img" aria-label="Update available" />}
+          </button>
+        )}
+        {props.revision && <small className="build-revision">Build {shortRevision(props.revision)}</small>}
       </nav>
       <div className="settings-page" key={`${page.section} ${project?.id}`}>
         {page.section === "storage" && <Storage />}
+        {page.section === "updates" && updates && <UpdatesPage updates={updates} />}
         {page.section === "notifications" && <Notifications />}
         {page.section === "memory" && <MemorySettingsPage workspace={workspace} memoryVersion={props.memoryVersion} disabled={props.coreStopped} />}
         {page.section === "agents" && (

@@ -778,11 +778,12 @@ test("a narrow window has everything within reach", async ({ lab }) => {
   await expect(knowledge).toHaveCount(0);
   await expect(page.locator(".file-heading")).toContainText("src/lib/expiry.ts");
 
-  // The Design Studio leaves the discussion its smallest width, and would cover whatever does not fit.
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 480));
+  // The narrowest window with the Design Studio beside the discussion, which then has its smallest width.
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(800, 480));
   await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
   const studio = octave.page.getByRole("complementary", { name: "Design Studio" });
   await expect(studio).toBeVisible();
+  await expect(octave.page.locator(".studio-shell[open]")).toHaveCount(0);
   await screenshot(octave.page, "18-beside-studio");
   const edge = (await studio.boundingBox())!.x;
   for (const control of [reviewButton(octave), octave.page.getByRole("button", { name: "Handoff", exact: true })]) {

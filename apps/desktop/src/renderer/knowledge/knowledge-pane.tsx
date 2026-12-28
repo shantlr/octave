@@ -1,5 +1,5 @@
 import { isLive, type AgentDefault, type Discussion, type KnowledgePreview, type PastKnowledge, type Run, type WorkspaceSnapshot } from "@octave/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { useResizableWidth } from "../resize.ts";
 import { KnowledgeEntry, type ItemActions } from "./knowledge-item.tsx";
@@ -161,15 +161,22 @@ function Past({ runs, discussionId, workspace, memoryVersion, actions }: { runs:
 }
 
 function PastRun({ runId, title, discussionId, memoryVersion, actions }: { runId: string; title: string; discussionId: string; memoryVersion: number; actions: ItemActions }) {
+  const [isOpen, setIsOpen] = useState(false);
   const [loaded, setLoaded] = useState<{ version: number; past: PastKnowledge | "failed" }>();
-  const load = () => {
-    const keep = (past: PastKnowledge | "failed") => setLoaded({ version: memoryVersion, past });
+  // Knowledge can change in the background. What someone has open stays open, and is read again.
+  useEffect(() => {
+    if (!isOpen) return;
+    let isCurrent = true;
+    const keep = (past: PastKnowledge | "failed") => isCurrent && setLoaded({ version: memoryVersion, past });
     void window.octave.memory.getPast(discussionId, runId).then(keep, () => keep("failed"));
-  };
+    return () => {
+      isCurrent = false;
+    };
+  }, [isOpen, memoryVersion, discussionId, runId]);
   // Something may have been taken back since, so an older answer is not shown again.
   const past = loaded?.version === memoryVersion ? loaded.past : undefined;
   return (
-    <details key={memoryVersion} onToggle={({ currentTarget }) => currentTarget.open && load()}>
+    <details onToggle={({ currentTarget }) => setIsOpen(currentTarget.open)}>
       <summary title={title}>{title}</summary>
       {past && (past === "failed" ? <p role="alert">This could not be read. Close it and try again.</p> : past.status === "rejected" ? <p>Octave kept no record for this message.</p> : <PastItems place={runId} past={past} actions={actions} />)}
     </details>

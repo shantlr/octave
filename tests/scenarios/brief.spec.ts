@@ -236,9 +236,9 @@ test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => 
     await expect(octave.page.locator("dialog")).toHaveCount(0);
     const snapshot = await workspace(octave);
     expect(snapshot.discussions).toMatchObject([
-      { id: "d", title: "New discussion" },
-      { title: "Second project" },
       { title: "New discussion" },
+      { title: "Second project" },
+      { id: "d", title: "New discussion" },
     ]);
     expect(snapshot.briefs["d"]?.goal).toBe("Show why an agent stopped.");
     expect(snapshot.briefWork.revisions).toMatchObject([{ discussionId: "d" }]);
@@ -709,6 +709,75 @@ test("a new discussion and a handoff share one model picker and its pins", async
     await octave.screenshot("model-picker-no-default");
     await page.keyboard.press("Enter");
     await expect(button(octave, "Create and send")).toBeVisible();
+  });
+  await octave.quit();
+});
+
+test("the model list stays where the user scrolls it, and follows only the keys", async ({ lab }) => {
+  const octave = await lab.open("model-scroll");
+  const { page } = octave;
+  const list = modelPicker(page, "Model");
+  const line = (name: string | RegExp) => list.getByRole("button", { name, exact: true });
+  const last = line("Sample without options");
+  const top = () => list.evaluate((element) => element.scrollTop);
+  /** Runs an action, and waits until a fade of the button has ended and the list had two frames to react. */
+  const afterFade = async (name: string, action: () => Promise<void>) => {
+    const ended = await line(name).evaluateHandle((element: any) => ({
+      fade: new Promise<void>((resolve) => element.addEventListener("transitionend", () => {
+        const next = (globalThis as any).requestAnimationFrame;
+        next(() => next(() => resolve()));
+      }, { once: true })),
+    }));
+    await action();
+    await ended.evaluate(({ fade }) => fade);
+  };
+  // Low enough that the few sample models do not fit.
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await page.keyboard.press("ControlOrMeta+n");
+  await select(page, "Model").click();
+  await last.click();
+
+  await test.step("opening reveals the chosen model below the first screen", async () => {
+    await select(page, "Model").click();
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    expect(await top()).toBeGreaterThan(0);
+    await octave.screenshot("model-scroll-opened");
+  });
+
+  await test.step("at the top, passing over the pins does not pull the list back", async () => {
+    await list.hover();
+    await page.mouse.wheel(0, -2000);
+    await expect.poll(top).toBe(0);
+    await expect(last).not.toBeInViewport();
+    await afterFade("Pin Brief", () => line("Pin Brief").hover());
+    expect(await top()).toBe(0);
+    await octave.screenshot("model-scroll-top-hover");
+    await afterFade("Pin Brief", () => page.mouse.move(2, 2));
+    expect(await top()).toBe(0);
+    await expect(last).toBeFocused();
+    await expect(line(/^Project default/)).toBeInViewport({ ratio: 1 });
+  });
+
+  await test.step("the keys bring the focused line into view, also while the list expands", async () => {
+    await page.keyboard.press("ArrowUp");
+    await expect(line("Detailed")).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowDown");
+    const all = list.getByText("All models", { exact: true });
+    await expect(all).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(last).toBeHidden();
+    // A few frames after the list starts to grow. The line can take the focus by then, but is still cut off.
+    await all.evaluate(async (summary: any) => {
+      summary.click();
+      for (let frame = 0; frame < 3; frame += 1) await new Promise((next) => (globalThis as any).requestAnimationFrame(next));
+      summary.dispatchEvent(new (globalThis as any).KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    });
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    expect(await top()).toBeGreaterThan(0);
+    await octave.screenshot("model-scroll-expanded-by-keys");
   });
   await octave.quit();
 });

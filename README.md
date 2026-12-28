@@ -12,7 +12,9 @@ Open `/Applications/Octave.app` or run `open /Applications/Octave.app`. The app 
 - Before an existing database moves to a newer schema, Octave writes an SQLite snapshot alongside it as `octave.db.v<version>-<timestamp>.bak`. This covers the database only. Keep an independent backup of the personal folder.
 - Existing development profiles, including any named `personal`, stay separate. There is no automatic import.
 
-From the main checkout, run `pnpm update:app` after merging. It uses local main, installs locked dependencies, builds and verifies the app, requests a normal Quit, replaces the bundle in Applications and waits for the new window. Choose Stay open if agents need to keep working. If Octave stays open for 60 seconds, installation stops. Settings shows the installed Git revision. The bundle is ad hoc signed for local use. `pnpm package:mac` builds without installing.
+After merging, choose **Rebuild & Restart** in Settings → Updates or in the Octave menu, or press ⇧⌘R. The page compares the installed build with local main and lists the commits in between. Nothing is pulled. The build runs in the background while you work, with its progress at the bottom of the sidebar, and Octave restarts when it is ready. If the build fails, Octave stays open and the page has the log. If you quit during the build, the new app is installed without opening. Only the app in Applications offers this, and it builds in the checkout that it came from, which must be on main without uncommitted changes.
+
+The first installation, or an app from before this button, needs `pnpm update:app` from the main checkout. The button runs the same command. It uses local main, installs locked dependencies, builds and verifies the app, requests a normal Quit, replaces the bundle in Applications and waits for the new window. Choose Stay open if agents need to keep working. If Octave stays open for 60 seconds, installation stops. Settings shows the installed Git revision. The bundle is ad hoc signed for local use. `pnpm package:mac` builds without installing.
 
 ### Implementation permissions
 

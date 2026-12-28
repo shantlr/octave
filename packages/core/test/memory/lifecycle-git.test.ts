@@ -104,7 +104,7 @@ test("settings of the repository change nothing, and nothing is written", async 
   const change = merged("--no-ff");
   git(root, "revert", "--no-edit", "-m1", "HEAD");
   const proof = join(folder, "ran");
-  for (const [key, value] of [["diff.noprefix", "false"], ["diff.mnemonicPrefix", "true"], ["diff.context", "0"], ["diff.renames", "copies"], ["log.showSignature", "true"], ["log.decorate", "full"], ["color.ui", "always"], ["diff.external", `touch ${proof}`], ["diff.x.textconv", `touch ${proof}; cat`], ["core.fsmonitor", `touch ${proof}`]]) git(root, "config", key!, value!);
+  for (const [key, value] of [["diff.noprefix", "false"], ["diff.mnemonicPrefix", "true"], ["diff.context", "0"], ["diff.renames", "copies"], ["log.showSignature", "true"], ["log.decorate", "full"], ["color.ui", "always"], ["diff.external", `touch "${proof}"`], ["diff.x.textconv", `touch "${proof}"; cat`], ["core.fsmonitor", `touch "${proof}"`]]) git(root, "config", key!, value!);
   writeFileSync(join(root, ".git/info/attributes"), "*.txt diff=x\n");
   const files = fingerprint(folder);
   expect(await effect(change)).toEqual({ state: "reverted", by: [at()] });

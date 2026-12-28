@@ -3,19 +3,25 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync } 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import type { UpdatePhase } from "../packages/contracts/src/index.ts";
+import { describeFailure, installedApp as target, isUpdating, readUpdate, removeUpdate, updateFileVariable, writeUpdate } from "../apps/desktop/src/main/update-record.ts";
+import { cleanEnvironment } from "../apps/desktop/src/main/terminal/environment.ts";
 import { currentBranch, repositoryRoot } from "./launch.ts";
 import { cleanupProfiles } from "./profile-cleanup.ts";
 
-const target = "/Applications/Octave.app";
 const source = join(repositoryRoot, "out/Octave.app");
-const log = join(homedir(), "Library/Application Support/Octave/personal/logs/main.jsonl");
+const personal = join(homedir(), "Library/Application Support/Octave/personal");
+const log = join(personal, "logs/main.jsonl");
 const text = (tool: string, ...args: string[]) => execFileSync(tool, args, { encoding: "utf8" }).trim();
 const run = (tool: string, ...args: string[]) => execFileSync(tool, args, { stdio: "inherit" });
+
+/** Its message is written for the person. Anything else is a program that failed, and the log has the details. */
+class UpdateError extends Error {}
 
 function verify(path: string) {
   if (!lstatSync(path).isDirectory() ||
     text("plutil", "-extract", "CFBundleIdentifier", "raw", join(path, "Contents/Info.plist")) !== "local.octave.desktop") {
-    throw new Error("Unrecognized app at " + path);
+    throw new UpdateError("Unrecognized app at " + path);
   }
   run("codesign", "--verify", path);
 }
@@ -46,48 +52,100 @@ async function until(check: () => boolean, seconds: number) {
   return false;
 }
 
-if (process.platform !== "darwin" || currentBranch() !== "main") throw new Error("Run pnpm update:app on the Mac from your main checkout.");
-if (text("git", "status", "--porcelain", "--untracked-files=no")) throw new Error("Main has local changes. Commit or set them aside before packaging.");
-const revision = text("git", "rev-parse", "HEAD");
-if (existsSync(target)) verify(target);
-run("pnpm", "package:mac");
-verify(source);
-if (revision !== text("git", "rev-parse", "HEAD")) throw new Error("Main changed while building. Run the update again.");
-
-const stage = mkdtempSync("/Applications/.octave-update-");
-const incoming = join(stage, "Octave.app");
-const previous = join(stage, "Previous.app");
-try {
-  run("cp", "-Rc", source, incoming);
-  verify(incoming);
-  if (running(true)) {
-    console.log("Waiting for Octave to quit. Check Octave if agents are active.");
-    if (!await until(() => !running(), 60)) throw new Error("Octave stayed open. The installed app is unchanged.");
-  }
-  if (existsSync(target)) {
-    verify(target);
-    renameSync(target, previous);
-  }
-  const started = Date.now();
+/** Puts the new app in place and opens it. When either fails, the previous app is back in its place. */
+export function replaceApp({ incoming, installed, previous }: { incoming: string; installed: string; previous: string }, open: () => void) {
+  if (existsSync(installed)) renameSync(installed, previous);
   try {
-    renameSync(incoming, target);
-    run("open", target);
+    renameSync(incoming, installed);
+    open();
   } catch (error) {
-    if (!existsSync(incoming) && existsSync(target)) renameSync(target, incoming);
-    if (existsSync(previous)) renameSync(previous, target);
+    if (!existsSync(incoming) && existsSync(installed)) renameSync(installed, incoming);
+    if (existsSync(previous)) renameSync(previous, installed);
     throw error;
   }
-  const ready = await until(() => existsSync(log) && readFileSync(log, "utf8").split("\n").some((line) => {
+}
+
+/** `open` hands on the environment. From a shell inside Octave, ELECTRON_RUN_AS_NODE would keep the new app from starting. */
+function openApp() {
+  execFileSync("open", [target], { stdio: "inherit", env: cleanEnvironment() });
+}
+
+async function update(report: (phase: UpdatePhase) => void, isFromApp: boolean, onFailure: (error: unknown) => void) {
+  if (process.platform !== "darwin" || currentBranch() !== "main") throw new UpdateError("Run pnpm update:app on the Mac from your main checkout.");
+  if (text("git", "status", "--porcelain", "--untracked-files=no")) throw new UpdateError("Main has local changes. Commit or set them aside before packaging.");
+  report("building");
+  const revision = text("git", "rev-parse", "HEAD");
+  if (existsSync(target)) verify(target);
+  run("pnpm", "package:mac");
+  report("verifying");
+  verify(source);
+  if (revision !== text("git", "rev-parse", "HEAD")) throw new UpdateError("Main changed while building. Run the update again.");
+
+  const stage = mkdtempSync("/Applications/.octave-update-");
+  const incoming = join(stage, "Octave.app");
+  const previous = join(stage, "Previous.app");
+  try {
+    run("cp", "-Rc", source, incoming);
+    verify(incoming);
+    report("restarting");
+    const wasOpen = running(true);
+    if (wasOpen) {
+      console.log("Waiting for Octave to quit. Check Octave if agents are active.");
+      if (!await until(() => !running(), 60)) throw new UpdateError("Octave stayed open. The installed app is unchanged.");
+    }
+    if (existsSync(target)) verify(target);
+    // Someone who quit Octave during the build has the new app next time, and does not want it to appear now.
+    const opens = wasOpen || !isFromApp;
+    const started = Date.now();
     try {
-      const event = JSON.parse(line);
-      return event.name === "window.ready" && Date.parse(event.at) >= started;
-    } catch { return false; }
-  }), 30);
-  if (!ready) throw new Error("Could not confirm startup. Inspect " + log);
-  rmSync(previous, { recursive: true, force: true });
-  console.log("Octave opened at build", revision.slice(0, 10));
+      replaceApp({ incoming, installed: target, previous }, () => { if (opens) openApp(); });
+    } catch (error) {
+      // The app that comes back reads why.
+      onFailure(error);
+      if (wasOpen && existsSync(target)) openApp();
+      throw error;
+    }
+    if (opens) {
+      const ready = await until(() => existsSync(log) && readFileSync(log, "utf8").split("\n").some((line) => {
+        try {
+          const event = JSON.parse(line);
+          return event.name === "window.ready" && Date.parse(event.at) >= started;
+        } catch { return false; }
+      }), 30);
+      if (!ready) throw new UpdateError("Could not confirm startup. Inspect " + log);
+    }
+    rmSync(previous, { recursive: true, force: true });
+    console.log(opens ? "Octave opened at build" : "Installed build", revision.slice(0, 10));
+  } finally {
+    if (existsSync(previous)) console.warn("Previous application retained at", previous);
+    else rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  const given = process.env[updateFileVariable];
+  delete process.env[updateFileVariable];
+  const file = given ?? join(personal, "data/update.json");
+  if (given === undefined && isUpdating(readUpdate(file))) throw new Error("Octave is already being updated.");
+  const revision = text("git", "rev-parse", "HEAD");
+  let phase: UpdatePhase = "preparing";
+  let hasReported = false;
+  const onFailure = (error: unknown) => {
+    if (hasReported) return;
+    hasReported = true;
+    // A terminal shows the failure itself.
+    if (given === undefined) removeUpdate(file);
+    else writeUpdate(file, { phase: "failed", message: error instanceof UpdateError ? error.message : describeFailure(phase) });
+  };
+  try {
+    await update((next) => {
+      phase = next;
+      writeUpdate(file, { phase, pid: process.pid, revision });
+    }, given !== undefined, onFailure);
+    removeUpdate(file);
+  } catch (error) {
+    onFailure(error);
+    throw error;
+  }
   cleanupProfiles();
-} finally {
-  if (existsSync(previous)) console.warn("Previous application retained at", previous);
-  else rmSync(stage, { recursive: true, force: true });
 }

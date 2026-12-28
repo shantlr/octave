@@ -1,0 +1,158 @@
+import { join } from "node:path";
+import { rmSync } from "node:fs";
+import { repositoryRoot } from "../../tools/launch.ts";
+import { expect, test, type Instance } from "../support/lab.ts";
+import { updateCheckout } from "../support/update-demo.ts";
+
+/** The line keeps its last words while it slides away, and cannot be used then. */
+const openNotice = ".update-fold:not([inert]) .update-notice";
+const clickMenu = (octave: Instance, label: string) =>
+  octave.app.evaluate(({ Menu }, name) => Menu.getApplicationMenu()!.items[0]!.submenu!.items.find((item) => item.label === name)!.click(), label);
+const canRebuild = (octave: Instance) => octave.app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById("rebuild")?.enabled);
+
+test("Settings compares the build with main, follows a rebuild, and the new app says that it is the result", async ({ lab }) => {
+  test.skip(process.platform !== "darwin", "The app menu is only on macOS");
+  const demo = updateCheckout(join(lab.root, "sample-app"));
+  const octave = await lab.open("updates", { updates: { checkout: demo.checkout, revision: demo.installed } });
+  const { page } = octave;
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const notice = page.locator(openNotice);
+
+  // The menu gets every key that the page leaves alone, also the one that an open overlay has just blocked.
+  await page.keyboard.press("ControlOrMeta+n");
+  const other = page.getByRole("dialog", { name: "New discussion" });
+  await expect(other).toBeVisible();
+  await clickMenu(octave, "Settings…");
+  await page.waitForTimeout(300);
+  await expect(other).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(other).toHaveCount(0);
+  await clickMenu(octave, "Settings…");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Updates" }).click();
+  await expect(dialog.getByText("Local main is 2 commits ahead.")).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveText([/Use the custom select/, /Improve session titles/]);
+  await expect(dialog.getByRole("img", { name: "Update available" })).toBeVisible();
+  await octave.screenshot("update-available");
+
+  await dialog.getByRole("button", { name: /Rebuild & Restart/ }).click();
+  await expect(dialog.getByRole("button", { name: "Rebuilding…" })).toBeDisabled();
+  await expect(dialog.getByText("Preparing dependencies…")).toBeVisible();
+  expect(await canRebuild(octave)).toBe(false);
+  demo.go("building");
+  await expect(dialog.getByText("Building Octave…")).toBeVisible();
+  await expect(dialog.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "58");
+  await expect.poll(async () => (await dialog.getByRole("region", { name: "Incoming commits" }).boundingBox())?.height ?? 0).toBeLessThan(1);
+  await octave.screenshot("update-building");
+
+  await page.keyboard.press("Escape");
+  await expect(notice).toHaveText("Building Octave…");
+  await octave.message.fill("Still writing");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Workspace" }).locator(openNotice)).toHaveCount(1);
+  await octave.screenshot("update-sidebar-building");
+  demo.go("verifying");
+  await expect(notice).toHaveText("Verifying the app…");
+  await notice.click();
+  await expect(dialog.getByText("Verifying the app…")).toBeVisible();
+
+  demo.go("restarting");
+  await expect(dialog.getByText("Restarting Octave…")).toBeVisible();
+  await octave.app.close();
+  const next = await lab.open("updates", { updates: { checkout: demo.checkout, revision: demo.main.slice(0, 10) } });
+  const nextNotice = next.page.locator(openNotice);
+  await expect(nextNotice).toHaveText("Octave is up to date");
+  await expect(next.message).toHaveValue("Still writing");
+  demo.go("end");
+  await next.screenshot("update-sidebar-restarted");
+  await expect(nextNotice).toHaveCount(0);
+  await next.page.keyboard.press("ControlOrMeta+,");
+  await next.page.getByRole("button", { name: "Updates" }).click();
+  await expect(next.page.getByText("Installed build matches local main.")).toBeVisible();
+  await expect(next.page.getByText("Octave restarted and reconnected to your sessions.")).toBeVisible();
+  await expect(next.page.getByRole("img", { name: "Update available" })).toHaveCount(0);
+  await expect(next.page.getByRole("button", { name: /Rebuild & Restart/ })).toBeEnabled();
+  await next.screenshot("update-current");
+  await next.quit();
+});
+
+test("a failed rebuild from the menu leaves Octave open, says why, and can be tried again", async ({ lab }) => {
+  test.skip(process.platform !== "darwin", "The app menu is only on macOS");
+  const demo = updateCheckout(join(lab.root, "sample-app"));
+  const update = join(demo.checkout, "update.mjs");
+  rmSync(update);
+  const octave = await lab.open("updates-failed", { updates: { checkout: demo.checkout, revision: demo.installed }, agents: { mode: "replay", recordings: join(repositoryRoot, "packages/agent-acp/recordings") } });
+  const { page } = octave;
+  await clickMenu(octave, "Rebuild && Restart");
+  const notice = page.locator(openNotice, { hasText: "Update failed" });
+  await expect(notice).toBeVisible();
+  await octave.screenshot("update-sidebar-failed");
+
+  await test.step("a small window hides the sidebar, and its button has a mark", async () => {
+    const list = page.getByRole("button", { name: "Show discussions" });
+    await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+    await page.setViewportSize({ width: 900, height: 700 });
+    await expect(notice).toBeHidden();
+    await expect(list).toHaveAccessibleDescription("Update failed");
+    await octave.screenshot("update-sidebar-hidden");
+    await list.click();
+    await expect(notice).toBeVisible();
+    await page.setViewportSize({ width: 1340, height: 808 });
+  });
+
+  await page.keyboard.press("ControlOrMeta+,");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Another page of Settings has not shown it.
+  await expect(notice).toBeVisible();
+  await notice.click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByText("uncommitted changes")).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Open log" })).toHaveCount(0);
+  await octave.screenshot("update-blocked");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  // Coming back compares again, which is no new failure.
+  await page.evaluate("void window.dispatchEvent(new Event(\"focus\"))");
+  await page.waitForTimeout(500);
+  await expect(notice).toHaveCount(0);
+
+  demo.git("checkout", "--", ".");
+  await clickMenu(octave, "Rebuild && Restart");
+  await expect(page.locator(openNotice)).toHaveText("Preparing dependencies…");
+  demo.go("building");
+  await expect(page.locator(openNotice)).toHaveText("Building Octave…");
+  await octave.screenshot("update-sidebar-usage");
+  const motion = () => page.evaluate<string>("getComputedStyle(document.querySelector('.update-fold')).transitionProperty");
+  expect(await motion()).toContain("grid-template-rows");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await motion()).not.toContain("grid-template-rows");
+  await page.emulateMedia({ reducedMotion: null });
+  for (const step of ["building", "verifying", "restarting", "end"] as const) demo.go(step);
+  await expect(page.locator(openNotice)).toHaveCount(0);
+
+  await test.step("a build that breaks has a log", async () => {
+    demo.git("rm", "--quiet", "update.mjs");
+    demo.commit("Break the build");
+    await clickMenu(octave, "Rebuild && Restart");
+    await notice.click();
+    await expect(dialog.getByText("The dependencies could not be installed.")).toBeVisible();
+    await octave.app.evaluate(({ shell }) => { shell.openPath = async (path) => (path.endsWith("update.log") ? "" : "Wrong file"); });
+    await dialog.getByRole("button", { name: "Open log" }).click();
+    await octave.screenshot("update-failed");
+    await expect(dialog.getByText("There is no log")).toHaveCount(0);
+  });
+  await octave.quit();
+});
+
+test("an Octave that was not installed offers no rebuild", async ({ lab }) => {
+  test.skip(process.platform !== "darwin", "The app menu is only on macOS");
+  const octave = await lab.open("no-updates");
+  await octave.page.keyboard.press("ControlOrMeta+,");
+  await expect(octave.page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Storage" })).toBeVisible();
+  await expect(octave.page.getByRole("button", { name: "Updates" })).toHaveCount(0);
+  expect(await canRebuild(octave)).toBeUndefined();
+  await octave.quit();
+});

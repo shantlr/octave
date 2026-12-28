@@ -39,11 +39,14 @@ export function describePlace({ text, quote, start }: { text: string; quote: str
   return { place, places };
 }
 
-/** Whether the passage is still exactly where it was. A comment never moves to a place that only looks similar. */
+/**
+ * Whether the passage is still exactly where it was. A comment never moves to a place that only looks similar.
+ * A growing reply can repeat the words further down, so there may be more places than before.
+ */
 export function isInPlace(text: string, { start, end, quote, place, places }: Passage) {
   if (text.slice(start, end) !== quote) return false;
   const now = describePlace({ text, quote, start });
-  return now.place === place && now.places === places;
+  return now.place === place && now.places >= places;
 }
 
 /** The message as the agent gets it and as the discussion keeps it. Without comments, it is the text as it was typed. */

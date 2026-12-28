@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createApp, picture } from "../support/review-demo.ts";
 import { join } from "node:path";
@@ -169,6 +168,13 @@ test("a long reply follows the end, and leaves a reader, a selection and a draft
   const place = await top(octave, 3);
   await expect(section(octave, 14)).toBeAttached();
   expect(await top(octave, 3)).toBe(place);
+  // By now the reply repeats these words, as in "Section 30". The note would quote them if it had lost its passage.
+  await expect(section(octave, 30)).toBeAttached({ timeout: 15_000 });
+  await expect(page.locator(".note")).toBeVisible();
+  await expect(page.locator(".note")).not.toContainText("Section 3");
+  // The selection opened the note, and comes back when it closes.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".note")).toHaveCount(0);
   expect(await page.evaluate(() => String((globalThis as unknown as { getSelection(): unknown }).getSelection()).trim())).toBe("Section 3");
   await octave.message.click();
   await page.keyboard.type(" that grows");
@@ -409,7 +415,7 @@ test("attachments preserve the draft and the bytes of pasted and picked files", 
   await send(reopened).click();
   await expect(reopened.message).toHaveValue("");
   await expect(reopened.page.locator(".attachment-list")).toHaveCount(0);
-  const folder = join(data, "agent-folders", createHash("sha256").update(fixtureIds.diagnostics).digest("hex").slice(0, 16));
+  const folder = join(octave.launch.profile.root, "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace");
   await expect.poll(() => paths.map((path) => readFileSync(join(folder, path)))).toEqual([Buffer.from([137, 80, 78, 71]), Buffer.from("first"), Buffer.from("second")]);
   await reopened.quit();
   const afterSend = await openReplay(lab, "attachments");

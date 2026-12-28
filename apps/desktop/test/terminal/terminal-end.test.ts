@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { createTerminals, createWorld, isAlive } from "./support.ts";
 import { pidIn, until, waitForShell } from "./terminals-setup.ts";
@@ -169,7 +170,7 @@ test("records have only fixed words, whatever is typed and printed", async () =>
 
 test("shells end when Octave is killed", async () => {
   const { bindings } = await createWorld("one", "two");
-  const script = new URL("./crash-host.ts", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("./crash-host.ts", import.meta.url));
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, JSON.stringify(bindings)], { stdio: ["ignore", "pipe", "inherit"] });
   let output = "";
   child.stdout.on("data", (part) => (output += part));

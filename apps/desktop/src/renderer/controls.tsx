@@ -6,6 +6,7 @@ import type { Project } from "@octave/contracts";
 import { createContext, memo, useContext, useEffectEvent, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 const paths = {
+  search: "M11 6.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M10 10l4 4",
   repository: "M4 13h9V2H4a2 2 0 0 0-2 2v9a2 2 0 0 1 2-2h9M6 2v9",
   branch: "M4 10V2m8 4q0 5-6 6M6 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M14 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
   arrow: "M2 8h12m-4-4 4 4-4 4",
@@ -36,6 +37,8 @@ const paths = {
   merged: "M3 8l3 3 7-7",
   disclosure: "M6 3.5 10.5 8 6 12.5",
   implementation: "M8 2.5 13.5 8 8 13.5 2.5 8z",
+  alert: "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12M8 5v3.6M8 11h.01",
+  update: "M14 6.7A6 6 0 0 0 3.3 4L2 6M2 2v4h4M2 9.3A6 6 0 0 0 12.7 12L14 10M14 14v-4h-4",
   bell: "M3 11h10l-1.5-2V6a3.5 3.5 0 0 0-7 0v3zM6.5 13a1.6 1.6 0 0 0 3 0M8 1v1.5",
   agents: "M8 2 13.5 5v6L8 14l-5.5-3V5zM2.5 5 8 8l5.5-3M8 8v6",
   projects: "M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z",
@@ -46,6 +49,22 @@ export function Icon({ name }: { name: keyof typeof paths }) {
     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
       <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth={name === "more" ? 2 : 1.5} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+interface CheckboxProps {
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+  disabled?: boolean;
+  title?: string;
+}
+
+export function Checkbox({ label, checked, onChange, disabled, title }: CheckboxProps) {
+  return (
+    <button type="button" className="round-checkbox" role="checkbox" aria-label={label} aria-checked={checked} disabled={disabled} title={title} onClick={onChange}>
+      <span><Icon name="check" /></span>
+    </button>
   );
 }
 

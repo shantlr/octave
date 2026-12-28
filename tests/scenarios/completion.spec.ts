@@ -404,3 +404,40 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
 async function resize(octave: Instance, width: number, height: number) {
   await octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(...size), [width, height] as [number, number]);
 }
+
+test("ask about an unfinished Git operation without enabling merge", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const capture = async (page: Page, state: string) => {
+    const folder = process.env["OCTAVE_SCREENSHOTS"];
+    if (folder) await completion(page).screenshot({ path: join(folder, `checkout-${state}.png`), animations: "disabled", scale: "css" });
+  };
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root);
+  await openQuickFix(octave, "Raise the price");
+  await button(octave.page, "Start").click();
+  const { folder } = await work(agents, "Raise the price", (checkout) => {
+    commit(checkout, { "src/price.ts": "export const price = 2;\n" });
+    commit(root, { "src/price.ts": "export const price = 3;\n" });
+    expect(() => git(checkout, "merge", "main")).toThrow();
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const page = await openReview(octave);
+  const ask = button(page, "Ask agent to check");
+  const merge = button(page, "Merge into main");
+  await expect(ask).toBeEnabled();
+  await expect(merge).toBeDisabled();
+  await capture(page, "busy");
+  await ask.hover();
+  await capture(page, "hover");
+  await ask.click();
+  await capture(page, "sending");
+  const { text } = await work(agents, (received) => received.includes("Check which Git operation"), () => {});
+  expect(text).toContain(root);
+  expect(text).toContain(folder);
+  await expect(button(page, "✓ Prompt sent")).toBeDisabled();
+  await expect(merge).toBeDisabled();
+  await capture(page, "sent");
+  git(folder, "merge", "--abort");
+  await expect(completion(page)).not.toContainText("Prompt sent");
+  await expect(ask).toHaveCount(0);
+});

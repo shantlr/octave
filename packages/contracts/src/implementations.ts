@@ -58,6 +58,10 @@ export interface Implementation {
   completion: Completion | null;
 }
 
+export function blocksPrompt(issue: ImplementationIssue | null) {
+  return issue !== null && issue.code !== "writer-unconfirmed";
+}
+
 /** Everything that a person can decide about a launch or a checkout. `continue` looks again and goes on. */
 export const implementationChoices = ["continue", "stop-setup", "retry-setup", "skip-setup", "accept-base", "end-processes", "recreate", "accept-checkout", "accept-repository", "writer-stopped"] as const;
 export type ImplementationChoice = (typeof implementationChoices)[number];

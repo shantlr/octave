@@ -14,3 +14,10 @@ ${list(files, count)}`;
 export function askForResolution(commit: string) {
   return `Merge commit ${commit} into this branch only. Resolve the conflicts preserving both changes, run the relevant checks, and commit. Do not push or switch branches.`;
 }
+
+export function askForCheck(commonDir: string, checkout: string) {
+  return `Check which Git operation is unfinished in this checkout, explain what happened, and recommend how to proceed. Use read-only checks. Don’t make any changes yet.
+
+Repository (Git directory): ${JSON.stringify(commonDir)}
+Implementation checkout: ${JSON.stringify(checkout)}`;
+}

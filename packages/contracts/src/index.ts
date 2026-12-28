@@ -18,6 +18,7 @@ export * from "./quota.ts";
 export * from "./review.ts";
 export * from "./selected-design.ts";
 export * from "./steering.ts";
+export * from "./updates.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ModelRef, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
 import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefExportCommand, type BriefResults, type BriefWork } from "./brief.ts";
@@ -31,6 +32,7 @@ import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCo
 import type { AgentQuota } from "./quota.ts";
 import { parseReviewCommand, type CodeComment, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ChooseRepositoryCommand } from "./review.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
+import type { UpdateCommand, UpdateResults, UpdatesBridge } from "./updates.ts";
 import type { ReplyUsage } from "./usage.ts";
 
 export const scenarioNames = ["empty", "busy-workspace", "project-knowledge", "interrupted-agent", "long-history"] as const;
@@ -179,6 +181,8 @@ export interface InstanceSummary {
   profileId: string;
   profileKind: ProfileKind;
   buildRevision?: string;
+  /** An installed app that knows the checkout it was built from can build itself again. */
+  canUpdate?: boolean;
   branch: string;
   launchId: string;
   scenario: ScenarioName;
@@ -250,9 +254,9 @@ export const maxImageBytes = 10 * 1024 * 1024;
 
 export type StorageCommand = { type: "storage.inspect" } | { type: "storage.cleanup" };
 export type StorageUsage = { discussions: number; archives: number; images: number; database: number; eligible: number; reclaimable: number };
-export type Command = StorageCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type Command = StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
-export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults, CompletionResults {
+export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults, CompletionResults, UpdateResults {
   "storage.inspect": StorageUsage;
   "storage.cleanup": StorageUsage;
   "workspace.get": WorkspaceSnapshot;
@@ -340,6 +344,7 @@ export interface OctaveBridge {
   implementations: ImplementationBridge;
   saveAttachment(name: string, bytes: Uint8Array): Promise<Attachment>;
   completion: CompletionBridge;
+  updates: UpdatesBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
   openLink(address: string): Promise<CommandResults["link.open"]>;
@@ -348,6 +353,8 @@ export interface OctaveBridge {
   reportReady(): Promise<null>;
   onWorkspaceEvent(listener: (event: WorkspaceEvent) => void): () => void;
   onCoreStopped(listener: () => void): () => void;
+  /** From the menu of the app. */
+  onOpenSettings(listener: () => void): () => void;
 }
 
 export const channels = {
@@ -356,6 +363,8 @@ export const channels = {
   command: "octave:command",
   workspaceEvent: "octave:workspace-event",
   coreStopped: "octave:core-stopped",
+  updateChanged: "octave:update-changed",
+  openSettings: "octave:open-settings",
 } as const;
 
 export const maxAttachmentBytes = 25 * 1024 * 1024;
@@ -487,6 +496,9 @@ export function parseCommand(value: unknown): Command {
     case "catalog.refresh":
     case "instance.summary":
     case "window.ready":
+    case "update.look":
+    case "update.start":
+    case "update.open-log":
       fields();
       return { type: input["type"] };
     case "draft.save":

@@ -1,7 +1,8 @@
 import { Elapsed } from "./conversation/check.tsx";
 import { useShortcuts } from "./ui/keys.ts";
-import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type UpdateState, type WorkspaceSnapshot } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
+import { UpdateNotice } from "./updates/update-notice.tsx";
 import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
@@ -15,6 +16,7 @@ import type { SettingsPage } from "./settings.tsx";
 interface SidebarProps {
   initialWidth: number;
   instance: InstanceSummary;
+  updateNotice: UpdateState | undefined;
   workspace: WorkspaceSnapshot | undefined;
   selectedId: string | undefined;
   /** The project on screen, when it is not the one of the selected discussion. */
@@ -30,7 +32,7 @@ interface SidebarProps {
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, updateNotice, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas, onQuickFix }: SidebarProps) {
   const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
   const { projects = [], implementations = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
@@ -117,6 +119,9 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
                   <Tile {...project} />
                   <span>{project.name}</span>
                 </h2>
+                <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={!selectedId && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
+                  <Icon name="idea" />
+                </button>
                 <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />}>
                   <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
                     New discussion
@@ -159,7 +164,10 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
             </span>
           </footer>
         )}
-        {workspace && <SubscriptionRow catalog={workspace.catalog} quotas={workspace.quotas} />}
+        <div className="sidebar-foot">
+          {instance.canUpdate && <UpdateNotice notice={updateNotice} onOpen={() => onSettings({ section: "updates" })} />}
+          {workspace && <SubscriptionRow catalog={workspace.catalog} quotas={workspace.quotas} />}
+        </div>
       </nav>
       {close.dialog}
       <div className="divider" {...dividerProps} />
