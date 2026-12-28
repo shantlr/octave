@@ -155,14 +155,16 @@ export function useThreadScroll({ discussionId, older, firstRunId, onHistory }: 
       });
     },
     /** The same for a part that folds or unfolds over some time. `control` stays in view when the text above it goes away. */
-    preserveDuring: (part: Element, control: Element) => {
+    preserveDuring: (part: Element, control?: Element) => {
       hold(true, "fold");
       const follow = () => {
         const thread = ref.current;
         if (!thread) return;
         // Runs before the resize observer, which would otherwise hold on to the message below and move what is being read.
-        const hidden = thread.getBoundingClientRect().top + 12 - control.getBoundingClientRect().top;
-        if (part.hasAttribute("inert") && hidden > 0) thread.scrollTop -= hidden;
+        if (control && part.hasAttribute("inert")) {
+          const hidden = thread.getBoundingClientRect().top + 12 - control.getBoundingClientRect().top;
+          if (hidden > 0) thread.scrollTop -= hidden;
+        }
         seenHeight.current = thread.scrollHeight;
         measure();
         if (part.getAnimations().length > 0) requestAnimationFrame(follow);

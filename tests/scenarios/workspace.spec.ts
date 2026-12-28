@@ -1392,8 +1392,63 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
   return { octave, page, row, confirmation, openTitles };
 }
 
+test("the system prompt moves messages with it and reverses without scrolling", async ({ lab }) => {
+  const octave = await lab.open("prompt-motion");
+  const { page } = octave;
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await octave.row("OES", "Passenger types").click();
+  const thread = page.getByTestId("thread");
+  const toggle = thread.getByRole("button", { name: "System prompt" });
+  await expect(thread.locator(".bubble").first()).toBeVisible();
+  await thread.evaluate(node => { node.scrollTop = 0; });
+  await octave.screenshot("prompt-closed");
+  const motion = await toggle.evaluate(async (button: any) => {
+    const panel = button.nextElementSibling;
+    const message = button.closest(".thread").querySelector(".bubble");
+    const height = () => panel.getBoundingClientRect().height;
+    const top = message.getBoundingClientRect().top;
+    const toggleAt = async (time: number) => {
+      button.click();
+      await Promise.resolve();
+      for (const animation of panel.getAnimations()) {
+        animation.pause();
+        animation.currentTime = time;
+      }
+      return height();
+    };
+    const middle = await toggleAt(80);
+    const reversed = await toggleAt(0);
+    for (const animation of panel.getAnimations()) animation.finish();
+    const closed = height();
+    let drift = 0;
+    const play = async () => {
+      button.click();
+      await Promise.resolve();
+      do {
+        await new Promise(resolve => (globalThis as any).requestAnimationFrame(resolve));
+        drift = Math.max(drift, Math.abs(message.getBoundingClientRect().top - top - height()));
+      } while (panel.getAnimations().length);
+      return height();
+    };
+    const full = await play();
+    const collapsed = await play();
+    return { middle, reversed, closed, full, collapsed, drift };
+  });
+  expect(motion.middle).toBeGreaterThan(0);
+  expect(motion.middle).toBeLessThan(motion.full);
+  expect(Math.abs(motion.reversed - motion.middle)).toBeLessThan(2);
+  expect(motion.closed).toBe(0);
+  expect(motion.collapsed).toBe(0);
+  expect(motion.drift).toBeLessThan(2);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(await toggle.evaluate(node => node.nextElementSibling!.getAnimations().length)).toBe(0);
+  await octave.screenshot("prompt-open");
+});
+
 test("bulk close floats over the list and clears without closing sessions", async ({ lab }) => {
-  const families = Array.from({ length: 16 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
+  const families = Array.from({ length: 28 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
   const { octave, page, row, openTitles } = await openFamilies(lab, families);
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
   const projects = page.locator(".projects");
@@ -1401,21 +1456,26 @@ test("bulk close floats over the list and clears without closing sessions", asyn
   const pill = page.locator(".selection-actions");
   const toggle = (topic: number) => row(`Topic ${topic}`).click({ modifiers: ["ControlOrMeta"] });
   const before = await openTitles();
-  await toggle(16);
+  await toggle(27);
   await expect(pill).toHaveCount(0);
   const list = (await projects.boundingBox())!;
   const first = await sessions.first().boundingBox();
-  await toggle(15);
+  await toggle(28);
   await expect(pill).toBeVisible();
   expect(await projects.boundingBox()).toEqual(list);
   expect(await sessions.first().boundingBox()).toEqual(first);
-  await toggle(15);
+  await toggle(28);
   await expect(pill).toHaveCount(0);
-  for (const topic of [15, 14, 13, 12]) await toggle(topic);
-  await expect(pill.locator(".close-selected")).toHaveText("Close 5 sessions");
+  await row("Topic 1").click({ modifiers: ["Shift"] });
+  await expect(pill.locator(".close-selected")).toHaveText("Close 28 sessions");
   const position = (await pill.boundingBox())!;
   expect(position.x + position.width / 2).toBeCloseTo(list.x + list.width / 2);
-  await octave.screenshot("bulk-floating");
+  for (const target of ["floating", "close-selected", "clear-selection"]) {
+    if (target !== "floating") await pill.locator(`.${target}`).hover();
+    expect(await pill.evaluate(node => (globalThis as any).getComputedStyle(node, "::before").content)).toBe("none");
+    expect(await pill.boundingBox()).toEqual(position);
+    await octave.screenshot(`bulk-${target}`);
+  }
   await projects.evaluate(node => { node.scrollTop = node.scrollHeight; });
   await expect(sessions.last()).toBeInViewport({ ratio: 1 });
   expect(await pill.boundingBox()).toEqual(position);
