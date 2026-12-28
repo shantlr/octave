@@ -126,9 +126,15 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
             Export
           </button>
         </Menu>
-        <button type="button" className="primary approve" aria-label={isApproved ? `${label} is approved` : `Approve ${label}`} title={isApproved ? `${label} is approved` : `Approve ${label}`} disabled={disabled || isApproved} onClick={() => void control.approve(revision)}>
-          {isApproved ? "Approved" : replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
-        </button>
+        <div className="approval-state">
+          {/* Always there, so that screen readers notice when the words arrive. */}
+          <span role="status">{isApproved && <span className="approve approved" title={`${label} is approved`}><Icon name="check" />Approved</span>}</span>
+          {!isApproved && (
+            <button type="button" className="primary approve" aria-label={`Approve ${label}`} title={`Approve ${label}`} disabled={disabled} onClick={() => void control.approve(revision)}>
+              {replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
+            </button>
+          )}
+        </div>
         <CloseButton discussionId={discussionId} control={control} />
       </header>
       <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} isReadable={isCommenting} layer={(view) => <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />}>

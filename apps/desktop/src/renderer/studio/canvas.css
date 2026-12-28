@@ -101,7 +101,11 @@
   .studio > header:has(.width-menu) { height: auto; padding-block: 9px 10px; flex-wrap: wrap; }
   .studio > header:has(.width-menu) h2 { flex: 1 0 calc(100% - 40px); }
   .studio > header:has(.width-menu) > :not(h2, :last-child) { order: 1; }
-  .studio header > .approve { margin-left: auto; }
+  .studio header > .approval-state { margin-left: auto; }
+  /* Otherwise the check would push the state onto a third line. */
+  .studio > header:has(.approval-state) { column-gap: 3px; }
+  .studio header .approve { padding-inline: 8px; }
+  .studio header .approved { padding-left: 6px; }
 }
 @container studio (max-width: 380px) {
   .studio .canvas-controls { padding-inline: 8px; gap: 3px; }

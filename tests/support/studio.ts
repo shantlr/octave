@@ -19,6 +19,9 @@ export async function arrange(octave: Instance, label: string, action: string) {
   await studio(octave).getByRole("button", { name: action, exact: true }).click();
 }
 
+/** What the header says about the open design. It is no button, because there is nothing left to do. */
+export const approvedState = (octave: Instance) => studio(octave).locator("header").getByRole("status");
+
 export const branch = (octave: Instance, label: string) => arrange(octave, label, `Branch ${label}`);
 
 /** Also for a design that stands in a history, or for one that is not in its flow. */

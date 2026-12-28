@@ -7,7 +7,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
-import { branch as branchCard, cards, openCard } from "../support/studio.ts";
+import { approvedState, branch as branchCard, cards, openCard } from "../support/studio.ts";
 
 type Window = { octave: OctaveBridge };
 /** The parts of a page that these tests read. The types of a browser are not part of this project. */
@@ -100,7 +100,7 @@ async function exportTo(octave: Instance, path: string) {
   }, path);
   await inStudio(octave, "More actions").click();
   await inStudio(octave, "Export").click();
-  await expect(studio(octave).getByRole("status")).toContainText("Exported");
+  await expect(studio(octave).locator(".studio-notice")).toContainText("Exported");
   const asked = await octave.app.evaluate(() => (globalThis as unknown as { asked: { defaultPath: string } }).asked);
   return { name: asked.defaultPath, html: readFileSync(path, "utf8") };
 }
@@ -166,7 +166,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
     await inStudio(octave, "Approve A1").click();
     await expect(approvals(octave)).toHaveText([/You approved A1 · Calm list/]);
-    await expect(inStudio(octave, "A1 is approved")).toBeDisabled();
+    await expect(approvedState(octave)).toHaveText("Approved");
     await octave.screenshot("63b-approved");
     await inStudio(octave, "Canvas").click();
     await branchCard(octave, "A1");
@@ -439,7 +439,7 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     await octave.screenshot("67-small");
     // The longer word fits as well.
     await inStudio(octave, "Approve A1").click();
-    for (const name of ["A1 is approved", "Close Design Studio"]) await expect(inStudio(octave, name)).toBeInViewport({ ratio: 1 });
+    for (const target of [approvedState(octave).getByText("Approved"), inStudio(octave, "Close Design Studio")]) await expect(target).toBeInViewport({ ratio: 1 });
     await inStudio(octave, "More actions").click();
     await expect(inStudio(octave, "Export")).toBeInViewport({ ratio: 1 });
     await octave.screenshot("67b-menu");
@@ -498,7 +498,7 @@ test("tabs below the preview switch versions, and the width controls stay compac
       await expect(inStudio(octave, label)).toHaveAttribute("title", title);
     }
     await inStudio(octave, "Approve B1").click();
-    await expect(inStudio(octave, "B1")).toHaveAttribute("title", "Bold cards, approved");
+    await expect(inStudio(octave, "B1, approved")).toHaveAttribute("title", "Bold cards, approved");
     await octave.screenshot("80-version-tabs");
   });
 
@@ -585,6 +585,98 @@ test("tabs below the preview switch versions, and the width controls stay compac
     await button(octave, "Full preview ↗").click();
     await expect.poll(isSeen("A1")).toBe(true);
     expect(await window.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#root').scrollLeft === 0")).toBe(true);
+  });
+  await octave.quit();
+});
+
+test("the approved version has a check in the header and on its tab, and both follow each change", async ({ lab }) => {
+  const octave = await lab.open("approved-state");
+  const { page: window } = octave;
+  await resize(octave, 1500, 860);
+  await openDiagnostics(octave);
+  await window.evaluate(async ([discussionId, html]) => {
+    const { octave } = globalThis as unknown as Window;
+    const add = (revisionId: string, title: string, place: { type: "iterate"; baseId: string } | { type: "separate" }) => octave.designs.add({ revisionId, discussionId: discussionId!, title, html: html!, source: { kind: "paste" }, place });
+    await add("one", "Flat list", { type: "separate" });
+    await add("two", "Flat list, warmer", { type: "iterate", baseId: "one" });
+    await add("three", "Grouped list", { type: "separate" });
+  }, [fixtureIds.diagnostics, page("List", "<p>Some words</p>")]);
+  await toggle(octave).click();
+  await openCard(octave, "A2");
+  await paneSettled(window);
+  const tabNames = () => versions(octave).evaluateAll((tabs) => tabs.map((tab) => { const it = tab as unknown as { ariaLabel: string | null; textContent: string; querySelector(selector: string): unknown }; return [it.ariaLabel ?? it.textContent, it.querySelector("svg") !== null]; }));
+  const approve = (label: string) => inStudio(octave, `Approve ${label}`);
+
+  await test.step("without an approval, there is an action and no check", async () => {
+    await expect(approve("A2")).toHaveText("Approve");
+    await expect(approvedState(octave)).toHaveText("");
+    expect(await tabNames()).toEqual([["A1", false], ["A2", false], ["B1", false]]);
+    await octave.screenshot("90-not-approved");
+  });
+
+  await test.step("an approval shows at once, as a state in full strength", async () => {
+    await approve("A2").focus();
+    await window.keyboard.press("Enter");
+    await expect(approvedState(octave)).toHaveText("Approved");
+    await expect(approve("A2")).toHaveCount(0);
+    const state = approvedState(octave).getByTitle("A2 is approved");
+    await expect(state.locator("svg")).toBeVisible();
+    await expect(state).toHaveCSS("color", "rgb(89, 69, 182)");
+    await expect(state).toHaveCSS("background-color", "rgb(232, 228, 253)");
+    await expect(state).toHaveCSS("opacity", "1");
+    await expect.poll(tabNames).toEqual([["A1", false], ["A2, approved", true], ["B1", false]]);
+    await octave.screenshot("91-approved");
+    // The keyboard goes on from where the button was.
+    await window.keyboard.press("Tab");
+    await expect(inStudio(octave, "Close Design Studio")).toBeFocused();
+  });
+
+  await test.step("another version offers to replace it, and its tab keeps the check", async () => {
+    await inStudio(octave, "A1").click();
+    await expect(approve("A1")).toHaveText("Replace A2");
+    await expect(approvedState(octave)).toHaveText("");
+    expect(await tabNames()).toEqual([["A1", false], ["A2, approved", true], ["B1", false]]);
+    await octave.screenshot("92-replace");
+    await approve("A1").click();
+    await expect(approvedState(octave)).toHaveText("Approved");
+    await expect.poll(tabNames).toEqual([["A1, approved", true], ["A2", false], ["B1", false]]);
+  });
+
+  await test.step("each screen has a check of its own", async () => {
+    await inStudio(octave, "B1").click();
+    await expect(approve("B1")).toHaveText("Approve");
+    await approve("B1").click();
+    await expect.poll(tabNames).toEqual([["A1, approved", true], ["A2", false], ["B1, approved", true]]);
+    await expect(preview(octave, "B1").getByRole("heading")).toHaveText("List");
+    await octave.screenshot("93-two-screens");
+  });
+
+  await test.step("removing an approval brings the action back", async () => {
+    await inStudio(octave, "More actions").click();
+    await inStudio(octave, "Remove B1 from selection").click();
+    await expect(approve("B1")).toHaveText("Approve");
+    await expect(approvedState(octave)).toHaveText("");
+    await expect.poll(tabNames).toEqual([["A1, approved", true], ["A2", false], ["B1", false]]);
+  });
+
+  await test.step("the narrowest pane has room for it", async () => {
+    await inStudio(octave, "A1, approved").click();
+    const divider = (await window.getByRole("separator", { name: "Resize Design Studio" }).boundingBox())!;
+    await window.mouse.move(divider.x + divider.width / 2, 400);
+    await window.mouse.down();
+    await window.mouse.move(divider.x + 900, 400, { steps: 4 });
+    await window.mouse.up();
+    await expect.poll(() => width(octave, ".studio")).toBe(280);
+    const [pane, state] = [(await studio(octave).boundingBox())!, (await approvedState(octave).getByText("Approved").boundingBox())!];
+    expect(state.x).toBeGreaterThanOrEqual(pane.x);
+    expect(state.x + state.width).toBeLessThanOrEqual(pane.x + pane.width);
+    // Beside the other controls, not on a third line.
+    const more = (await inStudio(octave, "More actions").boundingBox())!;
+    expect(Math.abs(state.y + state.height / 2 - more.y - more.height / 2)).toBeLessThanOrEqual(2);
+    await octave.screenshot("94-approved-narrowest");
+    await inStudio(octave, "A2").click();
+    const [replace, beside] = [(await approve("A2").boundingBox())!, (await inStudio(octave, "More actions").boundingBox())!];
+    expect(Math.abs(replace.y + replace.height / 2 - beside.y - beside.height / 2)).toBeLessThanOrEqual(2);
   });
   await octave.quit();
 });
@@ -762,7 +854,7 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   rmSync(branch, { recursive: true });
   await octave.message.fill("Remove the copy");
   await send(octave, 4);
-  await expect(inStudio(octave, "A1 is approved")).toBeVisible();
+  await expect(approvedState(octave)).toHaveText("Approved");
   await expect(studio(octave).getByRole("alert")).toHaveCount(0);
   expect((await workspace(octave)).designs.revisions).toHaveLength(1);
 });

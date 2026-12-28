@@ -35,8 +35,11 @@
 .studio { display: flex; flex-direction: column; background: var(--side); }
 .studio > header, .paste > header { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; }
 .studio h2 { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 620; }
-.studio header > :is(button, .viewports, .width-menu) { flex: none; }
+.studio header > :is(button, .viewports, .width-menu, .approval-state) { flex: none; }
+.approval-state { display: flex; }
 .studio .approve { height: 30px; padding: 0 11px; }
+.studio .approved { padding-left: 8px; display: flex; align-items: center; gap: 5px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--accent); background: #e8e4fd; }
+.studio :is(.approved, .versions) path { stroke-width: 2; }
 .studio footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 12px; }
 .studio footer .primary { margin-left: auto; }
 .studio .menu button { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
@@ -71,6 +74,8 @@
 .studio .studio-facts + .versions { padding-top: 0; }
 .versions .viewports { min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .versions .viewports button { flex: none; height: 28px; padding: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; outline-offset: -2px; }
+.versions .viewports button:has(svg) { display: flex; align-items: center; gap: 5px; }
+.versions svg { width: 13px; height: 13px; margin-left: -3px; color: var(--accent); }
 .studio-notice { flex: none; padding: 0 14px 12px; font-size: 12px; color: var(--sub); }
 .studio-notice[role="alert"] { color: var(--warning); }
 

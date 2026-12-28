@@ -8,6 +8,7 @@ import { designReference, emptyBrief, type OctaveBridge } from "@octave/contract
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Page } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
+import { approvedState } from "../support/studio.ts";
 
 type Window = { octave: OctaveBridge };
 const { diagnostics, checkout } = fixtureIds;
@@ -66,7 +67,7 @@ async function approveNew(octave: Instance, label: string, html: string) {
   if ((await separate.count()) > 0) await separate.check();
   await studio(octave).getByRole("button", { name: "Open preview" }).click();
   await studio(octave).getByRole("button", { name: `Approve ${label}`, exact: true }).click();
-  await expect(studio(octave).getByRole("button", { name: `${label} is approved` })).toBeDisabled();
+  await expect(approvedState(octave)).toHaveText("Approved");
 }
 
 /** Without the Studio, for tests that are about something else. */

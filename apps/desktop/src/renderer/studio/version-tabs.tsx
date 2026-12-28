@@ -1,5 +1,6 @@
 import type { DesignRevision } from "@octave/contracts";
 import { useEffect, useRef } from "react";
+import { Icon } from "../controls.tsx";
 import type { ScreenProps } from "./studio-parts.tsx";
 
 /** Enough of the next tab stays in sight to show that there is one. */
@@ -31,11 +32,16 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
   return (
     <footer className="versions">
       <nav ref={row} className="viewports" aria-label="Design versions">
-        {versions.map((version) => (
-          <button key={version.id} type="button" title={`${version.title}${designs.approvedIds.has(version.id) ? ", approved" : ""}`} aria-current={version.id === revision.id} onClick={() => control.open(version)}>
-            {designs.label(version)}
-          </button>
-        ))}
+        {versions.map((version) => {
+          const label = designs.label(version);
+          const isApproved = designs.approvedIds.has(version.id);
+          return (
+            <button key={version.id} type="button" aria-label={isApproved ? `${label}, approved` : undefined} title={`${version.title}${isApproved ? ", approved" : ""}`} aria-current={version.id === revision.id} onClick={() => control.open(version)}>
+              {isApproved && <Icon name="check" />}
+              {label}
+            </button>
+          );
+        })}
       </nav>
     </footer>
   );
