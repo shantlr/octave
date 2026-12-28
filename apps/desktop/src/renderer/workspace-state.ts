@@ -13,7 +13,9 @@ export interface WorkspaceState {
   workspace: WorkspaceData | undefined;
   sequence: number;
   transcripts: Transcripts;
-  drafts: WorkspaceSnapshot["drafts"];
+  /** By place, and only those in use or not saved yet. One that is missing here can still be on disk. */
+  drafts: Readonly<Record<string, string>>;
+  /** Not saved, or not loaded. */
   failedDrafts: ReadonlySet<string>;
   runs: WorkspaceSnapshot["runs"];
   requests: WorkspaceSnapshot["requests"];
@@ -39,10 +41,9 @@ export type Action =
   | { type: "project-opened"; place: ProjectPlace }
   | { type: "ideas-opened"; place: IdeasPlace }
   | { type: "ideas-closed" }
-  | { type: "draft-save-failed"; discussionId: string; text: string }
-  | { type: "draft"; discussionId: string; text: string }
-  /** The core has this text now. Anything newer stays. */
-  | { type: "draft-sent"; discussionId: string; text: string }
+  | { type: "draft"; id: string; text: string }
+  | { type: "draft-failed"; id: string }
+  | { type: "draft-released"; id: string }
   | { type: "brief"; discussionId: string; brief: Brief }
   | { type: "history"; discussionId: string; before: number | null; page: HistoryPage }
   | { type: "core-stopped" };
@@ -53,8 +54,8 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
     case "loaded": {
       // Text on screen is newer than a snapshot that repairs a gap.
-      const { entries, sequence, runs, requests, drafts: saved, ...data } = action.workspace;
-      const drafts = { ...saved, ...state.drafts, ...returnedDrafts(state, action.workspace) };
+      const { entries, sequence, runs, requests, drafts: _, ...data } = action.workspace;
+      const drafts = { ...state.drafts, ...returnedDrafts(state, action.workspace) };
       const workspace = { ...data, briefs: newestBriefs(state.workspace?.briefs, data.briefs) };
       const unread = new Set(state.unread);
       // A snapshot can include all the buffered text, leaving no event to set the unread badge.
@@ -88,17 +89,15 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       if (state.selectedId !== undefined) unread.delete(state.selectedId);
       return { ...state, ideasAt: undefined, projectAt: undefined, unread };
     }
-    case "draft-save-failed":
-      if (state.drafts[action.discussionId] !== action.text) return state;
-      return { ...state, failedDrafts: new Set(state.failedDrafts).add(action.discussionId) };
+    case "draft-failed":
+      return { ...state, failedDrafts: new Set(state.failedDrafts).add(action.id) };
     case "draft":
-    case "draft-sent": {
-      const { discussionId, text } = action;
-      if (!state.workspace || (action.type === "draft-sent" && state.drafts[discussionId] !== text)) return state;
-      const drafts = { ...state.drafts, [discussionId]: action.type === "draft" ? text : "" };
-      if (!state.failedDrafts.has(discussionId)) return { ...state, drafts };
+    case "draft-released": {
+      const { [action.id]: _, ...others } = state.drafts;
+      const drafts = action.type === "draft" ? { ...others, [action.id]: action.text } : others;
+      if (!state.failedDrafts.has(action.id)) return { ...state, drafts };
       const failedDrafts = new Set(state.failedDrafts);
-      failedDrafts.delete(discussionId);
+      failedDrafts.delete(action.id);
       return { ...state, drafts, failedDrafts };
     }
     case "brief": {
@@ -141,8 +140,11 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
           return { ...advanced, runs: upsert(state.runs, event.run) };
         case "request.changed":
           return { ...advanced, requests: upsert(state.requests, event.request) };
-        case "draft.returned":
-          return { ...advanced, drafts: { ...state.drafts, [event.discussionId]: returnToDraft(event.text, state.drafts[event.discussionId] ?? "") } };
+        case "draft.returned": {
+          // Without a copy here, the next one comes from the core, which has joined them already.
+          const shown = state.drafts[event.discussionId];
+          return shown === undefined ? advanced : { ...advanced, drafts: { ...state.drafts, [event.discussionId]: returnToDraft(event.text, shown) } };
+        }
       }
       const next = applyEvent(workspace, event);
       const hasArrived = isOpen(next, state.awaitedId);
@@ -156,8 +158,8 @@ function returnedDrafts(shown: WorkspaceState, saved: WorkspaceSnapshot) {
   const gone = shown.workspace?.steers.filter(({ id }) => !saved.steers.some((steer) => steer.id === id)) ?? [];
   return Object.fromEntries(
     gone.flatMap(({ discussionId }) => {
-      const [before, after] = [shown.drafts[discussionId] ?? "", saved.drafts[discussionId] ?? ""];
-      return after !== "" && (before.trim() === "" || after.endsWith(`\n\n${before}`)) ? [[discussionId, after]] : [];
+      const [before, after] = [shown.drafts[discussionId], saved.drafts[discussionId] ?? ""];
+      return before !== undefined && after !== "" && (before.trim() === "" || after.endsWith(`\n\n${before}`)) ? [[discussionId, after]] : [];
     }),
   );
 }

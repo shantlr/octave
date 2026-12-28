@@ -14,6 +14,7 @@ export * from "./fenced-html.ts";
 export * from "./ideas.ts";
 export * from "./implementations.ts";
 export * from "./memory.ts";
+export * from "./prompts.ts";
 export * from "./quota.ts";
 export * from "./review.ts";
 export * from "./selected-design.ts";
@@ -29,6 +30,7 @@ import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignCommentCh
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import { parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
+import { parsePromptCommand, type LoadDraftResult, type PromptBridge, type PromptCommand, type PromptResults } from "./prompts.ts";
 import type { AgentQuota } from "./quota.ts";
 import { parseReviewCommand, type CodeComment, type FileContent, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ChooseRepositoryCommand } from "./review.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
@@ -214,6 +216,7 @@ export type SaveDraftResult = { status: "saved" } | { status: "rejected"; reason
 
 export type CoreCommand =
   | { type: "workspace.get" }
+  | { type: "draft.get"; discussionId: string }
   | { type: "draft.save"; discussionId: string; text: string }
   | { type: "message.submit"; discussionId: string; submissionId: string; text: string; selection: AgentSelection; /** Without it, the text itself was the draft. */ draft?: SubmittedDraft }
   /** Goes to the run that works, and never starts one by itself. */
@@ -243,6 +246,7 @@ export type CoreCommand =
   | { type: "decision.save"; decision: DecisionRecord }
   | { type: "comment.save"; comment: PassageComment }
   | { type: "comment.remove"; discussionId: string; commentId: string }
+  | PromptCommand
   | BriefCommand
   | IdeasCommand
   | DesignsCommand
@@ -256,10 +260,11 @@ export type StorageCommand = { type: "storage.inspect" } | { type: "storage.clea
 export type StorageUsage = { discussions: number; archives: number; images: number; database: number; eligible: number; reclaimable: number };
 export type Command = StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
-export interface CommandResults extends IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults, CompletionResults, UpdateResults {
+export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, MemoryResults, ImplementationResults, CompletionResults, UpdateResults {
   "storage.inspect": StorageUsage;
   "storage.cleanup": StorageUsage;
   "workspace.get": WorkspaceSnapshot;
+  "draft.get": LoadDraftResult;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
   "message.steer": SteerResult;
@@ -309,7 +314,10 @@ export interface OctaveBridge {
   getInstance(): Promise<InstanceSummary>;
   storage(clean: boolean): Promise<StorageUsage>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
+  getDraft(discussionId: string): Promise<LoadDraftResult>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
+  /** What is written in a dialog, before there is a session for it. */
+  prompts: PromptBridge;
   submitMessage(discussionId: string, submissionId: string, text: string, selection: AgentSelection, draft?: SubmittedDraft): Promise<SubmitResult>;
   /** `submissionId` stays the same when an answer got lost and the same message is given again. */
   steerRun(discussionId: string, runId: string, submissionId: string, text: string, draft: SubmittedDraft): Promise<SteerResult>;
@@ -504,6 +512,9 @@ export function parseCommand(value: unknown): Command {
     case "update.open-log":
       fields();
       return { type: input["type"] };
+    case "draft.get":
+      fields("discussionId");
+      return { type: "draft.get", discussionId: id("discussionId") };
     case "draft.save":
       fields("discussionId", "text");
       return { type: "draft.save", discussionId: id("discussionId"), text: text() };
@@ -647,7 +658,7 @@ export function parseCommand(value: unknown): Command {
     }
     default: {
       const read: CommandReader = { fields, id: parseId, text: parseText, object, count: parseCount, refuse };
-      return parseBriefCommand(input, read, parseSelection) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? refuse("Unknown command");
+      return parseBriefCommand(input, read, parseSelection) ?? parsePromptCommand(input, read) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? refuse("Unknown command");
     }
   }
 }

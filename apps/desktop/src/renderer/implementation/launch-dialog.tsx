@@ -1,5 +1,6 @@
 import type { WorkspaceData } from "../workspace-state.ts";
 import { useAttachments } from "../attachments.tsx";
+import { useDraft, useWorkspaceStore } from "../workspace.ts";
 import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type LaunchSource } from "@octave/contracts";
 import { useRef, useState } from "react";
 import { AgentFields, describeAgent, problems } from "../agent-choice.tsx";
@@ -29,7 +30,14 @@ interface LaunchDialogProps {
 export function LaunchDialog({ initialPermissions, intent, agent, workspace, disabled, onLaunched, onClose }: LaunchDialogProps) {
   // One for each opening, so a second click or a lost answer cannot start a second implementation.
   const [launchId] = useState(() => `launch-${crypto.randomUUID()}`);
-  const [goal, setGoal] = useState("");
+  /** An approved brief has no goal to write, and a quick fix keeps its own for the place where it was asked for. */
+  const place = { type: "quick-fix", projectId: intent.projectIds[0]!, discussionId: intent.type === "goal" ? intent.discussionId : null } as const;
+  const draft = useDraft(place);
+  const clearSubmitted = useWorkspaceStore((state) => state.clearSubmitted);
+  /** What is on its way. It stays on screen while the dialog fades out, after the draft was cleared. */
+  const [submitted, setSubmitted] = useState<string>();
+  const isStarting = submitted !== undefined;
+  const goal = submitted ?? draft.text;
   const choice = useLaunchRepository(workspace, intent.projectIds);
   const { repositories, repository, base, branch, target, launch } = choice;
   const project = workspace.projects.find(({ id }) => id === repository?.projectId);
@@ -40,24 +48,27 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const [isAgentOpen, setIsAgentOpen] = useState(!agent || findSelectionProblem(workspace.catalog, agent) !== undefined);
   const setup = useSetupCommand(repository?.id, base?.setupCommand);
   const [problem, setProblem] = useState("");
-  const [isStarting, setIsStarting] = useState(false);
   const goalField = useRef<HTMLTextAreaElement>(null);
-  const attachments = useAttachments(goalField, goal, maxGoalLength, setGoal, disabled || isStarting);
+  const attachments = useAttachments(goalField, place, goal, maxGoalLength, draft.edit, disabled || isStarting);
   const canStart = !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
   const earlier = intent.type === "brief" ? workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === intent.revision.id) : [];
 
   const start = async () => {
     if (!canStart) return;
-    setIsStarting(true);
+    setSubmitted(goal);
     const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), discussionId: intent.discussionId };
-    const result = await window.octave.implementations.launch({ launchId, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: setup.value.trim() || null }).catch(() => undefined);
-    if (result?.status === "accepted") return onLaunched(result.discussionId);
+    const result = await window.octave.implementations.launch({ launchId, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: setup.value.trim() || null }, intent.type === "goal" ? { place, text: goal } : undefined).catch(() => undefined);
+    if (result?.status === "accepted") {
+      if (intent.type === "goal") clearSubmitted(place, goal);
+      return onLaunched(result.discussionId);
+    }
     setProblem(explainLaunch(result));
-    setIsStarting(false);
+    setSubmitted(undefined);
   };
 
   const missing = () => {
     if (problem) return problem;
+    if (intent.type === "goal" && draft.problem) return draft.problem;
     if (repositories.length > 0 && !repository) return "Choose a repository.";
     if (choice.refreshing) return "Checking branches…";
     if (choice.missingRef !== null) return `The local branch ${branchNameOf(choice.missingRef)} is no longer available. Choose where to start.`;
@@ -68,7 +79,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   };
 
   return (
-    <Dialog label={intent.type === "brief" ? "Implement now" : "Quick fix"} className="editor launch" isChanged={goal.trim() !== "" || setup.changed} onClose={onClose}>
+    <Dialog label={intent.type === "brief" ? "Implement now" : "Quick fix"} className="editor launch" isChanged={(intent.type === "goal" && goal.trim() !== "") || setup.changed} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -86,7 +97,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
             <label className="field-label" htmlFor="launch-goal">
               Goal
             </label>
-            <textarea ref={goalField} {...attachments.events} id="launch-goal" rows={3} autoFocus maxLength={attachments.maxLength} placeholder="What should be different afterwards?" value={attachments.body} onChange={({ target }) => attachments.edit(target.value)} onKeyDown={(event) => isSendShortcut(event) && void start()} />
+            <textarea ref={goalField} {...attachments.events} id="launch-goal" rows={3} autoFocus readOnly={isStarting} maxLength={attachments.maxLength} placeholder="What should be different afterwards?" value={attachments.body} onChange={({ target }) => attachments.edit(target.value)} onKeyDown={(event) => isSendShortcut(event) && void start()} />
             {attachments.list}
             {attachments.controls}
             {attachments.error}

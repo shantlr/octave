@@ -1,30 +1,36 @@
 import type { WorkspaceEvent } from "@octave/contracts";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
+import { createDrafts, draftId, type DraftActions, type DraftPlace } from "./drafts.ts";
 import { initialState, reduce, type Action, type WorkspaceState } from "./workspace-state.ts";
 
-interface WorkspaceActions {
+interface WorkspaceActions extends DraftActions {
   dispatch: (action: Action) => void;
-  editDraft: (discussionId: string, text: string) => Promise<void>;
 }
 
 // Each Electron window has its own renderer and event sequence.
-export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>((set) => {
+export const useWorkspaceStore = create<WorkspaceState & WorkspaceActions>((set, get) => {
   const dispatch = (action: Action) => set(state => reduce(state, action));
-  // Save responses can outlive the composer, including a switch away and back.
-  const pending = new Map<string, symbol>();
-  async function editDraft(discussionId: string, text: string) {
-    const edit = Symbol();
-    pending.set(discussionId, edit);
-    dispatch({ type: "draft", discussionId, text });
-    const result = await window.octave.saveDraft(discussionId, text).catch(() => undefined);
-    if (pending.get(discussionId) !== edit) return;
-    pending.delete(discussionId);
-    if (result?.status !== "saved") dispatch({ type: "draft-save-failed", discussionId, text });
-  }
-  return { ...initialState, dispatch, editDraft };
+  return { ...initialState, dispatch, ...createDrafts(get, dispatch, () => window.octave) };
 });
+
+/** The text of an editor, which stays in the window for as long as the editor is there. */
+export function useDraft(place: DraftPlace) {
+  const id = draftId(place);
+  const text = useWorkspaceStore(state => state.drafts[id]);
+  const hasFailed = useWorkspaceStore(state => state.failedDrafts.has(id));
+  const editDraft = useWorkspaceStore(state => state.editDraft);
+  const retain = useEffectEvent(() => useWorkspaceStore.getState().retainDraft(place));
+  useLayoutEffect(() => retain(), [id]);
+  return {
+    id,
+    text: text ?? "",
+    isLoaded: text !== undefined,
+    problem: !hasFailed ? "" : text === undefined ? "Your draft could not be loaded. Close this and open it again." : "Your last change was not saved.",
+    edit: (next: string) => void editDraft(place, next),
+  };
+}
 
 export function useWorkspace() {
   const state = useWorkspaceStore(useShallow(({ selectedId, projectAt, ideasAt, coreStopped, memoryVersion }) =>

@@ -53,7 +53,11 @@ test("concurrent streams, typing and status changes", async () => {
   );
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   const getWorkspace = vi.fn(async () => snapshot);
-  const saveDraft = vi.fn(async () => ({ status: "saved" }));
+  const disk = new Map<string, string>();
+  const saveDraft = vi.fn(async (id: string, text: string) => {
+    disk.set(id, text);
+    return { status: "saved" };
+  });
   vi.stubGlobal("octave", {
     onNotification: vi.fn(),
     onCoreStopped: vi.fn(),
@@ -65,6 +69,7 @@ test("concurrent streams, typing and status changes", async () => {
     getInstance: async () => ({ profileKind: "personal" }),
     reportReady: vi.fn(),
     getWorkspace,
+    getDraft: async (id: string) => ({ status: "loaded", text: disk.get(id) ?? "" }),
     saveDraft,
     memory: { getReplies: async () => [] },
   });
@@ -183,7 +188,9 @@ test("concurrent streams, typing and status changes", async () => {
   await act(async () => document.querySelectorAll<HTMLButtonElement>(".discussion")[1]!.click());
   await act(async () => document.querySelectorAll<HTMLButtonElement>(".discussion")[0]!.click());
   expect(document.querySelector("textarea")?.value).toBe("Keep this");
-  expect(document.querySelector(".composer")?.textContent).toContain("Your last change was not saved.");
+  // Leaving tried once more.
+  expect(disk.get("a")).toBe("Keep this");
+  expect(document.querySelector(".composer")?.textContent).not.toContain("Your last change was not saved.");
   // An open confirmation needs live status, but the other groups stay untouched.
   await act(async () => {
     emit({ type: "run.changed", sequence: ++sequence, run: { ...runs[49]!, status: "completed" } });

@@ -143,26 +143,32 @@ export function App() {
     setPanel({ type: "discussion", projectId, ...(panel?.type === "settings" && { returnTo: panel.page }) });
   };
   const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean) => {
-    const current = useWorkspaceStore.getState().workspace;
-    const unused = current ? findUnused(current, projectId) : undefined;
+    const { workspace: current, clearSubmitted, editDraft, holdDraft } = useWorkspaceStore.getState();
+    const unused = current ? await findUnused(current, projectId) : undefined;
     const discussionId = unused?.id ?? `discussion-${crypto.randomUUID()}`;
-    if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId)))) return;
-    if (explicit && agent && !(await attempt(() => window.octave.chooseAgent(discussionId, agent)))) return;
+    if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId)))) return false;
+    if (explicit && agent && !(await attempt(() => window.octave.chooseAgent(discussionId, agent)))) return false;
     if (prompt) {
-      // Saved first, because the core removes the draft together with accepting the message. Afterwards, a sent prompt could come back as a draft.
-      const isSaved = await window.octave.saveDraft(discussionId, prompt).then(({ status }) => status === "saved", () => false);
+      // Moved first, because the core removes the draft together with accepting the message. Afterwards, a sent prompt could come back as a draft.
+      const place = { type: "discussion", projectId } as const;
+      const isSaved = await window.octave.prompts.move(place, discussionId, prompt).then(({ status }) => status === "saved", () => false);
       const result = agent && await sendDraft(discussionId, prompt, (id) =>
         window.octave.submitMessage(discussionId, id, prompt, agent, { text: prompt, commentIds: [] }),
       ).catch(() => undefined);
       if (result?.status !== "accepted") {
-        dispatch({ type: "draft", discussionId, text: prompt });
+        // An unused discussion can be on screen already, with its empty draft.
+        if (!isSaved) void editDraft(discussionId, prompt);
+        else if (useWorkspaceStore.getState().drafts[discussionId] !== undefined) dispatch({ type: "draft", id: discussionId, text: prompt });
+        if (isSaved && agent && !result) holdDraft(discussionId, prompt);
         const reason = result ? explainRejection(result) : agent ? "Could not confirm sending. Check the discussion before retrying." : "";
         const warning = isSaved ? reason : "Your prompt is only available in this window. Copy it before closing.";
         setUnsentPrompts((current) => new Map(current).set(discussionId, { prompt, warning }));
       }
+      if (isSaved || result?.status === "accepted") clearSubmitted(place, prompt);
     }
     ideas.clearJump();
     showNew(discussionId);
+    return true;
   };
   const reopen = async (discussionId: string) => {
     if (!(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return false;
@@ -480,14 +486,17 @@ function launchAgent({ defaultAgent, projects, discussions }: WorkspaceData, int
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-function findUnused({ discussions, codeComments, designComments, ideas, designs, implementations, briefs, briefWork, decisions }: WorkspaceData, projectId: string) {
-  const { drafts, runs } = useWorkspaceStore.getState();
-  return discussions.find(({ id, homeProjectId, closedAt, isTitleProvisional, agent, linkedProjectIds }) => {
+async function findUnused({ discussions, codeComments, designComments, ideas, designs, implementations, briefs, briefWork, decisions }: WorkspaceData, projectId: string) {
+  const { runs, readDraft } = useWorkspaceStore.getState();
+  const candidates = discussions.filter(({ id, homeProjectId, closedAt, isTitleProvisional, agent, linkedProjectIds }) => {
     if (homeProjectId !== projectId || closedAt !== null || !isTitleProvisional || agent || linkedProjectIds.length) return false;
-    if (drafts[id] || briefs[id]) return false;
+    if (briefs[id]) return false;
     const belongsToDiscussion = (item: { discussionId: string }) => item.discussionId === id;
     return ![runs, codeComments, designComments, decisions, ideas.links, designs.revisions, implementations, briefWork.drafts, briefWork.revisions].some((items) => items.some(belongsToDiscussion));
   });
+  // One whose draft cannot be read is not known to be empty.
+  for (const candidate of candidates) if ((await readDraft(candidate.id).catch(() => undefined)) === "") return candidate;
+  return undefined;
 }
 
 function Blank({ workspace, coreStopped, onNewProject, onProjects }: { workspace: Pick<WorkspaceData, "projects"> | undefined; coreStopped: boolean; onNewProject: () => void; onProjects: () => void }) {

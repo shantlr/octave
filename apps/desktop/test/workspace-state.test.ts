@@ -64,13 +64,11 @@ test("a message to a working agent leaves when it was read, and one that comes b
   expect(play({ type: "steer.changed", steer }, { type: "steer.removed", steerId: "s" }).workspace?.steers).toEqual([]);
 });
 
-test("a sent draft only leaves when nothing was typed since, and a returned text goes in front", () => {
-  const typed = (text: string): Action => ({ type: "draft", discussionId: "a", text });
-  const sent: Action = { type: "draft-sent", discussionId: "a", text: "One" };
-  expect(play(typed("One"), sent).drafts["a"]).toBe("");
-  expect(play(typed("One two"), sent).drafts["a"]).toBe("One two");
+test("a returned text goes in front of a draft in the window, and one that is only on disk stays there", () => {
+  const typed = (text: string): Action => ({ type: "draft", id: "a", text });
   const returned: WorkspaceChange = { type: "draft.returned", discussionId: "a", text: "Back" };
-  expect(play(returned).drafts["a"]).toBe("Back");
+  expect(play(returned).drafts).toEqual({});
+  expect(play(typed(""), returned).drafts["a"]).toBe("Back");
   expect(play(typed("Newer"), returned).drafts["a"]).toBe("Back\n\nNewer");
 });
 
@@ -82,7 +80,7 @@ test("each agent has one last word about its subscription", () => {
 test("a text that came back during a gap in the events is on screen after the repair", () => {
   const returned = { ...steer, discussionId: "a", status: "returned" as const };
   const gap = (screen: string, core: string, steers = [] as (typeof returned)[]) =>
-    play({ type: "steer.changed", steer: returned }, { type: "draft", discussionId: "a", text: screen }, { type: "loaded", workspace: { ...workspace, sequence: 9, steers, drafts: { a: core } } }).drafts["a"];
+    play({ type: "steer.changed", steer: returned }, { type: "draft", id: "a", text: screen }, { type: "loaded", workspace: { ...workspace, sequence: 9, steers, drafts: { a: core } } }).drafts["a"];
   expect(gap("Newer", "Back\n\nNewer")).toBe("Back\n\nNewer");
   expect(gap("", "Back")).toBe("Back");
   // Otherwise the screen is ahead of the core.

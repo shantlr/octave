@@ -1,14 +1,20 @@
-import { maxAttachmentBytes, splitAttachments, withAttachments } from "@octave/contracts";
+import { maxAttachmentBytes, splitAttachments, withAttachments, type Attachment } from "@octave/contracts";
 import { useRef, useState, type ClipboardEvent, type DragEvent, type RefObject } from "react";
 import { AttachmentList } from "./attachment-list.tsx";
 import { Icon } from "./controls.tsx";
+import type { DraftPlace } from "./drafts.ts";
+import { useWorkspaceStore } from "./workspace.ts";
 
 /** React also passes on what happens in an open preview, which is a dialog of its own. */
 const isInside = ({ currentTarget, target }: ClipboardEvent | DragEvent) => currentTarget.contains(target as Node);
 
-/** Local agents can open these paths again on later turns, even after the original moves. */
-export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, draft: string, limit: number, change: (text: string) => void, disabled: boolean, isCompact = false) {
+/**
+ * Local agents can open these paths again on later turns, even after the original moves. Files take a moment, so they join the
+ * draft that they were given to, whatever is on screen by then.
+ */
+export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, place: DraftPlace, draft: string, limit: number, change: (text: string) => void, disabled: boolean, isCompact = false) {
   const { body, files: attached } = splitAttachments(draft);
+  const changeDraft = useWorkspaceStore((state) => state.changeDraft);
   const picker = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -21,16 +27,19 @@ export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, dra
     setSaving(true);
     setError("");
     try {
-      const added = [];
+      const added: Attachment[] = [];
       for (const file of files) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         added.push(await window.octave.saveAttachment(file.name, bytes));
       }
-      if (!target.isConnected) return;
-      const text = withAttachments(target.value, [...attached, ...added]);
-      if (text.length > limit) return setError("Shorten the text before attaching files.");
-      change(text);
-      target.focus();
+      await changeDraft(place, (current) => {
+        const { body, files: earlier } = splitAttachments(current);
+        const text = withAttachments(body, [...earlier, ...added]);
+        if (text.length <= limit) return text;
+        setError("Shorten the text before attaching files.");
+        return undefined;
+      });
+      if (target.isConnected) target.focus();
     } catch {
       setError("Could not attach the files. Try again.");
     } finally {

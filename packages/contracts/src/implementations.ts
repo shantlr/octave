@@ -1,6 +1,7 @@
 import { isBranchRef, type Completion } from "./completion.ts";
 import type { AgentSelection, SelectionProblem } from "./agents.ts";
 import type { CommandReader } from "./ideas.ts";
+import { parseSubmittedPrompt, type SubmittedPrompt } from "./prompts.ts";
 import type { RepositoryProblem } from "./review.ts";
 
 /** What an implementation is about. It never changes after the launch. */
@@ -147,7 +148,7 @@ export interface LaunchRequest {
 }
 
 export type ImplementationCommand =
-  | ({ type: "implementation.launch" } & LaunchRequest)
+  | ({ type: "implementation.launch"; prompt?: SubmittedPrompt } & LaunchRequest)
   | { type: "implementation.decide"; implementationId: string; choice: ImplementationChoice }
   /** Says that the work is given up, or not after all. Changes no file and no branch. */
   | { type: "implementation.drop"; implementationId: string; isDropped: boolean };
@@ -171,7 +172,8 @@ export type ImplementationEvent = { type: "implementation.changed"; implementati
 
 export interface ImplementationBridge {
   look(repositoryId: string): Promise<ImplementationResults["implementation.look"]>;
-  launch(request: LaunchRequest): Promise<LaunchResult>;
+  /** An accepted launch clears `prompt`, unless something else was written there since. */
+  launch(request: LaunchRequest, prompt?: SubmittedPrompt): Promise<LaunchResult>;
   decide(implementationId: string, choice: ImplementationChoice): Promise<ImplementationResults["implementation.decide"]>;
   drop(implementationId: string, isDropped: boolean): Promise<ImplementationResults["implementation.drop"]>;
 }
@@ -203,14 +205,14 @@ export function parseImplementationCommand(input: Record<string, unknown>, read:
       return { type: "implementation.drop", implementationId: id("implementationId"), isDropped: typeof isDropped === "boolean" ? isDropped : read.refuse("Invalid isDropped") };
     }
     case "implementation.launch": {
-      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "targetRef", "selection", "setupCommand", "autoPermissions");
+      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "targetRef", "selection", "setupCommand", "autoPermissions", "prompt");
       const autoPermissions = input["autoPermissions"];
       if (autoPermissions !== undefined && typeof autoPermissions !== "boolean") return read.refuse("Invalid autoPermissions");
       const { baseRef, base, targetRef } = input;
       if (!isBranchRef(baseRef)) return read.refuse("Invalid baseRef");
       if (targetRef !== undefined && !isBranchRef(targetRef)) return read.refuse("Invalid targetRef");
       if (typeof base !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base)) return read.refuse("Invalid base");
-      return { type: "implementation.launch", launchId: id("launchId"), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, ...(targetRef !== undefined && { targetRef }), selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read), ...(autoPermissions !== undefined && { autoPermissions }) };
+      return { type: "implementation.launch", launchId: id("launchId"), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, ...(targetRef !== undefined && { targetRef }), selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read), ...(autoPermissions !== undefined && { autoPermissions }), ...(input["prompt"] !== undefined && { prompt: parseSubmittedPrompt(input["prompt"], read) }) };
     }
     default:
       return undefined;

@@ -58,7 +58,7 @@ export function useMarkup(revisionId: string | undefined, digest?: string) {
 
 /** Everything about the Studio that outlives its pane. */
 export function useStudio({ panes }: StudioOptions) {
-  const editDraft = useWorkspaceStore(state => state.editDraft);
+  const changeDraft = useWorkspaceStore(state => state.changeDraft);
   const [views, setViews] = useState<Readonly<Record<string, View>>>({});
   const [viewport, setViewport] = useState<Viewport>("pane");
   const [paneWidth, setPaneWidth] = useState<number>();
@@ -187,12 +187,13 @@ export function useStudio({ panes }: StudioOptions) {
       if (!workspace) return;
       // The Studio only sees the files of a discussion. The checkout of an implementation has none for it, so the person pastes a page from there.
       const asksForText = workspace.implementations.some((item) => item.discussionId === discussionId);
-      const { text, cursor: at } = askInDraft(useWorkspaceStore.getState().drafts[discussionId] ?? "", request, asksForText);
-      if (text.length > maxMessageLength) return problem(discussionId, "Your message is too long for this request.");
-      const saving = editDraft(discussionId, text);
-      setCursor({ discussionId, at });
-      if (asksForText) change(discussionId, { notice: { text: "The agent will reply with HTML. Paste it here to see it.", isProblem: false } });
-      await saving;
+      await changeDraft(discussionId, (draft) => {
+        const { text, cursor: at } = askInDraft(draft, request, asksForText);
+        if (text.length > maxMessageLength) return void problem(discussionId, "Your message is too long for this request.");
+        setCursor({ discussionId, at });
+        if (asksForText) change(discussionId, { notice: { text: "The agent will reply with HTML. Paste it here to see it.", isProblem: false } });
+        return text;
+      }).catch(() => problem(discussionId, "Your message could not be read. Try again."));
     },
     comments,
     cursor,

@@ -26,6 +26,8 @@ import {
   type Run,
   type RunFailure,
   type RunUsage,
+  type PromptCommand,
+  type PromptResults,
   type SaveDraftResult,
   type SteerResult,
   type SubmitResult,
@@ -290,6 +292,13 @@ export class Core {
         const snapshot = this.#store.snapshot();
         return { sequence: this.#sequence, catalog: this.#options.agent.catalog, ...snapshot, memorySettings: this.#memory.settings, runs: snapshot.runs.map((run) => this.#withLiveDetails(run)) };
       }
+      case "draft.get":
+        if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        return { status: "loaded", text: this.#store.draft(command.discussionId) };
+      case "prompt.get":
+      case "prompt.save":
+      case "prompt.move":
+        return this.#handlePrompt(command);
       case "draft.save":
         return this.#saveDraft(command.discussionId, command.text);
       case "message.submit":
@@ -624,6 +633,23 @@ export class Core {
   #saveDraft(discussionId: string, text: string): SaveDraftResult {
     if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
     this.#store.saveDraft(discussionId, text);
+    return { status: "saved" };
+  }
+
+  #handlePrompt(command: PromptCommand): PromptResults[PromptCommand["type"]] {
+    const store = this.#store;
+    const { place } = command;
+    const discussionId = command.type === "prompt.move" ? command.discussionId : null;
+    if (!store.findProject(place.projectId)) return { status: "rejected", reason: "unknown-project" };
+    for (const id of [discussionId, place.type === "quick-fix" ? place.discussionId : null]) {
+      if (id !== null && !store.hasDiscussion(id)) return { status: "rejected", reason: "unknown-discussion" };
+    }
+    if (command.type === "prompt.get") return { status: "loaded", text: store.prompt(place) };
+    store.transaction(() => {
+      if (command.type === "prompt.save") return store.savePrompt(place, command.text);
+      store.saveDraft(command.discussionId, command.text);
+      store.clearSubmittedPrompt(command);
+    });
     return { status: "saved" };
   }
 

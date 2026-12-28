@@ -16,7 +16,6 @@ import {
   type ImplementationReadCommand,
   type ImplementationResults,
   type ImplementationScope,
-  type LaunchRequest,
   type LaunchResult,
   type SubmitResult,
   type WorkspaceChange,
@@ -252,7 +251,7 @@ export class Implementations {
 
   // Launching
 
-  #launch({ type: _, ...request }: { type: "implementation.launch" } & LaunchRequest): LaunchResult {
+  #launch({ type: _, prompt, ...request }: Extract<ImplementationCommand, { type: "implementation.launch" }>): LaunchResult {
     const { store, record, change, catalog } = this.#host;
     const known = store.implementations.findByLaunch(request.launchId);
     if (known) return JSON.stringify(known.request) === JSON.stringify(request) ? { status: "accepted", discussionId: known.discussionId, duplicate: true } : { status: "rejected", reason: "launch-conflict" };
@@ -283,6 +282,7 @@ export class Implementations {
       const created = store.createDiscussion(discussion, planningDiscussionId === null ? "first" : "last");
       store.setDiscussionAgent(discussion.id, selection);
       store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: request.setupCommand, base: request.base, targetRef: request.targetRef ?? null });
+      if (prompt) store.clearSubmittedPrompt(prompt);
       const changes: WorkspaceChange[] = [created, this.#changed(id)];
       if (request.autoPermissions !== undefined) {
         store.setProjectPermissions(repository.projectId, request.autoPermissions);

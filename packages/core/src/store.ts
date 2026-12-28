@@ -1,7 +1,7 @@
 import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type ModelRef, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type ModelRef, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type SubmittedPrompt, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -49,6 +49,9 @@ const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS s
 const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text`;
 
 const steerColumns = `id, discussion_id AS discussionId, run_id AS runId, text, status`;
+const atPlace = `project_id = ? AND type = ? AND discussion_id IS ?`;
+const placeOf = (place: PromptPlace) => [place.projectId, place.type, place.type === "quick-fix" ? place.discussionId : null] as const;
+
 /** Comments that belong to the draft of their discussion. */
 const inDraft = `run_id IS NULL AND steer_id IS NULL`;
 
@@ -319,6 +322,7 @@ export class Store {
     const ids = new Set<string>();
     const rows = this.#all(`
       SELECT text FROM drafts WHERE instr(text, '.octave/attachments/')
+      UNION ALL SELECT text FROM prompt_drafts WHERE instr(text, '.octave/attachments/')
       UNION ALL SELECT text FROM entries WHERE role = 'user' AND instr(text, '.octave/attachments/')
       UNION ALL SELECT text FROM steers WHERE resolution IS NULL AND instr(text, '.octave/attachments/')
       UNION ALL SELECT scope FROM implementations WHERE instr(scope, '.octave/attachments/')
@@ -330,6 +334,7 @@ export class Store {
   }
 
   saveDraft(discussionId: string, text: string) {
+    if (text === "") return void this.#run(`DELETE FROM drafts WHERE discussion_id = ?`, discussionId);
     this.#run(
       `INSERT INTO drafts (discussion_id, text) VALUES (?, ?) ON CONFLICT (discussion_id) DO UPDATE SET text = excluded.text`,
       discussionId,
@@ -344,6 +349,25 @@ export class Store {
   /** Keeps a draft that changed after the message was sent. */
   clearSubmittedDraft(discussionId: string, submittedText: string) {
     this.#run(`DELETE FROM drafts WHERE discussion_id = ? AND text = ?`, discussionId, submittedText);
+  }
+
+  prompt(place: PromptPlace) {
+    return (this.#get(`SELECT text FROM prompt_drafts WHERE ${atPlace}`, ...placeOf(place)) as { text: string } | undefined)?.text ?? "";
+  }
+
+  savePrompt(place: PromptPlace, text: string) {
+    if (text === "") return void this.#run(`DELETE FROM prompt_drafts WHERE ${atPlace}`, ...placeOf(place));
+    this.#run(
+      `INSERT INTO prompt_drafts (project_id, type, discussion_id, text) VALUES (?, ?, ?, ?)
+       ON CONFLICT (project_id, type, ifnull(discussion_id, '')) DO UPDATE SET text = excluded.text`,
+      ...placeOf(place),
+      text,
+    );
+  }
+
+  /** Keeps what was written there after the prompt was submitted. */
+  clearSubmittedPrompt({ place, text }: SubmittedPrompt) {
+    this.#run(`DELETE FROM prompt_drafts WHERE ${atPlace} AND text = ?`, ...placeOf(place), text);
   }
 
   addRun(run: Run, details: { connectionId: string; sessionId: string | null; origin: "user" | "scenario" }) {

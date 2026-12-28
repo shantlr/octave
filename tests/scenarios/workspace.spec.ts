@@ -644,7 +644,7 @@ test("new discussion waits for confirmation from the sidebar or shortcut", async
   await expect(octave.row("OES", "New discussion")).toHaveAttribute("aria-current", "true");
 });
 
-test("new discussion keeps the draft across project shortcuts, resizing and implementation review", async ({ lab }) => {
+test("new discussion keeps a draft for each project and mode across shortcuts, resizing and implementation review", async ({ lab }) => {
   const octave = await lab.open("discussion-keys");
   const { page } = octave;
   await page.keyboard.press("ControlOrMeta+n");
@@ -652,11 +652,15 @@ test("new discussion keeps the draft across project shortcuts, resizing and impl
   await expect(prompt).toBeFocused();
   await octave.screenshot("discussion-empty");
   const picks = page.locator("dialog nav button");
-  await prompt.fill("Review the draft.");
   await page.keyboard.press("ControlOrMeta+1");
+  await prompt.fill("Review the draft.");
   await page.keyboard.press("ControlOrMeta+ArrowUp");
   await expect(picks.last()).toHaveAttribute("aria-pressed", "true");
+  await expect(prompt).toHaveValue("");
+  await expect(prompt).toBeFocused();
+  await page.keyboard.type("Another project.");
   await page.keyboard.press("ControlOrMeta+ArrowDown");
+  await expect(prompt).toHaveValue("Review the draft.");
   await expect(picks.first()).toHaveAttribute("aria-pressed", "true");
   await expect(prompt).toBeFocused();
   const divider = page.getByRole("separator", { name: "Project sidebar width" });
@@ -674,7 +678,9 @@ test("new discussion keeps the draft across project shortcuts, resizing and impl
   await divider.dblclick();
   await expect(divider).toHaveAttribute("aria-valuenow", "176");
   await page.keyboard.press("ControlOrMeta+i");
-  await expect(page.getByLabel("Implementation goal")).toHaveValue("Review the draft.");
+  await expect(page.getByLabel("Implementation goal")).toHaveValue("");
+  await expect(page.getByLabel("Implementation goal")).toBeFocused();
+  await page.keyboard.type("Shorten the draft.");
   await octave.screenshot("discussion-implementation");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.getByRole("button", { name: "Edit goal" })).toBeVisible();
@@ -692,9 +698,8 @@ test("new discussion sends the initial prompt once with the chosen model", async
   await page.locator(".new-discussion").click();
   const prompt = page.getByLabel("First message");
   await expect(prompt).toBeFocused();
-  await prompt.fill("Review the draft.\nList three questions.");
-
   await page.getByRole("navigation", { name: "Project" }).getByRole("button", { name: "OES" }).click();
+  await prompt.fill("Review the draft.\nList three questions.");
   await chooseModel(page, "Model", "Detailed");
   await choose(page, "Thinking level", "High");
   await expect(prompt).toBeFocused();
@@ -908,15 +913,21 @@ test("new discussion sends pasted, picked and dropped files with the first messa
   await expect(dialog.getByRole("button", { name: /^Remove / })).toHaveCount(3);
   await octave.screenshot("attachments-too-large");
 
-  await test.step("they stay across projects and the review of an implementation", async () => {
+  await test.step("they stay with their own prompt across projects and the review of an implementation", async () => {
     await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await expect(dialog.getByRole("button", { name: /^Remove / })).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+ArrowUp");
+    await expect(dialog.getByRole("button", { name: /^Remove / })).toHaveCount(3);
     await page.keyboard.press("ControlOrMeta+i");
+    await page.getByLabel("Implementation goal").fill("Build the first layout.");
+    await give(page.getByLabel("Implementation goal"), "paste", "goal.png");
+    await expect(remove("goal.png")).toBeVisible();
     await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(dialog.locator(".goal")).toHaveText("Compare these layouts.");
-    await expect(remove("image.png")).toBeDisabled();
+    await expect(dialog.locator(".goal")).toHaveText("Build the first layout.");
+    await expect(remove("goal.png")).toBeDisabled();
     await octave.screenshot("attachments-review");
     await page.keyboard.press("Escape");
+    await expect(remove("goal.png")).toBeEnabled();
     await page.keyboard.press("ControlOrMeta+i");
     await expect(remove("image.png")).toBeEnabled();
   });

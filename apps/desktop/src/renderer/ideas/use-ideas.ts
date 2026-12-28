@@ -41,7 +41,6 @@ const without = <Item>(items: ReadonlySet<Item>, gone: Item[]) => new Set([...it
 
 /** Everything about notes that outlives a single screen. What is chosen stays chosen while someone reads the evidence. */
 export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
-  const dispatch = useWorkspaceStore(state => state.dispatch);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [jump, setJump] = useState<SourceJump>();
@@ -70,7 +69,7 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
         window.octave.submitMessage(discussionId, id, created.text, agent),
       ).catch(() => undefined);
       const isSent = sent?.status === "accepted";
-      dispatch({ type: "draft", discussionId, text: isSent ? "" : created.text });
+      if (agent && !sent) useWorkspaceStore.getState().holdDraft(discussionId, created.text);
       setChecked((current) => without(current, ideaIds));
       onShow(discussionId);
       if (!isSent) setUnsent((current) => new Set(current).add(discussionId));

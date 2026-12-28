@@ -1,27 +1,41 @@
 # Renderer state
 
-Each window owns one [Zustand store](../apps/desktop/src/renderer/workspace.ts). The core owns saved data. The renderer listens before requesting a snapshot and buffers events during recovery. The [reducer](../apps/desktop/src/renderer/workspace-state.ts) applies each sequence once, keeps newer drafts and brief edits, and updates related fields together. The bridge still sends ordinary snapshots.
+Each window owns one [Zustand store](../apps/desktop/src/renderer/workspace.ts). The core owns saved data. The renderer listens before requesting a snapshot and buffers events during recovery. The [reducer](../apps/desktop/src/renderer/workspace-state.ts) applies each sequence once, keeps newer brief edits, and updates related fields together. The bridge still sends ordinary snapshots.
 
 | Owner | Reads and writes |
 | --- | --- |
 | App navigation | Select `selectedId`, `projectAt` or `ideasAt`. Dispatch `selected`, `project-opened` or `ideas-opened`. |
-| [Conversation](../apps/desktop/src/renderer/conversation/selectors.ts) | Select `draftOf(id)`, `entryOf(id, entryId)`, `useRuns(id)` or `useRequests(id)`. The composer and Studio call `editDraft` to update and save text. An accepted send dispatches `draft-sent` with the submitted text. |
+| [Conversation](../apps/desktop/src/renderer/conversation/selectors.ts) | Select `entryOf(id, entryId)`, `useRuns(id)` or `useRequests(id)`. |
+| [Drafts](../apps/desktop/src/renderer/drafts.ts) | Every prompt editor calls `useDraft(place)`. See [below](#drafts). |
 | [Transcript](../apps/desktop/src/renderer/conversation/entries.ts) | The thread selects order, comment sorting uses IDs, and each message reads its own entry. History prepends unseen IDs only if the requested cursor still matches after recovery. Appends replace one entry and preserve the other objects and both order arrays. |
 | [Session status](../apps/desktop/src/renderer/session-status.ts) | Labels, groups and close controls select individual values derived from runs, requests, implementations, unread discussions and brief work. |
 | [Ideas](../apps/desktop/src/renderer/ideas/ideas-state.ts), [Studio](../apps/desktop/src/renderer/studio/studio-state.ts) and [briefs](../apps/desktop/src/renderer/handoff/brief-state.ts) | Feature reducers handle core events. Select the fields the component displays under `state.workspace`. |
 | React | Keep focus, hover, drag, pending dialogs and form feedback local. Lift UI state to the smallest parent that survives the transitions it needs to survive. |
+
+## Drafts
+
+A place is the ID of a discussion for its message, or a project and purpose for a prompt in a dialog. A quick fix also has the session it was asked for in. Unsent text stays on disk until it is sent or cleared.
+
+| Moment | What happens |
+| --- | --- |
+| An editor opens | `useDraft` loads the text and keeps it in the window. Text typed before the answer arrives joins what was saved. |
+| A key is pressed | The text goes to the core at once. The core takes saves in order, so an earlier one cannot bring back older text. Only the answer to the latest save counts. |
+| The editor closes | The window drops its copy as soon as the last save is confirmed. A failed save is tried again, and its text stays in the window until it is on disk. |
+| A message or launch is accepted | The core clears the submitted text in the same transaction. `clearSubmitted` does so in the window. Newer words stay in both. |
+| A new discussion starts | `prompts.move` takes the prompt into the session in one transaction. |
+| The answer to a message gets lost | `holdDraft` keeps the text for a retry, because the core may have cleared it. |
+
+Use `changeDraft` to add to a draft that may have left the screen, such as an attachment that took a moment. It loads the text first.
 
 ## Read and update one field
 
 Subscribe inside the component that displays the field. The [component test](../apps/desktop/test/renderer/selectors.test.tsx) exercises the same pattern for draft edits and navigation through a parent with no props.
 
 ```tsx
-const text = useWorkspaceStore(draftOf(discussionId));
-const editDraft = useWorkspaceStore(state => state.editDraft);
-const edit = (text: string) => editDraft(discussionId, text);
+const { text, edit } = useDraft(discussionId);
 ```
 
-The typed `dispatch` action changes the window's copy. Use the feature command for persistence. The store tracks the latest draft save per discussion so a late failure cannot overwrite a newer result. In an asynchronous command, read the current value with `useWorkspaceStore.getState()` after awaiting work when the latest value matters.
+The typed `dispatch` action changes the window's copy. Use the feature command for persistence. In an asynchronous command, read the current value with `useWorkspaceStore.getState()` after awaiting work when the latest value matters.
 
 Prefer a primitive or an existing reference. After loading, `useWorkspaceFields(({ projects, ideas }) => ({ projects, ideas }))` shallowly compares a group of fields. Use a feature selector for derived collections. Selectors run on every store notification, even when React skips the render. Keep new state out of the app shell unless it controls the shell itself. Project pages and dialogs still receive grouped workspace metadata while open.
 

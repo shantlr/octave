@@ -18,7 +18,13 @@ const bridge: OctaveBridge = {
   getInstance: () => send({ type: "instance.summary" }),
   storage: clean => clean ? send({ type: "storage.cleanup" }) : send({ type: "storage.inspect" }),
   getWorkspace: () => send({ type: "workspace.get" }),
+  getDraft: (discussionId) => send({ type: "draft.get", discussionId }),
   saveDraft: (discussionId, text) => send({ type: "draft.save", discussionId, text }),
+  prompts: {
+    get: (place) => send({ type: "prompt.get", place }),
+    save: (place, text) => send({ type: "prompt.save", place, text }),
+    move: (place, discussionId, text) => send({ type: "prompt.move", place, discussionId, text }),
+  },
   submitMessage: (discussionId, submissionId, text, selection, draft) => send({ type: "message.submit", discussionId, submissionId, text, selection, ...(draft && { draft }) }),
   steerRun: (discussionId, runId, submissionId, text, draft) => send({ type: "message.steer", discussionId, runId, submissionId, text, draft }),
   resolveSteer: (steerId, choice) => send({ type: "steer.resolve", steerId, choice }),
@@ -102,7 +108,7 @@ const bridge: OctaveBridge = {
   },
   implementations: {
     look: (repositoryId) => send({ type: "implementation.look", repositoryId }),
-    launch: (request) => send({ type: "implementation.launch", ...request }),
+    launch: (request, prompt) => send({ type: "implementation.launch", ...request, ...(prompt && { prompt }) }),
     decide: (implementationId, choice) => send({ type: "implementation.decide", implementationId, choice }),
     drop: (implementationId, isDropped) => send({ type: "implementation.drop", implementationId, isDropped }),
   },

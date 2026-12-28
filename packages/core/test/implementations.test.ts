@@ -94,6 +94,29 @@ test.each([false, true])("hands the agent the approved HTML before its first tur
   worker.reply();
 });
 
+test("a launch clears the prompt that it came from, a refused one keeps it, and newer words stay", async () => {
+  const { octave, request, crew } = await prepared();
+  const place = { type: "quick-fix", projectId: octaveProject, discussionId: diagnostics } as const;
+  const other = { ...place, discussionId: null };
+  const goal = " Lower the price\n";
+  const launch = (launchId: string, more = {}) => octave.handle({ type: "implementation.launch", ...request({ launchId, source: { type: "goal", goal: goal.trim(), discussionId: diagnostics }, ...more }), prompt: { place, text: goal } });
+  const text = (at: typeof place | typeof other = place) => octave.handle({ type: "prompt.get", place: at });
+  for (const at of [place, other]) octave.handle({ type: "prompt.save", place: at, text: goal });
+
+  expect(launch("one", { repositoryId: "missing" })).toMatchObject({ status: "rejected" });
+  expect(text()).toEqual({ status: "loaded", text: goal });
+  expect(launch("two")).toMatchObject({ status: "accepted", duplicate: false });
+  expect(text()).toEqual({ status: "loaded", text: "" });
+  expect(text(other)).toEqual({ status: "loaded", text: goal });
+
+  octave.handle({ type: "prompt.save", place, text: "Newer" });
+  expect(launch("two")).toMatchObject({ status: "accepted", duplicate: true });
+  expect(launch("three")).toMatchObject({ status: "accepted", duplicate: false });
+  expect(text()).toEqual({ status: "loaded", text: "Newer" });
+  await until(() => expect(crew.workers).toHaveLength(2));
+  for (const worker of crew.workers) worker.reply();
+});
+
 test("project permissions are captured for each implementation run, including a resumed one", async () => {
   const { octave, request, crew } = await prepared();
   const setAuto = (auto: boolean) => octave.handle({ type: "project.permissions", projectId: octaveProject, auto });
