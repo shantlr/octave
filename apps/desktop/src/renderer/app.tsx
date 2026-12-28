@@ -250,7 +250,6 @@ export function App() {
           control={ideas}
           coreStopped={coreStopped}
           problem={coreStopped ? "Octave stopped working. Quit and start it again." : problem}
-          onOpen={(ideaId) => openIdeas(ideasProject.id, ideaId)}
           onSuggestions={() => setPanel({ type: "suggestions", projectId: ideasProject.id })}
           onBack={discussion && (() => dispatch({ type: "ideas-closed" }))}
         />

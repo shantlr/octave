@@ -6,6 +6,7 @@ import type { Project } from "@octave/contracts";
 import { createContext, memo, useContext, useEffectEvent, useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 const paths = {
+  search: "M11 6.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M10 10l4 4",
   repository: "M4 13h9V2H4a2 2 0 0 0-2 2v9a2 2 0 0 1 2-2h9M6 2v9",
   branch: "M4 10V2m8 4q0 5-6 6M6 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M14 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
   arrow: "M2 8h12m-4-4 4 4-4 4",
@@ -46,6 +47,22 @@ export function Icon({ name }: { name: keyof typeof paths }) {
     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
       <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth={name === "more" ? 2 : 1.5} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+interface CheckboxProps {
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+  disabled?: boolean;
+  title?: string;
+}
+
+export function Checkbox({ label, checked, onChange, disabled, title }: CheckboxProps) {
+  return (
+    <button type="button" className="round-checkbox" role="checkbox" aria-label={label} aria-checked={checked} disabled={disabled} title={title} onClick={onChange}>
+      <span><Icon name="check" /></span>
+    </button>
   );
 }
 

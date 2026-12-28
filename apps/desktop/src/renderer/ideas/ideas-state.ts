@@ -4,7 +4,7 @@ import { upsert } from "../upsert.ts";
 /** Which notes are on screen, and which one is open. */
 export interface IdeasPlace {
   projectId: string;
-  /** An unknown one is a new note, which is saved with its first words. Without it, the newest note opens. */
+  /** Expand this note when arriving from a discussion. */
   ideaId?: string;
 }
 

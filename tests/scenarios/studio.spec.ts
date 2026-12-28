@@ -488,6 +488,7 @@ test("a request says which page it means, and a passage in a long page can be fo
     await expect(studio(octave)).toBeVisible();
     await expect(button(octave, "Hide discussions")).toBeHidden();
     await window.locator("main > header").getByRole("button", { name: "Ideas", exact: true }).click();
+    await window.getByRole("button", { name: /Rules/, expanded: false }).click();
     await window.getByRole("region", { name: "Where it came from" }).getByRole("button", { name: "Agent diagnostics" }).click();
     const isSeen = `(() => {
       const [range] = CSS.highlights.get("source") ?? [];

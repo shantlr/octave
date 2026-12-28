@@ -114,6 +114,9 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
                   <Tile {...project} />
                   <span>{project.name}</span>
                 </h2>
+                <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={!selectedId && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
+                  <Icon name="idea" />
+                </button>
                 <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />}>
                   <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
                     New discussion
