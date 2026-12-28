@@ -1,5 +1,6 @@
+import { useWorkspaceStore } from "../workspace.ts";
 import { Popover } from "../ui/popover.tsx";
-import type { Discussion, WorkspaceSnapshot } from "@octave/contracts";
+import type { Discussion } from "@octave/contracts";
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "../controls.tsx";
 import { sendKey } from "../shortcuts.ts";
@@ -10,7 +11,6 @@ import { ensureSaved, hasUnsavedWords, useWrittenNote } from "./written-notes.ts
 
 interface ConversationToolsProps {
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
   control: IdeasControl;
   coreStopped: boolean;
   message: RefObject<HTMLTextAreaElement | null>;
@@ -20,8 +20,9 @@ interface ConversationToolsProps {
 }
 
 /** One quiet line above the composer. It never touches the draft. */
-export function ConversationTools({ discussion, workspace, control, coreStopped, message, onOpenIdea, children }: ConversationToolsProps) {
-  const { linked, saved } = notesAround(workspace.ideas, discussion);
+export function ConversationTools({ discussion, control, coreStopped, message, onOpenIdea, children }: ConversationToolsProps) {
+  const ideas = useWorkspaceStore(state => state.workspace!.ideas);
+  const { linked, saved } = notesAround(ideas, discussion);
   const count = linked.length + saved.length;
   const linkedLabel = count === 1 ? "Linked idea" : `${count} linked ideas`;
   const receipt = control.receipt?.discussionId === discussion.id && saved.some(({ id }) => id === control.receipt!.ideaId) ? control.receipt : undefined;
@@ -29,7 +30,7 @@ export function ConversationTools({ discussion, workspace, control, coreStopped,
   const isUnsaved = useWrittenNote(capture?.ideaId)?.state === "failed";
   return (
     <div className="idea-tools">
-      <Capture discussion={discussion} workspace={workspace} control={control} disabled={coreStopped} message={message} />
+      <Capture discussion={discussion} control={control} disabled={coreStopped} message={message} />
       <div role="group" aria-label="Beside the discussion" className="pane-switcher">
         {count > 0 && (
           <button type="button" className="quiet" aria-label={linkedLabel} title={linkedLabel} aria-pressed={control.isPaneOpen(discussion.id)} onClick={() => control.togglePane(discussion.id)}>
@@ -64,7 +65,7 @@ export function ConversationTools({ discussion, workspace, control, coreStopped,
 type CaptureProps = Omit<ConversationToolsProps, "coreStopped" | "onOpenIdea" | "children"> & { disabled: boolean };
 
 /** Writes a thought down without leaving the conversation. */
-function Capture({ discussion, workspace, control, disabled, message }: CaptureProps) {
+function Capture({ discussion, control, disabled, message }: CaptureProps) {
   const popoverId = useId();
   const card = useRef<HTMLDivElement>(null);
   /** The part of the draft that was selected when the button was pressed. */
@@ -75,7 +76,7 @@ function Capture({ discussion, workspace, control, disabled, message }: CaptureP
     control.setReceipt(undefined);
     const kept = control.captures[discussion.id];
     if (kept && hasUnsavedWords(kept.ideaId)) return setNote(kept);
-    const entryId = workspace.entries.findLast((entry) => entry.discussionId === discussion.id)?.id ?? null;
+    const entryId = useWorkspaceStore.getState().transcripts.get(discussion.id)?.ids.at(-1) ?? null;
     setNote({ ideaId: `idea-${crypto.randomUUID()}`, initial: selected.current, source: { discussionId: discussion.id, entryId, quote: selected.current, start: null } });
     selected.current = "";
   };

@@ -1,7 +1,10 @@
+import { sessionStatus } from "./session-status.ts";
+import { useWorkspaceStore } from "./workspace.ts";
+import { useShallow } from "zustand/react/shallow";
 import { useSessionSelection } from "./session-selection.tsx";
 import { Elapsed } from "./conversation/check.tsx";
 import { useShortcuts } from "./ui/keys.ts";
-import { sidebarWidths, type Discussion, type InstanceSummary, type UpdateState, type WorkspaceSnapshot } from "@octave/contracts";
+import { sidebarWidths, type Discussion, type InstanceSummary, type UpdateState } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 import { UpdateNotice } from "./updates/update-notice.tsx";
 import { SubscriptionRow } from "./subscription-row.tsx";
@@ -11,7 +14,6 @@ import { ariaKeys, label, newDiscussion, settingsKey } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
 import { useResizableWidth } from "./resize.ts";
-import { describeStatus, isActiveImplementation } from "./implementation/words.ts";
 import type { SettingsPage } from "./settings.tsx";
 
 interface SidebarProps {
@@ -20,11 +22,9 @@ interface SidebarProps {
   updateNotice: UpdateState | undefined;
   /** Undefined when there is no update. */
   updateHint: string | undefined;
-  workspace: WorkspaceSnapshot | undefined;
   selectedId: string | undefined;
   /** The project on screen, when it is not the one of the selected discussion. */
   projectId: string | undefined;
-  unread: ReadonlySet<string>;
   coreStopped: boolean;
   onSelect: (discussionId: string) => void;
   onNewProject: () => void;
@@ -36,9 +36,14 @@ interface SidebarProps {
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, updateNotice, updateHint, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, showingProject, onProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, showingProject, onProject, onIdeas, onQuickFix }: SidebarProps) {
+  const workspace = useWorkspaceStore(useShallow(({ workspace }) => {
+    if (!workspace) return undefined;
+    const { projects, discussions, sidebarOrders, catalog, quotas } = workspace;
+    return { projects, discussions, sidebarOrders, catalog, quotas };
+  }));
   const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
-  const { projects = [], implementations = [] } = workspace ?? {};
+  const { projects = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
   const current = discussions.find(({ id }) => id === selectedId);
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
@@ -56,13 +61,11 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, work
   const shortcut = label(newDiscussion);
   useShortcuts("workspace", [{ ...newDiscussion, editing: true, run: () => newButton.current?.click() }]);
 
-  const byDiscussion = new Map(implementations.map((work) => [work.discussionId, work]));
-  const byPlan = Map.groupBy(implementations, (work) => work.planningDiscussionId);
-  const statuses = new Map(discussions.map(({ id }) => [id, statusOf(id, workspace!, unread)]));
-  const summaries = new Map(Array.from(byPlan, ([id, work]) => [id, groupStatus(work, statuses)]));
-  const close = useSessionClose(workspace, coreStopped, (id) => statuses.get(id) ?? "");
-
-  const selection = useSessionSelection(discussions, close.busy, coreStopped);
+  const parents = useWorkspaceStore(useShallow(state => sessionStatus(state).parents));
+  const open = new Set(discussions.map(item => item.id));
+  const byPlan = Map.groupBy(parents, ([, parent]) => parent);
+  const close = useSessionClose(coreStopped);
+  const selection = useSessionSelection(discussions, coreStopped);
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
@@ -73,31 +76,11 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, work
       : collapsedProjects[discussion.homeProjectId]
         ? discussion.linkedProjectIds.find(id => !collapsedProjects[id])
         : discussion.homeProjectId;
-    const implementation = byDiscussion.get(discussion.id);
-    const status = statuses.get(discussion.id);
-    // Closed sessions stay in History, but closing one does not undo its merge.
     const work = byPlan.get(discussion.id);
-    const grouped = collapsed !== undefined || work?.every(({ discussionId }) => !statuses.has(discussionId));
-    const summary = grouped && summaries.get(discussion.id);
-    const ownAttention = status === "Question" || status === "New" || status === "Failed";
-    const showSummary = !!summary && (!ownAttention || (collapsed === true && summary === "Question"));
-    const check = status === "Working" && workspace?.runs.findLast(run => run.discussionId === discussion.id)?.checks?.find(item => !item.ended);
-    const label = showSummary && !check ? summary : status;
-    const foldedStatus = collapsed === false && showSummary && !check;
-    return (
-      <>
-        {projectId === activityProject && <ActivityRing status={status} selected={discussion.id === selectedId} />}
-        {implementation && <Icon name="implementation" />}
-        <span className="title" title={discussion.title}>{discussion.title}</span>
-        {linked && (!label || foldedStatus) ? <small className="link">from {home?.name}</small> : label && (
-          <small data-status={label} aria-hidden={foldedStatus}>
-            {label === "Working" && <Icon name="working" />}
-            {label === "Merged" && <Icon name="merged" />}
-            {check ? <Elapsed check={check} /> : label}
-          </small>
-        )}
-      </>
-    );
+    // Closed sessions stay in History, but closing one does not undo its merge.
+    const grouped = collapsed !== undefined || !!work?.every(([id]) => !open.has(id));
+    return <SessionLabel discussion={discussion} home={home?.name} linked={linked} ring={projectId === activityProject}
+      selected={discussion.id === selectedId} implementation={parents.has(discussion.id)} grouped={grouped} collapsed={collapsed} />;
   }
 
   return (
@@ -158,8 +141,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, work
                 <DiscussionList
                   actions={close.actions}
                   sessionButton={selection.button}
-                  byDiscussion={byDiscussion}
-                  hasUnreadImplementation={(id) => summaries.get(id) === "New"}
+                  parents={parents}
                   order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
                   onOrder={(ids) => saveOrder(project.id, ids)}
                   selectedId={selectedId}
@@ -213,24 +195,35 @@ function ActivityRing({ status, selected }: { status: string | undefined; select
   return <span key={status} aria-hidden="true" ref={ring} data-activity={status} />;
 }
 
-function statusOf(discussionId: string, { runs, requests, implementations }: WorkspaceSnapshot, unread: ReadonlySet<string>) {
-  if (requests.some((request) => request.discussionId === discussionId && request.status === "pending")) return "Question";
-  const implementation = implementations.find((candidate) => candidate.discussionId === discussionId);
-  const preparation = implementation && describeStatus(implementation);
-  if (preparation) return preparation;
-  const latest = runs.findLast((run) => run.discussionId === discussionId);
-  if (latest?.status === "streaming" || latest?.status === "stopping") return "Working";
-  if (latest?.status === "failed") return "Failed";
-  if (unread.has(discussionId)) return "New";
-  return latest?.status === "interrupted" ? "Interrupted" : implementation ? "Open" : "";
-}
-
-function groupStatus(work: WorkspaceSnapshot["implementations"], statuses: ReadonlyMap<string, string>) {
-  const active = work.filter(isActiveImplementation);
-  if (!active.length) return work.some((item) => item.completion?.status === "merged") ? "Merged" : "Dropped";
-
-  const labels = active.map(({ discussionId }) => statuses.get(discussionId));
-  if (labels.includes("Question")) return "Question";
-  if (labels.includes("New")) return "New";
-  return active.map(describeStatus).find(Boolean) || (labels.includes("Working") ? "Working" : "Open");
+function SessionLabel({ discussion, home, linked, ring, selected, implementation, grouped, collapsed }: {
+  discussion: Discussion;
+  home: string | undefined;
+  linked: boolean;
+  ring: boolean;
+  selected: boolean;
+  implementation: boolean;
+  grouped: boolean;
+  collapsed: boolean | undefined;
+}) {
+  const status = useWorkspaceStore(state => sessionStatus(state).statuses.get(discussion.id));
+  const summary = useWorkspaceStore(state => grouped && sessionStatus(state).summaries.get(discussion.id));
+  const check = useWorkspaceStore(state => status === "Working" && sessionStatus(state).checks.get(discussion.id));
+  const ownAttention = status === "Question" || status === "New" || status === "Failed";
+  const showSummary = !!summary && (!ownAttention || (collapsed === true && summary === "Question"));
+  const label = showSummary && !check ? summary : status;
+  const foldedStatus = collapsed === false && showSummary && !check;
+  return (
+    <>
+      {ring && <ActivityRing status={status} selected={selected} />}
+      {implementation && <Icon name="implementation" />}
+      <span className="title" title={discussion.title}>{discussion.title}</span>
+      {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
+        <small data-status={label} aria-hidden={foldedStatus}>
+          {label === "Working" && <Icon name="working" />}
+          {label === "Merged" && <Icon name="merged" />}
+          {check ? <Elapsed check={check} /> : label}
+        </small>
+      )}
+    </>
+  );
 }

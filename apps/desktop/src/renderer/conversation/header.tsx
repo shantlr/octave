@@ -1,4 +1,6 @@
-import { maxTitleLength, type Discussion, type Implementation, type WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceState } from "../workspace-state.ts";
+import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
+import { maxTitleLength, type Discussion, type Implementation } from "@octave/contracts";
 import { useState } from "react";
 import { Icon, Menu } from "../controls.tsx";
 import { pendingOf } from "../ideas/ideas-state.ts";
@@ -22,16 +24,17 @@ export interface HeaderActions {
 
 interface HeaderProps {
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
   implementation: Implementation | undefined;
   panes: DiscussionPanes;
   isWorking: boolean;
   coreStopped: boolean;
-  problem: string;
+  selectProblem: (state: WorkspaceState) => string;
   actions: HeaderActions;
 }
 
-export function Header({ discussion, workspace, implementation, panes, isWorking, coreStopped, problem, actions }: HeaderProps) {
+export function Header({ discussion, implementation, panes, isWorking, coreStopped, selectProblem, actions }: HeaderProps) {
+  const problem = useWorkspaceStore(selectProblem);
+  const workspace = useWorkspaceFields(({ ideas, projects, repositories }) => ({ ideas, projects, repositories }));
   const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onSuggestions, onIdeas, onHandoff } = actions;
   const pending = pendingOf(workspace.ideas, discussion.homeProjectId);
   const [title, setTitle] = useState<string>();

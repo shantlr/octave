@@ -1,8 +1,9 @@
-import { ideaTitle, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import { ideaTitle, type Discussion } from "@octave/contracts";
 import { notesAround } from "../ideas/ideas-state.ts";
 
 /** Lets an agent read a note for a draft. None is sent unless it is ticked here. */
-export function DraftNotes({ discussion, workspace, includedNoteIds, onInclude }: { discussion: Discussion; workspace: WorkspaceSnapshot; includedNoteIds: string[]; onInclude: (ids: string[]) => void }) {
+export function DraftNotes({ discussion, workspace, includedNoteIds, onInclude }: { discussion: Discussion; workspace: WorkspaceData; includedNoteIds: string[]; onInclude: (ids: string[]) => void }) {
   const { linked, saved } = notesAround(workspace.ideas, discussion);
   const notes = [...linked, ...saved].filter(({ text, projectId }) => text.trim() !== "" && projectId === discussion.homeProjectId);
   if (notes.length === 0) return null;

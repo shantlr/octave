@@ -1,3 +1,4 @@
+import { addEntries, appendText, type Transcripts } from "./conversation/entries.ts";
 import { upsert } from "./upsert.ts";
 import { applyIdeasChange, type IdeasPlace } from "./ideas/ideas-state.ts";
 import { applyBriefChange } from "./handoff/brief-state.ts";
@@ -6,8 +7,16 @@ import { returnToDraft, type Brief, type HistoryPage, type WorkspaceEvent, type 
 
 export type ProjectPlace = { projectId: string; tab: "Settings" | "Knowledge" | "History" };
 
+export type WorkspaceData = Omit<WorkspaceSnapshot, "entries" | "runs" | "requests" | "drafts" | "sequence">;
+
 export interface WorkspaceState {
-  workspace: WorkspaceSnapshot | undefined;
+  workspace: WorkspaceData | undefined;
+  sequence: number;
+  transcripts: Transcripts;
+  drafts: WorkspaceSnapshot["drafts"];
+  failedDrafts: ReadonlySet<string>;
+  runs: WorkspaceSnapshot["runs"];
+  requests: WorkspaceSnapshot["requests"];
   selectedId: string | undefined;
   /** Selected before its event arrived. The answer to a command can overtake the events it caused. */
   awaitedId: string | undefined;
@@ -30,21 +39,39 @@ export type Action =
   | { type: "project-opened"; place: ProjectPlace }
   | { type: "ideas-opened"; place: IdeasPlace }
   | { type: "ideas-closed" }
+  | { type: "draft-save-failed"; discussionId: string; text: string }
   | { type: "draft"; discussionId: string; text: string }
   /** The core has this text now. Anything newer stays. */
   | { type: "draft-sent"; discussionId: string; text: string }
   | { type: "brief"; discussionId: string; brief: Brief }
-  | { type: "history"; discussionId: string; page: HistoryPage }
+  | { type: "history"; discussionId: string; before: number | null; page: HistoryPage }
   | { type: "core-stopped" };
 
-export const initialState: WorkspaceState = { workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
+export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
 
 export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
     case "loaded": {
       // Text on screen is newer than a snapshot that repairs a gap.
-      const workspace = { ...action.workspace, drafts: { ...action.workspace.drafts, ...state.workspace?.drafts, ...returnedDrafts(state.workspace, action.workspace) }, briefs: newestBriefs(state.workspace?.briefs, action.workspace.briefs) };
-      return { ...state, workspace, isStale: false, memoryVersion: state.memoryVersion + 1, selectedId: openDiscussion(workspace, state.selectedId) };
+      const { entries, sequence, runs, requests, drafts: saved, ...data } = action.workspace;
+      const drafts = { ...saved, ...state.drafts, ...returnedDrafts(state, action.workspace) };
+      const workspace = { ...data, briefs: newestBriefs(state.workspace?.briefs, data.briefs) };
+      const unread = new Set(state.unread);
+      // A snapshot can include all the buffered text, leaving no event to set the unread badge.
+      if (state.workspace) {
+        for (const entry of entries) {
+          const id = entry.discussionId;
+          if (state.workspace.older[id] === undefined || (id === state.selectedId && !state.projectAt && !state.ideasAt)) continue;
+          if (entry.role === "agent" && state.transcripts.get(id)?.byId.get(entry.id)?.text !== entry.text) unread.add(id);
+        }
+      }
+      const loaded = {
+        ...state, unread, sequence, transcripts: addEntries(new Map(), entries), drafts, runs, requests, workspace,
+        isStale: false, memoryVersion: state.memoryVersion + 1, selectedId: openDiscussion(workspace, state.selectedId),
+      };
+      // A missed creation event can be the one that would have completed navigation.
+      if (state.awaitedId && isOpen(workspace, state.awaitedId)) return reduce(loaded, { type: "selected", discussionId: state.awaitedId });
+      return loaded;
     }
     case "selected": {
       const unread = new Set(state.unread);
@@ -61,14 +88,18 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       if (state.selectedId !== undefined) unread.delete(state.selectedId);
       return { ...state, ideasAt: undefined, projectAt: undefined, unread };
     }
-    case "draft": {
-      if (!state.workspace) return state;
-      const drafts = { ...state.workspace.drafts, [action.discussionId]: action.text };
-      return { ...state, workspace: { ...state.workspace, drafts } };
-    }
+    case "draft-save-failed":
+      if (state.drafts[action.discussionId] !== action.text) return state;
+      return { ...state, failedDrafts: new Set(state.failedDrafts).add(action.discussionId) };
+    case "draft":
     case "draft-sent": {
-      if (state.workspace?.drafts[action.discussionId] !== action.text) return state;
-      return { ...state, workspace: { ...state.workspace, drafts: { ...state.workspace.drafts, [action.discussionId]: "" } } };
+      const { discussionId, text } = action;
+      if (!state.workspace || (action.type === "draft-sent" && state.drafts[discussionId] !== text)) return state;
+      const drafts = { ...state.drafts, [discussionId]: action.type === "draft" ? text : "" };
+      if (!state.failedDrafts.has(discussionId)) return { ...state, drafts };
+      const failedDrafts = new Set(state.failedDrafts);
+      failedDrafts.delete(discussionId);
+      return { ...state, drafts, failedDrafts };
     }
     case "brief": {
       // The agent can have changed it while the answer to a save was on its way.
@@ -78,14 +109,17 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
     case "history": {
       const { workspace } = state;
       if (!workspace) return state;
-      const { discussionId, page } = action;
+      const { discussionId, before, page } = action;
+      // A repair may have replaced several pages with just the most recent one.
+      // Only a page adjacent to the current cursor can advance it. Reopening starts without a cursor.
+      if (workspace.older[discussionId] !== (before ?? undefined)) return state;
       return {
         ...state,
+        runs: prepend(page.runs, state.runs),
+        transcripts: addEntries(state.transcripts, page.entries, true),
+        requests: prepend(page.requests, state.requests),
         workspace: {
           ...workspace,
-          runs: prepend(page.runs, workspace.runs),
-          entries: prepend(page.entries, workspace.entries),
-          requests: prepend(page.requests, workspace.requests),
           older: { ...workspace.older, [discussionId]: page.older },
         },
       };
@@ -94,21 +128,35 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       return { ...state, coreStopped: true };
     case "event": {
       const { workspace } = state;
-      if (!workspace || action.event.sequence <= workspace.sequence) return state;
-      if (action.event.sequence !== workspace.sequence + 1) return { ...state, isStale: true };
-      const next = applyEvent(workspace, action.event);
+      if (!workspace || action.event.sequence <= state.sequence) return state;
+      if (action.event.sequence !== state.sequence + 1) return { ...state, isStale: true };
+      const { event } = action;
+      const advanced = { ...state, sequence: event.sequence, unread: markUnread(state, event) };
+      switch (event.type) {
+        case "entry.added":
+          return { ...advanced, transcripts: addEntries(state.transcripts, [event.entry]) };
+        case "entry.appended":
+          return { ...advanced, transcripts: appendText(state.transcripts, event.discussionId, event.entryId, event.text) };
+        case "run.changed":
+          return { ...advanced, runs: upsert(state.runs, event.run) };
+        case "request.changed":
+          return { ...advanced, requests: upsert(state.requests, event.request) };
+        case "draft.returned":
+          return { ...advanced, drafts: { ...state.drafts, [event.discussionId]: returnToDraft(event.text, state.drafts[event.discussionId] ?? "") } };
+      }
+      const next = applyEvent(workspace, event);
       const hasArrived = isOpen(next, state.awaitedId);
-      return { ...state, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, projectAt: hasArrived ? undefined : state.projectAt, ideasAt: hasArrived ? undefined : state.ideasAt, unread: markUnread(state, action.event) };
+      return { ...advanced, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, projectAt: hasArrived ? undefined : state.projectAt, ideasAt: hasArrived ? undefined : state.ideasAt };
     }
   }
 }
 
 /** Only the core puts a message back into a draft. When its event got lost, the card is gone and the core's draft ends with the one on screen. */
-function returnedDrafts(shown: WorkspaceSnapshot | undefined, saved: WorkspaceSnapshot) {
-  const gone = shown?.steers.filter(({ id }) => !saved.steers.some((steer) => steer.id === id)) ?? [];
+function returnedDrafts(shown: WorkspaceState, saved: WorkspaceSnapshot) {
+  const gone = shown.workspace?.steers.filter(({ id }) => !saved.steers.some((steer) => steer.id === id)) ?? [];
   return Object.fromEntries(
     gone.flatMap(({ discussionId }) => {
-      const [before, after] = [shown?.drafts[discussionId] ?? "", saved.drafts[discussionId] ?? ""];
+      const [before, after] = [shown.drafts[discussionId] ?? "", saved.drafts[discussionId] ?? ""];
       return after !== "" && (before.trim() === "" || after.endsWith(`\n\n${before}`)) ? [[discussionId, after]] : [];
     }),
   );
@@ -120,48 +168,37 @@ function newestBriefs(shown: WorkspaceSnapshot["briefs"] = {}, saved: WorkspaceS
   return { ...saved, ...Object.fromEntries(newer) };
 }
 
-function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): WorkspaceSnapshot {
-  const next = { ...workspace, sequence: event.sequence };
+function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: "entry.added" | "entry.appended" | "run.changed" | "request.changed" | "draft.returned" }>): WorkspaceData {
   switch (event.type) {
-    case "entry.added":
-      return { ...next, entries: [...workspace.entries, event.entry] };
-    case "entry.appended":
-      return { ...next, entries: workspace.entries.map((entry) => (entry.id === event.entryId ? { ...entry, text: entry.text + event.text } : entry)) };
-    case "run.changed":
-      return { ...next, runs: upsert(workspace.runs, event.run) };
-    case "request.changed":
-      return { ...next, requests: upsert(workspace.requests, event.request) };
     case "catalog.changed":
       return { ...next, catalog: event.catalog };
     case "project.changed":
-      return { ...next, projects: upsert(workspace.projects, event.project) };
+      return { ...next, projects: upsert(next.projects, event.project) };
     case "discussion.changed": {
-      const isNew = !workspace.discussions.some(({ id }) => id === event.discussion.id);
-      const discussions = isNew && event.placement === "first" ? [event.discussion, ...workspace.discussions] : upsert(workspace.discussions, event.discussion);
-      return { ...next, discussions, ...(isNew && { older: { ...workspace.older, [event.discussion.id]: null } }) };
+      const isNew = !next.discussions.some(({ id }) => id === event.discussion.id);
+      const discussions = isNew && event.placement === "first" ? [event.discussion, ...next.discussions] : upsert(next.discussions, event.discussion);
+      return { ...next, discussions, ...(isNew && { older: { ...next.older, [event.discussion.id]: null } }) };
     }
     case "decision.changed":
-      return { ...next, decisions: upsert(workspace.decisions, event.decision) };
+      return { ...next, decisions: upsert(next.decisions, event.decision) };
     case "comment.changed":
-      return { ...next, comments: upsert(workspace.comments, event.comment) };
+      return { ...next, comments: upsert(next.comments, event.comment) };
     case "comments.removed":
-      return { ...next, comments: workspace.comments.filter(({ id }) => !event.commentIds.includes(id)), codeComments: workspace.codeComments.filter(({ id }) => !event.commentIds.includes(id)), designComments: workspace.designComments.filter(({ id }) => !event.commentIds.includes(id)) };
+      return { ...next, comments: next.comments.filter(({ id }) => !event.commentIds.includes(id)), codeComments: next.codeComments.filter(({ id }) => !event.commentIds.includes(id)), designComments: next.designComments.filter(({ id }) => !event.commentIds.includes(id)) };
     case "design-comment.changed":
-      return { ...next, designComments: upsert(workspace.designComments, event.comment) };
+      return { ...next, designComments: upsert(next.designComments, event.comment) };
     case "code-comment.changed":
-      return { ...next, codeComments: upsert(workspace.codeComments, event.comment) };
+      return { ...next, codeComments: upsert(next.codeComments, event.comment) };
     case "repositories.changed":
-      return { ...next, repositories: [...workspace.repositories.filter(({ projectId }) => projectId !== event.projectId), ...event.repositories] };
+      return { ...next, repositories: [...next.repositories.filter(({ projectId }) => projectId !== event.projectId), ...event.repositories] };
     case "implementation.changed":
-      return { ...next, implementations: upsert(workspace.implementations, event.implementation) };
+      return { ...next, implementations: upsert(next.implementations, event.implementation) };
     case "steer.changed":
-      return { ...next, steers: upsert(workspace.steers, event.steer) };
+      return { ...next, steers: upsert(next.steers, event.steer) };
     case "steer.removed":
-      return { ...next, steers: workspace.steers.filter(({ id }) => id !== event.steerId) };
-    case "draft.returned":
-      return { ...next, drafts: { ...workspace.drafts, [event.discussionId]: returnToDraft(event.text, workspace.drafts[event.discussionId] ?? "") } };
+      return { ...next, steers: next.steers.filter(({ id }) => id !== event.steerId) };
     case "quota.changed":
-      return { ...next, quotas: [...workspace.quotas.filter(({ backendId }) => backendId !== event.quota.backendId), event.quota] };
+      return { ...next, quotas: [...next.quotas.filter(({ backendId }) => backendId !== event.quota.backendId), event.quota] };
     case "memory.changed":
       return next;
     case "memory-settings.changed":
@@ -173,25 +210,25 @@ function applyEvent(workspace: WorkspaceSnapshot, event: WorkspaceEvent): Worksp
     case "idea.changed":
     case "ideas.linked":
     case "suggestion.changed":
-      return { ...next, ideas: applyIdeasChange(workspace.ideas, event) };
+      return { ...next, ideas: applyIdeasChange(next.ideas, event) };
     case "brief.draft-changed":
     case "brief.approved":
-      return { ...next, briefWork: applyBriefChange(workspace.briefWork, event) };
+      return { ...next, briefWork: applyBriefChange(next.briefWork, event) };
     case "brief.changed":
-      return { ...next, briefWork: applyBriefChange(workspace.briefWork, event), ...(event.brief && { briefs: { ...workspace.briefs, [event.update.discussionId]: event.brief } }) };
+      return { ...next, briefWork: applyBriefChange(next.briefWork, event), ...(event.brief && { briefs: { ...next.briefs, [event.update.discussionId]: event.brief } }) };
     case "design.synced":
     case "design.added":
     case "design.approved":
-      return { ...next, designs: applyDesignsChange(workspace.designs, event) };
+      return { ...next, designs: applyDesignsChange(next.designs, event) };
   }
 }
 
-function isOpen(workspace: WorkspaceSnapshot | undefined, discussionId: string | undefined) {
+function isOpen(workspace: WorkspaceData | undefined, discussionId: string | undefined) {
   return workspace?.discussions.some(({ id, closedAt }) => id === discussionId && closedAt === null) === true;
 }
 
 /** Keeps the selection while it is open. After a close, a neighbour in the same project comes next. */
-function openDiscussion({ discussions }: WorkspaceSnapshot, selectedId: string | undefined) {
+function openDiscussion({ discussions }: WorkspaceData, selectedId: string | undefined) {
   const selected = discussions.find(({ id }) => id === selectedId);
   if (selected?.closedAt === null) return selectedId;
   const open = discussions.filter(({ closedAt }) => closedAt === null);

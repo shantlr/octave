@@ -1,4 +1,5 @@
-import { defaultDelivery, maxTitleLength, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "./workspace-state.ts";
+import { defaultDelivery, maxTitleLength, type Project } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DeliveryFields } from "./completion/delivery-fields.tsx";
 import { Icon, Tile } from "./controls.tsx";
@@ -27,7 +28,7 @@ export function useProjectDrafts() {
 
 interface Props extends ReturnType<typeof useProjectDrafts> {
   project: Project;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   memoryVersion: number;
   place: ProjectPlace;
   onNavigate: (place: ProjectPlace) => void;

@@ -1,5 +1,6 @@
+import type { WorkspaceData } from "./workspace-state.ts";
 import { useEffect, useState } from "react";
-import { resolveAgent, type StorageUsage, type NotificationSettings, type AgentDefault, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { resolveAgent, type StorageUsage, type NotificationSettings, type AgentDefault, type Discussion, type Project } from "@octave/contracts";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Icon, Tile } from "./controls.tsx";
 import { MemorySettingsPage } from "./knowledge/memory-settings.tsx";
@@ -13,7 +14,7 @@ interface SettingsProps {
   revision: string | undefined;
   updates: UpdatesControl | undefined;
   page: SettingsPage;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   memoryVersion: number;
   coreStopped: boolean;
   problem: string;

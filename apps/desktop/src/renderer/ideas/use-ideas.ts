@@ -1,8 +1,9 @@
-import { resolveAgent, type IdeaSource, type IdeasResults, type WorkspaceSnapshot } from "@octave/contracts";
-import { useRef, useState, type Dispatch } from "react";
+import { useWorkspaceStore } from "../workspace.ts";
+import { resolveAgent, type IdeaSource, type IdeasResults } from "@octave/contracts";
+import { useRef, useState } from "react";
 import { sendDraft } from "../submissions.ts";
 import type { DiscussionPanes } from "../panes.ts";
-import type { Action } from "../workspace-state.ts";
+import type { WorkspaceState } from "../workspace-state.ts";
 import { ensureSaved } from "./written-notes.ts";
 
 /** A passage to go to. The conversation takes it once. */
@@ -24,8 +25,6 @@ export interface Capture {
 }
 
 interface IdeasOptions {
-  workspace: WorkspaceSnapshot | undefined;
-  dispatch: Dispatch<Action>;
   panes: DiscussionPanes;
   onProblem: (problem: string) => void;
   onShow: (discussionId: string) => void;
@@ -41,7 +40,8 @@ const refusals: Partial<Record<StartRejection, string>> = {
 const without = <Item>(items: ReadonlySet<Item>, gone: Item[]) => new Set([...items].filter((item) => !gone.includes(item)));
 
 /** Everything about notes that outlives a single screen. What is chosen stays chosen while someone reads the evidence. */
-export function useIdeas({ workspace, dispatch, panes, onProblem, onShow, onReopen }: IdeasOptions) {
+export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
+  const dispatch = useWorkspaceStore(state => state.dispatch);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [jump, setJump] = useState<SourceJump>();
@@ -55,6 +55,7 @@ export function useIdeas({ workspace, dispatch, panes, onProblem, onShow, onReop
 
   /** The core keeps the notes as a draft first. From there on it is an ordinary message, and it is sent at most once. */
   const start = async (projectId: string, ideaIds: string[]) => {
+    const { workspace } = useWorkspaceStore.getState();
     const project = workspace?.projects.find(({ id }) => id === projectId);
     if (!workspace || !project || isStarting.current) return;
     isStarting.current = true;
@@ -79,7 +80,7 @@ export function useIdeas({ workspace, dispatch, panes, onProblem, onShow, onReop
   };
 
   const show = async (discussionId: string) => {
-    const isClosed = workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt !== null;
+    const isClosed = useWorkspaceStore.getState().workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt !== null;
     if (isClosed) return onReopen(discussionId);
     onShow(discussionId);
     return true;
@@ -98,8 +99,8 @@ export function useIdeas({ workspace, dispatch, panes, onProblem, onShow, onReop
       return show(discussionId);
     },
     /** The composer says why, and what to do about it. */
-    unsentProblem: (discussionId: string) => {
-      const isWaiting = unsent.has(discussionId) && Boolean(workspace?.drafts[discussionId]) && !workspace!.runs.some((run) => run.discussionId === discussionId);
+    unsentProblem: (discussionId: string, state: WorkspaceState) => {
+      const isWaiting = unsent.has(discussionId) && Boolean(state.drafts[discussionId]) && !state.runs.some((run) => run.discussionId === discussionId);
       return isWaiting ? "Not sent yet. Your notes are in the draft." : "";
     },
     jump,

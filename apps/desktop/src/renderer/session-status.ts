@@ -1,0 +1,59 @@
+import type { WorkspaceData, WorkspaceState } from "./workspace-state.ts";
+import { describeStatus, isActiveImplementation } from "./implementation/words.ts";
+
+// All visible copies and the close dialog share one calculation per status change.
+function derive(state: WorkspaceState) {
+  const { workspace, runs, requests, unread } = state;
+  const implementations = workspace?.implementations ?? [];
+  const parents = new Map(implementations.map(work => [work.discussionId, work.planningDiscussionId]));
+  const active = new Set(implementations.filter(isActiveImplementation).map(work => work.discussionId));
+  const open = workspace?.discussions.filter(item => item.closedAt === null) ?? [];
+  const statuses = new Map(open.map(({ id }) => [id, statusOf(id, state, implementations)]));
+  const groups = Map.groupBy(implementations, work => work.planningDiscussionId);
+  const summaries = new Map(Array.from(groups, ([id, work]) => [id, groupStatus(work, statuses)]));
+  const checks = new Map(runs.map(run => [run.discussionId, run.checks?.find(item => !item.ended)]));
+  return { workspace, runs, requests, unread, parents, active, statuses, summaries, checks, busy: busySessions(state) };
+}
+
+let cached: ReturnType<typeof derive> | undefined;
+export function sessionStatus(state: WorkspaceState) {
+  if (!cached || cached.workspace !== state.workspace || cached.runs !== state.runs ||
+      cached.requests !== state.requests || cached.unread !== state.unread) cached = derive(state);
+  return cached;
+}
+
+function busySessions({ workspace, runs }: WorkspaceState) {
+  const busy = new Set<string>();
+  for (const run of runs) {
+    if (run.status === "streaming" || run.status === "stopping") busy.add(run.discussionId);
+  }
+  for (const work of workspace?.implementations ?? []) {
+    if (["preparing", "setting-up", "starting"].includes(work.status) || work.completion?.status === "merging") busy.add(work.discussionId);
+  }
+  for (const draft of workspace?.briefWork.drafts ?? []) {
+    if (draft.status === "running" || draft.status === "stopping") busy.add(draft.discussionId);
+  }
+  return busy;
+}
+
+function statusOf(discussionId: string, { runs, requests, unread }: WorkspaceState, implementations: WorkspaceData["implementations"]) {
+  if (requests.some((request) => request.discussionId === discussionId && request.status === "pending")) return "Question";
+  const implementation = implementations.find((candidate) => candidate.discussionId === discussionId);
+  const preparation = implementation && describeStatus(implementation);
+  if (preparation) return preparation;
+  const latest = runs.findLast((run) => run.discussionId === discussionId);
+  if (latest?.status === "streaming" || latest?.status === "stopping") return "Working";
+  if (latest?.status === "failed") return "Failed";
+  if (unread.has(discussionId)) return "New";
+  return latest?.status === "interrupted" ? "Interrupted" : implementation ? "Open" : "";
+}
+
+function groupStatus(work: WorkspaceData["implementations"], statuses: ReadonlyMap<string, string>) {
+  const active = work.filter(isActiveImplementation);
+  if (!active.length) return work.some((item) => item.completion?.status === "merged") ? "Merged" : "Dropped";
+
+  const labels = active.map(({ discussionId }) => statuses.get(discussionId));
+  if (labels.includes("Question")) return "Question";
+  if (labels.includes("New")) return "New";
+  return active.map(describeStatus).find(Boolean) || (labels.includes("Working") ? "Working" : "Open");
+}

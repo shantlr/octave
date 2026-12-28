@@ -1,5 +1,6 @@
+import { useWorkspaceFields } from "../workspace.ts";
 import { useShortcuts } from "../ui/keys.ts";
-import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion } from "@octave/contracts";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CommentLayer } from "./comment-layer.tsx";
 import { Icon, Menu } from "../controls.tsx";
@@ -13,13 +14,13 @@ import type { StudioControl, Viewport } from "./use-studio.ts";
 
 interface StudioProps {
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
   control: StudioControl;
   coreStopped: boolean;
 }
 
 /** Mockups beside their discussion. */
-export function Studio({ discussion: { id }, workspace, control, coreStopped }: StudioProps) {
+export function Studio({ discussion: { id }, control, coreStopped }: StudioProps) {
+  const workspace = useWorkspaceFields(({ designs, designComments }) => ({ designs, designComments }));
   const pane = useRef<HTMLElement>(null);
   const close = useEffectEvent(() => control.close(id));
   useEffect(() => {

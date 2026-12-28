@@ -1,7 +1,9 @@
+import type { WorkspaceState } from "../workspace-state.ts";
+import { useEntryIds } from "./selectors.ts";
 import { instructions } from "@octave/agent-acp/instructions";
 import { useThreadScroll } from "./use-thread-scroll.ts";
 import { MessageColumn } from "../file-preview.tsx";
-import { isPreparing, resolveAgent, type Discussion, type Implementation, type Project, type PassageComment, type WorkspaceSnapshot } from "@octave/contracts";
+import { isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
 import { useMemo, useState } from "react";
 import { BriefButton, BriefNotice } from "../brief/brief-notice.tsx";
 import type { BriefControl } from "../brief/use-brief.ts";
@@ -21,7 +23,7 @@ import { ReplyDesigns } from "../studio/reply-designs.tsx";
 import { StudioButton } from "../studio/studio-button.tsx";
 import { designsOf } from "../studio/studio-state.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
-import type { Action } from "../workspace-state.ts";
+import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
 import { Header, type HeaderActions } from "./header.tsx";
 import { CodeCommentChips, useDraftCodeComments } from "../review/draft-comments.tsx";
 import { UndeliveredMessages } from "../undelivered.tsx";
@@ -32,12 +34,9 @@ import { useDiscussionActivity } from "./activity.ts";
 interface ConversationProps {
   discussion: Discussion;
   project: Project;
-  implementation: Implementation | undefined;
-  workspace: WorkspaceSnapshot;
-  dispatch: (action: Action) => void;
   coreStopped: boolean;
   isNew: boolean;
-  problem: string;
+  selectProblem: (state: WorkspaceState) => string;
   ideas: IdeasControl;
   studio: StudioControl;
   replyKnowledge: KnowledgeByReply;
@@ -48,8 +47,11 @@ interface ConversationProps {
   onOpenIdea: (id: string) => void;
 }
 
-export function Conversation({ discussion, project, implementation, workspace, dispatch, coreStopped, isNew, problem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
+export function Conversation({ discussion, project, coreStopped, isNew, selectProblem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
+  const workspace = useWorkspaceFields(({ defaultAgent, older, comments, codeComments, designComments, designs, catalog, quotas, steers }) => ({ defaultAgent, older, comments, codeComments, designComments, designs, catalog, quotas, steers }));
   const { id } = discussion;
+  const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(work => work.discussionId === id));
+  const dispatch = useWorkspaceStore(state => state.dispatch);
   const agent = resolveAgent(workspace.defaultAgent, project, discussion);
   const blocked = implementation && explainSilence(implementation);
   const activity = useDiscussionActivity(workspace, id);
@@ -60,9 +62,10 @@ export function Conversation({ discussion, project, implementation, workspace, d
   const [replySlot, setReplySlot] = useState<HTMLDivElement | null>(null);
   const latest = runs.at(-1);
   const older = workspace.older[id] ?? null;
-  const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, onHistory: (page) => dispatch({ type: "history", discussionId: id, page }) });
+  const thread = useThreadScroll({ discussionId: id, older, firstRunId: runs[0]?.id, onHistory: (page) => dispatch({ type: "history", discussionId: id, before: older, page }) });
   // Text that arrives changes no order, but another number of entries can.
-  const comments = useMemo(() => commentsOf(workspace, id), [workspace.comments, workspace.entries.length, id]);
+  const ids = useEntryIds(id);
+  const comments = useMemo(() => commentsOf(workspace.comments, ids, id), [workspace.comments, ids, id]);
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
   const { message } = brief;
   const designComments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
@@ -85,19 +88,18 @@ export function Conversation({ discussion, project, implementation, workspace, d
     <main className="conversation">
       <Header
         discussion={discussion}
-        workspace={workspace}
         implementation={implementation}
         panes={panes}
         isWorking={live !== undefined || isSettling || (implementation !== undefined && isPreparing(implementation))}
         coreStopped={coreStopped}
-        problem={problem}
+        selectProblem={selectProblem}
         actions={actions}
       />
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <MessageColumn discussionId={id} open={(target, image) => panes.show(id, { type: "file", target, image })}>
           {older === null ? (
             implementation ? (
-              <ImplementationIntroduction implementation={implementation} workspace={workspace} disabled={coreStopped} isUnderway={runs.length > 0} onScope={actions.onScope} onPlanning={onPlanning} />
+              <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} onScope={actions.onScope} onPlanning={onPlanning} />
             ) : <h1>{discussion.title}</h1>
           ) : (
             <button className="quiet earlier" onClick={() => void thread.loadOlder()}>
@@ -113,7 +115,6 @@ export function Conversation({ discussion, project, implementation, workspace, d
           )}
           <MessageThread
             discussionId={id}
-            workspace={workspace}
             activity={activity}
             thread={thread}
             comments={comments}
@@ -126,11 +127,11 @@ export function Conversation({ discussion, project, implementation, workspace, d
                 {latest?.id === runId && latest.quickReplies && <div ref={setReplySlot} data-reply={runId} />}
               </>
             )}
-            footer={(runId) => <ReplySources runId={runId} discussionId={id} workspace={workspace} knowledge={replyKnowledge.get(runId)} panes={panes} />}
+            footer={(runId) => <ReplySources runId={runId} discussionId={id} knowledge={replyKnowledge.get(runId)} panes={panes} />}
             afterRun={(runId) => (
               <>
-                <BriefNotice discussionId={id} runId={runId} workspace={workspace} control={brief} />
-                <Approvals discussion={discussion} runId={runId} workspace={workspace} control={studio} />
+                <BriefNotice discussionId={id} runId={runId} control={brief} />
+                <Approvals discussion={discussion} runId={runId} control={studio} />
               </>
             )}
           />
@@ -156,7 +157,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
           )}
         </CommentChips>
         {implementation && <ImplementationState implementation={implementation} disabled={coreStopped || (implementation.issue?.code === "writer-unconfirmed" && (live !== undefined || isSettling))} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
-        <ConversationTools discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
+        <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
           {!implementation && <BriefButton discussionId={id} control={brief} />}
           <StudioButton discussion={discussion} control={studio} message={message} />
         </ConversationTools>
@@ -168,7 +169,6 @@ export function Conversation({ discussion, project, implementation, workspace, d
           projectAgent={resolveAgent(workspace.defaultAgent, project, { agent: null })}
           catalog={workspace.catalog}
           quotas={workspace.quotas}
-          draft={workspace.drafts[id] ?? ""}
           passageDraft={passageDraft}
           codeComments={codeComments}
           selected={selected?.design}
@@ -180,8 +180,6 @@ export function Conversation({ discussion, project, implementation, workspace, d
           placeholder={implementation ? "Write to the agent…" : "Capture a thought or decision…"}
           coreStopped={coreStopped}
           isNew={isNew}
-          onDraft={(text) => dispatch({ type: "draft", discussionId: id, text })}
-          onDraftSent={(text) => dispatch({ type: "draft-sent", discussionId: id, text })}
         />
       </div>
     </main>

@@ -1,5 +1,6 @@
+import type { WorkspaceData } from "./workspace-state.ts";
 import { send, ariaKeys } from "./shortcuts.ts";
-import { briefFileName, briefSections, maxMessageLength, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice, type WorkspaceSnapshot } from "@octave/contracts";
+import { briefFileName, briefSections, maxMessageLength, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
@@ -34,7 +35,7 @@ interface HandoffProps {
   records: boolean;
   disabled: boolean;
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   /** The agent of the discussion. A draft uses it unless another one is chosen here. */
   agent: AgentSelection | null;
   onBrief: (brief: Brief) => void;

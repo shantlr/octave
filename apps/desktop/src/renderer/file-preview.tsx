@@ -1,6 +1,9 @@
+import { useShallow } from "zustand/react/shallow";
+import { useWorkspaceStore } from "./workspace.ts";
+import { entriesOf } from "./conversation/selectors.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import type { ImageTarget } from "./panes.ts";
-import { maxImageBytes, type ImageRequest, type Entry, type ReviewResults } from "@octave/contracts";
+import { maxImageBytes, type ImageRequest, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./controls.tsx";
 import { ImageDialog } from "./image-dialog.tsx";
@@ -107,7 +110,7 @@ function Picture({ path, image, fallback }: { path: string; image: Image; fallba
 }
 
 /** Refresh after a turn finishes, keeping earlier pictures mounted during the next turn. */
-export function useGeneratedImages(discussionId: string, lastFinished: string | undefined, entries: Map<string, Entry[]>) {
+export function useGeneratedImages(discussionId: string, lastFinished: string | undefined) {
   const [images, setImages] = useState<ReviewResults["review.generated"]>([]);
   useEffect(() => {
     if (!lastFinished) return;
@@ -115,18 +118,20 @@ export function useGeneratedImages(discussionId: string, lastFinished: string | 
     void window.octave.review.generated(discussionId).then((files) => { if (current) setImages(files); }).catch(() => {});
     return () => { current = false; };
   }, [discussionId, lastFinished]);
+  const visible = useWorkspaceStore(useShallow(state => {
+    if (!images.length) return images;
+    const messages = entriesOf(discussionId)(state).filter(entry => entry.role === "agent");
+    return images.filter(({ path, runId }) => !messages.some(entry => (runId === null || entry.runId === runId) && entry.text.includes(path)));
+  }));
   return useMemo(() => {
     const groups = new Map<string | null, string[]>();
-    if (!images.length) return groups;
-    const messages = Array.from(entries.values()).flat().filter(({ role }) => role === "agent");
-    for (const { path, runId } of images) {
-      if (messages.some((entry) => (runId === null || entry.runId === runId) && entry.text.includes(path))) continue;
+    for (const { path, runId } of visible) {
       const paths = groups.get(runId) ?? [];
       paths.push(path);
       groups.set(runId, paths);
     }
     return groups;
-  }, [images, entries]);
+  }, [visible]);
 }
 
 export function GeneratedImages({ paths, unassigned = false }: { paths: string[] | undefined; unassigned?: boolean }) {

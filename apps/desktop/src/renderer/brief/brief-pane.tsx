@@ -1,4 +1,6 @@
-import { documentText, includedDecisions, maxBriefLength, type Brief, type BriefResults, type BriefUpdate, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { useWorkspaceFields } from "../workspace.ts";
+import { useEntryIds } from "../conversation/selectors.ts";
+import { documentText, includedDecisions, maxBriefLength, type Brief, type BriefResults, type BriefUpdate, type DesignRevision, type Discussion } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCommenting } from "../comments.tsx";
 import { Icon } from "../controls.tsx";
@@ -20,7 +22,6 @@ const widths = { min: 350, max: 1100 };
 
 interface BriefPaneProps {
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
   control: BriefControl;
   studio: StudioControl;
   panes: DiscussionPanes;
@@ -30,7 +31,8 @@ interface BriefPaneProps {
 }
 
 /** The brief that the agent maintains, beside its discussion. The person reads, comments and edits. Approval has its own dialog. */
-export function BriefPane({ discussion, workspace, control, studio, panes, coreStopped, onBrief, onHandoff }: BriefPaneProps) {
+export function BriefPane({ discussion, control, studio, panes, coreStopped, onBrief, onHandoff }: BriefPaneProps) {
+  const workspace = useWorkspaceFields(({ designs, briefs, briefWork, projects, decisions, comments }) => ({ designs, briefs, briefWork, projects, decisions, comments }));
   const { id } = discussion;
   const page = useRef<HTMLDivElement>(null);
   const { brief, approved, designs, updates, lastRevision, isApproved } = currentHandoff(workspace, discussion);
@@ -44,7 +46,8 @@ export function BriefPane({ discussion, workspace, control, studio, panes, coreS
   const isPast = shown !== undefined && shown !== last;
   const decisions = includedDecisions({ discussion, decisions: workspace.decisions, brief });
 
-  const comments = useMemo(() => commentsOf(workspace, id), [workspace.comments, workspace.entries.length, id]);
+  const ids = useEntryIds(id);
+  const comments = useMemo(() => commentsOf(workspace.comments, ids, id), [workspace.comments, ids, id]);
   const own = useMemo(() => comments.filter(({ entryId }) => entryId === null), [comments]);
   const commenting = useCommenting({
     surface: "brief", discussionId: id, comments: own, message: control.message, coreStopped,

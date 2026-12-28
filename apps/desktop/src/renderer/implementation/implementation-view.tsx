@@ -1,4 +1,5 @@
-import { branchNameOf, choicesFor, isPreparing, splitAttachments, type Completion, type Implementation, type ImplementationChoice, type WorkspaceSnapshot } from "@octave/contracts";
+import { useWorkspaceFields } from "../workspace.ts";
+import { branchNameOf, choicesFor, isPreparing, splitAttachments, type Completion, type Implementation, type ImplementationChoice } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Outcome } from "../completion/outcome.tsx";
 import { AttachmentList } from "../attachment-list.tsx";
@@ -8,7 +9,6 @@ import { choiceHints, describeWorker, explain, nameChoice, scopeName, shortCommi
 
 interface IntroductionProps {
   implementation: Implementation;
-  workspace: WorkspaceSnapshot;
   disabled: boolean;
   /** Something was sent already, so the end of the discussion shows the preparation. */
   isUnderway: boolean;
@@ -17,7 +17,8 @@ interface IntroductionProps {
 }
 
 /** Stands at the beginning of the discussion: what is done, where, and how far the preparation is. */
-export function ImplementationIntroduction({ implementation, workspace, disabled, isUnderway, onScope, onPlanning }: IntroductionProps) {
+export function ImplementationIntroduction({ implementation, disabled, isUnderway, onScope, onPlanning }: IntroductionProps) {
+  const workspace = useWorkspaceFields(({ discussions, catalog }) => ({ discussions, catalog }));
   const { scope, planningDiscussionId, repositoryName, branch, baseRef, base, targetRef, status, setup } = implementation;
   const planning = workspace.discussions.find(({ id }) => id === planningDiscussionId);
   return (

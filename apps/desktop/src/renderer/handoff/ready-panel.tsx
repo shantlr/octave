@@ -1,4 +1,5 @@
-import { briefDesign, briefFileName, type BriefRevision, type WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import { briefDesign, briefFileName, type BriefRevision } from "@octave/contracts";
 import { StartedFrom } from "../implementation/started-from.tsx";
 import "../implementation/implementation.css";
 import { Select } from "../select.tsx";
@@ -10,7 +11,7 @@ const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short",
 interface ReadyPanelProps {
   revisions: BriefRevision[];
   revision: BriefRevision;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   designs: Designs;
   isExporting: boolean;
   status: string;

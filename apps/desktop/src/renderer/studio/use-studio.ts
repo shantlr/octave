@@ -1,6 +1,7 @@
-import { isLive, renderMessage, resolveAgent, maxMessageLength, withSelectedDesign, type DesignPlace, type DesignRevision, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
-import type { Action } from "../workspace-state.ts";
+import { useWorkspaceStore } from "../workspace.ts";
+import { entriesOf } from "../conversation/selectors.ts";
+import { isLive, renderMessage, resolveAgent, maxMessageLength, withSelectedDesign, type DesignPlace, type DesignRevision, type SelectedDesign } from "@octave/contracts";
+import { useEffect, useRef, useState } from "react";
 import { askInDraft, type Ask } from "./ask.ts";
 import type { CanvasMemory } from "./canvas-layout.ts";
 import { useDesignComments } from "./use-design-comments.ts";
@@ -27,8 +28,6 @@ export interface Selected {
 }
 
 interface StudioOptions {
-  workspace: WorkspaceSnapshot | undefined;
-  dispatch: Dispatch<Action>;
   panes: DiscussionPanes;
 }
 
@@ -58,7 +57,8 @@ export function useMarkup(revisionId: string | undefined, digest?: string) {
 }
 
 /** Everything about the Studio that outlives its pane. */
-export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
+export function useStudio({ panes }: StudioOptions) {
+  const editDraft = useWorkspaceStore(state => state.editDraft);
   const [views, setViews] = useState<Readonly<Record<string, View>>>({});
   const [viewport, setViewport] = useState<Viewport>("pane");
   const [paneWidth, setPaneWidth] = useState<number>();
@@ -67,11 +67,6 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   /** Changes with every move of the pointer, so it is not part of the state. */
   const [canvases] = useState(() => new Map<string, CanvasMemory>());
   const isBusy = useRef(false);
-  const latest = useRef(workspace);
-  useLayoutEffect(() => {
-    latest.current = workspace;
-  }, [workspace]);
-
   const change = (discussionId: string, next: View) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], notice: undefined, ...next } }));
   const problem = (discussionId: string, text: string) => change(discussionId, { notice: { text, isProblem: true } });
   /** A second click while the first is being saved would make the same design twice. */
@@ -91,8 +86,9 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   const withRevision = async (revision: Pick<DesignRevision, "id" | "discussionId">, design: SelectedDesign, message: string, backendId: string) => {
     if (design.path !== null) return withSelectedDesign(design, message);
     const html = await readMarkup(revision.id);
-    if (html === undefined || !latest.current) return undefined;
-    const whole = withSelectedDesign(design, message, hasPage(latest.current, revision.discussionId, backendId, html) ? "sent" : { html });
+    const state = useWorkspaceStore.getState();
+    if (html === undefined || !state.workspace) return undefined;
+    const whole = withSelectedDesign(design, message, hasPage({ runs: state.runs, entries: entriesOf(revision.discussionId)(state) }, revision.discussionId, backendId, html) ? "sent" : { html });
     return whole.length > maxMessageLength ? withSelectedDesign(design, message, "too-long") : whole;
   };
   // Read the saved target and receiver together, even if the pane has since switched discussions.
@@ -115,7 +111,8 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
       : await sendDraft(id, text, (submissionId) => window.octave.submitMessage(discussionId, submissionId, text, agent, parts));
     return result.status === "accepted";
   };
-  const comments = useDesignComments(workspace?.designComments, (revisionId, discussionId) => show(discussionId, { revisionId, screen: "revision" }), sendComment);
+  const designComments = useWorkspaceStore(state => state.workspace?.designComments);
+  const comments = useDesignComments(designComments, (revisionId, discussionId) => show(discussionId, { revisionId, screen: "revision" }), sendComment);
   const add = async (discussionId: string, html: string, place: DesignPlace) => {
     const result = await window.octave.designs.add({ revisionId: `design-${crypto.randomUUID()}`, discussionId, title: designTitle(html), html, source: { kind: "paste" }, place }).catch(() => undefined);
     return result?.status === "accepted" ? result.revisionId : undefined;
@@ -186,15 +183,16 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
       }),
     /** Only writes into the draft. Sending stays with the person and the composer. */
     ask: async (discussionId: string, request: Ask) => {
+      const { workspace } = useWorkspaceStore.getState();
       if (!workspace) return;
       // The Studio only sees the files of a discussion. The checkout of an implementation has none for it, so the person pastes a page from there.
       const asksForText = workspace.implementations.some((item) => item.discussionId === discussionId);
-      const { text, cursor: at } = askInDraft(latest.current?.drafts[discussionId] ?? "", request, asksForText);
+      const { text, cursor: at } = askInDraft(useWorkspaceStore.getState().drafts[discussionId] ?? "", request, asksForText);
       if (text.length > maxMessageLength) return problem(discussionId, "Your message is too long for this request.");
-      dispatch({ type: "draft", discussionId, text });
+      const saving = editDraft(discussionId, text);
       setCursor({ discussionId, at });
       if (asksForText) change(discussionId, { notice: { text: "The agent will reply with HTML. Paste it here to see it.", isProblem: false } });
-      await window.octave.saveDraft(discussionId, text).catch(() => problem(discussionId, "Your draft was not saved."));
+      await saving;
     },
     comments,
     cursor,

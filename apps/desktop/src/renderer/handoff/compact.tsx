@@ -1,5 +1,6 @@
+import type { WorkspaceData } from "../workspace-state.ts";
 import { send, ariaKeys } from "../shortcuts.ts";
-import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type DesignRevision, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type DesignRevision, type Discussion } from "@octave/contracts";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
 import { LaunchDialog } from "../implementation/launch-dialog.tsx";
@@ -16,7 +17,7 @@ import "./compact.css";
 
 interface Props {
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   brief: Brief;
   agent: AgentSelection | null;
   design: { revision: DesignRevision; label: string } | null | undefined;

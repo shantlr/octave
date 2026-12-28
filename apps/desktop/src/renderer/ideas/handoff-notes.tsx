@@ -1,9 +1,10 @@
-import { ideaTitle, maxMessageLength, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import { ideaTitle, maxMessageLength, type Discussion } from "@octave/contracts";
 import { notesAround } from "./ideas-state.ts";
 
 interface HandoffNotesProps {
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   goal: string;
   onGoal: (goal: string) => void;
 }

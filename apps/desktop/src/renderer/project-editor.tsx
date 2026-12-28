@@ -1,5 +1,6 @@
+import type { WorkspaceData } from "./workspace-state.ts";
 import { newDiscussion } from "./shortcuts.ts";
-import { maxTitleLength, projectColors, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { maxTitleLength, projectColors, type Discussion, type Project } from "@octave/contracts";
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Dialog, Tile } from "./controls.tsx";
@@ -14,7 +15,7 @@ interface ProjectEditorProps {
   project: Project | undefined;
   /** How many projects exist, to vary the first color. */
   position: number;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   problem: string;
   /** Resolves to false when the project was not saved. */
   onSave: (project: Project, repositories: RepositoryChoice[]) => Promise<boolean>;
@@ -65,7 +66,7 @@ export function ProjectEditor({ project, position, workspace, problem, onSave, o
   );
 }
 
-export function ProjectOptions({ project, workspace, onChange, inline = false, children }: { project: Project; workspace: WorkspaceSnapshot; onChange: (project: Project) => void; inline?: boolean; children?: React.ReactNode }) {
+export function ProjectOptions({ project, workspace, onChange, inline = false, children }: { project: Project; workspace: WorkspaceData; onChange: (project: Project) => void; inline?: boolean; children?: React.ReactNode }) {
   const { color, agentOverride } = project;
   return (
     <>

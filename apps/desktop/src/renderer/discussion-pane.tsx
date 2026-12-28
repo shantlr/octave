@@ -1,5 +1,6 @@
+import { useWorkspaceStore } from "./workspace.ts";
 import { useState } from "react";
-import { resolveAgent, type Brief, type Discussion, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import { resolveAgent, type Brief, type Discussion, type Project } from "@octave/contracts";
 import { BriefPane } from "./brief/brief-pane.tsx";
 import type { BriefControl } from "./brief/use-brief.ts";
 import { FilePane } from "./file-preview.tsx";
@@ -18,7 +19,6 @@ import type { StudioControl } from "./studio/use-studio.ts";
 interface Props {
   discussion: Discussion;
   project: Project;
-  workspace: WorkspaceSnapshot;
   coreStopped: boolean;
   memoryVersion: number;
   panes: DiscussionPanes;
@@ -32,7 +32,8 @@ interface Props {
   onOpenIdea: (id: string) => void;
 }
 
-export function DiscussionPane({ discussion, project, workspace, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, replyKnowledge, onOpenIdea }: Props) {
+export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, replyKnowledge, onOpenIdea }: Props) {
+  const defaultAgent = useWorkspaceStore(state => state.workspace!.defaultAgent);
   const { id } = discussion;
   const pane = panes.active(id);
   // This starts anew with each discussion. What was open there stays where it was, and what was on its way out is gone.
@@ -42,7 +43,7 @@ export function DiscussionPane({ discussion, project, workspace, coreStopped, me
   let content;
   switch (pane.type) {
     case "ideas":
-      content = <LinkedNotes discussion={discussion} workspace={workspace} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
+      content = <LinkedNotes discussion={discussion} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
       break;
     case "file":
       content = <FilePane discussionId={id} target={pane.target} image={pane.image} onClose={close} />;
@@ -63,17 +64,16 @@ export function DiscussionPane({ discussion, project, workspace, coreStopped, me
       );
       break;
     case "studio":
-      content = <Studio discussion={discussion} workspace={workspace} control={studio} coreStopped={coreStopped} />;
+      content = <Studio discussion={discussion} control={studio} coreStopped={coreStopped} />;
       break;
     case "brief":
-      content = <BriefPane discussion={discussion} workspace={workspace} control={brief} studio={studio} panes={panes} coreStopped={coreStopped} onBrief={onBrief} onHandoff={onHandoff} />;
+      content = <BriefPane discussion={discussion} control={brief} studio={studio} panes={panes} coreStopped={coreStopped} onBrief={onBrief} onHandoff={onHandoff} />;
       break;
     case "knowledge":
       content = (
         <KnowledgePane
           discussion={discussion}
-          workspace={workspace}
-          agent={resolveAgent(workspace.defaultAgent, project, discussion)}
+          agent={resolveAgent(defaultAgent, project, discussion)}
           memoryVersion={memoryVersion}
           control={knowledge}
           coreStopped={coreStopped}

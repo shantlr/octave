@@ -1,4 +1,6 @@
-import { isLive, type AgentDefault, type Discussion, type KnowledgePreview, type PastKnowledge, type Run, type WorkspaceSnapshot } from "@octave/contracts";
+import { useWorkspaceFields } from "../workspace.ts";
+import { useRuns, useEntryOrder } from "../conversation/selectors.ts";
+import { isLive, type AgentDefault, type Discussion, type KnowledgePreview, type PastKnowledge, type Run } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { RightPane } from "../right-pane.tsx";
@@ -10,7 +12,6 @@ const paneWidths = { min: 280, max: 560, initial: 360 };
 
 interface KnowledgePaneProps {
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
   agent: AgentDefault;
   memoryVersion: number;
   control: KnowledgeControl;
@@ -19,7 +20,8 @@ interface KnowledgePaneProps {
 }
 
 /** What the agent is told besides the message. Looking at it uses no agent. */
-export function KnowledgePane({ discussion, workspace, agent, memoryVersion, control, coreStopped, onShow }: KnowledgePaneProps) {
+export function KnowledgePane({ discussion, agent, memoryVersion, control, coreStopped, onShow }: KnowledgePaneProps) {
+  const workspace = useWorkspaceFields(({ projects, comments, codeComments, decisions }) => ({ projects, comments, codeComments, decisions }));
   const { id } = discussion;
   const [tab, setTab] = useState<"next" | "related">("next");
   const { preview, problem, reload } = usePreview({ discussion, workspace, agent, memoryVersion, disabled: coreStopped });
@@ -58,7 +60,7 @@ export function KnowledgePane({ discussion, workspace, agent, memoryVersion, con
               : "The knowledge could not be read. Close this and try again."}
           </p>
         )}
-        {!problem && preview && tab === "next" && <Next preview={preview} discussionId={id} workspace={workspace} memoryVersion={memoryVersion} actions={actions} />}
+        {!problem && preview && tab === "next" && <Next preview={preview} discussionId={id} memoryVersion={memoryVersion} actions={actions} />}
         {!problem && preview && tab === "related" && <Related preview={preview} actions={actions} />}
       </div>
       {notice && (
@@ -77,9 +79,9 @@ export function KnowledgePane({ discussion, workspace, agent, memoryVersion, con
 
 const exception = "Something narrower on this topic holds here instead, where the two disagree.";
 
-function Next({ preview, discussionId, workspace, memoryVersion, actions }: { preview: KnowledgePreview; discussionId: string; workspace: WorkspaceSnapshot; memoryVersion: number; actions: ItemActions }) {
+function Next({ preview, discussionId, memoryVersion, actions }: { preview: KnowledgePreview; discussionId: string; memoryVersion: number; actions: ItemActions }) {
   const { used, excluded, session, context, before, after, limit } = preview;
-  const runs = workspace.runs.filter((run) => run.discussionId === discussionId);
+  const runs = useRuns(discussionId);
   const isWorking = runs.some(({ status }) => isLive(status));
   return (
     <>
@@ -110,7 +112,7 @@ function Next({ preview, discussionId, workspace, memoryVersion, actions }: { pr
           {after !== "" && <pre aria-label="After your message">{after}</pre>}
         </details>
       )}
-      <Past runs={runs} discussionId={discussionId} workspace={workspace} memoryVersion={memoryVersion} actions={actions} />
+      <Past runs={runs} discussionId={discussionId} memoryVersion={memoryVersion} actions={actions} />
     </>
   );
 }
@@ -131,7 +133,8 @@ function Related({ preview: { related }, actions }: { preview: KnowledgePreview;
 
 const pastRuns = 10;
 
-function Past({ runs, discussionId, workspace, memoryVersion, actions }: { runs: Run[]; discussionId: string; workspace: WorkspaceSnapshot; memoryVersion: number; actions: ItemActions }) {
+function Past({ runs, discussionId, memoryVersion, actions }: { runs: Run[]; discussionId: string; memoryVersion: number; actions: ItemActions }) {
+  const entries = useEntryOrder(discussionId);
   if (runs.length === 0) return null;
   return (
     <section aria-label="Sent earlier">
@@ -140,7 +143,7 @@ function Past({ runs, discussionId, workspace, memoryVersion, actions }: { runs:
         .slice(-pastRuns)
         .toReversed()
         .map(({ id }) => (
-          <PastRun key={id} runId={id} title={workspace.entries.find(({ runId, role }) => runId === id && role === "user")?.text.trim().split("\n")[0] ?? "Message"} discussionId={discussionId} memoryVersion={memoryVersion} actions={actions} />
+          <PastRun key={id} runId={id} title={entries.find(({ runId, role }) => runId === id && role === "user")?.prompt?.trim().split("\n")[0] ?? "Message"} discussionId={discussionId} memoryVersion={memoryVersion} actions={actions} />
         ))}
     </section>
   );

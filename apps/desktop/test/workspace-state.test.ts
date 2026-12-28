@@ -1,35 +1,7 @@
-import type { Discussion, HistoryPage, WorkspaceChange, WorkspaceSnapshot } from "@octave/contracts";
+import { workspace, discussion } from "./sample-workspace.ts";
+import type { HistoryPage, WorkspaceChange } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { initialState, reduce, type Action, type WorkspaceState } from "../src/renderer/workspace-state.ts";
-
-const discussion = (id: string, more: Partial<Discussion> = {}): Discussion => ({ id, title: id, isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null, ...more });
-const workspace: WorkspaceSnapshot = {
-  sequence: 0,
-  projects: [{ id: "p", name: "P", color: "#000000", agentOverride: null }],
-  discussions: [discussion("a"), discussion("b", { homeProjectId: "q" }), discussion("c")],
-  older: { a: 5, b: null, c: null },
-  entries: [{ id: "e2", discussionId: "a", runId: "r2", role: "user", text: "Newer" }],
-  runs: [],
-  requests: [],
-  drafts: {},
-  comments: [],
-  codeComments: [],
-  designComments: [],
-  implementations: [],
-  repositories: [],
-  steers: [],
-  quotas: [],
-  decisions: [],
-  briefs: {},
-  briefWork: { updates: [], drafts: [], revisions: [] },
-  ideas: { notes: [], links: [], suggestions: [], paneWidth: 360 },
-  designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 },
-  sidebarWidth: 246,
-  catalog: { backends: [] },
-  defaultAgent: null,
-  pinnedModels: [],
-  memorySettings: { isCapturing: true, backgroundTokens: 0 },
-};
 
 function play(...actions: (Action | WorkspaceChange)[]) {
   let sequence = 0;
@@ -51,6 +23,11 @@ test.each([
   expect(play(...actions)).toMatchObject({ selectedId: "new", awaitedId: undefined });
 });
 
+test("a snapshot can supply the missing discussion selected before its event", () => {
+  const repaired = play(selected, { type: "loaded", workspace: { ...workspace, discussions: [...workspace.discussions, discussion("new")] } });
+  expect(repaired).toMatchObject({ selectedId: "new", awaitedId: undefined });
+});
+
 test("until the new discussion arrives, the current one stays, and another click wins", () => {
   expect(play(selected, project).selectedId).toBe("a");
   expect(play(selected, { type: "selected", discussionId: "b" }, project, created).selectedId).toBe("b");
@@ -65,9 +42,9 @@ test("closing moves on to the same project first, and a closed one is never show
 
 test("an older page goes in front once, also when it arrives twice", () => {
   const page: HistoryPage = { runs: [], entries: [{ id: "e1", discussionId: "a", runId: "r1", role: "user", text: "Older" }], requests: [], older: null };
-  const history: Action = { type: "history", discussionId: "a", page };
+  const history: Action = { type: "history", discussionId: "a", before: 5, page };
   const state = play(history, history);
-  expect(state.workspace?.entries.map(({ text }) => text)).toEqual(["Older", "Newer"]);
+  expect(state.transcripts.get("a")?.ids.map(id => state.transcripts.get("a")?.byId.get(id)?.text)).toEqual(["Older", "Newer"]);
   expect(state.workspace?.older["a"]).toBeNull();
 });
 
@@ -90,11 +67,11 @@ test("a message to a working agent leaves when it was read, and one that comes b
 test("a sent draft only leaves when nothing was typed since, and a returned text goes in front", () => {
   const typed = (text: string): Action => ({ type: "draft", discussionId: "a", text });
   const sent: Action = { type: "draft-sent", discussionId: "a", text: "One" };
-  expect(play(typed("One"), sent).workspace?.drafts["a"]).toBe("");
-  expect(play(typed("One two"), sent).workspace?.drafts["a"]).toBe("One two");
+  expect(play(typed("One"), sent).drafts["a"]).toBe("");
+  expect(play(typed("One two"), sent).drafts["a"]).toBe("One two");
   const returned: WorkspaceChange = { type: "draft.returned", discussionId: "a", text: "Back" };
-  expect(play(returned).workspace?.drafts["a"]).toBe("Back");
-  expect(play(typed("Newer"), returned).workspace?.drafts["a"]).toBe("Back\n\nNewer");
+  expect(play(returned).drafts["a"]).toBe("Back");
+  expect(play(typed("Newer"), returned).drafts["a"]).toBe("Back\n\nNewer");
 });
 
 test("each agent has one last word about its subscription", () => {
@@ -105,7 +82,7 @@ test("each agent has one last word about its subscription", () => {
 test("a text that came back during a gap in the events is on screen after the repair", () => {
   const returned = { ...steer, discussionId: "a", status: "returned" as const };
   const gap = (screen: string, core: string, steers = [] as (typeof returned)[]) =>
-    play({ type: "steer.changed", steer: returned }, { type: "draft", discussionId: "a", text: screen }, { type: "loaded", workspace: { ...workspace, sequence: 9, steers, drafts: { a: core } } }).workspace?.drafts["a"];
+    play({ type: "steer.changed", steer: returned }, { type: "draft", discussionId: "a", text: screen }, { type: "loaded", workspace: { ...workspace, sequence: 9, steers, drafts: { a: core } } }).drafts["a"];
   expect(gap("Newer", "Back\n\nNewer")).toBe("Back\n\nNewer");
   expect(gap("", "Back")).toBe("Back");
   // Otherwise the screen is ahead of the core.
@@ -118,4 +95,39 @@ test("opening a project wins over late navigation and leaves hidden replies unre
   const entry: WorkspaceChange = { type: "entry.added", entry: { ...workspace.entries[0]!, id: "later" } };
   expect(play(selected, page, project, created, entry)).toMatchObject({ projectAt: page.place, selectedId: "a", unread: new Set(["a"]) });
   expect(play(page, entry, { type: "selected", discussionId: "a" })).toMatchObject({ projectAt: undefined, unread: new Set() });
+});
+
+test("appends preserve order and unrelated references, including across overlapping history", () => {
+  const agent = { ...workspace.entries[0]!, role: "agent" as const, id: "agent", text: "One" };
+  const before = play(
+    { type: "entry.added", entry: agent },
+    { type: "entry.added", entry: { ...agent, discussionId: "b", id: "other" } },
+  );
+  const after = reduce(before, { type: "event", event: { type: "entry.appended", sequence: 3, discussionId: "a", entryId: "agent", text: " two" } });
+  const a = after.transcripts.get("a")!;
+  expect(a.ids).toBe(before.transcripts.get("a")!.ids);
+  expect(a.order).toBe(before.transcripts.get("a")!.order);
+  expect(a.byId.get("e2")).toBe(before.transcripts.get("a")!.byId.get("e2"));
+  expect(after.transcripts.get("b")).toBe(before.transcripts.get("b"));
+  expect(after.workspace).toBe(before.workspace);
+  const history = reduce(after, { type: "history", discussionId: "a", before: 5, page: { runs: [], requests: [], older: null, entries: [{ ...agent, id: "earlier" }, agent] } });
+  expect(history.transcripts.get("a")!.ids).toEqual(["earlier","e2","agent"]);
+  expect(history.transcripts.get("a")!.byId.get("agent")?.text).toBe("One two");
+});
+
+test("a history result from before a repair cannot skip the intervening page", () => {
+  const repaired = play({ type: "loaded", workspace: { ...workspace, older: { a: 10 }, sequence: 12 } });
+  const page = { runs: [], requests: [], older: null, entries: [{ ...workspace.entries[0]!, id: "ancient" }] };
+  expect(reduce(repaired, { type: "history", discussionId: "a", before: 5, page })).toBe(repaired);
+});
+
+test("repair marks a missed background reply unread exactly once", () => {
+  const entry = { ...workspace.entries[0]!, role: "agent" as const, discussionId: "b", id: "background" };
+  const initial = reduce(initialState, { type: "loaded", workspace: { ...workspace, entries: [entry] } });
+  expect(initial.unread.size).toBe(0);
+  const loaded: Action = { type: "loaded", workspace: { ...workspace, sequence: 8, entries: [{ ...entry, text: "More" }] } };
+  const repaired = reduce(initial, loaded);
+  expect(repaired.unread).toEqual(new Set(["b"]));
+  const read = reduce(reduce(repaired, { type: "selected", discussionId: "b" }), { type: "selected", discussionId: "a" });
+  expect(reduce(read, loaded).unread.size).toBe(0);
 });

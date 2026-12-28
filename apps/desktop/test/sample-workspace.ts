@@ -1,0 +1,30 @@
+import type { Discussion, WorkspaceSnapshot } from "@octave/contracts";
+
+export const discussion = (id: string, more: Partial<Discussion> = {}): Discussion => ({ id, title: id, isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null, ...more });
+export const workspace: WorkspaceSnapshot = {
+  sequence: 0,
+  projects: [{ id: "p", name: "P", color: "#000000", agentOverride: null }],
+  discussions: [discussion("a"), discussion("b", { homeProjectId: "q" }), discussion("c")],
+  older: { a: 5, b: null, c: null },
+  entries: [{ id: "e2", discussionId: "a", runId: "r2", role: "user", text: "Newer" }],
+  runs: [],
+  requests: [],
+  drafts: {},
+  comments: [],
+  codeComments: [],
+  designComments: [],
+  implementations: [],
+  repositories: [],
+  steers: [],
+  quotas: [],
+  decisions: [],
+  briefs: {},
+  briefWork: { updates: [], drafts: [], revisions: [] },
+  ideas: { notes: [], links: [], suggestions: [], paneWidth: 360 },
+  designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 },
+  sidebarWidth: 246,
+  catalog: { backends: [] },
+  defaultAgent: null,
+  pinnedModels: [],
+  memorySettings: { isCapturing: true, backgroundTokens: 0 },
+};

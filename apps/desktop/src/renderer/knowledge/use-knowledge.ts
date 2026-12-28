@@ -1,4 +1,7 @@
-import type { AgentDefault, Discussion, KnowledgeEdit, KnowledgeItem, KnowledgePreview, KnowledgeRef, MemoryResults, WorkspaceSnapshot } from "@octave/contracts";
+import { useWorkspaceStore } from "../workspace.ts";
+import { draftOf, useEntryIds, useRuns } from "../conversation/selectors.ts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import type { AgentDefault, Discussion, KnowledgeEdit, KnowledgeItem, KnowledgePreview, KnowledgeRef, MemoryResults } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { messageOf } from "../draft-message.ts";
 import type { DiscussionPanes } from "../panes.ts";
@@ -32,7 +35,7 @@ const pause = 250;
 
 interface PreviewOptions {
   discussion: Discussion;
-  workspace: WorkspaceSnapshot;
+  workspace: Pick<WorkspaceData, "comments" | "codeComments" | "decisions">;
   agent: AgentDefault;
   memoryVersion: number;
   disabled: boolean;
@@ -46,8 +49,10 @@ export function usePreview({ discussion, workspace, agent, memoryVersion, disabl
   const [preview, setPreview] = useState<KnowledgePreview>();
   const [problem, setProblem] = useState<Rejection | "failed">();
   const [look, setLook] = useState(0);
-  const text = messageOf(workspace, id);
-  const last = workspace.runs.findLast(({ discussionId }) => discussionId === id);
+  const ids = useEntryIds(id);
+  const draft = useWorkspaceStore(draftOf(id));
+  const text = messageOf(workspace, ids, id, draft);
+  const last = useRuns(id).at(-1);
   const lastText = useRef(text);
 
   useEffect(() => {
@@ -81,7 +86,7 @@ export interface Notice {
 }
 
 /** Changes knowledge, and says what happened. */
-export function useEdits({ discussionId, preview, projects, reload }: { discussionId: string; preview: KnowledgePreview | undefined; projects: WorkspaceSnapshot["projects"]; reload: () => void }) {
+export function useEdits({ discussionId, preview, projects, reload }: { discussionId: string; preview: KnowledgePreview | undefined; projects: WorkspaceData["projects"]; reload: () => void }) {
   const [notice, setNotice] = useState<Notice>();
   const [isSaving, setIsSaving] = useState(false);
   const save = async (item: KnowledgeItem, edit: KnowledgeEdit, revision = item.revision) => {

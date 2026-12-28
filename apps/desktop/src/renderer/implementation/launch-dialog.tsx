@@ -1,5 +1,6 @@
+import type { WorkspaceData } from "../workspace-state.ts";
 import { useAttachments } from "../attachments.tsx";
-import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type LaunchSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type LaunchSource } from "@octave/contracts";
 import { useRef, useState } from "react";
 import { AgentFields, describeAgent, problems } from "../agent-choice.tsx";
 import { Dialog, Icon } from "../controls.tsx";
@@ -18,7 +19,7 @@ interface LaunchDialogProps {
   intent: LaunchIntent;
   /** Applies unless another one is chosen here. */
   agent: AgentDefault;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   disabled: boolean;
   onLaunched: (discussionId: string) => void;
   onClose: () => void;

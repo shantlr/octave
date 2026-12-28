@@ -1,3 +1,5 @@
+import { sessionStatus } from "./session-status.ts";
+import { useWorkspaceStore } from "./workspace.ts";
 import type { SessionButton } from "./session-selection.tsx";
 import type { Discussion } from "@octave/contracts";
 import { useId, useState, type ReactNode } from "react";
@@ -5,26 +7,24 @@ import { Icon } from "./controls.tsx";
 
 interface Props {
   parent: Discussion;
-  hasUnread: boolean;
   sessionButton: SessionButton;
   actions: (discussion: Discussion) => ReactNode;
   sessions: Discussion[];
-  active: Discussion[];
   selectedId: string | undefined;
   onSelect: (id: string) => void;
   render: (discussion: Discussion) => ReactNode;
   children: (selectParent: () => void, collapsed?: boolean, representsSelection?: boolean) => ReactNode;
 }
 
-export function SessionGroup({ parent, hasUnread, actions, sessionButton, sessions, active, selectedId, onSelect, render, children }: Props) {
+export function SessionGroup({ parent, actions, sessionButton, sessions, selectedId, onSelect, render, children }: Props) {
   const id = useId();
   // A new launch or the last merge resets a manual toggle. Run updates do not.
-  const key = active.map(({ id }) => id).sort().join(",");
+  const key = useWorkspaceStore(state => sessions.filter(item => sessionStatus(state).active.has(item.id)).map(item => item.id).sort().join(","));
   const [toggle, setToggle] = useState<{ key: string; open: boolean }>();
   if (toggle && toggle.key !== key) setToggle(undefined);
-  const open = toggle?.open ?? active.length > 0;
+  const open = toggle?.open ?? key.length > 0;
   function selectParent() {
-    if (!open && hasUnread) setToggle({ key, open: true });
+    if (!open && sessionStatus(useWorkspaceStore.getState()).summaries.get(parent.id) === "New") setToggle({ key, open: true });
     onSelect(parent.id);
   }
   if (!sessions.length) return <div className="session-row" data-group-end>{children(selectParent)}{actions(parent)}</div>;

@@ -4,6 +4,8 @@
 
 **Stack decision** — Electron, TypeScript, React, Vite, pnpm, SQLite, Vitest and Playwright. Begin with [M0 desktop isolation](M0.md), then build the [working discussion milestone](core.md). The process layout and library choices beyond that stack are recommendations.
 
+See [Renderer state](renderer-state.md) for state ownership, selectors, updates and render measurements.
+
 ## What development should feel like
 
 Imagine using Octave to direct two agents working on Octave itself.

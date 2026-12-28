@@ -1,4 +1,5 @@
-import { findSelectionProblem, maxGoalLength, maxMessageLength, resolveAgent, type AgentDefault, type AgentSelection, type WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "./workspace-state.ts";
+import { findSelectionProblem, maxGoalLength, maxMessageLength, resolveAgent, type AgentDefault, type AgentSelection } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAttachments } from "./attachments.tsx";
 import { Dialog } from "./controls.tsx";
@@ -13,7 +14,7 @@ import "./new-discussion.css";
 const switchMode = { key: "i", mod: true };
 
 interface Props {
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   initialProjectId: string;
   problem: string;
   coreStopped: boolean;

@@ -1,3 +1,5 @@
+import { sessionStatus } from "./session-status.ts";
+import { useWorkspaceStore } from "./workspace.ts";
 import type { Discussion } from "@octave/contracts";
 import { useRef, useState, type MouseEvent } from "react";
 import { closeSession } from "./session-close.tsx";
@@ -10,7 +12,7 @@ export type SessionButton = (id: string, open: () => void) => {
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 };
 
-export function useSessionSelection(openSessions: Discussion[], busy: ReadonlySet<string>, stopped: boolean) {
+export function useSessionSelection(openSessions: Discussion[], stopped: boolean) {
   const [selected, setSelected] = useState(new Set<string>());
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
@@ -65,7 +67,7 @@ export function useSessionSelection(openSessions: Discussion[], busy: ReadonlySe
     const running: string[] = [];
     const failed: string[] = [];
     for (const { id, title } of sessions) {
-      const outcome = busy.has(id) ? "running" : await closeSession(id);
+      const outcome = sessionStatus(useWorkspaceStore.getState()).busy.has(id) ? "running" : await closeSession(id);
       if (outcome === "running") running.push(title);
       if (outcome === "failed") failed.push(title);
     }

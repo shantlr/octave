@@ -12,7 +12,7 @@ export function useReplyKnowledge(discussionId: string | undefined, memoryVersio
     if (discussionId === undefined) return;
     let isCurrent = true;
     // After a failure, the last answer stays until the next change.
-    void window.octave.memory.getReplies(discussionId).then((replies) => isCurrent && setLoaded({ discussionId, replies }), () => {});
+    void window.octave.memory.getReplies(discussionId).then((replies) => isCurrent && setLoaded(replies.length ? { discussionId, replies } : undefined), () => {});
     return () => {
       isCurrent = false;
     };

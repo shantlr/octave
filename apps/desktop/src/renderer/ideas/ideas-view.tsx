@@ -1,4 +1,5 @@
-import { ideaTitle, matchesSearch, type Idea, type Project, type WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import { ideaTitle, matchesSearch, type Idea, type Project } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
 import { sendKey } from "../shortcuts.ts";
@@ -12,7 +13,7 @@ const newId = () => `idea-${crypto.randomUUID()}`;
 interface IdeasViewProps {
   project: Project;
   ideaId: string | undefined;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   control: IdeasControl;
   coreStopped: boolean;
   problem: string;
@@ -185,14 +186,14 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
   );
 }
 
-function describeOrigin({ sources }: Idea, { discussions }: WorkspaceSnapshot) {
+function describeOrigin({ sources }: Idea, { discussions }: WorkspaceData) {
   const [first, ...others] = sources;
   if (!first) return "Personal note";
   const title = discussions.find(({ id }) => id === first.discussionId)?.title ?? "";
   return others.length > 0 ? `${title} and ${others.length} more` : title;
 }
 
-function Around({ note, workspace, control, coreStopped }: { note: Idea; workspace: WorkspaceSnapshot; control: IdeasControl; coreStopped: boolean }) {
+function Around({ note, workspace, control, coreStopped }: { note: Idea; workspace: WorkspaceData; control: IdeasControl; coreStopped: boolean }) {
   const started = workspace.ideas.links.filter(({ ideaId }) => ideaId === note.id).map(({ discussionId }) => discussionId);
   if (note.sources.length === 0 && started.length === 0) return null;
   return (

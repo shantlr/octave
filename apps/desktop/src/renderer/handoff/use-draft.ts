@@ -1,4 +1,6 @@
-import { briefSections, type AgentSelection, type Brief, type BriefDraft, type BriefResults, type WorkspaceSnapshot } from "@octave/contracts";
+import { useRuns } from "../conversation/selectors.ts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import { briefSections, type AgentSelection, type Brief, type BriefDraft, type BriefResults } from "@octave/contracts";
 import { useEffect, useEffectEvent, useState } from "react";
 import { ensureSaved } from "../ideas/written-notes.ts";
 import { describeProblem } from "./words.ts";
@@ -11,7 +13,7 @@ const requested = new Map<string, { id: string; inputs: string }>();
 
 interface DraftOptions {
   discussionId: string;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   brief: Brief;
   agent: AgentSelection | null;
   draft: BriefDraft | undefined;
@@ -24,7 +26,8 @@ export function useDraft({ discussionId, workspace, brief, agent, draft, onGener
   const [problem, setProblem] = useState("");
   const [isStarting, setIsStarting] = useState(false);
   const selection = chosen ?? agent;
-  const { runs, decisions, catalog, ideas } = workspace;
+  const runs = useRuns(discussionId);
+  const { decisions, catalog, ideas } = workspace;
   const { excludedDecisionIds, includedNoteIds } = brief;
 
   // Compare by value so reopening the dialog with the same records is safe.

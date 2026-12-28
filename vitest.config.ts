@@ -2,7 +2,7 @@ import { availableParallelism } from "node:os";
 import { configDefaults, defineConfig } from "vitest/config";
 
 // New files stay in integration until we know they can run without external programs.
-const all = ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts"];
+const all = ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "apps/*/test/**/*.test.tsx"];
 const fast = [
   "packages/contracts/test/**/*.test.ts",
   "packages/core/test/{brief*,comments,core,design-comments,decision-evidence,designs,discussion-handoff,ideas,pricing,provider-switch,steering,store,suggest,usage,workspace}.test.ts",

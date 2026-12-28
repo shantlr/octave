@@ -1,4 +1,5 @@
-import type { IdeaSuggestion, Project, WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import type { IdeaSuggestion, Project } from "@octave/contracts";
 import { useState } from "react";
 import { Dialog } from "../controls.tsx";
 import { Sources } from "./links.tsx";
@@ -6,7 +7,7 @@ import type { IdeasControl } from "./use-ideas.ts";
 
 interface SuggestionsProps {
   project: Project;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   control: IdeasControl;
   coreStopped: boolean;
   onIdeas: () => void;
@@ -89,7 +90,7 @@ interface RowProps {
   suggestion: IdeaSuggestion;
   isChosen: boolean;
   disabled: boolean;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   onChoose: () => void;
   onDismiss: () => void;
   onRestore: () => void;

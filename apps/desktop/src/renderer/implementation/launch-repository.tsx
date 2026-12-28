@@ -1,4 +1,5 @@
-import type { ProjectRepository, WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import type { ProjectRepository } from "@octave/contracts";
 import { useRef, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { repositoryProblems } from "../review/review-text.ts";
@@ -9,7 +10,7 @@ import { shortCommit } from "./words.ts";
 
 const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function useLaunchRepository(workspace: WorkspaceSnapshot, projectIds: string[]) {
+export function useLaunchRepository(workspace: WorkspaceData, projectIds: string[]) {
   const repositories = workspace.repositories.filter(({ projectId }) => projectIds.includes(projectId));
   const [chosenId, setChosenId] = useState(() => workspace.implementations.findLast(({ repositoryId }) => repositories.some(({ id }) => id === repositoryId))?.repositoryId);
   const repository = repositories.length === 1 ? repositories[0] : repositories.find(({ id }) => id === chosenId);

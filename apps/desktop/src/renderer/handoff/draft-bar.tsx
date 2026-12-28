@@ -1,11 +1,12 @@
+import type { WorkspaceData } from "../workspace-state.ts";
 import { AgentPicker } from "../ui/agent-picker.tsx";
-import type { AgentSelection, BriefDraft, BriefResults, WorkspaceSnapshot } from "@octave/contracts";
+import type { AgentSelection, BriefDraft, BriefResults } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import { ReplyDetails } from "../reply-details.tsx";
 import { describeFailure, describeInput, describeProblem, isRunning, isShortened } from "./words.ts";
 
 interface DraftBarProps {
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceData;
   agent: AgentSelection | null;
   onAgent: (agent: AgentSelection) => void;
   inspected: Extract<BriefResults["brief.inspect"], { status: "loaded" }> | undefined;

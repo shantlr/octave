@@ -1,7 +1,9 @@
+import { useWorkspaceStore } from "../workspace.ts";
+import { entryOf, useEntryOrder, useRequests } from "./selectors.ts";
 import { Check } from "./check.tsx";
 import type { useThreadScroll } from "./use-thread-scroll.ts";
 import { GeneratedImages, useGeneratedImages } from "../file-preview.tsx";
-import { isLive, type AgentDefault, type AgentSelection, type Decision, type Entry, type PassageComment, type PermissionRequest, type Run, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run } from "@octave/contracts";
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import icon from "../../../../../docs/brand/octave-app-icon.svg";
 import { describeAgent, explainRejection, failures } from "../agent-choice.tsx";
@@ -13,7 +15,6 @@ import type { DiscussionActivity } from "./activity.ts";
 
 interface ThreadProps {
   discussionId: string;
-  workspace: WorkspaceSnapshot;
   activity: DiscussionActivity;
   thread: ReturnType<typeof useThreadScroll>;
   comments: PassageComment[];
@@ -26,11 +27,14 @@ interface ThreadProps {
   afterRun: (id: string | null) => ReactNode;
 }
 
-export function MessageThread({ discussionId: id, workspace, activity, thread, comments, agent, coreStopped, blocked, afterReply, footer, afterRun }: ThreadProps) {
+export function MessageThread({ discussionId: id, activity, thread, comments, agent, coreStopped, blocked, afterReply, footer, afterRun }: ThreadProps) {
+  const catalog = useWorkspaceStore(state => state.workspace!.catalog);
   const { runs, pending, live, isSettling, backendName } = activity;
-  const entries = useMemo(() => Map.groupBy(workspace.entries.filter(({ discussionId }) => discussionId === id), ({ runId }) => runId), [workspace.entries, id]);
-  const requests = useMemo(() => Map.groupBy(workspace.requests.filter(({ discussionId }) => discussionId === id), (request) => request.afterEntryId ?? entries.get(request.runId)?.[0]?.id), [workspace.requests, id, entries]);
-  const pictures = useGeneratedImages(id, runs.findLast((run) => run.agent.backendId === "codex" && !isLive(run.status))?.id, entries);
+  const ordered = useEntryOrder(id);
+  const entries = useMemo(() => Map.groupBy(ordered, ({ runId }) => runId), [ordered]);
+  const ownRequests = useRequests(id);
+  const requests = useMemo(() => Map.groupBy(ownRequests, (request) => request.afterEntryId ?? entries.get(request.runId)?.[0]?.id), [ownRequests, entries]);
+  const pictures = useGeneratedImages(id, runs.findLast((run) => run.agent.backendId === "codex" && !isLive(run.status))?.id);
   const commentsByEntry = useMemo(() => Map.groupBy(comments, ({ entryId }) => entryId), [comments]);
 
   return (
@@ -42,7 +46,7 @@ export function MessageThread({ discussionId: id, workspace, activity, thread, c
           <article data-run={run.id}>
             {entries.get(run.id)?.map((entry, _index, all) => (
               <Fragment key={entry.id}>
-                <EntryView entry={entry} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(workspace.catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
+                <EntryView entryId={entry.id} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
                 {requests.get(entry.id)?.map((request) => (
                   <Permission key={request.id} request={request} disabled={coreStopped} onToggle={thread.preservePosition} />
                 ))}
@@ -55,7 +59,7 @@ export function MessageThread({ discussionId: id, workspace, activity, thread, c
             <GeneratedImages paths={pictures.get(run.id)} />
             {!isLive(run.status) && entries.get(run.id)?.some(({ role }) => role === "agent") && footer(run.id)}
             {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
-            <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.text : undefined} agent={agent} coreStopped={coreStopped || blocked} />
+            <RunState run={run} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.prompt : undefined} agent={agent} coreStopped={coreStopped || blocked} />
           </article>
           {afterRun(run.id)}
         </Fragment>
@@ -65,7 +69,7 @@ export function MessageThread({ discussionId: id, workspace, activity, thread, c
 }
 
 interface EntryViewProps {
-  entry: Entry;
+  entryId: string;
   run: Run;
   /** The end of the reply. The details of its usage cover all of its parts. */
   isLast: boolean;
@@ -76,7 +80,9 @@ interface EntryViewProps {
 }
 
 /** Only the growing reply is drawn again while text arrives, however long the discussion is. */
-const EntryView = memo(function EntryView({ entry, run, isLast, onHold, comments, agentName, backendName }: EntryViewProps) {
+const EntryView = memo(function EntryView({ entryId, run, isLast, onHold, comments, agentName, backendName }: EntryViewProps) {
+  const entry = useWorkspaceStore(entryOf(run.discussionId, entryId));
+  if (!entry) return null;
   if (entry.role === "user") {
     return (
       <div className="request" data-message={entry.id}>

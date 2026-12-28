@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-const usage = "pnpm check [file.test.ts ...] [--scenario name ...] [--grep pattern] [--headed] [--finish [--live name ...]]";
+const usage = "pnpm check [file.test.ts|file.test.tsx ...] [--scenario name ...] [--grep pattern] [--headed] [--finish [--live name ...]]";
 
 export function checkPlan(args: string[]) {
   const { positionals, values } = parseArgs({
@@ -18,7 +18,7 @@ export function checkPlan(args: string[]) {
   const files = [...new Set(positionals)];
   const scenarios = [...new Set(values.scenario)];
   const live = [...new Set(values.live)];
-  if (files.some((file) => !file.endsWith(".test.ts") || file.startsWith("-"))) throw new Error("Specify focused test files ending in .test.ts.");
+  if (files.some((file) => !/\.test\.tsx?$/.test(file) || file.startsWith("-"))) throw new Error("Specify focused test files ending in .test.ts or .test.tsx.");
   if (values.grep !== undefined && !values.grep.trim()) throw new Error("Specify a nonempty Electron test pattern.");
   if (values.headed && !scenarios.length && !values.grep) throw new Error("--headed needs --scenario or --grep.");
   if (live.length && !values.finish) throw new Error("Live checks require --finish.");

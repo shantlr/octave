@@ -1,4 +1,5 @@
-import type { BackgroundRequest, BackgroundSkip, MemorySettings, MemoryUsage, WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import type { BackgroundRequest, BackgroundSkip, MemorySettings, MemoryUsage } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Select } from "../select.tsx";
 import { formatCount, formatTokens } from "../usage-text.ts";
@@ -25,7 +26,7 @@ function describeTokens({ status, tokens, countedTokens }: BackgroundRequest) {
 }
 
 /** For the whole profile. Looking at the numbers uses no agent. */
-export function MemorySettingsPage({ workspace, memoryVersion, disabled }: { workspace: WorkspaceSnapshot; memoryVersion: number; disabled: boolean }) {
+export function MemorySettingsPage({ workspace, memoryVersion, disabled }: { workspace: WorkspaceData; memoryVersion: number; disabled: boolean }) {
   const { isCapturing, backgroundTokens } = workspace.memorySettings;
   const [isSaving, setIsSaving] = useState(false);
   const [problem, setProblem] = useState("");
@@ -84,7 +85,7 @@ export function MemorySettingsPage({ workspace, memoryVersion, disabled }: { wor
   );
 }
 
-function Usage({ usage: { background, latest, waitingMessages, lastSkip, replies }, workspace }: { usage: MemoryUsage; workspace: WorkspaceSnapshot }) {
+function Usage({ usage: { background, latest, waitingMessages, lastSkip, replies }, workspace }: { usage: MemoryUsage; workspace: WorkspaceData }) {
   const { isCapturing, backgroundTokens } = workspace.memorySettings;
   const isOn = isCapturing && backgroundTokens > 0;
   return (

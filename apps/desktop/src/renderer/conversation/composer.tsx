@@ -1,3 +1,5 @@
+import { useWorkspaceStore } from "../workspace.ts";
+import { draftOf } from "./selectors.ts";
 import { createPortal } from "react-dom";
 import { AgentPicker } from "../ui/agent-picker.tsx";
 import { useAttachments } from "../attachments.tsx";
@@ -19,7 +21,6 @@ interface ComposerProps {
   agent: AgentDefault;
   projectAgent: AgentDefault;
   catalog: AgentCatalog;
-  draft: string;
   passageDraft: PassageDraft;
   codeComments: CodeComment[];
   /** Goes along with every message. */
@@ -35,22 +36,22 @@ interface ComposerProps {
   quotas: AgentQuota[];
   coreStopped: boolean;
   isNew: boolean;
-  onDraft: (text: string) => void;
-  onDraftSent: (text: string) => void;
 }
 
-export function Composer({ replySlot, permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+export function Composer({ replySlot, permissions, discussion, agent, projectAgent, catalog, quotas, passageDraft, codeComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew }: ComposerProps) {
   const discussionId = discussion.id;
+  const draft = useWorkspaceStore(draftOf(discussionId));
+  const dispatch = useWorkspaceStore(state => state.dispatch);
   const { live, pending, workerName, isSettling } = activity;
-  const [problem, setProblem] = useState("");
+  const [sendProblem, setProblem] = useState("");
+  const editDraft = useWorkspaceStore(state => state.editDraft);
+  const failed = useWorkspaceStore(state => state.failedDrafts.has(discussionId));
+  const problem = sendProblem || (failed ? "Your last change was not saved." : "");
   const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
 
   const change = (text: string) => {
-    onDraft(text);
-    window.octave.saveDraft(discussionId, text).then(
-      () => setProblem(""),
-      () => setProblem("Your last change was not saved."),
-    );
+    if (sendProblem) setProblem("");
+    void editDraft(discussionId, text);
   };
 
   const attachments = useAttachments(message, draft, maxMessageLength, change, coreStopped || isEditing);
@@ -85,7 +86,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         if (result.status === "rejected") return setProblem(explainRejection(result));
       } else return;
       setProblem("");
-      onDraftSent(draft);
+      dispatch({ type: "draft-sent", discussionId, text: draft });
     } catch {
       setProblem("Your message was not sent.");
     } finally {

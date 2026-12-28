@@ -1,9 +1,10 @@
-import type { Implementation, WorkspaceSnapshot } from "@octave/contracts";
+import type { WorkspaceData } from "../workspace-state.ts";
+import type { Implementation } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import { describeStatus, describeWorker } from "./words.ts";
 
 /** Implementations that exist already for a brief, so nobody starts one twice without knowing. */
-export function StartedFrom({ implementations, workspace, onOpen }: { implementations: Implementation[]; workspace: WorkspaceSnapshot; onOpen: (discussionId: string) => void }) {
+export function StartedFrom({ implementations, workspace, onOpen }: { implementations: Implementation[]; workspace: WorkspaceData; onOpen: (discussionId: string) => void }) {
   return (
     <section className="started-from" aria-label="Started from this brief">
       <h4>Started from this brief</h4>

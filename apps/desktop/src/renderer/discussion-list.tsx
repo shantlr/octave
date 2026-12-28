@@ -1,16 +1,14 @@
 import type { SessionButton } from "./session-selection.tsx";
 import { useShortcuts } from "./ui/keys.ts";
-import type { Discussion, Implementation } from "@octave/contracts";
+import type { Discussion } from "@octave/contracts";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { isActiveImplementation } from "./implementation/words.ts";
 import { SessionGroup } from "./session-group.tsx";
 
 interface Props {
   onOrder: (ids: string[]) => void;
   discussions: Discussion[];
-  byDiscussion: ReadonlyMap<string, Implementation>;
-  hasUnreadImplementation: (id: string) => boolean;
+  parents: ReadonlyMap<string, string | null>;
   order: string[] | undefined;
   onSelect: (id: string) => void;
   selectedId: string | undefined;
@@ -60,15 +58,15 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   }
 }
 
-export function DiscussionList({ onOrder, discussions, byDiscussion, hasUnreadImplementation, order, selectedId, onSelect, actions, sessionButton, children }: Props) {
+export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, sessionButton, children }: Props) {
   const positions = new Map(order?.map((id, index) => [id, index]));
   // Only rank current members. New discussions precede the saved order.
   const ordered = discussions.toSorted((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
   const members = new Set(ordered.map(({ id }) => id));
   // Keep standalone work and sessions whose brainstorm is closed in the root list.
   const groups = Map.groupBy(ordered, ({ id }) => {
-    const parent = byDiscussion.get(id)?.planningDiscussionId;
-    return parent && members.has(parent) && !byDiscussion.has(parent) ? parent : null;
+    const parent = parents.get(id);
+    return parent && members.has(parent) && !parents.has(parent) ? parent : null;
   });
   const rows = groups.get(null) ?? [];
   const list = useRef<HTMLUListElement>(null);
@@ -114,16 +112,13 @@ export function DiscussionList({ onOrder, discussions, byDiscussion, hasUnreadIm
         const held = drag?.from === index;
         const shift = rowOffset(index, drag);
         const sessions = groups.get(discussion.id) ?? [];
-        const active = sessions.filter(({ id }) => isActiveImplementation(byDiscussion.get(id)!));
         return (
           <li key={discussion.id} className={held ? "held" : undefined} style={{ transform: shift ? `translateY(${shift}px)` : undefined }}>
             <SessionGroup
               parent={discussion}
-              hasUnread={hasUnreadImplementation(discussion.id)}
               actions={actions}
               sessionButton={sessionButton}
               sessions={sessions}
-              active={active}
               selectedId={selectedId}
               onSelect={onSelect}
               render={children}
