@@ -43,7 +43,8 @@ const researchOptions = {
 const claudeCode: Provider = {
   backendId: "claude-code",
   packageName: "@agentclientprotocol/claude-agent-acp",
-  env: {},
+  // The most that it accepts. It says nothing while it tries again, but the turn that began goes on by itself after a short outage.
+  env: { CLAUDE_CODE_MAX_RETRIES: "15" },
   options: { model: "model", thinking: "effort", mode: "mode" },
   mode: "default",
   planPool: "plan",

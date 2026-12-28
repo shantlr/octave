@@ -127,6 +127,8 @@ export class Capture {
         }
         case "steer.changed": {
           const { id, discussionId, runId, text, status } = change.steer;
+          // It is no message to an agent yet. What takes its place will be.
+          if (status === "queued") break;
           if (status === "pending") this.#ledger.add({ submissionId: id, discussionId, runId, entryId: null, text, isPrompt: false, isGenerated: false, wasOff: !this.#isOn });
           else if (this.#ledger.setStatus(id, status)) this.#processReports(discussionId);
           break;

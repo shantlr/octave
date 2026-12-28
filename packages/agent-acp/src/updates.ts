@@ -1,6 +1,8 @@
 import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { ContentBlock, SessionUpdate, type ToolCallUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import type { BackendId } from "./backends.ts";
+import { effectOf } from "./effects.ts";
 import type { SessionEvent } from "./events.ts";
 
 /** Known to Octave in another way, private, or only useful inside the adapter. */
@@ -21,6 +23,7 @@ export interface UpdateCounts {
 export class Updates {
   readonly #emit: (event: SessionEvent) => void;
   readonly #cwd: string;
+  readonly #backendId: BackendId;
   readonly #calls = new Map<string, ToolCallUpdate>();
   readonly #activities = new Map<string, SessionEvent>();
   readonly #messages = new Map<string, string>();
@@ -29,8 +32,9 @@ export class Updates {
   #lastMessageId: string | undefined;
   readonly counts: UpdateCounts = { received: 0, duplicates: 0, ignored: 0 };
 
-  constructor(emit: (event: SessionEvent) => void, cwd: string) {
+  constructor(emit: (event: SessionEvent) => void, cwd: string, backendId: BackendId) {
     this.#emit = emit;
+    this.#backendId = backendId;
     this.#cwd = cwd;
   }
 
@@ -69,7 +73,7 @@ export class Updates {
     const call = { ...this.#calls.get(update.toolCallId), ...given } as ToolCallUpdate;
     this.#calls.set(update.toolCallId, call);
     const status = call.status === "completed" ? "completed" : call.status === "failed" || call.status === "cancelled" ? "failed" : "running";
-    const event: SessionEvent = { type: "activity", activityId: call.toolCallId, tool: call.name ?? call.kind ?? "tool", title: shortenPaths(call.title ?? "", this.#cwd).slice(0, 500), status };
+    const event: SessionEvent = { type: "activity", activityId: call.toolCallId, tool: call.name ?? call.kind ?? "tool", title: shortenPaths(call.title ?? "", this.#cwd).slice(0, 500), status, effect: effectOf(call, this.#backendId) };
     if (isDeepStrictEqual(this.#activities.get(call.toolCallId), event)) {
       this.counts.duplicates += 1;
       return;

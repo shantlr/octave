@@ -148,6 +148,8 @@ test("steering: a read message counts, an uncertain and a returned one never do,
   connection.say();
   const lost = app.steer(connection, "lost", "Remove the search field completely");
   connection.settle("lost", "steer-uncertain");
+  // Until the person decides about it, later messages stay in Octave.
+  app.core.handle({ type: "steer.resolve", steerId: "lost", choice: "discard" });
   const back = app.steer(connection, "back", "Colour every project icon red");
   connection.settle("back", "steer-returned");
   const read = app.steer(connection, "read", "Keep the project order stable");

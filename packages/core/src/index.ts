@@ -5,6 +5,7 @@ export * from "./agent.ts";
 export { isSteerMessage, type SteerableConnection, type SteerableMessage, type SteerMessage, type SteerUpdate } from "./steering.ts";
 export { sampleCatalog, sampleSelection } from "./sample-catalog.ts";
 export type { ImplementationWorkspace } from "./implementations/implementations.ts";
+export { OwnedProcesses } from "./implementations/owned-processes.ts";
 export type { WorktreeBinding } from "./worktrees/index.ts";
 export { StartupError, type StartupErrorCode } from "./errors.ts";
 export { downloadPrices } from "./pricing/litellm.ts";

@@ -1,5 +1,5 @@
-import type { BackgroundCheck, AgentSelection, RunFailure, RunUsage } from "@octave/contracts";
-import type { SteerUpdate } from "@octave/core";
+import type { BackgroundCheck, AgentSelection, RunFailure, RunOutage, RunUsage } from "@octave/contracts";
+import type { SteerUpdate, ToolEffect } from "@octave/core";
 
 export { backendIds, type BackendId } from "./backends.ts";
 
@@ -10,15 +10,17 @@ export type { SteerUpdate };
 export type SessionEvent =
   | SteerUpdate
   | { type: "text"; text: string; startsMessage?: boolean }
-  | { type: "permission"; canAllowSession?: boolean; key: string; title: string; detail: string }
+  | { type: "permission"; canAllowSession?: boolean; key: string; title: string; detail: string; activityId?: string }
   /** Nobody can answer this request any more. */
   | { type: "permission-expired"; key: string }
   /** What a later run can continue, and what it really uses. Sent again when the backend changes it. */
   | { type: "session"; providerSessionId: string; selection: Selection }
   /** Sent again with the same ID when it changes. `tool` is the backend's own name for it. */
-  | { type: "activity"; check?: BackgroundCheck; activityId: string; tool: string; title: string; status: "running" | "completed" | "failed" }
+  | { type: "activity"; check?: BackgroundCheck; activityId: string; tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
   /** Something only this backend has, such as a plan or a subagent, as it sent it. */
   | { type: "native"; name: string; payload: unknown }
+  /** The agent lost its provider and tries again by itself, or has it back. */
+  | { type: "connection"; state: Extract<RunOutage["state"], "lost"> | "connected" }
   | { type: "usage"; usage: RunUsage }
   /** The end of one turn. A session has more than one only when a message during a turn started the next. */
   | { type: "ended"; end: SessionEnd };

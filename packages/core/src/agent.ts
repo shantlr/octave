@@ -1,11 +1,19 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunUsage, UsageSource } from "@octave/contracts";
+import type { BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunUsage, UsageSource } from "@octave/contracts";
 import { sampleDraft } from "./brief/sample.ts";
 import { sampleCatalog } from "./sample-catalog.ts";
 import type { SteerableConnection, SteerableMessage, SteerUpdate } from "./steering.ts";
 
-/** Messages of one connection are numbered from 1 without gaps. `completed`, `cancelled` and `failed` are final. */
+/**
+ * What it means when a tool was cut off.
+ * - `none`: it only reads, so it can run again.
+ * - `local`: whatever it left can be seen on this computer, and it can run again.
+ * - `unknown`: it could have done something elsewhere, or something that must not happen twice.
+ */
+export type ToolEffect = "none" | "local" | "unknown";
+
+/** Messages of one connection are numbered from 1 without gaps. `completed`, `cancelled`, `failed` and `paused` are final. */
 export type AgentMessage =
   /**
    * The backend's own ID for this session. It stays in the core and never reaches a window.
@@ -13,14 +21,18 @@ export type AgentMessage =
    */
   | { type: "session"; sequence: number; providerSessionId: string; effective: { modelId: string | null; thinkingId: string | null } | null }
   | { type: "text"; sequence: number; text: string; startsMessage?: boolean }
-  | { type: "activity"; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed" }
+  | { type: "activity"; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
   | { type: "usage"; sequence: number; usage: RunUsage }
   /** Something only this backend has, such as a plan or a subagent, in the backend's own form. Bounded, but not checked for private text. */
   | { type: "native"; sequence: number; name: string; payload: unknown }
-  | { type: "permission"; canAllowSession?: boolean; sequence: number; requestId: string; title: string; detail: string }
+  | { type: "permission"; canAllowSession?: boolean; sequence: number; requestId: string; title: string; detail: string; /** The tool that waits for it. */ activityId?: string }
   /** The agent no longer waits for this answer. */
   | { type: "request-expired"; sequence: number; requestId: string }
+  /** Whether the agent reaches its provider. `continues` when another program went on with the same work. */
+  | { type: "connection"; sequence: number; state: RunOutage["state"] | "connected"; continues?: true }
   | { type: "completed"; sequence: number }
+  /** Final. The work ended early, and going on by itself is not safe. */
+  | { type: "paused"; sequence: number; pause: RunPause }
   /** `isUnsent` when the prompt never left Octave. Without it, nobody knows. */
   | { type: "cancelled"; sequence: number; isUnsent?: true }
   | { type: "failed"; sequence: number; code: RunFailure; isUnsent?: true }

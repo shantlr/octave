@@ -88,6 +88,7 @@ export const runFailures = [
   "stopped-early",
   "backend-error",
   "workspace-unavailable",
+  "connection-lost",
 ] as const;
 /** Fixed codes, so provider messages stay out of the database and the diagnostics. */
 export type RunFailure = (typeof runFailures)[number];
@@ -137,7 +138,37 @@ export interface BackgroundCheck {
   exitCode?: number;
 }
 
+/**
+ * The agent has no connection to its provider. Octave keeps checking, and goes on by itself.
+ * - `unsent`: the message has not left Octave, and waits here.
+ * - `lost`: it broke while the agent worked.
+ */
+export interface RunOutage {
+  state: "unsent" | "lost";
+  /** When Octave noticed, as an ISO date. */
+  since: string;
+}
+
+/**
+ * Why Octave did not continue work that ended early.
+ * - `delivery-unknown`: nothing shows whether the agent got the message.
+ * - `action-unknown`: an action was under way that cannot be checked or safely repeated.
+ * - `not-stopped`: the old agent could still be working.
+ * - `no-session`: there is nothing that a new agent could continue.
+ * - `restart-limit`: the agent ended early again and again.
+ */
+export const pauseReasons = ["delivery-unknown", "action-unknown", "not-stopped", "no-session", "restart-limit"] as const;
+export interface RunPause {
+  reason: (typeof pauseReasons)[number];
+  /** What was under way, in the words of the agent. */
+  actions: string[];
+}
+
 export interface Run {
+  /** Only while the run is live. */
+  outage?: RunOutage;
+  /** Only for `interrupted`. */
+  pause?: RunPause;
   quickReplies?: string[];
   checks?: (BackgroundCheck & { afterEntryId: string })[];
   /** The permission mode of the live implementation connection, independent of later project changes. */

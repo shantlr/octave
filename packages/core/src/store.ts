@@ -1,7 +1,7 @@
 import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type ModelRef, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type SubmittedPrompt, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, sidebarWidths, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type SubmittedPrompt, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -29,6 +29,8 @@ export interface StoredSteer extends Omit<Steer, "status"> {
   status: Steer["status"] | "read";
   readerRunId: string | null;
   resolution: "edit" | "discard" | "resent" | null;
+  /** The agent that gets a queued message. */
+  selection: AgentSelection | null;
 }
 
 export interface StoredSession {
@@ -37,7 +39,7 @@ export interface StoredSession {
   providerSessionId: string | null;
 }
 
-const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, finished_ms AS finishedMs`;
+const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, finished_ms AS finishedMs, outage, pause`;
 const liveStatuses = `('streaming', 'waiting', 'stopping')`;
 const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval`;
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
@@ -48,7 +50,7 @@ const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS s
 
 const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text`;
 
-const steerColumns = `id, discussion_id AS discussionId, run_id AS runId, text, status`;
+const steerColumns = `id, discussion_id AS discussionId, run_id AS runId, text, status, hold`;
 const atPlace = `project_id = ? AND type = ? AND discussion_id IS ?`;
 const placeOf = (place: PromptPlace) => [place.projectId, place.type, place.type === "quick-fix" ? place.discussionId : null] as const;
 
@@ -285,19 +287,38 @@ export class Store {
   }
 
   /** Keeps the comments with the message instead of the draft. Returns the IDs of those that were in it. */
-  addSteer({ id, discussionId, runId, text }: Steer, draft: string, commentIds: string[]) {
-    this.#run(`INSERT INTO steers (id, discussion_id, run_id, text, draft, status) VALUES (?, ?, ?, ?, ?, 'pending')`, id, discussionId, runId, text, draft);
+  addSteer({ id, discussionId, runId, text, status }: Steer, draft: string, commentIds: string[], selection: AgentSelection | null = null) {
+    this.#run(`INSERT INTO steers (id, discussion_id, run_id, text, draft, status, selection) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, discussionId, runId, text, draft, status, selection && JSON.stringify(selection));
     const rows = this.#all(`UPDATE passage_comments SET steer_id = ? WHERE discussion_id = ? AND ${inDraft} AND id IN (SELECT value FROM json_each(?)) RETURNING id`, id, discussionId, JSON.stringify(commentIds)) as { id: string }[];
     return [...rows.map((row) => row.id), ...this.designComments.giveToSteer(discussionId, commentIds, id), ...this.review.giveToSteer(discussionId, commentIds, id)];
   }
 
   findSteer(id: string) {
-    return this.#get(`SELECT ${steerColumns}, draft, reader_run_id AS readerRunId, resolution FROM steers WHERE id = ?`, id) as StoredSteer | undefined;
+    const row = this.#get(`SELECT ${steerColumns}, draft, reader_run_id AS readerRunId, resolution, selection FROM steers WHERE id = ?`, id) as (Omit<StoredSteer, "selection" | "hold"> & { selection: string | null; hold: QueueHold | null }) | undefined;
+    return row && { ...readSteer(row), selection: parseJson<AgentSelection>(row.selection) };
+  }
+
+  /** Oldest first. */
+  queuedSteers(discussionId: string) {
+    return (this.#all(`SELECT ${steerColumns} FROM steers WHERE status = 'queued' AND resolution IS NULL AND discussion_id = ? ORDER BY rowid`, discussionId) as SteerRow[]).map(readSteer);
+  }
+
+  discussionsWithQueue() {
+    return (this.#all(`SELECT DISTINCT discussion_id AS id FROM steers WHERE status = 'queued' AND resolution IS NULL`) as { id: string }[]).map(({ id }) => id);
+  }
+
+  /** Whether the person still has to say what happens to a message that may have been read. */
+  hasUncertainSteer(discussionId: string) {
+    return this.#get(`SELECT 1 FROM steers WHERE status = 'uncertain' AND resolution IS NULL AND discussion_id = ?`, discussionId) !== undefined;
+  }
+
+  setSteerHold(id: string, hold: QueueHold | null) {
+    this.#run(`UPDATE steers SET hold = ? WHERE id = ?`, hold, id);
   }
 
   /** Oldest first, of one discussion or of all. */
   pendingSteers(discussionId?: string) {
-    return this.#all(`SELECT ${steerColumns} FROM steers WHERE status = 'pending' AND discussion_id = coalesce(?, discussion_id) ORDER BY rowid`, discussionId ?? null) as Steer[];
+    return (this.#all(`SELECT ${steerColumns} FROM steers WHERE status = 'pending' AND discussion_id = coalesce(?, discussion_id) ORDER BY rowid`, discussionId ?? null) as SteerRow[]).map(readSteer);
   }
 
   setSteerStatus(id: string, status: "returned" | "uncertain") {
@@ -409,6 +430,18 @@ export class Store {
 
   setRunStatus(id: string, status: RunStatus, failure: RunFailure | null = null) {
     this.#run(`UPDATE runs SET status = ?, failure = ?, finished_ms = ? WHERE id = ?`, status, failure, isLive(status) ? null : Date.now(), id);
+  }
+
+  setOutage(id: string, outage: RunOutage | null) {
+    this.#run(`UPDATE runs SET outage = ? WHERE id = ?`, outage && JSON.stringify(outage), id);
+  }
+
+  setPause(id: string, pause: RunPause) {
+    this.#run(`UPDATE runs SET pause = ? WHERE id = ?`, JSON.stringify(pause), id);
+  }
+
+  latestRunId(discussionId: string) {
+    return (this.#get(`SELECT id FROM runs WHERE discussion_id = ? ORDER BY rowid DESC LIMIT 1`, discussionId) as { id: string } | undefined)?.id;
   }
 
   setEffectiveAgent(id: string, agent: AgentSelection) {
@@ -671,7 +704,7 @@ export class Store {
       designComments: this.designComments.drafts(),
       repositories: this.review.repositories(),
       implementations: this.implementations.snapshot(),
-      steers: this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as Steer[],
+      steers: (this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as SteerRow[]).map(readSteer),
       quotas: this.quotas(),
       decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],
       briefs: this.briefs.briefs(),
@@ -719,14 +752,22 @@ export class Store {
   }
 }
 
+type SteerRow = Omit<Steer, "hold"> & { hold: QueueHold | null };
+
+function readSteer<Row extends { hold: QueueHold | null }>({ hold, ...steer }: Row): Omit<Row, "hold"> & Pick<Steer, "hold"> {
+  return { ...steer, ...(hold !== null && { hold }) };
+}
+
 function readRun(row: unknown): Run {
-  const { agent, effectiveAgent, usage, repliesJson, checksJson, finishedMs, ...run } = row as { repliesJson: string | null; checksJson: string | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage"> & { agent: string; effectiveAgent: string | null; usage: string | null };
+  const { agent, effectiveAgent, usage, repliesJson, checksJson, finishedMs, outage: outageJson, pause: pauseJson, ...run } = row as { outage: string | null; pause: string | null; repliesJson: string | null; checksJson: string | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage" | "outage" | "pause"> & { agent: string; effectiveAgent: string | null; usage: string | null };
   const quickReplies = parseJson<string[]>(repliesJson);
   const checks = parseJson<NonNullable<Run["checks"]>>(checksJson);
   if (checks && finishedMs !== null) {
     for (const check of checks) check.ended ??= finishedMs;
   }
-  return { ...run, ...(quickReplies && { quickReplies }), ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
+  const outage = parseJson<RunOutage>(outageJson);
+  const pause = parseJson<RunPause>(pauseJson);
+  return { ...run, ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
 }
 
 /** Runs from before the breakdown was kept only have their totals. */

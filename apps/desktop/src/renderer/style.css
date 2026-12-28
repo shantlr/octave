@@ -290,6 +290,15 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .pending-message, .undelivered { display: grid; justify-items: end; gap: 6px; margin-top: 24px; font-size: 15px; line-height: 1.6; }
 .pending-message .bubble { opacity: 0.6; }
 .pending-message small { font-size: 12px; color: var(--sub); }
+.queued { display: grid; gap: 18px; margin: 0 0 28px; }
+.queued .pending-message { margin-top: 0; }
+.queued .choices { display: flex; gap: 6px; }
+.queued .choices button { height: 30px; padding: 0 10px; font-size: 13px; }
+.status.outage { display: grid; gap: 2px; }
+.status.outage strong { color: var(--warning); font-weight: 600; }
+.status:has(.uncertain-actions) { flex-wrap: wrap; }
+.uncertain-actions { display: grid; justify-items: start; gap: 4px; flex-basis: 100%; }
+.uncertain-actions code { overflow-wrap: anywhere; color: var(--ink); }
 .undelivered { margin: 0 0 28px; }
 .undelivered .bubble { border: 1px dashed #b9bad3; background: var(--paper); }
 .undelivered .why { font-size: 13px; color: var(--warning); text-align: right; }

@@ -1,6 +1,9 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { installedAdapter, startAdapter } from "./adapter.ts";
 import type { BackendId } from "./events.ts";
 import type { Provider } from "./providers.ts";
+import type { Reach } from "./reach.ts";
 
 export interface StandIns {
   /** Takes the place of the agent's own program, and passes every line to the socket. */
@@ -10,6 +13,11 @@ export interface StandIns {
   /** Where the test listens that plays the agent. */
   sockets: Record<BackendId, string>;
 }
+
+/** A test takes the provider of one agent away with this file, and gives it back by removing it. */
+export const outageFile = (home: string, backendId: BackendId) => join(home, `offline-${backendId}`);
+
+export const reachStandIn = ({ home }: StandIns): Reach => (backendId) => Promise.resolve(!existsSync(outageFile(home, backendId)));
 
 /** Starts the real, pinned adapter with the settings of Octave, above an agent that a test plays. There is no model, network or credential. */
 export function startStandIn({ backendId, packageName, env }: Provider, from: string, cwd: string, { bridge, home, sockets }: StandIns) {

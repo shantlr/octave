@@ -302,6 +302,30 @@ export const migrations: readonly string[] = [
      JOIN design_directions d ON d.id=r.direction_id GROUP BY d.discussion_id
    );`,
   resolvedMigration,
+  `-- Without a connection, a run waits, and says why it could not go on.
+   ALTER TABLE runs ADD COLUMN outage TEXT;
+   ALTER TABLE runs ADD COLUMN pause TEXT;
+
+   -- A CHECK cannot be changed in place, so the table is replaced. A queued message waits for its turn in Octave.
+   CREATE TABLE new_steers (
+     id TEXT PRIMARY KEY,
+     discussion_id TEXT NOT NULL REFERENCES discussions (id),
+     -- The run that worked when it was sent, or the last one before a queued message.
+     run_id TEXT NOT NULL REFERENCES runs (id),
+     text TEXT NOT NULL,
+     draft TEXT NOT NULL,
+     status TEXT NOT NULL CHECK (status IN ('pending', 'read', 'returned', 'uncertain', 'queued')),
+     reader_run_id TEXT REFERENCES runs (id),
+     resolution TEXT CHECK (resolution IN ('edit', 'discard', 'resent')),
+     -- The agent that gets a queued message, as JSON.
+     selection TEXT,
+     hold TEXT CHECK (hold IN ('stopped', 'attention', 'refused'))
+   ) STRICT;
+   INSERT INTO new_steers (id, discussion_id, run_id, text, draft, status, reader_run_id, resolution)
+     SELECT id, discussion_id, run_id, text, draft, status, reader_run_id, resolution FROM steers ORDER BY rowid;
+   DROP TABLE steers;
+   ALTER TABLE new_steers RENAME TO steers;
+   CREATE INDEX open_steers ON steers (discussion_id) WHERE status <> 'read' AND resolution IS NULL;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

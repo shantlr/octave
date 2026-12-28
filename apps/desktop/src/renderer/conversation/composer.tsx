@@ -43,7 +43,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   const draft = written.text;
   const clearSubmitted = useWorkspaceStore(state => state.clearSubmitted);
   const holdDraft = useWorkspaceStore(state => state.holdDraft);
-  const { live, pending, workerName, isSettling } = activity;
+  const { live, pending, workerName, isSettling, hasEarlier } = activity;
   const [sendProblem, setProblem] = useState("");
   const problem = sendProblem || written.problem;
   const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
@@ -107,6 +107,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
     const count = comments.length + codeComments.length;
     const what = count === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
+    if (live?.outage || hasEarlier) return `${what || "Goes"} into the queue`;
     if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
     return live ? `${what || "Goes"} to ${workerName} while it works` : what;
   };
@@ -155,7 +156,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         {permissions && <Permissions project={permissions} active={live} disabled={coreStopped || live?.status === "stopping" || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
         <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void window.octave.cancelRun(stoppable).catch(() => {})}>
-          Stop
+          {live?.outage?.state === "unsent" ? "Cancel" : "Stop"}
         </button>
         <span role="status" className={problem ? "problem" : undefined} title={hint()}>
           {hint()}

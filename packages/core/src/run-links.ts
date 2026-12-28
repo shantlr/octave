@@ -9,6 +9,8 @@ interface Host {
   stopping: (runId: string) => void;
   interrupt: (run: Run, reason: "app-stopped" | "missing-event") => void;
   timedOut: (run: Run) => void;
+  /** Nothing of the discussion is under way any more. */
+  closed: (discussionId: string) => void;
 }
 
 /** One connection per discussion. It can span several runs while a message awaits a verdict. */
@@ -89,6 +91,7 @@ export class RunLinks {
     link.state = "closed";
     this.#open.delete(link.discussionId);
     this.#host.steers.giveUp(link.discussionId);
+    this.#host.closed(link.discussionId);
   }
 
   closeAll() {

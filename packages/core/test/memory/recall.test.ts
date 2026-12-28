@@ -218,6 +218,8 @@ test("a comment that was read while the agent worked can be undone, and never co
   memory.put({ id: "r", scope: inOctave, topic: "Archive", text: "Archived rows stay hidden" }, source);
   memory.put({ id: "r", scope: inOctave, text: "Archived rows stay hidden", state: "withdrawn" });
 
+  // Until the person decides about it, nothing follows.
+  handle({ type: "steer.resolve", steerId: "uncertain", choice: "discard" });
   submit("two", "What is next?");
   expect(last().run.session.providerSessionId).toBeNull();
   expect(prompt()).toContain("Look at the sidebar");

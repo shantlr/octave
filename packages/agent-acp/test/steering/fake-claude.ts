@@ -273,6 +273,14 @@ export class FakeClaude {
     this.result(messages, tokens, { subtype: "error_during_execution", is_error: true, stop_reason: null, terminal_reason: "aborted_tools", errors: [] }, "cancelled");
   }
 
+  /** Its own tries are used up, as on 28 December 2026 behind a connection that was cut. Before this it says nothing. */
+  losesConnection(messages: Received[], tokens = 0) {
+    const text = "API Error: Connection dropped (ECONNRESET). Check your network, then try again.";
+    this.send({ type: "assistant", parent_tool_use_id: null, error: "server_error", isApiErrorMessage: true, message: { id: randomUUID(), type: "message", role: "assistant", model: "<synthetic>", content: [{ type: "text", text }], stop_reason: "stop_sequence", usage: {} } });
+    this.result(messages, tokens, { is_error: true, result: text, terminal_reason: "api_error" });
+    this.idle();
+  }
+
   /** What it tells about the subscription during a turn. `utilization` goes from 0 to 1. */
   limits(windows: Record<string, { utilization: number; resetsAt: number; status?: string }>) {
     const [rateLimitType] = Object.keys(windows);

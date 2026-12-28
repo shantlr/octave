@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
-import { ScriptedAgent, scenarios, type AgentTool } from "@octave/core";
+import { OwnedProcesses, ScriptedAgent, scenarios, type AgentRun, type AgentTool, type SteerableMessage } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
-import { createAgents } from "./agents.ts";
-import { acquireLease, alive, Journal, leaseHeld } from "./journal.ts";
+import type { BackendId } from "@octave/agent-acp";
+import { createAgents, reachOf } from "./agents.ts";
+import { acquireLease, alive, Journal, leaseHeld, type Output } from "./journal.ts";
+import { assess, continuation, maxExits, pauseBefore, steadyTime, type Verdict } from "./recovery.ts";
 
 const [, script, role, file] = process.argv;
 if (!file || !script || !existsSync(file)) process.exit(1);
@@ -15,6 +17,9 @@ const owner = settings.testOwner;
 const abandoned = () => !existsSync(file) || (owner && !alive(owner));
 const record = createDiagnostics(settings.logPath, settings);
 const ids = { discussionId: run.discussionId, agentRunId: run.runId };
+
+const { reach, delays } = reachOf(settings);
+const isReached = () => reach(run.selection.backendId as BackendId);
 
 /** Once dispatch has stopped, commands beyond the cursor never reached the provider. */
 function returnQueued(cursor: number, sequence: number) {
@@ -30,12 +35,115 @@ function returnQueued(cursor: number, sequence: number) {
   }
 }
 
+let misses = 0;
+
+/** Looks for as long as it takes, and starts no program meanwhile. Returns after each look, so a stop is noticed. */
+async function waitForProvider() {
+  const recovery = journal.recovery();
+  if (!recovery) return true;
+  if (await isReached()) {
+    misses = 0;
+    if (recovery.offline) {
+      journal.setRecovery({ offline: 0 });
+      journal.tell({ type: "connection", state: "connected" });
+      record("runner.online", ids);
+    }
+    return true;
+  }
+  if (journal.state().cancelled) return false;
+  if (!recovery.offline) {
+    journal.setRecovery({ offline: 1 });
+    journal.tell({ type: "connection", state: recovery.round === 0 ? "unsent" : "lost" });
+    record("runner.offline", ids);
+  }
+  // The clock and not the timer decides, because a computer that slept has waited long enough.
+  const next = Date.now() + delays[Math.min(misses++, delays.length - 1)]!;
+  while (Date.now() < next) {
+    const { cancelled, closed, done } = journal.state();
+    if (cancelled || closed || done || abandoned()) break;
+    await wait(200);
+  }
+  return false;
+}
+
+/** Whether nothing of the last agent runs any more. */
+async function hasStopped(provider: number, owned: OwnedProcesses | undefined) {
+  owned?.stopLooking();
+  if (owned && (await owned.settle(3000)) > 0) {
+    await owned.end();
+    if ((await owned.settle(1000)) > 0) return false;
+  }
+  // The agent leads a process group. Its adapter ends it when the worker is gone.
+  for (const end = Date.now() + 10_000; provider && Date.now() < end; await wait(100)) {
+    try {
+      process.kill(-provider, 0);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return true;
+    }
+  }
+  return !provider;
+}
+
+/** The worker is gone, and its prompt was sent. Goes on with the work only when that is safe. */
+async function recover(owned: OwnedProcesses | undefined) {
+  const recovery = journal.recovery()!;
+  const isStopped = await hasStopped(recovery.provider, owned);
+  const outputs = journal.outputs(recovery.mark);
+  const lost = outputs.some((output) => output.type === "lost" && output.how === "ended");
+  const isOutage = lost || !(await isReached());
+  let verdict: Verdict = isStopped ? assess({ outputs, all: journal.outputs(), session: run.session.providerSessionId }) : { type: "pause", reason: "not-stopped", actions: [] };
+  const goesOn = verdict.type === "continue" || verdict.type === "resend";
+  const exits = recovery.exits + (isOutage ? 0 : 1);
+  if (goesOn && exits > maxExits) verdict = { type: "pause", reason: "restart-limit", actions: [] };
+
+  db.exec("BEGIN IMMEDIATE");
+  const { cancelled, closed, done, attempts } = journal.state();
+  // The loop ends it in these cases.
+  if (done || closed) return void db.exec("ROLLBACK");
+  const messages = journal.outputs().flatMap((output) => (output.type === "message" ? [output.message] : []));
+  // A worker that was killed could not say these itself.
+  const isKnown = (requestId: string) => messages.some((message) => message.type === "request-expired" && message.requestId === requestId);
+  for (const message of messages) if (message.type === "permission" && !isKnown(message.requestId)) journal.tell({ type: "request-expired", requestId: message.requestId });
+  for (const { id, body } of journal.read("commands", 0)) {
+    if (id > recovery.taken || body.type !== "steer" || messages.some((message) => "submissionId" in message && message.submissionId === body.id)) continue;
+    journal.tell({ type: "steer-uncertain", submissionId: body.id });
+  }
+  if (cancelled) {
+    db.exec("COMMIT");
+    db.exec("BEGIN IMMEDIATE");
+    returnQueued(recovery.taken, journal.sequence());
+    if (verdict.type !== "finished") journal.tell({ type: "cancelled" });
+    db.exec("UPDATE state SET done=1; COMMIT");
+    return;
+  }
+  if (verdict.type === "finished" || verdict.type === "pause") {
+    returnQueued(recovery.taken, journal.sequence());
+    if (verdict.type === "pause") journal.tell({ type: "paused", pause: { reason: verdict.reason, actions: verdict.actions } });
+    else if (!messages.some(({ type }) => ["completed", "failed", "cancelled", "disconnected"].includes(type))) journal.tell({ type: "completed" });
+    db.exec("UPDATE state SET done=1; COMMIT");
+    record("runner.paused", { ...ids, reason: verdict.type === "pause" ? verdict.reason : "already-finished" });
+    return;
+  }
+  const brief = Date.now() - recovery.started < steadyTime ? recovery.brief : 0;
+  if (verdict.type === "continue") journal.send("output", { type: "continues", session: verdict.session, done: verdict.done, cutOff: verdict.cutOff });
+  journal.setRecovery({ round: recovery.round + (verdict.type === "continue" ? 1 : 0), exits, brief: brief + 1, base: attempts, mark: journal.lastOutput() });
+  db.prepare("UPDATE state SET dispatched=0, retry=?").run(Date.now() + pauseBefore(brief));
+  db.exec("COMMIT");
+  record("runner.continued", { ...ids, reason: isOutage ? "outage" : "exited", eventCount: recovery.round + 1 });
+}
+
+/** A command that starts and loses its agent between two looks is not noticed. */
+const lookEvery = 1000;
+
 async function supervise(path: string, entry: string) {
   const lease = acquireLease(path + ".lease");
   if (!lease) return;
   db.prepare("UPDATE state SET supervisor=?").run(process.pid);
+  /** What the last agent started. Its commands can outlive it. */
+  let owned: OwnedProcesses | undefined;
   for (;;) {
     const state = journal.state();
+    const recovery = journal.recovery();
     if (state.done || !existsSync(path)) break;
     if (owner && !alive(owner) && !state.cancelled) {
       db.exec("UPDATE state SET cancelled=1");
@@ -43,10 +151,18 @@ async function supervise(path: string, entry: string) {
     }
     // Only a replacement supervisor gets here with a running child.
     if (leaseHeld(path + ".worker")) {
+      owned ??= state.runner ? new OwnedProcesses(state.runner, lookEvery) : undefined;
       await wait(250);
       continue;
     }
-    if (state.closed || state.cancelled || state.dispatched || state.attempts >= 4) {
+    if (recovery && state.dispatched && !state.closed && !state.cancelled) {
+      await recover(owned);
+      owned = undefined;
+      continue;
+    }
+    const round = recovery?.round ?? 0;
+    const attempts = state.attempts - (recovery?.base ?? 0);
+    if (state.closed || state.cancelled || state.dispatched || attempts >= 4) {
       // A late worker may have claimed this attempt since the read above.
       db.exec("BEGIN IMMEDIATE");
       const latest = journal.state();
@@ -56,11 +172,12 @@ async function supervise(path: string, entry: string) {
       }
       if (!latest.closed) {
         record("runner.paused", { ...ids, reason: latest.cancelled ? "cancelled" : state.dispatched ? "delivery-unknown" : "retry-limit" });
-        const last = latest.dispatched ? 0 : returnQueued(0, 0);
-        const message = latest.cancelled && !latest.dispatched
-          ? { type: "cancelled" as const, sequence: last + 1, isUnsent: true as const }
-          : { type: "disconnected" as const };
-        journal.send("output", { type: "message", message });
+        if (!latest.dispatched) returnQueued(recovery?.taken ?? 0, journal.sequence());
+        if (latest.cancelled && !latest.dispatched) journal.tell({ type: "cancelled", ...(round === 0 && { isUnsent: true as const }) });
+        // The person stopped it while nobody worked on it.
+        else if (latest.cancelled && recovery) journal.tell({ type: "cancelled" });
+        else if (round > 0) journal.tell({ type: "paused", pause: { reason: "restart-limit", actions: [] } });
+        else journal.send("output", { type: "message", message: { type: "disconnected" } });
       }
       db.exec("UPDATE state SET done=1; COMMIT");
       break;
@@ -69,19 +186,23 @@ async function supervise(path: string, entry: string) {
       await wait(200);
       continue;
     }
+    if (!(await waitForProvider())) continue;
     // Reserve the attempt before spawn. The generation fences a late child after supervisor failure.
     const attempt = state.attempts + 1;
-    const retry = Date.now() + [1000, 5000, 30000, 0][attempt - 1]!;
+    const retry = Date.now() + [1000, 5000, 30000, 0][attempts]!;
     if (!db.prepare("UPDATE state SET attempts=?, retry=? WHERE dispatched=0 AND cancelled=0 AND closed=0").run(attempt, retry).changes) continue;
-    record("runner.start", { ...ids, eventCount: attempt });
+    record("runner.start", { ...ids, eventCount: attempt, ...(round > 0 && { sequence: round }) });
     const child = spawn(process.execPath, [entry, "execute", path, String(attempt)], { stdio: "ignore" });
     const exited = new Promise<void>(resolve => {
       child.once("error", () => resolve());
       child.once("exit", () => resolve());
     });
     db.prepare("UPDATE state SET runner=?").run(child.pid ?? 0);
+    owned?.stopLooking();
+    owned = child.pid ? new OwnedProcesses(child.pid, lookEvery) : undefined;
     await exited;
   }
+  owned?.stopLooking();
   lease.close();
 }
 
@@ -110,10 +231,68 @@ async function execute() {
   run.historyTools?.forEach(bind);
   // Neither provider guarantees idempotent prompt delivery. Never replay beyond this point.
   if (!db.prepare("UPDATE state SET dispatched=1, runner=? WHERE attempts=? AND dispatched=0 AND cancelled=0 AND closed=0 AND done=0").run(process.pid, Number(process.argv[4])).changes) return;
+  const recovery = journal.recovery();
+  const round = recovery?.round ?? 0;
+  let work: AgentRun = run;
+  if (round > 0) {
+    const plan = journal.outputs().findLast(output => output.type === "continues") as Extract<Output, { type: "continues" }>;
+    const mode = journal.db.prepare("SELECT body FROM commands WHERE result='true' ORDER BY id DESC LIMIT 1").get();
+    if (mode && run.workspace) run.workspace.autoPermissions = JSON.parse(String(mode["body"])).auto;
+    work = continuation(run, { ...plan, type: "continue" }, round);
+    journal.tell({ type: "connection", state: "connected", continues: true });
+    record("runner.start", { ...ids, sequence: round, reason: "continued" });
+  }
+  if (recovery) journal.setRecovery({ started: Date.now(), offline: 0, provider: 0 });
+  // An answer to a request of an earlier worker may never reach one of this.
+  const suffix = round > 0 ? `-r${round}` : "";
   let terminal = false;
-  let sequence = 0;
-  const connection = connector.connectSteerable!(run, message => {
-    if ("sequence" in message) sequence = message.sequence;
+  let isLost = false;
+  let sequence = journal.sequence();
+  /** Messages that wait until it is clear whether the end before them came from a lost connection. */
+  let waiting: SteerableMessage[] | undefined;
+  const lose = (message: SteerableMessage) => {
+    isLost = true;
+    journal.send("output", { type: "lost", how: message.type === "failed" && message.code === "connection-lost" ? "ended" : "exited", ...("isUnsent" in message && message.isUnsent && { isUnsent: true }) });
+    record("runner.lost", { ...ids, reason: message.type === "failed" ? message.code : message.type });
+  };
+  const flush = () => {
+    const messages = waiting ?? [];
+    waiting = undefined;
+    messages.forEach(forward);
+  };
+  const receive = (message: SteerableMessage) => {
+    if (waiting) {
+      waiting.push(message);
+      // The agent goes on by itself, so it has its connection.
+      if (message.type === "steer-read" && message.startsRun) flush();
+      return;
+    }
+    if (recovery && !stopping && !journal.state().cancelled && !isLost) {
+      if (message.type === "disconnected" || (message.type === "failed" && message.code === "connection-lost")) return lose(message);
+      // Without a connection, an agent can also fail to start or to show who is signed in.
+      if (message.type === "failed" && ["backend-error", "signed-out", "billing-unclear", "start-failed", "start-timeout", "no-progress"].includes(message.code)) {
+        waiting = [message];
+        void isReached().then(reached => {
+          if (!waiting) return;
+          if (!reached) {
+            const [end, ...rest] = waiting;
+            waiting = undefined;
+            lose(end!);
+            rest.forEach(forward);
+          } else flush();
+        });
+        return;
+      }
+    }
+    forward(message);
+  };
+  const forward = (original: SteerableMessage) => {
+    // It ends with the lost connection. Whatever it said after that about itself is no end of the run.
+    if (isLost && !original.type.startsWith("steer-") && original.type !== "request-expired") return;
+    const message = ("sequence" in original ? { ...original, sequence: ++sequence } : original) as SteerableMessage;
+    if (message.type === "permission" || message.type === "request-expired") message.requestId += suffix;
+    if (message.type === "usage" && round > 0) message.usage = { ...message.usage, leftOut: "earlier-answers" };
+    if (message.type === "connection" && recovery) journal.setRecovery({ offline: message.state === "connected" ? 0 : 1 });
     if (["completed", "failed", "cancelled", "disconnected"].includes(message.type)) {
       terminal = true;
       const saved = acp?.approvals(run.discussionId);
@@ -121,9 +300,11 @@ async function execute() {
     }
     journal.send("output", { type: "message", message });
     if (message.type === "steer-read" && message.startsRun) terminal = false;
-  });
-  let cursor = 0;
+  };
+  let cursor = recovery?.taken ?? 0;
   let stopping = 0;
+  const connection = connector.connectSteerable!(work, receive);
+  if (recovery) journal.setRecovery({ provider: connection.processId ?? 0 });
   let changingMode = false;
   for (;;) {
     const state = journal.state();
@@ -136,7 +317,13 @@ async function execute() {
     // Keep checking Stop and owner loss even if the provider never answers a mode change.
     if (!stopping && !changingMode) for (const { id, body } of journal.read("commands", cursor)) {
       cursor = id;
-      if (body.type === "answer") connection.answer(body.id, body.decision);
+      // Noted first. A command that may have reached the agent never goes to another one.
+      if (recovery) journal.setRecovery({ taken: id });
+      if (body.type === "answer") {
+        if (!body.id.endsWith(suffix)) continue;
+        if (recovery && body.decision !== "deny") journal.send("output", { type: "answered", requestId: body.id });
+        connection.answer(body.id.slice(0, body.id.length - suffix.length), body.decision);
+      }
       else if (body.type === "steer") connection.steer(body.id, body.text);
       else {
         changingMode = true;
@@ -147,11 +334,14 @@ async function execute() {
         break;
       }
     }
-    if (terminal && !connection.pendingSteers.length) break;
+    if (isLost || (terminal && !connection.pendingSteers.length)) break;
     await wait(40);
   }
   connection.close();
   await connection.ended;
+  if (waiting) flush();
+  // The supervisor decides how it goes on.
+  if (isLost) return;
   db.exec("BEGIN IMMEDIATE");
   returnQueued(cursor, sequence);
   db.exec("UPDATE state SET done=1; COMMIT");

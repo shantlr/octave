@@ -1,11 +1,17 @@
 import { dirname } from "node:path";
 import { createRequire } from "node:module";
-import { AcpConnector, replayConnector, RoutedConnector, startAgent, startStandIn, toAgentQuota, toObservation, type AcpConnectorOptions } from "@octave/agent-acp";
+import { AcpConnector, replayConnector, reachProvider, reachStandIn, RoutedConnector, startAgent, startStandIn, toAgentQuota, toObservation, type AcpConnectorOptions, type Reach } from "@octave/agent-acp";
 import type { AgentQuota } from "@octave/contracts";
 import type { AgentConnector, ScriptedAgent } from "@octave/core";
 import type { Record as RecordDiagnostic } from "@octave/core/diagnostics";
 import { prepareAttachments } from "./attachments.ts";
 import type { CoreSettings } from "./protocol.ts";
+
+/** How often a lost provider is looked for: soon at first, then less often, and for as long as it takes. */
+export function reachOf({ agents }: CoreSettings): { reach: Reach; delays: number[] } {
+  if (agents?.mode === "stand-in") return { reach: reachStandIn(agents), delays: [200] };
+  return { reach: reachProvider, delays: [2000, 5000, 10_000, 20_000, 30_000] };
+}
 
 /** The only place that decides whether this Octave can reach a real agent. */
 export function createAgents(sample: ScriptedAgent, settings: CoreSettings, record: RecordDiagnostic, onQuota: (quota: AgentQuota) => void): { acp?: AcpConnector; connector: AgentConnector; stats: () => AcpConnector["stats"]; startQuotas: (quotas: AgentQuota[], signal: AbortSignal) => void } {
@@ -34,8 +40,8 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
   const connect = () => {
     // A recording says nothing about the person's subscription, and its profile can also be used live.
     if (agents.mode === "replay") return replayConnector(agents.recordings, { ...options, onQuota: () => {} });
-    if (agents.mode === "stand-in") return new AcpConnector({ ...options, source: "replay", start: (provider, cwd) => startStandIn(provider, from, cwd, agents) });
-    return new AcpConnector({ ...options, source: "live", start: (provider, cwd) => startAgent(provider, from, cwd) });
+    if (agents.mode === "stand-in") return new AcpConnector({ ...options, source: "replay", reach: reachOf(settings).reach, limits: { quiet: 500, recheck: 200 }, start: (provider, cwd) => startStandIn(provider, from, cwd, agents) });
+    return new AcpConnector({ ...options, source: "live", reach: reachOf(settings).reach, start: (provider, cwd) => startAgent(provider, from, cwd) });
   };
   const live = connect();
   const startQuotas = (quotas: AgentQuota[], signal: AbortSignal) => {
