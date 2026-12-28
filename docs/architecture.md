@@ -48,7 +48,23 @@ The desktop ships the core, supervisor and runner together. The core owns worksp
 
 **Rebuild from the app.** The installed app knows its checkout from its `package.json`. Rebuild & Restart starts `pnpm update:app` there as a detached process, because it has to outlive the app that it replaces. Both sides meet in `data/update.json`, which holds the phase, process ID and commit. An app that opens in the middle follows the same record. The program removes it after success, and a failure stays there until an app has shown it. A record whose process is gone counts as failed. Copies outside Applications never offer a rebuild.
 
-**Recovery.** A supervisor holds a SQLite lock for its lifetime. A new core can replace a missing supervisor. Before each launch it records the attempt and retry deadline. After the first failed launch, retries wait 1, 5 and 30 seconds from the previous launch. The runner must claim the current attempt before it can contact either adapter. Cancellation prevents another claim. Once claimed, delivery is uncertain after a crash, so the supervisor never sends the prompt again. The interrupted run keeps its transcript. Check the work before sending a new message, which has a fresh budget. The profile log records `runner.start` and `runner.paused` with the run ID and attempt count or reason.
+**Recovery.** A supervisor holds a SQLite lock for its lifetime. A new core can replace a missing supervisor. Before each launch it records the attempt and retry deadline. After the first failed launch, retries wait 1, 5 and 30 seconds from the previous launch. The runner must claim the current attempt before it can contact either adapter. Cancellation prevents another claim. Once claimed, the supervisor never sends the same prompt again. The profile log records `runner.start` and `runner.paused` with the run ID and attempt count or reason.
+
+**Outages.** The supervisor checks that the provider of the agent can be reached, with a TLS connection and no request, before it starts a runner. It repeats this for as long as it takes, and no agent runs meanwhile. A running agent keeps its turn. Codex says that it lost its connection. Claude Code says nothing, so the session looks for itself after 20 seconds of silence. The limit for silence does not count during an outage or while the computer sleeps.
+
+When a runner ends early, the supervisor first ends whatever is left of its programs, including commands that outlived the agent. It looks for them every second. Then it reads the journal and decides ([recovery.ts](../apps/desktop/src/core/recovery.ts)):
+
+| What the journal shows | What happens |
+| --- | --- |
+| The end of the reply, or a finished plan followed by the last words | The run is finished. No turn starts |
+| The prompt never left | It is sent as it is |
+| No sign that the agent got the prompt | Pause |
+| An action was cut off, and it could have worked outside the checkout | Pause, and name the action |
+| Everything else | Another turn in the same provider session, as part of the same run |
+
+Both adapters call open tools failed when the program below them ends. Such a tool counts as cut off. An action is safe to look at again when it only reads, edits files or is one of a few known local commands ([effects.ts](../packages/agent-acp/src/effects.ts)). Anything unknown pauses. A continuation lists what is finished and asks again for each permission. Pauses between continuations grow to 15 minutes while the connection keeps breaking. An agent that ends three more times although it has a connection is given up.
+
+**Queue.** Messages that are written during an outage are stored as `queued` steers. The core sends them one at a time, each as a message of its own after the reply before it. A message with an unknown delivery holds all later ones in its discussion until the person decides. So do a stop and a reply that did not finish.
 
 **Tests.** Temporary launches track their test owner separately from the desktop launcher. Development builds stay available for retries until the profile has no runner journals and a development launch exits. Losing that process or removing the disposable profile ends its runners. Ordinary test teardown closes the profile’s jobs. Restart scenarios close only Electron and reuse the test profile.
 

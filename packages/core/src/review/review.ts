@@ -160,15 +160,16 @@ export class Review {
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
     try {
       if (command.type === "review.files") {
-        const changes = await (await this.#repository(discussionId, repository.path)).changes();
+        const listingId = crypto.randomUUID();
+        const changes = await (await this.#repository(discussionId, repository.path)).changes(undefined, listingId);
         const viewed = this.#review.viewed(discussionId, repositoryId);
         const files = changes.files.map((file) => {
           const versions = viewed.get(file.path);
           return { ...file, viewed: versions === undefined ? ("no" as const) : versions.has(file.version) ? ("yes" as const) : ("changed" as const) };
         });
-        return { status: "loaded", changes: { ...changes, files } };
+        return { status: "loaded", listingId, changes: { ...changes, files } };
       }
-      const file = await (await this.#repository(discussionId, repository.path)).file(command.path);
+      const file = await (await this.#repository(discussionId, repository.path)).file(command.path, command.listingId);
       if (!file) return { status: "rejected", reason: "not-changed" };
       const isViewed = this.#review.viewed(discussionId, repositoryId).get(file.path)?.has(file.version) === true;
       return { status: "loaded", file: { ...file, isViewed } };
@@ -241,10 +242,12 @@ export class Review {
     if (!discussion) return undefined;
     const repositories = this.#repositoriesOf(discussionId);
     const place = this.#review.place(discussionId);
+    const implementation = this.#store.implementations.findByDiscussion(discussionId);
     const isThere = repositories.some(({ id }) => id === place?.repositoryId);
     return {
       discussion: { title: discussion.title, isClosed: discussion.closedAt !== null },
-      isImplementation: this.#store.implementations.findByDiscussion(discussionId) !== undefined,
+      isImplementation: implementation !== undefined,
+      mergeStarted: !!implementation?.completion,
       repositories,
       // With only one there is nothing to choose.
       repositoryId: isThere ? place!.repositoryId : repositories.length === 1 ? repositories[0]!.id : null,

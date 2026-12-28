@@ -35,18 +35,26 @@
 .studio { display: flex; flex-direction: column; background: var(--side); }
 .studio > header, .paste > header { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; }
 .studio h2 { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 620; }
-.studio header > button, .studio .viewports { flex: none; }
+.studio header > :is(button, .viewports, .width-menu) { flex: none; }
 .studio .approve { height: 30px; padding: 0 11px; }
 .studio footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 12px; }
 .studio footer .primary { margin-left: auto; }
-.revision-button { height: 30px; padding: 0 8px 0 10px; font-variant-numeric: tabular-nums; }
 .studio .menu button { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .studio .menu [aria-current="true"] { background: var(--selected); color: var(--accent); }
 .studio .menu small { color: var(--sub); }
-.studio .menu .apart:not(:only-child) { height: 38px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
 .viewports { display: flex; padding: 2px; border-radius: 9px; background: var(--bubble); }
 .viewports button { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 550; border-radius: 7px; color: var(--sub); }
-.viewports [aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px #20213920; }
+.viewports :is([aria-pressed="true"], [aria-current="true"]) { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px #20213920; }
+.studio .viewports :is([aria-pressed="true"], [aria-current="true"]) { color: var(--accent); }
+.studio header > .viewports { gap: 2px; }
+.studio header > .viewports button { padding: 0 9px; display: flex; align-items: center; }
+.width-menu { display: none; }
+.width-menu > .outline { height: 30px; padding: 0 7px; gap: 4px; }
+.width-menu > .outline svg:last-child { width: 11px; }
+.studio .width-menu .menu { min-width: 153px; position-area: bottom span-left; }
+.studio .width-menu .menu button { justify-content: flex-start; gap: 10px; }
+.width-menu .menu [aria-pressed="true"] { background: var(--selected); color: var(--accent); }
+.width-menu .menu [aria-pressed="true"] svg:last-child { margin-left: auto; }
 
 .preview { flex: 1; min-height: 0; margin: 0 12px 12px; display: grid; position: relative; overflow: hidden; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 /* Outside of the layout. Its width would otherwise stretch the area that it is measured by. */
@@ -57,6 +65,12 @@
 .studio-facts { flex: none; min-height: 28px; margin: -6px 12px 6px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
 .studio-facts span { flex: 1; min-width: 0; }
 .studio-facts .quiet { flex: none; font-weight: 550; color: var(--accent); }
+.studio .versions { flex-wrap: nowrap; justify-content: center; padding: 9px 12px 11px; }
+/* The preview and the facts keep their own distance to what is below them. */
+.preview + .versions { margin-top: -12px; }
+.studio .studio-facts + .versions { padding-top: 0; }
+.versions .viewports { min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.versions .viewports button { flex: none; height: 28px; padding: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; outline-offset: -2px; }
 .studio-notice { flex: none; padding: 0 14px 12px; font-size: 12px; color: var(--sub); }
 .studio-notice[role="alert"] { color: var(--warning); }
 
@@ -79,6 +93,7 @@
 @media (max-height: 600px) {
   .studio > header, .paste > header { height: 48px; }
   .studio footer { padding-block: 6px 8px; }
+  .studio .versions { padding-block: 6px 8px; }
   .studio-facts { margin-block: -10px 2px; }
 }
 /* `.conversation` is the container here, and the queries of the ideas use it as well. */

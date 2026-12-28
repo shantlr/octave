@@ -1,4 +1,4 @@
-import { thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ResendSteerResult, type ResolveSteerResult, type RunFailure, type SelectionProblem, type SteerResult, type SubmitResult, type UnavailableReason } from "@octave/contracts";
+import { thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ResendSteerResult, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult, type UnavailableReason } from "@octave/contracts";
 import { useEffect } from "react";
 import { Select } from "./select.tsx";
 
@@ -40,6 +40,22 @@ export function explainSteer(result: SteerRejection) {
   return steerProblems[result.reason] ?? explainRejection(result as Extract<SubmitResult, { status: "rejected" }>);
 }
 
+/** What is uncertain, and what the person can do about it. The actions themselves follow below. */
+export function explainPause({ reason, actions }: RunPause, name: string) {
+  switch (reason) {
+    case "delivery-unknown":
+      return `Paused. ${name} ended before it showed whether it got your message, so Octave did not send it again. Sending it again can repeat work.`;
+    case "action-unknown":
+      return `Paused. The work was cut off during ${actions.length === 1 ? "this action" : "these actions"}, and Octave cannot check whether ${actions.length === 1 ? "it" : "they"} took effect. Check that yourself before you go on.`;
+    case "not-stopped":
+      return `Paused. A program that ${name} started could still be running, so Octave started no other one.`;
+    case "no-session":
+      return `Paused. ${name} left no session that could go on. Your next message starts a new one with a summary.`;
+    case "restart-limit":
+      return `Paused. ${name} ended early several times, although it has a connection.`;
+  }
+}
+
 export const failures: Record<RunFailure, string> = {
   "not-installed": "The agent is not installed on this computer.",
   "start-failed": "The agent did not start.",
@@ -54,6 +70,7 @@ export const failures: Record<RunFailure, string> = {
   "stopped-early": "The agent stopped before it finished.",
   "backend-error": "The agent reported an error.",
   "workspace-unavailable": "The checkout could not be used, so nothing was sent.",
+  "connection-lost": "The agent lost its connection.",
 };
 
 const nameOf = (options: { id: string; name: string }[], id: string) => options.find((option) => option.id === id)?.name ?? id;

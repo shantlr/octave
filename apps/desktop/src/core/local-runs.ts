@@ -139,7 +139,7 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, quo
         } else if (body.type === "approvals") {
           if (!run.resume) approvals.set(run.discussionId, body.approvals);
         } else if (body.type === "quota") quota(body.quota);
-        else if (!result) {
+        else if (!result && (body.type === "call" || body.type === "offered")) {
           const tool = tools.find(t => t?.name === body.name);
           const answer = body.type === "call" ? tool?.call(body.input) : tool?.onOffered();
           db.prepare("UPDATE output SET result=? WHERE id=?").run(JSON.stringify(answer ?? { text: "Unavailable", isError: true }), id);

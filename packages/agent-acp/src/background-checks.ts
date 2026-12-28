@@ -1,5 +1,6 @@
 import { BackgroundWork, SessionUpdate, StateUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { BackgroundCheck } from "@octave/contracts";
+import { effectOfCommand } from "./effects.ts";
 import type { SessionEvent } from "./events.ts";
 
 /** Claude names a terminal after its Bash call. The call completing can mean only that it launched. */
@@ -30,7 +31,7 @@ export class BackgroundChecks {
   apply(update: SessionUpdate, emit: (event: SessionEvent) => void) {
     const publish = (check: BackgroundCheck) => {
       const status = !check.ended ? "running" : check.exitCode ? "failed" : "completed";
-      emit({ type: "activity", activityId: check.id, tool: "Bash", title: check.command, status, check: { ...check } });
+      emit({ type: "activity", activityId: check.id, tool: "Bash", title: check.command, status, effect: effectOfCommand(check.command), check: { ...check } });
     };
     const terminal = (id: string) => {
       let check = this.#terminals.get(id);

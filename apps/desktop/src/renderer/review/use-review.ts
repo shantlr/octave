@@ -1,5 +1,5 @@
 import type { ChangedFile, CodeCommentState, RepositoryChanges, ReviewFile, ReviewResults, ReviewState } from "@octave/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRepeatedLook } from "../looking.ts";
 
 type Rejection = Extract<ReviewResults["review.files"], { status: "rejected" }>["reason"];
@@ -8,6 +8,7 @@ type Rejection = Extract<ReviewResults["review.files"], { status: "rejected" }>[
 export interface Look {
   key: string;
   at: number;
+  listingId: string | undefined;
   changes: RepositoryChanges | undefined;
   problem: Rejection | undefined;
 }
@@ -47,7 +48,7 @@ export function useReviewState(discussionId: string) {
 export interface CodeSource {
   key: string;
   getFiles: () => Promise<ReviewResults["review.files"]>;
-  getFile: (path: string) => Promise<ReviewResults["review.file"]>;
+  getFile: (path: string, listingId?: string) => Promise<ReviewResults["review.file"]>;
 }
 
 export function useLook(source: CodeSource | null) {
@@ -63,7 +64,7 @@ export function useLook(source: CodeSource | null) {
     // A newer click already updated the tree and requested another look.
     if (pending !== writes.current) return () => {};
     // An equal list keeps its identity, so nothing is drawn again for it.
-    return () => setLook((last) => ({ key: key!, at, problem, changes: last?.key === key && JSON.stringify(changes) === JSON.stringify(last.changes) ? last.changes : changes }));
+    return () => setLook((last) => ({ key: key!, at, problem, listingId: result?.status === "loaded" ? result.listingId : undefined, changes: last?.key === key && JSON.stringify(changes) === JSON.stringify(last.changes) ? last.changes : changes }));
   });
   // Show each click immediately. Persist clicks in order, then reconcile with disk even on rejection.
   const markViewed = (file: ChangedFile, viewed: boolean, save: () => Promise<void>) => {
@@ -82,22 +83,26 @@ export function useLook(source: CodeSource | null) {
   return { look: look?.key === key ? look : undefined, lookNow, markViewed };
 }
 
-/** Reads the file at a path once. The last one stays on the screen until the next one is there. */
-export function useShownFile(source: CodeSource | null, path: string | undefined) {
+/** Reads the file at a path once. Refreshes keep the same file visible. */
+export function useShownFile(source: CodeSource | null, path: string | undefined, listingId: string | undefined) {
   const [shown, setShown] = useState<ShownFile>();
   const latest = useRef(0);
 
-  const show = useCallback(async () => {
+  const show = useCallback(async (listing?: string) => {
     const request = ++latest.current;
     if (source === null || path === undefined) return setShown(undefined);
-    const result = await source.getFile(path).catch(() => undefined);
+    const result = await source.getFile(path, listing).catch(() => undefined);
     // Another file was opened in the meantime.
     if (request !== latest.current) return;
     setShown({ key: source.key, path, at: performance.now(), file: result?.status === "loaded" ? result.file : undefined, problem: result?.status === "loaded" ? undefined : (result?.reason ?? "failed") });
   }, [source, path]);
 
-  useEffect(() => void show(), [show]);
-  return { shown: shown?.key === source?.key ? shown : undefined, show };
+  // A background list update must never reload the file under the reader.
+  useLayoutEffect(() => {
+    void show(listingId);
+    return () => { latest.current++; };
+  }, [show]);
+  return { shown: shown && shown.key === source?.key && shown.path === path ? shown : undefined, show: () => show() };
 }
 
 /** Compares the comments with the disk whenever one of these values changes. Asks one question at a time, however slow the disk is. */

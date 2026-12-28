@@ -40,7 +40,7 @@ export function MockupPane({ discussionId, brief: { revisionId, number, designId
           <Icon name="close" />
         </button>
       </header>
-      <PreviewPage id={pageId} html={mockup?.isInteractive ? undefined : mockup === null ? null : mockup?.html} address={mockup?.isInteractive ? `octave-studio://ready/${pageId}` : undefined} title={`Preview of ${title}`} viewport="pane" />
+      <PreviewPage id={pageId} html={mockup?.isInteractive ? undefined : mockup === null ? null : mockup?.html} address={mockup?.isInteractive ? `octave-studio://ready/${pageId}` : undefined} title={`Preview of ${title}`} viewport="auto" />
     </RightPane>
   );
 }

@@ -113,63 +113,66 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
             <Icon name="plus" />
           </button>
         </div>
-        <div className="projects" onContextMenu={notes.openFromRow} onScroll={event => {
-          event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
-          notes.hide();
-        }}>
-          {projects.map((project) => (
-            <section key={project.id} aria-label={project.name}>
-              <div className="project-heading">
-                <button className="project-toggle" aria-label={`Toggle ${project.name}`} aria-expanded={!collapsedProjects[project.id]} onClick={() => setCollapsedProjects(previous => ({ ...previous, [project.id]: !previous[project.id] }))}>
-                  <Icon name="disclosure" />
-                </button>
-                <button className="project-link" aria-current={showingProject && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
-                  <Tile {...project} />
-                  <span>{project.name}</span>
-                </button>
-                <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={!showingProject && !selectedId && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
-                  <Icon name="idea" />
-                </button>
-                <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />}>
-                  <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
-                    New discussion
+        <div className="project-list">
+          <div className="projects" onContextMenu={notes.openFromRow} onScroll={event => {
+            event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
+            notes.hide();
+          }}>
+            {projects.map((project) => (
+              <section key={project.id} aria-label={project.name}>
+                <div className="project-heading">
+                  <button className="project-toggle" aria-label={`Toggle ${project.name}`} aria-expanded={!collapsedProjects[project.id]} onClick={() => setCollapsedProjects(previous => ({ ...previous, [project.id]: !previous[project.id] }))}>
+                    <Icon name="disclosure" />
                   </button>
-                  <button disabled={coreStopped} onClick={() => onQuickFix(project.id)}>
-                    Quick fix…
+                  <button className="project-link" aria-current={showingProject && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
+                    <Tile {...project} />
+                    <span>{project.name}</span>
                   </button>
-                  <button onClick={() => onIdeas(project.id)}>Ideas</button>
-                  <button onClick={() => onProject(project.id, "History")}>History</button>
-                  <button onClick={() => onProject(project.id)}>
-                    Project settings
+                  <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={!showingProject && !selectedId && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
+                    <Icon name="idea" />
                   </button>
-                </Menu>
-              </div>
-              <div className="project-fold" inert={!!collapsedProjects[project.id]}>
-                <DiscussionList
-                  actions={discussion => (
-                    <>
-                      <QuickAction session={discussion} stopped={coreStopped} />
-                      {close.actions(discussion, notes.menuItem(discussion))}
-                      {notes.preview(discussion)}
-                    </>
-                  )}
-                  sessionButton={selection.button}
-                  isSelected={selection.has}
-                  parents={parents}
-                  order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
-                  onOrder={(ids) => saveOrder(project.id, ids)}
-                  selectedId={selectedId}
-                  onSelect={onSelect}
-                  discussions={[
-                    ...discussions.filter(({ homeProjectId }) => homeProjectId === project.id),
-                    ...discussions.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
-                  ]}
-                >
-                  {(discussion, collapsed) => row(discussion, project.id, collapsed)}
-                </DiscussionList>
-              </div>
-            </section>
-          ))}
+                  <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />}>
+                    <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
+                      New discussion
+                    </button>
+                    <button disabled={coreStopped} onClick={() => onQuickFix(project.id)}>
+                      Quick fix…
+                    </button>
+                    <button onClick={() => onIdeas(project.id)}>Ideas</button>
+                    <button onClick={() => onProject(project.id, "History")}>History</button>
+                    <button onClick={() => onProject(project.id)}>
+                      Project settings
+                    </button>
+                  </Menu>
+                </div>
+                <div className="project-fold" inert={!!collapsedProjects[project.id]}>
+                  <DiscussionList
+                    actions={discussion => (
+                      <>
+                        <QuickAction session={discussion} stopped={coreStopped} />
+                        {close.actions(discussion, notes.menuItem(discussion))}
+                        {notes.preview(discussion)}
+                      </>
+                    )}
+                    sessionButton={selection.button}
+                    isSelected={selection.has}
+                    parents={parents}
+                    order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
+                    onOrder={(ids) => saveOrder(project.id, ids)}
+                    selectedId={selectedId}
+                    onSelect={onSelect}
+                    discussions={[
+                      ...discussions.filter(({ homeProjectId }) => homeProjectId === project.id),
+                      ...discussions.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
+                    ]}
+                  >
+                    {(discussion, collapsed) => row(discussion, project.id, collapsed)}
+                  </DiscussionList>
+                </div>
+              </section>
+            ))}
+          </div>
+          {selection.actions}
         </div>
         {instance.profileKind !== "personal" && (
           <footer className="instance">

@@ -1,6 +1,6 @@
 import { QuickReplies } from "./quick-replies.ts";
 import { randomUUID } from "node:crypto";
-import { maxMessageLength, returnToDraft, type Entry, type ResolveSteerResult, type SteerChoice, type SteerResult, type SubmittedDraft, type WorkspaceChange } from "@octave/contracts";
+import { maxMessageLength, returnToDraft, type AgentSelection, type Entry, type QueueHold, type ResolveSteerResult, type Steer, type SteerChoice, type SteerResult, type SubmittedDraft, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import type { Store, StoredRun, StoredSteer } from "./store.ts";
@@ -132,19 +132,13 @@ export class Steers {
   }
 
   send({ discussionId, runId, submissionId, text, draft, replaces }: SteerRequest, link: Link | undefined, run: StoredRun | undefined): SteerResult {
-    const { store, record, change } = this.#host;
+    const { record, change } = this.#host;
     if (!run || !link || link.runId !== runId || (run.status !== "streaming" && run.status !== "waiting" && run.status !== "stopping")) return { status: "rejected", reason: "run-over" };
     if (run.status === "stopping" || link.isStopped) return { status: "rejected", reason: "run-stopping" };
     const { connection } = link;
     if (!connection || !isSteerable(connection)) return { status: "rejected", reason: "not-supported" };
 
-    change(() => {
-      const { changes, commentIds } = this.takeOver(replaces, draft);
-      const steer = { id: submissionId, discussionId, runId, text, status: "pending" as const };
-      const taken = store.addSteer(steer, replaces?.draft ?? draft.text, commentIds);
-      if (!replaces) store.clearSubmittedDraft(discussionId, draft.text);
-      return [...changes, { type: "steer.changed", steer }, ...(taken.length > 0 ? [{ type: "comments.removed" as const, commentIds: taken }] : [])];
-    });
+    change(() => this.#save({ discussionId, runId, submissionId, text, draft, replaces }, "pending"));
     record("steer.sent", { discussionId, agentRunId: runId });
     try {
       connection.steer(submissionId, text);
@@ -153,6 +147,31 @@ export class Steers {
       this.#settle(submissionId, "uncertain");
     }
     return { status: "accepted", duplicate: false };
+  }
+
+  /** Keeps a message in Octave until the ones before it are done. It never reaches the agent under this ID, but as a new message that replaces it. */
+  queue(request: SteerRequest, selection: AgentSelection) {
+    this.#host.change(() => this.#save(request, "queued", selection));
+    this.#host.record("steer.queued", { discussionId: request.discussionId, agentRunId: request.runId });
+  }
+
+  #save({ discussionId, runId, submissionId, text, draft, replaces }: SteerRequest, status: "pending" | "queued", selection?: AgentSelection): WorkspaceChange[] {
+    const { store } = this.#host;
+    const { changes, commentIds } = this.takeOver(replaces, draft);
+    const steer = { id: submissionId, discussionId, runId, text, status };
+    const taken = store.addSteer(steer, replaces?.draft ?? draft.text, commentIds, selection);
+    if (!replaces) store.clearSubmittedDraft(discussionId, draft.text);
+    return [...changes, { type: "steer.changed", steer }, ...(taken.length > 0 ? [{ type: "comments.removed" as const, commentIds: taken }] : [])];
+  }
+
+  /** Belongs into a change. Says for each queued message of a discussion whether it still has to wait for the person. */
+  hold(discussionId: string, holdFor: (steer: Steer) => QueueHold | null): WorkspaceChange[] {
+    return this.#host.store.queuedSteers(discussionId).flatMap(({ hold: previous, ...steer }): WorkspaceChange[] => {
+      const hold = holdFor({ ...steer, ...(previous && { hold: previous }) });
+      if (hold === (previous ?? null)) return [];
+      this.#host.store.setSteerHold(steer.id, hold);
+      return [{ type: "steer.changed", steer: { ...steer, ...(hold && { hold }) } }];
+    });
   }
 
   /** Belongs into the change that saves the new message, so the old one can never be sent twice or get lost in between. */

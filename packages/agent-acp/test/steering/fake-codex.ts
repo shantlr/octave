@@ -152,16 +152,21 @@ export class FakeCodex {
     this.#notify("item/completed", { threadId, turnId, item, completedAtMs: 1 });
   }
 
-  #command(id: string, status: string) {
-    return { type: "commandExecution", id, command: "sleep 5", cwd: "/", processId: null, source: "agent", status, commandActions: [], aggregatedOutput: null, exitCode: status === "completed" ? 0 : null, durationMs: null };
+  /** The whole plan each time, with one state for each step. */
+  plans(turnId: string, steps: Record<string, "pending" | "inProgress" | "completed">) {
+    this.#notify("turn/plan/updated", { threadId, turnId, explanation: null, plan: Object.entries(steps).map(([step, status]) => ({ step, status })) });
   }
 
-  runsCommand(turnId: string, id: string) {
-    this.#notify("item/started", { threadId, turnId, item: this.#command(id, "inProgress"), startedAtMs: 1 });
+  #command(id: string, status: string, command = "sleep 5") {
+    return { type: "commandExecution", id, command, cwd: "/", processId: null, source: "agent", status, commandActions: [], aggregatedOutput: null, exitCode: status === "completed" ? 0 : null, durationMs: null };
   }
 
-  commandEnds(turnId: string, id: string) {
-    this.#notify("item/completed", { threadId, turnId, item: this.#command(id, "completed"), completedAtMs: 1 });
+  runsCommand(turnId: string, id: string, command?: string) {
+    this.#notify("item/started", { threadId, turnId, item: this.#command(id, "inProgress", command), startedAtMs: 1 });
+  }
+
+  commandEnds(turnId: string, id: string, command?: string) {
+    this.#notify("item/completed", { threadId, turnId, item: this.#command(id, "completed", command), completedAtMs: 1 });
   }
 
   asks(turnId: string, itemId: string, command = "curl https://example.com") {
@@ -180,6 +185,19 @@ export class FakeCodex {
   completes(turnId: string, status: "completed" | "interrupted" = "completed") {
     if (this.#running === turnId) this.#running = undefined;
     this.#notify("turn/completed", { threadId, turn: { id: turnId, items: [], status, error: null } });
+  }
+
+  /** It lost its provider and tries again, as on 28 December 2026. It goes on like this for as long as the outage lasts. */
+  reconnects(turnId: string) {
+    this.#notify("error", { threadId, turnId, willRetry: true, error: { message: "Reconnecting... waiting for network", codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } }, additionalDetails: "Connection failed: error sending request" } });
+  }
+
+  /** The turn ends with an error of Codex itself. */
+  fails(turnId: string, codexErrorInfo: unknown, message = "It did not work") {
+    if (this.#running === turnId) this.#running = undefined;
+    const error = { message, codexErrorInfo, additionalDetails: null };
+    this.#notify("error", { threadId, turnId, willRetry: false, error });
+    this.#notify("turn/completed", { threadId, turn: { id: turnId, items: [], status: "failed", error } });
   }
 
   crash() {

@@ -26,7 +26,7 @@ import type { StudioControl } from "../studio/use-studio.ts";
 import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
 import { Header, type HeaderActions } from "./header.tsx";
 import { CodeCommentChips, useDraftCodeComments } from "../review/draft-comments.tsx";
-import { UndeliveredMessages } from "../undelivered.tsx";
+import { QueuedMessages, UndeliveredMessages } from "../undelivered.tsx";
 import { Composer } from "./composer.tsx";
 import { MessageThread } from "./message-thread.tsx";
 import { useDiscussionActivity } from "./activity.ts";
@@ -55,7 +55,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
   const agent = resolveAgent(workspace.defaultAgent, project, discussion);
   const blocked = implementation && explainSilence(implementation);
   const activity = useDiscussionActivity(workspace, id);
-  const { runs, steers, live, isSettling, backendName } = activity;
+  const { runs, steers, undelivered, queued, live, isSettling, backendName } = activity;
   /** Its text returns to the draft with events that can come after the answer, so the card has to be gone first. */
   const [editedId, setEditedId] = useState<string>();
   const isEditing = steers.some((steer) => steer.id === editedId);
@@ -136,11 +136,20 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
             )}
           />
           <UndeliveredMessages
-            steers={steers.filter(({ status }) => status !== "pending")}
+            steers={undelivered}
             live={live}
             agent={agent}
             disabled={coreStopped || isSettling}
             nameOf={(runId) => backendName(runs.find((run) => run.id === runId))}
+            onEditing={setEditedId}
+            onEdited={() => message.current?.focus()}
+          />
+          <QueuedMessages
+            steers={queued}
+            live={live}
+            agent={agent}
+            isBlocked={undelivered.some(({ status }) => status === "uncertain")}
+            coreStopped={coreStopped}
             onEditing={setEditedId}
             onEdited={() => message.current?.focus()}
           />

@@ -58,7 +58,9 @@ export class SessionPermissions {
       const description = command
         ? { title: command.text, detail: [shortenPaths(detail, this.#options.cwd), command.directory].filter(Boolean).join("\n"), canAllowSession: true }
         : { title: shortenPaths(title, this.#options.cwd), detail: shortenPaths(detail, this.#options.cwd) };
-      this.#emit({ type: "permission", key, ...description });
+      const { subject } = request;
+      const activityId = subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall.toolCallId : undefined;
+      this.#emit({ type: "permission", key, ...description, ...(activityId !== undefined && { activityId }) });
     });
   }
 

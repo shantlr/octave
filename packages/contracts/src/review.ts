@@ -116,6 +116,8 @@ export interface ReviewState {
   discussion: { title: string; isClosed: boolean };
   /** Its work can be merged from here. */
   isImplementation: boolean;
+  /** Once a merge starts the checkout may be gone. */
+  mergeStarted: boolean;
   /** Of the home project first, then of the projects it is linked to. */
   repositories: (ProjectRepository & { projectName: string })[];
   /** `null` until one was chosen, and after the chosen one left the project. */
@@ -148,7 +150,7 @@ export type ReviewReadCommand =
   | { type: "review.preview"; discussionId: string; path: string; entryId?: string; image?: ImageRequest }
   | { type: "review.generated"; discussionId: string }
   | { type: "review.files"; discussionId: string; repositoryId: string }
-  | { type: "review.file"; discussionId: string; repositoryId: string; path: string }
+  | { type: "review.file"; discussionId: string; repositoryId: string; path: string; listingId?: string }
   | { type: "review.check"; discussionId: string };
 
 /** Only the main process sends it, for a folder that a person has just picked. */
@@ -170,7 +172,7 @@ export interface ReviewResults {
   "code-comment.remove": Accepted<"unknown-discussion">;
   "review.preview": FileContent | { type: "ambiguous" } | { type: "external" } | { type: "temporary-missing" };
   "review.generated": { path: string; runId: string | null }[];
-  "review.files": { status: "loaded"; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
+  "review.files": { status: "loaded"; listingId?: string; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
   /** `not-changed`: it is like the original, or not there at all. */
   "review.file": { status: "loaded"; file: ReviewFile } | { status: "rejected"; reason: "unknown-repository" | "not-changed" | RepositoryProblem };
   "review.check": Record<string, CodeCommentState>;
@@ -188,7 +190,7 @@ export interface ReviewBridge {
   preview(discussionId: string, path: string, entryId?: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]>;
   generated(discussionId: string): Promise<ReviewResults["review.generated"]>;
   getFiles(discussionId: string, repositoryId: string): Promise<ReviewResults["review.files"]>;
-  getFile(discussionId: string, repositoryId: string, path: string): Promise<ReviewResults["review.file"]>;
+  getFile(discussionId: string, repositoryId: string, path: string, listingId?: string): Promise<ReviewResults["review.file"]>;
   /** By the ID of each unsent comment. */
   checkComments(discussionId: string): Promise<ReviewResults["review.check"]>;
   markViewed(discussionId: string, repositoryId: string, path: string, version: string, isViewed: boolean): Promise<ReviewResults["review.mark-viewed"]>;
@@ -307,8 +309,8 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
       read.fields("discussionId", "repositoryId");
       return { type: "review.files", ...repository() };
     case "review.file":
-      read.fields("discussionId", "repositoryId", "path");
-      return { type: "review.file", ...repository(), path: parsePath(input["path"], read) };
+      read.fields("discussionId", "repositoryId", "path", "listingId");
+      return { type: "review.file", ...("listingId" in input && { listingId: id("listingId") }), ...repository(), path: parsePath(input["path"], read) };
     case "review.choose": {
       read.fields("discussionId", "repositoryId", "view", "path");
       const view = reviewViews.find((option) => option === input["view"]) ?? read.refuse("Invalid view");

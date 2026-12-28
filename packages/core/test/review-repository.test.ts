@@ -359,3 +359,18 @@ test("a picture is known by its content, up to a limit of its own", async () => 
   expect((await read("text.png", repository)).current).toMatchObject({ type: "text" });
   expect((await read("unnamed", repository)).current).toMatchObject({ type: "image" });
 });
+
+test("the first read rechecks changed content and HEAD before using a listing", async () => {
+  createRepository(root, { "a.ts": "base" });
+  const repository = open();
+  write(root, { "a.ts": "edit" });
+  await repository.changes(undefined, "first");
+  write(root, { "a.ts": "base" });
+  expect(await repository.file("a.ts", "first")).toBeUndefined();
+
+  write(root, { "a.ts": "new" });
+  await repository.changes(undefined, "next");
+  git(root, "add", "a.ts");
+  git(root, "commit", "-m", "New base");
+  expect(await repository.file("a.ts", "next")).toBeUndefined();
+});

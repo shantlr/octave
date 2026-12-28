@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { StandIns } from "../../packages/agent-acp/src/index.ts";
+import type { BackendId, StandIns } from "../../packages/agent-acp/src/index.ts";
+import { outageFile } from "../../packages/agent-acp/src/stand-in.ts";
 import { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import { FakeCodex } from "../../packages/agent-acp/test/steering/fake-codex.ts";
 import { listen, type Agent } from "../../packages/agent-acp/test/steering/listen.ts";
@@ -41,8 +42,18 @@ export class StandInAgents {
     return until(() => this.claudes.find(({ received }) => received[0] && isIt(received[0].text)), `a Claude Code with ${text}`);
   }
 
-  async codex(text: string) {
-    return until(() => this.codexes.find(({ starts }) => starts[0] && withoutNote(starts[0].text).endsWith(text)), `a Codex with ${text}`);
+  async codex(text: string | ((received: string) => boolean)) {
+    const isIt = typeof text === "string" ? (received: string) => withoutNote(received).endsWith(text) : text;
+    return until(() => this.codexes.find(({ starts }) => starts[0] && isIt(starts[0].text)), `a Codex with ${text}`);
+  }
+
+  /** Octave cannot reach the provider of this agent, while the computer stays online. */
+  goOffline(backendId: BackendId) {
+    writeFileSync(outageFile(this.access.home, backendId), "");
+  }
+
+  goOnline(backendId: BackendId) {
+    rmSync(outageFile(this.access.home, backendId), { force: true });
   }
 
   async close() {

@@ -105,9 +105,13 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
     setPending(false);
   }
 
-  const footer = count > 1 ? (
-    <button className="primary close-selected" disabled={stopped} onClick={request}>Close {count} sessions</button>
-  ) : notice && <div role="status" className="close-notice">{notice}</div>;
+  const actions = count > 1 && (
+    <div className="selection-actions">
+      <button className="primary close-selected" disabled={stopped} onClick={request}>Close {count} sessions</button>
+      <button className="clear-selection" aria-label="Clear selection" title="Clear selection" onClick={clear}>×</button>
+    </div>
+  );
+  const footer = notice && <div role="status" className="close-notice">{notice}</div>;
   const dialog = confirmation && (
     <DialogPresence key={confirmation.key} isLeaving={confirmation.isLeaving} onGone={() => {
       // The button can open the next dialog before this one has faded out.
@@ -116,5 +120,5 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
       <BulkCloseDialog selected={confirmation.selected} stopped={stopped} onCancel={dismiss} onConfirm={plan => void close(plan)} />
     </DialogPresence>
   );
-  return { button, has, footer, dialog };
+  return { button, has, actions, footer, dialog };
 }

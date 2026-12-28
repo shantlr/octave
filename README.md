@@ -76,7 +76,7 @@ Individual commands are also available.
     pnpm test:integration                         # integration checks without Electron
     pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, element-comments, brief, living-brief, handoff, review, implementation, terminal, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, element-comments, brief, living-brief, handoff, review, implementation, terminal, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances
@@ -101,6 +101,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:memory                                           # project knowledge with both agents, `--rehearse` uses nothing
     pnpm live:memory-settings                                  # the memory as installed, `--packaged` uses a copy of the packaged app, `--rehearse` nothing
     pnpm live:new-discussion                                   # the first prompt and a note from the dialog to both agents, and an implementation in one step, `--rehearse` uses nothing
+    pnpm live:outage                                           # both agents lose their provider, and are ended in the middle, `--rehearse` uses nothing
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
     pnpm live:implementation --auto                           # switch modes while both agents work and resume in Ask
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing

@@ -311,8 +311,8 @@ test("an agent that ends before it reads the message leaves it uncertain", async
   connection.steer("B", "B");
   await agent.message(2);
   agent.crash();
-  await until("failed backend-error");
-  expect(told()).toEqual(["B uncertain", "failed backend-error"]);
+  await until("disconnected");
+  expect(told()).toEqual(["B uncertain", "disconnected"]);
 });
 
 test("closing gives every open message a verdict, and nothing else", async () => {

@@ -92,7 +92,7 @@ const bridge: OctaveBridge = {
     preview: (discussionId, path, entryId, image) => send({ type: "review.preview", discussionId, path, ...(image && { image }), ...(entryId && { entryId }) }),
     generated: (discussionId) => send({ type: "review.generated", discussionId }),
     getFiles: (discussionId, repositoryId) => send({ type: "review.files", discussionId, repositoryId }),
-    getFile: (discussionId, repositoryId, path) => send({ type: "review.file", discussionId, repositoryId, path }),
+    getFile: (discussionId, repositoryId, path, listingId) => send({ type: "review.file", discussionId, repositoryId, path, ...(listingId !== undefined && { listingId }) }),
     checkComments: (discussionId) => send({ type: "review.check", discussionId }),
     markViewed: (discussionId, repositoryId, path, version, isViewed) => send({ type: "review.mark-viewed", discussionId, repositoryId, path, version, isViewed }),
     saveTreeWidth: (width) => send({ type: "review.resize", width }),

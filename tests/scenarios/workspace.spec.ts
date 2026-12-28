@@ -5,6 +5,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
 import type { Locator } from "@playwright/test";
 import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
+import { updateCheckout } from "../support/update-demo.ts";
 
 const shortReply = 4;
 const menu = (octave: Instance, name: string, item: string) => async () => {
@@ -470,6 +471,62 @@ test("long names stay inside a narrow window", async ({ lab }) => {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   expect(await isInside()).toBe(true);
   await octave.screenshot("18-narrow-projects");
+  await octave.quit();
+});
+
+test("Settings uses the room of a large window, and keeps every section and its close button in reach in a small one", async ({ lab }) => {
+  // With updates, the sidebar has all of its sections.
+  const demo = updateCheckout(join(lab.root, "sample-app"));
+  const octave = await lab.open("settings-size", { updates: { checkout: demo.checkout, revision: demo.installed } });
+  const { page } = octave;
+  await page.keyboard.press("ControlOrMeta+,");
+  await onlyDialog(octave, "Settings");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const sidebar = dialog.getByRole("navigation", { name: "Settings" });
+  const content = dialog.locator(".settings-page");
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  const sections = ["Agents", "Projects", "Memory", "Notifications", "Storage", "Updates"];
+  await expect(sidebar.getByRole("button")).toHaveCount(sections.length);
+
+  // Layout sizes, because the dialog is still scaled while it fades in.
+  const size = (locator: Locator) => locator.evaluate((element) => [element.offsetWidth, element.offsetHeight]);
+  expect(await size(dialog)).toEqual([960, 680]);
+  expect(await size(sidebar)).toEqual([194, 680]);
+  await octave.screenshot("settings-large-agents");
+  await sidebar.getByRole("button", { name: "Memory" }).click();
+  await expect(content.getByRole("heading", { name: "Memory", exact: true })).toBeVisible();
+  await octave.screenshot("settings-large-memory");
+
+  // The smallest window, and the room it has left at 150%.
+  for (const [width, height] of [[760, 480], [507, 320]] as const) {
+    await octave.app.evaluate(({ BrowserWindow }, [w, h]) => {
+      const [window] = BrowserWindow.getAllWindows();
+      window!.setMinimumSize(1, 1);
+      window!.setContentSize(w, h);
+    }, [width, height] as const);
+    await expect.poll(() => size(dialog)).toEqual([width - 48, height - 48]);
+    expect(await size(sidebar)).toEqual([194, height - 48]);
+    for (const name of sections) {
+      const section = sidebar.getByRole("button", { name });
+      await section.click();
+      await expect(section).toHaveAttribute("aria-current", "true");
+      await expect(section).toBeInViewport({ ratio: 1 });
+      await expect(close).toBeInViewport({ ratio: 1 });
+    }
+
+    // A long page scrolls to its end, while the sidebar and the close button stay.
+    await sidebar.getByRole("button", { name: "Memory" }).click();
+    await expect(content.getByRole("heading", { name: "Memory", exact: true })).toBeVisible();
+    await octave.screenshot(`settings-${width}-top`);
+    await content.hover();
+    await page.mouse.wheel(0, 5000);
+    await expect.poll(() => content.evaluate((element) => element.scrollTop > 0 && element.scrollTop + element.clientHeight >= element.scrollHeight - 1)).toBe(true);
+    expect(await dialog.evaluate((element) => [element.scrollTop, element.scrollHeight - element.clientHeight])).toEqual([0, 0]);
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await octave.screenshot(`settings-${width}-end`);
+  }
+  await close.click();
+  await expect(page.locator("dialog")).toHaveCount(0);
   await octave.quit();
 });
 
@@ -1342,6 +1399,45 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
   return { octave, page, row, confirmation, openTitles };
 }
 
+test("bulk close floats over the list and clears without closing sessions", async ({ lab }) => {
+  const families = Array.from({ length: 16 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
+  const { octave, page, row, openTitles } = await openFamilies(lab, families);
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  const projects = page.locator(".projects");
+  const sessions = projects.locator(".discussion:visible");
+  const pill = page.locator(".selection-actions");
+  const toggle = (topic: number) => row(`Topic ${topic}`).click({ modifiers: ["ControlOrMeta"] });
+  const before = await openTitles();
+  await toggle(16);
+  await expect(pill).toHaveCount(0);
+  const list = (await projects.boundingBox())!;
+  const first = await sessions.first().boundingBox();
+  await toggle(15);
+  await expect(pill).toBeVisible();
+  expect(await projects.boundingBox()).toEqual(list);
+  expect(await sessions.first().boundingBox()).toEqual(first);
+  await toggle(15);
+  await expect(pill).toHaveCount(0);
+  for (const topic of [15, 14, 13, 12]) await toggle(topic);
+  await expect(pill.locator(".close-selected")).toHaveText("Close 5 sessions");
+  const position = (await pill.boundingBox())!;
+  expect(position.x + position.width / 2).toBeCloseTo(list.x + list.width / 2);
+  await octave.screenshot("bulk-floating");
+  await projects.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await expect(sessions.last()).toBeInViewport({ ratio: 1 });
+  expect(await pill.boundingBox()).toEqual(position);
+  await sessions.last().click({ modifiers: ["ControlOrMeta"] });
+  await expect(sessions.last()).toHaveAttribute("aria-pressed", "true");
+  const last = (await sessions.last().boundingBox())!;
+  expect(last.y + last.height).toBeLessThan(position.y);
+  await octave.screenshot("bulk-end");
+  await pill.getByRole("button", { name: "Clear selection" }).click();
+  await expect(pill).toHaveCount(0);
+  await expect(projects.locator('[aria-pressed="true"]')).toHaveCount(0);
+  expect(await openTitles()).toEqual(before);
+  await octave.quit();
+});
+
 test("bulk close counts 95 idle children, reviews them and leaves 5 running", async ({ lab }) => {
   const families = Array.from({ length: 50 }, (_, index) => ({
     title: `Topic ${index + 1}`,
@@ -1391,7 +1487,19 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
 
   await confirmation.getByRole("button", { name: "Hide" }).click();
   await expect(total).toHaveText("Close 144 sessions");
+  // The parts stay below each other in the first frame of the fade.
+  const parts = await confirmation.evaluateHandle((node: any) => {
+    const tops = () => [...node.children].map(({ offsetTop }) => offsetTop);
+    const open = tops();
+    const closing = new Promise<number[]>((resolve) => {
+      const look = () => node.open ? node.ownerDocument.defaultView.requestAnimationFrame(look) : resolve(tops());
+      look();
+    });
+    return { open, closing };
+  });
   await page.keyboard.press("Escape");
+  const { open, closing } = await parts.evaluate(async ({ open, closing }) => ({ open, closing: await closing }));
+  expect(closing).toEqual(open);
   await expect(page.locator("dialog")).toHaveCount(0);
   expect(await openTitles()).toEqual(before);
   await expect(page.locator(".close-selected")).toHaveText("Close 150 sessions");

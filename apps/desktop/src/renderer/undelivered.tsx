@@ -1,4 +1,4 @@
-import type { AgentDefault, Run, Steer } from "@octave/contracts";
+import type { AgentDefault, QueueHold, Run, Steer } from "@octave/contracts";
 import { useState } from "react";
 import { explainSteer } from "./agent-choice.tsx";
 import { MessageText } from "./review/message-text.tsx";
@@ -12,6 +12,76 @@ export function PendingMessages({ steers, isWaiting, agentName }: { steers: Stee
       <small>{isWaiting ? "Waits for your answer above. It does not answer the request." : `On its way to ${agentName}`}</small>
     </div>
   ));
+}
+
+const holds: Record<QueueHold, string> = {
+  stopped: "Not sent, because you stopped the reply before it.",
+  attention: "Not sent, because the reply before it did not finish.",
+  refused: "Could not be sent with this agent. Choose another one, or send it again.",
+};
+
+interface QueuedProps extends Pick<UndeliveredProps, "steers" | "live" | "agent" | "onEditing" | "onEdited"> {
+  /** A message above it needs a decision first. */
+  isBlocked: boolean;
+  coreStopped: boolean;
+}
+
+/** Messages that wait in Octave, in the order in which they go out. */
+export function QueuedMessages({ steers, ...props }: QueuedProps) {
+  if (steers.length === 0) return null;
+  return (
+    <section className="queued" aria-label="Queued messages">
+      {steers.map((steer) => <Queued key={steer.id} steer={steer} {...props} />)}
+    </section>
+  );
+}
+
+function Queued({ steer, live, agent, isBlocked, coreStopped, onEditing, onEdited }: Omit<QueuedProps, "steers"> & { steer: Steer }) {
+  const { isBusy, problem, attempt, edit } = useDecision(steer, onEditing, onEdited);
+  const isOff = coreStopped || isBusy;
+  const why = isBlocked ? "Waits for your decision about the message above" : steer.hold ? holds[steer.hold] : live?.outage ? "Queued. Sends when the connection is back and the reply is finished" : "Queued. Sends when the reply is finished";
+  return (
+    <div className="pending-message" role="group" aria-label="Queued message">
+      <MessageText text={steer.text} />
+      <small role="status">{problem || why}</small>
+      <div className="choices">
+        <button className="quiet" disabled={isOff} onClick={() => void attempt(() => window.octave.resolveSteer(steer.id, "discard"))}>
+          Cancel message
+        </button>
+        <button className="quiet" disabled={isOff} onClick={() => void edit()}>
+          Edit
+        </button>
+        {steer.hold && !live && !isBlocked && (
+          <button className="outline" disabled={isOff} onClick={() => void attempt(() => window.octave.resendSteer(steer.id, agent))}>
+            Send now
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What a person decides about a message that no agent has. */
+function useDecision(steer: Steer, onEditing: UndeliveredProps["onEditing"], onEdited: UndeliveredProps["onEdited"]) {
+  const [isBusy, setIsBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  /** The card leaves with the event of the core. A lost answer can be asked for again, because the core does each of these once. */
+  const attempt = async (work: () => Promise<{ status: "accepted" } | Parameters<typeof explainSteer>[0]>) => {
+    setIsBusy(true);
+    const result = await work().catch(() => undefined);
+    setIsBusy(false);
+    setProblem(result?.status === "accepted" ? "" : result ? explainSteer(result) : "That did not work. Try again.");
+    return result?.status === "accepted";
+  };
+  const edit = async () => {
+    onEditing(steer.id);
+    const isDone = await attempt(() => window.octave.resolveSteer(steer.id, "edit"));
+    if (!isDone) return onEditing(undefined);
+    // The same words are a new message from now on.
+    forgetSubmission(steer.discussionId, steer.id);
+    onEdited();
+  };
+  return { isBusy, problem, attempt, edit };
 }
 
 interface UndeliveredProps {
@@ -35,28 +105,10 @@ export function UndeliveredMessages({ steers, ...props }: UndeliveredProps) {
 }
 
 function Undelivered({ steer, live, agent, disabled, nameOf, onEditing, onEdited }: Omit<UndeliveredProps, "steers"> & { steer: Steer }) {
-  const [isBusy, setIsBusy] = useState(false);
-  const [problem, setProblem] = useState("");
+  const { isBusy, problem, attempt, edit } = useDecision(steer, onEditing, onEdited);
   const name = nameOf(steer.runId);
   const isReturned = steer.status === "returned";
   const isOff = disabled || isBusy;
-
-  /** The card leaves with the event of the core. A lost answer can be asked for again, because the core does each of these once. */
-  const attempt = async (work: () => Promise<{ status: "accepted" } | Parameters<typeof explainSteer>[0]>) => {
-    setIsBusy(true);
-    const result = await work().catch(() => undefined);
-    setIsBusy(false);
-    setProblem(result?.status === "accepted" ? "" : result ? explainSteer(result) : "That did not work. Try again.");
-    return result?.status === "accepted";
-  };
-  const edit = async () => {
-    onEditing(steer.id);
-    const isDone = await attempt(() => window.octave.resolveSteer(steer.id, "edit"));
-    if (!isDone) return onEditing(undefined);
-    // The same words are a new message from now on.
-    forgetSubmission(steer.discussionId, steer.id);
-    onEdited();
-  };
 
   return (
     <section className="undelivered" aria-label={isReturned ? "Message not delivered" : "Message with unknown delivery"}>

@@ -550,3 +550,32 @@ test("62 uncommitted files fit in one row and disclose their details", async ({ 
   await expect(details).toBeHidden();
   await expect(ask).toBeEnabled();
 });
+
+test("a late merge result cannot replace the working copy of the same file", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, createShop(lab));
+  await openQuickFix(octave, "Update price");
+  await button(octave.page, "Start").click();
+  const { folder } = await work(agents, "Update price", (checkout) => {
+    commit(checkout, { "src/price.ts": "export const price = 2;\n" });
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const page = await openReview(octave);
+  await octave.app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", async (event, input) => {
+      const result = await original(event, input);
+      if (input.type === "completion.file") await new Promise(resolve => ipcMain.once("release-result", resolve));
+      return result;
+    });
+  });
+  await button(page, "Merge result").click();
+  await expect(page.getByText("Loading diff…")).toBeVisible();
+  await expect.poll(() => octave.app.evaluate(({ ipcMain }) => ipcMain.listenerCount("release-result"))).toBe(1);
+  write(folder, { "src/price.ts": "export const price = 3;\n" });
+  await button(page, "Since launch").click();
+  await expect(page.getByTestId("code")).toContainText("price = 3");
+  await octave.app.evaluate(({ ipcMain }) => ipcMain.emit("release-result"));
+  await expect(page.locator(".review-loading")).toHaveCount(0);
+  await expect(page.getByTestId("code")).toContainText("price = 3");
+});
