@@ -141,7 +141,7 @@ test("a shared discussion is one discussion, and its request expires once", asyn
 
   await octave.deliver(stepsUntilRequest);
   await expect(octave.row("OES", checkout)).toContainText("Question");
-  await expect(octave.row("Octave", checkout)).not.toContainText("Question");
+  await expect(octave.row("Octave", checkout)).toContainText("Question");
   const reply = await octave.reply.innerText();
 
   await octave.controlAgent({ type: "replay-last", runId: checkoutRun });
@@ -149,7 +149,8 @@ test("a shared discussion is one discussion, and its request expires once", asyn
   await octave.controlAgent({ type: "replay-last", runId: checkoutRun });
   await expect(octave.permission).toHaveCount(1);
   await expect(octave.permission).toContainText("Expired");
-  await expect(octave.row("OES", "Passenger types")).not.toContainText("Question");
+  await expect(octave.row("OES", checkout)).not.toContainText("Question");
+  await expect(octave.row("Octave", checkout)).not.toContainText("Question");
   await expect(octave.reply).toHaveText(reply);
   expect(await answerDirectly(octave)).toEqual({ status: "rejected", reason: "expired" });
   expect(await octave.controlAgent({ type: "stats" })).toMatchObject({ connections: 1, answers: 0 });
