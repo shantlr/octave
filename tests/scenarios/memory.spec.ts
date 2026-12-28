@@ -150,6 +150,10 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
     await expect(earlier).not.toContainText("stable order");
     await earlier.scrollIntoViewIfNeeded();
     await octave.screenshot("memory-05-earlier");
+    // A change elsewhere reads it again, and must not close it.
+    await act(octave, /^Discussions keep/, "Use here again");
+    await expect(pane(octave).getByRole("region", { name: "Excluded here" })).toHaveCount(0);
+    await expect(earlier).toContainText("Changed since. This is how it reads now.");
     // The list is sorted again when the reply is complete, which closes an open menu.
     await expect(entry(octave, /^History is less prominent/).first()).toContainText("The agent has it");
     // The same entry is on screen twice, and only the one that was asked for opens.

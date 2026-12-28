@@ -1,5 +1,6 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "../support/lab.ts";
 import { expectGone } from "../support/processes.ts";
 
@@ -42,14 +43,15 @@ test("provider keys from the terminal do not reach Octave", async ({ lab }) => {
 
 test("another window cannot use the bridge", async ({ lab }) => {
   const octave = await lab.open("sender");
-  const error = await octave.app.evaluate(async ({ BrowserWindow }) => {
+  const preload = fileURLToPath(new URL("../preload.cjs", octave.page.url()));
+  const error = await octave.app.evaluate(async ({ BrowserWindow }, preload) => {
     const [trusted] = BrowserWindow.getAllWindows();
-    const other = new BrowserWindow({ show: false, webPreferences: { preload: `${trusted!.webContents.getURL().replace("file://", "").replace("renderer/index.html", "")}preload.cjs`, sandbox: true } });
+    const other = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true } });
     await other.loadURL(trusted!.webContents.getURL());
     const result = await other.webContents.executeJavaScript("octave.getWorkspace().then(() => 'allowed', (error) => error.message)");
     other.destroy();
     return String(result);
-  });
+  }, preload);
   expect(error).toContain("This page may not send commands");
   await octave.quit();
 });

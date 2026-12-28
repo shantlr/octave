@@ -194,7 +194,8 @@ for (const withNote of [false, true]) {
     await expect(latest).toContainText("Write more");
     await octave.finishLatest(1);
     await expect(latest).toContainText("Noted.");
-    await expect.poll(toEnd).toBe(0);
+    // The position in the thread has fractions of a pixel, and its height does not.
+    await expect.poll(toEnd).toBeLessThan(2);
     if (withNote) {
       await article(octave, "old").getByText("From an older Octave.").click({ clickCount: 3 });
       await expect(note(octave)).toBeVisible();
@@ -206,7 +207,7 @@ for (const withNote of [false, true]) {
     await expect(details(octave)).toBeVisible();
     await expect(note(octave)).toBeHidden();
     // Otherwise the thread would not follow the new text anyway.
-    expect(await toEnd()).toBe(0);
+    expect(await toEnd()).toBeLessThan(2);
     const place = async () => ({ top: await scrollTop(octave), card: await details(octave).boundingBox() });
     const before = await place();
     // Makes the thread higher, the way that a lot of new text does.

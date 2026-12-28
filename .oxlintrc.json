@@ -11,7 +11,7 @@
   },
   "overrides": [
     {
-      // Defines Dialog.
+      // Defines Dialog and PaneDialog.
       "files": ["apps/desktop/src/renderer/controls.tsx"],
       "rules": {
         "react/forbid-elements": ["error", { "forbid": [{ "element": "select", "message": "Use Select from apps/desktop/src/renderer/select.tsx." }] }]

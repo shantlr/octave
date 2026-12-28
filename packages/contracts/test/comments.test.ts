@@ -17,6 +17,13 @@ test("a passage is found only exactly where it was", () => {
   expect(describePlace({ text: "aaa", quote: "", start: 0 })).toEqual({ place: 0, places: 0 });
 });
 
+test("a passage keeps its place when the growing reply repeats its words further down", () => {
+  const first = { start: 0, end: 9, quote: "Section 3", place: 1, places: 1 };
+  expect(isInPlace("Section 3, Section 30", first)).toBe(true);
+  // A reply never gets shorter, so then it is another text.
+  expect(isInPlace("Section 3", { ...first, places: 2 })).toBe(false);
+});
+
 test("without comments, a message is exactly what was typed", () => {
   expect(renderMessage("  Hello\n", [])).toBe("  Hello\n");
 });

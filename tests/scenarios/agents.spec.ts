@@ -14,7 +14,10 @@ type Page = { octave: OctaveBridge };
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Page).octave.getWorkspace());
 const submit = (octave: Instance, submissionId: string, text: string, selection: AgentSelection) =>
   octave.page.evaluate(([discussionId, id, message, choice]) => (globalThis as unknown as Page).octave.submitMessage(discussionId, id, message, choice), [fixtureIds.diagnostics, submissionId, text, selection] as const);
-const lastRun = async (octave: Instance) => (await workspace(octave)).runs.at(-1);
+const lastRun = async (octave: Instance) => {
+  const newest = octave.startedRuns().at(-1);
+  return (await workspace(octave)).runs.find(({ id }) => id === newest);
+};
 
 async function check(octave: Instance) {
   await octave.page.evaluate(() => (globalThis as unknown as Page).octave.refreshCatalog());

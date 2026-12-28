@@ -236,9 +236,9 @@ test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => 
     await expect(octave.page.locator("dialog")).toHaveCount(0);
     const snapshot = await workspace(octave);
     expect(snapshot.discussions).toMatchObject([
-      { id: "d", title: "New discussion" },
-      { title: "Second project" },
       { title: "New discussion" },
+      { title: "Second project" },
+      { id: "d", title: "New discussion" },
     ]);
     expect(snapshot.briefs["d"]?.goal).toBe("Show why an agent stopped.");
     expect(snapshot.briefWork.revisions).toMatchObject([{ discussionId: "d" }]);

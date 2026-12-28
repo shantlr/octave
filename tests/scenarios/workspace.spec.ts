@@ -406,7 +406,11 @@ test("decisions that are too long for a new agent say so and keep the draft", as
 test("nothing moves when a reply ends or the pointer passes over it", async ({ lab }) => {
   const octave = await lab.open("still");
   const { page } = octave;
+  // Without room for all of it, the thread has to move once the request folds up.
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 900));
   await octave.deliver(6);
+  await expect(octave.permission).toBeVisible();
+  await expect.poll(() => page.getByTestId("thread").evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
   const places = async () => {
     const boxes = await Promise.all(
       [octave.reply, page.locator(".bubble"), octave.message, page.getByRole("button", { name: "Agent for this discussion" }), page.getByRole("button", { name: "Send", exact: true }), octave.row("Octave", "Agent diagnostics")].map((part) => part.boundingBox()),
