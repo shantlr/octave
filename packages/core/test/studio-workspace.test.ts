@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { maxExportLength } from "@octave/contracts";
 import { Designs } from "../src/designs/designs.ts";
 import { Store } from "../src/store.ts";
-import { openBrainstorm, scanStudio } from "../src/designs/workspace.ts";
+import { openBrainstorm, scanStudio, studioImages } from "../src/designs/workspace.ts";
 
 test("Studio resolves relative dependencies within one discussion and skips links and incomplete revisions", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "studio-")));
@@ -30,6 +31,30 @@ test("Studio resolves relative dependencies within one discussion and skips link
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("interactive images share the Studio file boundary, formats and remaining page budget", () => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "studio-")));
+  try {
+    const dir = join(workspace, "studio");
+    mkdirSync(dir);
+    writeFileSync(join(workspace, "outside.png"), "secret");
+    writeFileSync(join(dir, "a b.jpg"), "one");
+    writeFileSync(join(dir, "second.svg"), "two");
+    writeFileSync(join(dir, "unsupported.bmp"), "bmp");
+    writeFileSync(join(dir, ".hidden.png"), "hidden");
+    writeFileSync(join(dir, "large.gif"), Buffer.alloc(maxExportLength + 1));
+    symlinkSync(join(dir, "second.svg"), join(dir, "link.png"));
+    const image = studioImages(workspace, maxExportLength - 32);
+    for (const name of ["../outside.png", "%2e%2e%2foutside.png", "link.png", ".hidden.png", "unsupported.bmp", "large.gif"]) {
+      expect(() => image(name)).toThrow();
+    }
+    expect(image("a%20b.jpg")).toEqual({ type: "jpeg", data: Buffer.from("one") });
+    expect(image("a%20b.jpg").type).toBe("jpeg");
+    expect(() => image("second.svg")).toThrow("Oversize preview");
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
   }
 });
 

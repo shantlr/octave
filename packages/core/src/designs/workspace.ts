@@ -86,7 +86,34 @@ export function scanStudio(workspace: string) {
   return { pages, present, invalid };
 }
 
-function bundle(dir: string, read: (path: string) => Buffer) {
+function readImage(path: string, read: (path: string) => Buffer<ArrayBuffer>) {
+  const ext = /\.(png|jpe?g|gif|webp|avif|svg)$/i.exec(path)?.[1]?.toLowerCase();
+  if (!ext) throw new Error("Unsupported image");
+  const type = ext === "svg" ? "svg+xml" : ext === "jpg" ? "jpeg" : ext;
+  const data = read(path);
+  return { type, data };
+}
+
+/** One bounded inventory and budget for the lifetime of an interactive page. */
+export function studioImages(workspace: string, htmlLength: number) {
+  const { root, read } = inventory(workspace);
+  const loaded = new Map<string, ReturnType<typeof readImage>>();
+  let left = maxExportLength - htmlLength;
+  return (name: string) => {
+    const path = resolve(root, decodeURIComponent(name));
+    const existing = loaded.get(path);
+    if (existing) return existing;
+    const image = readImage(path, read);
+    // Charge the same base64 space as an image embedded in the page.
+    const size = 4 * Math.ceil(image.data.length / 3) + `data:image/${image.type};base64,`.length;
+    if (size > left) throw new Error("Oversize preview");
+    left -= size;
+    loaded.set(path, image);
+    return image;
+  };
+}
+
+function bundle(dir: string, read: (path: string) => Buffer<ArrayBuffer>) {
   const page = parse(read(join(dir, "index.html")).toString());
   let left = maxExportLength;
   const local = (base: string, ref: string) => {
@@ -96,10 +123,7 @@ function bundle(dir: string, read: (path: string) => Buffer) {
   const image = (base: string, ref: string) => {
     if (/^(?:data:|#)/i.test(ref)) return ref;
     const path = local(base, ref);
-    const ext = /\.(png|jpe?g|gif|webp|avif|svg)$/i.exec(path)?.[1]?.toLowerCase();
-    if (!ext) throw new Error("Unsupported image");
-    const type = ext === "svg" ? "svg+xml" : ext === "jpg" ? "jpeg" : ext;
-    const data = read(path);
+    const { type, data } = readImage(path, read);
     if ((left -= data.length) < 0) throw new Error("Oversize preview");
     return `data:image/${type};base64,${data.toString("base64")}`;
   };

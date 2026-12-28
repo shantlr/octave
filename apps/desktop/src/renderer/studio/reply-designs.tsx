@@ -28,7 +28,7 @@ export function ReplyDesigns({ runId, discussionId, designs, control }: ReplyDes
         return (
           <button type="button" key={revisionId} aria-current={showing && selected?.id === revisionId || undefined} onClick={() => control.open(revision, runId)}>
             <span className="thumbnail" aria-hidden="true">
-              <Preview key={revision.studio?.digest} revisionId={revisionId} digest={revision.studio?.digest} title={revision.title} viewport="phone" isThumbnail />
+              <Preview key={revision.studio?.digest} revisionId={revisionId} studio={revision.studio} title={revision.title} viewport="phone" isThumbnail />
             </span>
             <strong>{revision.title}<small>{change} · {label}</small></strong>
             <span className="open-studio">Open <span>in Studio</span>

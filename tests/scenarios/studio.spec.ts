@@ -520,6 +520,41 @@ test("a request says which page it means, and a passage in a long page can be fo
   });
 });
 
+test("Studio resolves images added by scripts from the mockup page", async ({ lab }) => {
+  const octave = await lab.open("images");
+  await openDiagnostics(octave);
+  const dir = join(lab.root, "profiles", "images", "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "studio", "meter", "v1");
+  mkdirSync(dir, { recursive: true });
+  const dot = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15" fill="teal"/></svg>';
+  writeFileSync(join(dir, "design.json"), JSON.stringify({ title: "Meter" }));
+  writeFileSync(join(dir, "dot.svg"), dot);
+  writeFileSync(join(dir, "..", "shared dot.svg"), dot);
+  writeFileSync(join(dir, "index.html"), `<style>span {display:inline-block;width:32px;height:32px;background:url(dot.svg)}</style>
+    <img src="dot.svg"><span></span><b></b><img id="later"><button>Show</button>
+    <script>
+      document.addEventListener("securitypolicyviolation", event => {
+        if (event.violatedDirective === "img-src") document.body.dataset.blocked = event.blockedURI;
+      });
+      new Image().src = "https://example.invalid/icon.svg";
+      document.querySelector("b").innerHTML = '<img src="./dot.svg">';
+      document.querySelector("button").onclick = () => document.querySelector("#later").src = "../shared%20dot.svg?v=2";
+    </script>`);
+  await octave.message.fill("Add a meter");
+  await send(octave, 4);
+  await octave.page.locator(".reply-designs button").first().click();
+  const frame = preview(octave, "A1");
+  await expect(frame.locator("img").first()).toHaveJSProperty("naturalWidth", 32);
+  await expect(frame.locator("span")).toHaveCSS("background-image", /data:image/);
+  await expect(frame.locator("body")).toHaveAttribute("data-blocked", /example\.invalid/);
+  await expect(frame.locator("b img")).toHaveJSProperty("naturalWidth", 32);
+  await paneSettled(octave.page);
+  await octave.screenshot("studio-images");
+  await frame.locator("button").click();
+  await expect(frame.locator("#later")).toHaveJSProperty("naturalWidth", 32);
+  await octave.screenshot("studio-images-click");
+  await octave.quit();
+});
+
 test("Brainstorm discovers interactive files and edits the approved revision in place", async ({ lab }) => {
   const octave = await lab.open("brainstorm");
   await openDiagnostics(octave);

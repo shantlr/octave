@@ -1,21 +1,26 @@
 import type { CoreProcess } from "./core-process.ts";
 
-/** What a frame with scripts can show: the current page of a design, or the page that was approved with a brief. */
-type MockupPage = { type: "design"; revisionId: string; digest: string } | { type: "ready"; revisionId: string };
+type MockupResource =
+  | { type: "design"; revisionId: string; digest: string; path: string }
+  | { type: "ready"; revisionId: string };
 
-/** Undefined for every other address. */
-export function mockupPage(url: string): MockupPage | undefined {
-  const design = /^octave-studio:\/\/preview\/(studio-[a-f0-9]{64})\/([a-f0-9]{64})$/.exec(url);
-  if (design) return { type: "design", revisionId: design[1]!, digest: design[2]! };
+export function mockupResource(url: string): MockupResource | undefined {
+  const design = /^octave-studio:\/\/preview\/(studio-[a-f0-9]{64})\/([a-f0-9]{64})\/([^?#]+)/.exec(url);
+  if (design) return { type: "design", revisionId: design[1]!, digest: design[2]!, path: design[3]! };
   const ready = /^octave-studio:\/\/ready\/([\w-]+)$/.exec(url);
   return ready ? { type: "ready", revisionId: ready[1]! } : undefined;
 }
 
-export async function readMockupPage(core: Pick<CoreProcess, "handle">, page: MockupPage) {
-  if (page.type === "ready") {
-    const result = await core.handle({ type: "brief.mockup", revisionId: page.revisionId });
+/** Frames may navigate to pages only. Images are subresources of a Studio page. */
+export function mockupPage(url: string) {
+  const resource = mockupResource(url);
+  return resource?.type === "ready" || (resource?.type === "design" && !/[?#]/.test(url) && /^(?:[\w-]+\/)+index\.html$/.test(resource.path));
+}
+
+export async function readMockupResource(core: Pick<CoreProcess, "handle" | "studioPreview">, resource: MockupResource) {
+  if (resource.type === "ready") {
+    const result = await core.handle({ type: "brief.mockup", revisionId: resource.revisionId });
     return result.status === "loaded" && result.isInteractive ? result.html : undefined;
   }
-  const result = await core.handle({ type: "design.get", revisionId: page.revisionId });
-  return result.status === "loaded" && result.design.studio?.digest === page.digest ? result.design.html : undefined;
+  return core.studioPreview(resource.revisionId, resource.digest, resource.path);
 }

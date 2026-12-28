@@ -1,3 +1,4 @@
+import type { DesignRevision } from "@octave/contracts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FrameView } from "./comment-layer.tsx";
 import { prepareDesign } from "./preview-document.ts";
@@ -26,16 +27,16 @@ interface PageProps {
 
 interface PreviewProps extends Omit<PageProps, "id" | "html" | "address"> {
   revisionId: string;
-  digest?: string | undefined;
+  studio?: DesignRevision["studio"];
 }
 
 /**
  * Only the open workspace page may run scripts. Thumbnails and designs without files stay static.
  */
-export function Preview({ revisionId, digest, ...rest }: PreviewProps) {
-  const interactive = !!digest && !rest.isThumbnail;
-  const html = useMarkup(interactive ? undefined : revisionId, digest);
-  return <PreviewPage {...rest} id={revisionId} html={html} address={interactive ? `octave-studio://preview/${revisionId}/${digest}` : undefined} />;
+export function Preview({ revisionId, studio, ...rest }: PreviewProps) {
+  const interactive = studio !== undefined && !rest.isThumbnail;
+  const html = useMarkup(interactive ? undefined : revisionId, studio?.digest);
+  return <PreviewPage {...rest} id={revisionId} html={html} address={interactive ? `octave-studio://preview/${revisionId}/${studio.digest}/${studio.path}/index.html` : undefined} />;
 }
 
 /** One page, wherever it was read from. */

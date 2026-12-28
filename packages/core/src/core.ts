@@ -467,6 +467,10 @@ export class Core {
     }
   }
 
+  studioPreview(revisionId: string, digest: string, path: string) {
+    return this.#designs.preview(revisionId, digest, path);
+  }
+
   /** A mockup by the ID that never changes, for a handoff that runs in the core. Windows use `design.get`. */
   designOf(revisionId: string): DesignDocument | undefined {
     return this.#designs.find(revisionId);
