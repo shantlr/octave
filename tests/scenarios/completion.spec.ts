@@ -7,6 +7,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect as baseExpect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { createShop as createDemoShop, implementAlone } from "../support/implementers.ts";
+import { expectBannerAligned } from "../support/banner.ts";
 import { choose, field } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
@@ -260,6 +261,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await expect(octave.row("Octave", "Add a currency")).toContainText("Merged");
     await expect(page.locator(".composer")).toContainText("Start a new implementation to go on.");
     await octave.screenshot("09-discussion");
+    await expectBannerAligned(octave, completion(page), "banner-merged");
     await button(page, "New implementation…").click();
     await expect(field(page, "Start from")).toContainText(`develop · ${head(root).slice(0, 7)}`);
     await page.keyboard.press("Escape");

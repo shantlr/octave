@@ -9,6 +9,7 @@ import { instructions } from "../../packages/agent-acp/src/instructions.ts";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { createShop, implementAlone } from "../support/implementers.ts";
+import { expectBannerAligned } from "../support/banner.ts";
 import { paneSettled } from "../support/right-pane.ts";
 import { choose, chooseModel, field } from "../support/select.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
@@ -1215,6 +1216,11 @@ test("a crash repeats neither the setup nor the message", async ({ lab, agents }
     await expect(row(octave, "Slow setup")).not.toContainText("Blocked");
     await octave.message.fill("What is in half.ts?");
     await octave.screenshot("checkout-warning");
+    await expectBannerAligned(octave, warning(), "banner-warning");
+    await summary.click();
+    await expect(group).toBeHidden();
+    await expectBannerAligned(octave, warning(), "banner-warning-closed");
+    await summary.click();
     await button(octave, "Send").click();
     const question = await agents.claude("What is in half.ts?");
     expect(question.folder).toBe(claude.folder);
@@ -1370,6 +1376,7 @@ test("without its checkout or on another base, nothing is sent until the person 
   await expect(issue(octave)).toBeInViewport({ ratio: 1 });
   await expect(button(octave, "Send")).toBeDisabled();
   await octave.screenshot("18-setup-again");
+  await expectBannerAligned(octave, octave.page.locator(".message-area .preparation"), "banner-preparation");
   rmSync(broken);
   await button(octave, "Run setup again").click();
   await expect(issue(octave)).toHaveCount(0);
