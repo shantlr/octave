@@ -1590,6 +1590,70 @@ test("a brainstorm is selected, counted and deselected with its implementation s
   await octave.quit();
 });
 
+test("dropping a session down the scrolled sidebar preserves neighbor motion", async ({ lab }) => {
+  const families = Array.from({ length: 20 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
+  const { octave, page, row } = await openFamilies(lab, families);
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const projects = page.locator(".projects");
+  await projects.evaluate(node => { node.scrollTop = 120; });
+  const titles = rows(octave, "Octave");
+  const order = await titles.allTextContents();
+  const top = async (title: string) => (await row(title).boundingBox())!.y;
+  const scroll = () => projects.evaluate(node => node.scrollTop);
+  const fixed = order[4]!;
+  const before = await top(fixed);
+  const held = order[5]!;
+  for (const distance of [1, 3]) {
+    const index = order.indexOf(held);
+    const neighbor = row(order[index + 1]!).locator("xpath=ancestor::li[1]");
+    const box = (await row(held).boundingBox())!;
+    const destination = await top(order[index + distance]!);
+    const x = box.x + box.width / 2;
+    await page.mouse.move(x, box.y + box.height / 2);
+    await page.mouse.down();
+    if (distance === 1) {
+      // Hold the neighbor partway through its glide even on a slow test runner.
+      await neighbor.evaluate(node => {
+        const observer = new node.ownerDocument.defaultView.MutationObserver(() => {
+          const motion = node.getAnimations()[0];
+          if (!motion) return;
+          observer.disconnect();
+          motion.pause();
+          motion.currentTime = 30;
+        });
+        observer.observe(node, { attributes: true, attributeFilter: ["style"] });
+      });
+    }
+    await page.mouse.move(x, destination + box.height / 2 - 5);
+    await expect(page.locator(".discussion-list[data-moving]")).toHaveCount(1);
+    if (distance === 3) {
+      await neighbor.evaluate(node => Promise.all(node.getAnimations().map((motion: any) => motion.finished)));
+      await octave.screenshot("sidebar-drag");
+    }
+    const y = (await neighbor.boundingBox())!.y;
+    expect(await top(held)).toBe(destination - 5);
+    await page.mouse.up();
+    const released = await top(held);
+    expect(released).toBeGreaterThanOrEqual(destination - 5);
+    expect(released).toBeLessThanOrEqual(destination);
+    expect(await top(fixed)).toBe(before);
+    expect(await scroll()).toBe(120);
+    expect((await neighbor.boundingBox())!.y).toBeCloseTo(y, 1);
+    expect(await neighbor.evaluate(node => node.getAnimations().map((motion: any) => motion.playState))).toEqual(distance === 1 ? ["paused"] : []);
+    if (distance === 1) await neighbor.evaluate(node => node.getAnimations()[0].play());
+    order.splice(index, 1);
+    order.splice(index + distance, 0, held);
+    await expect(titles).toHaveText(order);
+    await expect.poll(() => top(held)).toBe(destination);
+    await expect.poll(async () => (await neighbor.boundingBox())!.y).toBe(box.y);
+    expect(await top(fixed)).toBe(before);
+    expect(await scroll()).toBe(120);
+  }
+  await octave.screenshot("sidebar-dropped");
+  await octave.quit();
+});
+
 test("selected sessions move together", async ({ lab }) => {
   const { octave, page, row } = await openFamilies(lab, [
     { title: "Alpha", children: [] },
