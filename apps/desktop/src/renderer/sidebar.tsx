@@ -53,25 +53,28 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
 
   const byDiscussion = new Map(implementations.map((work) => [work.discussionId, work]));
   const byPlan = Map.groupBy(implementations, (work) => work.planningDiscussionId);
-  const openIds = new Set(discussions.map(({ id }) => id));
-  const close = useSessionClose(workspace, coreStopped, (id) => statusOf(id, workspace!, unread));
+  const statuses = new Map(discussions.map(({ id }) => [id, statusOf(id, workspace!, unread)]));
+  const summaries = new Map(Array.from(byPlan, ([id, work]) => [id, groupStatus(work, statuses)]));
+  const close = useSessionClose(workspace, coreStopped, (id) => statuses.get(id) ?? "");
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
     const linked = discussion.homeProjectId !== projectId;
     const implementation = byDiscussion.get(discussion.id);
-    const status = statusOf(discussion.id, workspace!, unread);
+    const status = statuses.get(discussion.id);
     // Closed sessions stay in History, but closing one does not undo its merge.
     const work = byPlan.get(discussion.id);
-    const grouped = collapsed !== undefined || work?.every(({ discussionId }) => !openIds.has(discussionId));
-    const summary = grouped && work ? groupStatus(work, workspace!) : "";
-    const label = status === "Question" ? status : summary || status;
-    const foldedStatus = collapsed === false && label === summary;
+    const grouped = collapsed !== undefined || work?.every(({ discussionId }) => !statuses.has(discussionId));
+    const summary = grouped && summaries.get(discussion.id);
+    const ownAttention = status === "Question" || status === "New";
+    const showSummary = !!summary && (!ownAttention || (collapsed === true && summary === "Question"));
+    const label = showSummary ? summary : status;
+    const foldedStatus = collapsed === false && showSummary;
     return (
       <>
         {implementation && <Icon name="implementation" />}
         <span className="title" title={discussion.title}>{discussion.title}</span>
-        {linked ? <small className="link">from {home?.name}</small> : label && (
+        {linked && (!label || foldedStatus) ? <small className="link">from {home?.name}</small> : label && (
           <small data-status={label} aria-hidden={foldedStatus}>
             {label === "Working" && <Icon name="working" />}
             {label === "Merged" && <Icon name="merged" />}
@@ -126,6 +129,7 @@ export function Sidebar({ initialWidth, instance, workspace, selectedId, project
               <DiscussionList
                 actions={close.actions}
                 byDiscussion={byDiscussion}
+                hasUnreadImplementation={(id) => summaries.get(id) === "New"}
                 order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
                 onOrder={(ids) => saveOrder(project.id, ids)}
                 selectedId={selectedId}
@@ -167,20 +171,15 @@ function statusOf(discussionId: string, { runs, requests, implementations }: Wor
   if (latest?.status === "streaming" || latest?.status === "stopping") return "Working";
   if (unread.has(discussionId)) return "New";
   if (latest?.status === "failed") return "Failed";
-  return latest?.status === "interrupted" ? "Interrupted" : implementation ? "In progress" : "";
+  return latest?.status === "interrupted" ? "Interrupted" : implementation ? "Open" : "";
 }
 
-function groupStatus(work: WorkspaceSnapshot["implementations"], { requests, runs }: WorkspaceSnapshot) {
-  if (requests.some(({ status, discussionId }) => status === "pending" && work.some((item) => item.discussionId === discussionId))) return "Question";
+function groupStatus(work: WorkspaceSnapshot["implementations"], statuses: ReadonlyMap<string, string>) {
   const active = work.filter(isActiveImplementation);
-  if (active.length) {
-    const preparation = active.map(describeStatus).find(Boolean);
-    if (preparation) return preparation;
-    const working = active.some((item) => {
-      const latest = runs.findLast(({ discussionId }) => discussionId === item.discussionId);
-      return latest?.status === "streaming" || latest?.status === "stopping";
-    });
-    return working ? "Working" : "In progress";
-  }
-  return work.some((item) => item.completion?.status === "merged") ? "Merged" : "Dropped";
+  if (!active.length) return work.some((item) => item.completion?.status === "merged") ? "Merged" : "Dropped";
+
+  const labels = active.map(({ discussionId }) => statuses.get(discussionId));
+  if (labels.includes("Question")) return "Question";
+  if (labels.includes("New")) return "New";
+  return active.map(describeStatus).find(Boolean) || (labels.includes("Working") ? "Working" : "Open");
 }

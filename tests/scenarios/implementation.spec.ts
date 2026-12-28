@@ -237,7 +237,9 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     expect(existsSync(join(checkout, "notes.txt"))).toBe(false);
     expect(readFileSync(join(checkout, "README.md"), "utf8")).toBe("# Shop\n");
     await expect(octave.page.getByRole("region", { name: "Implementation", exact: true })).toContainText(`octave/`);
-    await expect(page.locator(".sessions .discussion")).toContainText("Working");
+    const working = page.locator('.sessions [data-status="Working"]');
+    await expect(working).toHaveText("Working");
+    await expect(working.locator("svg")).toHaveCSS("animation-name", "turning");
   });
 
   await test.step("the brainstorm stays anchored as its sessions fold and unfold", async () => {
@@ -247,6 +249,7 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await expect(parent).toContainText(title);
     for (const reducedMotion of ["no-preference", "reduce"] as const) {
       await page.emulateMedia({ reducedMotion });
+      await expect(page.locator('.sessions [data-status="Working"] svg')).toHaveCSS("animation-name", reducedMotion === "reduce" ? "none" : "turning");
       for (const expanding of [false, true]) {
         const sample = await toggle.evaluate(async (control) => {
           const group = control.parentElement!.nextElementSibling!;
@@ -321,6 +324,10 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     claude.result([first], 900);
     claude.idle();
     await expect(octave.reply.last()).toContainText("it is committed");
+    await expect(page.locator(".sessions .discussion")).toContainText("Open");
+    await toggle.click();
+    await expect(page.locator(".session-parent .discussion")).toContainText("Open");
+    await toggle.click();
     await octave.screenshot("04-finished");
   });
 
@@ -481,9 +488,22 @@ test("two agents implement in one repository at the same time, and a double clic
     await expect(file(review, other)).toHaveCount(0);
     await review.getByRole("button", { name: "Close review" }).click();
   }
+  claude.says("Ready for review.");
   claude.result([one], 100);
   claude.idle();
-  await expect(row(octave, "Add a currency")).not.toContainText("Working");
+  const currency = row(octave, "Add a currency");
+  await expect(currency).toContainText("New");
+  await octave.screenshot("sidebar-new");
+  await toggle.click();
+  const parent = row(octave, "Agent diagnostics");
+  await expect(parent).toContainText("New");
+  await octave.screenshot("sidebar-collapsed");
+  await parent.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(currency).toContainText("New");
+  await currency.click();
+  await expect(currency).toContainText("Open");
+  await row(octave, "Remove what is old").click();
   const { page } = octave;
   const actions = page.locator(".session-parent .session-more");
   const close = page.locator(".session-row :popover-open button");

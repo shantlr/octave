@@ -66,24 +66,33 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 @media (prefers-reduced-motion: no-preference) {
   .discussion-list[data-moving] > li:not(.held) { transition: transform 150ms var(--ease-out); }
 }
-.discussion { width: 100%; height: 35px; display: flex; align-items: center; gap: 6px; padding: 0 7px 0 36px; position: relative; font-size: 13px; color: var(--sub); text-align: left; }
+.discussion { width: 100%; height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 34px; position: relative; font-size: 13px; line-height: normal; color: var(--sub); text-align: left; }
 .discussion:hover { background: var(--bubble); }
-.discussion[aria-current="true"] { background: var(--selected); color: var(--accent); }
+.discussion[aria-current="true"] { background: #e7e7fd; color: var(--accent); }
 .discussion[aria-current="true"]::before { content: ""; position: absolute; left: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .discussion > svg { flex: none; color: var(--accent); }
 .discussion-list > li > .session-row > .discussion > svg { position: absolute; left: 11px; }
 .discussion-list > li > .session-row > .discussion:has(> svg)::before { content: none; }
 .discussion .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.discussion small { display: flex; align-items: center; gap: 4px; flex: none; max-width: 85px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--accent); }
+.discussion small { display: flex; align-items: center; gap: 5px; flex: none; max-width: 85px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--accent); }
 .discussion .link { color: var(--sub); }
 .discussion svg, .session-toggle svg { width: 13px; height: 13px; }
-.discussion svg path, .session-toggle svg path { stroke-width: 1.6; }
+.discussion svg path { stroke-width: 1.2; }
+.session-toggle svg path { stroke-width: 1.6; }
 .discussion small[data-status="Merged"] { color: #20735e; }
-.discussion small[data-status="Question"] { color: var(--warning); }
+.discussion small:is([data-status="Working"], [data-status="Open"]) { color: #696e84; }
+.discussion:has([data-status="Working"]:not([aria-hidden="true"])):not([aria-current="true"], :hover) { color: #74788d; }
+.discussion:has([data-status="Working"]) > svg { color: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .discussion [data-status="Working"]:not([aria-hidden="true"]) svg { animation: turning 1.4s linear infinite; }
+}
+.discussion:has(:is([data-status="New"], [data-status="Question"]):not([aria-hidden="true"])) { color: #22223c; font-weight: 600; }
+.discussion small:is([data-status="New"], [data-status="Question"]) { padding: 3px 8px; border-radius: 10px; color: white; background: var(--accent); }
+.discussion small[data-status="Question"] { color: #88420a; background: #ffebcd; }
 .session-parent { position: relative; }
 .session-parent .discussion::before { display: none; }
-.session-parent small[aria-hidden="true"] { opacity: 0; max-width: 0; margin-left: -6px; }
-.session-toggle { position: absolute; z-index: 1; inset: 0 auto 0 0; width: 36px; display: grid; place-items: center; color: var(--sub); }
+.session-parent small[aria-hidden="true"] { opacity: 0; max-width: 0; margin-left: -7px; padding: 0; }
+.session-toggle { position: absolute; z-index: 1; inset: 0 auto 0 6px; margin: auto; width: 26px; height: 28px; padding: 0; border-radius: 6px; display: grid; place-items: center; color: var(--sub); }
 .session-parent:has([aria-current="true"]) .session-toggle { color: var(--accent); }
 .session-parent:hover .discussion:not([aria-current="true"]) { background: var(--bubble); }
 .session-toggle:hover { background: #dedff5; color: var(--accent); }
@@ -93,7 +102,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .sessions > ul { min-width: 0; min-height: 0; overflow: clip; }
 .sessions .discussion { outline-offset: -2px; }
 .sessions[inert] .discussion { transform: translateY(-5px); }
-.sessions .discussion::before { content: ""; position: absolute; left: 17px; top: -3px; width: 12px; height: 20px; border: solid #c3c6d9; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; background: none; }
+.sessions .discussion::before { content: ""; position: absolute; left: 18px; top: 0; width: 12px; height: 17px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; background: none; }
 @media (prefers-reduced-motion: no-preference) {
   .sessions { transition: grid-template-rows 190ms var(--ease-out), opacity 130ms ease; }
   .session-toggle svg, .sessions .discussion { transition: transform 190ms var(--ease-out); }
@@ -466,14 +475,14 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .storage-usage ~ p { color: var(--sub); line-height: 1.5; margin: 12px 0; }
 
 .session-row { position: relative; border-radius: 8px; }
-.session-more { position: absolute; right: 4px; top: 5px; height: 25px; width: 26px; padding: 0; opacity: 0; color: var(--sub); font-weight: bold; letter-spacing: 1px; line-height: 18px; }
+.session-more { position: absolute; right: 4px; top: 5.5px; height: 24px; width: 24px; padding: 0; opacity: 0; color: var(--sub); font-weight: bold; letter-spacing: 1px; line-height: 18px; }
 .session-row:is(:hover, :focus-within, :has(:popover-open)) { background: var(--bubble); }
 .session-row:is(:hover, :focus-within, :has(:popover-open)) .session-more { opacity: 1; }
-.session-row:is(:hover, :focus-within, :has(:popover-open)) .discussion { padding-right: 35px; }
+.session-row:is(:hover, :focus-within, :has(:popover-open)) .discussion { padding-right: 36px; }
 .session-more:hover, .session-more:has(+ :popover-open) { background: #dcddf6; color: var(--accent); }
 @media (hover: none) {
   .session-more { opacity: 1; }
-  .session-row .discussion { padding-right: 35px; }
+  .session-row .discussion { padding-right: 36px; }
 }
 .session-row .menu { min-width: 154px; position-area: bottom span-left; }
 .session-row .menu button { display: flex; align-items: center; gap: 9px; }

@@ -4,23 +4,28 @@ import { Icon } from "./controls.tsx";
 
 interface Props {
   parent: Discussion;
+  hasUnread: boolean;
   actions: (discussion: Discussion) => ReactNode;
   sessions: Discussion[];
   active: Discussion[];
   selectedId: string | undefined;
   onSelect: (id: string) => void;
   render: (discussion: Discussion) => ReactNode;
-  children: (collapsed?: boolean, representsSelection?: boolean) => ReactNode;
+  children: (selectParent: () => void, collapsed?: boolean, representsSelection?: boolean) => ReactNode;
 }
 
-export function SessionGroup({ parent, actions, sessions, active, selectedId, onSelect, render, children }: Props) {
+export function SessionGroup({ parent, hasUnread, actions, sessions, active, selectedId, onSelect, render, children }: Props) {
   const id = useId();
   // A new launch or the last merge resets a manual toggle. Run updates do not.
   const key = active.map(({ id }) => id).sort().join(",");
   const [toggle, setToggle] = useState<{ key: string; open: boolean }>();
   if (toggle && toggle.key !== key) setToggle(undefined);
   const open = toggle?.open ?? active.length > 0;
-  if (!sessions.length) return <div className="session-row">{children()}{actions(parent)}</div>;
+  function selectParent() {
+    if (!open && hasUnread) setToggle({ key, open: true });
+    onSelect(parent.id);
+  }
+  if (!sessions.length) return <div className="session-row">{children(selectParent)}{actions(parent)}</div>;
   const current = sessions.some(({ id }) => id === selectedId);
   return (
     <>
@@ -28,7 +33,7 @@ export function SessionGroup({ parent, actions, sessions, active, selectedId, on
         <button className="session-toggle" aria-label="Implementation sessions" aria-description={parent.title} aria-controls={id} aria-expanded={open} onClick={() => setToggle({ key, open: !open })}>
           <Icon name="disclosure" />
         </button>
-        {children(!open, !open && current)}
+        {children(selectParent, !open, !open && current)}
         {actions(parent)}
       </div>
       <div id={id} className="sessions" inert={!open}>

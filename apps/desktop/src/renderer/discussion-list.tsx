@@ -9,6 +9,7 @@ interface Props {
   onOrder: (ids: string[]) => void;
   discussions: Discussion[];
   byDiscussion: ReadonlyMap<string, Implementation>;
+  hasUnreadImplementation: (id: string) => boolean;
   order: string[] | undefined;
   onSelect: (id: string) => void;
   selectedId: string | undefined;
@@ -57,7 +58,7 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   }
 }
 
-export function DiscussionList({ onOrder, discussions, byDiscussion, order, selectedId, onSelect, actions, children }: Props) {
+export function DiscussionList({ onOrder, discussions, byDiscussion, hasUnreadImplementation, order, selectedId, onSelect, actions, children }: Props) {
   const positions = new Map(order?.map((id, index) => [id, index]));
   // Only rank current members. New discussions precede the saved order.
   const ordered = discussions.toSorted((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
@@ -116,6 +117,7 @@ export function DiscussionList({ onOrder, discussions, byDiscussion, order, sele
           <li key={discussion.id} className={held ? "held" : undefined} style={{ transform: shift ? `translateY(${shift}px)` : undefined }}>
             <SessionGroup
               parent={discussion}
+              hasUnread={hasUnreadImplementation(discussion.id)}
               actions={actions}
               sessions={sessions}
               active={active}
@@ -123,13 +125,13 @@ export function DiscussionList({ onOrder, discussions, byDiscussion, order, sele
               onSelect={onSelect}
               render={children}
             >
-              {(collapsed, representsSelection) => (
+              {(selectParent, collapsed, representsSelection) => (
                 <button
                   className="discussion"
                   aria-current={representsSelection || discussion.id === selectedId}
                   aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
                   onClick={(event) => {
-                    if (!event.detail || !suppressClick.current) onSelect(discussion.id);
+                    if (!event.detail || !suppressClick.current) selectParent();
                   }}
                   onKeyDown={(event) => {
                     if (drag || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
