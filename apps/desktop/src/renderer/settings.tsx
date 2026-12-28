@@ -156,7 +156,6 @@ function ProjectList({ workspace, onPage, onNewProject }: SettingsProps) {
 function ProjectPage({ project, workspace, onPage, onEditProject, onNewDiscussion, onOpen, onReopen, onIdeas }: SettingsProps & { project: Project }) {
   const discussions = workspace.discussions.filter(isIn(project));
   const open = discussions.filter(({ closedAt }) => closedAt === null);
-  const closed = discussions.filter(({ closedAt }) => closedAt !== null).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!));
   const agent = resolveAgent(workspace.defaultAgent, project, { agent: null });
   return (
     <>
@@ -193,6 +192,15 @@ function ProjectPage({ project, workspace, onPage, onEditProject, onNewDiscussio
           </li>
         ))}
       </ul>
+      <ProjectHistory project={project} workspace={workspace} onReopen={onReopen} />
+    </>
+  );
+}
+
+export function ProjectHistory({ project, workspace, onReopen }: Pick<SettingsProps, "workspace" | "onReopen"> & { project: Project }) {
+  const closed = workspace.discussions.filter(isIn(project)).filter(({ closedAt }) => closedAt !== null).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!));
+  return (
+    <>
       <h3>History</h3>
       {closed.length === 0 && <p className="none">Closed discussions appear here.</p>}
       <ul className="rows" aria-label="History">

@@ -28,6 +28,7 @@ interface CompactTrigger {
 }
 
 interface SelectProps {
+  hint?: string | undefined;
   label: string;
   options: (SelectOption | SelectGroup)[];
   compact?: CompactTrigger;
@@ -43,7 +44,7 @@ const pageSize = 10;
  * A labelled field that offers one choice from a list, after the "select-only combobox" pattern of the ARIA practices.
  * Focus never leaves the button. `aria-activedescendant` tells assistive technology which option the keys are on.
  */
-export function Select({ label, options: entries, compact, showDescriptions, value, disabled = false, onChange }: SelectProps) {
+export function Select({ hint: description, label, options: entries, compact, showDescriptions, value, disabled = false, onChange }: SelectProps) {
   const id = useId();
   // The keys move through all options in the order on screen, whatever group they are in.
   const options = entries.flatMap((entry) => ("options" in entry ? entry.options.map((option) => (entry.disabled ? { ...option, disabled: true } : option)) : entry));
@@ -227,7 +228,7 @@ export function Select({ label, options: entries, compact, showDescriptions, val
   return (
     <div className="field">
       <span id={`${id}-label`} onClick={() => button.current!.focus()}>
-        {label}
+        {label}{description && <small aria-hidden>{description}</small>}
       </span>
       {field}
     </div>

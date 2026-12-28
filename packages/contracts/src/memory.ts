@@ -123,6 +123,7 @@ export interface MemoryUsage {
 export type MemoryCommand =
   | { type: "memory.save-settings"; settings: MemorySettings }
   | { type: "memory.usage" }
+  | { type: "memory.project"; projectId: string }
   /** Reads only. `text` is the message as it would be sent now. */
   | { type: "memory.preview"; discussionId: string; text: string; agent: AgentDefault }
   | { type: "memory.source"; discussionId: string; ref: KnowledgeRef }
@@ -133,6 +134,7 @@ export type MemoryCommand =
 export interface MemoryResults {
   "memory.save-settings": { status: "accepted" };
   "memory.usage": MemoryUsage;
+  "memory.project": { id: string; text: string }[];
   "memory.preview":
     | { status: "loaded"; preview: KnowledgePreview }
     | { status: "rejected"; reason: "unknown-discussion" }
@@ -149,6 +151,7 @@ export interface MemoryResults {
 
 export interface MemoryBridge {
   saveSettings(settings: MemorySettings): Promise<MemoryResults["memory.save-settings"]>;
+  project(projectId: string): Promise<MemoryResults["memory.project"]>;
   getUsage(): Promise<MemoryUsage>;
   preview(discussionId: string, text: string, agent: AgentDefault): Promise<MemoryResults["memory.preview"]>;
   getSource(discussionId: string, ref: KnowledgeRef): Promise<MemoryResults["memory.source"]>;
@@ -178,6 +181,9 @@ export function parseMemoryCommand(input: Record<string, unknown>, read: Command
       if (typeof isCapturing !== "boolean" || (tokens !== 0 && tokens < backgroundTokenLimits.least) || tokens > backgroundTokenLimits.most) return read.refuse("Invalid settings");
       return { type: "memory.save-settings", settings: { isCapturing, backgroundTokens: tokens } };
     }
+    case "memory.project":
+      read.fields("projectId");
+      return { type: "memory.project", projectId: read.id(input["projectId"], "projectId") };
     case "memory.usage":
       read.fields();
       return { type: "memory.usage" };

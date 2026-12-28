@@ -424,6 +424,8 @@ export class Core {
       case "memory.save-settings":
         this.#memory.saveSettings(command.settings);
         return { status: "accepted" };
+      case "memory.project":
+        return this.#store.memory.project(command.projectId);
       case "memory.usage":
         return this.#memory.usage();
       case "memory.preview":

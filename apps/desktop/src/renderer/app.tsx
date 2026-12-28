@@ -1,8 +1,10 @@
+import type { RepositoryChoice } from "./review/repositories-field.tsx";
+import { ProjectPage, useProjectDrafts } from "./project-page.tsx";
 import { settingsKey } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
-import { resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type RepositoryDelivery, type WorkspaceSnapshot } from "@octave/contracts";
+import { resolveAgent, sidebarWidths, type AgentDefault, type InstanceSummary, type Project, type WorkspaceSnapshot } from "@octave/contracts";
 import { Fragment, useEffect, useEffectEvent, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
@@ -122,6 +124,14 @@ export function App() {
     return isDone;
   };
 
+  const openProject = (projectId: string, tab: "Settings" | "History" = "Settings") => {
+    ideas.clearJump();
+    setProblem("");
+    setIsListShown(false);
+    dispatch({ type: "project-opened", place: { projectId, tab } });
+    close();
+  };
+
   const openIdeas = (projectId: string, ideaId?: string) => {
     setProblem("");
     setIsListShown(false);
@@ -173,27 +183,40 @@ export function App() {
   const updates = useUpdates(instance?.canUpdate === true);
   const updateNotice = useUpdateNotice(updates?.state, panel?.type === "settings" && panel.page.section === "updates");
   const panes = useDiscussionPanes();
+  const projectDrafts = useProjectDrafts();
   const knowledge = useKnowledge(panes);
   const replyKnowledge = useReplyKnowledge(selectedId, state.memoryVersion);
   const brief = useBrief(panes);
   const studio = useStudio({ workspace, dispatch, panes });
   const ideas = useIdeas({ workspace, dispatch, panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
 
-  /** Without a change, nothing is written, so a project without a repository never gets to know about them. */
-  const saveRepositories = async (projectId: string, paths: string[]) => {
-    const saved = workspace?.repositories.filter((repository) => repository.projectId === projectId).map(({ path }) => path) ?? [];
-    return JSON.stringify(saved) === JSON.stringify(paths) || (await attempt(() => window.octave.review.saveRepositories(projectId, paths)));
+  const updateProject = async (edited: Project, repositories: RepositoryChoice[]) => {
+    const original = workspace?.repositories.filter(repo => repo.projectId === edited.id) ?? [];
+    const paths = repositories.map(repo => repo.path);
+    const updated = await window.octave.updateProject(edited);
+    if (updated.status !== "accepted") return updated;
+    if (JSON.stringify(original.map(repo => repo.path)) !== JSON.stringify(paths)) {
+      const saved = await window.octave.review.saveRepositories(edited.id, paths);
+      if (saved.status !== "accepted") return saved;
+    }
+    for (const { id, delivery } of repositories) {
+      if (!id || !delivery || JSON.stringify(delivery) === JSON.stringify(original.find(repo => repo.id === id)?.delivery)) continue;
+      const saved = await window.octave.completion.saveDelivery(id, delivery);
+      if (saved.status !== "accepted") return saved;
+    }
+    return updated;
   };
-  const saveProject = async (project: Project, repositoryPaths: string[], deliveries: ReadonlyMap<string, RepositoryDelivery>) => {
+
+  const saveProject = async (project: Project, repositories: RepositoryChoice[]) => {
     if (panel?.type === "project" && panel.project) {
-      if (!(await attempt(() => window.octave.updateProject(project))) || !(await saveRepositories(project.id, repositoryPaths))) return false;
-      for (const [repositoryId, delivery] of deliveries) if (!(await attempt(() => window.octave.completion.saveDelivery(repositoryId, delivery)))) return false;
+      if (!(await attempt(() => updateProject(project, repositories)))) return false;
       setPanel(panel.returnTo && { type: "settings", page: panel.returnTo });
       return true;
     }
+    const paths = repositories.map(repo => repo.path);
     const discussionId = `discussion-${crypto.randomUUID()}`;
     if (!(await attempt(() => window.octave.createProject(project, discussionId)))) return false;
-    const hasRepositories = await saveRepositories(project.id, repositoryPaths);
+    const hasRepositories = !paths.length || await attempt(() => window.octave.review.saveRepositories(project.id, paths));
     showNew(discussionId);
     if (!hasRepositories) setProblem("The repositories were not saved. Add them again in the settings of the project.");
     return true;
@@ -226,6 +249,7 @@ export function App() {
     if (workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt != null) void reopen(discussionId);
     else select(discussionId);
   };
+  const pageProject = workspace?.projects.find(({ id }) => id === state.projectAt?.projectId);
   const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
 
   return (
@@ -238,8 +262,8 @@ export function App() {
         instance={instance}
         updateNotice={updateNotice}
         workspace={workspace}
-        selectedId={ideasProject ? undefined : selectedId}
-        projectId={ideasProject?.id ?? project?.id}
+        selectedId={ideasProject || pageProject ? undefined : selectedId}
+        projectId={pageProject?.id ?? ideasProject?.id ?? project?.id}
         unread={unread}
         coreStopped={coreStopped}
         onSelect={(discussionId) => {
@@ -249,11 +273,25 @@ export function App() {
         onNewProject={() => setPanel({ type: "project" })}
         onNewDiscussion={openNewDiscussion}
         onSettings={(page) => setPanel({ type: "settings", page })}
-        onEditProject={(edited) => setPanel({ type: "project", project: edited })}
+        showingProject={!!pageProject}
+        onProject={openProject}
         onIdeas={openIdeas}
         onQuickFix={(projectId) => quickFix([projectId], null)}
       />
-      {workspace && ideasProject ? (
+      {workspace && pageProject && state.projectAt ? (
+        <ProjectPage
+          key={pageProject.id}
+          {...projectDrafts}
+          place={state.projectAt}
+          project={pageProject}
+          workspace={workspace}
+          memoryVersion={state.memoryVersion}
+          disabled={coreStopped}
+          onNavigate={place => dispatch({ type: "project-opened", place })}
+          onReopen={id => void ideas.show(id)}
+          onSave={updateProject}
+        />
+      ) : workspace && ideasProject ? (
         <IdeasView
           key={ideasProject.id}
           project={ideasProject}
@@ -336,7 +374,11 @@ export function App() {
               onClose={close}
               onDefaultAgent={(agent) => void attempt(() => window.octave.saveDefaultAgent(agent))}
               onNewProject={() => setPanel({ type: "project" })}
-              onEditProject={(edited) => setPanel({ type: "project", project: edited, returnTo: panel.page })}
+              onEditProject={(edited) => {
+                // Resume a pending edit instead of starting a competing draft in a dialog.
+                if (projectDrafts.drafts[edited.id]) openProject(edited.id);
+                else setPanel({ type: "project", project: edited, returnTo: panel.page });
+              }}
               onNewDiscussion={openNewDiscussion}
               onOpen={(discussionId) => {
                 ideas.clearJump();

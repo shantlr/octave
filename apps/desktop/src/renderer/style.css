@@ -59,9 +59,23 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 }
 .projects { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
 .project-ideas[aria-current] { color: var(--accent); background: var(--selected); }
-.project-heading { display: flex; align-items: center; padding: 7px 0 1px; }
-.projects h2 { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 4px 8px; font-size: 14px; font-weight: 620; }
-.projects h2 span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-heading { display: flex; align-items: center; margin-top: 6px; border-radius: 8px; }
+.projects > section:first-child .project-heading { margin-top: 13px; }
+.project-heading:hover { background: #edeff9; }
+.project-heading:has(.project-link[aria-current]) { background: var(--selected); color: var(--accent); }
+.project-toggle { display: grid; place-items: center; width: 27px; height: 35px; }
+.project-toggle:hover { background: var(--bubble); }
+.project-toggle svg { width: 13px; height: 13px; }
+.project-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.project-fold { display: grid; grid-template-rows: 1fr; }
+.project-fold[inert] { grid-template-rows: 0fr; visibility: hidden; }
+.project-fold > ul { min-height: 0; overflow: clip; overflow-clip-margin: 5px; }
+@media (prefers-reduced-motion: no-preference) {
+  .project-toggle svg { transition: transform .24s; }
+  .project-fold { transition: grid-template-rows .24s, visibility .24s; }
+}
+.project-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; height: 35px; padding: 0 7px 0 0; font-size: 14px; font-weight: 620; }
+.project-link span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: white; background: var(--tile); }
 .discussion-list { position: relative; }
 .discussion-list .discussion { user-select: none; touch-action: pan-x; }

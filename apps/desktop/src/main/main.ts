@@ -206,8 +206,9 @@ function run(launch: Launch, paths: ProfilePaths) {
   };
 
   /** The only way a folder of code gets into Octave: the person picks it in a system dialog. */
-  const chooseRepository = async () => {
-    const options = { properties: ["openDirectory" as const], buttonLabel: "Add", message: "Choose the folder of a Git repository" };
+  const chooseRepository = async (initial?: string) => {
+    const defaultPath = initial?.startsWith("~/") ? join(app.getPath("home"), initial.slice(2)) : initial;
+    const options = { ...(defaultPath && { defaultPath }), properties: ["openDirectory" as const], buttonLabel: "Add", message: "Choose the folder of a Git repository" };
     const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     const path = filePaths[0];
     return canceled || path === undefined || !core ? ({ status: "cancelled" } as const) : core.handle({ type: "repository.inspect", path });
@@ -316,7 +317,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (command.type === "brief.export") return exportFile(command.fileName, command.text);
     if (command.type === "brief.export-folder") return exportHandoff(command);
     if (command.type === "design.export") return exportFile(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
-    if (command.type === "repository.choose") return chooseRepository();
+    if (command.type === "repository.choose") return chooseRepository(command.defaultPath);
     if (!core) throw new Error("The core has not started");
     if (command.type === "image.export") {
       // Save the bytes being displayed, even if the agent has replaced the file.

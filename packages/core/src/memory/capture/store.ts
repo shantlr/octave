@@ -215,6 +215,15 @@ export class MemoryStore implements MemoryPort {
   }
 
   /** From the records of delivery and capture alone, so no agent has to say what it used. */
+  project(projectId: string) {
+    return this.#sql.all<{ id: string; text: string }>(
+      `SELECT item.id, item.text FROM memory_current AS item
+       JOIN memory_item_projects AS membership ON membership.item_id = item.id
+       WHERE membership.project_id = ? AND item.scope = 'project' AND item.state = 'active'
+       ORDER BY item.position DESC`, projectId,
+    );
+  }
+
   replies(discussionId: string): ReplyKnowledge[] {
     const manifests = this.#sql.all<{ runId: string; selected: string; injected: string }>(`SELECT run_id AS runId, selected, injected FROM memory_manifests WHERE discussion_id = ? AND delivered_at IS NOT NULL ORDER BY delivered_at`, discussionId);
     const sent = manifests.flatMap(({ runId, selected, injected }) => {

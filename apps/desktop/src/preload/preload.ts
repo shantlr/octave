@@ -76,7 +76,7 @@ const bridge: OctaveBridge = {
     savePaneWidth: (width) => send({ type: "studio.resize", width }),
   },
   review: {
-    chooseRepository: () => send({ type: "repository.choose" }),
+    chooseRepository: (defaultPath) => send({ type: "repository.choose", ...(defaultPath && { defaultPath }) }),
     saveRepositories: (projectId, paths) => send({ type: "repositories.save", projectId, paths }),
     get: (discussionId) => send({ type: "review.get", discussionId }),
     choose: (discussionId, repositoryId, view, path) => send({ type: "review.choose", discussionId, repositoryId, view, path }),
@@ -92,6 +92,7 @@ const bridge: OctaveBridge = {
   },
   memory: {
     saveSettings: (settings) => send({ type: "memory.save-settings", settings }),
+    project: (projectId) => send({ type: "memory.project", projectId }),
     getUsage: () => send({ type: "memory.usage" }),
     preview: (discussionId, text, agent) => send({ type: "memory.preview", discussionId, text, agent }),
     getSource: (discussionId, ref) => send({ type: "memory.source", discussionId, ref }),

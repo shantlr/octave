@@ -1,6 +1,6 @@
 import { Elapsed } from "./conversation/check.tsx";
 import { useShortcuts } from "./ui/keys.ts";
-import { sidebarWidths, type Discussion, type InstanceSummary, type Project, type UpdateState, type WorkspaceSnapshot } from "@octave/contracts";
+import { sidebarWidths, type Discussion, type InstanceSummary, type UpdateState, type WorkspaceSnapshot } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 import { UpdateNotice } from "./updates/update-notice.tsx";
 import { SubscriptionRow } from "./subscription-row.tsx";
@@ -27,20 +27,19 @@ interface SidebarProps {
   onNewProject: () => void;
   onNewDiscussion: (projectId: string) => void;
   onSettings: (page: SettingsPage) => void;
-  onEditProject: (project: Project) => void;
+  showingProject: boolean;
+  onProject: (projectId: string, tab?: "History" | "Settings") => void;
   onIdeas: (projectId: string) => void;
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, updateNotice, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, onEditProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, updateNotice, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, showingProject, onProject, onIdeas, onQuickFix }: SidebarProps) {
   const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
   const { projects = [], implementations = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
   const current = discussions.find(({ id }) => id === selectedId);
-  // Projects without open work are in the settings. The order never changes by itself.
-  const active = projects.filter(({ id }) => discussions.some(({ homeProjectId, linkedProjectIds }) => homeProjectId === id || linkedProjectIds.includes(id)));
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const target = projects.find(({ id }) => id === (projectId ?? current?.homeProjectId)) ?? projects[0];
-  // Keep the latest order even when closing the last row hides a project.
   const [orders, setOrders] = useState<Record<string, string[] | undefined>>({});
   function saveOrder(projectId: string, ids: string[]) {
     const previous = orders[projectId];
@@ -63,8 +62,12 @@ export function Sidebar({ initialWidth, instance, updateNotice, workspace, selec
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
     const linked = discussion.homeProjectId !== projectId;
-    // Ring only one copy of a shared session, preferring the project on screen.
-    const activityProject = target && discussion.linkedProjectIds.includes(target.id) ? target.id : discussion.homeProjectId;
+    // Ring one visible copy, preferring the current project and then the home project.
+    const activityProject = target && !collapsedProjects[target.id] && discussion.linkedProjectIds.includes(target.id)
+      ? target.id
+      : collapsedProjects[discussion.homeProjectId]
+        ? discussion.linkedProjectIds.find(id => !collapsedProjects[id])
+        : discussion.homeProjectId;
     const implementation = byDiscussion.get(discussion.id);
     const status = statuses.get(discussion.id);
     // Closed sessions stay in History, but closing one does not undo its merge.
@@ -112,14 +115,17 @@ export function Sidebar({ initialWidth, instance, updateNotice, workspace, selec
           </button>
         </div>
         <div className="projects" onScroll={event => event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover()}>
-          {active.map((project) => (
+          {projects.map((project) => (
             <section key={project.id} aria-label={project.name}>
               <div className="project-heading">
-                <h2>
+                <button className="project-toggle" aria-label={`Toggle ${project.name}`} aria-expanded={!collapsedProjects[project.id]} onClick={() => setCollapsedProjects(previous => ({ ...previous, [project.id]: !previous[project.id] }))}>
+                  <Icon name="disclosure" />
+                </button>
+                <button className="project-link" aria-current={showingProject && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
                   <Tile {...project} />
                   <span>{project.name}</span>
-                </h2>
-                <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={!selectedId && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
+                </button>
+                <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={!showingProject && !selectedId && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
                   <Icon name="idea" />
                 </button>
                 <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />}>
@@ -130,27 +136,29 @@ export function Sidebar({ initialWidth, instance, updateNotice, workspace, selec
                     Quick fix…
                   </button>
                   <button onClick={() => onIdeas(project.id)}>Ideas</button>
-                  <button onClick={() => onSettings({ section: "projects", projectId: project.id })}>History</button>
-                  <button disabled={coreStopped} onClick={() => onEditProject(project)}>
+                  <button onClick={() => onProject(project.id, "History")}>History</button>
+                  <button onClick={() => onProject(project.id)}>
                     Project settings
                   </button>
                 </Menu>
               </div>
-              <DiscussionList
-                actions={close.actions}
-                byDiscussion={byDiscussion}
-                hasUnreadImplementation={(id) => summaries.get(id) === "New"}
-                order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
-                onOrder={(ids) => saveOrder(project.id, ids)}
-                selectedId={selectedId}
-                onSelect={onSelect}
-                discussions={[
-                  ...discussions.filter(({ homeProjectId }) => homeProjectId === project.id),
-                  ...discussions.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
-                ]}
-              >
-                {(discussion, collapsed) => row(discussion, project.id, collapsed)}
-              </DiscussionList>
+              <div className="project-fold" inert={!!collapsedProjects[project.id]}>
+                <DiscussionList
+                  actions={close.actions}
+                  byDiscussion={byDiscussion}
+                  hasUnreadImplementation={(id) => summaries.get(id) === "New"}
+                  order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
+                  onOrder={(ids) => saveOrder(project.id, ids)}
+                  selectedId={selectedId}
+                  onSelect={onSelect}
+                  discussions={[
+                    ...discussions.filter(({ homeProjectId }) => homeProjectId === project.id),
+                    ...discussions.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
+                  ]}
+                >
+                  {(discussion, collapsed) => row(discussion, project.id, collapsed)}
+                </DiscussionList>
+              </div>
             </section>
           ))}
         </div>

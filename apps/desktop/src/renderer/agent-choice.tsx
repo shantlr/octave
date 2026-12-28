@@ -71,6 +71,9 @@ const agentPrefix = "agent:";
 const agentValue = (backendId: string) => `${agentPrefix}${backendId}`;
 
 interface AgentFieldsProps {
+  label?: string;
+  hint?: string;
+  emptySelection?: string;
   catalog: AgentCatalog;
   /** An agent, or the value of one of the other options. */
   value: AgentSelection | string;
@@ -80,7 +83,7 @@ interface AgentFieldsProps {
 }
 
 /** Offers only what the backends report. A saved choice that disappeared stays visible until the user replaces it. */
-export function AgentFields({ catalog, value, others, onChange }: AgentFieldsProps) {
+export function AgentFields({ label = "Agent", hint, emptySelection, catalog, value, others, onChange }: AgentFieldsProps) {
   useEffect(() => void window.octave.refreshCatalog().catch(() => {}), []);
 
   const selection = typeof value === "string" ? undefined : value;
@@ -91,7 +94,8 @@ export function AgentFields({ catalog, value, others, onChange }: AgentFieldsPro
   return (
     <div className="agent-fields">
       <Select
-        label="Agent"
+        label={label}
+        hint={hint}
         value={selection ? agentValue(selection.backendId) : (value as string)}
         options={[
           ...others,
@@ -109,7 +113,7 @@ export function AgentFields({ catalog, value, others, onChange }: AgentFieldsPro
         options={backend?.models ?? []}
         value={selection?.modelId ?? null}
         fallback={defaultLabel(backend?.models, backend?.defaults.modelId)}
-        empty={emptyLabel(selection, status)}
+        empty={emptySelection ?? emptyLabel(selection, status)}
         onChange={(modelId) => {
           const isKept = thinkingLevelsFor(backend!, modelId).some((level) => level.id === selection!.thinkingId);
           onChange({ ...selection!, modelId, thinkingId: isKept ? selection!.thinkingId : null });
@@ -120,7 +124,7 @@ export function AgentFields({ catalog, value, others, onChange }: AgentFieldsPro
         options={levels}
         value={selection?.thinkingId ?? null}
         fallback={defaultLabel(levels, selection?.modelId === null ? backend?.defaults.thinkingId : null)}
-        empty={emptyLabel(selection, status)}
+        empty={emptySelection ?? emptyLabel(selection, status)}
         onChange={(thinkingId) => onChange({ ...selection!, thinkingId })}
       />
     </div>
