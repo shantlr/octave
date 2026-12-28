@@ -1751,3 +1751,62 @@ test("Stop reaches a runner while the agent is silent about a permission mode ch
   expect(claude.received).toHaveLength(1);
   await octave.quit();
 });
+
+test("a partial flow reaches Implementation with both interactive pages in order", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "journey", createApp(lab));
+  const { page } = octave;
+  const studio = join(lab.root, "profiles", "journey", "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "studio");
+  await octave.message.fill("Show the delivery flow.");
+  await octave.message.press("ControlOrMeta+Enter");
+  const agent = await agents.claude("Show the delivery flow.");
+  const message = await agent.message(1);
+  agent.takes(message);
+  agent.init();
+  for (const [index, title] of ["Address", "Review", "Confirmation"].entries()) {
+    const flows = [{ name: "Delivery", order: index, action: ["Next", "Confirm", ""][index], change: ["Review opens.", "The delivery is confirmed.", ""][index] }];
+    write(join(studio, title.toLowerCase(), "v1"), {
+      "design.json": JSON.stringify({ title, flows }),
+      "index.html": `<style>body{padding:42px;font:18px system-ui;color:#373654}</style><h1>${title}</h1><button onclick="this.textContent='Done'">Continue</button>`,
+    });
+  }
+  agent.says("The three pages are ready.");
+  agent.result([message], 200);
+  agent.idle();
+  await expect.poll(async () => (await workspace(octave)).designs.revisions.length).toBe(3);
+  await page.evaluate(async ([id, empty]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    const { designs } = await bridge.getWorkspace();
+    for (const page of designs.revisions.toReversed()) {
+      if (page.title !== "Review") await bridge.designs.approve("approve-" + page.title, page.id);
+    }
+    await bridge.saveBrief(id, { ...empty, goal: "Complete a delivery." });
+  }, [fixtureIds.diagnostics, emptyBrief] as const);
+  await page.reload();
+  await octave.row("Octave", "Agent diagnostics").click();
+  await button(octave, "Handoff").click();
+  await expect(page.getByText(/Missing · Review/).first()).toBeVisible();
+  await expect(button(octave, "Approve & start")).toBeEnabled();
+  await octave.screenshot("partial-handoff");
+  await button(octave, "Approve & start").click();
+  const implementing = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
+  const first = await implementing.message(1);
+  implementing.takes(first);
+  implementing.init();
+  implementing.says("I found both pages.");
+  implementing.result([first], 200);
+  implementing.idle();
+  await expect(octave.reply.last()).toContainText("both pages");
+  const { scope } = await implementationOf(octave, "Agent diagnostics");
+  expect(scope.markdown).toMatch(/Address.*Missing · Review.*Confirmation/);
+  const buttons = page.locator(".approved-brief .brief-mockups button");
+  await expect(buttons).toHaveText([/[A-Z]1 · Address/, /[A-Z]1 · Confirmation/]);
+  for (const [index, title] of ["Address", "Confirmation"].entries()) {
+    await buttons.nth(index).click();
+    const frame = page.frameLocator(".mockup-pane iframe");
+    await expect(frame.getByRole("heading")).toHaveText(title);
+    await frame.getByRole("button").click();
+    await expect(frame.getByRole("button")).toHaveText("Done");
+  }
+  await octave.screenshot("two-approved-pages");
+  await octave.quit();
+});

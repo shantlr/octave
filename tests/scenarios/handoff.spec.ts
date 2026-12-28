@@ -170,9 +170,9 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
       await openHandoff(octave);
       await octave.page.getByRole("button", { name: "Edit brief" }).click();
       await expect(text(octave)).toContainText("- B1 (design");
-      await expect(design(octave).frameLocator("iframe").first().locator("h1")).toHaveText("Loud board");
+      await expect(design(octave).last().frameLocator("iframe").first().locator("h1")).toHaveText("Loud board");
       await expect(field(octave, "Goal")).toHaveValue("Show the last events, and who asked.");
-      await expect(design(octave)).not.toContainText("since");
+      await expect(design(octave)).toHaveCount(2);
     });
     await octave.quit();
 
@@ -333,7 +333,7 @@ test("an agent that drafts gets no page, and another approval meanwhile changes 
   await octave.page.getByRole("button", { name: "Edit brief" }).click();
   await field(octave, "Parked for later").fill("My own words");
   await addDesign(octave, "second", diagnostics);
-  await expect(design(octave)).toContainText("B1 · second");
+  await expect(design(octave)).toContainText(["A1 · first", "B1 · second"]);
 
   const { lastDraftPrompt } = await octave.controlAgent({ type: "stats" });
   expect(lastDraftPrompt).toContain("The screen shows why an agent stopped.");
@@ -345,6 +345,6 @@ test("an agent that drafts gets no page, and another approval meanwhile changes 
   await button(octave, "Review suggestions").click();
   await button(octave, "Add all").click();
   await expect(field(octave, "Goal")).toHaveValue("The screen shows why an agent stopped.");
-  await expect.poll(async () => (await workspace(octave)).briefs[diagnostics]).toMatchObject({ goal: "The screen shows why an agent stopped.", parked: "My own words", artifacts: [{ label: "B1", revision: "second" }] });
+  await expect.poll(async () => (await workspace(octave)).briefs[diagnostics]).toMatchObject({ goal: "The screen shows why an agent stopped.", parked: "My own words", artifacts: [{ label: "A1", revision: "first" }, { label: "B1", revision: "second" }, { kind: "studio-flow" }] });
   await octave.quit();
 });

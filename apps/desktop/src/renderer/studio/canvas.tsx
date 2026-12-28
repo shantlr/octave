@@ -4,6 +4,7 @@ import { Icon, Menu } from "../controls.tsx";
 import { useCanvasKeys } from "./canvas-keys.ts";
 import { cardsWithThumbnail, centerOn, firstLook, fitAll, followLayout, layoutOf, maxScale, panBy, resized, reveal, revealChild, zoomAt, type Camera, type CanvasLayout, type Point, type Rect, type Size } from "./canvas-layout.ts";
 import "./canvas.css";
+import { FlowStrip } from "./flow-strip.tsx";
 import { Preview } from "./preview.tsx";
 import { CloseButton, type ScreenProps } from "./studio-parts.tsx";
 
@@ -23,9 +24,18 @@ function isInside(element: Element, area: Element) {
 }
 
 /** All revisions of a discussion, and where each one came from. Looking around changes nothing, and a card leads to its exact preview. */
-export function Canvas({ discussionId, designs, base, control, disabled, wantsFocus, onBack }: CanvasProps) {
+export function Canvas({ discussionId, designs, base: selected, control, disabled, wantsFocus, onBack }: CanvasProps) {
   const { canvases } = control;
-  const layout = useMemo(() => layoutOf(designs.directions), [designs]);
+  const focus = designs.flows.find(flow => flow.name === control.view(discussionId).flow);
+  const layout = useMemo(() => {
+    const order = new Map((focus ? [focus] : designs.flows).flatMap(f => f.steps).flatMap(step => step.options.map(r => [r.directionId, step.id] as const)));
+    const directions = new Map(designs.directions.map(d => [d.id, d]));
+    return layoutOf([...order].map(([id, screen]) => {
+      const direction = directions.get(id)!;
+      return direction.origin && order.get(direction.origin.directionId) !== screen ? { ...direction, origin: undefined } : direction;
+    }));
+  }, [designs, focus]);
+  const base = layout.cards.has(selected.id) ? selected : focus!.steps[0]!.current;
   /** Undefined only until the pane has been measured, which is before anything is drawn. */
   const [view, setView] = useState<{ camera: Camera; pane: Size; layout: CanvasLayout }>();
   /** A new direction that waits to be shown. Its place is not known until the workspace has it. */
@@ -166,7 +176,7 @@ export function Canvas({ discussionId, designs, base, control, disabled, wantsFo
             const revision = designs.find(id)!;
             const label = designs.label(revision);
             const parent = designs.find(revision.parentId ?? undefined);
-            const isApproved = id === designs.approvedId;
+            const isApproved = designs.approvedIds.has(id);
             // The one before it is what everyone expects, and the line shows it.
             const isUnusual = parent && (parent.directionId !== revision.directionId || parent.number !== revision.number - 1);
             return (
@@ -220,6 +230,7 @@ export function Canvas({ discussionId, designs, base, control, disabled, wantsFo
         </button>
         <CloseButton discussionId={discussionId} control={control} />
       </header>
+      <FlowStrip designs={designs} discussionId={discussionId} control={control} disabled={disabled} base={base} focus={focus?.name} />
       <div ref={area} className="canvas" role="group" aria-label="Canvas" data-panning={isPanning || undefined} {...panProps}>
         <div className="canvas-tree" data-gliding={camera?.isGliding || undefined} style={camera ? { transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` } : { visibility: "hidden" }}>
           {tree}

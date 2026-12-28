@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { briefDesign, briefSections, currentEvidence, documentText, emptyBrief, findSelectionProblem, includedDecisions, readDocument, renderBrief, storableText, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
+import { briefDesign, briefDesigns, briefSections, currentEvidence, documentText, emptyBrief, findSelectionProblem, includedDecisions, readDocument, renderBrief, storableText, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage } from "../agent.ts";
 import type { Designs } from "../designs/designs.ts";
 import { readyMockup } from "../implementations/mockup.ts";
@@ -114,7 +114,7 @@ export class Briefs {
       case "brief.bundle":
         return this.#bundle(command.revisionId);
       case "brief.mockup":
-        return this.#mockup(command.revisionId);
+        return this.#mockup(command.revisionId, command.designId);
       case "brief.changes": {
         const changes = this.#briefs.changes(command.updateId);
         return changes ? { status: "loaded", ...changes } : { status: "rejected", reason: "unknown-update" };
@@ -221,10 +221,10 @@ export class Briefs {
     for (const live of [...this.#live.values()]) this.#close(live);
   }
 
-  /** Without a design as well. A window only names one, so whether it belongs here is decided here. */
+  /** Validate all references, including those after the first page. */
   #hasOwnDesign(discussionId: string, { artifacts }: Pick<Brief, "artifacts">) {
     const designs = artifacts.filter(({ kind }) => kind === "design");
-    return designs.length <= 1 && designs.every((design) => this.#options.designs.mayJoin(discussionId, design));
+    return new Set(designs.map(d => d.id)).size === designs.length && designs.every((design) => this.#options.designs.mayJoin(discussionId, design));
   }
 
   /** A design that was lost after it joined must not hold up the words around it. Only an approval needs it. */
@@ -239,17 +239,24 @@ export class Briefs {
     if (!brief) return { status: "rejected", reason: "unknown-brief" };
     const reference = briefDesign(brief);
     if (!reference) return { status: "loaded", bundle: { brief, design: null } };
-    const design = this.#hasOwnDesign(brief.discussionId, brief) ? this.#options.designs.find(reference.revision!) : undefined;
-    return design ? { status: "loaded", bundle: { brief, design } } : { status: "rejected", reason: "missing-design" };
+    const designs = [];
+    for (const ref of briefDesigns(brief)) {
+      const frozen = this.#briefs.page(brief.id, ref.revision!);
+      const design = frozen ?? (this.#options.designs.mayJoin(brief.discussionId, ref) && this.#options.designs.find(ref.revision!));
+      if (!design) return { status: "rejected", reason: "missing-design" };
+      designs.push({ ...design, html: frozen?.html ?? this.#briefs.mockup(brief.id) ?? design.html });
+    }
+    return { status: "loaded", bundle: { brief, design: designs[0]!, ...(designs.length > 1 && { designs }) } };
   }
 
   /** Only the page that was approved. A page of the workspace can have changed since, so it never takes the place of a missing one. */
-  #mockup(revisionId: string): BriefResults["brief.mockup"] {
+  #mockup(revisionId: string, designId?: string): BriefResults["brief.mockup"] {
     const brief = this.#briefs.findRevision(revisionId);
     if (!brief) return { status: "rejected", reason: "unknown-brief" };
-    const mockup = readyMockup(this.#options.store, brief);
+    const reference = designId ? briefDesigns(brief).find(d => d.revision === designId) : briefDesign(brief);
+    const mockup = reference && readyMockup(this.#options.store, brief, reference.revision!);
     if (!mockup?.html || !mockup.isExact) return { status: "rejected", reason: "missing-design" };
-    return { status: "loaded", html: mockup.html, isInteractive: briefDesign(brief)!.revision!.startsWith("studio-") };
+    return { status: "loaded", html: mockup.html, ...(mockup.title && { title: mockup.title }), isInteractive: reference!.revision!.startsWith("studio-") };
   }
 
   #read(discussionId: string, { excludedDecisionIds, includedNoteIds }: Pick<Brief, "excludedDecisionIds" | "includedNoteIds">) {
@@ -426,7 +433,7 @@ export class Briefs {
     const existing = this.#briefs.findRevision(revisionId);
     if (existing) return existing.discussionId === discussionId && existing.markdown === markdown ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
     if (brief.goal.trim() === "") return { status: "rejected", reason: "goal-missing" };
-    if (!this.#hasOwnDesign(discussionId, brief)) return { status: "rejected", reason: "unknown-design" };
+    if (!this.#hasOwnDesign(discussionId, brief) || briefDesigns(brief).some(page => !store.designs.isApproved(page.revision!))) return { status: "rejected", reason: "unknown-design" };
     if (this.#isOutOfDate(discussionId, brief)) return { status: "rejected", reason: "out-of-date" };
     const { decisions } = store.handoffRecords(discussionId);
     // The user approves what is on screen. A window that is behind would approve something else.
@@ -440,13 +447,18 @@ export class Briefs {
         markdown,
         evidence: currentEvidence(brief),
         decisions: includedDecisions({ discussion, decisions, brief }).map(({ id, sourceEntryId }) => ({ decisionId: id, sourceEntryId })),
-        artifacts: brief.artifacts,
+        artifacts: brief.artifacts.map(ref => {
+          const page = ref.kind === "design" && store.designs.find(ref.revision!);
+          return page && page.studio ? { ...ref, digest: page.studio.digest, title: page.title } : ref;
+        }),
         approvedAt: new Date().toISOString(),
       };
       const saved = this.#save(discussionId, brief);
       // Studio can replace a page in place without changing its revision ID.
-      const design = briefDesign(brief);
-      this.#briefs.addRevision(revision, design ? store.designs.html(design.revision!)! : null);
+      const pages = briefDesigns(brief).map(d => this.#options.designs.find(d.revision!)!);
+      const singleStatic = pages.length === 1 && !pages[0]!.studio;
+      this.#briefs.addRevision(revision, singleStatic ? pages[0]!.html : null);
+      if (!singleStatic) for (const page of pages) this.#briefs.addPage(revision.id, page);
       return [...saved, { type: "brief.approved", revision }];
     });
     record("brief.approved", { discussionId });

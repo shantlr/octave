@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
-import { fencedHtml, readSelectedDesign, type AgentSelection, type OctaveBridge } from "@octave/contracts";
+import { designFlows, fencedHtml, readSelectedDesign, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
@@ -24,7 +24,7 @@ import { forget, settle } from "./agents.ts";
  * `--pasted` selects a page that has no file, asks for a change without naming it, and then asks about it again without sending it twice.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
-const { values } = parseArgs({ options: { quick: { type: "boolean" }, brainstorm: { type: "boolean" }, comments: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { flows: { type: "boolean" }, alternatives: { type: "boolean" }, quick: { type: "boolean" }, brainstorm: { type: "boolean" }, comments: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 150_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -109,7 +109,7 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   const reply = (await workspace()).entries.filter(({ runId, role }) => runId === run.id && role === "agent").map(({ text }) => text).join("\n");
   if (values.save) writeFileSync(join(values.save, `${who}-${purpose.replaceAll(" ", "-")}.md`), reply);
   check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
-  if (values.quick || values.brainstorm || values.comments || values.pasted) console.log("     reply", reply.slice(-400));
+  if (values.flows || values.alternatives || values.quick || values.brainstorm || values.comments || values.pasted) console.log("     reply", reply.slice(-400));
   return { run };
 }
 
@@ -148,6 +148,32 @@ async function run(who: string, selection: AgentSelection) {
     if (selection.modelId) await choose(page, "Model", { value: selection.modelId }, 30_000);
     if (selection.thinkingId) await choose(page, "Thinking level", { value: selection.thinkingId });
     await page.keyboard.press("Escape");
+  }
+  if (values.flows || values.alternatives) {
+    await message().fill(values.flows
+      ? "Design the delivery journey. Start on an address form, then review the address on a second screen and confirm it to see a receipt on the final screen. Keep it very small."
+      : "What could an interactive reading queue look like? I want to open a book and mark it read. Keep examples tiny.");
+    const { run } = await send(who, values.flows ? "delivery flow" : "reading queue", selection, async id => {
+      if (!values.rehearse) return;
+      const discussion = (await workspace()).discussions.find(d => d.id === id)!;
+      const pages = values.flows ? ["address", "review", "receipt"] : ["shelf", "list"];
+      for (const [order, title] of pages.entries()) {
+        const dir = join(profile.root, "projects", discussion.homeProjectId, "discussions", id, "workspace", "studio", title, "v1");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "index.html"), '<button onclick="this.textContent=1">0</button>');
+        const metadata = values.flows ? { flows: [{ name: "Delivery", order, action: "Continue", change: "Next step opens." }] } : { parent: order ? "shelf/v1" : undefined };
+        writeFileSync(join(dir, "design.json"), JSON.stringify({ title, ...metadata }));
+      }
+    });
+    const { flows, screens, approved } = designFlows((await workspace()).designs, run.discussionId);
+    console.log("     organization", JSON.stringify(flows.map(f => [f.name, f.steps.map(s => [s.options.map(r => r.title), s.action, s.change])])));
+    check("only the user approves", approved.length === 0);
+    if (values.flows) {
+      check("three separate screens with transitions in one flow", flows.some(f => f.steps.length === 3 && f.steps.slice(0, 2).every(s => !!s.action && !!s.change)));
+    } else {
+      check("two or three alternatives grouped together", screens.length === 1 && [2,3].includes(screens[0]!.options.length));
+    }
+    return;
   }
   if (values.quick) {
     await message().fill("Could we add a button to this warning so the agent can check what went wrong? The warning says ‘Couldn’t load changes. Git couldn’t find the base branch.’ Recommend wording for me to confirm. Keep it short.");

@@ -29,6 +29,7 @@ export interface StudioPage {
   path: string;
   title: string;
   parent?: string;
+  flows?: import("@octave/contracts").FlowStep[];
   html: string;
   digest: string;
 }
@@ -72,11 +73,15 @@ export function scanStudio(workspace: string) {
     present.add(path);
     if (!/^[\w-]+(?:\/[\w-]+)*$/.test(path) || basename(file) !== "design.json") continue;
     try {
-      const { title, parent } = JSON.parse(read(file).toString());
+      const { title, parent, flows } = JSON.parse(read(file).toString());
       if (typeof title !== "string" || !title.trim() || title.length > maxDesignTitleLength || (parent !== undefined && typeof parent !== "string")) continue;
       const html = bundle(dir, read);
       if (html.length > maxExportLength) continue;
-      pages.push({ path, title: title.trim(), parent, html, digest: createHash("sha256").update(html).digest("hex") });
+      const valid = Array.isArray(flows) && flows.length && flows.length <= 20
+        && flows.every(step => step && Number.isFinite(step.order) && typeof step.name === "string" && step.name.trim()
+          && [step.name, step.action ?? "", step.change ?? ""].every(value => typeof value === "string" && value.length <= 240))
+        && new Set(flows.map(step => step.name)).size === flows.length;
+      pages.push({ ...(valid && { flows: flows.map(({ name, order, action = "", change = "" }) => ({ name, order, action, change })) }), path, title: title.trim(), parent, html, digest: createHash("sha256").update(html).digest("hex") });
     } catch {
       // Editors can replace a set of files in any order. Keep the last working preview until complete.
     }

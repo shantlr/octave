@@ -114,7 +114,9 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
   const direction = designs.directionOf(revision);
   const newest = direction.revisions.at(-1)!;
   const parent = designs.find(revision.parentId ?? undefined);
-  const isApproved = designs.approvedId === revision.id;
+  const isApproved = designs.approvedIds.has(revision.id);
+  const group = designs.screens.find(s => s.options.includes(revision))!;
+  const replaces = group.approved;
   // The number before it is what everyone expects, so only another parent is worth a word.
   const isUnusual = parent && (parent.directionId !== revision.directionId || parent.number !== revision.number - 1);
 
@@ -133,7 +135,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
           {direction.revisions.toReversed().map((other) => (
             <button key={other.id} type="button" aria-current={other === revision} onClick={() => control.open(other)}>
               {designs.label(other)}
-              <small>{[other === newest && "newest", other.id === designs.approvedId && "approved"].filter(Boolean).join(", ")}</small>
+              <small>{[other === newest && "newest", designs.approvedIds.has(other.id) && "approved"].filter(Boolean).join(", ")}</small>
             </button>
           ))}
           <button type="button" className="apart" disabled={disabled} onClick={() => control.startPaste(discussionId)}>
@@ -153,12 +155,16 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
         </button>
         <CanvasButton onClick={onCanvas} />
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
+          {isApproved && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "remove")}>Remove {label} from selection</button>}
+          {group.current !== revision && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "try")}>Try {label} in flow</button>}
+          {group.id !== revision.directionId && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", revision.directionId)}>Make {label} a separate screen</button>}
+          {designs.screens.filter(s => s !== group).map(s => <button key={s.id} type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", s.id)}>Group with {designs.label(s.root)} · {s.root.title}</button>)}
           <button type="button" title={`Save ${label} as one HTML file`} disabled={disabled} onClick={() => void control.exportHtml(revision, label)}>
             Export
           </button>
         </Menu>
         <button type="button" className="primary approve" aria-label={isApproved ? `${label} is approved` : `Approve ${label}`} title={isApproved ? `${label} is approved` : `Approve ${label}`} disabled={disabled || isApproved} onClick={() => void control.approve(revision)}>
-          {isApproved ? "Approved" : "Approve"}
+          {isApproved ? "Approved" : replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
         </button>
         <CloseButton discussionId={discussionId} control={control} />
       </header>

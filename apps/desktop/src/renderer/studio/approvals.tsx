@@ -29,7 +29,8 @@ export function Approvals({ discussion, runId, control }: ApprovalsProps) {
             <span title={new Date(approval.createdAt).toLocaleString()}>
               You approved <strong>{label}</strong> · {revision.title}
             </span>
-            {approval !== designs.approvals.at(-1) && <small>Replaced by a later approval</small>}
+            {approval.ended === "replaced" && <small>Replaced by a later approval</small>}
+            {approval.ended === "removed" && <small>Removed from selection</small>}
             <button type="button" className="quiet" aria-label={`Show ${label}, approved`} onClick={() => control.open(revision)}>
               Show {label}
             </button>

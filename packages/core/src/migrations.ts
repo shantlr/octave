@@ -286,6 +286,20 @@ export const migrations: readonly string[] = [
      text TEXT NOT NULL
    ) STRICT;
    CREATE UNIQUE INDEX one_prompt_per_place ON prompt_drafts (project_id, type, ifnull(discussion_id, ''));`,
+  `CREATE TABLE brief_pages (
+     brief_id TEXT NOT NULL REFERENCES brief_revisions(id) ON DELETE CASCADE,
+     design_id TEXT NOT NULL, document TEXT NOT NULL, PRIMARY KEY (brief_id, design_id)
+   );
+   ALTER TABLE design_revisions ADD COLUMN flows TEXT;
+   ALTER TABLE design_directions ADD COLUMN screen TEXT;
+   ALTER TABLE design_directions ADD COLUMN orders TEXT;
+   ALTER TABLE design_directions ADD COLUMN trial TEXT;
+   ALTER TABLE design_directions ADD COLUMN membership TEXT;
+   ALTER TABLE design_approvals ADD COLUMN ended TEXT;
+   UPDATE design_approvals SET ended = 'replaced' WHERE rowid NOT IN (
+     SELECT max(a.rowid) FROM design_approvals a JOIN design_revisions r ON r.id=a.revision_id
+     JOIN design_directions d ON d.id=r.direction_id GROUP BY d.discussion_id
+   );`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

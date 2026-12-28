@@ -1,5 +1,5 @@
 import { branchNameOf, titleSource, type ImplementationScope } from "@octave/contracts";
-import { mockupPath } from "./mockup.ts";
+import { mockupPath, pagePath } from "./mockup.ts";
 import type { StoredImplementation } from "./store.ts";
 
 const words = (text: string) => text.trim().split("\n")[0]!.replace(/\s+/g, " ").trim();
@@ -21,7 +21,7 @@ export function firstMessage(scope: ImplementationScope) {
  * What every new session gets first. A session that joins later only gets the latest messages, so the scope would otherwise be
  * lost after a change of the agent. Rules of the repository are named, because agents start without the settings of the person.
  */
-export function introduce({ scope, branch, baseRef, base, mockupExported }: StoredImplementation) {
+export function introduce({ scope, branch, baseRef, base, mockupExported }: StoredImplementation, labels: string[] = []) {
   const about = scope.type === "brief" ? "The person approved this brief. It is the scope of the work, and it does not change." : "The person wants this small fix. It is the whole scope of the work.";
   return `You are implementing something in a Git repository.
 
@@ -34,11 +34,15 @@ ${about}
 
 <scope>
 ${scope.markdown.trim()}
-</scope>${mockupInstructions(mockupExported)}`;
+</scope>${mockupInstructions(mockupExported, labels)}`;
 }
 
-function mockupInstructions(exported: number | null) {
+function mockupInstructions(exported: number | null, labels: string[]) {
   if (exported === null) return "";
+  if (labels.length > 1) {
+    const list = labels.map((label, index) => `${label} · ${pagePath(index)}`).join("\n");
+    return "\n\n" + (exported ? "Inspect every approved mockup as a design reference and verify the finished UI against each at matching sizes and states. Report any gaps." : "Mockup export failed. Do not rely on these paths. Report what remains unverified.") + "\n" + list;
+  }
   if (!exported) return `
 
 Octave could not export the approved mockup to ${mockupPath}. Explicitly report the inaccessible mockup by label and revision and what remains unverified. Do not rely on any file at that path.`;

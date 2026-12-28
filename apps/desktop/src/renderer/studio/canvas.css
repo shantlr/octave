@@ -57,3 +57,15 @@
 @container studio (max-width: 380px) {
   .canvas-controls kbd { display: none; }
 }
+
+.studio-flows { flex: none; max-height: 36%; overflow: auto; padding: 0 14px 10px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.studio-flows button[aria-pressed=true], .flow-transition strong { color: var(--accent); }
+.flow-steps, .flow-step { display: flex; align-items: center; gap: 12px; }
+.flow-steps { overflow: auto; padding: 6px 0; }
+.flow-step { flex: none; }
+.flow-step > div:first-child { display: grid; grid-template-columns: 24px minmax(86px, 145px) 24px; align-items: center; background: white; border: 1px solid #dedff0; border-radius: 9px; padding: 4px; text-align: center; }
+.flow-step button { padding: 3px; font-size: 17px; }
+.flow-step .flow-title { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.flow-step small, .flow-step > div > :nth-child(5) { grid-column: 1 / -1; color: var(--sub); font-size: 12px; margin: 3px; min-width: 0; }
+.flow-transition { width: 145px; line-height: 1.4; color: var(--sub); overflow-wrap: anywhere; }
+.flow-transition strong { display: block; }

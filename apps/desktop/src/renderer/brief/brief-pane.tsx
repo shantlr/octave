@@ -139,7 +139,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
                   <ul>{decisions.map(({ id: decisionId, text: words, rationale }) => <li key={decisionId}>{words}{rationale && ` · ${rationale}`}</li>)}</ul>
                 </section>
               )}
-              {!isPast && approved && <Design revision={approved} label={designs.label(approved)} onOpen={() => studio.open(approved)} />}
+              {!isPast && approved.map(page => <Design key={page.id} revision={page} label={designs.label(page)} onOpen={() => studio.open(page)} />)}
             </>
           )}
           {commenting.note}
@@ -149,7 +149,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
         <footer>
           {comments.length > 0 ? (
             <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
-          ) : <span>{approved && "1 design included"}</span>}
+          ) : <span>{approved.length === 1 ? "1 design included" : approved.length > 1 && `${approved.length} designs included`}</span>}
           <button type="button" className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!canHandOff} onClick={onHandoff}>
             Review handoff <kbd aria-hidden>{sendKey}</kbd>
           </button>

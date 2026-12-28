@@ -790,3 +790,40 @@ test("quick replies stay visible with comments and send them with the reply", as
   await octave.finishLatest(answerSteps);
   await octave.screenshot("quick-comment-sent");
 });
+
+test("two flows share one approved screen and keep their own transitions", async ({ lab }) => {
+  const octave = await lab.open("flows");
+  await openDiagnostics(octave);
+  const root = join(lab.root, "profiles", "flows", "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "studio");
+  const step = (name: string, order: number, action = "", change = "") => ({ name, order, action, change });
+  function add(slug: string, title: string, flows: ReturnType<typeof step>[], parent?: string) {
+    const dir = join(root, slug, "v1");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "index.html"), `<style>body{padding:42px;background:#f6f7fc;font:24px system-ui;color:#353653}</style><h1>${title}</h1>`);
+    writeFileSync(join(dir, "design.json"), JSON.stringify({ title, parent, flows }));
+  }
+  add("inbox", "Inbox", [step("Read mail", 1, "Open", "The message opens."), step("File mail", 1, "Archive", "The message moves to the archive.")]);
+  add("message", "Message", [step("Read mail", 2)]);
+  add("archive", "Archive", [step("File mail", 2)]);
+  add("list", "Compact inbox", [], "inbox/v1");
+  await octave.message.fill("Show both journeys");
+  await send(octave, 4);
+  await octave.page.locator(".reply-designs button").filter({ hasText: "Inbox" }).first().click();
+  await inStudio(octave, /^Approve [A-Z]1$/).click();
+  await inStudio(octave, "Canvas").click();
+  const strip = studio(octave).locator(".studio-flows");
+  await expect(strip.getByText(/✓ .* approved/)).toHaveCount(2);
+  await expect(strip).toContainText("The message opens.");
+  await expect(strip).toContainText("The message moves to the archive.");
+  await octave.screenshot("shared-flows");
+  await inStudio(octave, "Read mail").click();
+  await expect(cards(octave)).toHaveCount(3);
+  await inStudio(octave, /Open .*Compact inbox/).click();
+  await inStudio(octave, "Canvas").click();
+  await expect(cards(octave)).toHaveCount(3);
+  await expect(strip.locator(".flow-title").first()).toContainText("Inbox");
+  await octave.screenshot("focused-flow");
+  await inStudio(octave, "All flows").click();
+  await expect(strip.getByText(/✓ .* approved/)).toHaveCount(2);
+  await octave.quit();
+});

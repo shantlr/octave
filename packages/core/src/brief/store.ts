@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { emptyBrief, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type BriefSection, type BriefUpdate, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
+import { emptyBrief, type AgentSelection, type Brief, type DesignDocument, type BriefDraft, type BriefRevision, type BriefSection, type BriefUpdate, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { RunRates } from "../pricing/rates.ts";
 import type { UsageRecord } from "../pricing/usage.ts";
 
@@ -113,6 +113,15 @@ export class BriefStore {
       approvedAt,
       mockup,
     );
+  }
+
+  addPage(briefId: string, page: DesignDocument) {
+    this.#run("INSERT INTO brief_pages VALUES (?, ?, ?)", briefId, page.id, JSON.stringify(page));
+  }
+
+  page(briefId: string, designId: string) {
+    const row = this.#all("SELECT document FROM brief_pages WHERE brief_id = ? AND design_id = ?", briefId, designId)[0] as { document: string } | undefined;
+    return row && JSON.parse(row.document) as DesignDocument;
   }
 
   mockup(id: string) {

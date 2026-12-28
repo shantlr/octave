@@ -1,13 +1,13 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot } from "@octave/contracts";
 
-type RevisionRow = { path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
+type RevisionRow = { membershipJson: string | null; flowJson: string | null; orderJson: string | null; groupId: string | null; tried: string | null; path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
 
 const revisions = `
-  SELECT studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
+  SELECT membership AS membershipJson, screen AS groupId, flows AS flowJson, orders AS orderJson, trial AS tried, studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
   FROM design_revisions AS revision JOIN design_directions AS direction ON direction.id = direction_id`;
 const approvals = `
-  SELECT approval.id, discussion_id AS discussionId, revision_id AS revisionId, after_run_id AS afterRunId, approval.created_at AS createdAt
+  SELECT approval.ended, approval.id, discussion_id AS discussionId, revision_id AS revisionId, after_run_id AS afterRunId, approval.created_at AS createdAt
   FROM design_approvals AS approval JOIN design_revisions AS revision ON revision.id = revision_id JOIN design_directions AS direction ON direction.id = direction_id`;
 
 /** The Studio tables of a profile. The connection belongs to the store of the core. */
@@ -44,8 +44,16 @@ export class DesignStore {
     );
   }
 
-  refresh(id: string, title: string, html: string, path: string, digest: string) {
-    this.#run("UPDATE design_revisions SET title = ?, html = ?, studio_path = ?, studio_digest = ? WHERE id = ?", title, html, path, digest, id);
+  organize(direction: string, field: "screen" | "orders" | "trial" | "membership", value: string) {
+    this.#run(`UPDATE design_directions SET ${field} = ? WHERE id = ?`, value, direction);
+  }
+
+  endApproval(id: string, reason: "removed" | "replaced") {
+    this.#run("UPDATE design_approvals SET ended = ? WHERE id = ?", reason, id);
+  }
+
+  refresh(id: string, title: string, html: string, path: string, digest: string, flows?: DesignRevision["flows"]) {
+    this.#run("UPDATE design_revisions SET title = ?, html = ?, studio_path = ?, studio_digest = ?, flows = ? WHERE id = ?", title, html, path, digest, flows ? JSON.stringify(flows) : null, id);
   }
 
   workspaceRevisions(discussionId: string) {
@@ -90,8 +98,8 @@ export class DesignStore {
     return this.#all(`${approvals} WHERE approval.id = ?`, id)[0] as DesignApproval | undefined;
   }
 
-  lastApproval(discussionId: string) {
-    return this.#all(`${approvals} WHERE discussion_id = ? ORDER BY approval.rowid DESC LIMIT 1`, discussionId)[0] as DesignApproval | undefined;
+  isApproved(revisionId: string) {
+    return this.#all("SELECT 1 FROM design_approvals WHERE revision_id = ? AND ended IS NULL LIMIT 1", revisionId).length > 0;
   }
 
   wasApproved(revisionId: string) {
@@ -125,7 +133,7 @@ export class DesignStore {
 
   #revisions(where: string, ...values: SQLInputValue[]) {
     const rows = this.#all(`${revisions} ${where} ORDER BY revision.rowid`, ...values) as RevisionRow[];
-    return rows.map(({ sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
+    return rows.map(({ membershipJson, flowJson, orderJson, groupId, tried, sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(membershipJson && { membership: JSON.parse(membershipJson) }), ...(flowJson && { flows: JSON.parse(flowJson) }), ...(orderJson && { orders: JSON.parse(orderJson) }), ...(groupId && { screen: groupId }), ...(tried && { trial: tried }), ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {

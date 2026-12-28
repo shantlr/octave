@@ -14,6 +14,7 @@ import { lookAt, type Designs, type Look } from "./studio-state.ts";
 export type Viewport = "pane" | "desktop" | "phone";
 
 interface View extends Look {
+  flow?: string | undefined;
   replyRunId?: string | undefined;
   /** Kept while another pane or discussion is open. */
   pasted?: string;
@@ -137,6 +138,12 @@ export function useStudio({ panes }: StudioOptions) {
     showRevision: (discussionId: string) => change(discussionId, { screen: "revision" }),
     /** What each discussion looked at in its canvas, until the window reloads. */
     canvases,
+    focusFlow: (discussionId: string, flow?: string) => change(discussionId, { flow }),
+    organize: (revision: DesignRevision, operation: string, target = "") =>
+      once(async () => {
+        const result = await window.octave.designs.organize(revision.id, operation, target).catch(() => undefined);
+        if (result?.status !== "accepted") problem(revision.discussionId, "Couldn’t update the flow. Keep only one approval per screen and try again.");
+      }),
     startPaste: (discussionId: string) => change(discussionId, { screen: "paste" }),
     setPasted: (discussionId: string, pasted: string) => change(discussionId, { pasted }),
     leavePaste: (discussionId: string) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], screen: undefined, notice: undefined } })),

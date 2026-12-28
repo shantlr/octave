@@ -152,7 +152,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
   if (!records) return <CompactHandoff
     discussion={discussion} workspace={workspace} brief={brief} agent={agent} disabled={disabled}
     drafting={drafting} latest={latest} busy={busy} pending={!!pending} status={status}
-    design={approved && { revision: approved, label: designs.label(approved) }}
+    design={approved.map(revision => ({ revision, label: designs.label(revision) }))}
     ready={isApproved ? lastRevision : undefined} onApprove={approve} onBrief={onBrief}
     onOpen={onOpen} onClose={onClose}
   />;
@@ -171,7 +171,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
             </button>
           </div>
           <p className="lead">Draft a brief from this discussion, then review it before implementation.</p>
-          {approved && <DesignChoice revision={approved} label={designs.label(approved)} />}
+          {approved.map(page => <DesignChoice key={page.id} revision={page} label={designs.label(page)} />)}
           {editing && briefSections.map((section) => (
             <div key={section}>
               <label className="field-label" htmlFor={`brief-${section}`}>

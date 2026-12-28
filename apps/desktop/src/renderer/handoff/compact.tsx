@@ -20,7 +20,7 @@ interface Props {
   workspace: WorkspaceData;
   brief: Brief;
   agent: AgentSelection | null;
-  design: { revision: DesignRevision; label: string } | null | undefined;
+  design: { revision: DesignRevision; label: string }[];
   latest: BriefDraft | undefined;
   ready: BriefRevision | undefined;
   drafting: ReturnType<typeof useDraft>;
@@ -134,7 +134,8 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
       </div>}
       {!busy && decisions.length > 0 && <><h2>Decisions</h2><ul>{decisions.map(({ id, text, rationale }) => <li key={id}>{text}{rationale && " · " + rationale}</li>)}</ul></>}
       {message && <p role="status">{message}</p>}
-      {design && <DesignChoice {...design} inline />}
+      {design.map(page => <DesignChoice key={page.revision.id} {...page} inline />)}
+      {brief.artifacts.filter(a => a.kind === "studio-flow").map(a => <p className="handoff-flow" key={a.id}>{a.label}</p>)}
     </article>
     <footer>
       {!editing && <fieldset><Settings catalog={workspace.catalog} pins={workspace.pinnedModels} agent={selection} disabled={locked} choose={(value) => {

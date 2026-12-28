@@ -10,8 +10,9 @@ import "./approved-brief.css";
 const widths = { min: 280, max: 1600 };
 
 /** The mockup that went along with a brief, whatever became of the design since. It is only for looking. */
-export function MockupPane({ discussionId, brief: { revisionId, number }, isLeaving, panes }: { discussionId: string; brief: ReadyBrief; isLeaving: boolean; panes: DiscussionPanes }) {
-  const mockup = useApprovedMockup(revisionId);
+export function MockupPane({ discussionId, brief: { revisionId, number, designId }, isLeaving, panes }: { discussionId: string; brief: ReadyBrief; isLeaving: boolean; panes: DiscussionPanes }) {
+  const mockup = useApprovedMockup(revisionId, designId);
+  const pageId = designId ? revisionId + "/" + designId : revisionId;
   const pane = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const close = () => panes.close(discussionId);
@@ -39,7 +40,7 @@ export function MockupPane({ discussionId, brief: { revisionId, number }, isLeav
           <Icon name="close" />
         </button>
       </header>
-      <PreviewPage id={revisionId} html={mockup?.isInteractive ? undefined : mockup === null ? null : mockup?.html} address={mockup?.isInteractive ? `octave-studio://ready/${revisionId}` : undefined} title={`Preview of ${title}`} viewport="pane" />
+      <PreviewPage id={pageId} html={mockup?.isInteractive ? undefined : mockup === null ? null : mockup?.html} address={mockup?.isInteractive ? `octave-studio://ready/${pageId}` : undefined} title={`Preview of ${title}`} viewport="pane" />
     </RightPane>
   );
 }

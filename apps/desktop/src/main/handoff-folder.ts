@@ -10,7 +10,9 @@ const hasCode = (error: unknown, code: string) => (error as NodeJS.ErrnoExceptio
 const escape = (text: string) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
 /** Says what is in the folder and which revisions they are. Every link is relative, so the folder can move. */
-export function renderOverview({ brief, design }: BriefBundle) {
+const fileName = (index: number) => index ? `design-${index + 1}.html` : names.design;
+
+export function renderOverview({ brief, design, designs }: BriefBundle) {
   const row = (name: string, value: string) => `<dt>${name}</dt><dd>${escape(value)}</dd>`;
   return `<!doctype html>
 <html lang="en">
@@ -31,8 +33,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 <dl>${row("Version", `Ready ${brief.number}`)}${row("Revision", brief.id)}${row("Approved", brief.approvedAt)}</dl>
 ${
   design
-    ? `<h2><a href="${names.design}">Design</a></h2>
-<dl>${row("Version", `${design.label}, ${design.title}`)}${row("Design", design.directionId)}${row("Revision", design.id)}</dl>`
+    ? (designs ?? [design]).map((design, index) => `<h2><a href="${fileName(index)}">Design</a></h2>
+<dl>${row("Version", `${design.label}, ${design.title}`)}${row("Design", design.directionId)}${row("Revision", design.id)}</dl>`).join("\n")
     : "<p>This brief has no design.</p>"
 }
 </body>
@@ -58,8 +60,9 @@ async function makeFolder(parent: string) {
  * Writes an approved brief and its design into a new folder. `page` is what the Studio exports for that design.
  * The overview comes last, so a folder with one is complete. After a failure, only what was made here is removed.
  */
-export async function writeHandoffFolder(parent: string, bundle: BriefBundle, page: string | null): Promise<{ status: "saved" | "incomplete"; folder: string } | { status: "failed" }> {
-  const files: [string, string][] = [[names.brief, bundle.brief.markdown], ...(page === null ? [] : [[names.design, page] as [string, string]]), [names.overview, renderOverview(bundle)]];
+export async function writeHandoffFolder(parent: string, bundle: BriefBundle, page: string | string[] | null): Promise<{ status: "saved" | "incomplete"; folder: string } | { status: "failed" }> {
+  const pages = Array.isArray(page) ? page : page === null ? [] : [page];
+  const files: [string, string][] = [[names.brief, bundle.brief.markdown], ...pages.map((html, index): [string, string] => [fileName(index), html]), [names.overview, renderOverview(bundle)]];
   const made: string[] = [];
   let folder: string | undefined;
   try {

@@ -465,6 +465,7 @@ export class Core {
         return this.#briefs.handle(command);
       case "design.add":
       case "design.branch":
+      case "design.organize":
       case "design.approve":
       case "design.get":
       case "design-comment.save":

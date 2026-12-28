@@ -188,7 +188,10 @@ export class Implementations {
   /** What a new session has to know first. */
   introductionFor(discussionId: string) {
     const implementation = this.find(discussionId);
-    return implementation && introduce(implementation);
+    if (!implementation) return;
+    const { scope } = implementation;
+    const labels = scope.type === "brief" ? this.#host.store.briefs.findRevision(scope.revisionId)?.artifacts.filter(a => a.kind === "design").map(a => a.label) : undefined;
+    return introduce(implementation, labels);
   }
 
   isBusy(discussionId: string) {
@@ -357,7 +360,8 @@ export class Implementations {
     if (!hasStarted || resolution === "recreate") {
       const mockup = approvedMockup(this.#host.store, this.#find(id).scope);
       if (mockup) {
-        const exported = await exportMockup(binding.path, mockup.html);
+        let exported = mockup.length > 0;
+        for (const [index, page] of mockup.entries()) exported &&= await exportMockup(binding.path, page.html, index);
         this.#requireOpen();
         this.#save(id, { mockupExported: exported ? 1 : 0 });
       }

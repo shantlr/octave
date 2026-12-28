@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { designReference, emptyBrief, renderBrief, type ArtifactReference, type Brief, type CoreCommand, type DesignPlace } from "@octave/contracts";
+import { designFlows, designReference, emptyBrief, renderBrief, type ArtifactReference, type Brief, type CoreCommand, type DesignPlace } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
@@ -63,7 +63,7 @@ test("an approved brief keeps its text and its design after another design is ap
   first.core.close();
 
   const again = start();
-  expect(again.bundle("ready")).toMatchObject({ status: "loaded", bundle: { brief: { markdown: frozen, number: 1 }, design: { id: "one", label: "A1", html: "<p>one</p><script>1</script>", isApproved: false } } });
+  expect(again.bundle("ready")).toMatchObject({ status: "loaded", bundle: { brief: { markdown: frozen, number: 1 }, design: { id: "one", label: "A1", html: "<p>one</p><script>1</script>", isApproved: true } } });
   expect(again.bundle("ready-2")).toMatchObject({ status: "loaded", bundle: { design: { id: "two", label: "B1" } } });
   again.core.close();
 });
@@ -210,5 +210,38 @@ test("a design that got lost does not hold up the words of its brief", () => {
   expect(again.freeze("ready", changed)).toEqual({ status: "rejected", reason: "unknown-design" });
   expect(again.save(withArtifacts(again.reference("other")))).toEqual({ status: "rejected", reason: "unknown-design" });
   expect(again.freeze("ready", { ...changed, artifacts: [] })).toEqual({ status: "accepted" });
+  again.core.close();
+});
+
+test("approval follows screen identity across revisions, manual regrouping and restart", () => {
+  const app = start();
+  app.add("first");
+  app.add("second", { type: "iterate", baseId: "first" });
+  app.add("alternative", { type: "branch", baseId: "first" });
+  app.add("last");
+  app.approveDesign("first");
+  app.approveDesign("last");
+  app.approveDesign("second");
+  expect(app.core.designOf("first")!.isApproved).toBe(false);
+  expect(app.core.designOf("last")!.isApproved).toBe(true);
+  expect(app.core.designOf("alternative")!.isApproved).toBe(false);
+  const organize = (revisionId: string, operation: string, target = "") => app.handle({ type: "design.organize", revisionId, operation, target });
+  organize("alternative", "group", app.reference("alternative").id);
+  app.approveDesign("alternative");
+  organize("alternative", "earlier", "Flow");
+  organize("last", "remove");
+  app.add("new");
+  app.core.close();
+  const again = start();
+  const snapshot = again.handle({ type: "workspace.get" }).designs;
+  const { approved } = designFlows(snapshot, diagnostics);
+  expect(approved.map(r => r.id)).toEqual(["alternative", "second"]);
+  expect(again.freeze("frozen", withArtifacts(...approved.map(r => again.reference(r.id))))).toEqual({ status: "accepted" });
+  again.approveDesign("new");
+  expect(again.bundle("frozen")).toMatchObject({ bundle: { designs: [{ title: "alternative" }, { title: "second" }] } });
+  for (const designId of ["alternative", "second"]) {
+    expect(again.handle({ type: "brief.mockup", revisionId: "frozen", designId })).toMatchObject({ html: expect.stringContaining(designId) as unknown });
+  }
+  expect(again.handle({ type: "brief.mockup", revisionId: "frozen", designId: "new" })).toMatchObject({ status: "rejected" });
   again.core.close();
 });

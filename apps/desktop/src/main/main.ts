@@ -198,13 +198,15 @@ function run(launch: Launch, paths: ProfilePaths) {
     const read = await core.handle({ type: "brief.bundle", revisionId });
     if (read.status === "rejected") return read;
     const { bundle } = read;
-    if (bundle.design?.id !== design?.revisionId) return { status: "rejected", reason: "missing-design" };
-    if (design && !hasDesignPolicy(design.html)) throw new InvalidCommandError("Not a page of the Studio");
+    const pages = Array.isArray(design) ? design : design ? [design] : [];
+    const expected = bundle.designs ?? (bundle.design ? [bundle.design] : []);
+    if (expected.length !== pages.length || expected.some((page, index) => page.id !== pages[index]?.revisionId)) return { status: "rejected", reason: "missing-design" };
+    if (pages.some(page => !hasDesignPolicy(page.html))) throw new InvalidCommandError("Not a page of the Studio");
     const options = { properties: ["openDirectory" as const, "createDirectory" as const], buttonLabel: "Export here", message: "Octave makes a new folder for the brief here" };
     const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     const parent = filePaths[0];
     if (canceled || parent === undefined) return { status: "cancelled" };
-    const result = await writeHandoffFolder(parent, bundle, design && design.html);
+    const result = await writeHandoffFolder(parent, bundle, pages.map(page => page.html));
     record("brief.folder-exported", { discussionId: bundle.brief.discussionId, reason: result.status });
     return result;
   };

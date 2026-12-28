@@ -19,8 +19,8 @@ export async function exportFolder(revisionId: string) {
   try {
     const read = await window.octave.briefs.bundle(revisionId);
     if (read.status === "rejected") return describe(read);
-    const { design } = read.bundle;
-    return describe(await window.octave.briefs.exportFolder(revisionId, design && { revisionId: design.id, html: prepareDesign(design.html).file }));
+    const { design, designs } = read.bundle;
+    return describe(await window.octave.briefs.exportFolder(revisionId, designs?.map(d => ({ revisionId: d.id, html: prepareDesign(d.html).file })) ?? (design && { revisionId: design.id, html: prepareDesign(design.html).file })));
   } catch {
     return problems.failed;
   }

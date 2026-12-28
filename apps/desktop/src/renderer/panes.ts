@@ -10,6 +10,7 @@ export interface ReplySource {
 }
 /** The approved version of a brief that a mockup belongs to. */
 export interface ReadyBrief {
+  designId?: string | undefined;
   revisionId: string;
   number: number;
 }
@@ -63,7 +64,7 @@ export function useDiscussionPanes() {
     /** The brief whose mockup is open. */
     mockupOf(discussionId: string) {
       const pane = shown(discussionId);
-      return pane?.type === "mockup" ? pane.brief.revisionId : undefined;
+      return pane?.type === "mockup" ? [pane.brief.revisionId, pane.brief.designId].filter(Boolean).join("/") : undefined;
     },
     scopeWidth,
     setScopeWidth,

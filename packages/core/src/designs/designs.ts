@@ -1,4 +1,4 @@
-import { directionLetter, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
+import { designFlows, directionLetter, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -72,14 +72,14 @@ export class Designs {
           store.addDirection({ id: directionId, discussionId, position: store.nextPosition(discussionId) });
         }
         const sameDirection = existing?.directionId === directionId;
-        if (sameDirection && existing.parentId === parentId && existing.studio?.digest === page.digest && existing.title === page.title) continue;
+        if (sameDirection && existing.parentId === parentId && existing.studio?.digest === page.digest && existing.title === page.title && JSON.stringify(existing.flows) === JSON.stringify(page.flows)) continue;
         const number = sameDirection ? existing.number : store.lastNumber(directionId) + 1;
         if (existing) {
           store.move(id, parentId, directionId, number);
         } else {
           store.add({ id, discussionId, directionId, number, parentId, title: page.title, source: { kind: "paste" }, createdAt: new Date().toISOString() }, page.html);
         }
-        store.refresh(id, page.title, page.html, page.path, page.digest);
+        store.refresh(id, page.title, page.html, page.path, page.digest, page.flows);
         if (runId) store.recordChange(runId, id, !existing);
         changed = true;
       }
@@ -119,6 +119,8 @@ export class Designs {
         if (existing) return existing.parentId === fromId && existing.source.kind === "branch" ? { status: "accepted", revisionId } : { status: "rejected", reason: "id-conflict" };
         return this.#save({ id: revisionId, discussionId: from.discussionId, title: from.title, source: { kind: "branch" }, html: this.#designs.html(fromId)!, place: { type: "branch", baseId: fromId } });
       }
+      case "design.organize":
+        return this.#organize(command);
       case "design.approve":
         return this.#approve(command);
       case "design.get": {
@@ -169,7 +171,7 @@ export class Designs {
   find(revisionId: string): DesignDocument | undefined {
     const revision = this.#designs.find(revisionId);
     if (!revision) return undefined;
-    return { ...revision, label: this.#label(revision), html: this.#designs.html(revisionId)!, isApproved: this.#designs.lastApproval(revision.discussionId)?.revisionId === revisionId };
+    return { ...revision, label: this.#label(revision), html: this.#designs.html(revisionId)!, isApproved: this.#designs.isApproved(revisionId) };
   }
 
   /** Whether a brief of this discussion may name it. It has to be of the same discussion and approved at some time, because a later approval does not take a design out of a brief. */
@@ -222,6 +224,55 @@ export class Designs {
     });
   }
 
+  #organize({ revisionId, operation, target }: Extract<DesignsCommand, { type: "design.organize" }>): DesignsResults["design.organize"] {
+    const store = this.#designs;
+    const revision = store.find(revisionId);
+    const rejected = { status: "rejected", reason: "unknown-revision" } as const;
+    if (!revision) return rejected;
+    const { screens, flows, active } = designFlows(store.snapshot(), revision.discussionId);
+    const screen = screens.find(s => s.options.some(r => r.id === revisionId))!;
+    const save = (work: () => void) => this.#options.accept(() => {
+      work();
+      return [{ type: "design.synced", designs: store.snapshot() }];
+    });
+    if (operation === "remove") {
+      const approval = active.find(a => a.revisionId === revisionId);
+      return approval ? save(() => store.endApproval(approval.id, "removed")) : rejected;
+    }
+    if (operation === "try") return save(() => store.organize(screen.root.directionId, "trial", revisionId));
+    if (operation === "group") {
+      const destination = screens.find(s => s.id === target);
+      if (target !== revision.directionId && !destination) return rejected;
+      if (destination && destination !== screen && destination.approved && screen.approved) return rejected;
+      return save(() => {
+        // Pin both sides. A later agent edit to parent paths must not undo the split.
+        store.organize(screen.root.directionId, "screen", screen.id);
+        store.organize(revision.directionId, "screen", target);
+        if (!destination && !revision.flows) {
+          const inherited = screen.steps.map(({ name, order }) => ({ name, order, action: "", change: "" }));
+          store.organize(revision.directionId, "membership", JSON.stringify(inherited));
+        }
+      });
+    }
+    const steps = flows.find(f => f.name === target)?.steps;
+    if (!steps || (operation !== "earlier" && operation !== "later")) return rejected;
+    const index = steps.findIndex(s => s.id === screen.id);
+    const next = index + (operation === "earlier" ? -1 : 1);
+    if (index < 0 || !steps[next]) return rejected;
+    // Keep the existing slots so an agent can still insert a page between two manual positions.
+    const ranks = steps.map(s => s.rank);
+    steps.splice(next, 0, ...steps.splice(index, 1));
+    return save(() => {
+      let previous = -Infinity;
+      steps.forEach((s, i) => {
+        const rank = Math.max(ranks[i]!, previous + 0.001);
+        store.organize(s.root.directionId, "orders", JSON.stringify({ ...s.root.orders, [target]: rank }));
+        store.organize(s.root.directionId, "membership", JSON.stringify(s.steps));
+        previous = rank;
+      });
+    });
+  }
+
   #approve({ approvalId, revisionId }: Extract<DesignsCommand, { type: "design.approve" }>): DesignsResults["design.approve"] {
     const revision = this.#designs.find(revisionId);
     if (!revision) return { status: "rejected", reason: "unknown-revision" };
@@ -229,11 +280,17 @@ export class Designs {
     if (existing) return existing.revisionId === revisionId ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
     const { discussionId } = revision;
     // Approving what is approved already would only repeat a line in the discussion.
-    if (this.#designs.lastApproval(discussionId)?.revisionId === revisionId) return { status: "accepted" };
+    const { screens, active, approvedIds } = designFlows(this.#designs.snapshot(), discussionId);
+    if (approvedIds.has(revisionId)) return { status: "accepted" };
     return this.#options.accept(() => {
       const approval = { id: approvalId, discussionId, revisionId, afterRunId: this.#designs.lastRunId(discussionId), createdAt: new Date().toISOString() };
+      const screen = screens.find(s => s.options.some(r => r.id === revisionId))!;
+      for (const previous of active) {
+        if (screen.options.some(r => r.id === previous.revisionId)) this.#designs.endApproval(previous.id, "replaced");
+      }
+      if (screen.root.trial) this.#designs.organize(screen.root.directionId, "trial", revisionId);
       this.#designs.approve(approval);
-      return [{ type: "design.approved", approval }];
+      return [{ type: "design.synced", designs: this.#designs.snapshot() }];
     });
   }
 }

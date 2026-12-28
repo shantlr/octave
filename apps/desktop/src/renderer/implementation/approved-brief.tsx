@@ -1,4 +1,4 @@
-import { briefDesign, type Discussion, type ImplementationScope } from "@octave/contracts";
+import { briefDesigns, type Discussion, type ImplementationScope } from "@octave/contracts";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../controls.tsx";
 import { PlainMarkdown } from "../markdown.tsx";
@@ -23,7 +23,7 @@ interface ScopeProps {
 /** The mockup that the brief names, and the text without its IDs. */
 function useBrief({ revisionId, markdown }: BriefScope) {
   const revision = useWorkspaceStore((state) => state.workspace?.briefWork.revisions.find(({ id }) => id === revisionId));
-  const mockup = revision && briefDesign(revision);
+  const mockup = revision ? briefDesigns(revision) : [];
   return { mockup, text: briefText(markdown, mockup) };
 }
 
@@ -41,7 +41,10 @@ export function ApprovedBrief({ discussionId, scope, planning, panes, onFold, on
       <FoldMotion value={onFold}>
         <PlainMarkdown className="brief-text" text={text} fold={Fold} />
       </FoldMotion>
-      {mockup && <Mockups discussionId={discussionId} scope={scope} label={mockup.label} panes={panes} />}
+      {mockup.length > 0 && <div className="brief-mockups" role="group" aria-label="Attached mockups">
+        <small>Mockups</small>
+        {mockup.map(page => <Mockup key={page.id} designId={mockup.length > 1 ? page.revision! : undefined} discussionId={discussionId} scope={scope} label={page.label} panes={panes} />)}
+      </div>}
       {planning && (
         <div className="approved-brief-origin">
           <Icon name="comment" />
@@ -61,7 +64,10 @@ export function BriefInFull({ discussionId, scope, panes, onMockup }: ScopeProps
   return (
     <>
       <PlainMarkdown className="brief-text" text={text} />
-      {mockup && <Mockups discussionId={discussionId} scope={scope} label={mockup.label} panes={panes} onOpen={onMockup} />}
+      {mockup.length > 0 && <div className="brief-mockups" role="group" aria-label="Attached mockups">
+        <small>Mockups</small>
+        {mockup.map(page => <Mockup key={page.id} designId={mockup.length > 1 ? page.revision! : undefined} discussionId={discussionId} scope={scope} label={page.label} panes={panes} onOpen={onMockup} />)}
+      </div>}
     </>
   );
 }
@@ -114,12 +120,11 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-function Mockups({ discussionId, scope: { revisionId, number }, label, panes, onOpen }: ScopeProps & { label: string; onOpen?: () => void }) {
-  const mockup = useApprovedMockup(revisionId);
-  const isOpen = panes.mockupOf(discussionId) === revisionId;
+function Mockup({ discussionId, scope: { revisionId, number }, label, designId, panes, onOpen }: ScopeProps & { designId: string | undefined; label: string; onOpen?: () => void }) {
+  const mockup = useApprovedMockup(revisionId, designId);
+  const isOpen = panes.mockupOf(discussionId) === (designId ? revisionId + "/" + designId : revisionId);
   return (
-    <div className="brief-mockups" role="group" aria-label="Attached mockups">
-      <small>Mockups</small>
+    <>
       {mockup === null && <small role="alert">{label} could not be read as it was approved.</small>}
       {mockup && (
         <button
@@ -129,12 +134,12 @@ function Mockups({ discussionId, scope: { revisionId, number }, label, panes, on
           onClick={() => {
             onOpen?.();
             if (isOpen && !onOpen) panes.close(discussionId);
-            else panes.show(discussionId, { type: "mockup", brief: { revisionId, number } });
+            else panes.show(discussionId, { type: "mockup", brief: { revisionId, number, designId } });
           }}
         >
-          <Icon name="mockup" /> <span>{mockup.title}</span>
+          <Icon name="mockup" /> <span>{designId && label + " · "}{mockup.title}</span>
         </button>
       )}
-    </div>
+    </>
   );
 }

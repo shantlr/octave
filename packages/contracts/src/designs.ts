@@ -18,7 +18,19 @@ export interface DesignDirection {
 }
 
 /** Workspace revisions can change in place. Its ID can be kept anywhere, also outside of the discussion. */
+export interface FlowStep {
+  name: string;
+  order: number;
+  action: string;
+  change: string;
+}
+
 export interface DesignRevision {
+  flows?: FlowStep[];
+  membership?: FlowStep[];
+  screen?: string;
+  orders?: Record<string, number>;
+  trial?: string;
   id: string;
   directionId: string;
   discussionId: string;
@@ -33,8 +45,9 @@ export interface DesignRevision {
   createdAt: string;
 }
 
-/** The newest one of a discussion counts. The others stay as its history. */
+/** One active approval per screen. The others stay as its history. */
 export interface DesignApproval {
+  ended?: "removed" | "replaced" | null;
   id: string;
   discussionId: string;
   revisionId: string;
@@ -61,7 +74,7 @@ export interface DesignDocument extends DesignRevision {
   label: string;
   /** As it was written, with everything that the preview leaves out. Never run it. */
   html: string;
-  /** True for the revision that was approved last in its discussion. */
+  /** True for the revision that was approved for its screen. */
   isApproved: boolean;
 }
 
@@ -91,6 +104,7 @@ export type DesignsCommand =
   | { type: "design.add"; revisionId: string; discussionId: string; title: string; html: string; source: Extract<DesignSource, { kind: "paste" }>; place: DesignPlace }
   /** Starts another direction with the markup of `fromId`. */
   | { type: "design.branch"; revisionId: string; fromId: string }
+  | { type: "design.organize"; revisionId: string; operation: string; target: string }
   | { type: "design.approve"; approvalId: string; revisionId: string }
   | { type: "design.get"; revisionId: string }
   | { type: "design-comment.save"; comment: NewDesignComment }
@@ -102,6 +116,7 @@ type Added<Reason extends string> = { status: "accepted"; revisionId: string } |
 export interface DesignsResults {
   "design.add": Added<"unknown-discussion" | "unknown-base" | "id-conflict">;
   "design.branch": Added<"unknown-base" | "id-conflict" | "copy-failed">;
+  "design.organize": DesignsResults["design.approve"];
   "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
   "design.get": { status: "loaded"; design: DesignDocument } | { status: "rejected"; reason: "unknown-revision" };
   "design-comment.save": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "unknown-source" | "already-sent" };
@@ -112,6 +127,7 @@ export interface DesignsResults {
 export interface DesignsBridge {
   add(design: Omit<Extract<DesignsCommand, { type: "design.add" }>, "type">): Promise<DesignsResults["design.add"]>;
   branch(revisionId: string, fromId: string): Promise<DesignsResults["design.branch"]>;
+  organize(revisionId: string, operation: string, target: string): Promise<DesignsResults["design.organize"]>;
   approve(approvalId: string, revisionId: string): Promise<DesignsResults["design.approve"]>;
   /** The only way to the markup. */
   get(revisionId: string): Promise<DesignsResults["design.get"]>;
@@ -129,7 +145,7 @@ export function directionLetter(position: number): string {
 }
 
 /** The newest approval of a discussion. */
-export const currentApproval = (approvals: readonly DesignApproval[], discussionId: string) => approvals.findLast((approval) => approval.discussionId === discussionId);
+export const currentApproval = (approvals: readonly DesignApproval[], discussionId: string) => approvals.findLast((approval) => approval.discussionId === discussionId && !approval.ended);
 
 function parseSource(value: unknown, read: CommandReader): Extract<DesignSource, { kind: "paste" }> {
   const input = read.object(value, "kind");
@@ -180,6 +196,9 @@ export function parseDesignsCommand(input: Record<string, unknown>, read: Comman
     case "design.branch":
       read.fields("revisionId", "fromId");
       return { type: "design.branch", revisionId: read.id(input["revisionId"], "revisionId"), fromId: read.id(input["fromId"], "fromId") };
+    case "design.organize":
+      read.fields("revisionId", "operation", "target");
+      return { type: "design.organize", revisionId: read.id(input["revisionId"], "revisionId"), operation: read.text(input["operation"], "operation"), target: read.text(input["target"], "target") };
     case "design.approve":
       read.fields("approvalId", "revisionId");
       return { type: "design.approve", approvalId: read.id(input["approvalId"], "approvalId"), revisionId: read.id(input["revisionId"], "revisionId") };

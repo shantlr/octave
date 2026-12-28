@@ -1,4 +1,4 @@
-import { currentApproval, directionLetter, type DesignRevision, type DesignsChange, type DesignsSnapshot } from "@octave/contracts";
+import { designFlows, currentApproval, directionLetter, type DesignRevision, type DesignsChange, type DesignsSnapshot } from "@octave/contracts";
 import { upsert } from "../upsert.ts";
 
 export function applyDesignsChange(designs: DesignsSnapshot, change: DesignsChange): DesignsSnapshot {
@@ -33,6 +33,7 @@ export function designsOf(designs: DesignsSnapshot, discussionId: string) {
     });
   const directionOf = (revision: DesignRevision) => directions.find(({ id }) => id === revision.directionId)!;
   return {
+    ...designFlows(designs, discussionId),
     directions,
     directionOf,
     label: (revision: DesignRevision) => `${directionOf(revision).letter}${revision.number}`,
