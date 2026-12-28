@@ -13,6 +13,7 @@ import { createDiagnostics } from "@octave/core/diagnostics";
 import { attachmentMarker } from "../core/attachments.ts";
 import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
+import { mockupResource, readMockupResource } from "./mockup-pages.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch, type UpdateSource } from "./launch.ts";
 import { macMenu, rebuildItem } from "./menu.ts";
@@ -27,6 +28,8 @@ const crashPause = 10_000;
 // No top-level await in this file. Electron only becomes ready after the file has finished, so it would wait forever under Playwright.
 
 function start() {
+  // Standard URL resolution lets Chromium resolve images created after the page loads.
+  protocol.registerSchemesAsPrivileged([{ scheme: "octave-studio", privileges: { standard: true } }]);
   const launch = app.isPackaged ? personalLaunch(app.getPath("appData")) : parseLaunch(process.env[launchVariable]);
   const paths = prepareProfile(launch.profile);
 
@@ -386,15 +389,26 @@ function run(launch: Launch, paths: ProfilePaths) {
     session.defaultSession.setPermissionCheckHandler(() => false);
     // A separate response policy allows scripts in an opaque sandbox without relaxing the app's script policy.
     protocol.handle("octave-studio", async ({ url }) => {
-      const match = /^octave-studio:\/\/preview\/(studio-[a-f0-9]{64})\/([a-f0-9]{64})$/.exec(url);
-      if (!core || !match) return new Response(null, { status: 404 });
-      const result = await core.handle({ type: "design.get", revisionId: match[1]! });
-      if (result.status !== "loaded" || result.design.studio?.digest !== match[2]) return new Response(null, { status: 404 });
+      const wanted = mockupResource(url);
+      if (!core || !wanted) return new Response(null, { status: 404 });
+      const result = await readMockupResource(core, wanted).catch(() => null);
+      if (result == null) return new Response(null, { status: 404 });
+      if (typeof result !== "string") {
+        return new Response(result.data, { headers: {
+          "Content-Type": `image/${result.type}`,
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "Cache-Control": "no-store",
+        } });
+      }
+      const policy = wanted.type === "design"
+        ? designPolicy.replace("img-src data:", `img-src data: octave-studio://preview/${wanted.revisionId}/${wanted.digest}/`)
+        : designPolicy;
       // At the end, so the page has the same structure as without it. The script removes its own element.
-      const page = `${result.design.html}<script>${studioInspector.replaceAll("</script", "<\\/script")}</script>`;
+      const page = `${result}<script>${studioInspector.replaceAll("</script", "<\\/script")}</script>`;
       return new Response(page, { headers: {
         "Content-Type": "text/html; charset=utf-8",
-        "Content-Security-Policy": designPolicy + "; sandbox allow-scripts; script-src 'unsafe-inline' data:; worker-src 'none'; frame-src 'none'",
+        "Content-Security-Policy": policy + "; sandbox allow-scripts; script-src 'unsafe-inline' data:; worker-src 'none'; frame-src 'none'",
         "Cache-Control": "no-store",
         "X-DNS-Prefetch-Control": "off",
       } });

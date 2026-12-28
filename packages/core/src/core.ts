@@ -372,6 +372,8 @@ export class Core {
       }
       case "discussion.rename":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
+      case "discussion.note":
+        return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.setNote(id, command.note));
       case "discussion.close": {
         // Check the whole selection before changing anything. A run can start while the dialog is open.
         const { discussionId, childIds = [] } = command;
@@ -458,6 +460,7 @@ export class Core {
       case "brief.choose":
       case "brief.approve":
       case "brief.bundle":
+      case "brief.mockup":
       case "brief.changes":
         return this.#briefs.handle(command);
       case "design.add":
@@ -471,6 +474,10 @@ export class Core {
       default:
         return this.#ideas.handle(command);
     }
+  }
+
+  studioPreview(revisionId: string, digest: string, path: string) {
+    return this.#designs.preview(revisionId, digest, path);
   }
 
   /** A mockup by the ID that never changes, for a handoff that runs in the core. Windows use `design.get`. */

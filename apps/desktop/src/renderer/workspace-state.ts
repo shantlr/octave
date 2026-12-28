@@ -17,6 +17,8 @@ export interface WorkspaceState {
   drafts: Readonly<Record<string, string>>;
   /** Not saved, or not loaded. */
   failedDrafts: ReadonlySet<string>;
+  /** Session notes left unsaved in a closed editor. Reloading the window clears them. */
+  noteDrafts: Readonly<Record<string, string>>;
   runs: WorkspaceSnapshot["runs"];
   requests: WorkspaceSnapshot["requests"];
   selectedId: string | undefined;
@@ -44,11 +46,14 @@ export type Action =
   | { type: "draft"; id: string; text: string }
   | { type: "draft-failed"; id: string }
   | { type: "draft-released"; id: string }
+  | { type: "note-draft"; discussionId: string; text: string }
+  /** Saved or given up. With a text, anything newer stays. */
+  | { type: "note-draft-done"; discussionId: string; text?: string }
   | { type: "brief"; discussionId: string; brief: Brief }
   | { type: "history"; discussionId: string; before: number | null; page: HistoryPage }
   | { type: "core-stopped" };
 
-export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
+export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
 
 export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
   switch (action.type) {
@@ -99,6 +104,13 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       const failedDrafts = new Set(state.failedDrafts);
       failedDrafts.delete(action.id);
       return { ...state, drafts, failedDrafts };
+    }
+    case "note-draft":
+      return { ...state, noteDrafts: { ...state.noteDrafts, [action.discussionId]: action.text } };
+    case "note-draft-done": {
+      const { [action.discussionId]: draft, ...noteDrafts } = state.noteDrafts;
+      if (draft === undefined || (action.text !== undefined && action.text !== draft)) return state;
+      return { ...state, noteDrafts };
     }
     case "brief": {
       // The agent can have changed it while the answer to a save was on its way.

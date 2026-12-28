@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { channels, maxAttachmentBytes, splitAttachments, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
-import { checkoutRun, expect, test, type Instance } from "../support/lab.ts";
+import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
 import type { Locator } from "@playwright/test";
 import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
 
@@ -139,6 +139,13 @@ test("a discussion linked to another project stays one discussion", async ({ lab
   await expect(octave.row("OES", "Passenger types")).toContainText("Question");
   await expect(page.getByRole("region", { name: "Permission request" })).toHaveCount(1);
   await octave.screenshot("10-shared-request");
+  const permission = page.getByRole("region", { name: "OES", exact: true }).getByRole("button", { name: "Permission", exact: true });
+  await permission.focus();
+  const panel = page.getByRole("dialog", { name: "Permission requested" });
+  await expect(panel).toBeVisible();
+  await octave.screenshot("sidebar-permission");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
   await menu(octave, "Discussion menu", "Show in other projects…")();
   await onlyDialog(octave, "Show in other projects");
   await expect(research).toBeChecked();
@@ -1278,12 +1285,167 @@ test("bulk close uses the adjusted range and keeps closed sessions in History", 
   await expect(close).toHaveText("Close 2 sessions");
   await octave.screenshot("bulk-adjusted");
   await close.click();
+  const confirmation = page.getByRole("dialog", { name: "Close selected sessions" });
+  await expect(confirmation.getByRole("heading")).toHaveText("Close 2 selected sessions?");
+  await expect(confirmation.getByRole("checkbox")).toHaveCount(0);
+  await octave.screenshot("bulk-no-children");
+  await confirmation.getByRole("button", { name: "Close 2 sessions" }).click();
   await expect(rows(octave, "Octave")).toHaveText(["Passenger types"]);
   await menu(octave, "Octave menu", "History")();
   for (const title of ["New discussion", "Agent diagnostics"]) {
     await expect(page.getByRole("button", { name: "Reopen " + title })).toBeVisible();
   }
   await octave.screenshot("bulk-history");
+  await octave.quit();
+});
+
+/** Real discussions, joined by implementations and runs that only the window sees. */
+async function openFamilies(lab: Lab, families: { title: string; children: { title: string; running?: boolean }[] }[]) {
+  const octave = await lab.open("families");
+  const { page } = octave;
+  const discussions = families.flatMap(({ title, children }, parent) => [
+    { id: `parent-${parent}`, title, parent: null, running: false },
+    ...children.map((child, index) => ({ id: `child-${parent}-${index}`, title: child.title, parent: `parent-${parent}`, running: !!child.running })),
+  ]);
+  await page.evaluate(async ({ discussions, projectId }) => {
+    const { octave } = globalThis as unknown as { octave: OctaveBridge };
+    for (const { id, title } of discussions) {
+      await octave.createDiscussion(id, projectId);
+      await octave.renameDiscussion(id, title);
+    }
+  }, { discussions, projectId: fixtureIds.octave });
+  await octave.app.evaluate(({ ipcMain }, discussions) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", async (event, input) => {
+      const result = await original(event, input);
+      if (input.type !== "workspace.get") return result;
+      const agent = { backendId: "sample", modelId: null, thinkingId: null };
+      const children = discussions.filter(({ parent }) => parent);
+      return {
+        ...result,
+        implementations: children.map(({ id, title, parent }) => ({
+          id: `work-${id}`, discussionId: id, planningDiscussionId: parent, repositoryId: "sample", repositoryName: "Sample",
+          scope: { type: "goal", title, markdown: title }, baseRef: "refs/heads/main", base: "base", targetRef: null, branch: null, agent,
+          setupCommand: null, setup: { state: "none", exitCode: null, output: "" }, status: "started", issue: null, isDropped: false, completion: null,
+        })),
+        runs: [...result.runs, ...children.filter(({ running }) => running).map(({ id }) => ({
+          id: `run-${id}`, submissionId: `run-${id}`, discussionId: id, status: "streaming", agent, effectiveAgent: null, failure: null, usage: null,
+        }))],
+      };
+    });
+  }, discussions);
+  await page.reload();
+  const row = (title: string) => page.getByRole("region", { name: "Octave", exact: true }).locator(".discussion").filter({ has: page.getByText(title, { exact: true }) });
+  await expect(row(families[0]!.title)).toBeVisible();
+  const confirmation = page.getByRole("dialog", { name: "Close selected sessions" });
+  const openTitles = () => page.evaluate(async () => {
+    const { discussions } = await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace();
+    return discussions.filter(({ closedAt }) => closedAt === null).map(({ title }) => title).sort();
+  });
+  return { octave, page, row, confirmation, openTitles };
+}
+
+test("bulk close counts 95 idle children, reviews them and leaves 5 running", async ({ lab }) => {
+  const families = Array.from({ length: 50 }, (_, index) => ({
+    title: `Topic ${index + 1}`,
+    children: [{ title: `Update ${index + 1}` }, { title: `Verify ${index + 1}`, running: index % 10 === 0 }],
+  }));
+  const { octave, page, row, confirmation, openTitles } = await openFamilies(lab, families);
+  // Fold every group, so only the parents can be part of the range.
+  await page.evaluate(() => (globalThis as any).document.querySelectorAll('.session-toggle[aria-expanded="true"]').forEach((toggle: any) => toggle.click()));
+  const total = confirmation.locator("footer .primary");
+  const everything = confirmation.getByRole("checkbox", { name: /^Include/ });
+  const before = await openTitles();
+  await row("Topic 50").click({ modifiers: ["ControlOrMeta"] });
+  await row("Topic 1").click({ modifiers: ["Shift"] });
+  await page.locator(".close-selected").click();
+
+  await expect(confirmation.getByRole("heading")).toHaveText("Close 50 selected sessions?");
+  await expect(confirmation).toContainText("5 running child sessions will stay open.");
+  await expect(everything).toBeChecked();
+  await expect(total).toHaveText("Close 145 sessions");
+  await expect(confirmation.getByRole("button", { name: "Cancel" })).toBeFocused();
+  expect(await confirmation.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);
+  await octave.screenshot("bulk-children-default");
+
+  await everything.uncheck();
+  await expect(total).toHaveText("Close 50 sessions");
+  await octave.screenshot("bulk-children-cleared");
+  await everything.check();
+  await confirmation.getByRole("button", { name: "Review" }).click();
+  await expect(confirmation.getByRole("checkbox", { name: "Verify 1 Working" })).toBeDisabled();
+  await octave.screenshot("bulk-children-review");
+  await confirmation.getByRole("checkbox", { name: "Update 2 Open", exact: true }).uncheck();
+  await expect(total).toHaveText("Close 144 sessions");
+  await expect(confirmation).toContainText("Include 94 of 95 children");
+  expect(await everything.evaluate(box => box.indeterminate)).toBe(true);
+  await octave.screenshot("bulk-children-excluded");
+  for (const [width, height] of [[1340, 840], [760, 480], [760, 420]] as const) {
+    await page.setViewportSize({ width, height });
+    await confirmation.getByRole("checkbox", { name: "Update 50 Open" }).scrollIntoViewIfNeeded();
+    await expect(confirmation.getByRole("checkbox", { name: "Update 50 Open" })).toBeInViewport({ ratio: 1 });
+    await expect(total).toBeInViewport({ ratio: 1 });
+    await expect(everything).toBeInViewport({ ratio: 1 });
+    await expect(confirmation.getByRole("button", { name: "Cancel" })).toBeInViewport({ ratio: 1 });
+    expect(await confirmation.evaluate(node => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth)).toBe(true);
+    await octave.screenshot(`bulk-children-scrolled-${height}`);
+  }
+  await page.setViewportSize({ width: 1340, height: 840 });
+
+  await confirmation.getByRole("button", { name: "Hide" }).click();
+  await expect(total).toHaveText("Close 144 sessions");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog")).toHaveCount(0);
+  expect(await openTitles()).toEqual(before);
+  await expect(page.locator(".close-selected")).toHaveText("Close 50 sessions");
+
+  await page.locator(".close-selected").click();
+  await expect(total).toHaveText("Close 145 sessions");
+  await confirmation.getByRole("button", { name: "Review" }).click();
+  await confirmation.getByRole("checkbox", { name: "Update 2 Open", exact: true }).uncheck();
+  await total.click();
+  await expect(page.locator(".close-notice")).toContainText("Still running and left open: ");
+  const running = [1, 11, 21, 31, 41].map(index => `Verify ${index}`);
+  for (const title of running) await expect(page.locator(".close-notice")).toContainText(title);
+  expect(await openTitles()).toEqual(["Agent diagnostics", "Passenger types", "Update 2", ...running].sort());
+  await expect(rows(octave, "Octave")).toHaveCount(8);
+  await octave.screenshot("bulk-children-result");
+  await octave.quit();
+});
+
+test("bulk close takes collapsed children along and never more than what was selected", async ({ lab }) => {
+  const family = (name: string) => ({ title: name, children: [{ title: `${name} one` }, { title: `${name} two` }] });
+  const { octave, page, row, confirmation, openTitles } = await openFamilies(lab, [family("Search"), family("Export"), family("Import"), family("Reports")]);
+  const select = (title: string) => row(title).click({ modifiers: ["ControlOrMeta"] });
+  const fold = (title: string) => row(title).locator("..").locator(".session-toggle").click();
+  const total = confirmation.locator("footer .primary");
+
+  await test.step("both parents and all children leave, with one group collapsed", async () => {
+    await fold("Search");
+    await expect(row("Search").locator("..").locator(".session-toggle")).toHaveAttribute("aria-expanded", "false");
+    await select("Search");
+    await select("Export");
+    await page.locator(".close-selected").click();
+    await expect(total).toHaveText("Close 6 sessions");
+    await octave.screenshot("bulk-collapsed-before");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    for (const title of ["Search", "Search one", "Search two", "Export", "Export one", "Export two"]) await expect(row(title)).toHaveCount(0);
+    await octave.screenshot("bulk-collapsed-after");
+  });
+
+  await test.step("a child selected with its parent counts once, and one without it goes alone", async () => {
+    await select("Import");
+    await select("Import one");
+    await select("Reports one");
+    await page.locator(".close-selected").click();
+    await expect(confirmation.getByRole("checkbox", { name: "Include 1 child session" })).toBeChecked();
+    await expect(total).toHaveText("Close 4 sessions");
+    await total.click();
+    await expect(row("Import")).toHaveCount(0);
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await expect.poll(openTitles).toEqual(["Agent diagnostics", "Passenger types", "Reports", "Reports two"]);
+  });
   await octave.quit();
 });
 

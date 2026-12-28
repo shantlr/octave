@@ -68,6 +68,38 @@ test("an approved brief keeps its text and its design after another design is ap
   again.core.close();
 });
 
+test("the mockup of a brief is the page of its approval, and never a later one", () => {
+  const octave = start();
+  octave.add("one");
+  octave.approveDesign("one");
+  expect(octave.freeze("ready", withArtifacts(octave.reference("one")))).toEqual({ status: "accepted" });
+  expect(octave.freeze("plain", withArtifacts())).toEqual({ status: "accepted" });
+  octave.core.close();
+  const change = (statement: string) => {
+    const database = new DatabaseSync(join(folder, "octave.db"));
+    database.exec(statement);
+    database.close();
+  };
+  const read = (revisionId: string) => {
+    const { core } = start();
+    const result = core.handle({ type: "brief.mockup", revisionId });
+    core.close();
+    return result;
+  };
+  const approved = { status: "loaded", html: "<p>one</p><script>1</script>", isInteractive: false };
+  const missing = { status: "rejected", reason: "missing-design" };
+  change("UPDATE design_revisions SET html = '<p>later</p>'");
+  expect(read("ready")).toEqual(approved);
+  expect(read("plain")).toEqual(missing);
+  expect(read("nothing")).toEqual({ status: "rejected", reason: "unknown-brief" });
+
+  // Older briefs have no copy. A pasted page never changes, but one of the workspace can have.
+  change("DROP TRIGGER brief_revisions_stay; UPDATE brief_revisions SET mockup_html = NULL; UPDATE design_revisions SET html = '<p>one</p><script>1</script>'");
+  expect(read("ready")).toEqual(approved);
+  change(`UPDATE design_revisions SET studio_path = 'studio/one', studio_digest = '${"a".repeat(64)}'`);
+  expect(read("ready")).toEqual(missing);
+});
+
 test("a brief without a design needs none", () => {
   const octave = start();
   expect(octave.freeze("ready", withArtifacts())).toEqual({ status: "accepted" });

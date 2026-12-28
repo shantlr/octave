@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { briefDesign, type ImplementationScope } from "@octave/contracts";
+import { briefDesign, type BriefRevision, type ImplementationScope } from "@octave/contracts";
 import type { Store } from "../store.ts";
 import { git } from "../worktrees/git.ts";
 
@@ -9,16 +9,20 @@ export const mockupPath = ".octave/mockups/approved.html";
 
 export function approvedMockup(store: Store, scope: ImplementationScope) {
   if (scope.type !== "brief") return;
-  const brief = store.briefs.findRevision(scope.revisionId)!;
+  return readyMockup(store, store.briefs.findRevision(scope.revisionId)!);
+}
+
+/** The page of the design that a brief names. `isExact`: it is surely the page of the approval. */
+export function readyMockup(store: Store, brief: BriefRevision): { html: string | null; isExact: boolean } | undefined {
   const reference = briefDesign(brief);
   if (!reference) return;
   const html = store.briefs.mockup(brief.id);
-  if (html !== null) return { html };
+  if (html !== null) return { html, isExact: true };
 
   // Older briefs only stored a reference. Never substitute the latest approval.
   const design = reference.revision && store.designs.find(reference.revision);
-  if (!design || design.discussionId !== brief.discussionId || design.directionId !== reference.id || !store.designs.wasApproved(design.id)) return { html: null };
-  return { html: store.designs.html(design.id) ?? null };
+  if (!design || design.discussionId !== brief.discussionId || design.directionId !== reference.id || !store.designs.wasApproved(design.id)) return { html: null, isExact: false };
+  return { html: store.designs.html(design.id) ?? null, isExact: !design.studio };
 }
 
 function ensureFile(path: string, content: string) {

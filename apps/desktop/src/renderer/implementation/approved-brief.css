@@ -1,0 +1,63 @@
+.approved-brief { margin: 16px 0 28px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 2px 6px #29245604; overflow: hidden; }
+.approved-brief small { font-size: 13px; color: var(--sub); }
+.approved-brief .quiet { height: 27px; padding: 0 7px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.approved-brief-head { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; padding: 14px 18px 0; }
+.approved-brief-head > svg { color: var(--accent); }
+.approved-brief-head h2 { font-size: 14px; font-weight: 700; }
+.approved-brief-head .quiet { margin-left: auto; }
+.approved-brief > .brief-text { padding: 0 18px 11px; }
+
+.markdown.brief-text { font-size: 15px; line-height: 1.6; }
+.markdown.brief-text p { max-width: 70ch; margin: 9px 0; }
+.markdown.brief-text :is(h2, h3, h4, h5, h6) { margin: 20px 0 6px; font-size: 16px; line-height: 1.6; letter-spacing: normal; color: inherit; }
+.markdown.brief-text :is(h4, h5, h6) { font-size: 15px; }
+.markdown.brief-text :is(ul, ol) { margin: 0; padding-left: 22px; }
+.markdown.brief-text li, .markdown.brief-text li + li { margin: 6px 0; }
+.markdown.brief-text li > p { margin: 0; }
+.markdown.brief-text li::marker { color: #7766ce; }
+/* Whether a check is met is not known here, so an open one is an item like any other. */
+.markdown.brief-text .task-list-item:has(> input:not(:checked), > p:first-child > input:not(:checked)) { list-style: disc; }
+.markdown.brief-text .task-list-item input:not(:checked) { display: none; }
+
+.markdown.brief-text { --fold: 240ms cubic-bezier(0.22, 0.75, 0.25, 1); }
+.markdown.brief-text > .brief-rest { display: grid; grid-template-rows: minmax(0, 1fr); margin: 0; transition: grid-template-rows var(--fold), opacity var(--fold); }
+.markdown.brief-text > .brief-rest[inert] { grid-template-rows: minmax(0, 0fr); opacity: 0; }
+/* Leaves room for the outline of a link at the edge. */
+.brief-rest > div { min-height: 0; margin-inline: -4px; padding-inline: 4px; overflow: hidden; }
+.markdown.brief-text > .brief-toggle { display: inline-flex; align-items: center; gap: 5px; margin: 0 0 0 -7px; padding: 5px 7px; border-radius: 7px; font-size: 14px; line-height: normal; font-weight: 600; color: var(--accent); }
+.brief-toggle:hover { background: var(--bubble); }
+.brief-toggle svg { width: 14px; height: 14px; transition: transform 240ms cubic-bezier(0.22, 0.75, 0.25, 1); }
+.brief-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .markdown.brief-text > .brief-rest, .brief-toggle svg { transition: none; } }
+
+.brief-mockups { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-height: 32px; }
+.approved-brief .brief-mockups { box-sizing: content-box; padding: 0 18px 16px; }
+.brief-mockups button { min-width: 0; max-width: 100%; min-height: 32px; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid #dedff0; border-radius: 7px; background: #fafaff; font-size: 13px; line-height: normal; font-weight: 600; color: #30304a; }
+.brief-mockups button:hover { background: var(--bubble); }
+.brief-mockups button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief-mockups svg { color: var(--accent); }
+.brief-mockups button[aria-pressed="true"] { border-color: #9383ea; background: #eeebff; color: var(--accent); }
+.brief-mockups [role="alert"] { color: var(--warning); }
+
+.approved-brief-origin { display: flex; align-items: center; gap: 9px; padding: 7px 12px 7px 18px; border-top: 1px solid var(--line); background: #fcfcff; }
+.approved-brief-origin > svg { color: var(--accent); }
+.approved-brief-origin > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+.scope-pane { display: flex; flex-direction: column; background: var(--paper); }
+.scope-pane header { flex: none; height: 60px; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.scope-pane header h2 { min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.scope-pane small { font-size: 13px; color: var(--sub); }
+.scope-pane header .quiet { flex: none; }
+.scope-pane header .quiet:has([aria-live]) { margin-left: auto; font-weight: 600; color: var(--accent); }
+.scope-page { flex: 1; min-height: 0; padding: 24px 20px 32px; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.scope-page:focus-visible { outline-offset: -3px; }
+.scope-page > h1 { margin: 0 0 14px; font-size: 22px; line-height: 1.25; letter-spacing: -0.5px; }
+.scope-page > .goal-text { font-size: 15px; line-height: 1.6; white-space: pre-wrap; }
+.scope-page .brief-mockups { margin-top: 16px; }
+
+.mockup-pane { display: flex; flex-direction: column; background: var(--side); }
+.mockup-pane header { flex: none; height: 60px; display: flex; align-items: center; gap: 9px; margin-bottom: 12px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); background: var(--paper); }
+.mockup-pane h2 { min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mockup-pane header small { flex: none; font-size: 13px; color: var(--sub); }
+.mockup-pane header .quiet { flex: none; margin-left: auto; }

@@ -37,7 +37,10 @@ export interface AgentStats {
 /** Everything the main process can ask the core. */
 export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand;
 
+export type StudioResponse = string | { type: string; data: Uint8Array<ArrayBuffer> } | null;
+
 export type ToCore =
+  | { type: "studio"; id: number; revisionId: string; digest: string; path: string }
   | { type: "start"; settings: CoreSettings }
   | { type: "command"; id: number; command: CoreQuestion }
   | { type: "agent-control"; id: number; control: AgentControl }
@@ -46,6 +49,6 @@ export type ToCore =
 export type FromCore =
   | { type: "ready" }
   | { type: "failed"; code: StartupErrorCode | "unexpected" }
-  | { type: "result"; id: number; result: CommandResults[CoreQuestion["type"]] | AgentStats }
+  | { type: "result"; id: number; result: CommandResults[CoreQuestion["type"]] | AgentStats | StudioResponse }
   | { type: "error"; id: number; message: string }
   | { type: "event"; event: WorkspaceEvent };

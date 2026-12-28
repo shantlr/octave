@@ -17,6 +17,7 @@ port.on("message", ({ data }) => {
   if (message.type === "start") void start(message.settings);
   else if (message.type === "stop") stop();
   else if (message.type === "command") answer(message.id, message.command);
+  else if (message.type === "studio") respond(message.id, () => getRunning().core.studioPreview(message.revisionId, message.digest, message.path));
   else respond(message.id, () => control(message.control));
 });
 

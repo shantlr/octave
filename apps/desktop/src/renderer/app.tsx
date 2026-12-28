@@ -18,7 +18,6 @@ import "./ideas/ideas.css";
 import { IdeasView } from "./ideas/ideas-view.tsx";
 import { Suggestions } from "./ideas/suggestions.tsx";
 import { useIdeas } from "./ideas/use-ideas.ts";
-import { ScopeDialog } from "./implementation/implementation-view.tsx";
 import { LaunchDialog, type LaunchIntent } from "./implementation/launch-dialog.tsx";
 import { useDiscussionPanes } from "./panes.ts";
 import { useBrief } from "./brief/use-brief.ts";
@@ -48,7 +47,6 @@ type Panel =
   | { type: "handoff" | "records" }
   | { type: "launch"; intent: LaunchIntent }
   /** The approved brief or the goal of the implementation on screen. */
-  | { type: "scope" }
   | { type: "suggestions"; projectId: string }
   /** Opened from the handoff, and returns to it. */
   | { type: "decision"; decision: DecisionDraft };
@@ -237,7 +235,6 @@ export function App() {
 
   const discussion = workspace?.discussions.find(({ id }) => id === selectedId);
   const project = workspace?.projects.find(({ id }) => id === discussion?.homeProjectId);
-  const implementation = detail?.implementations.find(({ discussionId }) => discussionId === selectedId);
   const quickFix = (projectIds: string[], discussionId: string | null) => {
     setProblem("");
     setPanel({ type: "launch", intent: { type: "goal", discussionId, projectIds } });
@@ -328,7 +325,7 @@ export function App() {
               onLinks: () => setPanel({ type: "links" }),
               onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
               onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
-              onScope: () => setPanel({ type: "scope" }),
+              onScope: () => panes.toggle(discussion.id, "scope"),
               onSuggestions: () => setPanel({ type: "suggestions", projectId: project.id }),
               onIdeas: () => openIdeas(project.id),
               onRecords: () => setPanel({ type: "records" }),
@@ -461,7 +458,6 @@ export function App() {
               onClose={close}
             />
           )}
-          {implementation && panel.type === "scope" && <ScopeDialog implementation={implementation} onClose={close} />}
           {panel.type === "decision" && (
             <DecisionDialog
               draft={panel.decision}

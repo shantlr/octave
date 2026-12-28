@@ -1,3 +1,4 @@
+import { recordMerge, resolveConflict, explainResolution } from "./conflicts.ts";
 import { branchNameOf, type CompletionResults, type MergePreview } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import { useId, useRef, useState } from "react";
@@ -40,7 +41,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   const { removesCheckout, showMerge, showCleanup, direct, confirmationNeeded, canConfirm } = mergeRules(preview, wish, confirmation);
   const isOff = disabled || isSending;
 
-  const send = async <Answer extends { status: string; reason?: string; message?: string }>(work: () => Promise<Answer>, explain: (answer: Answer | undefined) => string) => {
+  const send = async <Answer extends { status: string; reason?: string; message?: string }>(work: () => Promise<Answer | undefined>, explain: (answer: Answer | undefined) => string) => {
     // State arrives one drawing later, and a double click is faster.
     if (isBusy.current) return undefined;
     isBusy.current = true;
@@ -55,9 +56,13 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   };
   const unlessRefused = (text: string) => (answer: { status: string } | undefined) => (answer?.status === "accepted" ? "" : text);
   const bridge = window.octave.completion;
-  const merge = (approval: string) => void send(() => bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, removesCheckout), explainMerge);
+  const merge = (approval: string) => void send(async () => {
+    const answer = await bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, removesCheckout);
+    recordMerge(discussionId, answer);
+    return answer;
+  }, explainMerge);
   const chooseMode = (mode: "local" | "manual") => void send(() => bridge.chooseMode(discussionId, mode), unlessRefused("That was not saved. Try again."));
-  const targetCommit = target.commit;
+  const conflict = preview.conflict;
   const checkoutHead = preview.source;
 
   const options = branches.map((ref) => ({ value: ref, label: branchNameOf(ref) }));
@@ -198,15 +203,15 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
               {check?.sent ? "✓ Prompt sent" : check ? "Sending…" : "Ask agent to check"}
             </button>
           )}
-          {blocked.code === "conflicts" && targetCommit && (
+          {conflict && (
             <button
               type="button"
               className="outline"
               disabled={isOff}
               onClick={() =>
                 void send(
-                  () => bridge.askResolution(discussionId, `resolve-${crypto.randomUUID()}`, targetCommit),
-                  (answer) => (answer?.status === "accepted" ? "The agent was asked to resolve the conflicts." : answer?.reason === "stale" ? "The branches have changed. Look at them again." : answer?.reason === "no-agent" ? "Choose an agent in the discussion first." : "The agent was not asked. Try again."),
+                  () => resolveConflict(discussionId, conflict),
+                  explainResolution,
                 )
               }
             >

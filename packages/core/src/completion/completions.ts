@@ -246,6 +246,7 @@ export class Completions {
       }
     }
 
+    if (preview.blocked?.code === "conflicts") preview.conflict = { ref: targetRef, version: tokenOf([id, binding.branch, head, targetRef, target]) };
     const place = await lookAtDestination(commonDir, targetRef);
     if ("block" in place) block(place.block);
     else {
@@ -358,10 +359,10 @@ export class Completions {
           const fresh = await access.worktrees.inspect(access.key);
           const next = await this.#examine(implementations.find(discussionId)!, fresh);
           if (!next.preview.token || next.preview.source !== committed || next.preview.target.ref !== before.target.ref || next.preview.target.commit !== before.target.commit || tokenOf(next.destination) !== tokenOf(examined.destination)) {
-            return { status: "rejected", reason: "not-merged", message: `Changes committed on ${before.branch}. ${next.preview.blocked?.message ?? "Review the updated branches."}` };
+            return { status: "rejected", reason: "not-merged", ...(next.preview.conflict && { conflict: next.preview.conflict }), message: `Changes committed on ${before.branch}. ${next.preview.blocked?.message ?? "Review the updated branches."}` };
           }
           examined = next;
-        } else if (before.token !== token) return stale;
+        } else if (before.token !== token) return before.conflict ? { ...stale, conflict: before.conflict } : stale;
         const { preview, outcome, destination } = examined;
         if (!outcome || !destination) return stale;
         const { commonDir } = inspection.binding.repository;
@@ -546,7 +547,7 @@ export class Completions {
       text = askForCommit(uncommitted, preview.branch);
     } else {
       if (blocked?.code !== "conflicts" || !target.commit) return notApplicable;
-      if (target.commit !== version) return { status: "rejected", reason: "stale" };
+      if (preview.conflict?.version !== version) return { status: "rejected", reason: "stale" };
       text = askForResolution(target.commit);
     }
     this.#requireOpen();

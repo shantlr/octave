@@ -1,7 +1,7 @@
 import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import type { Discussion } from "@octave/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
 import { send, isMac } from "./shortcuts.ts";
 
@@ -68,8 +68,9 @@ export function useSessionClose(stopped: boolean) {
     setSelection({ parent, children, checked: new Set(children.filter(child => !busy.has(child.id)).map(child => child.id)) });
   }
 
-  function actions(session: Discussion) {
-    return <SessionActions session={session} stopped={stopped} request={request} />;
+  /** The menu of a session. `children` come before Close. */
+  function actions(session: Discussion, children: ReactNode) {
+    return <SessionActions session={session} stopped={stopped} request={request}>{children}</SessionActions>;
   }
 
   const key = generation.current;
@@ -86,11 +87,12 @@ export function useSessionClose(stopped: boolean) {
   return { actions, dialog };
 }
 
-function SessionActions({ session, stopped, request }: { session: Discussion; stopped: boolean; request: (session: Discussion) => void }) {
+function SessionActions({ session, stopped, request, children }: { session: Discussion; stopped: boolean; request: (session: Discussion) => void; children: ReactNode }) {
   const running = useWorkspaceStore(state => sessionStatus(state).busy.has(session.id));
   return (
     <Menu label="Session actions" description={session.title} className="session-more" icon="•••">
-      <button ref={button => { if (button) button.autofocus = true; }} disabled={stopped || running} title={running ? "Stop the agent first" : undefined} onClick={() => request(session)}>
+      {children}
+      <button disabled={stopped || running} title={running ? "Stop the agent first" : undefined} onClick={() => request(session)}>
         <Icon name="close" /> Close
       </button>
     </Menu>

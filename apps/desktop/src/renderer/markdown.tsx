@@ -1,10 +1,11 @@
 import { Popover } from "./ui/popover.tsx";
 import { ImageEntry, FileLink, localTarget } from "./file-preview.tsx";
 import { pathPattern, webAddress, type PassageComment } from "@octave/contracts";
-import { Component, createContext, Fragment, memo, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Component, createContext, createElement, Fragment, memo, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { briefPlugin } from "./brief/marks.ts";
+import { foldPlugin } from "./fold-plugin.ts";
 import { usePassageHighlights } from "./comments.tsx";
 
 export const OpenSession = createContext<((id: string) => void) | null>(null);
@@ -127,12 +128,22 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { ha
   }
 }
 
+interface RenderedProps {
+  text: string;
+  brief?: boolean;
+  before?: string | undefined;
+  /** Gets everything after the opening paragraph. */
+  fold?: ComponentType<{ children?: ReactNode }> | undefined;
+}
+
 /** Builds elements from the text and never HTML. Tags in the text are shown as they were written. */
-export const Rendered = memo(function Rendered({ text, brief = false, before }: { text: string; brief?: boolean; before?: string | undefined }) {
-  const marks = useMemo(() => brief ? [briefPlugin(text, before)] : [], [text, brief, before]);
+export const Rendered = memo(function Rendered({ text, brief = false, before, fold }: RenderedProps) {
+  const marks = useMemo(() => [...(brief ? [briefPlugin(text, before)] : []), ...(fold ? [foldPlugin] : [])], [text, brief, before, fold]);
+  // No text leads to a `div` by itself, because tags are never read as HTML.
+  const parts = useMemo(() => (fold ? { ...components, div: ({ children }: { children?: ReactNode }) => createElement(fold, null, children) } : components), [fold]);
   return (
     <PlainOnError text={text}>
-      <ReactMarkdown urlTransform={(url) => localTarget(url) ? url : defaultUrlTransform(url)} remarkPlugins={plugins} rehypePlugins={marks} components={components}>
+      <ReactMarkdown urlTransform={(url) => localTarget(url) ? url : defaultUrlTransform(url)} remarkPlugins={plugins} rehypePlugins={marks} components={parts}>
         {text}
       </ReactMarkdown>
     </PlainOnError>
@@ -193,9 +204,50 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
       window.removeEventListener("blur", resume);
     };
   }, [selecting]);
-  const card = useRef<HTMLDivElement>(null);
   const reply = useRef<HTMLDivElement>(null);
   usePassageHighlights(reply, comments, shown);
+  const link = useLinkAddress();
+
+  return (
+    <>
+      <div
+        ref={reply}
+        className="markdown"
+        data-testid="reply-text"
+        {...(entryId === null ? { "data-brief": "" } : { "data-entry": entryId })}
+        onMouseDown={(event) => {
+          if (event.button === 0) setSelecting(shown);
+        }}
+        onClick={link.show}
+      >
+        {(entryId === null ? [shown] : splitParts(shown)).map((part, index) => (
+          <Fragment key={index}>
+            {index > 0 && "\n"}
+            <ImageEntry value={entryId ?? undefined}><Rendered text={part} brief={entryId === null} before={before} /></ImageEntry>
+          </Fragment>
+        ))}
+      </div>
+      {link.card}
+    </>
+  );
+}
+
+/** Text that takes no comments and does not grow. Its links work as in a reply. */
+export function PlainMarkdown({ text, className, fold }: Pick<RenderedProps, "text" | "fold"> & { className: string }) {
+  const link = useLinkAddress();
+  return (
+    <>
+      <div className={`markdown ${className}`} onClick={link.show}>
+        <Rendered text={text} fold={fold} />
+      </div>
+      {link.card}
+    </>
+  );
+}
+
+/** A link never opens by itself. It shows where it leads, and the person decides. */
+function useLinkAddress() {
+  const card = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState("");
   const [status, setStatus] = useState("");
 
@@ -218,25 +270,9 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
       () => setStatus("Could not copy the address."),
     );
 
-  return (
-    <>
-      <div
-        ref={reply}
-        className="markdown"
-        data-testid="reply-text"
-        {...(entryId === null ? { "data-brief": "" } : { "data-entry": entryId })}
-        onMouseDown={(event) => {
-          if (event.button === 0) setSelecting(shown);
-        }}
-        onClick={showAddress}
-      >
-        {(entryId === null ? [shown] : splitParts(shown)).map((part, index) => (
-          <Fragment key={index}>
-            {index > 0 && "\n"}
-            <ImageEntry value={entryId ?? undefined}><Rendered text={part} brief={entryId === null} before={before} /></ImageEntry>
-          </Fragment>
-        ))}
-      </div>
+  return {
+    show: showAddress,
+    card: (
       <Popover ref={card} className="popover address" role="dialog" aria-label="Link address">
         <code>{address}</code>
         <div>
@@ -249,6 +285,6 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
           <span role="status">{status}</span>
         </div>
       </Popover>
-    </>
-  );
+    ),
+  };
 }

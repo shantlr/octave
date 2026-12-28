@@ -3,12 +3,13 @@ import { once } from "node:events";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import type { AgentSelection, Implementation, OctaveBridge } from "@octave/contracts";
+import { emptyBrief, type AgentSelection, type Implementation, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { instructions } from "../../packages/agent-acp/src/instructions.ts";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { createShop, implementAlone } from "../support/implementers.ts";
+import { paneSettled } from "../support/right-pane.ts";
 import { choose, chooseModel, field } from "../support/select.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 
@@ -238,7 +239,8 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     expect(readFileSync(join(checkout, "README.md"), "utf8")).toBe("# Shop\n");
     await expect(octave.page.getByRole("region", { name: "Implementation", exact: true })).toContainText(`octave/`);
     const working = page.locator('.sessions [data-status="Working"]');
-    await expect(working).toHaveText("Working");
+    await expect(working).toContainText("Working");
+    await expect(working.getByRole("img", { name: "Claude Code" })).toBeVisible();
     await expect(working.locator("svg")).toHaveCSS("animation-name", "turning");
   });
 
@@ -459,7 +461,7 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
 
   await test.step("the approved brief stays in reach, and so does the plan", async () => {
     await button(octave, "Approved brief").click();
-    await expect(dialog(octave, "Approved brief").locator("pre")).toContainText("Prices have a currency.");
+    await expect(page.getByRole("complementary", { name: "Approved brief" })).toContainText("Prices have a currency.");
     await octave.screenshot("08-approved-brief");
     await page.keyboard.press("Escape");
     await octave.page.getByRole("region", { name: "Implementation", exact: true }).getByRole("button", { name: "Open" }).click();
@@ -505,14 +507,26 @@ test("long session names leave room for sidebar states and actions", async ({ la
       const { octave } = globalThis as unknown as Window;
       await octave.renameDiscussion(parent, title);
       await octave.renameDiscussion(child, title);
+      await octave.saveSessionNote(parent, "Remember this about the session. ".repeat(4));
+      await octave.saveSessionNote(child, "Remember".repeat(20));
     }, [fixtureIds.diagnostics, childId, title] as const);
     await expect(child.locator(".title")).toHaveText(title);
+    await expect(child.locator(".note-preview")).toBeInViewport({ ratio: 1 });
+    const [toggleBox, titleBox] = [await toggle.boundingBox(), await page.locator(".session-parent .discussion").boundingBox()];
+    expect(toggleBox!.y + toggleBox!.height / 2).toBeCloseTo(titleBox!.y + titleBox!.height / 2, 0);
     await fits();
     if (mode === "hover") await child.hover();
     else {
       await page.mouse.move(500, 300);
       await page.locator(".session-parent .session-more").press("Tab");
+      await expect(page.locator(".session-parent .note-preview")).toBeFocused();
+      await page.keyboard.press("Tab");
       await expect(child.locator(".discussion")).toBeFocused();
+      // Even in the narrowest sidebar, the name of the agent leaves the title readable.
+      const agent = child.locator(".agent-name");
+      await expect(agent).toBeInViewport({ ratio: 1 });
+      const name = (await child.locator(".title").boundingBox())!;
+      expect((await agent.boundingBox())!.y).toBeGreaterThanOrEqual(name.y + name.height);
     }
     await expect(child.locator(".session-more")).toHaveCSS("opacity", "1");
     await expect(child.locator(".session-more")).toBeInViewport({ ratio: 1 });
@@ -552,12 +566,12 @@ test("two agents implement in one repository at the same time, and a double clic
   expect((await workspace(octave)).implementations).toHaveLength(1);
   await test.step("the goal names its file, and no path", async () => {
     await button(octave, "Read").click();
-    const scope = octave.page.locator("dialog.scope");
+    const scope = octave.page.getByRole("complementary", { name: "Goal" });
     await expect(scope.locator(".attachment-file")).toHaveText("example.txt");
-    await expect(scope.locator("pre")).toHaveText("Add a currency");
+    await expect(scope.locator(".goal-text")).toHaveText("Add a currency");
     await expect(scope).not.toContainText(".octave");
     await octave.screenshot("goal-with-file");
-    await scope.getByRole("button", { name: "Close" }).click();
+    await scope.getByRole("button", { name: "Close goal" }).click();
     await expect(scope).toHaveCount(0);
   });
 
@@ -624,6 +638,48 @@ test("two agents implement in one repository at the same time, and a double clic
   await expect(row(octave, "Add a currency")).toContainText("Working");
   await expect(row(octave, "Remove what is old")).toContainText("Working");
   await octave.screenshot("10-two-at-once");
+  await test.step("each running session shows the logo of its agent, and names it on hover and focus", async () => {
+    const { page } = octave;
+    const sidebar = (name: string) => page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/sidebar-agents-${name}.png`, animations: "disabled" });
+    await page.mouse.move(500, 300);
+    await sidebar("both");
+    const sources = new Set<string | null>();
+    for (const [title, agent] of [["Add a currency", "Claude Code"], ["Remove what is old", "Codex"]] as const) {
+      const session = page.locator(".sessions").getByRole("button", { name: `${title} Working ${agent}`, exact: true });
+      const logo = session.getByRole("img", { name: agent, exact: true });
+      const name = session.locator(".agent-name");
+      await expect(session.locator('[data-status="Working"] > svg')).toHaveCSS("animation-name", "turning");
+      await expect(logo).toHaveJSProperty("complete", true);
+      await expect(logo).not.toHaveJSProperty("naturalWidth", 0);
+      await expect(logo).toHaveCSS("animation-name", "none");
+      sources.add(await logo.getAttribute("src"));
+      await expect(name).toBeHidden();
+      const resting = (await logo.boundingBox())!;
+      await page.mouse.move(resting.x + resting.width / 2, resting.y + resting.height / 2);
+      expect(await logo.boundingBox()).toEqual(resting);
+      await expect(name).toHaveText(agent);
+      await expect(name).toBeInViewport({ ratio: 1 });
+      await sidebar(`hover-${agent === "Codex" ? "codex" : "claude"}`);
+      await page.mouse.move(500, 300);
+      await expect(name).toBeHidden();
+      await row(octave, "Agent diagnostics").focus();
+      for (let i = 0; i < 3 && !await session.evaluate(node => node === node.ownerDocument.activeElement); i++) await page.keyboard.press("ArrowDown");
+      await expect(session).toBeFocused();
+      await expect(name).toBeInViewport({ ratio: 1 });
+      await sidebar(`focus-${agent === "Codex" ? "codex" : "claude"}`);
+    }
+    expect(sources.size).toBe(2);
+    await expect(page.locator('.quota-provider[data-provider="claude-code"] img')).toHaveAttribute("src", [...sources][0]!);
+    // One logo would hide the other agent, so the folded group keeps only the loader.
+    await toggle.click();
+    const folded = page.locator('.session-parent [data-status="Working"]');
+    await expect(folded.locator("svg")).toBeVisible();
+    await expect(folded).toHaveText("Working");
+    await expect(folded.getByRole("img")).toHaveCount(0);
+    await page.mouse.move(500, 300);
+    await sidebar("folded");
+    await toggle.click();
+  });
 
   for (const [title, changed, other] of [["Add a currency", "price.ts", "legacy.ts"], ["Remove what is old", "legacy.ts", "price.ts"]] as const) {
     await row(octave, title).click();
@@ -650,7 +706,7 @@ test("two agents implement in one repository at the same time, and a double clic
   await row(octave, "Remove what is old").click();
   const { page } = octave;
   const actions = page.locator(".session-parent .session-more");
-  const close = page.locator(".session-row :popover-open button");
+  const close = page.locator(".session-row :popover-open button", { hasText: "Close" });
   const confirmation = dialog(octave, "Close discussion");
   await row(octave, "Agent diagnostics").hover();
   await expect(actions).toHaveCSS("opacity", "1");
@@ -668,6 +724,10 @@ test("two agents implement in one repository at the same time, and a double clic
     await parent.click({ modifiers: ["ControlOrMeta"] });
     await row(octave, "Remove what is old").click({ modifiers: ["ControlOrMeta"] });
     await page.locator(".close-selected").click();
+    const bulk = dialog(octave, "Close selected sessions");
+    await expect(bulk).toContainText("1 running session will stay open.");
+    await bulk.getByRole("checkbox", { name: "Include 1 child session" }).uncheck();
+    await bulk.getByRole("button", { name: "Close 1 session" }).click();
     await expect(parent).toHaveCount(0);
     await expect(currency).toBeVisible();
     await expect(page.locator(".close-notice")).toContainText("Still running and left open: Remove what is old");
@@ -696,6 +756,8 @@ test("two agents implement in one repository at the same time, and a double clic
     await page.evaluate(id => (globalThis as unknown as Window).octave.reopenDiscussion(id), fixtureIds.diagnostics);
     const childActions = page.locator(".sessions .session-more");
     await childActions.press("Enter");
+    await expect(page.locator(".session-row :popover-open button").first()).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
     await close.press("Enter");
     await expect(row(octave, "Remove what is old")).toHaveCount(0);
@@ -1198,6 +1260,224 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await expect(again.page.getByRole("region", { name: "Implementation", exact: true })).toBeVisible();
   await expect(issue(again)).toHaveCount(0);
   await again.quit();
+});
+
+test("the inline brief and its mockup stay as they were approved", async ({ lab, agents }) => {
+  test.setTimeout(120_000);
+  const octave = await open(lab, agents, "inline-brief", createApp(lab));
+  const { page } = octave;
+  const studio = join(lab.root, "profiles", "inline-brief", "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "studio", "resume");
+  const draw = (words: string) => {
+    write(studio, { "design.json": JSON.stringify({ title: `Resume ${words}` }), "index.html": `<!doctype html><title>Resume work</title><style>body{margin:0;padding:40px;background:#f5f5fc;font:15px system-ui}main{max-width:460px;margin:auto;padding:24px;border:1px solid #e1e3f0;border-radius:12px;background:white}</style><main><h3>Resume work</h3><p>${words}</p><button onclick="this.textContent='Restored'">Continue discussion</button></main>` });
+  };
+  const ask = async (words: string) => {
+    await octave.message.fill(words);
+    await octave.message.press("ControlOrMeta+Enter");
+    const claude = await agents.claude(words);
+    const message = await claude.message(1);
+    if (!claude.resumed) claude.takes(message);
+    claude.init();
+    return () => {
+      claude.says("Done.");
+      claude.result([message], 200);
+      claude.idle();
+    };
+  };
+  const finish = await ask("Draw it.");
+  draw("As approved");
+  finish();
+  await expect.poll(async () => (await workspace(octave)).designs.revisions.length).toBe(1);
+  await expect(button(octave, "Stop")).toBeHidden();
+
+  const goal = "When someone reopens Octave, bring them back to the project and discussion they were **working in**. Remember the selected discussion separately for each project.\n\nRead [the notes](https://example.com/notes) first.\n\n### Storage\n\n- Keep it on this device.";
+  const checks = ["Switch between two projects. Each opens its last selected discussion.", "Quit and reopen Octave. The same project and discussion are selected.", "If the discussion was removed, show the project’s discussion list."];
+  await page.evaluate(async ([discussionId, empty, goal, checks]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    const { designs } = await bridge.getWorkspace();
+    const [design] = designs.revisions;
+    await bridge.designs.approve("approval-1", design!.id);
+    const brief = { ...empty, goal, acceptanceChecks: checks, parked: "Syncing selections across devices.", artifacts: [{ id: design!.directionId, kind: "design", label: "A1", revision: design!.id }] };
+    await bridge.saveBrief(discussionId, brief);
+  }, [fixtureIds.diagnostics, emptyBrief, goal, checks.join("\n")] as const);
+  // A window knows its own edits, but not those that go past it.
+  await page.reload();
+  await octave.row("Octave", "Agent diagnostics").click();
+  await button(octave, "Handoff").click();
+  await button(octave, "Approve & start").click();
+  const implementing = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
+  const first = await implementing.message(1);
+  implementing.takes(first);
+  implementing.init();
+  implementing.says("I’ll trace how Octave stores the selected discussion.");
+  implementing.result([first], 200);
+  implementing.idle();
+  await expect(octave.reply.last()).toContainText("I’ll trace");
+  const { scope } = await implementationOf(octave, "Agent diagnostics");
+  expect(scope.markdown).toContain(goal);
+
+  // The planning discussion goes on: another page under the same ID, another name and another brief.
+  await octave.row("Octave", "Agent diagnostics").first().click();
+  const finishAgain = await ask("Change it.");
+  draw("Changed later");
+  finishAgain();
+  await expect.poll(async () => (await workspace(octave)).designs.revisions[0]!.title).toBe("Resume Changed later");
+  await page.evaluate(async (discussionId) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.saveBrief(discussionId, { ...(await bridge.getWorkspace()).briefs[discussionId]!, goal: "Something else" });
+  }, fixtureIds.diagnostics);
+  await page.locator(".sessions .discussion").click();
+
+  const card = page.getByRole("region", { name: "Implementation brief" });
+  const rest = card.locator(".brief-rest");
+  const toggle = card.locator(".brief-toggle");
+  const thread = page.getByTestId("thread");
+  await test.step("it starts with its opening paragraph", async () => {
+    await expect(card.getByText("When someone reopens Octave")).toBeVisible();
+    await expect(toggle).toHaveText("Read full brief");
+    await expect(rest).toHaveAttribute("inert");
+    expect((await rest.boundingBox())!.height).toBe(0);
+    await octave.screenshot("inline-brief-collapsed");
+  });
+
+  await test.step("it unfolds smoothly, and turns around halfway without a jump", async () => {
+    const sample = await toggle.evaluate(async (control: any) => {
+      const part = control.previousElementSibling;
+      const heading = control.closest("section")!;
+      const at = () => part.getBoundingClientRect().height;
+      const pause = (time: number) => {
+        const running = part.getAnimations();
+        for (const animation of running) {
+          animation.pause();
+          animation.currentTime = time;
+        }
+        return running;
+      };
+      const frame = () => new Promise((done) => (globalThis as any).requestAnimationFrame(done));
+      const top = heading.getBoundingClientRect().top;
+      control.click();
+      await Promise.resolve();
+      const opening = pause(80);
+      const middle = at();
+      control.click();
+      await Promise.resolve();
+      const closing = pause(0);
+      const turned = at();
+      for (const animation of closing) animation.finish();
+      await frame();
+      const closed = at();
+      control.click();
+      await Promise.resolve();
+      const moved: number[] = [];
+      while (part.getAnimations().length) {
+        await frame();
+        moved.push(heading.getBoundingClientRect().top - top);
+      }
+      await frame();
+      return { count: opening.length, middle, turned, closed, open: at(), moved };
+    });
+    expect(sample.count).toBe(2);
+    expect(sample.middle).toBeGreaterThan(0);
+    expect(sample.middle).toBeLessThan(sample.open);
+    expect(Math.abs(sample.turned - sample.middle)).toBeLessThan(2);
+    expect(sample.closed).toBe(0);
+    // What is being read stays where it is, also with a reply below.
+    expect(Math.max(...sample.moved.map(Math.abs))).toBeLessThan(1);
+  });
+
+  await test.step("the whole brief reads as text", async () => {
+    await expect(toggle).toHaveText("Show less");
+    for (const name of ["Storage", "Acceptance checks", "Parked for later"]) await expect(card.getByRole("heading", { name })).toBeVisible();
+    await expect(card.getByRole("listitem")).toHaveText(["Keep it on this device.", ...checks, "Syncing selections across devices."]);
+    await expect(card.getByRole("checkbox")).toHaveCount(0);
+    const words = await card.innerText();
+    expect(words).not.toMatch(/\*\*|^#|\[ \]|^- |studio-|direction-|Something else/m);
+    await thread.evaluate((element) => element.scrollTo(0, 0));
+    await octave.screenshot("inline-brief-expanded");
+    await card.getByRole("link", { name: "the notes" }).click();
+    await expect(page.getByRole("dialog", { name: "Link address" })).toContainText("https://example.com/notes");
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("the copy is the approved Markdown", async () => {
+    await octave.app.evaluate(({ clipboard }) => clipboard.clear());
+    await button(octave, "Copy brief").click();
+    await expect(button(octave, "Copied")).toBeVisible();
+    expect(await octave.app.evaluate(({ clipboard }) => clipboard.readText())).toBe(scope.markdown);
+  });
+
+  await test.step("the mockup is the one of the approval, and it works", async () => {
+    const mockup = button(octave, "Resume work");
+    await mockup.click();
+    const pane = page.getByRole("complementary", { name: "Approved mockup" });
+    const view = pane.frameLocator("iframe");
+    await expect(view.getByText("As approved")).toBeVisible();
+    await expect(pane).toContainText("Mockup · Ready 1");
+    await expect(button(octave, "Close mockup")).toBeFocused();
+    await expect(mockup).toHaveAttribute("aria-pressed", "true");
+    await octave.screenshot("inline-brief-mockup");
+    await paneSettled(page);
+    await view.getByRole("button", { name: "Continue discussion" }).click();
+    await expect(view.getByRole("button", { name: "Restored" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(pane).toHaveCount(0);
+    await expect(mockup).toBeFocused();
+    await expect(mockup).toHaveAttribute("aria-pressed", "false");
+  });
+
+  await test.step("folding it from below keeps its button in view", async () => {
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 480));
+    await toggle.scrollIntoViewIfNeeded();
+    await toggle.click();
+    await expect.poll(async () => (await rest.boundingBox())!.height).toBe(0);
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    await thread.evaluate((element) => element.scrollTo(0, 0));
+    await octave.screenshot("inline-brief-narrow");
+    await button(octave, "Resume work").click();
+    await expect(page.frameLocator(".mockup-pane iframe").getByText("As approved")).toBeVisible();
+    await octave.screenshot("inline-brief-narrow-mockup");
+    await button(octave, "Close mockup").click();
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1340, 840));
+  });
+
+  await test.step("without motion, it opens at once", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await toggle.evaluate(async (control: any) => {
+      control.click();
+      await Promise.resolve();
+      const part = control.previousElementSibling!;
+      return part.getAnimations().length === 0 && part.getBoundingClientRect().height > 0;
+    })).toBe(true);
+  });
+
+  await test.step("the header shows the same brief, and the plan is one click away", async () => {
+    await button(octave, "Approved brief").click();
+    const pane = page.getByRole("complementary", { name: "Approved brief" });
+    await expect(pane.getByRole("heading", { name: "Acceptance checks" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(button(octave, "Approved brief")).toHaveAttribute("aria-pressed", "true");
+    await octave.screenshot("brief-pane");
+    // It stays beside a message that is being written, also on Escape.
+    await octave.message.fill("While reading");
+    await octave.message.press("Escape");
+    await expect(button(octave, "Approved brief")).toHaveAttribute("aria-pressed", "true");
+    await octave.message.fill("");
+    await button(octave, "Close approved brief").press("Escape");
+    await expect(pane).toHaveCount(0);
+    await button(octave, "Approved brief").click();
+    await button(octave, "Approved brief").click();
+    await expect(pane).toHaveCount(0);
+    await button(octave, "Approved brief").click();
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 600));
+    await octave.screenshot("brief-pane-narrow");
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1340, 840));
+    await pane.getByRole("button", { name: "Resume work" }).click();
+    await expect(pane).toHaveCount(0);
+    await expect(page.frameLocator(".mockup-pane iframe").getByText("As approved")).toBeVisible();
+    await button(octave, "Close mockup").click();
+    await expect(button(octave, "Approved brief")).toBeFocused();
+    await card.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(page.getByText("Change it.")).toBeVisible();
+  });
 });
 
 test("compact handoff starts a separate checkout with the selected defaults", async ({ lab, agents }) => {

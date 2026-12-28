@@ -90,7 +90,7 @@ test("a conflict after committing keeps the new commit and leaves the destinatio
   const target = commit(root, { "price.txt": "20\n" });
   write(checkout, { "price.txt": "21\n" });
   const token = (await octave.preview(discussionId)).uncommitted!.commitToken!;
-  expect(await merge(octave, discussionId, { token })).toMatchObject({ reason: "not-merged" });
+  expect(await merge(octave, discussionId, { token })).toMatchObject({ reason: "not-merged", conflict: { ref: "refs/heads/main", version: expect.any(String) } });
   expect(head(root)).toBe(target);
   expect(git(root, "show", `${branch}:price.txt`)).toBe("21\n");
   expect(await blockOf(octave, discussionId)).toBe("conflicts");

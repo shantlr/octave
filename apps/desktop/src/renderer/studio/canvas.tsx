@@ -174,7 +174,7 @@ export function Canvas({ discussionId, designs, base, control, disabled, wantsFo
                 {isUnusual && <span className="card-origin">From {designs.label(parent)}</span>}
                 <button type="button" className="card-open" aria-label={`Open ${label}, ${revision.title}${isApproved ? ", approved" : ""}`} title={revision.title} aria-current={revision === base} onClick={() => control.open(revision)}>
                   <span className="thumbnail" inert>
-                    {hasThumbnail.has(id) ? <Preview digest={revision.studio?.digest} revisionId={id} title="" viewport="desktop" isThumbnail /> : <span className="no-thumbnail">{label}</span>}
+                    {hasThumbnail.has(id) ? <Preview studio={revision.studio} revisionId={id} title="" viewport="desktop" isThumbnail /> : <span className="no-thumbnail">{label}</span>}
                   </span>
                   <span className="card-title">
                     <strong>{label}</strong> {revision.title}

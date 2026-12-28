@@ -1,0 +1,46 @@
+// @vitest-environment jsdom
+import { workspace, discussion } from "../sample-workspace.ts";
+import type { Implementation, PermissionRequest, Run, RunStatus } from "@octave/contracts";
+import { expect, test } from "vitest";
+import { sessionStatus } from "../../src/renderer/session-status.ts";
+import { initialState, reduce } from "../../src/renderer/workspace-state.ts";
+
+let count = 0;
+const run = (discussionId: string, backendId: string, status: RunStatus = "streaming"): Run => ({
+  id: `r${++count}`, discussionId, submissionId: `s${count}`, status, failure: null, agent: { backendId, modelId: null, thinkingId: null }, effectiveAgent: null, usage: null,
+});
+const work = (discussionId: string, more: Partial<Implementation> = {}) =>
+  ({ discussionId, planningDiscussionId: "plan", status: "started", issue: null, isDropped: false, completion: null, ...more }) as Implementation;
+
+function look(runs: Run[], implementations = [work("one"), work("two")], requests: PermissionRequest[] = []) {
+  const discussions = ["plan", "one", "two"].map((id) => discussion(id));
+  return sessionStatus(reduce(initialState, { type: "loaded", workspace: { ...workspace, discussions, implementations, runs, requests } }));
+}
+
+test("a working session names the agent of its latest run", () => {
+  const { agents } = look([run("one", "claude-code", "completed"), run("one", "codex"), run("two", "claude-code", "completed")]);
+  expect([...agents]).toEqual([["one", "codex"]]);
+});
+
+test("a session that waits for an answer names no agent", () => {
+  const { statuses, agents } = look([run("one", "codex")], undefined, [{ discussionId: "one", status: "pending" } as PermissionRequest]);
+  expect(statuses.get("one")).toBe("Question");
+  expect(agents.has("one")).toBe(false);
+});
+
+test.each([
+  ["one session", [run("one", "codex")], "codex"],
+  ["sessions with the same agent", [run("one", "codex"), run("two", "codex")], "codex"],
+  ["sessions with different agents", [run("one", "codex"), run("two", "claude-code")], undefined],
+  ["another agent in the brainstorm", [run("plan", "claude-code"), run("two", "codex")], undefined],
+  ["an earlier run of another agent", [run("one", "claude-code", "completed"), run("two", "codex")], "codex"],
+])("a folded group with %s", (_name, runs, agent) => {
+  const { summaries, groupAgents } = look(runs);
+  expect(summaries.get("plan")).toBe("Working");
+  expect(groupAgents.get("plan")).toBe(agent);
+});
+
+test("dropped work does not count for the group", () => {
+  const { groupAgents } = look([run("one", "codex"), run("two", "claude-code")], [work("one"), work("two", { isDropped: true })]);
+  expect(groupAgents.get("plan")).toBe("codex");
+});

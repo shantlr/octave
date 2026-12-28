@@ -1,7 +1,8 @@
 import { directionLetter, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
-import { dirname } from "node:path";
-import { branchStudio, openBrainstorm, scanStudio, type StudioPage } from "./workspace.ts";
+import { realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { brainstormPath, branchStudio, openBrainstorm, scanStudio, studioImages, type StudioPage } from "./workspace.ts";
 import type { Store } from "../store.ts";
 import type { DesignStore } from "./store.ts";
 
@@ -136,6 +137,32 @@ export class Designs {
         this.#designs.savePaneWidth(command.width);
         return null;
     }
+  }
+
+  #preview?: { revisionId: string; digest: string; htmlLength: number; images?: ReturnType<typeof studioImages> };
+
+  /** Only the open interactive frame may request images. Thumbnails use design.get. */
+  preview(revisionId: string, digest: string, path: string) {
+    const revision = this.#designs.find(revisionId);
+    if (revision?.studio?.digest !== digest) return null;
+    if (path === revision.studio.path + "/index.html") {
+      const html = this.#designs.html(revisionId)!;
+      this.#preview = { revisionId, digest, htmlLength: html.length };
+      return html;
+    }
+    const current = this.#preview;
+    if (current?.revisionId !== revisionId || current.digest !== digest) return null;
+    if (!current.images) {
+      const { store, projectsFolder } = this.#options;
+      const discussion = store.findDiscussion(revision.discussionId);
+      if (!discussion || !projectsFolder) return null;
+      const parts = brainstormPath(projectsFolder, discussion.homeProjectId, discussion.id);
+      if (!parts) return null;
+      const workspace = join(realpathSync(dirname(projectsFolder)), ...parts);
+      if (realpathSync(workspace) !== workspace) return null;
+      current.images = studioImages(workspace, current.htmlLength);
+    }
+    return current.images(path);
   }
 
   /** Reads the current contents, including edits made after approval. */

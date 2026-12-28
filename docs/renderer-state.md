@@ -9,6 +9,7 @@ Each window owns one [Zustand store](../apps/desktop/src/renderer/workspace.ts).
 | [Drafts](../apps/desktop/src/renderer/drafts.ts) | Every prompt editor calls `useDraft(place)`. See [below](#drafts). |
 | [Transcript](../apps/desktop/src/renderer/conversation/entries.ts) | The thread selects order, comment sorting uses IDs, and each message reads its own entry. History prepends unseen IDs only if the requested cursor still matches after recovery. Appends replace one entry and preserve the other objects and both order arrays. |
 | [Session status](../apps/desktop/src/renderer/session-status.ts) | Labels, groups and close controls select individual values derived from runs, requests, implementations, unread discussions and brief work. |
+| [Session notes](../apps/desktop/src/renderer/session-notes.tsx) | The note is a field of its discussion. The open editor owns its text. When it closes unsaved, `note-draft` keeps the text by discussion until it is saved or cancelled. |
 | [Ideas](../apps/desktop/src/renderer/ideas/ideas-state.ts), [Studio](../apps/desktop/src/renderer/studio/studio-state.ts) and [briefs](../apps/desktop/src/renderer/handoff/brief-state.ts) | Feature reducers handle core events. Select the fields the component displays under `state.workspace`. |
 | React | Keep focus, hover, drag, pending dialogs and form feedback local. Lift UI state to the smallest parent that survives the transitions it needs to survive. |
 

@@ -1,3 +1,4 @@
+import { QuickAction } from "./quick-action.tsx";
 import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import { useShallow } from "zustand/react/shallow";
@@ -9,10 +10,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { UpdateNotice } from "./updates/update-notice.tsx";
 import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
+import { useSessionNotes } from "./session-notes.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
 import { ariaKeys, label, newDiscussion, settingsKey } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
+import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { useResizableWidth } from "./resize.ts";
 import type { SettingsPage } from "./settings.tsx";
 
@@ -65,6 +68,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
   const open = new Set(discussions.map(item => item.id));
   const byPlan = Map.groupBy(parents, ([, parent]) => parent);
   const close = useSessionClose(coreStopped);
+  const notes = useSessionNotes(coreStopped);
   const selection = useSessionSelection(discussions, coreStopped);
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
@@ -109,7 +113,10 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
             <Icon name="plus" />
           </button>
         </div>
-        <div className="projects" onScroll={event => event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover()}>
+        <div className="projects" onContextMenu={notes.openFromRow} onScroll={event => {
+          event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
+          notes.hide();
+        }}>
           {projects.map((project) => (
             <section key={project.id} aria-label={project.name}>
               <div className="project-heading">
@@ -139,7 +146,13 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
               </div>
               <div className="project-fold" inert={!!collapsedProjects[project.id]}>
                 <DiscussionList
-                  actions={close.actions}
+                  actions={discussion => (
+                    <>
+                      <QuickAction session={discussion} stopped={coreStopped} />
+                      {close.actions(discussion, notes.menuItem(discussion))}
+                      {notes.preview(discussion)}
+                    </>
+                  )}
                   sessionButton={selection.button}
                   parents={parents}
                   order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
@@ -174,6 +187,8 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
         </div>
       </nav>
       {close.dialog}
+      {notes.editor}
+      {selection.dialog}
       <div className="divider" {...dividerProps} />
     </>
   );
@@ -211,6 +226,11 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
   const ownAttention = status === "Question" || status === "New" || status === "Failed";
   const showSummary = !!summary && (!ownAttention || (collapsed === true && summary === "Question"));
   const label = showSummary && !check ? summary : status;
+  const agentId = useWorkspaceStore(state => {
+    if (label !== "Working") return undefined;
+    const { agents, groupAgents } = sessionStatus(state);
+    return (showSummary && !check ? groupAgents : agents).get(discussion.id);
+  });
   const foldedStatus = collapsed === false && showSummary && !check;
   return (
     <>
@@ -219,11 +239,18 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
       <span className="title" title={discussion.title}>{discussion.title}</span>
       {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
         <small data-status={label} aria-hidden={foldedStatus}>
-          {label === "Working" && <Icon name="working" />}
+          {label === "Working" && <><Icon name="working" /><span className="working-text">Working</span></>}
+          {agentId && <WorkingAgent id={agentId} />}
           {label === "Merged" && <Icon name="merged" />}
-          {check ? <Elapsed check={check} /> : label}
+          {check ? <Elapsed check={check} /> : label !== "Working" && label}
         </small>
       )}
     </>
   );
+}
+
+function WorkingAgent({ id }: { id: string }) {
+  const name = useWorkspaceStore(state => state.workspace?.catalog.backends.find(backend => backend.id === id)?.name);
+  // The logo already gives assistive technology the name.
+  return name && hasLogo(id) && <><AgentLogo id={id} name={name} size={13} /><span className="agent-name" aria-hidden="true">{name}</span></>;
 }

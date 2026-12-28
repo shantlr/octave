@@ -99,7 +99,7 @@ export function Conversation({ discussion, project, coreStopped, isNew, selectPr
         <MessageColumn discussionId={id} open={(target, image) => panes.show(id, { type: "file", target, image })}>
           {older === null ? (
             implementation ? (
-              <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} onScope={actions.onScope} onPlanning={onPlanning} />
+              <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} panes={panes} onFold={thread.preserveDuring} onScope={actions.onScope} onPlanning={onPlanning} />
             ) : <h1>{discussion.title}</h1>
           ) : (
             <button className="quiet earlier" onClick={() => void thread.loadOlder()}>

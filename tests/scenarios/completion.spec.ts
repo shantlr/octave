@@ -443,6 +443,68 @@ test("ask about an unfinished Git operation without enabling merge", async ({ la
   await expect(ask).toHaveCount(0);
 });
 
+test("a sidebar conflict can be sent to the original agent while drafting elsewhere", async ({ lab, agents }) => {
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root);
+  await openQuickFix(octave, "Raise the price");
+  await button(octave.page, "Start").click();
+  const { folder } = await work(agents, "Raise the price", checkout => write(checkout, { "src/price.ts": "export const price = 2;\n" }));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const target = commit(root, { "src/price.ts": "export const price = 9;\n" });
+  const page = await openReview(octave);
+  await button(page, "Direct local merge").click();
+  await button(page, "Merge into main").click();
+  await button(page, "Commit and merge").click();
+  const other = octave.row("Octave", "Agent diagnostics");
+  await other.click();
+  await octave.message.fill("Keep this draft");
+  const badge = button(page, "Conflict");
+  await expect(badge).toBeVisible();
+  await shot(page, "sidebar-alert");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const card = page.locator(".quick-panel").first();
+  await card.evaluate(el => {
+    el.dataset.transitions = "";
+    el.addEventListener("transitionrun", (event: { propertyName: string }) => {
+      if (event.propertyName !== "opacity") return;
+      const durations = el.getAnimations().map((animation: { effect: { getTiming(): { duration: number } } }) => animation.effect.getTiming().duration);
+      el.dataset.transitions += durations.slice(0, 2).join(",") + " ";
+    });
+  });
+  await badge.hover();
+  const panel = page.getByRole("dialog", { name: "Merge blocked by conflicts" });
+  await expect(panel).toBeVisible();
+  await panel.hover();
+  await expect(card).toHaveAttribute("data-transitions", "170,170 ");
+  await card.evaluate(el => Promise.all(el.getAnimations().map((animation: { finished: Promise<unknown> }) => animation.finished)));
+  await expect(panel).toContainText("main");
+  await shot(page, "sidebar-conflict");
+  await page.mouse.move(2, 2);
+  await expect(panel).toBeHidden();
+  await expect(card).toHaveAttribute("data-transitions", "170,170 120,120 ");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await badge.focus();
+  await expect(panel).toBeVisible();
+  expect(await panel.evaluate(el => el.getAnimations().length)).toBe(0);
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Dismiss")).toBeFocused();
+  commit(folder, { "src/price.ts": "export const price = 3;\n" });
+  await expect(panel).toContainText("The branches have changed.");
+  await shot(page, "sidebar-changed");
+  await button(page, "Ask agent to resolve").click();
+  await expect(page.getByText("Agent asked to resolve conflicts")).toBeVisible();
+  await shot(page, "sidebar-asked");
+  await work(agents, "Do not push or switch branches.", checkout => {
+    expect(checkout).toBe(folder);
+    expect(() => git(checkout, "merge", target)).toThrow();
+    commit(checkout, { "src/price.ts": "export const price = 10;\n" });
+  });
+  await expect(other).toHaveAttribute("aria-current", "true");
+  await expect(octave.message).toHaveValue("Keep this draft");
+  await expect(badge).toHaveCount(0);
+  await octave.quit();
+});
+
 test("62 uncommitted files fit in one row and disclose their details", async ({ lab, agents }) => {
   const octave = await open(lab, agents, createShop(lab));
   await openQuickFix(octave, "Add examples");

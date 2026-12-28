@@ -276,6 +276,7 @@ export const migrations: readonly string[] = [
   livingBriefsMigration,
   `ALTER TABLE runs ADD COLUMN background_checks TEXT;`,
   `ALTER TABLE runs ADD COLUMN quick_replies TEXT;`,
+  `ALTER TABLE discussions ADD COLUMN note TEXT;`,
   `-- What is written in a dialog, before there is a session for it. That of a session is in drafts.
    CREATE TABLE prompt_drafts (
      project_id TEXT NOT NULL REFERENCES projects (id),

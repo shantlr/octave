@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow } from "electron";
 import type { Launch } from "./launch.ts";
+import { mockupPage } from "./mockup-pages.ts";
 
 const rendererFolder = join(import.meta.dirname, "renderer");
 
@@ -34,7 +35,7 @@ export function createWindow(launch: Launch, onLoadFailed: () => void, { address
   });
   // The only frames inside the page are previews of mockups. A link in one must not take it anywhere.
   window.webContents.on("will-frame-navigate", (event) => {
-    if (!event.isMainFrame && !/^octave-studio:\/\/preview\/studio-[a-f0-9]{64}\/[a-f0-9]{64}$/.test(event.url)) event.preventDefault();
+    if (!event.isMainFrame && !mockupPage(event.url)) event.preventDefault();
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 

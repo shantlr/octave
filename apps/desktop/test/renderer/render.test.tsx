@@ -200,7 +200,7 @@ test("concurrent streams, typing and status changes", async () => {
   HTMLDialogElement.prototype.showModal = vi.fn();
   HTMLDialogElement.prototype.close = vi.fn();
   menu.hidePopover = vi.fn();
-  await act(async () => menu.querySelector("button")!.click());
+  await act(async () => menu.querySelector<HTMLButtonElement>("button:last-child")!.click());
   expect(document.querySelector(".session-close")?.textContent).toContain("Preparing");
   vi.clearAllMocks();
   await act(async () => emit({
