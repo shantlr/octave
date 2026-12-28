@@ -15,7 +15,8 @@ export interface FrameView {
   hasScripts: boolean;
   loads: number;
   scale: number;
-  left: number;
+  /** Where the page is seen, in the area. */
+  screen: Box;
   area: { width: number; height: number };
 }
 
@@ -31,7 +32,7 @@ interface CommentLayerProps extends FrameView {
 const steps = { ArrowUp: "parent", ArrowDown: "child", ArrowRight: "next", ArrowLeft: "previous" } as const;
 
 /** Lies over the page while someone comments. The page gets no pointer then, so nothing in it is pressed by accident. */
-export function CommentLayer({ revision, comments, control, disabled, onSend, frame, hasScripts, loads, scale, left, area }: CommentLayerProps) {
+export function CommentLayer({ revision, comments, control, disabled, onSend, frame, hasScripts, loads, scale, screen, area }: CommentLayerProps) {
   const { discussionId } = revision;
   const isOn = control.isOn(discussionId) && !disabled;
   const own = comments.filter(({ revisionId }) => revisionId === revision.id);
@@ -105,10 +106,10 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
   useEffect(() => () => leave.current(), []);
 
   if (!isOn) return null;
-  const toArea = ({ x, y, width, height }: Box): Box => ({ x: x * scale + left, y: y * scale, width: width * scale, height: height * scale });
+  const toArea = ({ x, y, width, height }: Box): Box => ({ x: x * scale + screen.x, y: y * scale + screen.y, width: width * scale, height: height * scale });
   const at = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
     const { x, y } = surface.current!.getBoundingClientRect();
-    return { x: (clientX - x - left) / scale, y: (clientY - y) / scale };
+    return { x: (clientX - x - screen.x) / scale, y: (clientY - y - screen.y) / scale };
   };
   const press = (event: KeyboardEvent) => {
     if (isSendShortcut(event)) {
@@ -125,10 +126,11 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
     else return;
     event.preventDefault();
   };
-  const pins = pinPlaces(own.map(({ id }) => places[id]).map((place) => (typeof place === "object" ? toArea(place) : undefined)), area);
+  const pins = pinPlaces(own.map(({ id }) => places[id]).map((place) => (typeof place === "object" ? toArea(place) : undefined)), screen);
   const notePlace = note && places[note.comment.id];
   const noteBox = typeof notePlace === "object" ? toArea(notePlace) : undefined;
   const box = selected && toArea(selected.box);
+  const onScreen = ({ x, y, width, height }: Box) => ({ left: x - screen.x, top: y - screen.y, width, height });
 
   return (
     <div className="comment-layer">
@@ -147,13 +149,12 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
           if (!event.ctrlKey) ask({ type: "scroll", ...at(event), dx: event.deltaX / scale, dy: event.deltaY / scale });
         }}
       />
-      {noteBox && <div className="comment-box" data-open style={{ left: noteBox.x, top: noteBox.y, width: noteBox.width, height: noteBox.height }} />}
-      {box && (
-        <>
-          <div className="comment-box" style={{ left: box.x, top: box.y, width: box.width, height: box.height }} />
-          {!note && <Trail trail={selected.trail} box={box} area={area} />}
-        </>
-      )}
+      {/* An element can go on far beyond the screen that shows it. */}
+      <div className="comment-screen" style={{ left: screen.x, top: screen.y, width: screen.width, height: screen.height }}>
+        {noteBox && <div className="comment-box" data-open style={onScreen(noteBox)} />}
+        {box && <div className="comment-box" style={onScreen(box)} />}
+      </div>
+      {box && !note && <Trail trail={selected.trail} box={box} area={area} />}
       {own.map((comment, index) => {
         const pin = pins[index];
         return (

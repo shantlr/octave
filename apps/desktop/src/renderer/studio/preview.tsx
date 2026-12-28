@@ -2,9 +2,12 @@ import type { DesignRevision } from "@octave/contracts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FrameView } from "./comment-layer.tsx";
 import { isDividerHeld } from "../resize-handle.tsx";
+import { phoneLayout, type PhoneView } from "./devices.ts";
+import "./device.css";
 import { prepareDesign } from "./preview-document.ts";
 import { useMarkup, type Viewport } from "./use-studio.ts";
 
+/** A phone without a device is only a picture in a list. */
 const viewports: Record<Viewport, number | null> = { auto: null, desktop: 1280, phone: 390 };
 
 interface PageProps {
@@ -16,6 +19,8 @@ interface PageProps {
   address?: string | undefined;
   title: string;
   viewport: Viewport;
+  /** Around the page while `viewport` is a phone. */
+  phone?: PhoneView;
   /** Only a picture of it, inside a button. */
   isThumbnail?: boolean;
   /** The Studio reads the elements of a page without scripts. Such a page still runs nothing. */
@@ -40,8 +45,15 @@ export function Preview({ revisionId, studio, ...rest }: PreviewProps) {
   return <PreviewPage {...rest} id={revisionId} html={html} address={interactive ? `octave-studio://preview/${revisionId}/${studio.digest}/${studio.path}/index.html` : undefined} />;
 }
 
+/** The page fills the area. A narrow pane shows the whole width in small. Nothing is ever enlarged. */
+function pageLayout(fixed: number | null, area: { width: number; height: number }) {
+  const width = fixed ?? area.width;
+  const scale = width > 0 ? Math.min(1, area.width / width) : 1;
+  return { scale, left: Math.max(0, (area.width - width) / 2), top: 0, width, height: area.height / scale, radius: 0 };
+}
+
 /** One page, wherever it was read from. */
-export function PreviewPage({ id, html, address, title, viewport, isThumbnail = false, isReadable = false, layer, children }: PageProps) {
+export function PreviewPage({ id, html, address, title, viewport, phone, isThumbnail = false, isReadable = false, layer, children }: PageProps) {
   const interactive = address !== undefined;
   const design = useMemo(() => (typeof html === "string" ? prepareDesign(html) : undefined), [html]);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -65,15 +77,15 @@ export function PreviewPage({ id, html, address, title, viewport, isThumbnail = 
     };
   }, []);
 
-  const width = viewports[viewport] ?? size?.width ?? 0;
-  // A narrow pane shows the whole width in small. Nothing is ever enlarged.
-  const scale = size && width > 0 ? Math.min(1, size.width / width) : 1;
-  const left = size ? Math.max(0, (size.width - width) / 2) : 0;
+  const hasPage = design !== undefined || interactive;
+  const inPhone = viewport === "phone" && phone && size && hasPage ? { ...phone, ...phoneLayout(phone, size) } : undefined;
+  const place = inPhone ? { scale: inPhone.scale, ...inPhone.screen } : size && pageLayout(viewports[viewport], size);
   return (
     <>
-      <div ref={area} className="preview">
+      <div ref={area} className={inPhone ? "preview with-phone" : "preview"}>
         {html === null && <p role={isThumbnail ? undefined : "alert"}>This design could not be read.</p>}
-        {(design || interactive) && size && (
+        {inPhone && <div className="phone-body" data-body={inPhone.hasFrame ? inPhone.device.body.kind : "none"} style={{ ...inPhone.phone, borderRadius: inPhone.hasFrame && "curve" in inPhone.device.body ? inPhone.device.body.curve : undefined, transform: `scale(${inPhone.scale})` }} />}
+        {hasPage && place && (
           <iframe
             // A new frame for each revision, so nothing of the last one stays, such as its scroll position.
             // The rights of a frame are settled when it loads, so other rights need a new one as well.
@@ -86,10 +98,12 @@ export function PreviewPage({ id, html, address, title, viewport, isThumbnail = 
             src={address}
             srcDoc={interactive ? undefined : design?.preview}
             tabIndex={isThumbnail ? -1 : undefined}
-            style={{ left, width, height: size.height / scale, transform: `scale(${scale})` }}
+            style={{ left: place.left, top: place.top, width: place.width, height: place.height, borderRadius: place.radius, transform: `scale(${place.scale})` }}
           />
         )}
-        {(design || interactive) && size && layer?.({ frame, hasScripts: interactive, loads, scale, left, area: size })}
+        {inPhone?.hasFrame && inPhone.device.body.kind === "camera" && <div className="phone-camera" style={{ left: inPhone.screen.left + (inPhone.screen.width / 2 - 6.5) * inPhone.scale, top: inPhone.screen.top + 10 * inPhone.scale, transform: `scale(${inPhone.scale})` }} />}
+        {inPhone && <p className="phone-size">{inPhone.device.width} × {inPhone.device.height} · {Math.round(inPhone.scale * 100)}%</p>}
+        {hasPage && size && place && layer?.({ frame, hasScripts: interactive, loads, scale: place.scale, screen: { x: place.left, y: place.top, width: place.width * place.scale, height: place.height * place.scale }, area: size })}
       </div>
       {children?.(design)}
     </>

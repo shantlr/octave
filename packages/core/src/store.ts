@@ -788,6 +788,7 @@ export class Store {
       commitDetailsWidth: commits?.width ?? null,
       defaultAgent: this.defaultAgent(),
       pinnedModels: this.pinnedModels(),
+      phoneSizes: this.designs.phoneSizes(),
       cleanupTiming: this.cleanup.timing(),
     };
   }

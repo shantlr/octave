@@ -30,7 +30,7 @@ import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import { parseCommitsCommand, type CommitsBridge, type CommitsCommand, type CommitsResults } from "./commits.ts";
 import type { DesignComment } from "./design-comments.ts";
 import { parseCompletionCommand, type CompletionBridge, type CompletionCommand, type CompletionResults } from "./completion.ts";
-import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignCommentChange, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot } from "./designs.ts";
+import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignCommentChange, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot, type PhoneSize, type PhoneSizesChange } from "./designs.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import { parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
@@ -172,6 +172,8 @@ export interface WorkspaceSnapshot {
   defaultAgent: AgentDefault;
   /** Kept at the top of every model picker, oldest first. Also those that no agent offers at the moment. */
   pinnedModels: ModelRef[];
+  /** For phone previews in the Studio, newest first. */
+  phoneSizes: PhoneSize[];
   memorySettings: MemorySettings;
   /** For all projects without a choice of their own. */
   cleanupTiming: CleanupTiming;
@@ -197,6 +199,7 @@ export type WorkspaceChange =
   | BriefChange
   | DesignsChange
   | DesignCommentChange
+  | PhoneSizesChange
   | ReviewChange
   | MemoryChange
   | CleanupChange

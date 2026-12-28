@@ -98,7 +98,10 @@ export function Menu({ label, description, className, icon, shortcuts = [], chil
       <button type="button" className={className} aria-label={label} aria-description={description} title={label} popoverTarget={id}>
         {icon}
       </button>
-      <Popover id={id} ref={menu} className="popover menu" onClick={() => menu.current?.hidePopover()}>
+      <Popover id={id} ref={menu} className="popover menu" onClick={() => menu.current?.hidePopover()} onToggle={({ newState, currentTarget }) => {
+        // A long menu would open where it was scrolled to the last time.
+        if (newState === "open") currentTarget.scrollTop = 0;
+      }}>
         <div ref={items}>{children}</div>
       </Popover>
     </>

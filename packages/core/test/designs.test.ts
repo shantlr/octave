@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { CoreCommand, DesignPlace, DesignsCommand, WorkspaceEvent } from "@octave/contracts";
+import type { CoreCommand, DesignPlace, DesignsCommand, PhoneSize, WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
@@ -139,6 +139,24 @@ test("an approval names one revision for good, and the newest approval counts", 
   expect(before.paneWidth).toBe(700);
   expect(again.handle({ type: "design.get", revisionId: "one" })).toMatchObject({ status: "loaded", design: { id: "one", label: "A1", html: "<p>one</p>", isApproved: false } });
   expect(again.handle({ type: "design.get", revisionId: "missing" })).toEqual({ status: "rejected", reason: "unknown-revision" });
+});
+
+test("named phone sizes stay for all projects until they are removed", () => {
+  const first = start();
+  const sizes = [["small", "Small phone", 320, 568], ["fold", "Fold, open", 673, 841]].map(([id, name, width, height]) => ({ id, name, width, height }) as PhoneSize);
+  const [small, fold] = sizes as [PhoneSize, PhoneSize];
+  for (const size of sizes) expect(first.handle({ type: "phone-size.save", size })).toEqual({ status: "accepted" });
+  // The answer got lost, and the window says it again.
+  first.handle({ type: "phone-size.save", size: fold });
+  expect(first.events.at(-1)).toMatchObject({ type: "phone-sizes.changed", sizes: [fold, small] });
+  expect(first.handle({ type: "phone-size.save", size: { ...small, id: "other", name: "small PHONE" } })).toEqual({ status: "rejected", reason: "name-taken" });
+  first.core.close();
+
+  const again = start();
+  expect(again.handle({ type: "workspace.get" }).phoneSizes).toEqual([fold, small]);
+  expect(again.handle({ type: "phone-size.remove", sizeId: "fold" })).toEqual({ status: "accepted" });
+  expect(again.handle({ type: "workspace.get" }).phoneSizes).toEqual([small]);
+  again.core.close();
 });
 
 test("a snapshot has no markup, because it would be sent with every start of a window", () => {

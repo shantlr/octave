@@ -27,6 +27,7 @@ export const workspace: WorkspaceSnapshot = {
   catalog: { backends: [] },
   defaultAgent: null,
   pinnedModels: [],
+  phoneSizes: [],
   memorySettings: { isCapturing: true, backgroundTokens: 0 },
   cleanupTiming: defaultCleanupTiming,
 };

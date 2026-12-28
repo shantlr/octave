@@ -258,6 +258,8 @@ function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: 
       return { ...next, defaultAgent: event.defaultAgent };
     case "pinned-models.changed":
       return { ...next, pinnedModels: event.pinnedModels };
+    case "phone-sizes.changed":
+      return { ...next, phoneSizes: event.sizes };
     case "idea.changed":
     case "ideas.linked":
     case "suggestion.changed":

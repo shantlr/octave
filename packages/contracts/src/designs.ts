@@ -95,7 +95,26 @@ export const designPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-
 export const maxExportLength = 8 * maxDesignLength;
 export const maxDesignTitleLength = 120;
 
+/** A screen that the person named. All projects share them. */
+export interface PhoneSize {
+  id: string;
+  name: string;
+  /** In CSS pixels. */
+  width: number;
+  height: number;
+}
+
+export const maxPhoneNameLength = 60;
+/** Far above any phone. A page of any size would take all the memory there is. */
+export const maxPhoneSide = 10_000;
+
+/** Whether two sizes would look the same in the list. */
+export const isSamePhoneName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
+
 export type DesignsChange = { type: "design.synced"; designs: DesignsSnapshot } | { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null } | { type: "design.approved"; approval: DesignApproval };
+
+/** All that are left, newest first. */
+export type PhoneSizesChange = { type: "phone-sizes.changed"; sizes: PhoneSize[] };
 
 /** Sent and removed ones leave with `comments.removed`. */
 export type DesignCommentChange = { type: "design-comment.changed"; comment: DesignComment };
@@ -109,7 +128,10 @@ export type DesignsCommand =
   | { type: "design.get"; revisionId: string }
   | { type: "design-comment.save"; comment: NewDesignComment }
   | { type: "design-comment.remove"; discussionId: string; commentId: string }
-  | { type: "studio.resize"; width: number };
+  | { type: "studio.resize"; width: number }
+  /** The same ID again replaces the size, so a repeated command cannot add a second one. */
+  | { type: "phone-size.save"; size: PhoneSize }
+  | { type: "phone-size.remove"; sizeId: string };
 
 type Added<Reason extends string> = { status: "accepted"; revisionId: string } | { status: "rejected"; reason: Reason };
 
@@ -122,6 +144,8 @@ export interface DesignsResults {
   "design-comment.save": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "unknown-source" | "already-sent" };
   "design-comment.remove": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
   "studio.resize": null;
+  "phone-size.save": { status: "accepted" } | { status: "rejected"; reason: "name-taken" };
+  "phone-size.remove": { status: "accepted" };
 }
 
 export interface DesignsBridge {
@@ -136,6 +160,8 @@ export interface DesignsBridge {
   saveComment(comment: NewDesignComment): Promise<DesignsResults["design-comment.save"]>;
   removeComment(discussionId: string, commentId: string): Promise<DesignsResults["design-comment.remove"]>;
   savePaneWidth(width: number): Promise<null>;
+  savePhoneSize(size: PhoneSize): Promise<DesignsResults["phone-size.save"]>;
+  removePhoneSize(sizeId: string): Promise<DesignsResults["phone-size.remove"]>;
 }
 
 /** A, B … Z, AA, AB … */
@@ -159,6 +185,17 @@ function parsePlace(value: unknown, read: CommandReader): DesignPlace {
   if (type === "iterate" || type === "branch") return { type, baseId: read.id(input["baseId"], "baseId") };
   if (type !== "separate" || Object.keys(input).length > 1) return read.refuse("Invalid place");
   return { type };
+}
+
+function parsePhoneSize(value: unknown, read: CommandReader): PhoneSize {
+  const input = read.object(value, "id", "name", "width", "height");
+  const name = read.text(input["name"], "name").replace(/\s+/g, " ").trim();
+  if (name === "" || name.length > maxPhoneNameLength) read.refuse("Invalid name");
+  const side = (key: "width" | "height") => {
+    const pixels = read.count(input[key], key, 1);
+    return pixels > maxPhoneSide ? read.refuse(`Invalid ${key}`) : pixels;
+  };
+  return { id: read.id(input["id"], "id"), name, width: side("width"), height: side("height") };
 }
 
 /** Undefined when it is not markup of a size that is kept. */
@@ -217,6 +254,12 @@ export function parseDesignsCommand(input: Record<string, unknown>, read: Comman
       if (width > studioWidths.max) read.refuse("Invalid width");
       return { type: "studio.resize", width };
     }
+    case "phone-size.save":
+      read.fields("size");
+      return { type: "phone-size.save", size: parsePhoneSize(input["size"], read) };
+    case "phone-size.remove":
+      read.fields("sizeId");
+      return { type: "phone-size.remove", sizeId: read.id(input["sizeId"], "sizeId") };
     default:
       return undefined;
   }

@@ -9,6 +9,7 @@ import type { DiscussionPanes } from "../panes.ts";
 import { designFileName, designTitle, prepareDesign } from "./preview-document.ts";
 import { sendDraft } from "../submissions.ts";
 import { hasPage } from "../draft-message.ts";
+import { firstDevice, type Device } from "./devices.ts";
 import { lookAt, type Designs, type Look } from "./studio-state.ts";
 
 export type Viewport = "auto" | "desktop" | "phone";
@@ -67,6 +68,8 @@ export function useStudio({ panes, active }: StudioOptions) {
   const changeDraft = useWorkspaceStore(state => state.changeDraft);
   const [views, setViews] = useState<Readonly<Record<string, View>>>({});
   const [viewport, setViewport] = useState<Viewport>("auto");
+  const [device, setDevice] = useState<Device>(firstDevice);
+  const [hasFrame, setHasFrame] = useState(true);
   const [paneWidth, setPaneWidth] = useState<number>();
   /** Where writing goes on after a request was put into the draft. The composer takes it once. */
   const [cursor, setCursor] = useState<{ discussionId: string; at: number }>();
@@ -162,6 +165,15 @@ export function useStudio({ panes, active }: StudioOptions) {
     leavePaste: (discussionId: string) => setViews((current) => ({ ...current, [viewId(discussionId)]: { ...current[viewId(discussionId)], screen: undefined, notice: undefined } })),
     viewport,
     setViewport,
+    /** Kept while another width is chosen. */
+    phone: { device, hasFrame },
+    setDevice,
+    setHasFrame,
+    /** One that is shown stays in the preview until another device is chosen. */
+    removePhoneSize: async (discussionId: string, sizeId: string) => {
+      const result = await window.octave.designs.removePhoneSize(sizeId).catch(() => undefined);
+      if (result?.status !== "accepted") problem(discussionId, "The size was not removed. Try again.");
+    },
     paneWidth,
     savePaneWidth: (width: number) => {
       setPaneWidth(width);

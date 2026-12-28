@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot } from "@octave/contracts";
+import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize } from "@octave/contracts";
 
 type RevisionRow = { membershipJson: string | null; flowJson: string | null; orderJson: string | null; groupId: string | null; tried: string | null; path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
 
@@ -112,6 +112,18 @@ export class DesignStore {
 
   savePaneWidth(width: number) {
     this.#run(`INSERT INTO design_settings (only_row, pane_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET pane_width = excluded.pane_width`, width);
+  }
+
+  phoneSizes() {
+    return this.#all(`SELECT id, name, width, height FROM phone_sizes ORDER BY rowid DESC`) as PhoneSize[];
+  }
+
+  savePhoneSize({ id, name, width, height }: PhoneSize) {
+    this.#run(`INSERT INTO phone_sizes (id, name, width, height) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, width = excluded.width, height = excluded.height`, id, name, width, height);
+  }
+
+  removePhoneSize(id: string) {
+    this.#run(`DELETE FROM phone_sizes WHERE id = ?`, id);
   }
 
   recordChange(runId: string, revisionId: string, created: boolean) {

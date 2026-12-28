@@ -6,11 +6,16 @@ const area = { width: 600, height: 400 };
 
 test("pins stay inside the preview and never cover each other", () => {
   const box = { x: 100, y: 50, width: 80, height: 20 };
-  const [first, second, hidden, edge] = pinPlaces([box, box, undefined, { x: 0, y: -10, width: 900, height: 900 }], area);
+  const [first, second, hidden, edge] = pinPlaces([box, box, undefined, { x: 0, y: -10, width: 900, height: 900 }], { x: 0, y: 0, ...area });
   expect(first).toEqual({ x: 180, y: 50 });
   expect(second).toEqual({ x: 155, y: 50 });
   expect(hidden).toBeUndefined();
   expect(edge).toEqual({ x: 586.5, y: 13.5 });
+});
+
+test("pins stay on the screen of a phone, not in the room around it", () => {
+  const tall = { x: 200, y: -300, width: 200, height: 2000 };
+  expect(pinPlaces([tall], { x: 200, y: 40, width: 180, height: 300 })).toEqual([{ x: 366.5, y: 53.5 }]);
 });
 
 test.each([

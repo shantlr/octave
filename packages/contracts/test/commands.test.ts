@@ -27,6 +27,8 @@ test("valid commands pass unchanged", () => {
     { type: "ideas.resize", width: 300 },
     { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "iterate", baseId: "b" } },
     { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "separate" } },
+    { type: "phone-size.save", size: { id: "s", name: "Small phone", width: 1, height: 10_000 } },
+    { type: "phone-size.remove", sizeId: "s" },
     { type: "design.export", fileName: "Prices-A2.html", html: "<p>" },
     // The exported page of a design at the limit is longer than the design.
     { type: "design.export", fileName: "a.html", html: "x".repeat(maxDesignLength + 500) },
@@ -98,6 +100,13 @@ test.each([
   { type: "design.export", fileName: "../a.html", html: "<p>" },
   { type: "design.export", fileName: "a.app", html: "<p>" },
   { type: "studio.resize", width: 10 },
+  { type: "phone-size.save", size: { id: "s", name: "  ", width: 390, height: 844 } },
+  { type: "phone-size.save", size: { id: "s", name: "x".repeat(61), width: 390, height: 844 } },
+  { type: "phone-size.save", size: { id: "s", name: "Phone", width: 0, height: 844 } },
+  { type: "phone-size.save", size: { id: "s", name: "Phone", width: 390.5, height: 844 } },
+  { type: "phone-size.save", size: { id: "s", name: "Phone", width: 390, height: 10_001 } },
+  { type: "phone-size.save", size: { id: "s", name: "Phone", width: 390 } },
+  { type: "phone-size.remove" },
 ])("invalid command %# is refused", (command) => {
   expect(() => parseCommand(command)).toThrow(InvalidCommandError);
 });

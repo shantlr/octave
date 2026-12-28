@@ -42,7 +42,7 @@ export function StepPreview({ designs, control, disabled, steps, index, step, re
         <button type="button" className="quiet" title="Comment on it, compare widths or export it" onClick={onFull}>Full preview ↗</button>
       </header>
       <div className="step-page" ref={area}>
-        <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} />
+        <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} phone={control.phone} />
       </div>
       <div className="step-controls">
         <button type="button" className="outline" disabled={!before} onClick={() => onMove(before!.id, before!.current)}>← Back</button>

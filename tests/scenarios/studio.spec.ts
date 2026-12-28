@@ -529,7 +529,7 @@ test("tabs below the preview switch versions, and the width controls stay compac
     await inStudio(octave, "Desktop").click();
     await expect.poll(pageWidth).toBe(1280);
     await inStudio(octave, "Phone").click();
-    await expect.poll(pageWidth).toBe(390);
+    await expect.poll(pageWidth).toBe(393);
     await octave.screenshot("82-phone");
   });
 
@@ -537,7 +537,7 @@ test("tabs below the preview switch versions, and the width controls stay compac
     await drag(150);
     await expect.poll(paneWidth).toBeLessThan(570);
     await expect(studio(octave).getByRole("group", { name: "Preview width" })).toBeHidden();
-    for (const [from, to, size] of [["Phone", "Desktop", 1280], ["Desktop", "Phone", 390], ["Phone", "Auto", undefined]] as const) {
+    for (const [from, to, size] of [["Phone", "Desktop", 1280], ["Desktop", "Phone", 393], ["Phone", "Auto", undefined]] as const) {
       await inStudio(octave, `Preview width, ${from}`).click();
       const choices = studio(octave).locator(".width-menu .menu");
       await expect(choices.getByRole("button")).toHaveText([/Auto/, /Desktop/, /Phone/]);

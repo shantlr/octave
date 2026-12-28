@@ -164,6 +164,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
   // Whatever came after it goes as well, newest first.
+  database.exec("DROP TABLE phone_sizes;");
   database.exec("DROP TABLE project_cleanup_timing; DROP TABLE cleanup_timing;");
   database.exec("DROP TABLE commit_settings;");
   database.exec("ALTER TABLE discussions DROP COLUMN question_notes; ALTER TABLE discussions DROP COLUMN focus;");

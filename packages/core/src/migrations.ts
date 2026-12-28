@@ -4,7 +4,7 @@ import { cleanupMigration } from "./cleanup/migration.ts";
 import { turnsMigration } from "./turns/migration.ts";
 import { completionMigration } from "./completion/migration.ts";
 import { designCommentsMigration } from "./designs/comment-store.ts";
-import { designsMigration } from "./designs/migration.ts";
+import { designsMigration, phoneSizesMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
 import { briefsMigration, livingBriefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
@@ -383,6 +383,7 @@ export const migrations: readonly string[] = [
   cleanupMigration,
   `-- The quote is an open question of the brief, and the text answers it.
    ALTER TABLE passage_comments ADD COLUMN is_question INTEGER NOT NULL DEFAULT 0;`,
+  phoneSizesMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

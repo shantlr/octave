@@ -1,0 +1,66 @@
+/* The device and its frame share one outline. */
+.phone-tools { display: flex; flex: 0 1 auto; min-width: 0; }
+.studio .phone-tools > .outline { height: 30px; padding: 0 9px; }
+.studio .phone-tools > .outline:first-child { min-width: 0; gap: 6px; border-right: 0; border-radius: 8px 0 0 8px; }
+.phone-tools > .outline:first-child b { min-width: 0; max-width: 36cqw; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
+.phone-tools > .outline:first-child svg { width: 12px; }
+.studio .phone-tools > .outline:last-child { flex: none; width: 33px; padding: 0; justify-content: center; border-radius: 0 8px 8px 0; color: var(--sub); }
+.phone-tools > .outline:last-child[aria-pressed="true"], .phone-tools > .outline:last-child[aria-pressed="true"]:hover:enabled { color: var(--accent); background: var(--selected); }
+.phone-tools > .outline:focus-visible { position: relative; z-index: 1; }
+
+/* As high as the window allows below its button. */
+.studio .phone-tools .menu { width: min(270px, 94vw); max-height: calc(100% - 8px); overflow-y: auto; overscroll-behavior: contain; position-area: bottom span-left; }
+.devices { outline: 0; }
+.devices p { padding: 9px 11px 4px; display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--sub); }
+.devices p small { font-weight: 400; }
+.devices > * + [role="group"], .studio .menu .add-size { margin-top: 5px; border-top: 1px solid var(--line); }
+.devices > * + [role="group"] p { padding-top: 12px; }
+.studio .devices button { height: 38px; padding: 0 11px; gap: 10px; }
+.devices button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.devices button small { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.studio .devices button[aria-pressed="true"] { color: var(--accent); background: var(--selected); }
+.studio .menu .add-size { height: 43px; justify-content: flex-start; gap: 7px; border-radius: 0 0 8px 8px; font-weight: 600; color: var(--accent); }
+.saved-size { display: flex; align-items: center; gap: 3px; }
+.saved-size button:first-child { flex: 1; min-width: 0; }
+.studio .saved-size button:last-child { flex: none; width: 30px; padding: 0; justify-content: center; color: var(--sub); }
+.saved-size button:last-child svg { width: 13px; }
+
+.dialog.size-dialog { width: min(360px, 92vw); border-radius: 15px; white-space: normal; }
+.size-dialog form { padding: 21px; }
+/* Cancel stands beside the action. */
+.size-dialog .close { display: none; }
+.studio .size-dialog h2 { margin: 0 0 18px; padding: 0; font-size: 17px; font-weight: 600; letter-spacing: 0; }
+.size-dialog label { display: block; flex: 1; min-width: 0; font-size: 13px; font-weight: 500; }
+.size-dialog .sides { margin-top: 14px; display: flex; gap: 12px; }
+.dialog.size-dialog label input { display: block; width: 100%; height: 37px; margin-top: 6px; padding: 0 9px; border: 1px solid #d9daea; border-radius: 7px; background: var(--paper); font-weight: 400; }
+.dialog.size-dialog label input:focus { outline: 2px solid #8976dc; outline-offset: -1px; }
+.size-dialog p { margin-top: 14px; font-size: 12px; color: var(--sub); }
+.size-dialog p[role="alert"] { margin-top: 8px; }
+.studio .size-dialog footer { margin: 0; padding: 20px 0 0; border: 0; }
+.studio .size-dialog footer .primary { margin-left: 0; display: flex; align-items: center; gap: 8px; }
+
+/* The phone lies below the page, and the page never moves to another parent. That would load it again. */
+.preview.with-phone { background: radial-gradient(#dcdde4 0.7px, transparent 0.9px) center / 16px 16px, #fdfdfe; }
+.phone-body, .phone-camera { position: absolute; transform-origin: 0 0; pointer-events: none; }
+.phone-body { background: #212226; box-shadow: 0 0 0 2px #898990, 0 12px 32px #23213722; }
+.phone-body[data-body="home-button"] { border-radius: 58px; background: #151517; box-shadow: 0 0 0 2px #838388, 0 12px 32px #23213722; }
+.phone-body[data-body="home-button"]::before, .phone-body[data-body="home-button"]::after { content: ""; position: absolute; left: 50%; transform: translateX(-50%); border-radius: 50px; }
+.phone-body[data-body="home-button"]::before { top: 52px; width: 66px; height: 7px; background: #353539; }
+.phone-body[data-body="home-button"]::after { bottom: 19px; width: 65px; height: 65px; border: 3px solid #525256; background: #101012; }
+.phone-body[data-body="none"] { background: none; box-shadow: 0 0 0 1px #ccc; }
+.phone-camera { width: 13px; height: 13px; border-radius: 50%; background: #151517; }
+.preview .phone-size { position: absolute; right: 10px; bottom: 10px; margin: 0; padding: 4px 7px; border-radius: 5px; background: #ffffffed; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+
+@container studio (max-width: 570px) {
+  .studio > header:has(.phone-tools) h2 { min-width: 40px; }
+}
+@container studio (max-width: 470px) {
+  /* The device needs the room of the title. */
+  .studio > header:has(.phone-tools) h2 { display: none; }
+  .studio header > .width-menu:has(+ .phone-tools) { margin-right: auto; }
+}
+@container studio (max-width: 380px) {
+  /* It takes the first line, beside the way out, and the other controls keep theirs. */
+  .studio > header:has(.width-menu) > .phone-tools.phone-tools { order: 0; flex: 1 0 calc(100% - 40px); }
+  .studio header > .width-menu:has(+ .phone-tools) { margin-right: 0; }
+}

@@ -1,4 +1,4 @@
-import { designFlows, directionLetter, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
+import { designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type WorkspaceChange } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -138,7 +138,21 @@ export class Designs {
       case "studio.resize":
         this.#designs.savePaneWidth(command.width);
         return null;
+      case "phone-size.save": {
+        const { size } = command;
+        if (this.#designs.phoneSizes().some(({ id, name }) => id !== size.id && isSamePhoneName(name, size.name))) return { status: "rejected", reason: "name-taken" };
+        return this.#changePhoneSizes(() => this.#designs.savePhoneSize(size));
+      }
+      case "phone-size.remove":
+        return this.#changePhoneSizes(() => this.#designs.removePhoneSize(command.sizeId));
     }
+  }
+
+  #changePhoneSizes(change: () => void) {
+    return this.#options.accept(() => {
+      change();
+      return [{ type: "phone-sizes.changed", sizes: this.#designs.phoneSizes() }];
+    });
   }
 
   #preview?: { revisionId: string; digest: string; htmlLength: number; images?: ReturnType<typeof studioImages> };

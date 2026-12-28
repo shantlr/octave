@@ -37,3 +37,13 @@ export const designsMigration = `
     pane_width INTEGER NOT NULL
   ) STRICT;
 `;
+
+/** Screens that the person named for phone previews, for all projects. */
+export const phoneSizesMigration = `
+  CREATE TABLE phone_sizes (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL
+  ) STRICT;
+`;

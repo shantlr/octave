@@ -5,6 +5,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { CommentLayer } from "./comment-layer.tsx";
 import { Icon, Menu } from "../controls.tsx";
 import { isOver, RightPane } from "../right-pane.tsx";
+import { DeviceControl } from "./device-control.tsx";
 import { Canvas } from "./canvas.tsx";
 import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
@@ -113,6 +114,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
       <header>
         <h2 title={revision.title}>{revision.title}</h2>
         <WidthControl control={control} />
+        {control.viewport === "phone" && <DeviceControl discussionId={discussionId} control={control} disabled={disabled} />}
         <button type="button" className="outline comment-toggle" aria-label="Comment" aria-pressed={isCommenting} aria-keyshortcuts="C" aria-describedby={commentTip} disabled={disabled} onClick={() => control.comments.setOn(discussionId, !isCommenting)}>
           <Icon name="comment" /> <span>Comment</span>
         </button>
@@ -139,7 +141,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
         </div>
         <CloseButton discussionId={discussionId} control={control} />
       </header>
-      <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} isReadable={isCommenting} layer={(view) => <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />}>
+      <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} phone={control.phone} isReadable={isCommenting} layer={(view) => <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />}>
         {(design) => {
           const facts = [
             isUnusual && (revision.source.kind === "branch" ? `Starts as a copy of ${designs.label(parent)}.` : `Made from ${designs.label(parent)}.`),

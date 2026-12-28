@@ -4,7 +4,7 @@ import type { StudioControl, Viewport } from "./use-studio.ts";
 const widths = [
   { value: "auto", name: "Auto", title: "Auto, as wide as the Studio", icon: "panel" },
   { value: "desktop", name: "Desktop", title: "Desktop, 1280 pixels wide, made smaller to fit", icon: "desktop" },
-  { value: "phone", name: "Phone", title: "Phone, 390 pixels wide", icon: "phone" },
+  { value: "phone", name: "Phone", title: "Phone, with the screen of a device", icon: "phone" },
 ] as const satisfies { value: Viewport; name: string; title: string; icon: string }[];
 
 /** Icons while the header has room, and one menu otherwise. The styles show one of the two. */
