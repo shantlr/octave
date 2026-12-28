@@ -1,5 +1,7 @@
 # Design Studio V2-A results
 
+> Changed later: the canvas shows each flow with its screens in order, and revisions and alternatives beneath their step. The rows, "Current" and "Branch" on the card described here are gone. See the `flows` scenario.
+>
 > Changed later: replies no longer offer their HTML as designs. Agents write [Studio files](discussion-instructions.md#studio-files), which appear by themselves. The steps below that open a design from a reply describe the earlier behavior.
 
 The Studio has a canvas: every revision of a discussion, and where each one came from. It takes the place of the grid. It was also tried with [real agents](#live-check).

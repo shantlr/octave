@@ -1,7 +1,7 @@
 import { useWorkspaceFields } from "../workspace.ts";
 import { useShortcuts } from "../ui/keys.ts";
 import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion } from "@octave/contracts";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CommentLayer } from "./comment-layer.tsx";
 import { Icon, Menu } from "../controls.tsx";
 import { isOver, RightPane } from "../right-pane.tsx";
@@ -10,6 +10,7 @@ import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
 import { CanvasButton, CloseButton, type ScreenProps } from "./studio-parts.tsx";
 import { designsOf, lookAt } from "./studio-state.ts";
+import { useFrameEscape } from "./use-frame-escape.ts";
 import type { StudioControl, Viewport } from "./use-studio.ts";
 
 interface StudioProps {
@@ -19,24 +20,14 @@ interface StudioProps {
 }
 
 /** Mockups beside their discussion. */
-export function Studio({ discussion: { id }, control, coreStopped }: StudioProps) {
+export function Studio({ discussion: { id, title }, control, coreStopped }: StudioProps) {
   const workspace = useWorkspaceFields(({ designs, designComments }) => ({ designs, designComments }));
   const pane = useRef<HTMLElement>(null);
-  const close = useEffectEvent(() => control.close(id));
-  useEffect(() => {
-    // A page in its sandbox keeps its keys to itself.
-    const escape = (event: MessageEvent) => {
-      if (event.data !== "studio-escape" || !isOver(pane.current!)) return;
-      const frame = pane.current!.querySelector("iframe");
-      if (frame && frame === document.activeElement && event.source === frame.contentWindow) close();
-    };
-    window.addEventListener("message", escape);
-    return () => window.removeEventListener("message", escape);
-  }, []);
+  useFrameEscape(pane, () => { if (isOver(pane.current!) && !document.querySelector("dialog[open]")) control.close(id); });
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const invalid = workspace.designs.invalidStudioPaths?.[id];
   const view = control.view(id);
-  const { base, screen } = lookAt(designs, view);
+  const { base, screen, selected } = lookAt(designs, view);
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
   const comments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   /** The composer decides whether and what it sends, as with its own button. */
@@ -62,7 +53,7 @@ export function Studio({ discussion: { id }, control, coreStopped }: StudioProps
 
   return (
     <RightPane ref={pane} className="studio" label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDown={ignoreHeldEnter}>
-      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} base={base} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
+      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} title={title} base={base} selected={selected} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
       {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
       {view.notice && (
         <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
@@ -155,6 +146,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
         </button>
         <CanvasButton onClick={onCanvas} />
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
+          <button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && void control.branch(revision)}>Branch {label}</button>
           {isApproved && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "remove")}>Remove {label} from selection</button>}
           {group.current !== revision && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "try")}>Try {label} in flow</button>}
           {group.id !== revision.directionId && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", revision.directionId)}>Make {label} a separate screen</button>}

@@ -72,3 +72,24 @@
 .compact-brief .brief-lightbox .preview { margin: 0; border-radius: 0; }
 .compact-brief .markdown p { white-space: normal; }
 .compact-brief .markdown :is(h2, h3, h4) { font-size: 14px; line-height: 1.55; letter-spacing: normal; margin: 20px 0 4px; }
+
+/* Which mockups stay behind. */
+.dialog.compact-brief .mockup-notice { margin-top: 16px; padding: 14px; display: block; border: 1px solid #f3dfb2; border-radius: 10px; background: #fff8ea; }
+.dialog.compact-brief .mockup-notice[data-included] { border-color: #cfe9da; background: #eff9f4; }
+.mockup-notice b { font-weight: 700; }
+.compact-brief .mockup-notice ul { list-style: none; padding: 0; }
+.compact-brief .mockup-notice li { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.compact-brief .mockup-notice li:not([data-one]) { margin-top: 10px; }
+.mockup-notice li > span { flex: 1 1 200px; min-width: 0; font-size: 13px; color: #696e88; }
+.compact-brief .mockup-notice li > span strong { margin-right: 4px; color: var(--ink); }
+.mockup-notice li[data-one] > span { flex-basis: 100%; }
+.mockup-notice li[data-one] > .outline:last-child { margin-left: auto; }
+.mockup-notice li[data-one] > .outline { margin-top: 4px; }
+.mockup-notice .outline { flex: none; height: 34px; padding: 0 12px; font: 550 13px system-ui; border-color: #dfe1ee; color: #5341bd; }
+.compact-brief .handoff-summary { margin-right: auto; padding-left: 4px; font-size: 13px; }
+/* The summary and the button share the last line, with the choices of the agent above them. */
+.compact-brief footer:has(.handoff-summary) fieldset { flex-basis: 100%; }
+.mockup-preview:popover-open { margin: auto; width: 95vw; height: 92vh; padding: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); color: inherit; box-shadow: 0 12px 50px #20213b18; }
+.mockup-preview::backdrop { background: #14162d66; }
+.dialog.compact-brief .mockup-preview header { flex: none; padding: 16px 22px; gap: 10px; }
+.mockup-preview .preview { margin: 0; border-radius: 0; box-shadow: none; }

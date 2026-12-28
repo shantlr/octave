@@ -152,7 +152,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
   if (!records) return <CompactHandoff
     discussion={discussion} workspace={workspace} brief={brief} agent={agent} disabled={disabled}
     drafting={drafting} latest={latest} busy={busy} pending={!!pending} status={status}
-    design={approved.map(revision => ({ revision, label: designs.label(revision) }))}
+    designs={designs}
     ready={isApproved ? lastRevision : undefined} onApprove={approve} onBrief={onBrief}
     onOpen={onOpen} onClose={onClose}
   />;

@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Icon } from "../controls.tsx";
 import type { DiscussionPanes, ReadyBrief } from "../panes.ts";
 import { RightPane } from "../right-pane.tsx";
 import { PreviewPage } from "../studio/preview.tsx";
+import { useFrameEscape } from "../studio/use-frame-escape.ts";
 import { useShortcuts } from "../ui/keys.ts";
 import { useApprovedMockup } from "./use-approved-mockup.ts";
 import "./approved-brief.css";
@@ -20,16 +21,7 @@ export function MockupPane({ discussionId, brief: { revisionId, number, designId
     if (!isLeaving) closeButton.current!.focus();
   }, [isLeaving]);
   useShortcuts("workspace", [{ key: "Escape", editing: true, run: close }]);
-  const closeFromPage = useEffectEvent(close);
-  useEffect(() => {
-    // A page in its sandbox keeps its keys to itself.
-    const escape = ({ data, source }: MessageEvent) => {
-      const frame = pane.current!.querySelector("iframe");
-      if (data === "studio-escape" && frame && frame === document.activeElement && source === frame.contentWindow) closeFromPage();
-    };
-    window.addEventListener("message", escape);
-    return () => window.removeEventListener("message", escape);
-  }, []);
+  useFrameEscape(pane, close);
   const title = mockup?.title ?? "Mockup";
   return (
     <RightPane ref={pane} className="mockup-pane" label="Approved mockup" resizeLabel="Resize mockup" initialWidth={panes.mockupWidth ?? Math.round(Math.min(window.innerWidth * 0.44, 660))} limits={widths} onWidth={async (next) => panes.setMockupWidth(next)} onClose={close}>

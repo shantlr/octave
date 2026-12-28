@@ -7,6 +7,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
+import { branch as branchCard, cards, openCard } from "../support/studio.ts";
 
 type Window = { octave: OctaveBridge };
 /** The parts of a page that these tests read. The types of a browser are not part of this project. */
@@ -37,7 +38,6 @@ async function clickInFrame(target: Locator) {
   }).toBe("");
   await target.click();
 }
-const cards = (octave: Instance) => studio(octave).getByRole("list", { name: "Designs" }).getByRole("listitem");
 const approvals = (octave: Instance) => octave.page.getByRole("list", { name: "Approved designs" }).getByRole("listitem");
 const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
 const width = (octave: Instance, selector: string) => octave.page.locator(selector).evaluate((element) => element.getBoundingClientRect().width);
@@ -45,6 +45,8 @@ const page = (title: string, body = "", head = "") => `<!doctype html><html><hea
 
 /** A frame draws a moment after its card, so a picture taken at once would show it empty. */
 async function pictureOfCanvas(octave: Instance, name: string) {
+  // Only cards in sight have a picture.
+  await inStudio(octave, "Fit all").click();
   for (const card of await cards(octave).all()) await expect(card.frameLocator("iframe").getByRole("heading", { includeHidden: true })).toBeVisible();
   await octave.page.waitForTimeout(150);
   await octave.screenshot(name);
@@ -78,6 +80,7 @@ async function chooseRevision(octave: Instance, current: string, label: string) 
 async function chooseLatest(octave: Instance) {
   if (await inStudio(octave, "Canvas").count()) await inStudio(octave, "Canvas").click();
   await cards(octave).last().getByRole("button", { name: /^Open/ }).click();
+  await octave.page.getByRole("dialog").getByRole("button", { name: "Full preview ↗" }).click();
 }
 
 /** What the agent got last. */
@@ -130,7 +133,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
   });
 
   await test.step("a change becomes the next revision of the same direction", async () => {
-    await inStudio(octave, "Open A1, Calm list").click();
+    await openCard(octave, "A1");
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
     await expect(studio(octave).locator("footer")).toHaveCount(0);
     for (const name of ["Ask for changes", "Branch"]) await expect(inStudio(octave, name)).toHaveCount(0);
@@ -149,11 +152,11 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await expect(preview(octave, "A2").getByRole("heading")).toHaveText("Calm list, warmer");
     await octave.screenshot("63-revision");
     await inStudio(octave, "Canvas").click();
-    await expect(cards(octave)).toHaveText([/A1.*Calm list/, /A2.*Calm list, warmer/, /B1/, /C1/]);
+    await expect(cards(octave)).toHaveText([/A2.*Calm list, warmer/, /B1/, /C1/]);
   });
 
   await test.step("an older revision can be approved and branched, and stays as it was", async () => {
-    await inStudio(octave, /^Open A2/).click();
+    await openCard(octave, "A2");
     await chooseRevision(octave, "A2", "A1");
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
     await inStudio(octave, "Approve A1").click();
@@ -161,8 +164,8 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await expect(inStudio(octave, "A1 is approved")).toBeDisabled();
     await octave.screenshot("63b-approved");
     await inStudio(octave, "Canvas").click();
-    await inStudio(octave, "Branch A1").click();
-    await inStudio(octave, /^Open D1/).click();
+    await branchCard(octave, "A1");
+    await openCard(octave, "D1");
     await expect(studio(octave)).toContainText("Made from A1.");
     await expect(preview(octave, "D1").getByRole("heading")).toHaveText("Calm list");
     await inStudio(octave, /^D1, revisions/).click();
@@ -170,7 +173,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await paste(octave, page("Branch goes on"));
     await expect(preview(octave, "D2").getByRole("heading")).toHaveText("Branch goes on");
     await inStudio(octave, "Canvas").click();
-    await expect(cards(octave)).toHaveText([/A1.*Approved/, /A2/, /From A1.*D1/, /D2.*Branch goes on/, /B1/, /C1/]);
+    await expect(cards(octave)).toHaveText([/A1.*Approved/, /D2.*Branch goes on/, /D1/, /A2/, /A1.*In flow/, /B1/, /C1/]);
     await pictureOfCanvas(octave, "64-branch");
   });
 
@@ -271,11 +274,14 @@ test("two discussions keep their own designs, panes and drafts, also beside a li
     await inStudio(octave, "Paste HTML…").click();
     await paste(octave, page("Another way"), "New direction from A1");
     await inStudio(octave, "Canvas").click();
-    await expect(cards(octave)).toHaveText([/A1.*Diagnostics one/, /From A1.*B1.*Another way/]);
+    await expect(cards(octave)).toHaveText([/A1.*Diagnostics one/]);
+    await inStudio(octave, "Show history").click();
+    await expect(studio(octave)).toContainText("Alternative from A1");
+    await expect(cards(octave)).toHaveText([/A1.*Diagnostics one/, /B1.*Another way/, /A1.*In flow/]);
     await ideaToggle.click();
     await expect(linked).toBeVisible();
     await toggle(octave).click();
-    await expect(cards(octave)).toHaveCount(2);
+    await expect(cards(octave)).toHaveCount(3);
     await pictureOfCanvas(octave, "69-beside-linked-idea");
     await expect(octave.message).toHaveValue("Half a\nthought");
   });
@@ -285,7 +291,7 @@ test("two discussions keep their own designs, panes and drafts, also beside a li
   await openDiagnostics(again);
   await expect(again.message).toHaveValue("Half a\nthought");
   await toggle(again).click();
-  await expect(cards(again)).toHaveCount(2);
+  await expect(cards(again)).toHaveCount(1);
   await again.row("OES", "Passenger types").click();
   await expect(again.message).toHaveValue("Something else");
   await expect(approvals(again)).toHaveCount(1);
@@ -518,7 +524,7 @@ test("a request says which page it means, and a passage in a long page can be fo
     });
     await toggle(again).click();
     // The pasted page has no file that a path could name.
-    await inStudio(again, "Open A1, Pasted list").click();
+    await openCard(again, "A1");
     // The agent of this window's messages has the page. Another discussion has one that no agent got.
     await inStudio(again, /^A1, revisions/).click();
     await inStudio(again, "Paste HTML…").click();
@@ -603,8 +609,8 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   expect(designs.revisions).toHaveLength(1);
   expect(designs.approvals[0]?.revisionId).toBe(designs.revisions[0]?.id);
   await inStudio(octave, "Canvas").click();
-  await inStudio(octave, "Branch A1").click();
-  await inStudio(octave, /^Open B1/).click();
+  await branchCard(octave, "A1");
+  await openCard(octave, "B1");
   const copy = preview(octave, "B1");
   await expect(copy.locator("img")).toHaveJSProperty("naturalWidth", 12);
   await clickInFrame(copy.locator("button"));
@@ -798,41 +804,4 @@ test("quick replies stay visible with comments and send them with the reply", as
   await expect(sent).toContainText("Shorten this");
   await octave.finishLatest(answerSteps);
   await octave.screenshot("quick-comment-sent");
-});
-
-test("two flows share one approved screen and keep their own transitions", async ({ lab }) => {
-  const octave = await lab.open("flows");
-  await openDiagnostics(octave);
-  const root = join(lab.root, "profiles", "flows", "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace", "studio");
-  const step = (name: string, order: number, action = "", change = "") => ({ name, order, action, change });
-  function add(slug: string, title: string, flows: ReturnType<typeof step>[], parent?: string) {
-    const dir = join(root, slug, "v1");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "index.html"), `<style>body{padding:42px;background:#f6f7fc;font:24px system-ui;color:#353653}</style><h1>${title}</h1>`);
-    writeFileSync(join(dir, "design.json"), JSON.stringify({ title, parent, flows }));
-  }
-  add("inbox", "Inbox", [step("Read mail", 1, "Open", "The message opens."), step("File mail", 1, "Archive", "The message moves to the archive.")]);
-  add("message", "Message", [step("Read mail", 2)]);
-  add("archive", "Archive", [step("File mail", 2)]);
-  add("list", "Compact inbox", [], "inbox/v1");
-  await octave.message.fill("Show both journeys");
-  await send(octave, 4);
-  await octave.page.locator(".reply-designs button").filter({ hasText: "Inbox" }).first().click();
-  await inStudio(octave, /^Approve [A-Z]1$/).click();
-  await inStudio(octave, "Canvas").click();
-  const strip = studio(octave).locator(".studio-flows");
-  await expect(strip.getByText(/✓ .* approved/)).toHaveCount(2);
-  await expect(strip).toContainText("The message opens.");
-  await expect(strip).toContainText("The message moves to the archive.");
-  await octave.screenshot("shared-flows");
-  await inStudio(octave, "Read mail").click();
-  await expect(cards(octave)).toHaveCount(3);
-  await inStudio(octave, /Open .*Compact inbox/).click();
-  await inStudio(octave, "Canvas").click();
-  await expect(cards(octave)).toHaveCount(3);
-  await expect(strip.locator(".flow-title").first()).toContainText("Inbox");
-  await octave.screenshot("focused-flow");
-  await inStudio(octave, "All flows").click();
-  await expect(strip.getByText(/✓ .* approved/)).toHaveCount(2);
-  await octave.quit();
 });

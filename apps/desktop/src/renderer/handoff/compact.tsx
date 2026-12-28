@@ -1,6 +1,6 @@
 import type { WorkspaceData } from "../workspace-state.ts";
 import { send, ariaKeys } from "../shortcuts.ts";
-import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type DesignRevision, type Discussion } from "@octave/contracts";
+import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type Discussion } from "@octave/contracts";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
 import { LaunchDialog } from "../implementation/launch-dialog.tsx";
@@ -8,6 +8,9 @@ import { useLaunchRepository } from "../implementation/launch-repository.tsx";
 import { explainLaunch } from "../implementation/words.ts";
 import { Markdown } from "../markdown.tsx";
 import { DesignChoice } from "./design-choice.tsx";
+import { MockupNotice, useMockupChoice } from "./mockup-notice.tsx";
+import { designsToOffer, summaryOf } from "./mockups.ts";
+import type { Designs } from "../studio/studio-state.ts";
 import { lists } from "./document.ts";
 import { conflictText, saveDocument } from "./save-document.ts";
 import { Settings } from "./settings.tsx";
@@ -20,7 +23,7 @@ interface Props {
   workspace: WorkspaceData;
   brief: Brief;
   agent: AgentSelection | null;
-  design: { revision: DesignRevision; label: string }[];
+  designs: Designs;
   latest: BriefDraft | undefined;
   ready: BriefRevision | undefined;
   drafting: ReturnType<typeof useDraft>;
@@ -34,7 +37,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function CompactHandoff({ discussion, workspace, brief, agent, design, latest, ready, drafting, busy, pending, disabled, status, onApprove, onBrief, onOpen, onClose }: Props) {
+export function CompactHandoff({ discussion, workspace, brief, agent, designs, latest, ready, drafting, busy, pending, disabled, status, onApprove, onBrief, onOpen, onClose }: Props) {
   const projectIds = [discussion.homeProjectId, ...discussion.linkedProjectIds];
   const { repository, branch, base, launch, refreshing } = useLaunchRepository(workspace, projectIds);
   const project = workspace.projects.find(({ id }) => id === (repository?.projectId ?? discussion.homeProjectId));
@@ -53,8 +56,15 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
   const [saving, setSaving] = useState(false);
   const editing = text !== undefined;
   const empty = !brief.goal.trim();
+  const mockups = useMockupChoice(designs);
   const locked = starting || pending || saving || disabled;
   const decisions = includedDecisions({ discussion, decisions: workspace.decisions, brief });
+  const { approved } = designs;
+  // Without mockups, and before there is a brief that could leave one behind, there is nothing to say.
+  const canTellMockups = !busy && !editing && !empty && designs.screens.length > 0;
+  const offer = designsToOffer(designs, brief, decisions);
+  const isNoticeShown = canTellMockups && (approved.length === 0 || approved.some(({ id }) => mockups.chosen.includes(id)));
+  const listed = isNoticeShown ? approved.filter((page) => !offer.revisions.includes(page)) : approved;
   const repositoryName = repository && branch ? repository.name + " / " + branchNameOf(branch.ref) : "";
   const configure = !launch || !selection || findSelectionProblem(workspace.catalog, selection);
   const draftProblem = drafting.inspected?.problem;
@@ -62,7 +72,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
     draftProblem ? describeProblem(draftProblem) : latest?.failure ? describeFailure(latest.failure) :
     latest?.proposal ? "Review the draft in Decisions & brief history. Your saved text is unchanged." : "Generate a brief from this discussion or use the pen to write one."
   ));
-  const cannotSubmit = busy || locked || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing);
+  const cannotSubmit = busy || locked || mockups.isPending || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing);
 
   // The text field takes the focus with it. The keyboard goes on from the pen.
   const wasEditing = useRef(false);
@@ -134,7 +144,8 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
       </div>}
       {!busy && decisions.length > 0 && <><h2>Decisions</h2><ul>{decisions.map(({ id, text, rationale }) => <li key={id}>{text}{rationale && " · " + rationale}</li>)}</ul></>}
       {message && <p role="status">{message}</p>}
-      {design.map(page => <DesignChoice key={page.revision.id} {...page} inline />)}
+      {isNoticeShown && <MockupNotice designs={designs} {...offer} disabled={locked} choice={mockups} />}
+      {listed.map(revision => <DesignChoice key={revision.id} revision={revision} label={designs.label(revision)} inline />)}
       {brief.artifacts.filter(a => a.kind === "studio-flow").map(a => <p className="handoff-flow" key={a.id}>{a.label}</p>)}
     </article>
     <footer>
@@ -143,9 +154,10 @@ export function CompactHandoff({ discussion, workspace, brief, agent, design, la
         if (empty && !busy) drafting.choose(value);
       }} auto={permissions ?? !!project?.autoPermissions} permissions={(auto) => project && setPermissions({ projectId: project.id, auto })} /></fieldset>}
       {busy ? <><small>Drafting…</small><button className="quiet" disabled={drafting.isStarting || latest?.status === "stopping"} onClick={() => void drafting.stop()}>Stop</button></> : <>
+        {canTellMockups && <small className="handoff-summary" role="status" aria-label="Goes to Implementation">{summaryOf(approved.length)}</small>}
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}
         <button className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={cannotSubmit} onClick={submit}>
-          {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : ready ? "Start implementation" : configure ? "Approve & configure" : "Approve & start"}<kbd aria-hidden>⌘↵</kbd>
+          {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : configure && !ready ? "Approve & configure" : canTellMockups && approved.length === 0 ? "Start with brief only" : ready ? "Start implementation" : "Approve & start"}<kbd aria-hidden>⌘↵</kbd>
         </button>
       </>}
     </footer>

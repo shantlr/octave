@@ -1,135 +1,78 @@
-import type { DesignRevision } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { readPress, resolve } from "../src/renderer/ui/resolve.ts";
 import { canvasBindings, type CanvasCommand } from "../src/renderer/studio/canvas-command.ts";
-import { cardsWithThumbnail, centerOn, firstLook, fitAll, followLayout, layoutOf, maxThumbnails, panBy, resized, reveal, revealChild, zoomAt, type Camera, type CanvasLayout, type Point, type Rect } from "../src/renderer/studio/canvas-layout.ts";
+import { cardsWithThumbnail, firstLook, fitAll, followLayout, maxThumbnails, panBy, resized, reveal, revealChild, zoomAt, type Camera, type CanvasLayout, type Point, type Rect } from "../src/renderer/studio/canvas-layout.ts";
 
-const revision = (directionId: string, number = 1): DesignRevision => ({ id: `${directionId}${number}`, directionId, discussionId: "d", number, parentId: null, title: "", source: { kind: "paste" }, createdAt: "" });
-/** "A3 B D2<A1" has a direction A with three revisions, B with one, and D with two that started from A1. */
-const tree = (text: string) =>
-  text.split(" ").map((part) => {
-    const [, id, count, from] = /^([A-Z]+)(\d*)(?:<([A-Z]+\d+))?$/.exec(part)!;
-    const revisions = Array.from({ length: Number(count || 1) }, (_, index) => ({ ...revision(id!, index + 1), parentId: index === 0 ? (from ?? null) : `${id}${index}` }));
-    return { id: id!, revisions, origin: from === undefined ? undefined : revision(from.replace(/\d+/, ""), Number(/\d+/.exec(from)![0])) };
-  });
-const layout = (text: string) => layoutOf(tree(text));
-const many = (count: number) => layoutOf(Array.from({ length: count }, (_, index) => ({ id: `r${index}`, revisions: [revision(`r${index}`)], origin: undefined })));
+/** Cards in rows of two, as a canvas could have them. */
+const many = (count: number): CanvasLayout => {
+  const cards = new Map(Array.from({ length: count }, (_, index) => [`r${index}`, { x: (index % 2) * 395, y: Math.floor(index / 2) * 300, width: 250, height: 250 }] as const));
+  return { cards, size: { width: count > 1 ? 645 : 250, height: Math.ceil(count / 2) * 300 - 50 }, arrangement: "", history: "" };
+};
 const pane = { width: 600, height: 700 };
-const camera = (change: Partial<Camera> = {}): Camera => ({ x: 0, y: 0, scale: 1, isFitted: false, isGliding: false, ...change });
+const camera = (change: Partial<Camera> = {}): Camera => ({ x: 0, y: 0, scale: 1, fit: null, isGliding: false, ...change });
 const onScreen = ({ x, y, scale }: Camera, point: Point) => ({ x: point.x * scale + x, y: point.y * scale + y });
 const onCanvas = ({ x, y, scale }: Camera, point: Point) => ({ x: (point.x - x) / scale, y: (point.y - y) / scale });
 const isAllVisible = (at: Camera, card: Rect, room = pane) => {
   const [start, end] = [onScreen(at, card), onScreen(at, { x: card.x + card.width, y: card.y + card.height })];
   return start.x >= 0 && start.y >= 0 && end.x <= room.width && end.y <= room.height;
 };
-const overlaps = ({ cards }: CanvasLayout) => {
-  const all = [...cards.values()];
-  return all.some((a, index) => all.slice(index + 1).some((b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
-};
-
-/** The horizontal and vertical parts of a line, without the round corner. */
-const partsOf = (path: string) => {
-  const branch = /^M(\S+) (\S+)V(\S+)q0 10 10 10H(\S+)$/.exec(path);
-  if (!branch) return [];
-  const [x, top, bottom, end] = branch.slice(1).map(Number) as [number, number, number, number];
-  return [{ x, y: top, width: 0, height: bottom - top }, { x, y: bottom + 10, width: end - x, height: 0 }];
-};
-const touches = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
-test("every revision has a card, and a branch stands below its exact source", () => {
-  const { cards, lines } = layout("A3 B D2<A3 E<A1");
-  expect([...cards.keys()]).toEqual(["A1", "A2", "A3", "D1", "D2", "E1", "B1"]);
-  const at = (id: string) => cards.get(id)!;
-  expect([at("A1").y === at("A3").y, at("A1").x < at("A2").x && at("A2").x < at("A3").x]).toEqual([true, true]);
-  for (const [child, source] of [["D1", "A3"], ["E1", "A1"]] as const) expect([at(child).x > at(source).x && at(child).x < at(source).x + at(source).width, at(child).y > at(source).y]).toEqual([true, true]);
-  expect(lines.filter(({ isBranch }) => !isBranch).map(({ id }) => id)).toEqual(["A2", "A3", "D2"]);
-  expect(lines.filter(({ isBranch }) => isBranch).map(({ id }) => id)).toEqual(["D1", "E1"]);
-});
-
-test("a revision made from an older one is not drawn as if it came from the one before it", () => {
-  const [direction] = tree("A3");
-  direction!.revisions[2]!.parentId = "A1";
-  expect(layoutOf([direction!]).lines.map(({ id }) => id)).toEqual(["A2"]);
-});
-
-test("a new revision moves nothing, and a new branch never moves its source", () => {
-  const before = layout("A2 B C D<A1");
-  for (const [id, card] of before.cards) expect(layout("A3 B C D2<A1").cards.get(id)).toEqual(card);
-  const after = layout("A2 B C D<A1 E<A2");
-  for (const id of ["A1", "A2"]) expect(after.cards.get(id)).toEqual(before.cards.get(id));
-  for (const [id, { x }] of before.cards) expect(after.cards.get(id)!.x).toBe(x);
-  expect(layout("A2 B C D<A1 E<A2")).toEqual(after);
-});
-
-test("nothing overlaps, and no line crosses a card", () => {
-  for (const text of ["A3 B<A1 C<A1 D<A3 E2<A2", "A2 B3<A1 C2<B3 D<B1 E4<A2 F<E1 G<E4 H<B1 I J<I1", "A5 B<A5 C<A4 D<A3 E<A2 F<A1 G5<A1 H<G5 I<G1"]) {
-    const { cards, lines } = layout(text);
-    const all = [...cards.values()];
-    expect(overlaps({ cards, lines, size: { width: 0, height: 0 } })).toBe(false);
-    for (const { path } of lines) for (const part of partsOf(path)) expect(all.some((card) => touches(part, card))).toBe(false);
-    expect(lines.filter(({ isBranch }) => isBranch).every(({ path }) => partsOf(path).length === 2)).toBe(true);
-  }
-  expect(overlaps(many(40))).toBe(false);
-});
-
 test("what is under the pointer stays there during a zoom, up to both limits", () => {
   const start = camera({ x: 37, y: -12, scale: 0.7 });
   const at = { x: 410, y: 93 };
   const point = onCanvas(start, at);
   for (const factor of [1.3, 0.6, 100, 0.0001]) {
-    const after = onScreen(zoomAt(start, factor, at, layout("A B C"), pane), point);
+    const after = onScreen(zoomAt(start, factor, at, many(3), pane), point);
     expect([after.x, after.y]).toEqual([expect.closeTo(at.x, 6), expect.closeTo(at.y, 6)]);
   }
-  expect(zoomAt(start, 100, at, layout("A"), pane).scale).toBe(2);
-  const limit = zoomAt(start, 0.0001, at, layout("A"), pane);
+  expect(zoomAt(start, 100, at, many(1), pane).scale).toBe(2);
+  const limit = zoomAt(start, 0.0001, at, many(1), pane);
   expect(limit.scale).toBe(0.2);
   // Nothing moves at the limit.
-  expect(zoomAt(limit, 0.5, at, layout("A"), pane)).toBe(limit);
+  expect(zoomAt(limit, 0.5, at, many(1), pane)).toBe(limit);
   // Below the usual limit after Fit all of a large tree, going out stays put instead of jumping in.
   const far = fitAll(many(400), pane);
   expect(far.scale).toBeLessThan(0.2);
   expect(zoomAt(far, 0.5, at, many(400), pane)).toBe(far);
 });
 
-test("Fit all shows everything, never enlarged, and the first look stays readable", () => {
+test("Fit all shows everything, never enlarged, and the first look shows the whole width from the top", () => {
   for (const room of [pane, { width: 280, height: 200 }]) {
     const all = many(40);
     expect(isAllVisible(fitAll(all, room), { x: 0, y: 0, ...all.size }, room)).toBe(true);
   }
-  expect(fitAll(layout("A"), pane).scale).toBe(1);
-  expect(firstLook(layout("A B"), layout("A B").cards.get("A1")!, pane).isFitted).toBe(true);
-  const last = many(40).cards.get("r391")!;
-  const first = firstLook(many(40), last, pane);
-  expect([first.scale >= 0.5, isAllVisible(first, last)]).toEqual([true, true]);
-  // Current keeps a size that someone chose, unless the card would not fit.
-  expect([centerOn(camera({ scale: 1.5 }), last, pane).scale, centerOn(camera({ scale: 0.3 }), last, pane).scale]).toEqual([1.5, 0.75]);
-  expect(isAllVisible(centerOn(camera({ scale: 2 }), last, { width: 280, height: 300 }), last, { width: 280, height: 300 })).toBe(true);
+  expect(fitAll(many(1), pane).scale).toBe(1);
+  const first = firstLook(many(40), pane);
+  expect(first).toMatchObject({ x: 16, y: 20, fit: "start" });
+  expect(first.scale).toBeCloseTo((pane.width - 32) / 645, 6);
+  // A long flow starts at its first screen, in a size that can be read.
+  expect(firstLook({ ...many(1), size: { width: 9000, height: 336 } }, pane)).toMatchObject({ x: 16, scale: 0.5 });
+  expect(firstLook(many(1), pane)).toMatchObject({ x: 175, y: 225, scale: 1 });
 });
 
 test("the middle stays the middle when the pane changes, and a fitted view stays fitted", () => {
   const after = { width: 380, height: 500 };
   const start = camera({ x: -80, y: 30, scale: 0.9 });
   const middle = onCanvas(start, { x: pane.width / 2, y: pane.height / 2 });
-  const next = resized(start, layout("A B C"), pane, after);
+  const next = resized(start, many(3), pane, after);
   expect(next.scale).toBe(0.9);
   expect(onScreen(next, middle)).toEqual({ x: expect.closeTo(190, 6), y: expect.closeTo(250, 6) });
-  expect(resized(fitAll(layout("A B C"), pane), layout("A B C"), pane, after)).toEqual(fitAll(layout("A B C"), after));
+  expect(resized(fitAll(many(3), pane), many(3), pane, after)).toEqual(fitAll(many(3), after));
 });
 
 test("bringing a card into view moves no further than needed", () => {
-  const { cards } = layout("A B C D<A1");
+  const { cards } = many(6);
   const start = camera();
   expect(reveal(start, { x: 100, y: 100, width: 240, height: 224 }, pane)).toBe(start);
-  const below = reveal(start, cards.get("C1")!, pane);
-  expect([isAllVisible(below, cards.get("C1")!), below.x, below.scale]).toEqual([true, 24, 1]);
+  const below = reveal(start, cards.get("r4")!, pane);
+  expect([isAllVisible(below, cards.get("r4")!), below.x, below.scale]).toEqual([true, 24, 1]);
   // Also when the card is larger than the pane at this size.
   const small = { width: 300, height: 260 };
-  expect(isAllVisible(reveal(camera({ scale: 2 }), cards.get("D1")!, small), cards.get("D1")!, small)).toBe(true);
+  expect(isAllVisible(reveal(camera({ scale: 2 }), cards.get("r2")!, small), cards.get("r2")!, small)).toBe(true);
 
-  const both = revealChild(camera({ y: 24 }), cards.get("D1")!, cards.get("A1")!, pane);
-  expect([isAllVisible(both, cards.get("D1")!), isAllVisible(both, cards.get("A1")!)]).toEqual([true, true]);
+  const both = revealChild(camera({ y: 24 }), cards.get("r2")!, cards.get("r0")!, pane);
+  expect([isAllVisible(both, cards.get("r2")!), isAllVisible(both, cards.get("r0")!)]).toEqual([true, true]);
   const low = { width: 600, height: 300 };
-  expect(isAllVisible(revealChild(camera({ y: 24 }), cards.get("D1")!, cards.get("A1")!, low), cards.get("D1")!, low)).toBe(true);
+  expect(isAllVisible(revealChild(camera({ y: 24 }), cards.get("r2")!, cards.get("r0")!, low), cards.get("r2")!, low)).toBe(true);
 });
 
 test("a fitted view stays fitted when a card that is all there gets the focus", () => {
@@ -144,15 +87,15 @@ test("a fitted view stays fitted when a card that is all there gets the focus", 
 });
 
 test("the card in the middle stays put when others appear before it", () => {
-  const [before, after] = [layout("A B C D<A1"), layout("A B C D<A1 E<A1")];
-  const start = centerOn(camera(), before.cards.get("B1")!, pane);
+  const before = many(6);
+  const after = { ...before, cards: new Map([...before.cards].map(([id, card]) => [id, { ...card, y: card.y + 137 }] as const)) };
+  const start = camera({ x: 5, y: -290 });
   const next = followLayout(start, before, after, pane);
-  expect(after.cards.get("B1")!.y).not.toBe(before.cards.get("B1")!.y);
-  expect(onScreen(next, after.cards.get("B1")!)).toEqual(onScreen(start, before.cards.get("B1")!));
+  expect(onScreen(next, after.cards.get("r2")!)).toEqual(onScreen(start, before.cards.get("r2")!));
 });
 
 test("the canvas cannot be pushed out of sight, and a zoom past the limit does not jump back", () => {
-  const one = layout("A");
+  const one = many(1);
   for (const [dx, dy] of [[9999, 0], [-9999, -9999]] as const) {
     const at = panBy(camera(), dx, dy, one, pane);
     const [start, end] = [onScreen(at, { x: 0, y: 0 }), onScreen(at, { x: one.size.width, y: one.size.height })];
@@ -164,7 +107,7 @@ test("the canvas cannot be pushed out of sight, and a zoom past the limit does n
 
 test("only cards on screen have a picture, and never more than the limit", () => {
   const all = many(100);
-  expect(cardsWithThumbnail(all, camera(), pane).toSorted()).toEqual(["r01", "r11", "r21"]);
+  expect(cardsWithThumbnail(all, camera(), pane).toSorted()).toEqual(["r0", "r1", "r2", "r3", "r4", "r5"]);
   expect(cardsWithThumbnail(all, fitAll(all, pane), pane)).toHaveLength(maxThumbnails);
 });
 

@@ -11,6 +11,7 @@ import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { choose } from "../../../tests/support/select.ts";
+import { branchFromPreview, cards, openCard } from "../../../tests/support/studio.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
@@ -49,7 +50,6 @@ const button = (name: string | RegExp) => page.getByRole("button", { name, exact
 const studio = () => page.getByRole("complementary", { name: "Design Studio" });
 const inStudio = (name: string | RegExp) => studio().getByRole("button", { name, exact: true });
 const message = () => page.getByLabel("Message", { exact: true });
-const card = (label: string) => studio().getByRole("listitem", { name: label, exact: true });
 const camera = () => page.evaluate<number[]>("(() => { const { a, e, f } = new DOMMatrix(getComputedStyle(document.querySelector('.canvas-tree')).transform); return [a, e, f]; })()");
 const collect = () => processTree(app!.process().pid!).forEach((pid) => seen.add(pid));
 async function shoot(name: string) {
@@ -117,16 +117,20 @@ const lastRequest = async (discussionId: string) => (await workspace()).entries.
 
 /** The words and the styles of each picture on the canvas, read by the test driver. A change of colors alone is a change too. */
 async function pictures() {
+  // An agent may put alternatives into one step, where they are in its history.
+  await cards({ page }).first().waitFor();
+  const history = inStudio("Show history");
+  if ((await history.count()) > 0 && (await history.isEnabled())) await history.click();
   // Only cards in sight have a page.
-  await inStudio(/^Fit all/).click();
+  await inStudio("Fit all").click();
   const texts: Record<string, string> = {};
-  for (const item of await studio().locator(".canvas-card").all()) {
-    const label = (await item.getAttribute("aria-label"))!;
+  for (const item of await cards({ page }).all()) {
+    const label = /^Open (\w+),/.exec((await item.getByRole("button", { name: /^Open / }).getAttribute("aria-label"))!)![1]!;
     const frame = item.frameLocator("iframe");
     await frame.locator("body").waitFor({ state: "attached", timeout: 10_000 });
     texts[label] = ((await frame.locator("html").textContent()) ?? "").replace(/\s+/g, " ").trim();
   }
-  return texts;
+  return Object.fromEntries(Object.entries(texts).sort(([one], [other]) => one.localeCompare(other, "en", { numeric: true })));
 }
 
 /** The label of the one card that was not there before. */
@@ -231,9 +235,7 @@ async function run(who: string, selection: AgentSelection) {
       if (result.status === "loaded") console.log("     markup", result.design.html.slice(-900));
       throw error;
     }
-    await inStudio("Canvas").click();
-    await inStudio("Branch A1").click();
-    await inStudio(/^Open B1,/).click();
+    await branchFromPreview({ page }, "A1");
     await inStudio("Approve B1").waitFor({ timeout: 8000 });
     const state = await workspace();
     const branch = state.designs.revisions.find(item => item.parentId === revision.id);
@@ -270,12 +272,11 @@ async function run(who: string, selection: AgentSelection) {
   const made = (await designs()).revisions;
   check(`three workspace designs, got ${made.length}`, made.length === 3 && made.every(({ studio: files }) => files !== undefined));
   if (made.length !== 3) return;
-  await card("C1").waitFor();
   const shown = await pictures();
   check("the canvas shows all three, and each looks different", Object.keys(shown).join() === "A1,B1,C1" && Object.values(shown).every((text) => text !== "") && (values.rehearse || new Set(Object.values(shown)).size === 3));
   await shoot(`${who}-1-canvas`);
 
-  await inStudio(/^Open A1,/).click();
+  await openCard({ page }, "A1");
   await inStudio("Approve A1").click();
   await message().fill("Change the mockup in a new version: use a dark background and put failed runs first");
   await send(who, "a change to A1", selection, async () => {
@@ -283,7 +284,7 @@ async function run(who: string, selection: AgentSelection) {
     await message().fill("Written while the agent works");
     await inStudio("Canvas").click();
     const before = await camera();
-    const { x, y, width, height } = (await card("B1").locator(".thumbnail").boundingBox())!;
+    const { x, y, width, height } = (await cards({ page }).first().locator(".thumbnail").boundingBox())!;
     await page.mouse.move(x + width / 2, y + height / 2);
     await page.mouse.down();
     await page.mouse.move(x + width / 2 + 40, y + height / 2 + 30, { steps: 8 });
@@ -303,11 +304,13 @@ async function run(who: string, selection: AgentSelection) {
   console.log(`     cards ${Object.keys(both).join()}, the new version is ${version}`);
   check("A1 stays as it was beside its new version", version !== undefined && both["A1"] === shown["A1"] && both[version] !== both["A1"]);
   check("the new version comes from A1", (await designs()).revisions.at(-1)!.parentId === (await designs()).approvals[0]!.revisionId);
-  await inStudio("Branch A1").click();
+  await openCard({ page }, "A1");
+  await branchFromPreview({ page }, "A1");
   await until("the branch", async () => (await designs()).revisions.length === 5, 10_000);
+  if (await inStudio("Canvas").count()) await inStudio("Canvas").click();
   const branched = await pictures();
   const copy = added(both, branched);
-  check("the branch is a copy of A1", copy !== undefined && branched[copy] === shown["A1"] && (await card(copy).textContent())!.includes("From A1"));
+  check("the branch is a copy of A1", copy !== undefined && branched[copy] === shown["A1"] && (await designs()).revisions.at(-1)!.parentId === (await designs()).approvals[0]!.revisionId);
   await shoot(`${who}-3-branch`);
 
   // A pasted page has no file, so it goes along with the request, and the answer is a file.
@@ -320,7 +323,7 @@ async function run(who: string, selection: AgentSelection) {
   await inStudio("Canvas").click();
   const withPaste = await pictures();
   const pasted = added(branched, withPaste);
-  await inStudio(/^Open [A-Z]+1, Run list/).click();
+  await openCard({ page }, pasted!);
   await message().fill("Change the mockup: add a column for the duration");
   await send(who, "a change to a pasted page", selection);
   const request = await lastRequest(discussionId);
@@ -334,12 +337,9 @@ async function run(who: string, selection: AgentSelection) {
   if (!isLinked) return;
   await inStudio("Canvas").click();
   const last = await pictures();
-  // The canvas has the newest one last.
   const answer = Object.keys(last).filter((label) => !(label in withPaste)).at(-1);
   console.log(`     ${answer} has a duration: ${/duration/i.test(last[answer ?? ""] ?? "")}`);
   check("the answer stands beside the pasted page", pasted !== undefined && answer !== undefined && last[pasted] === withPaste[pasted] && last[answer] !== last[pasted]);
-  await inStudio("Current").click();
-  await inStudio(/^Fit all/).click();
   await shoot(`${who}-4-changed-paste`);
 
   const { directions, revisions, approvals } = await designs();

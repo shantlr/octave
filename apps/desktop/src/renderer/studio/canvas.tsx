@@ -1,19 +1,25 @@
 import type { DesignRevision } from "@octave/contracts";
-import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type RefObject } from "react";
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { Icon, Menu } from "../controls.tsx";
+import { Select } from "../select.tsx";
 import { useCanvasKeys } from "./canvas-keys.ts";
-import { cardsWithThumbnail, centerOn, firstLook, fitAll, followLayout, layoutOf, maxScale, panBy, resized, reveal, revealChild, zoomAt, type Camera, type CanvasLayout, type Point, type Rect, type Size } from "./canvas-layout.ts";
+import { cardsWithThumbnail, fitAll, maxScale, nextCamera, panBy, reveal, revealChild, zoomAt, type Camera, type CanvasMemory, type Point, type Size } from "./canvas-layout.ts";
 import "./canvas.css";
-import { FlowStrip } from "./flow-strip.tsx";
-import { Preview } from "./preview.tsx";
+import { findPlace, HandoffPreview, StepPreview, type PreviewPlace } from "./flow-dialogs.tsx";
+import { historyKey, layoutFlows, stepKey, wideFrom } from "./flow-layout.ts";
+import { FlowLane, type FlowActions } from "./flow-parts.tsx";
 import { CloseButton, type ScreenProps } from "./studio-parts.tsx";
 
 /** A hand moves a little during a click. */
 const dragThreshold = 5;
-const zoomStep = 1.25;
+const zoomStep = 1.2;
+const nothing: readonly string[] = [];
 
 interface CanvasProps extends ScreenProps {
+  title: string;
   base: DesignRevision;
+  /** What someone chose, which the next message is about. */
+  selected: DesignRevision | undefined;
   wantsFocus: RefObject<boolean>;
   onBack: () => void;
 }
@@ -23,43 +29,39 @@ function isInside(element: Element, area: Element) {
   return inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
 }
 
-/** All revisions of a discussion, and where each one came from. Looking around changes nothing, and a card leads to its exact preview. */
-export function Canvas({ discussionId, designs, base: selected, control, disabled, wantsFocus, onBack }: CanvasProps) {
+/** A menu of a card is part of the card, but it does not lie on the canvas. */
+const isOverCanvas = (target: EventTarget | null) => target instanceof Element && target.closest("[popover]") !== null;
+
+/** All flows of a discussion with the pictures of their screens. Looking around changes nothing, and neither does a preview. */
+export function Canvas({ discussionId, title, designs, base, selected, control, disabled, wantsFocus, onBack }: CanvasProps) {
   const { canvases } = control;
-  const focus = designs.flows.find(flow => flow.name === control.view(discussionId).flow);
-  const layout = useMemo(() => {
-    const order = new Map((focus ? [focus] : designs.flows).flatMap(f => f.steps).flatMap(step => step.options.map(r => [r.directionId, step.id] as const)));
-    const directions = new Map(designs.directions.map(d => [d.id, d]));
-    return layoutOf([...order].map(([id, screen]) => {
-      const direction = directions.get(id)!;
-      return direction.origin && order.get(direction.origin.directionId) !== screen ? { ...direction, origin: undefined } : direction;
-    }));
-  }, [designs, focus]);
-  const base = layout.cards.has(selected.id) ? selected : focus!.steps[0]!.current;
-  /** Undefined only until the pane has been measured, which is before anything is drawn. */
-  const [view, setView] = useState<{ camera: Camera; pane: Size; layout: CanvasLayout }>();
+  const { flow, openHistories = nothing } = control.view(discussionId);
+  const focus = designs.flows.find(({ name }) => name === flow)?.name;
+  /** Unknown until the pane has been measured, which is before anything is drawn. */
+  const [pane, setPane] = useState<Size>();
+  const isWide = pane !== undefined && pane.width >= wideFrom;
+  const layout = useMemo(() => layoutFlows(designs.flows, { isWide, open: new Set(openHistories), focus }), [designs, isWide, openHistories, focus]);
+  const [view, setView] = useState<CanvasMemory>();
   /** A new direction that waits to be shown. Its place is not known until the workspace has it. */
-  const [childId, setChildId] = useState<string>();
+  const [child, setChild] = useState<{ id: string; flow: string; screenId: string }>();
   const [isPanning, setIsPanning] = useState(false);
+  const [previewed, setPreviewed] = useState<PreviewPlace>();
+  const [isReviewing, setIsReviewing] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const isReturning = useRef(false);
   const drag = useRef<{ pointerId: number; from: Point; last: Point; isMoving: boolean }>(undefined);
 
-  const current = layout.cards.get(base.id)!;
+  /** Where a design stands, in the flow before its history. */
+  const placeOf = (revision: DesignRevision | undefined) => {
+    const steps = layout.flows.flatMap(({ steps }) => steps);
+    return steps.find((step) => step.revision === revision)?.key ?? steps.flatMap(({ history }) => history?.entries ?? []).find((entry) => entry.revision === revision)?.key;
+  };
   const move = (change: (camera: Camera, pane: Size) => Camera) => setView((now) => now && { ...now, camera: change(now.camera, now.pane) });
 
   const measure = useEffectEvent(() => {
-    const pane = { width: area.current!.clientWidth, height: area.current!.clientHeight };
-    if (pane.width === 0 || pane.height === 0) return;
-    setView((now) => {
-      const before = now ?? canvases.get(discussionId);
-      if (!before) return { camera: firstLook(layout, current, pane), pane, layout };
-      let camera = resized(followLayout(before.camera, before.layout, layout, before.pane), layout, before.pane, pane);
-      // Made in the preview or by the agent since then.
-      if (!before.layout.cards.has(base.id)) camera = reveal(camera, current, pane);
-      return { camera: now ? camera : { ...camera, isGliding: false }, pane, layout };
-    });
+    const { clientWidth: width, clientHeight: height } = area.current!;
+    if (width > 0 && height > 0) setPane((now) => (now?.width === width && now.height === height ? now : { width, height }));
   });
   useLayoutEffect(() => {
     measure();
@@ -68,8 +70,15 @@ export function Canvas({ discussionId, designs, base: selected, control, disable
     return () => observer.disconnect();
   }, []);
 
-  // Something new can move the rows below it.
-  if (view && view.layout !== layout) setView({ ...view, camera: followLayout(view.camera, view.layout, layout, view.pane), layout });
+  // The camera follows whatever changed, before anything is drawn.
+  if (pane && (view?.layout !== layout || view.pane !== pane)) {
+    const before = view ?? canvases.get(discussionId);
+    let camera = nextCamera(before, layout, pane);
+    const place = placeOf(selected);
+    // Made in the preview or by the agent since then, or chosen before the canvas was ever open.
+    if (!view && place && !before?.layout.cards.has(place)) camera = reveal(camera, layout.cards.get(place)!, pane);
+    setView({ camera: view ? camera : { ...camera, isGliding: false }, pane, layout });
+  }
 
   useLayoutEffect(() => {
     if (view) canvases.set(discussionId, view);
@@ -80,26 +89,28 @@ export function Canvas({ discussionId, designs, base: selected, control, disable
     if (!isPlaced || !wantsFocus.current) return;
     wantsFocus.current = false;
     if (document.activeElement !== document.body) return;
-    // The canvas comes back as it was left, also when the current card is out of sight there.
-    const card = area.current!.querySelector<HTMLElement>("[data-current] .card-open")!;
+    // The canvas comes back as it was left, also when the current card is out of sight there or in a closed history.
+    const place = placeOf(base);
+    const card = place && area.current!.querySelector<HTMLElement>(`[data-place="${CSS.escape(place)}"] .card-open`);
     // Nor does the focus move it. Only someone who tabs on wants to see the whole card.
     isReturning.current = true;
-    (isInside(card, area.current!) ? card : toggle.current!).focus();
+    (card && isInside(card, area.current!) ? card : toggle.current!).focus();
     isReturning.current = false;
   }, [isPlaced, wantsFocus]);
 
-  const child = designs.find(childId);
   useLayoutEffect(() => {
     if (!child) return;
-    setChildId(undefined);
-    move((camera, pane) => revealChild(camera, layout.cards.get(child.id)!, layout.cards.get(child.parentId!), pane));
+    const [key, source] = [historyKey(child.flow, child.screenId, child.id), stepKey(child.flow, child.screenId)];
+    const card = view?.layout.cards.get(key);
+    if (!card) return;
+    setChild(undefined);
+    move((camera, pane) => revealChild(camera, card, view!.layout.cards.get(source), pane));
     // The keyboard goes on with the copy, unless the person has gone somewhere else.
-    if (area.current!.contains(document.activeElement)) area.current!.querySelector<HTMLElement>(`[data-revision="${CSS.escape(child.id)}"] .card-open`)?.focus();
-  }, [child, designs, layout]);
+    if (area.current!.contains(document.activeElement) || document.activeElement === document.body) area.current!.querySelector<HTMLElement>(`[data-place="${CSS.escape(key)}"] .card-open`)?.focus();
+  }, [child, view]);
 
   const zoomFromMiddle = (factor: number) => move((camera, pane) => zoomAt(camera, factor, { x: pane.width / 2, y: pane.height / 2 }, layout, pane));
   const showAll = () => move((_, pane) => ({ ...fitAll(layout, pane), isGliding: true }));
-  const showCurrent = () => move((camera, pane) => ({ ...centerOn(camera, current, pane), isGliding: true }));
   useCanvasKeys((command) => {
     if (command === "toggle") onBack();
     else if (command === "fit") showAll();
@@ -108,9 +119,10 @@ export function Canvas({ discussionId, designs, base: selected, control, disable
 
   // A trackpad sends a pinch as a wheel with Ctrl. React listens in a way that cannot keep the page from zooming.
   const turn = useEffectEvent((event: WheelEvent) => {
+    if (isOverCanvas(event.target)) return;
     event.preventDefault();
     const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
-    if (!event.ctrlKey) return move((camera, pane) => panBy(camera, -event.deltaX * unit, -event.deltaY * unit, layout, pane));
+    if (!event.ctrlKey && !event.metaKey) return move((camera, pane) => panBy(camera, -event.deltaX * unit, -event.deltaY * unit, layout, pane));
     const { left, top } = area.current!.getBoundingClientRect();
     // A mouse wheel makes much larger steps than fingers.
     const step = Math.max(-40, Math.min(40, event.deltaY * unit));
@@ -124,8 +136,8 @@ export function Canvas({ discussionId, designs, base: selected, control, disable
   }, []);
 
   const panProps = {
-    onPointerDown: ({ pointerId, isPrimary, button, clientX: x, clientY: y }: PointerEvent) => {
-      if (isPrimary && button === 0) drag.current = { pointerId, from: { x, y }, last: { x, y }, isMoving: false };
+    onPointerDown: ({ pointerId, isPrimary, button, clientX: x, clientY: y, target }: PointerEvent) => {
+      if (isPrimary && button === 0 && !isOverCanvas(target)) drag.current = { pointerId, from: { x, y }, last: { x, y }, isMoving: false };
     },
     onPointerMove: ({ pointerId, buttons, clientX: x, clientY: y }: PointerEvent) => {
       const now = drag.current;
@@ -151,72 +163,55 @@ export function Canvas({ discussionId, designs, base: selected, control, disable
     },
   };
 
-  const branch = async (from: DesignRevision) => setChildId((await control.branch(from, true)) ?? undefined);
-  /** Only for the keyboard. A pointer is already there. */
-  const showFocused = ({ target }: FocusEvent, card: Rect) => {
-    if (!isReturning.current && target.matches(":focus-visible")) move((camera, pane) => reveal(camera, card, pane));
+  const withHistory = designs.flows.filter(({ name }) => !focus || name === focus).flatMap(({ name, steps }) => steps.filter(({ options }) => options.length > 1).map(({ id }) => stepKey(name, id)));
+  const isHistoryOpen = withHistory.some((key) => openHistories.includes(key));
+  const toggleAll = () => control.setHistories(discussionId, (open) => (isHistoryOpen ? open.filter((key) => !withHistory.includes(key)) : [...open, ...withHistory]));
+
+  const openPreview = (flow: string, screenId: string, revision: DesignRevision) => {
+    control.select(revision);
+    setPreviewed({ flow, screenId, revisionId: revision.id });
+  };
+  const actions: FlowActions = {
+    preview: openPreview,
+    focus: (name) => control.focusFlow(discussionId, name),
+    toggleHistory: (key) => control.setHistories(discussionId, (open) => (open.includes(key) ? open.filter((other) => other !== key) : [...open, key])),
+    branch: async (name, { key, step }) => {
+      const id = await control.branch(step.current, true);
+      if (!id) return;
+      control.setHistories(discussionId, (open) => (open.includes(key) ? open : [...open, key]));
+      setChild({ id, flow: name, screenId: step.id });
+    },
+    /** Only for the keyboard. A pointer is already there. */
+    reveal: (target, card) => {
+      if (!isReturning.current && target.matches(":focus-visible")) move((camera, pane) => reveal(camera, card, pane));
+    },
   };
 
-  const thumbnails = view ? cardsWithThumbnail(layout, view.camera, view.pane).sort().join("\n") : "";
+  const pictures = view ? JSON.stringify(cardsWithThumbnail(layout, view.camera, view.pane).sort()) : "[]";
   // The camera moves many times a second, and none of this depends on it.
-  const tree = useMemo(() => {
-    const hasThumbnail = new Set(thumbnails.split("\n"));
-    return (
-      <>
-        <svg className="canvas-lines" width={layout.size.width} height={layout.size.height} aria-hidden>
-          <marker id="canvas-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
-            <path d="M1 1 7 4 1 7" />
-          </marker>
-          {layout.lines.map(({ id, path, isBranch }) => (
-            <path key={id} d={path} markerEnd="url(#canvas-arrow)" data-branch={isBranch || undefined} />
-          ))}
-        </svg>
-        <ul aria-label="Designs">
-          {[...layout.cards].map(([id, card]) => {
-            const revision = designs.find(id)!;
-            const label = designs.label(revision);
-            const parent = designs.find(revision.parentId ?? undefined);
-            const isApproved = designs.approvedIds.has(id);
-            // The one before it is what everyone expects, and the line shows it.
-            const isUnusual = parent && (parent.directionId !== revision.directionId || parent.number !== revision.number - 1);
-            return (
-              <li key={id} className="canvas-card" data-revision={id} data-current={revision === base || undefined} aria-label={label} style={{ left: card.x, top: card.y }} onFocus={(event) => showFocused(event, card)}>
-                {isUnusual && <span className="card-origin">From {designs.label(parent)}</span>}
-                <button type="button" className="card-open" aria-label={`Open ${label}, ${revision.title}${isApproved ? ", approved" : ""}`} title={revision.title} aria-current={revision === base} onClick={() => control.open(revision)}>
-                  <span className="thumbnail" inert>
-                    {hasThumbnail.has(id) ? <Preview studio={revision.studio} revisionId={id} title="" viewport="desktop" isThumbnail /> : <span className="no-thumbnail">{label}</span>}
-                  </span>
-                  <span className="card-title">
-                    <strong>{label}</strong> {revision.title}
-                  </span>
-                </button>
-                <div className="card-actions">
-                  {isApproved && (
-                    <span className="card-approved">
-                      <Icon name="check" /> Approved
-                    </span>
-                  )}
-                  {/* The second click of a double click would make a second copy. */}
-                  <button type="button" className="quiet card-branch" disabled={disabled} title={`Start another direction from ${label}`} onClick={({ detail }) => detail < 2 && void branch(revision)}>
-                    <Icon name="plus" /> Branch {label}
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </>
-    );
-    // The handlers only pass on what is listed here, so older ones do the same.
-  }, [designs, layout, base, control, disabled, thumbnails]);
+  const lanes = useMemo(() => {
+    const shown = new Set(JSON.parse(pictures) as string[]);
+    return layout.flows.map((placed) => <FlowLane key={placed.name} flow={placed} designs={designs} control={control} disabled={disabled} actions={actions} isFocused={focus !== undefined} selected={selected} pictures={shown} />);
+    // The actions only pass on what is listed here, so older ones do the same.
+  }, [designs, layout, selected, control, disabled, pictures, focus, openHistories]);
 
+  const place = findPlace(designs, previewed);
   const { camera } = view ?? {};
-  const count = designs.directions.length;
   return (
     <>
-      <header>
-        <h2>Canvas</h2>
-        <small className="canvas-count">{count === 1 ? "1 direction" : `${count} directions`}</small>
+      <header className="canvas-header">
+        <h2 title={title}>Canvas <small>/ {title}</small></h2>
+        {designs.flows.length > 1 && (
+          <div className="flow-choice">
+            <Select label="Focus flow" compact={{}} value={focus ?? ""} options={[{ value: "", label: "All flows" }, ...designs.flows.map(({ name }) => ({ value: name, label: name }))]} onChange={(name) => control.focusFlow(discussionId, name || undefined)} />
+          </div>
+        )}
+        <button type="button" className="outline" aria-pressed={isHistoryOpen} disabled={withHistory.length === 0} title={withHistory.length === 0 ? "No screen has other designs yet" : "Revisions and alternatives beneath their screens"} onClick={toggleAll}>
+          {isHistoryOpen ? "Hide" : "Show"} history
+        </button>
+        <button ref={toggle} type="button" className="outline canvas-toggle" aria-label="Preview" aria-keyshortcuts="V" title={`Preview ${designs.label(base)} in the whole pane (V)`} onClick={onBack}>
+          Preview ↗
+        </button>
         <Menu label="Add a design" className="quiet" icon={<Icon name="plus" />}>
           <button type="button" disabled={disabled} onClick={() => void control.ask(discussionId, { type: "directions" })}>
             Ask for three directions
@@ -225,30 +220,32 @@ export function Canvas({ discussionId, designs, base: selected, control, disable
             Paste HTML…
           </button>
         </Menu>
-        <button ref={toggle} type="button" className="outline canvas-toggle" aria-label="Back to preview" aria-keyshortcuts="V" title="Back to preview (V)" onClick={onBack}>
-          <Icon name="studio" /> <span>Preview</span> <kbd>V</kbd>
-        </button>
         <CloseButton discussionId={discussionId} control={control} />
       </header>
-      <FlowStrip designs={designs} discussionId={discussionId} control={control} disabled={disabled} base={base} focus={focus?.name} />
-      <div ref={area} className="canvas" role="group" aria-label="Canvas" data-panning={isPanning || undefined} {...panProps}>
+      <div ref={area} className="canvas" role="group" aria-label="Canvas" data-panning={isPanning || undefined} data-wide={isWide || undefined} style={camera && { backgroundPosition: `${camera.x}px ${camera.y}px` }} {...panProps}>
         <div className="canvas-tree" data-gliding={camera?.isGliding || undefined} style={camera ? { transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` } : { visibility: "hidden" }}>
-          {tree}
+          {lanes}
         </div>
       </div>
+      {place && <StepPreview {...place} designs={designs} control={control} disabled={disabled} onMove={(screenId, revision) => openPreview(previewed!.flow, screenId, revision)} onFull={() => control.open(place.revision)} onClose={() => setPreviewed(undefined)} />}
+      {isReviewing && (
+        <HandoffPreview designs={designs} onClose={() => setIsReviewing(false)} onOpen={(name, screenId, revision) => {
+          setIsReviewing(false);
+          openPreview(name, screenId, revision);
+        }} />
+      )}
       <footer className="canvas-controls">
-        <small>Drag to move · Pinch to zoom</small>
-        <button type="button" className="quiet" title={`Go to ${designs.label(base)}, which the next change starts from`} onClick={showCurrent}>
-          Current
+        <button type="button" className="outline handoff-count" title="What Handoff takes along" onClick={() => setIsReviewing(true)}>
+          Handoff · {designs.approved.length} of {designs.screens.length} {designs.screens.length === 1 ? "screen" : "screens"} ↗
         </button>
-        <button type="button" className="quiet" aria-keyshortcuts="0" title="Show all directions (0)" onClick={showAll}>
-          Fit all <kbd>0</kbd>
+        <button type="button" className="outline" aria-keyshortcuts="0" title="Show everything (0)" onClick={showAll}>
+          Fit all
         </button>
-        <button type="button" className="quiet" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)" onClick={() => zoomFromMiddle(1 / zoomStep)}>
+        <button type="button" className="outline" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)" onClick={() => zoomFromMiddle(1 / zoomStep)}>
           −
         </button>
         <output aria-label="Zoom">{Math.round((camera?.scale ?? 1) * 100)}%</output>
-        <button type="button" className="quiet" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)" aria-disabled={camera?.scale === maxScale} onClick={() => zoomFromMiddle(zoomStep)}>
+        <button type="button" className="outline" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)" aria-disabled={camera?.scale === maxScale} onClick={() => zoomFromMiddle(zoomStep)}>
           +
         </button>
       </footer>

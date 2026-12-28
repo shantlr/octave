@@ -1810,3 +1810,101 @@ test("a partial flow reaches Implementation with both interactive pages in order
   await octave.screenshot("two-approved-pages");
   await octave.quit();
 });
+
+test("the handoff says that a named mockup stays behind, and starts with the brief alone", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "brief-only", createApp(lab));
+  const { page } = octave;
+  const handoff = dialog(octave, "Handoff");
+  const notice = handoff.getByRole("region", { name: "Mockup inclusion" });
+  const summary = handoff.getByRole("status", { name: "Goes to Implementation" });
+  const approvals = async () => (await workspace(octave)).designs.approvals.filter(({ ended }) => !ended).length;
+  const reopen = async () => {
+    await page.reload();
+    await octave.row("Octave", "Agent diagnostics").click();
+    await button(octave, "Handoff").click();
+  };
+
+  await test.step("without mockups, there is no reminder", async () => {
+    await page.evaluate(([id, empty]) => (globalThis as unknown as Window).octave.saveBrief(id, { ...empty, goal: "Show the prices as in A1.", acceptanceChecks: "Match A1 at wide and narrow widths." }), [fixtureIds.diagnostics, emptyBrief] as const);
+    await reopen();
+    await expect(button(octave, "Approve & start")).toBeEnabled();
+    await expect(notice).toHaveCount(0);
+    await expect(summary).toHaveCount(0);
+  });
+
+  await test.step("a mockup that the brief names is reported as left out", async () => {
+    await page.evaluate(async (discussionId) => {
+      const { designs } = (globalThis as unknown as Window).octave;
+      for (const title of ["Price table", "Price cards"]) await designs.add({ revisionId: title.replace(" ", "-"), discussionId, title, html: `<style>body{padding:40px;font:24px system-ui}</style><h1>${title}</h1>`, source: { kind: "paste" }, place: { type: "separate" } });
+    }, fixtureIds.diagnostics);
+    await reopen();
+    await expect(notice).toContainText("A1 is mentioned in the brief but won’t be sent");
+    await expect(notice).toContainText("Price table");
+    await expect(notice).not.toContainText("B1");
+    await expect(summary).toHaveText("Brief only");
+    await expect(button(octave, "Start with brief only")).toBeEnabled();
+    await octave.screenshot("handoff-reminder");
+  });
+
+  await test.step("a preview approves nothing", async () => {
+    await notice.getByRole("button", { name: "Preview A1" }).click();
+    await expect(page.frameLocator('iframe[title="Preview of A1"]').getByRole("heading")).toHaveText("Price table");
+    await page.waitForTimeout(200);
+    await octave.screenshot("handoff-reminder-preview");
+    // The keys of the handoff wait until the preview is closed.
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await handoff.getByRole("dialog", { name: "A1 preview" }).getByRole("button", { name: "Close" }).click();
+    await expect(summary).toHaveText("Brief only");
+    expect(await approvals()).toBe(0);
+    expect((await workspace(octave)).implementations).toHaveLength(0);
+  });
+
+  await test.step("an approval changes the summary at once, and undoing it brings the reminder back", async () => {
+    await notice.getByRole("button", { name: "Approve A1" }).click();
+    await expect(notice).toContainText("✓ A1 will be included");
+    await expect(summary).toHaveText("Brief + 1 mockup");
+    await expect(button(octave, "Approve & start")).toBeEnabled();
+    await expect(handoff.getByText("Approved mockup")).toHaveCount(0);
+    expect(await approvals()).toBe(1);
+    await octave.screenshot("handoff-included");
+    await notice.getByRole("button", { name: "Undo approval" }).click();
+    await expect(notice).toContainText("A1 is mentioned in the brief but won’t be sent");
+    await expect(summary).toHaveText("Brief only");
+    expect(await approvals()).toBe(0);
+  });
+
+  await test.step("an approval that fails says so, and nothing pretends to be included", async () => {
+    await octave.app.evaluate(({ ipcMain }) => {
+      const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+      let failures = 1;
+      ipcMain.removeHandler("octave:command");
+      ipcMain.handle("octave:command", (event, input) => (input.type === "design.approve" && failures-- > 0 ? Promise.reject(new Error("Failed")) : original(event, input)));
+    });
+    await notice.getByRole("button", { name: "Approve A1" }).click();
+    await expect(notice.getByRole("alert")).toHaveText("The approval was not saved. Try again.");
+    await expect(summary).toHaveText("Brief only");
+    await expect(button(octave, "Start with brief only")).toBeEnabled();
+  });
+
+  await test.step("in a small window, everything stays in reach", async () => {
+    await octave.app.evaluate(({ BrowserWindow }) => {
+      const [window] = BrowserWindow.getAllWindows();
+      window!.setMinimumSize(1, 1);
+      window!.setSize(420, 860);
+    });
+    await expect.poll(() => page.evaluate("innerWidth")).toBe(420);
+    expect(await handoff.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await octave.screenshot("handoff-reminder-narrow");
+  });
+
+  await test.step("the keyboard starts at once, and only the brief goes along", async () => {
+    await page.keyboard.press("ControlOrMeta+Enter");
+    const implementing = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
+    await implementing.message(1);
+    const { scope } = await implementationOf(octave, "Agent diagnostics");
+    expect(scope.markdown).toContain("Show the prices as in A1.");
+    expect(scope.markdown).not.toContain("## Artifacts");
+    expect(existsSync(join(implementing.folder, ".octave"))).toBe(false);
+  });
+  await octave.quit();
+});

@@ -9,6 +9,7 @@ import { _electron, type ElectronApplication, type Page } from "@playwright/test
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
+import { openCard } from "../../../tests/support/studio.ts";
 import { choose } from "../../../tests/support/select.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
@@ -138,7 +139,7 @@ async function threeDirections(who: string, selection: AgentSelection) {
 async function claudeToFolder() {
   const { discussionId, pages } = await threeDirections("claude", claude);
   if (pages.length !== 3) return;
-  await studio().getByRole("button", { name: /^Open A1/ }).click();
+  await openCard({ page }, "A1");
   await shoot("claude-3-a1");
   await studio().getByRole("button", { name: "Approve A1", exact: true }).click();
   await page.getByLabel("Message", { exact: true }).fill("Change the mockup in a new version: use a dark background and put failed runs first");

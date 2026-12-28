@@ -8,7 +8,7 @@ const fast = [
   "packages/core/test/{brief*,comments,core,design-comments,decision-evidence,designs,discussion-handoff,ideas,pricing,provider-switch,steering,store,suggest,usage,workspace}.test.ts",
   "packages/core/test/memory/{capture,end-to-end,older-sessions,recall,reconcile,scope,select,settings}.test.ts",
   "packages/agent-acp/test/{quota-meters,quota-report,shell-rule,steering/steering}.test.ts",
-  "apps/desktop/test/{brief-*,bulk-close,canvas-layout,completion-rules,design-comments,launch-branches,handoff-folder,profile*,quota-text,review-*,studio,submissions,terminal/contract,usage-text,workspace-state}.test.ts",
+  "apps/desktop/test/{brief-*,bulk-close,canvas-layout,completion-rules,design-comments,flow-layout,launch-branches,handoff-folder,profile*,quota-text,review-*,studio,submissions,terminal/contract,usage-text,workspace-state}.test.ts",
 ];
 const shared = {
   execArgv: ["--disable-warning=ExperimentalWarning"],

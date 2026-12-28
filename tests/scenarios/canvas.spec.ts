@@ -1,6 +1,8 @@
 import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance } from "../support/lab.ts";
+import { paneSettled } from "../support/right-pane.ts";
+import { branch, cards, openCard } from "../support/studio.ts";
 
 type Window = { octave: OctaveBridge };
 
@@ -14,8 +16,10 @@ const inStudio = (octave: Instance, name: string | RegExp) => studio(octave).get
 const toggle = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" });
 const preview = (octave: Instance, label: string) => octave.page.frameLocator(`iframe[title="Preview of ${label}"]`);
 const canvas = (octave: Instance) => studio(octave).getByRole("group", { name: "Canvas" });
-const cards = (octave: Instance) => canvas(octave).getByRole("list", { name: "Designs" }).getByRole("listitem");
-const card = (octave: Instance, label: string) => canvas(octave).getByRole("listitem", { name: label, exact: true });
+/** In the flow. The history has a card of its own for each design. */
+const card = (octave: Instance, label: string) => canvas(octave).getByRole("article", { name: label, exact: true });
+const inHistory = (octave: Instance, label: string) => canvas(octave).getByRole("article", { name: `${label} in the history`, exact: true });
+const opened = (octave: Instance, label: string) => octave.page.getByRole("dialog", { name: `Preview of ${label}`, exact: true });
 const frames = (octave: Instance) => canvas(octave).locator("iframe");
 const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
 const page = (title: string) => `<!doctype html><html><head><title>${title}</title><style>body{margin:0;padding:60px;font:32px system-ui;background:#f2f0ff}</style></head><body><h1>${title}</h1><p>Some words</p></body></html>`;
@@ -42,9 +46,9 @@ async function expectCamera(octave: Instance, expected: { scale: number; x: numb
   for (const key of ["scale", "x", "y"] as const) expect(now[key], key).toBeCloseTo(expected[key], key === "scale" ? 4 : 0);
 }
 
-async function expectInCanvas(octave: Instance, label: string) {
+async function expectInCanvas(octave: Instance, label: string, target = card(octave, label)) {
   await camera(octave);
-  const [inner, outer] = [(await card(octave, label).boundingBox())!, (await canvas(octave).boundingBox())!];
+  const [inner, outer] = [(await target.boundingBox())!, (await canvas(octave).boundingBox())!];
   expect(inner.x).toBeGreaterThanOrEqual(outer.x);
   expect(inner.y).toBeGreaterThanOrEqual(outer.y);
   expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
@@ -117,7 +121,7 @@ test("three directions, an approval, a revision and a branch from the older one,
   await send(octave, designSteps);
   // The overview after several designs is the canvas.
   await expect(cards(octave)).toHaveText([/A1/, /B1/, /C1/]);
-  await inStudio(octave, "Open A1, Calm list").click();
+  await openCard(octave, "A1");
   await inStudio(octave, "Approve A1").click();
   await expect(inStudio(octave, "A1 is approved")).toBeVisible();
   await octave.message.fill("Change the mockup to warmer colors");
@@ -132,15 +136,17 @@ test("three directions, an approval, a revision and a branch from the older one,
     return designs.revisions.find((one) => one.directionId === direction.id && one.number === number)!.id;
   };
 
-  await test.step("every revision has a card, and the selected and the approved one can be told apart", async () => {
+  await test.step("the approved design stands in the flow, and its history has every revision", async () => {
     await inStudio(octave, "Canvas").click();
-    await expect(cards(octave)).toHaveText([/A1.*Approved/, /A2/, /B1/, /C1/]);
+    await expect(cards(octave)).toHaveText([/A1.*Approved/, /B1/, /C1/]);
+    // Nobody put these in a sequence, so no arrow says that one leads to another.
+    await expect(canvas(octave).locator(".flow-link")).toHaveCount(0);
+    await inStudio(octave, "Show designs of A1").click();
+    await expect(cards(octave)).toHaveText([/A1.*Approved/, /A2.*Try A2 in flow/, /A1.*In flow/, /B1/, /C1/]);
     await expect(inStudio(octave, "Open A2, Calm list, warmer")).toHaveAttribute("aria-current", "true");
-    await expect(inStudio(octave, "Open A1, Calm list, approved")).toHaveAttribute("aria-current", "false");
+    await expect(inStudio(octave, "Open A1, Calm list, approved").first()).toHaveAttribute("aria-current", "false");
     await expect(card(octave, "A1").frameLocator("iframe").locator("h1")).toHaveText("Calm list");
-    await expect(card(octave, "A2").frameLocator("iframe").locator("h1")).toHaveText("Calm list, warmer");
-    const [older, newer] = [(await card(octave, "A1").boundingBox())!, (await card(octave, "A2").boundingBox())!];
-    expect([older.y, older.x < newer.x]).toEqual([newer.y, true]);
+    await expect(inHistory(octave, "A2").frameLocator("iframe").locator("h1")).toHaveText("Calm list, warmer");
     await picture(octave, "70-canvas");
   });
 
@@ -151,32 +157,31 @@ test("three directions, an approval, a revision and a branch from the older one,
     await window.keyboard.press("v");
     await expect(preview(octave, "A2").getByRole("heading")).toHaveText("Calm list, warmer");
     await window.keyboard.press("v");
-    await expect(cards(octave)).toHaveCount(4);
+    await expect(cards(octave)).toHaveCount(5);
   });
 
-  await test.step("a double click branches once, from exactly that revision", async () => {
-    await inStudio(octave, "Branch A1").dblclick();
-    await expect(cards(octave)).toHaveCount(5);
-    await expect(card(octave, "D1")).toContainText("From A1");
-    await expect(card(octave, "D1").frameLocator("iframe").locator("h1")).toHaveText("Calm list");
-    await expectInCanvas(octave, "D1");
+  await test.step("a branch starts from exactly that revision, and stays out of the flow", async () => {
+    await branch(octave, "A1");
+    await expect(cards(octave)).toHaveCount(6);
+    await expect(canvas(octave)).toContainText("Alternative from A1");
+    await expect(inHistory(octave, "D1").frameLocator("iframe").locator("h1")).toHaveText("Calm list");
+    await expectInCanvas(octave, "D1", inHistory(octave, "D1"));
     await expect(inStudio(octave, "Open D1, Calm list")).toHaveAttribute("aria-current", "true");
     // Below its source, and A2 is still there.
-    const [source, copy] = [(await card(octave, "A1").boundingBox())!, (await card(octave, "D1").boundingBox())!];
+    const [source, copy] = [(await card(octave, "A1").boundingBox())!, (await inHistory(octave, "D1").boundingBox())!];
     expect(copy.x > source.x && copy.x < source.x + source.width && copy.y > source.y + source.height).toBe(true);
     await expect(inStudio(octave, "Open A2, Calm list, warmer")).toBeVisible();
-    await window.waitForTimeout(300);
-    await expect(cards(octave)).toHaveCount(5);
+    await expect(card(octave, "A1")).toContainText("Approved");
     await expect(octave.message).toHaveValue("Not sent yet");
     await picture(octave, "71-canvas-branch");
   });
 
   await test.step("the approved card opens exactly that revision, and V leads back", async () => {
-    await inStudio(octave, "Open A1, Calm list, approved").click();
+    await openCard(octave, "A1");
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
     await expect(inStudio(octave, "A1 is approved")).toBeVisible();
     await window.keyboard.press("v");
-    await expect(cards(octave)).toHaveCount(5);
+    await expect(cards(octave)).toHaveCount(6);
   });
 
   const after = (await workspace(octave)).designs;
@@ -197,9 +202,11 @@ test("three directions, an approval, a revision and a branch from the older one,
   expect(newer).toMatchObject({ status: "loaded", design: { id: a2, label: "A2", isApproved: false } });
   expect(copy).toMatchObject({ status: "loaded", design: { id: d1, label: "D1", isApproved: false, parentId: a1, html: source.status === "loaded" && source.design.html } });
   await toggle(again).click();
-  await expect(cards(again)).toHaveCount(5);
-  await expect(card(again, "D1")).toContainText("From A1");
-  await expect(inStudio(again, "Open A1, Calm list, approved")).toBeVisible();
+  await expect(cards(again)).toHaveCount(3);
+  await inStudio(again, "Show history").click();
+  await expect(inHistory(again, "D1")).toBeVisible();
+  await expect(canvas(again)).toContainText("Alternative from A1");
+  await expect(inStudio(again, "Open A1, Calm list, approved").first()).toBeVisible();
   await again.quit();
 });
 
@@ -212,7 +219,10 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
   await seed(octave, fixtureIds.diagnostics, [{ title: "One" }, { title: "Two" }, { title: "Three" }, { title: "Four", from: "One" }]);
   await octave.message.fill("Half a thought");
   await toggle(octave).click();
-  await expect(cards(octave)).toHaveCount(4);
+  await paneSettled(window);
+  await expect(cards(octave)).toHaveCount(3);
+  // All three in sight, whatever the size of the window.
+  await window.keyboard.press("0");
 
   await test.step("a drag over a thumbnail moves the canvas one to one and opens nothing", async () => {
     const before = await camera(octave);
@@ -222,20 +232,22 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
     // From one card to another, and from the space between them.
     await drag(octave, await middleOf(card(octave, "B1").locator(".thumbnail")), -60, 0);
     const [area, first] = [(await canvas(octave).boundingBox())!, (await card(octave, "B1").boundingBox())!];
-    await drag(octave, { x: first.x + 20, y: area.y + area.height - 20 }, 0, -30);
+    await drag(octave, { x: area.x + 10, y: first.y }, 0, -30);
     await expectCamera(octave, { ...before, x: before.x + 30, y: before.y + 20 });
     await expect(canvas(octave)).toBeVisible();
     // A drag that begins on a control is no press either.
-    await drag(octave, await middleOf(inStudio(octave, "Branch B1")), 40, 0);
+    await drag(octave, await middleOf(inStudio(octave, "Approve B1")), 40, 0);
     await window.waitForTimeout(200);
-    await expect(cards(octave)).toHaveCount(4);
+    expect((await workspace(octave)).designs.approvals).toEqual([]);
+    await expect(window.getByRole("dialog")).toHaveCount(0);
   });
 
   await test.step("a hand that shakes a little still clicks", async () => {
     const before = await camera(octave);
     await drag(octave, await middleOf(card(octave, "A1").locator(".thumbnail")), 3, 2);
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("One");
-    await window.keyboard.press("v");
+    await window.keyboard.press("Escape");
+    await expect(opened(octave, "A1")).toHaveCount(0);
     await expectCamera(octave, before);
   });
 
@@ -247,8 +259,8 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
       await pinch(octave, at, delta);
       await expect.poll(async () => (await camera(octave)).scale).not.toBe(before.scale);
       const now = await middleOf(thumbnail);
-      expect(now.x).toBeCloseTo(at.x, 0);
-      expect(now.y).toBeCloseTo(at.y, 0);
+      // Boxes are rounded to parts of a pixel.
+      expect(Math.hypot(now.x - at.x, now.y - at.y)).toBeLessThan(1);
     }
     expect((await camera(octave)).scale).toBeCloseTo(before.scale * Math.exp(0.2), 3);
     // The page around it does not zoom.
@@ -261,18 +273,18 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
     await expect.poll(async () => (await camera(octave)).y).toBeCloseTo(before.y - 40, 0);
     await expectCamera(octave, { ...before, x: before.x - 30, y: before.y - 40 });
     await window.keyboard.press("+");
-    await expect.poll(async () => (await camera(octave)).scale).toBeCloseTo(before.scale * 1.25, 4);
+    await expect.poll(async () => (await camera(octave)).scale).toBeCloseTo(before.scale * 1.2, 4);
     await inStudio(octave, "Zoom out").click();
     await expectCamera(octave, { ...before, x: before.x - 30, y: before.y - 40 });
     await window.keyboard.press("-");
-    await expect.poll(async () => (await camera(octave)).scale).toBeCloseTo(before.scale / 1.25, 4);
+    await expect.poll(async () => (await camera(octave)).scale).toBeCloseTo(before.scale / 1.2, 4);
     await window.keyboard.press("0");
-    for (const label of ["A1", "B1", "C1", "D1"]) await expectInCanvas(octave, label);
+    for (const label of ["A1", "B1", "C1"]) await expectInCanvas(octave, label);
   });
 
   await pinch(octave, await middleOf(card(octave, "C1")), -30);
   const left = await camera(octave);
-  await inStudio(octave, "Open C1, Three").click();
+  await openCard(octave, "C1");
 
   await test.step("a preview, the other pane and another discussion do not change where it looks", async () => {
     await expect(preview(octave, "C1").getByRole("heading")).toHaveText("Three");
@@ -291,7 +303,7 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
     await drag(octave, await middleOf(card(octave, "A1").locator(".thumbnail")), 25, 25);
 
     await openDiscussion(octave, "Octave", "Agent diagnostics");
-    await expect(cards(octave)).toHaveCount(4);
+    await expect(cards(octave)).toHaveCount(3);
     await expectCamera(octave, left);
     await expect(octave.message).toHaveValue("Half a thought");
   });
@@ -314,7 +326,7 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
     await expect(window.getByRole("dialog")).toHaveCount(0);
     await expectCamera(octave, left);
 
-    await inStudio(octave, "Open C1, Three").click();
+    await openCard(octave, "C1");
     await preview(octave, "C1").getByRole("heading").click();
     await expect.poll(() => window.evaluate("document.activeElement.tagName")).toBe("IFRAME");
     await window.keyboard.press("v");
@@ -339,7 +351,7 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
     await window.keyboard.press("v");
     await expect(studio(octave).getByRole("textbox", { name: "HTML" })).toHaveValue("v");
     await inStudio(octave, "Cancel").click();
-    await expect(cards(octave)).toHaveCount(4);
+    await expect(cards(octave)).toHaveCount(3);
   });
   await octave.quit();
 });
@@ -350,16 +362,18 @@ test("the keyboard reaches every card, and the focus follows a branch", async ({
   await openDiscussion(octave, "Octave", "Agent diagnostics");
   await seed(octave, fixtureIds.diagnostics, [{ title: "One" }, { title: "Two" }, { title: "Three" }]);
   await toggle(octave).click();
+  await window.keyboard.press("0");
+  await camera(octave);
   await window.keyboard.press("v");
   await inStudio(octave, "Canvas").focus();
   await window.keyboard.press("Enter");
   // The newest one is current until something is chosen.
   await expect(inStudio(octave, "Open C1, Three")).toBeFocused();
-  for (let step = 0; step < 6; step += 1) await window.keyboard.press("+");
+  for (let step = 0; step < 8; step += 1) await window.keyboard.press("+");
   await inStudio(octave, "Open A1, One").focus();
   await expectInCanvas(octave, "A1");
   // What is out of sight comes in, and the page itself never scrolls.
-  for (const name of ["Branch A1", "Open B1, Two"]) {
+  for (const name of ["Approve A1", "Arrange B1", "Open B1, Two"]) {
     await window.keyboard.press("Tab");
     await expect(inStudio(octave, name)).toBeFocused();
   }
@@ -368,14 +382,19 @@ test("the keyboard reaches every card, and the focus follows a branch", async ({
 
   await window.keyboard.press("Enter");
   await expect(preview(octave, "B1").getByRole("heading")).toHaveText("Two");
+  await window.keyboard.press("Escape");
+  await expect(inStudio(octave, "Open B1, Two")).toBeFocused();
+  await window.keyboard.press("v");
   await expect(inStudio(octave, "Canvas")).toBeFocused();
   await window.keyboard.press("v");
   await expect(inStudio(octave, "Open B1, Two")).toBeFocused();
 
+  await inStudio(octave, "Arrange B1").focus();
+  await window.keyboard.press("Enter");
   await inStudio(octave, "Branch B1").focus();
   await window.keyboard.press("Enter");
   await expect(inStudio(octave, "Open D1, Two")).toBeFocused();
-  await expectInCanvas(octave, "D1");
+  await expectInCanvas(octave, "D1", inHistory(octave, "D1"));
   await octave.screenshot("72-canvas-keyboard");
 
   await test.step("a branch that is not saved says so, and leaves the canvas alone", async () => {
@@ -385,9 +404,9 @@ test("the keyboard reaches every card, and the focus follows a branch", async ({
       ipcMain.handle("octave:command", (event, input) => (input.type === "design.branch" ? Promise.reject(new Error("Failed")) : original(event, input)));
     });
     const before = await camera(octave);
-    await inStudio(octave, "Branch D1").click();
+    await branch(octave, "B1");
     await expect(studio(octave).getByRole("alert")).toHaveText("The new direction was not saved. Try again.");
-    await expect(cards(octave)).toHaveCount(4);
+    await expect(cards(octave)).toHaveCount(5);
     await expectCamera(octave, before);
   });
   await octave.quit();
@@ -400,7 +419,7 @@ test("many directions stay light, and a narrow pane keeps what someone looks at"
   const roots = Array.from({ length: 36 }, (_, index) => ({ title: `Root ${index + 1}` }));
   await seed(octave, fixtureIds.diagnostics, [...roots, { title: "Child 1", from: "Root 2" }, { title: "Child 2", from: "Root 2" }, { title: "Grandchild", from: "Child 1" }, { title: "Child 3", from: "Root 30" }]);
   await toggle(octave).click();
-  await expect(cards(octave)).toHaveCount(40);
+  await expect(cards(octave)).toHaveCount(36);
 
   await test.step("only cards in sight have a page, and never more than 24", async () => {
     await expect.poll(() => frames(octave).count()).toBeGreaterThan(0);
@@ -411,22 +430,20 @@ test("many directions stay light, and a narrow pane keeps what someone looks at"
     }
     await window.keyboard.press("0");
     await camera(octave);
-    for (const label of ["A1", "F1", "AJ1", "AN1"]) await expectInCanvas(octave, label);
+    for (const label of ["A1", "F1", "AJ1"]) await expectInCanvas(octave, label);
     await expect(frames(octave)).toHaveCount(24);
     await picture(octave, "73-canvas-many");
   });
 
-  await test.step("Current brings back the current card in a size that can be read", async () => {
-    await button(octave, "Current").click();
-    await expectInCanvas(octave, "AN1");
-    expect((await camera(octave)).scale).toBeGreaterThanOrEqual(0.75);
-    await expect(card(octave, "AN1").frameLocator("iframe").locator("h1")).toHaveText("Child 3");
+  await test.step("a pinch goes to one card, and only what is around it keeps a page", async () => {
+    for (let step = 0; step < 12 && (await camera(octave)).scale < 0.75; step += 1) await pinch(octave, await middleOf(card(octave, "AJ1")), -40);
+    await expect(card(octave, "AJ1").frameLocator("iframe").locator("h1")).toHaveText("Root 36");
     await expect.poll(() => frames(octave).count()).toBeLessThan(20);
   });
 
   await test.step("the divider and the window change the edges and not the middle", async () => {
     const offset = async () => {
-      const [at, area] = [await middleOf(card(octave, "AN1")), await middleOf(canvas(octave))];
+      const [at, area] = [await middleOf(card(octave, "AJ1")), await middleOf(canvas(octave))];
       return { x: at.x - area.x, y: at.y - area.y };
     };
     const [before, scale] = [await offset(), (await camera(octave)).scale];
@@ -459,8 +476,8 @@ test("many directions stay light, and a narrow pane keeps what someone looks at"
       }
     };
     const isAllInReach = async () => {
-      for (const control of [octave.message, button(octave, "Current"), inStudio(octave, /^Fit all/), inStudio(octave, "Zoom in"), inStudio(octave, "Zoom out"), inStudio(octave, /^Back to/), inStudio(octave, "Close Design Studio")]) await expect(control).toBeInViewport({ ratio: 1 });
-      await fits([/^Fit all/, "Current", "Zoom in", "Add a design", /^Back to/, "Close Design Studio"]);
+      for (const control of [octave.message, inStudio(octave, /^Handoff · /), inStudio(octave, /^Fit all/), inStudio(octave, "Zoom in"), inStudio(octave, "Zoom out"), inStudio(octave, "Preview"), inStudio(octave, "Close Design Studio")]) await expect(control).toBeInViewport({ ratio: 1 });
+      await fits([/^Fit all/, /^Handoff · /, "Show history", "Zoom in", "Add a design", "Preview", "Close Design Studio"]);
     };
     await isAllInReach();
     await window.keyboard.press("0");
@@ -470,10 +487,8 @@ test("many directions stay light, and a narrow pane keeps what someone looks at"
     await drag(octave, await middleOf(divider), 400, 0);
     await expect.poll(async () => (await studio(octave).boundingBox())!.width).toBeCloseTo(280, 0);
     await isAllInReach();
-    await button(octave, "Current").click();
-    await expectInCanvas(octave, "AN1");
     await picture(octave, "76-canvas-narrowest");
-    await inStudio(octave, "Open AN1, Child 3").click();
+    await window.keyboard.press("v");
     await expect(preview(octave, "AN1").getByRole("heading")).toHaveText("Child 3");
     await fits(["Canvas", "Close Design Studio", "Pane", "Phone", "Approve AN1"]);
     await octave.screenshot("77-preview-narrowest");
@@ -497,10 +512,11 @@ test("the canvas follows a choice, a held key acts once, and a slow branch does 
   await toggle(octave).click();
 
   await test.step("the canvas marks what was chosen in the preview", async () => {
-    await inStudio(octave, "Open A1, One").click();
+    await inStudio(octave, "Show history").click();
+    await openCard(octave, "A1");
     await inStudio(octave, "Go to A2, the newest").click();
     await window.keyboard.press("v");
-    await expect(inStudio(octave, "Open A2, One again")).toHaveAttribute("aria-current", "true");
+    await expect(inStudio(octave, "Open A2, One again").first()).toHaveAttribute("aria-current", "true");
     await expect(inStudio(octave, "Open A1, One")).toHaveAttribute("aria-current", "false");
   });
 
@@ -515,11 +531,15 @@ test("the canvas follows a choice, a held key acts once, and a slow branch does 
     await window.keyboard.press("v");
     await inStudio(octave, "Canvas").focus();
     await hold();
-    await expect(cards(octave)).toHaveCount(3);
+    await expect(cards(octave)).toHaveText([/A2/, /A2.*In flow/, /A1/, /B1/]);
+    await expect(window.getByRole("dialog")).toHaveCount(0);
+    await inStudio(octave, "Fit all").click();
+    await camera(octave);
+    await inStudio(octave, "Arrange B1").click();
     await inStudio(octave, "Branch B1").focus();
     await hold();
     await expect(inStudio(octave, "Open C1, Two")).toBeFocused();
-    await expect(cards(octave)).toHaveCount(4);
+    await expect(cards(octave)).toHaveCount(6);
   });
 
   await test.step("a preview that was opened meanwhile stays", async () => {
@@ -532,14 +552,16 @@ test("the canvas follows a choice, a held key acts once, and a slow branch does 
         return result;
       });
     });
-    await inStudio(octave, "Branch A2").click();
-    await inStudio(octave, "Open B1, Two").click();
+    await window.keyboard.press("0");
+    await camera(octave);
+    await branch(octave, "A2");
+    await openCard(octave, "B1");
     await expect(preview(octave, "B1").getByRole("heading")).toHaveText("Two");
     await window.waitForTimeout(900);
     await expect(inStudio(octave, "Approve B1")).toBeVisible();
     await window.keyboard.press("v");
-    await expect(cards(octave)).toHaveCount(5);
-    await expect(card(octave, "D1")).toContainText("From A2");
+    await expect(inHistory(octave, "D1")).toBeVisible();
+    await expect(canvas(octave)).toContainText("Alternative from A2");
   });
   await octave.quit();
 });

@@ -1,44 +1,104 @@
 .studio .canvas-toggle { height: 30px; padding: 0 8px; }
-.canvas-count { flex: none; font-size: 12px; color: var(--sub); }
 
 /* `clip` and not `hidden`: the focus would scroll a hidden overflow, and the camera would not know. */
 .canvas { flex: 1; min-height: 0; position: relative; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; border-block: 1px solid var(--line); background: var(--side) radial-gradient(#d9dbea 1px, transparent 1.5px) 0 0 / 20px 20px; }
 .canvas[data-panning], .canvas[data-panning] * { cursor: grabbing !important; }
 .canvas-tree { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .canvas-tree[data-gliding] { transition: transform 220ms var(--ease-out); }
-.canvas-lines { position: absolute; top: 0; left: 0; overflow: visible; }
-.canvas-lines path { fill: none; stroke: #a7a1d3; stroke-width: 2; stroke-linejoin: round; }
+/* Every place and size comes from flow-layout.ts. The spacing inside keeps to the same numbers. */
+.canvas-tree :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
+.canvas-tree :is(.flow-head, .flow-divider, .step-heading, .flow-link, .history-line, .history-relation) { position: absolute; }
+.canvas-tree .outline { border-radius: 8px; white-space: nowrap; }
+.canvas-tree small { font-size: 12px; color: var(--sub); }
+.flow-divider { background: #d5d4e4; }
+.flow-head { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.flow-head .outline { height: 36px; padding: 0 11px; min-width: 0; font-size: 14px; }
+.flow-head :is(span, h3) { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.flow-head small { flex: none; padding: 3px; background: var(--side); }
+.step-heading { display: flex; align-items: center; gap: 8px; }
+.step-heading i, .handoff-preview i { flex: none; width: 22px; border-radius: 50%; font: 600 12px/22px system-ui; text-align: center; color: var(--accent); background: #e6e2fc; }
+.step-heading h4 { min-width: 0; margin: 0; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; background: var(--side); }
+.step-heading .quiet { margin-left: auto; height: 22px; }
+@media (hover: hover) {
+  .canvas-tree li:not(:hover) > .step-heading > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
+}
 
-/* The size is in canvas-layout.ts as well. */
-.canvas-card { position: absolute; width: 240px; height: 240px; border-radius: 12px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 2px 8px #20213912; }
-.canvas-card:hover { box-shadow: 0 0 0 1px #b9bad3, 0 2px 8px #20213912; }
-.canvas-card[data-current] { box-shadow: 0 0 0 2px var(--accent), 0 2px 8px #20213912; }
-.canvas-card .card-open { width: 100%; height: 202px; padding: 8px 8px 0; display: grid; grid-template: 146px 1fr / minmax(0, 1fr); gap: 5px; text-align: left; border-radius: 12px; }
-.canvas-card .thumbnail { height: auto; margin: 0; }
-.canvas-card .no-thumbnail { flex: 1; display: grid; place-items: center; border-radius: 6px; font-size: 44px; font-weight: 650; color: #a7a1d3; background: var(--bubble); }
-.canvas-card .card-title { max-height: 40px; padding: 0 3px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-.canvas-card .card-title strong { margin-right: 3px; }
-.canvas-card .card-origin { position: absolute; z-index: 1; top: -11px; left: 14px; padding: 1px 9px; border: 1px solid #c9c5e6; border-radius: 11px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--accent); background: var(--paper); pointer-events: none; }
-.canvas-card .card-actions { height: 38px; padding: 0 5px 0 8px; display: flex; align-items: center; font-size: 12px; }
-.canvas-card .card-approved { height: 22px; padding: 0 8px 0 4px; display: flex; align-items: center; gap: 3px; border-radius: 11px; font-weight: 600; color: #fff; background: var(--accent); }
-.canvas-card .card-approved svg { width: 14px; height: 14px; }
-.canvas-card .card-branch { margin-left: auto; font-weight: 600; color: var(--accent); }
-.studio [aria-disabled="true"] { opacity: 0.35; cursor: default; }
+/* Above the words of the transitions, which would cut into its outline. */
+.canvas-card { position: absolute; z-index: 1; padding: 8px; border-radius: 13px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 3px 12px #20213910; }
+.canvas-card[data-pending] { box-shadow: 0 3px 12px #20213910; outline: 1.5px dashed #9d95ce; }
+.canvas-card[data-current] { box-shadow: 0 0 0 2px var(--accent), 0 3px 12px #20213910; outline: 0; }
+.canvas-card .card-open { width: 100%; padding: 0; display: block; text-align: left; border-radius: 7px; }
+.canvas-card .thumbnail { height: auto; margin: 0; aspect-ratio: 1.42; }
+.canvas-card .thumbnail .preview { border-radius: 7px; }
+.canvas-card .no-thumbnail { flex: 1; display: grid; place-items: center; border-radius: 7px; font-size: 32px; font-weight: 650; color: #a7a1d3; background: var(--bubble); }
+.card-caption { display: flex; align-items: flex-start; gap: 6px; padding: 10px 5px 5px; }
+.card-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 19px; overflow-wrap: anywhere; }
+.card-title strong { margin-right: 5px; color: var(--accent); }
+.card-actions { height: 30px; margin: 5px 2px 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.canvas-card .outline { flex: none; justify-content: center; height: 29px; padding: 0 7px; font-size: 12px; }
+.canvas-card .shared { flex: none; padding: 4px; border-radius: 6px; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--accent); background: #efeefe; }
+.approval { height: 29px; min-width: 0; padding: 0 8px; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; color: #fff; background: var(--accent); }
+.approval:hover:enabled { background: #49379a; }
+.approval.approved { color: var(--accent); background: #efecff; }
+.approval.approved:hover:enabled { background: #e6e2fc; }
 
-.studio .canvas-controls { gap: 4px; flex-wrap: nowrap; padding-block: 8px; font-size: 13px; }
-.canvas-controls small { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--sub); }
-.canvas-controls .quiet { flex: none; white-space: nowrap; font-weight: 550; }
-.canvas-controls output { min-width: 40px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--sub); }
+/* From the edge of one card to the edge of the next. */
+.flow-link::after { content: ""; position: absolute; inset: 0; background: #a49acf; clip-path: polygon(0 42%, 92% 42%, 92% 0, 100% 50%, 92% 100%, 92% 58%, 0 58%); }
+.flow-link :is(strong, small) { position: absolute; left: 0; width: 100%; padding: 2px 6px; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; text-align: center; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; text-wrap: balance; background: var(--side); }
+.flow-link strong { bottom: 13px; -webkit-line-clamp: 3; font-weight: 650; color: var(--accent); }
+.canvas-tree .flow-link small { top: 13px; -webkit-line-clamp: 7; color: #555568; }
+
+.history-line { border-left: 1.5px dashed #aaa3d0; }
+.canvas-tree .history-relation { height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.history-card .card-open { display: flex; align-items: center; }
+.history-card .thumbnail { flex: none; width: 50%; }
+.history-card .no-thumbnail { font-size: 18px; }
+.history-card .card-caption { flex: 1; min-width: 0; padding: 5px 8px; }
+.history-card .card-title { -webkit-line-clamp: 3; }
+.history-card .card-title strong { display: block; }
+.canvas-card .pick { width: 100%; height: 29px; margin-top: 6px; }
+
+/* Under each other, each picture has its title beside it. */
+.canvas:not([data-wide]) .card-open { display: flex; align-items: center; gap: 7px; }
+.canvas:not([data-wide]) .thumbnail { flex: none; width: 186px; }
+.canvas:not([data-wide]) .card-caption { flex: 1; min-width: 0; flex-direction: column; padding: 4px; }
+.canvas:not([data-wide]) .card-title { flex: none; max-width: 100%; -webkit-line-clamp: 4; }
+.canvas:not([data-wide]) .card-title strong { display: block; }
+.canvas:not([data-wide]) .history-card { display: flex; align-items: center; gap: 4px; }
+.canvas:not([data-wide]) .history-card .card-open { flex: 1; min-width: 0; width: auto; }
+.canvas:not([data-wide]) .history-card .thumbnail { width: 64px; }
+.canvas:not([data-wide]) .history-card .card-title { -webkit-line-clamp: 3; font-size: 12px; line-height: 18px; }
+.canvas:not([data-wide]) .pick { width: auto; min-width: 100px; margin: 0; }
+.canvas:not([data-wide]) .flow-link::after { left: calc(50% - 5px); right: auto; width: 10px; clip-path: polygon(40% 0, 60% 0, 60% calc(100% - 9px), 100% calc(100% - 9px), 50% 100%, 0 calc(100% - 9px), 40% calc(100% - 9px)); }
+.canvas:not([data-wide]) .flow-link :is(strong, small) { top: 50%; bottom: auto; width: 155px; -webkit-line-clamp: 4; transform: translateY(-50%); }
+.canvas:not([data-wide]) .flow-link strong { left: auto; right: calc(50% + 10px); text-align: right; }
+.canvas:not([data-wide]) .flow-link small { left: calc(50% + 10px); text-align: left; }
+
+.studio [aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.studio .canvas-header .outline { height: 31px; padding: 0 9px; border-radius: 8px; font-size: 12px; }
+.studio :is(.canvas-header, .canvas-controls) { background: var(--paper); }
+.canvas-header h2 { font-size: 14px; }
+.canvas-header h2 small { margin-left: 5px; font-size: 12px; font-weight: 600; color: var(--sub); }
+.canvas-header [aria-pressed="true"] { color: var(--accent); background: #efecff; }
+.flow-choice { min-width: 0; max-width: 180px; }
+.flow-choice .select.compact { max-width: 100%; height: 31px; padding: 0 8px; border: 1px solid #dddde7; background: var(--paper); font-size: 13px; }
+
+.studio .canvas-controls { gap: 5px; flex-wrap: nowrap; padding: 11px 16px; border-bottom: 0; }
+.canvas-controls .outline { flex: none; height: 31px; padding: 0 9px; border-radius: 8px; font-size: 12px; white-space: nowrap; }
+.canvas-controls .handoff-count { flex: 0 1 auto; min-width: 0; margin-right: auto; display: block; overflow: hidden; text-overflow: ellipsis; }
+.canvas-controls output { width: 42px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Over the canvas, so its size does not change with a message. */
 .canvas-controls + .studio-notice { position: absolute; z-index: 2; inset: auto 12px 60px; padding: 8px 12px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 4px 16px #20213924; }
 
 .studio { container: studio / inline-size; position: relative; }
 @container studio (max-width: 540px) {
-  .canvas-toggle span, .canvas-count { display: none; }
+  .canvas-toggle span { display: none; }
+  /* The choices get a line of their own, and the title keeps its place beside the buttons of the pane. */
+  .studio > .canvas-header { height: auto; padding-block: 10px; flex-wrap: wrap; }
+  .studio > .canvas-header h2 { flex: 1 0 calc(100% - 90px); }
+  .canvas-header > :is(.flow-choice, .outline) { order: 1; }
 }
 @container studio (max-width: 470px) {
-  .canvas-controls small { display: none; }
-  .studio .canvas-controls { justify-content: center; }
   .viewports + .canvas-toggle kbd { display: none; }
 }
 @container studio (max-width: 560px) {
@@ -55,17 +115,28 @@
   .studio .viewports button { flex: 1; }
 }
 @container studio (max-width: 380px) {
-  .canvas-controls kbd { display: none; }
+  .studio .canvas-controls { padding-inline: 8px; gap: 3px; }
+  .canvas-controls .outline { padding: 0 6px; font-size: 11px; }
+  .canvas-controls output { width: 34px; }
 }
 
-.studio-flows { flex: none; max-height: 36%; overflow: auto; padding: 0 14px 10px; font-size: 13px; border-bottom: 1px solid var(--line); }
-.studio-flows button[aria-pressed=true], .flow-transition strong { color: var(--accent); }
-.flow-steps, .flow-step { display: flex; align-items: center; gap: 12px; }
-.flow-steps { overflow: auto; padding: 6px 0; }
-.flow-step { flex: none; }
-.flow-step > div:first-child { display: grid; grid-template-columns: 24px minmax(86px, 145px) 24px; align-items: center; background: white; border: 1px solid #dedff0; border-radius: 9px; padding: 4px; text-align: center; }
-.flow-step button { padding: 3px; font-size: 17px; }
-.flow-step .flow-title { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.flow-step small, .flow-step > div > :nth-child(5) { grid-column: 1 / -1; color: var(--sub); font-size: 12px; margin: 3px; min-width: 0; }
-.flow-transition { width: 145px; line-height: 1.4; color: var(--sub); overflow-wrap: anywhere; }
-.flow-transition strong { display: block; }
+/* Dialogs over the canvas. */
+.dialog.step-preview, .dialog.handoff-preview { padding: 18px; border-radius: 15px; box-shadow: 0 16px 70px #17133c33; font-size: 13px; }
+.dialog.step-preview { width: min(590px, 96vw); overflow: visible auto; }
+.dialog.handoff-preview { width: min(590px, 96vw); }
+.dialog.step-preview::backdrop, .dialog.handoff-preview::backdrop { background: #231e4159; }
+:is(.step-preview, .handoff-preview) header { min-height: 34px; padding-right: 40px; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+:is(.step-preview, .handoff-preview) header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-preview header .quiet { flex: none; font-size: 13px; color: var(--accent); }
+.step-page { margin: 16px 0; aspect-ratio: 1.42; max-height: calc(100vh - 210px); width: 100%; display: flex; flex-direction: column; }
+.step-page .preview { margin: 0; border-radius: 7px; }
+.step-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.step-controls :is(.outline, .approval) { height: 34px; padding: 0 11px; font-size: 13px; }
+.step-controls .forward { margin-left: auto; max-width: 60%; display: flex; align-items: center; gap: 4px; }
+.step-controls .forward span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.handoff-preview p { color: #625f72; }
+.dialog.handoff-preview h3 { margin: 19px 0 7px; font-size: 14px; color: inherit; }
+.handoff-preview ol { margin: 0; padding: 0; list-style: none; }
+.handoff-preview li { min-height: 46px; padding: 8px 0; display: flex; align-items: center; gap: 8px; border-top: 1px solid #e8e7ee; }
+.handoff-preview li strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.handoff-preview li small { flex: none; font-size: 12px; color: #925911; }

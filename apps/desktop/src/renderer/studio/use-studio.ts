@@ -15,6 +15,8 @@ export type Viewport = "pane" | "desktop" | "phone";
 
 interface View extends Look {
   flow?: string | undefined;
+  /** The steps of the canvas whose designs are all shown. */
+  openHistories?: readonly string[];
   replyRunId?: string | undefined;
   /** Kept while another pane or discussion is open. */
   pasted?: string;
@@ -138,6 +140,10 @@ export function useStudio({ panes }: StudioOptions) {
     showRevision: (discussionId: string) => change(discussionId, { screen: "revision" }),
     /** What each discussion looked at in its canvas, until the window reloads. */
     canvases,
+    /** What the next message is about, without leaving the canvas. */
+    select: (revision: DesignRevision) => change(revision.discussionId, { revisionId: revision.id }),
+    setHistories: (discussionId: string, change: (open: readonly string[]) => readonly string[]) =>
+      setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], openHistories: change(current[discussionId]?.openHistories ?? []) } })),
     focusFlow: (discussionId: string, flow?: string) => change(discussionId, { flow }),
     organize: (revision: DesignRevision, operation: string, target = "") =>
       once(async () => {
