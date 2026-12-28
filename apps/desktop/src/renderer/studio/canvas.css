@@ -111,18 +111,30 @@
 
 /* Dialogs over the canvas. */
 .dialog.step-preview, .dialog.handoff-preview { padding: 18px; border-radius: 15px; box-shadow: 0 16px 70px #17133c33; font-size: 13px; }
-.dialog.step-preview { width: min(590px, 96vw); overflow: visible auto; }
+/* As large as the window allows, so its size never depends on the step. The screen gets what the header and the controls leave. */
+.dialog.step-preview { --margin: clamp(12px, 5.4vmin, 40px); width: calc(100vw - 2 * var(--margin)); height: calc(100vh - 2 * var(--margin)); max-width: none; max-height: none; gap: 16px; }
+.dialog.step-preview[open] { display: flex; }
 .dialog.handoff-preview { width: min(590px, 96vw); }
 .dialog.step-preview::backdrop, .dialog.handoff-preview::backdrop { background: #231e4159; }
 :is(.step-preview, .handoff-preview) header { min-height: 34px; padding-right: 40px; display: flex; align-items: center; gap: 10px; font-size: 14px; }
 :is(.step-preview, .handoff-preview) header strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-preview header .quiet { flex: none; font-size: 13px; color: var(--accent); }
-.step-page { margin: 16px 0; aspect-ratio: 1.42; max-height: calc(100vh - 210px); width: 100%; display: flex; flex-direction: column; }
+.step-preview > :is(header, .step-controls) { flex: none; }
+/* On the line of the header. */
+.dialog.step-preview .close { top: 21px; }
+/* In a window that is zoomed in far, the dialog scrolls before the screen gets too small to see. */
+.step-page { flex: 1 0 120px; display: flex; flex-direction: column; }
 .step-page .preview { margin: 0; border-radius: 7px; }
 .step-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .step-controls :is(.outline, .approval) { height: 34px; padding: 0 11px; font-size: 13px; }
 .step-controls .forward { margin-left: auto; max-width: 60%; display: flex; align-items: center; gap: 4px; }
 .step-controls .forward span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 620px) {
+  .dialog.step-preview { gap: 9px; padding: 10px; }
+  .dialog.step-preview .close { top: 13px; right: 8px; }
+  .step-controls { gap: 5px; }
+  .step-controls :is(.outline, .approval) { padding: 0 7px; font-size: 12px; }
+}
 .handoff-preview p { color: #625f72; }
 .dialog.handoff-preview h3 { margin: 19px 0 7px; font-size: 14px; color: inherit; }
 .handoff-preview ol { margin: 0; padding: 0; list-style: none; }

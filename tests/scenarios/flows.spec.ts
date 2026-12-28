@@ -363,3 +363,76 @@ test("a focused flow keeps every choice, and the order and the groups survive a 
   });
   await again.quit();
 });
+
+test("the step preview fills the window up to its margin, and keeps its size from step to step", async ({ lab }) => {
+  const octave = await openFlows(lab, "roomy", 1100);
+  const { page } = octave;
+  const fit = async (width: number, height: number) => {
+    await octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
+    await expect.poll(() => page.evaluate("[innerWidth, innerHeight]")).toEqual([width, height]);
+  };
+  await fit(1340, 812);
+  await card(flow(octave, run), "A2").getByRole("button", { name: /^Open A2,/ }).click();
+  const preview = page.locator("dialog.step-preview");
+  const screen = preview.locator(".step-page");
+  /** The dialog grows a little while it opens. */
+  const still = () => expect.poll(() => preview.evaluate((element) => element.getAnimations().length)).toBe(0);
+  const expectMargin = async (width: number, height: number, margin: number) => {
+    await still();
+    const box = await boxOf(preview);
+    for (const [actual, expected] of [[box.x, margin], [box.y, margin], [width - box.x - box.width, margin], [height - box.y - box.height, margin]]) expect(actual).toBeCloseTo(expected!, 0);
+  };
+  const expectHeaderLine = async () => {
+    const [full, close] = [await boxOf(preview.getByRole("button", { name: "Full preview ↗" })), await boxOf(preview.locator(".close"))];
+    expect(close.y + close.height / 2).toBeCloseTo(full.y + full.height / 2, 0);
+    expect(full.x + full.width).toBeLessThanOrEqual(close.x);
+  };
+  await still();
+  await octave.screenshot("step-preview-1340");
+  await expectHeaderLine();
+  await expectMargin(1340, 812, 40);
+
+  await test.step("the screen has more room than the 590 px dialog gave it, both ways", async () => {
+    const { width, height } = await boxOf(screen);
+    expect(width).toBeGreaterThan(554);
+    expect(height).toBeGreaterThan(391);
+  });
+
+  await test.step("every step has the same size", async () => {
+    const [outer, inner] = [await boxOf(preview), await boxOf(screen)];
+    for (const [action, label] of [["Run now →", "B1"], ["Open run →", "D1"], ["← Back", "B1"], ["← Back", "A2"]] as const) {
+      await preview.getByRole("button", { name: action }).click();
+      await expect(dialog(octave, `Preview of ${label}`)).toBeVisible();
+      expect([await boxOf(preview), await boxOf(screen)]).toEqual([outer, inner]);
+    }
+  });
+
+  await test.step("a resize goes to the screen, and the header and the controls stay in view", async () => {
+    // The last one is the smallest window that Octave allows.
+    for (const [width, height, margin] of [[1800, 1000, 40], [900, 640, 34.56], [760, 480, 25.92]] as const) {
+      await fit(width, height);
+      await expectMargin(width, height, margin);
+      const [outer, inner] = [await boxOf(preview), await boxOf(screen)];
+      expect(inner.width).toBeCloseTo(outer.width - 36, 0);
+      // Padding, header, controls and the space between them.
+      expect(inner.height).toBeCloseTo(outer.height - 136, 0);
+      for (const part of ["header", ".step-controls", ".close"]) await expect(preview.locator(part)).toBeInViewport({ ratio: 1 });
+      expect(await preview.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+      const frame = page.locator('iframe[title="Preview of A2"]');
+      await expect.poll(async () => Math.abs((await boxOf(frame)).height - inner.height)).toBeLessThan(1);
+      await octave.screenshot(`step-preview-${width}`);
+    }
+  });
+
+  await test.step("zoomed in, the header and the controls still have their place", async () => {
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.setZoomFactor(1.5));
+    await expect.poll(() => page.evaluate<number>("innerWidth")).toBeLessThan(510);
+    await still();
+    const box = await boxOf(preview);
+    expect(box.x).toBeCloseTo(17.28, 0);
+    for (const part of ["header", ".step-controls", ".close"]) await expect(preview.locator(part)).toBeInViewport({ ratio: 1 });
+    expect(await preview.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    await expectHeaderLine();
+  });
+  await octave.quit();
+});
