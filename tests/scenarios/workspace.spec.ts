@@ -963,8 +963,18 @@ for (const place of ["New Discussion", "the session composer"] as const) {
     expect(await names()).toEqual(["wide.png", "tall.png", "shape.svg"]);
     await expect(open("broken.png")).toHaveCount(0);
     await expect(remove("broken.png")).toBeVisible();
-    await expectUnclipped(area.locator(".attachment-list"));
-    await shot("thumbnails");
+    await expectUnclipped(area.locator(".attachment-list .images"));
+    await test.step("other files stand below all images, whatever the order they came in", async () => {
+      await give(prompt, "paste", "late.png");
+      await expect(area.locator(".images .attachment-image img")).toHaveCount(4);
+      await expect(area.locator(".files button")).toHaveText(["broken.png", "notes.txt"]);
+      const images = (await area.locator(".images .attachment-image").last().boundingBox())!;
+      expect((await area.locator(".files button").first().boundingBox())!.y).toBeGreaterThanOrEqual(images.y + images.height);
+      await shot("thumbnails");
+      await remove("late.png").click();
+      expect(await names()).toEqual(["wide.png", "tall.png", "shape.svg"]);
+      await expect(area.locator(".files button")).toHaveText(["broken.png", "notes.txt"]);
+    });
     await open("wide.png").hover();
     await shot("hover");
 
@@ -1013,10 +1023,11 @@ for (const place of ["New Discussion", "the session composer"] as const) {
       await expect(open(`more-${index}.png`)).toBeVisible();
     }
     await expect(area.locator(".attachment-image img")).toHaveCount(14);
-    await expectUnclipped(area.locator(".attachment-list"));
+    await expectUnclipped(area.locator(".attachment-list .images"));
     await shot("many");
     await page.setViewportSize({ width: 480, height: 620 });
-    await expectUnclipped(area.locator(".attachment-list"));
+    await expectUnclipped(area.locator(".attachment-list .images"));
+    await expect(area.getByRole("button", { name: isNew ? "Create and send" : "Send", exact: !isNew })).toBeInViewport({ ratio: 1 });
     await shot("narrow");
     await page.setViewportSize({ width: 1280, height: 800 });
     for (let index = 0; index < 12; index += 1) await remove(`more-${index}.png`).click();
