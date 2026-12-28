@@ -33,6 +33,7 @@ import { Settings, type SettingsPage } from "./settings.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import "./updates/updates.css";
 import { useUpdateNotice } from "./updates/use-update-notice.ts";
+import { updateHint } from "./updates/update-words.ts";
 import { useUpdates } from "./updates/use-updates.ts";
 import { useWorkspace } from "./workspace.ts";
 
@@ -261,6 +262,7 @@ export function App() {
         initialWidth={workspace?.sidebarWidth ?? sidebarWidths.initial}
         instance={instance}
         updateNotice={updateNotice}
+        updateHint={updates && updateHint(updates.state, updates.comparison)}
         workspace={workspace}
         selectedId={ideasProject || pageProject ? undefined : selectedId}
         projectId={pageProject?.id ?? ideasProject?.id ?? project?.id}

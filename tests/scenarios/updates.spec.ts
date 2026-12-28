@@ -17,6 +17,53 @@ test("Settings compares the build with main, follows a rebuild, and the new app 
   const { page } = octave;
   const dialog = page.getByRole("dialog", { name: "Settings" });
   const notice = page.locator(openNotice);
+  const shortcut = page.getByRole("button", { name: "Update available · 2 commits" });
+
+  await test.step("the shortcut beside Settings leads to Updates and starts nothing", async () => {
+    const settings = page.getByRole("button", { name: "Settings", exact: true });
+    const tip = (button: string) => page.evaluate<string>(`getComputedStyle(document.querySelector("${button}"), "::after").content`);
+    await expect(shortcut).toBeVisible();
+    await octave.screenshot("update-shortcut");
+    const [left, right] = [(await shortcut.boundingBox())!, (await settings.boundingBox())!];
+    expect(left.y).toBe(right.y);
+    expect(right.x - left.x - left.width).toBe(2);
+    expect(await tip(".open-updates")).toBe("none");
+    await shortcut.hover();
+    expect(await tip(".open-updates")).toBe('"Update available · 2 commits"');
+    await octave.screenshot("update-shortcut-hover");
+    await page.evaluate("void (document.querySelector('.sidebar').style.width = '200px')");
+    await shortcut.hover();
+    expect(await tip(".open-updates")).toBe('"Update available · 2 commits"');
+    const edge = (await page.getByRole("button", { name: /New discussion/ }).boundingBox())!;
+    const last = (await settings.boundingBox())!;
+    expect(last.x + last.width).toBeLessThanOrEqual(edge.x + edge.width);
+    const tipLeft = await page.evaluate<number>(`(() => {
+      const button = document.querySelector(".open-updates"), tip = getComputedStyle(button, "::after");
+      const width = ["width", "paddingLeft", "paddingRight"].reduce((sum, name) => sum + parseFloat(tip[name]), 0);
+      return button.getBoundingClientRect().right - parseFloat(tip.right) - (tip.boxSizing === "border-box" ? parseFloat(tip.width) : width);
+    })()`);
+    expect(tipLeft).toBeGreaterThanOrEqual(0);
+    await octave.screenshot("update-shortcut-narrow");
+    await page.evaluate("void (document.querySelector('.sidebar').style.width = '246px')");
+    await page.mouse.move(600, 400);
+    expect(await tip(".open-updates")).toBe("none");
+    await settings.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(shortcut).toBeFocused();
+    expect(await tip(".open-updates")).toBe('"Update available · 2 commits"');
+    await octave.screenshot("update-shortcut-focus");
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("heading", { name: "Updates" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /Rebuild & Restart/ })).toBeEnabled();
+    expect(demo.hasStarted()).toBe(false);
+    await octave.screenshot("update-shortcut-opened");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await settings.click();
+    await expect(dialog.getByRole("heading", { name: "Agents" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
 
   // The menu gets every key that the page leaves alone, also the one that an open overlay has just blocked.
   await page.keyboard.press("ControlOrMeta+n");
@@ -48,6 +95,7 @@ test("Settings compares the build with main, follows a rebuild, and the new app 
 
   await page.keyboard.press("Escape");
   await expect(notice).toHaveText("Building Octave…");
+  await expect(page.locator(".open-updates")).toHaveCount(0);
   await octave.message.fill("Still writing");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Workspace" }).locator(openNotice)).toHaveCount(1);
@@ -64,6 +112,7 @@ test("Settings compares the build with main, follows a rebuild, and the new app 
   const nextNotice = next.page.locator(openNotice);
   await expect(nextNotice).toHaveText("Octave is up to date");
   await expect(next.message).toHaveValue("Still writing");
+  await expect(next.page.locator(".open-updates")).toHaveCount(0);
   demo.go("end");
   await next.screenshot("update-sidebar-restarted");
   await expect(nextNotice).toHaveCount(0);

@@ -8,6 +8,7 @@ import { replaceApp } from "../../../tools/update-app.ts";
 import { parseLaunch } from "../src/main/launch.ts";
 import { readUpdate, writeUpdate, type UpdateRecord } from "../src/main/update-record.ts";
 import { Updates } from "../src/main/updates.ts";
+import { updateHint } from "../src/renderer/updates/update-words.ts";
 
 let folder: string;
 let demo: ReturnType<typeof updateCheckout>;
@@ -51,6 +52,20 @@ test("the comparison names what main has and the installed build does not", asyn
   expect(await compare("0123456789")).toMatchObject({ relation: "different", commits: [] });
   demo.git("merge", "--quiet", "--no-ff", "-m", "Merge topic", "topic");
   expect((await compare()).commits.map(({ subject }) => subject)).not.toContain("Merge topic");
+});
+
+test("the shortcut counts the commits when it can, and is gone when there is nothing to do", () => {
+  const comparison = { installed: "a", main: "b", relation: "ahead" as const, ahead: 3, commits: [], problem: null };
+  const idle = { status: "idle" } as const;
+  expect(updateHint(idle, comparison)).toBe("Update available · 3 commits");
+  expect(updateHint(idle, { ...comparison, ahead: 1 })).toBe("Update available · 1 commit");
+  expect(updateHint(idle, { ...comparison, ahead: 0 })).toBe("Update available");
+  expect(updateHint(idle, { ...comparison, relation: "different", ahead: 0 })).toBe("Update available");
+  expect(updateHint({ status: "failed", message: "Broken", hasLog: true }, comparison)).toBe("Update available · 3 commits");
+  expect(updateHint(idle, { ...comparison, relation: "same", ahead: 0 })).toBeUndefined();
+  expect(updateHint(idle, { ...comparison, main: null })).toBeUndefined();
+  expect(updateHint(idle, undefined)).toBeUndefined();
+  expect(updateHint({ status: "running", phase: "building", revision: "b" }, comparison)).toBeUndefined();
 });
 
 test("a checkout that cannot be built says why, and nothing starts", async () => {

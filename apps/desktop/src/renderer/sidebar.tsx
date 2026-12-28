@@ -18,6 +18,8 @@ interface SidebarProps {
   initialWidth: number;
   instance: InstanceSummary;
   updateNotice: UpdateState | undefined;
+  /** Undefined when there is no update. */
+  updateHint: string | undefined;
   workspace: WorkspaceSnapshot | undefined;
   selectedId: string | undefined;
   /** The project on screen, when it is not the one of the selected discussion. */
@@ -34,7 +36,7 @@ interface SidebarProps {
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, updateNotice, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, showingProject, onProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, updateNotice, updateHint, workspace, selectedId, projectId, unread, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, showingProject, onProject, onIdeas, onQuickFix }: SidebarProps) {
   const { width, dividerProps } = useResizableWidth({ label: "Resize sidebar", initial: initialWidth, limits: sidebarWidths, side: "left", save: (next) => window.octave.saveSidebarWidth(next) });
   const { projects = [], implementations = [] } = workspace ?? {};
   const discussions = workspace?.discussions.filter(({ closedAt }) => closedAt === null) ?? [];
@@ -104,9 +106,16 @@ export function Sidebar({ initialWidth, instance, updateNotice, workspace, selec
         <div className="brand">
           <img src={mark} alt="" width="36" height="22" />
           Octave
-          <button className="open-settings" aria-label="Settings" data-tip={`Settings   ${label(settingsKey)}`} aria-keyshortcuts={ariaKeys(settingsKey)} disabled={!workspace} onClick={() => onSettings({ section: "agents" })}>
-            <Icon name="settings" />
-          </button>
+          <div className="brand-actions">
+            {updateHint && (
+              <button className="open-updates" aria-label={updateHint} data-tip={updateHint} disabled={!workspace} onClick={() => onSettings({ section: "updates" })}>
+                <Icon name="update" />
+              </button>
+            )}
+            <button className="open-settings" aria-label="Settings" data-tip={`Settings   ${label(settingsKey)}`} aria-keyshortcuts={ariaKeys(settingsKey)} disabled={!workspace} onClick={() => onSettings({ section: "agents" })}>
+              <Icon name="settings" />
+            </button>
+          </div>
         </div>
         <button ref={newButton} className="new-discussion" aria-keyshortcuts={ariaKeys(newDiscussion)} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
           <span><span aria-hidden>＋</span> New discussion</span> <small aria-hidden="true">{shortcut}</small>
