@@ -90,10 +90,8 @@
 .linked-notes footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 14px 14px 20px; font-size: 12px; color: var(--sub); }
 .linked-notes footer > :first-child { flex: 1 0 auto; }
 
-/* A narrow header keeps the number and drops the word. */
-.conversation, .ideas { container-type: inline-size; }
+.ideas { container-type: inline-size; }
 @container (max-width: 640px) {
-  .conversation header .suggestions-button span { display: none; }
   .idea-list { padding-inline: 28px 16px; }
   .idea-filters { flex-wrap: wrap; gap: 12px; }
   .idea-filters label { order: -1; width: 100%; }

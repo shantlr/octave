@@ -9,12 +9,6 @@
 .repositories li small { display: block; font-size: 11.5px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .repositories .outline { margin-top: 8px; height: 32px; }
 .comments .code-chip .changed { flex: none; font-weight: 550; color: var(--warning); }
-/* Beside the Design Studio in a small window, the header has room for its other buttons only. */
-.review-button svg { display: none; }
-@container (max-width: 480px) {
-  .review-button svg { display: block; }
-  .review-button span { display: none; }
-}
 /* Comments on code in a sent message. */
 .bubble.with-code { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .sent-comment { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }

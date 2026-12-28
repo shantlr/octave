@@ -39,7 +39,7 @@ export function Sources({ sources, discussions, disabled, onGoTo }: SourcesProps
 export function SuggestionsButton({ count, onOpen }: { count: number; onOpen: () => void }) {
   const label = `${count} ${count === 1 ? "suggestion" : "suggestions"}`;
   return (
-    <button type="button" className="outline suggestions-button" aria-label={label} title="Thoughts that messages put off for later" onClick={onOpen}>
+    <button type="button" className="outline header-action suggestions-button" aria-label={label} aria-description="Thoughts that messages put off for later" onClick={onOpen}>
       <Icon name="sparkle" /> {count} <span>{count === 1 ? "suggestion" : "suggestions"}</span>
     </button>
   );

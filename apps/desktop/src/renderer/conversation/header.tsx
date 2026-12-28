@@ -105,11 +105,12 @@ export function Header({ discussion, implementation, panes, isWorking, coreStopp
           </button>
         </>
       ) : (
-        <button className="outline" onClick={onIdeas}>
-          Ideas
+        <button className="outline header-action" aria-label="Ideas" onClick={onIdeas}>
+          <Icon name="idea" />
+          <span>Ideas</span>
         </button>
       )}
-      <button className="outline knowledge-button" aria-label="Knowledge" aria-pressed={panes.isOpen(discussion.id, "knowledge")} title="What the agent is told besides your message" onClick={() => panes.toggle(discussion.id, "knowledge")}>
+      <button className="outline header-action knowledge-button" aria-label="Knowledge" aria-pressed={panes.isOpen(discussion.id, "knowledge")} aria-description="What the agent is told besides your message" onClick={() => panes.toggle(discussion.id, "knowledge")}>
         <Icon name="knowledge" />
         <span>Knowledge</span>
       </button>
@@ -122,8 +123,9 @@ export function Header({ discussion, implementation, panes, isWorking, coreStopp
         onOpen={() => panes.toggle(discussion.id, "review")}
       />
       {!implementation && (
-        <button className="primary" disabled={coreStopped} onClick={onHandoff}>
-          Handoff
+        <button className="primary header-action" aria-label="Handoff" disabled={coreStopped} onClick={onHandoff}>
+          <Icon name="arrow" />
+          <span>Handoff</span>
         </button>
       )}
     </header>

@@ -13,7 +13,7 @@ export function ReviewButton({ discussion, repositories, implementation, disable
   // An implementation has only its own checkout, whatever the project names by now.
   if (implementation ? implementation.branch === null : !repositories.some(({ projectId }) => projectIds.includes(projectId))) return null;
   return (
-    <button className="outline review-button" aria-label="Review code" disabled={disabled} aria-expanded={isOpen} title="Review code" onClick={onOpen}>
+    <button className="outline header-action review-button" aria-label="Review code" disabled={disabled} aria-expanded={isOpen} onClick={onOpen}>
       <Icon name="code" />
       <span>Review code</span>
     </button>

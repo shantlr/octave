@@ -171,3 +171,77 @@ test("every pane slides alone, stands beside the discussion or over it, and leav
   });
   await octave.quit();
 });
+
+test("discussion header keeps actions beside the title as review resizes", async ({ lab }) => {
+  const octave = await lab.open("header");
+  const { page } = octave;
+  await resize(octave, 1560, 800);
+  const repository = createApp(join(lab.root, "app"));
+  await octave.app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+  }, repository);
+  await page.evaluate(async ([id, projectId, path]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.review.chooseRepository();
+    await bridge.review.saveRepositories(projectId, [path]);
+    await bridge.renameDiscussion(id, "Runner recovery");
+  }, [fixtureIds.diagnostics, fixtureIds.octave, repository] as const);
+  await octave.row("Octave", "Runner recovery").click();
+  await octave.message.fill("We could show the cost per project later.");
+  await octave.message.press("ControlOrMeta+Enter");
+  const header = page.locator(".conversation > header");
+  const action = (name: string) => header.getByRole("button", { name, exact: true });
+  const title = header.locator("strong");
+  const clipped = () => title.evaluate((node) => node.scrollWidth > node.clientWidth);
+  await expect(action("1 suggestion")).toBeVisible();
+  await action("Review code").click();
+  await paneSettled(page);
+  const divider = page.getByRole("separator", { name: "Resize review" });
+  const drag = async (width: number) => {
+    const box = (await header.boundingBox())!;
+    await divider.hover();
+    await page.mouse.down();
+    await page.mouse.move(box.x + width, box.y + 30);
+    await page.mouse.up();
+    await expect.poll(async () => (await header.boundingBox())!.width).toBe(width);
+  };
+  await drag(670);
+  expect(await clipped()).toBe(false);
+  await expect(action("1 suggestion")).toHaveText("1", { useInnerText: true });
+  const tooltip = (control: Locator) => control.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node, "::after").content);
+  for (const name of ["1 suggestion", "Ideas", "Knowledge", "Review code", "Handoff"]) {
+    const control = action(name);
+    await expect(control.locator("svg")).toBeVisible();
+    await control.hover();
+    expect(await tooltip(control)).toBe(JSON.stringify(name));
+  }
+  await octave.screenshot("header-compact");
+  await page.mouse.move(0, 0);
+  await action("Review code").press("Tab");
+  await expect(action("Handoff")).toBeFocused();
+  expect(await tooltip(action("Handoff"))).toBe(JSON.stringify("Handoff"));
+  await drag(850);
+  await expect(action("Handoff").locator("span")).toBeVisible();
+  await button("Discussion menu")(octave).click();
+  await button("Rename")(octave).click();
+  const rename = page.getByRole("textbox", { name: "Discussion name" });
+  await rename.fill("Runner recovery after a long interruption during a scheduled update");
+  await rename.press("Enter");
+  await expect(title).toHaveText("Runner recovery after a long interruption during a scheduled update");
+  const projectName = "A project with a particularly long name";
+  await page.evaluate(async ([id, name]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    const project = (await bridge.getWorkspace()).projects.find((item) => item.id === id)!;
+    await bridge.updateProject({ ...project, name });
+  }, [fixtureIds.octave, projectName] as const);
+  await expect(header.locator(".home")).toHaveText(projectName);
+  expect(await header.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await drag(320);
+  expect(await clipped()).toBe(true);
+  expect(await header.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await octave.screenshot("header-narrow");
+  await button("Close review")(octave).click();
+  await expect(action("Handoff").locator("span")).toBeVisible();
+  await octave.screenshot("header-wide");
+  await octave.quit();
+});
