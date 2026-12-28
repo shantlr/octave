@@ -224,12 +224,12 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
             {renderOption(current, true)}
           </div>
         )}
-        <details
-          open={isExpanded}
-          // The focused line can end up below the edge while the list grows.
-          onTransitionEnd={({ currentTarget }) => currentTarget.contains(document.activeElement) && document.activeElement!.scrollIntoView({ block: "nearest" })}
-        >
+        <details open={isExpanded}>
           <summary
+            // The focused line can end up below the edge while the list grows. The browser does not report the end of that
+            // growth, but the arrow here turns for just as long. Listening on the whole list would also catch the buttons,
+            // which fade under the pointer, and pull the list away from where the user scrolled it.
+            onTransitionEnd={({ currentTarget }) => currentTarget.parentElement!.contains(document.activeElement) && document.activeElement!.scrollIntoView({ block: "nearest" })}
             onClick={(event) => {
               event.preventDefault();
               setExpanded(!isExpanded);
