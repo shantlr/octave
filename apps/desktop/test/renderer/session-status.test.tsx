@@ -44,3 +44,23 @@ test("dropped work does not count for the group", () => {
   const { groupAgents } = look([run("one", "codex"), run("two", "claude-code")], [work("one"), work("two", { isDropped: true })]);
   expect(groupAgents.get("plan")).toBe("codex");
 });
+
+const merged = { completion: { status: "merged", cleanup: { state: "done" } } } as unknown as Partial<Implementation>;
+
+test.each([
+  ["merged work", [work("one", merged)], "Merged"],
+  ["dropped work", [work("one", { isDropped: true })], "Dropped"],
+  ["merged and open work", [work("one", merged), work("two")], "Open"],
+])("a follow-up beside %s shows until it ends", (_name, implementations, idle) => {
+  const working = look([run("plan", "codex")], implementations);
+  expect(working.summaries.get("plan")).toBe("Working");
+  expect(working.groupAgents.get("plan")).toBe("codex");
+  const offline = { ...run("plan", "codex"), outage: {} } as Run;
+  expect(look([offline], implementations).summaries.get("plan")).toBe("Offline");
+  expect(look([run("plan", "codex", "completed")], implementations).summaries.get("plan")).toBe(idle);
+});
+
+test("a question of an implementation comes before a follow-up in its discussion", () => {
+  const { summaries } = look([run("plan", "codex"), run("two", "codex")], [work("one", merged), work("two")], [{ discussionId: "two", status: "pending" } as PermissionRequest]);
+  expect(summaries.get("plan")).toBe("Question");
+});

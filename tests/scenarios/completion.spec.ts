@@ -272,6 +272,112 @@ test("from the settings of the repository to a merge, a clean folder and the nex
   await octave.quit();
 });
 
+test("a follow-up after the merge shows its agent at work, then the merge again", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root);
+  const { page } = octave;
+  const parent = octave.row("Octave", "Agent diagnostics");
+  const toggle = button(page, "Implementation sessions");
+  // Saved on every run, into a folder that Git ignores.
+  const sidebar = async (name: string) => {
+    await page.mouse.move(500, 300);
+    await page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/after-merge-${name}.png`, animations: "disabled" });
+  };
+  /** Each reply here has a Codex of its own, that goes on with the conversation. */
+  const send = async (id: string, text: string) => {
+    expect(await page.evaluate(([discussionId, submission, message]) =>
+    (globalThis as unknown as Window).octave.submitMessage(discussionId, submission, message, { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" }), [fixtureIds.diagnostics, id, text] as const)).toMatchObject({ status: "accepted" });
+    const codex = await agents.codex((received) => received.includes(text));
+    const turn = await codex.started(1);
+    codex.records(turn);
+    return { codex, turnId: turn.turnId };
+  };
+  const expectWorking = async () => {
+    const status = parent.locator('small[data-status="Working"]');
+    await expect(status).toBeVisible();
+    await expect(status).not.toHaveAttribute("aria-hidden", "true");
+    await expect(status.locator(":scope > svg")).toHaveCSS("animation-name", "turning");
+    await expect(status.getByRole("img", { name: "Codex", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(parent).not.toContainText("Merged");
+  };
+  const expectMerged = async () => {
+    await expect(parent.locator('small[data-status="Merged"]')).toBeVisible();
+    await expect(parent.locator('[data-status="Working"]')).toHaveCount(0);
+  };
+
+  await parent.click();
+  await button(page, "Discussion menu").click();
+  await button(page, "Quick fix…").click();
+  await page.getByRole("textbox", { name: "Goal" }).fill("Add a currency");
+  await button(page, "Start").click();
+  await work(agents, "Add a currency", (checkout) => void commit(checkout, { "src/currency.ts": "export const currency = \"EUR\";\n" }));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  await openReview(octave);
+  await button(page, "Direct local merge").click();
+  await button(page, "Merge into main").click();
+  await expect(completion(page)).toContainText("Merged into main");
+  await button(page, "Close review").click();
+  await expect(page.locator(".right-pane")).toHaveCount(0);
+  await parent.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expectMerged();
+  await sidebar("idle");
+
+  const first = await send("follow-up", "What comes next?");
+  await test.step("folded and unfolded", async () => {
+    await expectWorking();
+    await sidebar("folded");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expectWorking();
+    await expect(octave.row("Octave", "Add a currency")).toContainText("Merged");
+    await sidebar("unfolded");
+    await toggle.click();
+  });
+
+  await test.step("a question comes first, and the reply goes on after the answer", async () => {
+    const answer = first.codex.asks(first.turnId, "command");
+    await expect(parent).toContainText("Question");
+    await sidebar("question");
+    await octave.permission.getByRole("button", { name: /^Allow once/ }).click();
+    await answer;
+    await expectWorking();
+  });
+
+  await test.step("a reply that was not read is new, and then the merge shows again", async () => {
+    await octave.row("Octave", "Add a currency").evaluate((row) => (row as unknown as { click(): void }).click());
+    first.codex.says(first.turnId, "Prices.");
+    first.codex.completes(first.turnId);
+    await expect(parent).toContainText("New");
+    await sidebar("new");
+    await parent.click();
+    await expect(octave.reply.last()).toHaveText("Prices.");
+    if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
+    await expectMerged();
+  });
+
+  await test.step("the same when the merged implementation is closed, and a failure stays visible", async () => {
+    const { discussionId } = await implementationOf(octave);
+    await page.evaluate((id) => (globalThis as unknown as Window).octave.closeDiscussion(id), discussionId);
+    await expect(toggle).toHaveCount(0);
+    await expectMerged();
+    const second = await send("second", "And after that?");
+    await expectWorking();
+    await sidebar("closed");
+    second.codex.says(second.turnId, "Names.");
+    second.codex.completes(second.turnId);
+    await expectMerged();
+    await sidebar("closed-idle");
+    const third = await send("third", "And then?");
+    await expectWorking();
+    third.codex.fails(third.turnId, "other");
+    await expect(parent).toContainText("Failed");
+    await sidebar("failed");
+  });
+  await octave.quit();
+});
+
 test("a conflict goes back to the agent, and a cleanup that cannot finish waits without touching the merge", async ({ lab, agents }) => {
   test.setTimeout(300_000);
   const root = createShop(lab);

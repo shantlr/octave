@@ -1,5 +1,5 @@
 import { QuickAction } from "./quick-action.tsx";
-import { sessionStatus } from "./session-status.ts";
+import { isReplying, sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import { useShallow } from "zustand/react/shallow";
 import { useSessionSelection } from "./session-selection.tsx";
@@ -230,7 +230,8 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
   const summary = useWorkspaceStore(state => grouped && sessionStatus(state).summaries.get(discussion.id));
   const check = useWorkspaceStore(state => status === "Working" && sessionStatus(state).checks.get(discussion.id));
   const ownAttention = status === "Question" || status === "New" || status === "Failed";
-  const showSummary = !!summary && (!ownAttention || (collapsed === true && summary === "Question"));
+  // Unfolded, each session shows its own reply. Folded, the summary includes it.
+  const showSummary = !!summary && !(collapsed === false && isReplying(status)) && (!ownAttention || (collapsed === true && summary === "Question"));
   const label = showSummary && !check ? summary : status;
   const agentId = useWorkspaceStore(state => {
     if (label !== "Working") return undefined;
