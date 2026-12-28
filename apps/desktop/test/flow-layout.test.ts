@@ -35,8 +35,8 @@ const right = ({ x, width }: Rect) => x + width;
 const bottom = ({ y, height }: Rect) => y + height;
 const overlaps = (a: Rect, b: Rect) => a.x < right(b) && b.x < right(a) && a.y < bottom(b) && b.y < bottom(a);
 
-test("each arrow of a wide canvas runs from one card to the next, at the height of both pictures", () => {
-  const { flows } = layoutFlows(journeys().flows, { isWide: true, open: closed });
+test("each arrow of a horizontal flow runs from one card to the next, at the height of both pictures", () => {
+  const { flows } = layoutFlows(journeys().flows, { horizontal: true, open: closed });
   expect(flows.map(({ name, steps }) => [name, steps.map(({ revision, number }) => `${number} ${revision.id}`)])).toEqual([["Read", ["1 A2", "2 B1", "3 C1"]], ["File", ["1 B1", "2 E1"]]]);
   for (const { steps } of flows) {
     steps.forEach(({ card, link }, index) => {
@@ -51,10 +51,10 @@ test("each arrow of a wide canvas runs from one card to the next, at the height 
   expect(flows.map(({ steps }) => steps.find(({ revision }) => revision.id === "B1")!.step.action)).toEqual(["Reply", "Archive"]);
 });
 
-test("in a narrow canvas, each arrow runs down from one step to the next, below an open history", () => {
+test("in a vertical flow, each arrow runs down from one step to the next, below an open history", () => {
   const designs = journeys();
   for (const open of [closed, new Set([stepKey("Read", "A")])]) {
-    const [read] = layoutFlows(designs.flows, { isWide: false, open }).flows;
+    const [read] = layoutFlows(designs.flows, { horizontal: false, open }).flows;
     const [first, second] = read!.steps as [PlacedStep, PlacedStep];
     const above = first.history?.entries.at(-1)!.card ?? first.card;
     expect(first.link!.y - bottom(above)).toBe(first.history ? 31 : 0);
@@ -66,12 +66,12 @@ test("in a narrow canvas, each arrow runs down from one step to the next, below 
 test("a history opens beneath its step, and nothing beside or above it moves", () => {
   const designs = journeys();
   const key = stepKey("Read", "A");
-  for (const isWide of [true, false]) {
-    const [before, after] = [closed, new Set([key])].map((open) => layoutFlows(designs.flows, { isWide, open })) as [ReturnType<typeof layoutFlows>, ReturnType<typeof layoutFlows>];
+  for (const horizontal of [true, false]) {
+    const [before, after] = [closed, new Set([key])].map((open) => layoutFlows(designs.flows, { horizontal, open })) as [ReturnType<typeof layoutFlows>, ReturnType<typeof layoutFlows>];
     const cards = [...after.cards.values()];
     expect(cards.some((card, index) => cards.slice(index + 1).some((other) => overlaps(card, other)))).toBe(false);
     expect(after.cards.get(key)).toEqual(before.cards.get(key));
-    if (isWide) expect(after.flows[0]!.steps.map(({ card }) => card)).toEqual(before.flows[0]!.steps.map(({ card }) => card));
+    if (horizontal) expect(after.flows[0]!.steps.map(({ card }) => card)).toEqual(before.flows[0]!.steps.map(({ card }) => card));
     expect(after.flows[1]!.head.y).toBeGreaterThan(before.flows[1]!.head.y);
     expect(after.flows[0]!.steps[0]!.history!.entries.map(({ revision }) => revision.id)).toEqual(["D1", "A2", "A1"]);
     expect(after.size.height).toBeGreaterThanOrEqual(Math.max(...cards.map(bottom)));
@@ -86,7 +86,7 @@ test("the history says where each design came from, and a choice does not lose t
 });
 
 test("cards, headings and arrows keep their places to each other under every camera", () => {
-  const layout = layoutFlows(journeys().flows, { isWide: true, open: new Set([stepKey("Read", "A")]) });
+  const layout = layoutFlows(journeys().flows, { horizontal: true, open: new Set([stepKey("Read", "A")]) });
   const pane = { width: 1000, height: 700 };
   let camera = nextCamera(undefined, layout, pane);
   camera = zoomAt(panBy(camera, -130, 45, layout, pane), 0.6, { x: 300, y: 200 }, layout, pane);
@@ -98,7 +98,7 @@ test("cards, headings and arrows keep their places to each other under every cam
 test("an opened history leaves the camera alone, and another flow or direction starts anew", () => {
   const designs = journeys();
   const pane = { width: 1000, height: 400 };
-  const layout = (open: ReadonlySet<string>, focus?: string, isWide = true) => layoutFlows(designs.flows, { isWide, open, focus });
+  const layout = (open: ReadonlySet<string>, focus?: string, horizontal = true) => layoutFlows(designs.flows, { horizontal, open, focus });
   const before = layout(closed);
   // In the middle of the pane stands the second flow, which moves down.
   const seen: CanvasMemory = { camera: { x: 20, y: -380, scale: 1, fit: null, isGliding: false }, pane, layout: before };
@@ -110,7 +110,7 @@ test("an opened history leaves the camera alone, and another flow or direction s
 });
 
 test("a shared design has a place in every flow", () => {
-  const { cards } = layoutFlows(journeys().flows, { isWide: true, open: closed });
+  const { cards } = layoutFlows(journeys().flows, { horizontal: true, open: closed });
   expect([cards.has(stepKey("Read", "B")), cards.has(stepKey("File", "B")), cards.has(historyKey("Read", "A", "D1"))]).toEqual([true, true, false]);
 });
 

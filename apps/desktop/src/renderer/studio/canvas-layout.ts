@@ -1,7 +1,7 @@
 export const maxScale = 2;
 const minScale = 0.2;
 /** Below this, nobody can read the names. */
-const readableScale = 0.5;
+const readableScale = 0.65;
 /** Around everything in Fit all, and around a card that is brought into view. */
 const margin = 24;
 /** Around the first look. */
@@ -41,16 +41,17 @@ const centerOf = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, 
 const fitScale = (content: Size, pane: Size) => Math.max(0.01, Math.min((pane.width - 2 * margin) / content.width, (pane.height - 2 * margin) / content.height));
 const lookAt = (point: Point, scale: number, pane: Size): Camera => ({ x: pane.width / 2 - point.x * scale, y: pane.height / 2 - point.y * scale, scale, fit: null, isGliding: false });
 
-export function fitAll({ size }: CanvasLayout, pane: Size): Camera {
-  return { ...lookAt(centerOf({ x: 0, y: 0, ...size }), Math.min(1, fitScale(size, pane)), pane), fit: "all" };
+export function fitAll({ cards, size }: CanvasLayout, pane: Size): Camera {
+  const camera = lookAt(centerOf({ x: 0, y: 0, ...size }), Math.min(1, fitScale(size, pane)), pane);
+  return { ...camera, y: cards.size > 1 ? margin : camera.y, fit: "all" };
 }
 
 /** The whole width from the top, in a size that can be read. */
-export function firstLook({ size }: CanvasLayout, pane: Size): Camera {
+export function firstLook({ cards, size }: CanvasLayout, pane: Size): Camera {
   const scale = Math.max(readableScale, Math.min(1, (pane.width - 2 * side) / size.width));
   return {
     x: Math.max(side, (pane.width - size.width * scale) / 2),
-    y: Math.max(top, (pane.height - size.height * scale) / 2),
+    y: cards.size > 1 ? top : Math.max(top, (pane.height - size.height * scale) / 2),
     scale,
     fit: "start",
     isGliding: false,

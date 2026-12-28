@@ -3,15 +3,13 @@ import type { CanvasLayout, Rect } from "./canvas-layout.ts";
 
 type Flow = ReturnType<typeof designFlows>["flows"][number];
 
-/** From this width of the canvas, the screens of a flow stand side by side. Below it, they stand under each other. */
-export const wideFrom = 900;
-
 /** In pixels of the canvas at 100%. The styles keep to the same numbers. */
 const head = 36;
 const heading = 22;
-const wide = { card: { width: 250, height: 250 }, cardTop: 86, link: 145, entry: 124, end: 0 } as const;
-const narrow = { card: { width: 360, height: 182 }, cardTop: 82, link: 94, entry: 84, end: 15 } as const;
-/** What a second line of the title adds. In a narrow canvas, the title stands beside the picture and has room for it. */
+const cardTop = 86;
+const cardHeight = 250;
+const entryHeight = 124;
+/** What a second line of the title adds. */
 const secondLine = 19;
 const lineLength = 27;
 /** Where the arrow meets a card, in the middle of its picture and the space around it. */
@@ -47,7 +45,6 @@ export interface PlacedFlow {
 }
 
 export interface FlowLayout extends CanvasLayout {
-  isWide: boolean;
   flows: PlacedFlow[];
 }
 
@@ -67,12 +64,13 @@ export function historyOf({ options, current }: Flow["steps"][number]) {
  * Every flow in a row of its own, with its headings, screens, transitions and open histories.
  * Everything is part of one picture, so a camera moves all of it together.
  */
-export function layoutFlows(flows: readonly Flow[], { isWide, open, focus }: { isWide: boolean; open: ReadonlySet<string>; focus?: string | undefined }): FlowLayout {
-  const size = isWide ? wide : narrow;
+export function layoutFlows(flows: readonly Flow[], { horizontal, open, focus }: { horizontal: boolean; open: ReadonlySet<string>; focus?: string | undefined }): FlowLayout {
+  const cardWidth = horizontal ? 250 : 300;
+  const gap = horizontal ? 145 : 88;
   const cards = new Map<string, Rect>();
   const shown = focus === undefined ? flows : flows.filter(({ name }) => name === focus);
   const longest = Math.max(1, ...shown.map(({ steps }) => steps.length));
-  const width = isWide ? longest * (size.card.width + size.link) - size.link : size.card.width;
+  const width = horizontal ? longest * (cardWidth + gap) - gap : cardWidth;
   let bottom = 0;
 
   const placed = shown.map(({ name, steps }, index): PlacedFlow => {
@@ -81,8 +79,8 @@ export function layoutFlows(flows: readonly Flow[], { isWide, open, focus }: { i
     let [x, y] = [0, top + head + 16];
     const result = steps.map((step, position): PlacedStep => {
       const key = stepKey(name, step.id);
-      const isTall = isWide && step.current.title.length > lineLength;
-      const card = { x, y: y + size.cardTop - head - 16, width: size.card.width, height: size.card.height + (isTall ? secondLine : 0) };
+      const isTall = step.current.title.length > lineLength;
+      const card = { x, y: y + cardTop - head - 16, width: cardWidth, height: cardHeight + (isTall ? secondLine : 0) };
       cards.set(key, card);
       const placedHeading = { x, y, width: card.width, height: heading };
       let end = card.y + card.height;
@@ -91,24 +89,24 @@ export function layoutFlows(flows: readonly Flow[], { isWide, open, focus }: { i
       if (open.has(key) && step.options.length > 1) {
         let next = end + branch.top;
         const entries = historyOf(step).map((revision): PlacedDesign => {
-          const entry = { x: x + branch.inset, y: next + branch.label, width: card.width - branch.inset, height: size.entry };
+          const entry = { x: x + branch.inset, y: next + branch.label, width: card.width - branch.inset, height: entryHeight };
           const entryKey = historyKey(name, step.id, revision.id);
           cards.set(entryKey, entry);
           next = entry.y + entry.height + branch.gap;
           return { key: entryKey, revision, card: entry };
         });
         history = { line: { x: x + branch.left, y: end, width: 0, height: next - branch.gap - end }, entries };
-        end = next + size.end;
+        end = next + (horizontal ? 0 : 15);
       }
 
       const isLast = position === steps.length - 1;
-      const link = isLast ? undefined : isWide ? { x: x + card.width, y: card.y + arrow.top, width: size.link, height: arrow.height } : { x, y: end, width: card.width, height: size.link };
+      const link = isLast ? undefined : horizontal ? { x: x + card.width, y: card.y + arrow.top, width: gap, height: arrow.height } : { x, y: end, width: card.width, height: gap };
       bottom = Math.max(position === 0 ? 0 : bottom, end);
-      if (isWide) x += card.width + size.link;
-      else y = end + size.link;
+      if (horizontal) x += card.width + gap;
+      else y = end + gap;
       return { key, step, revision: step.current, number: position + 1, heading: placedHeading, card, history, link };
     });
     return { name, head: { x: 0, y: top, width, height: head }, divider, steps: result };
   });
-  return { cards, size: { width, height: bottom }, isWide, flows: placed, arrangement: keyOf(isWide ? "wide" : "narrow", focus ?? ""), history: [...open].sort().join() };
+  return { cards, size: { width, height: bottom }, flows: placed, arrangement: keyOf(horizontal ? "horizontal" : "vertical", focus ?? ""), history: [...open].sort().join() };
 }

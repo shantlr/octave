@@ -6,7 +6,7 @@ import { useCanvasKeys } from "./canvas-keys.ts";
 import { cardsWithThumbnail, fitAll, maxScale, nextCamera, panBy, reveal, revealChild, zoomAt, type Camera, type CanvasMemory, type Point, type Size } from "./canvas-layout.ts";
 import "./canvas.css";
 import { findPlace, HandoffPreview, StepPreview, type PreviewPlace } from "./flow-dialogs.tsx";
-import { historyKey, layoutFlows, stepKey, wideFrom } from "./flow-layout.ts";
+import { historyKey, layoutFlows, stepKey } from "./flow-layout.ts";
 import { FlowLane, type FlowActions } from "./flow-parts.tsx";
 import { CloseButton, type ScreenProps } from "./studio-parts.tsx";
 
@@ -35,12 +35,11 @@ const isOverCanvas = (target: EventTarget | null) => target instanceof Element &
 /** All flows of a discussion with the pictures of their screens. Looking around changes nothing, and neither does a preview. */
 export function Canvas({ discussionId, title, designs, base, selected, control, disabled, wantsFocus, onBack }: CanvasProps) {
   const { canvases } = control;
-  const { flow, openHistories = nothing } = control.view(discussionId);
+  const { flow, horizontal = true, openHistories = nothing } = control.view(discussionId);
   const focus = designs.flows.find(({ name }) => name === flow)?.name;
   /** Unknown until the pane has been measured, which is before anything is drawn. */
   const [pane, setPane] = useState<Size>();
-  const isWide = pane !== undefined && pane.width >= wideFrom;
-  const layout = useMemo(() => layoutFlows(designs.flows, { isWide, open: new Set(openHistories), focus }), [designs, isWide, openHistories, focus]);
+  const layout = useMemo(() => layoutFlows(designs.flows, { horizontal, open: new Set(openHistories), focus }), [designs, horizontal, openHistories, focus]);
   const [view, setView] = useState<CanvasMemory>();
   /** A new direction that waits to be shown. Its place is not known until the workspace has it. */
   const [child, setChild] = useState<{ id: string; flow: string; screenId: string }>();
@@ -201,6 +200,10 @@ export function Canvas({ discussionId, title, designs, base, selected, control, 
     <>
       <header className="canvas-header">
         <h2 title={title}>Canvas <small>/ {title}</small></h2>
+        <div className="flow-direction" role="group" aria-label="Flow direction">
+          <button type="button" aria-pressed={horizontal} onClick={() => control.setHorizontal(discussionId, true)}>→ Horizontal</button>
+          <button type="button" aria-pressed={!horizontal} onClick={() => control.setHorizontal(discussionId, false)}>↓ Vertical</button>
+        </div>
         {designs.flows.length > 1 && (
           <div className="flow-choice">
             <Select label="Focus flow" compact={{}} value={focus ?? ""} options={[{ value: "", label: "All flows" }, ...designs.flows.map(({ name }) => ({ value: name, label: name }))]} onChange={(name) => control.focusFlow(discussionId, name || undefined)} />
@@ -222,7 +225,7 @@ export function Canvas({ discussionId, title, designs, base, selected, control, 
         </Menu>
         <CloseButton discussionId={discussionId} control={control} />
       </header>
-      <div ref={area} className="canvas" role="group" aria-label="Canvas" data-panning={isPanning || undefined} data-wide={isWide || undefined} style={camera && { backgroundPosition: `${camera.x}px ${camera.y}px` }} {...panProps}>
+      <div ref={area} className="canvas" role="group" aria-label="Canvas" data-panning={isPanning || undefined} data-vertical={!horizontal || undefined} style={camera && { backgroundPosition: `${camera.x}px ${camera.y}px` }} {...panProps}>
         <div className="canvas-tree" data-gliding={camera?.isGliding || undefined} style={camera ? { transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` } : { visibility: "hidden" }}>
           {lanes}
         </div>

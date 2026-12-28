@@ -139,8 +139,35 @@ test("two flows stand on one canvas, and match the approved design in a wide and
   await openDiagnostics(octave);
   await openStudio(octave);
   await paneSettled(octave.page);
-  await test.step("in a narrow pane, the screens stand under each other and the arrows run down", async () => {
-    await expect(steps(octave, run)).toHaveCount(3);
+  await test.step("direction stays selected across resizes and both layouts fit a narrow pane", async () => {
+    await expect(inStudio(octave, "→ Horizontal")).toHaveAttribute("aria-pressed", "true");
+    await expectConnected(octave, run, "A2", "Run now", "B1");
+    await picture(octave, "flows-horizontal");
+    const { mouse } = octave.page;
+    const setWidth = async (width: number) => {
+      const divider = await boxOf(octave.page.getByRole("separator", { name: "Resize Design Studio" }));
+      await mouse.move(divider.x + divider.width / 2, divider.y + 40);
+      await mouse.down();
+      await mouse.move(divider.x + divider.width / 2 + (await boxOf(canvas(octave))).width - width, divider.y + 40, { steps: 8 });
+      await mouse.up();
+      await expect.poll(async () => Math.abs((await boxOf(canvas(octave))).width - width)).toBeLessThan(5);
+    };
+    for (const width of [1000, 420]) {
+      await setWidth(width);
+      await expectConnected(octave, run, "A2", "Run now", "B1");
+      await expectConnected(octave, run, "B1", "Open run", "D1");
+    }
+    const area = await boxOf(canvas(octave));
+    await mouse.move(area.x + 300, area.y + 10);
+    await mouse.down();
+    await mouse.move(area.x, area.y + 10, { steps: 6 });
+    await mouse.up();
+    await expect(card(flow(octave, run), "D1")).toBeInViewport({ ratio: 0.999 });
+    await inStudio(octave, "Fit all").click();
+    await settled(octave);
+    for (const item of await canvas(octave).getByRole("article").all()) await expect(item).toBeInViewport({ ratio: 0.999 });
+    await picture(octave, "flows-horizontal-fit");
+    await inStudio(octave, "↓ Vertical").click();
     const lane = flow(octave, run);
     const [first, arrow, heading, second] = [await boxOf(card(lane, "A2")), await boxOf(link(lane, "Run now")), await boxOf(lane.locator(".step-heading").nth(1)), await boxOf(card(lane, "B1"))];
     expect(arrow.y).toBeCloseTo(first.y + first.height, 0);
@@ -149,6 +176,17 @@ test("two flows stand on one canvas, and match the approved design in a wide and
     await picture(octave, "flows-narrow");
     await inStudio(octave, "Show history").click();
     await picture(octave, "flows-narrow-history");
+    await inStudio(octave, "Fit all").click();
+    await settled(octave);
+    for (const item of await canvas(octave).getByRole("article").all()) await expect(item).toBeInViewport({ ratio: 0.999 });
+    await picture(octave, "flows-vertical-fit");
+    for (const width of [1000, 420]) {
+      await setWidth(width);
+      expect((await boxOf(card(lane, "B1"))).x).toBeCloseTo((await boxOf(card(lane, "A2"))).x, 0);
+      await expect(link(lane, "Open run")).toHaveText("Open runThe transcript opens for that run.");
+    }
+    await inStudio(octave, "→ Horizontal").click();
+    await expectConnected(octave, run, "A2", "Run now", "B1");
   });
   await octave.quit();
 });

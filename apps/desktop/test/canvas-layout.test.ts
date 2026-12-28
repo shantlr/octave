@@ -45,7 +45,7 @@ test("Fit all shows everything, never enlarged, and the first look shows the who
   expect(first).toMatchObject({ x: 16, y: 20, fit: "start" });
   expect(first.scale).toBeCloseTo((pane.width - 32) / 645, 6);
   // A long flow starts at its first screen, in a size that can be read.
-  expect(firstLook({ ...many(1), size: { width: 9000, height: 336 } }, pane)).toMatchObject({ x: 16, scale: 0.5 });
+  expect(firstLook({ ...many(20), size: { width: 9000, height: 336 } }, pane)).toMatchObject({ x: 16, y: 20, scale: 0.65 });
   expect(firstLook(many(1), pane)).toMatchObject({ x: 175, y: 225, scale: 1 });
 });
 

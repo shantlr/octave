@@ -403,6 +403,7 @@ test("the keyboard reaches every card, and the focus follows a branch", async ({
       ipcMain.removeHandler("octave:command");
       ipcMain.handle("octave:command", (event, input) => (input.type === "design.branch" ? Promise.reject(new Error("Failed")) : original(event, input)));
     });
+    await inStudio(octave, "Fit all").click();
     const before = await camera(octave);
     await branch(octave, "B1");
     await expect(studio(octave).getByRole("alert")).toHaveText("The new direction was not saved. Try again.");
@@ -513,6 +514,8 @@ test("the canvas follows a choice, a held key acts once, and a slow branch does 
 
   await test.step("the canvas marks what was chosen in the preview", async () => {
     await inStudio(octave, "Show history").click();
+    await inStudio(octave, "Fit all").click();
+    await camera(octave);
     await openCard(octave, "A1");
     await inStudio(octave, "Go to A2, the newest").click();
     await window.keyboard.press("v");

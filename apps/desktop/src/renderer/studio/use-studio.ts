@@ -14,6 +14,7 @@ import { lookAt, type Designs, type Look } from "./studio-state.ts";
 export type Viewport = "auto" | "desktop" | "phone";
 
 interface View extends Look {
+  horizontal?: boolean;
   flow?: string | undefined;
   /** The steps of the canvas whose designs are all shown. */
   openHistories?: readonly string[];
@@ -149,6 +150,7 @@ export function useStudio({ panes, active }: StudioOptions) {
         const id = viewId(discussionId);
         return { ...current, [id]: { ...current[id], openHistories: change(current[id]?.openHistories ?? []) } };
       }),
+    setHorizontal: (discussionId: string, horizontal: boolean) => change(discussionId, { horizontal }),
     focusFlow: (discussionId: string, flow?: string) => change(discussionId, { flow }),
     organize: (revision: DesignRevision, operation: string, target = "") =>
       once(async () => {
