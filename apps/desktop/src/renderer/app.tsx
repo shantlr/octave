@@ -306,6 +306,10 @@ export function App() {
           memoryVersion={state.memoryVersion}
           disabled={coreStopped}
           onNavigate={place => dispatch({ type: "project-opened", place })}
+          onCommitDetailsWidth={width => {
+            dispatch({ type: "commit-details-resized", width });
+            return window.octave.saveCommitDetailsWidth(width);
+          }}
           onReopen={id => void ideas.show(id)}
           onSave={updateProject}
         />

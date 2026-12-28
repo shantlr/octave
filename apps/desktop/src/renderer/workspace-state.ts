@@ -45,6 +45,7 @@ export type Action =
   | { type: "thread"; mainId: string; id: string }
   | { type: "selected"; discussionId: string }
   | { type: "project-opened"; place: ProjectPlace }
+  | { type: "commit-details-resized"; width: number }
   | { type: "ideas-opened"; place: IdeasPlace }
   | { type: "ideas-closed" }
   | { type: "new-project-opened" }
@@ -115,6 +116,9 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
     }
     case "project-opened":
       return { ...state, projectAt: action.place, ideasAt: undefined, newProjectVisit: undefined, awaitedId: undefined };
+    case "commit-details-resized":
+      // The page of each project starts anew, and the next one begins with this width.
+      return state.workspace ? { ...state, workspace: { ...state.workspace, commitDetailsWidth: action.width } } : state;
     case "ideas-opened":
       return { ...state, projectAt: undefined, ideasAt: action.place, newProjectVisit: undefined, awaitedId: undefined };
     case "ideas-closed":

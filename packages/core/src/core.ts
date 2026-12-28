@@ -356,6 +356,9 @@ export class Core {
       case "sidebar.resize":
         this.#store.saveSidebarWidth(command.width);
         return null;
+      case "commit-details.resize":
+        this.#store.saveCommitDetailsWidth(command.width);
+        return null;
       case "history.get": {
         const { discussionId, before } = command;
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };

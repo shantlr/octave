@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 /** The handle starts at `left`, one pixel wide unless told otherwise. */
-async function show({ side = "left", reset, room, left = 240, size = 1 }: { side?: "left" | "right"; reset?: number; room?: () => number; left?: number; size?: number } = {}) {
+async function show({ side = "left", reset, room, left = 240, size = 1 }: { side?: "left" | "right" | "below"; reset?: number; room?: () => number; left?: number; size?: number } = {}) {
   const renders = { owner: 0 };
   const save = vi.fn(async () => {});
   function Owner() {
@@ -129,4 +129,19 @@ test("a line comes to the pointer that took it from beside it, and a wide handle
   await wide.pointer("pointermove", 253);
   await wide.pointer("lostpointercapture", 253);
   expect(wide.widths()).toEqual(["250px", "250"]);
+});
+
+test("a pane below follows the pointer and the keys up and down", async () => {
+  const { handle, pointer, press, paint, save, widths } = await show({ side: "below" });
+  expect(handle.getAttribute("aria-orientation")).toBe("horizontal");
+  handle.getBoundingClientRect = () => new DOMRect(0, 300, 500, 1);
+  await pointer("pointerdown", 100, { clientY: 300 });
+  await pointer("pointermove", 400, { clientY: 270 });
+  await paint();
+  expect(widths()).toEqual(["270px", "270"]);
+  await pointer("lostpointercapture", 400, { clientY: 270 });
+  await press("ArrowUp");
+  await press("ArrowDown");
+  await press("ArrowLeft");
+  expect(save.mock.calls).toEqual([[270], [286], [270]]);
 });

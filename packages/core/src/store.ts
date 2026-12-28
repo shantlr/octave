@@ -665,6 +665,10 @@ export class Store {
     this.#run(`INSERT INTO window_settings (only_row, sidebar_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET sidebar_width = excluded.sidebar_width`, width);
   }
 
+  saveCommitDetailsWidth(width: number) {
+    this.#run(`INSERT INTO commit_settings (only_row, details_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET details_width = excluded.details_width`, width);
+  }
+
   defaultAgent(): AgentDefault {
     const row = this.#get(`SELECT default_agent AS agent FROM workspace_settings`) as { agent: string | null } | undefined;
     return parseJson<AgentSelection>(row?.agent ?? null);
@@ -743,6 +747,7 @@ export class Store {
     const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts`) as { discussionId: string; text: string }[];
     const orders = this.#all(`SELECT id, sidebar_order FROM projects WHERE sidebar_order IS NOT NULL`) as { id: string; sidebar_order: string }[];
     const settings = this.#get(`SELECT sidebar_width AS sidebarWidth FROM window_settings`) as { sidebarWidth: number } | undefined;
+    const commits = this.#get(`SELECT details_width AS width FROM commit_settings`) as { width: number } | undefined;
 
     return {
       projects: this.#projects(),
@@ -767,6 +772,7 @@ export class Store {
       designs: this.designs.snapshot(),
       ...(orders.length && { sidebarOrders: Object.fromEntries(orders.map(({ id, sidebar_order }) => [id, JSON.parse(sidebar_order)])) }),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
+      commitDetailsWidth: commits?.width ?? null,
       defaultAgent: this.defaultAgent(),
       pinnedModels: this.pinnedModels(),
     };

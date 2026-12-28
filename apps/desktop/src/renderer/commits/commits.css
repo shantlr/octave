@@ -1,7 +1,5 @@
-.project-page article.wide { max-width: 1080px; }
-.project-page article.wide nav { margin-bottom: 16px; }
-.git-tab { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: 9px 10px; }
-.git-tab > :is(.commit-box, .commit-problem) { flex: 0 0 100%; min-width: 0; }
+.git-tab { flex: 1; min-height: 230px; display: flex; flex-direction: column; }
+.git-tab .none { padding: 18px var(--inset); }
 
 .repository-choice { display: flex; gap: 4px; min-width: 0; max-width: 100%; padding: 3px; border-radius: 10px; background: #f3f4fa; overflow: auto; }
 .repository-choice label { position: relative; cursor: pointer; }
@@ -10,45 +8,60 @@
 .repository-choice input:checked + span { color: var(--accent); background: var(--paper); box-shadow: 0 1px 4px #20213922; }
 .repository-choice input:focus-visible + span { outline: 2px solid var(--accent); }
 
-.commit-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; margin-left: auto; font-size: 13px; }
+.commit-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px 9px; font-size: 13px; }
 .hide-remotes { display: inline-flex; align-items: center; gap: 6px; padding: 6px 3px; white-space: nowrap; color: #53566e; cursor: pointer; }
 .hide-remotes input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .branch-trigger, .fetch { height: 33px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #dedfeb; background: var(--paper); color: #32324a; }
-.branch-trigger span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.branch-trigger svg { width: 12px; height: 12px; }
+.branch-trigger { max-width: min(210px, 46vw); }
+.branch-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-trigger svg { flex: none; }
+.branch-trigger svg:last-child { width: 12px; height: 12px; }
+.branch-trigger[aria-expanded=true] { border-color: #9588ee; background: #faf9ff; }
 .fetch { color: var(--accent); font-weight: 550; }
 .fetch:disabled { opacity: .65; }
 .branch-trigger:hover, .fetch:hover:enabled { background: var(--side); }
-.branch-menu { width: min(245px, 88vw); margin: 6px 0; padding: 7px; font-size: 13px; position-area: bottom span-left; box-shadow: 0 8px 24px #20213918; }
-.branch-menu input { width: 100%; height: 33px; padding: 0 10px; border: 1px solid #dedfeb; border-radius: 8px; outline-color: var(--accent); outline-offset: -1px; }
-.branch-menu [role=listbox] { margin-top: 4px; max-height: 230px; overflow: auto; }
-.branch-menu [role=option] { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
-.branch-menu [role=option] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.branch-menu [role=option] small { font-size: 12px; color: var(--sub); }
-.branch-menu [role=option]:is(:hover, [data-active]) { background: var(--bubble); color: var(--accent); }
-.branch-menu [aria-selected=true] small { color: var(--accent); }
-.branch-menu p { padding: 7px; font-size: 12px; color: var(--sub); }
-.commit-problem { font-size: 13px; color: var(--warning); }
+/* As wide as long names need, whatever the button has. It never leaves the window. */
+.branch-menu { width: min(410px, 100vw - 20px); max-height: calc(100% - 16px); margin: 6px 0; padding: 8px; font-size: 13px; overflow: hidden; border-color: #dedfeb; border-radius: 14px; position-area: bottom span-left; box-shadow: 0 12px 40px #21234720, 0 2px 6px #21234709; }
+.branch-menu:popover-open { display: flex; flex-direction: column; }
+.branch-menu input { flex: none; width: 100%; height: 35px; padding: 0 10px; border: 1px solid #dedfeb; border-radius: 8px; outline: none; }
+.branch-menu input:focus { border-color: #7764df; box-shadow: 0 0 0 2px #6555d014; }
+.branch-menu [role=listbox] { min-height: 0; max-height: 345px; margin-top: 6px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: #d4d5e0 transparent; }
+.branch-menu .heading { margin-top: 4px; padding: 9px 10px 4px; border-top: 1px solid #eeeef6; font-size: 12px; font-weight: 550; color: var(--sub); }
+.branch-menu [role=group]:first-child .heading { margin-top: 0; border-top: 0; }
+.branch-menu [role=option] { display: flex; align-items: center; gap: 6px; padding: 8px 9px; border-radius: 7px; line-height: 18px; cursor: pointer; }
+.branch-menu [role=option] svg { flex: none; width: 15px; height: 15px; visibility: hidden; }
+.branch-menu [role=option] span { min-width: 0; overflow-wrap: anywhere; }
+.branch-menu [role=option][data-active] { background: #efeffc; }
+.branch-menu [aria-selected=true] { color: var(--accent); font-weight: 550; }
+.branch-menu [aria-selected=true] svg { visibility: visible; }
+.branch-menu p { padding: 10px; text-align: center; color: var(--sub); }
+.commit-problem { flex: 0 0 100%; font-size: 13px; text-align: right; color: var(--warning); }
 
-.commit-box { display: grid; grid-template-columns: minmax(0, 1fr) clamp(210px, 28%, 300px); align-items: start; min-height: 330px; border: 1px solid var(--line); border-radius: 13px; overflow: hidden; box-shadow: 0 2px 4px #20213904; }
-.commit-box > .none { padding: 18px; }
-.commit-box aside { align-self: stretch; max-height: 68vh; overflow: auto; padding: 20px; border-left: 1px solid var(--line); background: #fafafe; overflow-wrap: anywhere; }
+.commit-box { flex: 1; min-height: 0; display: grid; grid-template: 100% / 100%; }
+/* A narrow window limits the size that was chosen and leaves the choice alone. */
+.commit-box[data-open] { grid-template-columns: minmax(0, 1fr) 1px clamp(242px, var(--details-width), 100% - 401px); }
+.commit-box > .divider[aria-orientation=horizontal] { display: none; }
+.commit-box aside { min-width: 0; min-height: 0; overflow: auto; padding: 10px 20px 20px; font-size: 15px; overflow-wrap: anywhere; }
 .commit-box aside small { display: block; font-size: 12px; color: var(--sub); }
-.project-page .commit-box h3 { margin: 8px 0; line-height: 1.35; }
-.commit-box h4 { margin: 22px 0 6px; font-size: 12px; color: var(--sub); font-weight: 550; }
+.commit-box aside .details-title { font-weight: 550; line-height: 34px; }
+.close-details { float: right; display: grid; place-items: center; width: 24px; height: 24px; margin-top: 5px; padding: 0; color: var(--sub); }
+.close-details:hover { background: var(--bubble); }
+.project-page .commit-box h3 { margin: 0 0 8px; line-height: 1.35; }
+.commit-box h4 { margin: 22px 0 7px; font-size: 12px; color: var(--sub); font-weight: 550; }
 .commit-box code { font-size: 12px; color: var(--sub); }
-.commit-box aside code { display: block; color: #43435a; line-height: 1.9; }
-.commit-list { max-height: 68vh; overflow: auto; }
+.commit-box aside code { display: block; line-height: 1.85; }
+.commit-list { min-width: 0; min-height: 0; overflow: auto; padding-top: 10px; }
 .older-commits { display: block; margin: 10px auto; padding: 6px 12px; font-size: 13px; font-weight: 550; color: var(--accent); }
 .older-commits:hover { background: var(--bubble); }
 
-.commit-graph { position: relative; min-width: calc(var(--gutter) + 300px); }
+.commit-graph { --start: var(--inset); position: relative; min-width: calc(var(--start) + var(--gutter) + 300px); }
 .commit-graph ol { margin: 0; padding: 0; list-style: none; }
-.graph-lines { position: absolute; z-index: 1; top: 0; left: 0; pointer-events: none; }
-.commit-row { position: relative; display: flex; align-items: center; gap: 8px; height: var(--row-height); padding: 0 15px 0 var(--gutter); border-bottom: 1px solid #f1f1f7; font-size: 13px; }
+.graph-lines { position: absolute; z-index: 1; top: 0; left: var(--start); pointer-events: none; }
+.commit-row { position: relative; display: flex; align-items: center; gap: 8px; height: var(--row-height); padding: 0 14px 0 calc(var(--start) + var(--gutter)); border-bottom: 1px solid #f1f1f7; font-size: 13px; }
 .commit-row.traced { background: color-mix(in srgb, var(--trace) 6%, white); box-shadow: inset 3px 0 var(--trace); }
 .commit-row.merged { box-shadow: inset 2px 0 color-mix(in srgb, var(--c) 32%, white); }
-.commit-row[data-selected] { background: var(--bubble); }
+.commit-row[data-selected] { background: #f2f1ff; box-shadow: inset 3px 0 #7967df; }
+.commit-row[data-selected] .subject { color: #35278f; }
 .commit-row:hover { background: #f2f3fb; }
 .commit-row .subject { flex: 1; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 500; border-radius: 0; }
 /* The whole row selects the commit, except for the names on it. */
@@ -88,11 +101,13 @@
 @container (max-width: 800px) {
   .commit-row { gap: 6px; padding-right: 7px; }
   .commit-row .state { display: none; }
-  .commit-box aside { padding: 14px; }
 }
-@container (max-width: 583px) {
-  .commit-box { display: block; }
-  .commit-box aside { max-height: none; border-left: 0; border-top: 1px solid var(--line); }
-  .commit-list { max-height: 47vh; }
-  .commit-tools { flex: 1 0 100%; }
+@container (max-width: 740px) {
+  .commit-graph { --start: 0px; }
+  .commit-box[data-open] { grid-template: minmax(0, 1fr) 1px clamp(100px, var(--details-height), 100% - 111px) / 100%; }
+  .commit-box > .divider[aria-orientation=vertical] { display: none; }
+  .commit-box > .divider[aria-orientation=horizontal] { display: block; width: auto; cursor: row-resize; }
+  .commit-box > .divider[aria-orientation=horizontal]::before { inset: -1px 0; }
+  .commit-box > .divider[aria-orientation=horizontal]::after { inset: -4px 0; }
+  .commit-box aside { padding-inline: 14px; }
 }

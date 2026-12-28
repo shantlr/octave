@@ -33,29 +33,36 @@ interface Props extends ReturnType<typeof useProjectDrafts> {
   memoryVersion: number;
   place: ProjectPlace;
   onNavigate: (place: ProjectPlace) => void;
+  onCommitDetailsWidth: (width: number) => Promise<unknown>;
   onReopen: (id: string) => void;
   onSave: (project: Project, repositories: RepositoryChoice[]) => Promise<{ status: string }>;
   disabled: boolean;
 }
 
 export function ProjectPage(props: Props) {
-  const { project, workspace, memoryVersion, place, onNavigate, onReopen } = props;
-  const page = useRef<HTMLElement>(null);
-  useLayoutEffect(() => { page.current?.scrollTo(0, 0); }, [place]);
+  const { project, workspace, memoryVersion, place, onNavigate, onReopen, onCommitDetailsWidth } = props;
+  const content = useRef<HTMLElement>(null);
+  // The Git tab has its controls beside the tabs, and keeps what they do to itself.
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => { content.current?.scrollTo(0, 0); }, [place]);
   return (
-    <main className="project-page" ref={page}>
-      <article className={place.tab === "Git" ? "wide" : undefined}>
-        <header><Tile {...project} /><h1>{project.name}</h1></header>
+    <main className="project-page tabbed">
+      <header><Tile {...project} /><h1>{project.name}</h1></header>
+      <div className="project-bar">
         <nav aria-label="Project">
           {(["Settings", "Knowledge", "History", "Git"] as const).map(tab => (
             <button key={tab} aria-current={tab === place.tab ? "page" : undefined} onClick={() => onNavigate({ ...place, tab })}>{tab}</button>
           ))}
         </nav>
+        <div className="project-tools" ref={setToolbar} />
+      </div>
+      {place.tab === "Git" ? (
+        <GitTab projectId={project.id} repositories={workspace.repositories.filter(repo => repo.projectId === project.id)} toolbar={toolbar} detailsWidth={workspace.commitDetailsWidth} onDetailsWidth={onCommitDetailsWidth} />
+      ) : <section className="project-content" ref={content}><article>
         {place.tab === "Settings" && <ProjectForm {...props} />}
         {place.tab === "Knowledge" && <ProjectKnowledge id={project.id} version={memoryVersion} />}
         {place.tab === "History" && <ProjectHistory project={project} workspace={workspace} onReopen={onReopen} />}
-        {place.tab === "Git" && <GitTab projectId={project.id} repositories={workspace.repositories.filter(repo => repo.projectId === project.id)} />}
-      </article>
+      </article></section>}
     </main>
   );
 }

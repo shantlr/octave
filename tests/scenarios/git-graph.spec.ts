@@ -24,6 +24,12 @@ const branch = (page: Page, name: string) => page.getByRole("button", { name: `B
 const fetchButton = (page: Page) => page.locator(".fetch");
 const details = (page: Page) => page.getByRole("complementary", { name: "Commit details" });
 
+async function expectFullWidth(page: Page) {
+  const [list, whole] = [(await page.locator(".commit-list").boundingBox())!, (await page.locator(".project-page").boundingBox())!];
+  expect([list.x, list.width]).toEqual([whole.x, whole.width]);
+  expect(Math.round(list.y + list.height)).toBe(Math.round(whole.y + whole.height));
+}
+
 /** Every node and line, with its stroke, is inside the drawing, and the drawing ends before the text. */
 async function expectNothingClipped(page: Page) {
   expect(await page.locator(".graph-lines").evaluate((svg) => {
@@ -75,7 +81,13 @@ test("the Git tab fetches by itself, follows branches and shows a commit", async
     await expect(fetchButton(page)).toHaveText("Fetching…");
     await expect(subjects(page)).toHaveCount(9);
     await expect(page.getByRole("button", { name: "main compared with origin/main, 1 ahead, 0 behind" })).toHaveText("↑1 ↓0");
+    // Without a selection, the list has the whole width.
+    await expect(details(page)).toHaveCount(0);
+    await expect(page.locator(".commit-row[data-selected]")).toHaveCount(0);
+    await expectFullWidth(page);
+    await octave.screenshot("git-0-no-selection");
     await subjects(page).filter({ hasText: "Merge sidebar into main" }).click();
+    await expect(details(page)).toBeVisible();
     await expectNothingClipped(page);
     await octave.screenshot("git-1-fetching");
   });
@@ -129,15 +141,22 @@ test("the Git tab fetches by itself, follows branches and shows a commit", async
   await test.step("the filter keeps what a branch reaches", async () => {
     await page.getByRole("button", { name: "Choose branch" }).click();
     await expect(page.getByRole("combobox", { name: "Search branches" })).toBeFocused();
-    await expect(page.getByRole("option")).toHaveText(["All branches✓", "mainLocal", "cleanupLocal", "sidebarLocal", "origin/mainRemote"]);
+    await expect(page.getByRole("option")).toHaveText(["All branches", "main", "cleanup", "sidebar", "origin/main"]);
+    await expect(page.locator(".branch-menu [role=group]")).toHaveText(["Localmaincleanupsidebar", "Remoteorigin/main"]);
+    await expect(page.getByRole("option", { selected: true })).toHaveText("All branches");
     await octave.screenshot("git-5-filter");
     await page.keyboard.type("CLEAN");
-    await expect(page.getByRole("option")).toHaveText(["cleanupLocal"]);
+    await expect(page.getByRole("option")).toHaveText(["cleanup"]);
+    await expect(page.locator(".branch-menu .heading")).toHaveText(["Local"]);
     await page.keyboard.press("Enter");
     await expect(subjects(page)).toHaveText(["Show worktree removal status", "Update merge summary", "Group discussions by project", "Add project settings"]);
     await expect(page.getByRole("button", { name: "Choose branch" })).toBeFocused();
     await expectNothingClipped(page);
+    // It opens on the chosen branch.
     await page.keyboard.press("Enter");
+    await expect(page.locator(".branch-menu [data-active]")).toHaveText("cleanup");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
     await expect(subjects(page)).toHaveCount(10);
   });
@@ -151,9 +170,12 @@ test("the Git tab fetches by itself, follows branches and shows a commit", async
     await expect(page.locator(".arrows")).toHaveCount(0);
     await expect(page.locator(".commit-row.muted")).toHaveCount(0);
     await page.getByRole("button", { name: "Choose branch" }).click();
+    await expect(page.locator(".branch-menu .heading")).toHaveText(["Local"]);
     await page.keyboard.type("origin");
     await expect(page.getByText("No matching branches")).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(page.locator(".branch-menu")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Choose branch" })).toBeFocused();
     await expectNothingClipped(page);
     await octave.screenshot("git-6-hidden-remotes");
     await page.getByRole("checkbox", { name: "Hide remotes" }).uncheck();
@@ -183,11 +205,13 @@ test("repositories switch as a whole, a manual fetch reports failures, and Histo
     await expect(choice.getByRole("radio", { name: "orchard-docs" })).toBeChecked();
     await expect(choice.getByRole("radio", { name: "orchard-docs" })).toBeFocused();
     await expect(subjects(page)).toHaveText(["Document project settings", "Add setup guide", "Publish first guide"]);
+    await expect(details(page)).toHaveCount(0);
+    await subjects(page).first().click();
     await expect(details(page)).toContainText("settings.md");
     await expect(page.locator(".commit-row.traced")).toHaveCount(0);
     await expect(fetchButton(page)).toBeDisabled();
     await page.getByRole("button", { name: "Choose branch" }).click();
-    await expect(page.getByRole("option")).toHaveText(["All branches✓", "mainLocal"]);
+    await expect(page.getByRole("option")).toHaveText(["All branches", "main"]);
     await page.keyboard.press("Escape");
     await octave.screenshot("git-7-other-repository");
     await choice.getByText("orchard", { exact: true }).click();
@@ -205,9 +229,18 @@ test("repositories switch as a whole, a manual fetch reports failures, and Histo
 
   await test.step("a small window has the details below the list", async () => {
     await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(760, 700));
+    await subjects(page).last().click();
     const boxes = async () => [(await page.locator(".commit-list").boundingBox())!, (await details(page).boundingBox())!] as const;
     await expect.poll(async () => { const [list, below] = await boxes(); return below.y >= list.y + list.height - 1; }).toBe(true);
-    expect(await page.locator(".git-tab").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await page.locator(".project-page").evaluate((element) => element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight)).toBe(true);
+    // The row that opened the details is still in sight above them.
+    const [list, chosen] = [(await page.locator(".commit-list").boundingBox())!, (await page.locator(".commit-row[data-selected]").boundingBox())!];
+    expect(chosen.y >= list.y && chosen.y + chosen.height <= list.y + list.height + 1).toBe(true);
+    const divider = page.getByRole("separator", { name: "Resize commit details" });
+    await expect(divider).toHaveAttribute("aria-orientation", "horizontal");
+    const height = (await details(page).boundingBox())!.height;
+    await divider.press("ArrowUp");
+    await expect.poll(async () => Math.round((await details(page).boundingBox())!.height - height)).toBe(16);
     await expectNothingClipped(page);
     await octave.screenshot("git-9-narrow");
   });
@@ -248,11 +281,172 @@ test("a long history comes in steps, and a commit with many branches still names
   await page.keyboard.press("Enter");
   await expect(subjects(page)).toHaveText(["step-2", "step-1", "step-0"]);
   await page.getByRole("button", { name: "Choose branch" }).click();
-  await page.keyboard.press("Enter");
+  await page.getByRole("option", { name: "All branches" }).click();
   await expect(subjects(page)).toHaveCount(300);
+  // Only the list scrolls.
+  const scrolls = (selector: string) => page.locator(selector).evaluate((element) => element.scrollHeight > element.clientHeight);
+  expect([await scrolls(".commit-list"), await scrolls(".project-page")]).toEqual([true, false]);
   await page.getByRole("button", { name: "Show older commits" }).click();
   await expect(subjects(page)).toHaveCount(count);
   await expect(page.getByRole("button", { name: "Show older commits" })).toHaveCount(0);
   await expectNothingClipped(page);
+  await octave.quit();
+});
+
+test("the details keep their width in every project and after a restart, and the tabs stay in place", async ({ lab }) => {
+  const { octave, page } = await open(lab, "git-width");
+  const resize = (instance: Instance, width: number, height: number) => instance.app.evaluate(({ BrowserWindow }, [x, y]) => BrowserWindow.getAllWindows()[0]!.setContentSize(x!, y!), [width, height]);
+  const divider = (on: Page) => on.getByRole("separator", { name: "Resize commit details" });
+  const width = async (on: Page) => Math.round((await details(on).boundingBox())!.width);
+  await tab(page, "Git").click();
+  await subjects(page).nth(1).click();
+
+  await test.step("the divider goes up to the line, and both panes begin 10 pixels below it", async () => {
+    const [line, bar, list, pane] = [(await divider(page).boundingBox())!, (await page.locator(".project-bar").boundingBox())!, (await page.locator(".commit-list").boundingBox())!, (await details(page).boundingBox())!];
+    expect(line.y).toBe(bar.y + bar.height);
+    expect([list.y, pane.y]).toEqual([line.y, line.y]);
+    for (const pane of [page.locator(".commit-list"), details(page)]) await expect(pane).toHaveCSS("padding-top", "10px");
+    await expect(page.locator(".commit-list").locator("th, [role=columnheader]")).toHaveCount(0);
+  });
+
+  await test.step("a drag makes the details wider and keeps the commit", async () => {
+    const before = await width(page);
+    const box = (await divider(page).boundingBox())!;
+    await page.mouse.move(box.x, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 60, box.y + 200, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(() => width(page)).toBe(before + 60);
+    await expect(divider(page)).toHaveAttribute("aria-valuenow", String(before + 60));
+    await expect(page.locator(".commit-row[data-selected]")).toHaveCount(1);
+    await expect(subjects(page).nth(1)).toHaveAttribute("aria-pressed", "true");
+    await octave.screenshot("git-11-resized");
+    // However far it goes, the history stays.
+    await page.mouse.move(box.x - 60, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 1000, box.y + 200, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await page.locator(".commit-list").boundingBox())!.width)).toBe(400);
+    for (let step = 0; step < 3; step += 1) await divider(page).press("ArrowRight");
+  });
+  const chosen = await width(page);
+
+  await test.step("another commit uses the same pane, and closing it returns to the row", async () => {
+    await subjects(page).nth(3).click();
+    await expect(details(page).getByRole("heading", { level: 3 })).toHaveText((await subjects(page).nth(3).textContent())!);
+    expect(await width(page)).toBe(chosen);
+    await page.getByRole("button", { name: "Close details" }).click();
+    await expect(details(page)).toHaveCount(0);
+    await expect(subjects(page).nth(3)).toBeFocused();
+    await expectFullWidth(page);
+  });
+
+  await test.step("a smaller window only limits it", async () => {
+    await subjects(page).nth(3).click();
+    await resize(octave, 1100, 860);
+    await expect.poll(async () => Math.round((await page.locator(".commit-list").boundingBox())!.width)).toBe(400);
+    expect(await width(page)).toBeLessThan(chosen);
+    await resize(octave, 1440, 860);
+    await expect.poll(() => width(page)).toBe(chosen);
+  });
+
+  await test.step("the name and the tabs stay in place on every tab", async () => {
+    const places = () => page.locator(".project-page").locator("h1, nav button").evaluateAll((elements) => elements.map((element) => { const { x, y, width } = element.getBoundingClientRect(); return [x, y, width]; }));
+    for (const size of [1440, 1000, 760]) {
+      await resize(octave, size, 600);
+      await tab(page, "Git").click();
+      await expect(subjects(page).first()).toBeVisible();
+      await expect.poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(size);
+      const expected = await places();
+      if (size === 760) {
+        const [tabs, tools] = [(await page.locator(".project-bar nav").boundingBox())!, (await page.locator(".commit-tools").boundingBox())!];
+        expect(tools.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+      }
+      for (const name of ["Settings", "Knowledge", "History"]) {
+        await tab(page, name).click();
+        await page.locator(".project-content").evaluate((element) => element.scrollTo(0, element.scrollHeight));
+        expect(await places()).toEqual(expected);
+        await octave.screenshot(`git-12-${name.toLowerCase()}-${size}`);
+      }
+    }
+    await resize(octave, 1440, 860);
+  });
+
+  const other = join(lab.root, "pear-notes");
+  await test.step("another project begins with the same width", async () => {
+    git(lab.root, "init", "--quiet", "--initial-branch=main", other);
+    writeHistory(other, [{ id: "Collect notes", age: 60 }], { "refs/heads/main": "Collect notes" });
+    await octave.app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] }); }, other);
+    await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.review.chooseRepository());
+    expect(await page.evaluate(([projectId, path]) => (globalThis as unknown as { octave: OctaveBridge }).octave.review.saveRepositories(projectId, [path]), [fixtureIds.oes, other] as const)).toEqual({ status: "accepted" });
+    await page.getByRole("button", { name: "OES", exact: true }).click();
+    await tab(page, "Git").click();
+    await subjects(page).first().click();
+    expect(await width(page)).toBe(chosen);
+  });
+  await octave.quit();
+
+  await test.step("a restart keeps it", async () => {
+    const again = await lab.open("git-width");
+    await resize(again, 1440, 860);
+    await again.page.getByRole("button", { name: "Octave", exact: true }).click();
+    await tab(again.page, "Git").click();
+    await expect(details(again.page)).toHaveCount(0);
+    await subjects(again.page).first().click();
+    await expect.poll(() => width(again.page)).toBe(chosen);
+    await again.quit();
+  });
+});
+
+test("long branch names can be read in a list wider than its button, inside the window", async ({ lab }) => {
+  const root = join(lab.root, "orchard-names");
+  git(lab.root, "init", "--quiet", "--initial-branch=main", root);
+  const names = ["one", "two"].map((end) => `feature/collect-the-harvest-of-every-orchard-and-sort-it-by-weight-and-color-${end}`);
+  const short = Array.from({ length: 14 }, (_, index) => `topic-${index}`);
+  const local = ["main", ...names, ...short];
+  writeHistory(root, [{ id: "first", age: 90 }, { id: "last", parents: ["first"], age: 60 }], Object.fromEntries([...local.map((name) => [`refs/heads/${name}`, "last"]), ...names.map((name) => [`refs/remotes/origin/${name}`, "last"])]));
+  const octave = await lab.open("git-branch-names");
+  const { page } = octave;
+  await addRepositories(octave, root);
+  await page.getByRole("button", { name: "Octave", exact: true }).click();
+  await tab(page, "Git").click();
+  await expect(subjects(page)).toHaveCount(2);
+  const trigger = page.getByRole("button", { name: "Choose branch" });
+  const menu = page.locator(".branch-menu");
+
+  for (const [width, height] of [[1340, 840], [760, 480]] as const) {
+    await octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0], size[1]), [width, height] as const);
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(width);
+    await trigger.click();
+    await expect(page.getByRole("option")).toHaveCount(1 + local.length + names.length);
+    const [box, button] = [(await menu.boundingBox())!, (await trigger.boundingBox())!];
+    expect(box.width).toBeGreaterThan(button.width);
+    expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height).toBe(true);
+    // Nothing is cut, and no row or heading lies over the next one.
+    expect(await menu.locator("[role=listbox]").evaluate((list) => {
+      const rows = [...list.querySelectorAll("[role=option], .heading")];
+      const boxes = rows.map((row) => row.getBoundingClientRect());
+      return rows.every((row) => row.scrollWidth <= row.clientWidth && row.scrollHeight <= row.clientHeight + 1) && boxes.every((box, index) => !index || box.top >= boxes[index - 1]!.bottom - 0.5) && list.scrollHeight > list.clientHeight && list.scrollWidth <= list.clientWidth;
+    })).toBe(true);
+    await octave.screenshot(`git-13-long-names-${width}`);
+    await page.keyboard.press("ArrowUp");
+    const last = page.getByRole("option").last();
+    await expect(last).toHaveAttribute("data-active", "true");
+    await expect(last).toBeInViewport();
+    await octave.screenshot(`git-14-remote-names-${width}`);
+    const lastName = (await last.textContent())!;
+    expect(lastName).toMatch(/^origin\//);
+    await page.keyboard.press("Enter");
+    await expect(trigger).toHaveText(lastName);
+    await trigger.click();
+    const mark = page.getByRole("option", { selected: true }).locator("svg");
+    await expect(mark).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await trigger.click();
+    await page.keyboard.type("all branches");
+    await page.keyboard.press("Enter");
+    await expect(trigger).toHaveText("All branches");
+  }
   await octave.quit();
 });

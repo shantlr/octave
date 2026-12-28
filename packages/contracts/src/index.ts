@@ -116,6 +116,8 @@ export interface PermissionRequest {
 }
 
 export const sidebarWidths = { min: 200, max: 420, initial: 246 } as const;
+/** Beside the commits of a project. Without a chosen width, it depends on the room there is. */
+export const commitDetailsWidths = { min: 242, max: 1200 } as const;
 
 /** Whole runs, oldest first, so a question is never separated from its reply. */
 export interface HistoryPage {
@@ -158,6 +160,8 @@ export interface WorkspaceSnapshot {
   ideas: IdeasSnapshot;
   designs: DesignsSnapshot;
   sidebarWidth: number;
+  /** One for all projects. Null until the person chooses one. */
+  commitDetailsWidth: number | null;
   sidebarOrders?: Record<string, string[]>;
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
@@ -243,6 +247,7 @@ export type CoreCommand =
   | { type: "request.answer"; runId: string; requestId: string; decision: Decision }
   | { type: "sidebar.order"; projectId: string; discussionIds: string[] }
   | { type: "sidebar.resize"; width: number }
+  | { type: "commit-details.resize"; width: number }
   | { type: "history.get"; discussionId: string; before: number | null }
   | { type: "activity.list"; runId: string }
   | { type: "activity.detail"; runId: string; actionId: string }
@@ -296,6 +301,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "request.answer": AnswerResult;
   "sidebar.order": null;
   "sidebar.resize": null;
+  "commit-details.resize": null;
   "history.get": HistoryResult;
   "activity.list": NonNullable<Run["activity"]>;
   "activity.detail": string | null;
@@ -355,6 +361,7 @@ export interface OctaveBridge {
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
   saveSidebarOrder(projectId: string, discussionIds: string[]): Promise<null>;
   saveSidebarWidth(width: number): Promise<null>;
+  saveCommitDetailsWidth(width: number): Promise<null>;
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
   listActivity(runId: string): Promise<NonNullable<Run["activity"]>>;
   activityDetail(runId: string, actionId: string): Promise<string | null>;
@@ -589,11 +596,13 @@ export function parseCommand(value: unknown): Command {
     case "sidebar.order":
       fields("projectId", "discussionIds");
       return { type: "sidebar.order", projectId: id("projectId"), discussionIds: parseIds(input["discussionIds"], "discussionIds") };
-    case "sidebar.resize": {
+    case "sidebar.resize":
+    case "commit-details.resize": {
       fields("width");
-      const width = input["width"];
-      if (typeof width !== "number" || !Number.isInteger(width) || width < sidebarWidths.min || width > sidebarWidths.max) throw new InvalidCommandError("Invalid width");
-      return { type: "sidebar.resize", width };
+      const { type, width } = input;
+      const { min, max } = type === "sidebar.resize" ? sidebarWidths : commitDetailsWidths;
+      if (typeof width !== "number" || !Number.isInteger(width) || width < min || width > max) throw new InvalidCommandError("Invalid width");
+      return { type, width };
     }
     case "history.get": {
       fields("discussionId", "before");

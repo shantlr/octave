@@ -23,6 +23,7 @@ export const workspace: WorkspaceSnapshot = {
   ideas: { notes: [], links: [], suggestions: [], paneWidth: 360 },
   designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 },
   sidebarWidth: 246,
+  commitDetailsWidth: null,
   catalog: { backends: [] },
   defaultAgent: null,
   pinnedModels: [],

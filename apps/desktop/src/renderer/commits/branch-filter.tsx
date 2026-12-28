@@ -16,7 +16,13 @@ export function BranchFilter({ branches, value, onChange }: { branches: CommitBr
   const [search, setSearch] = useState("");
   const [active, setActive] = useState(0);
   const words = search.trim().toLowerCase();
-  const options = [null, ...branches].filter((branch) => (branch?.name ?? all).toLowerCase().includes(words));
+  // In the order on screen, for the keys as well.
+  const ordered = [null, ...branches.filter(({ isRemote }) => !isRemote), ...branches.filter(({ isRemote }) => isRemote)];
+  const options = ordered.filter((branch) => (branch?.name ?? all).toLowerCase().includes(words));
+  const groups = [
+    { label: "Local", branches: options.filter((branch) => branch?.isRemote === false) },
+    { label: "Remote", branches: options.filter((branch) => branch?.isRemote) },
+  ].filter((group) => group.branches.length > 0);
   // A fetch can shorten the list while it is open.
   const current = Math.min(active, options.length - 1);
 
@@ -29,18 +35,33 @@ export function BranchFilter({ branches, value, onChange }: { branches: CommitBr
     onChange(branch);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || options.length === 0) return;
-    if (event.key === "Enter") choose(options[current]!);
+    if (event.nativeEvent.isComposing) return;
+    // By itself, a search field with text only clears it and leaves the list open.
+    if (event.key === "Escape") popover.current!.hidePopover();
+    else if (options.length === 0) return;
+    else if (event.key === "Enter") choose(options[current]!);
     else if (event.key === "ArrowDown") setActive((current + 1) % options.length);
     else if (event.key === "ArrowUp") setActive((current - 1 + options.length) % options.length);
     else return;
     event.preventDefault();
   };
 
+  const chosenName = branches.find(({ ref }) => ref === value)?.name ?? all;
+  const renderOption = (branch: CommitBranch | null) => {
+    const index = options.indexOf(branch);
+    return (
+      <div key={branch?.ref ?? ""} id={`${id}-${index}`} role="option" aria-selected={(branch?.ref ?? null) === value} data-active={index === current || undefined} title={branch?.name} onPointerMove={() => setActive(index)} onClick={() => choose(branch)}>
+        <Icon name="check" />
+        <span>{branch?.name ?? all}</span>
+      </div>
+    );
+  };
+
   return (
     <>
-      <button type="button" className="branch-trigger" aria-label="Choose branch" aria-haspopup="listbox" aria-expanded={isOpen} popoverTarget={id}>
-        <span>{branches.find(({ ref }) => ref === value)?.name ?? all}</span>
+      <button type="button" className="branch-trigger" aria-label="Choose branch" aria-haspopup="listbox" aria-expanded={isOpen} title={chosenName} popoverTarget={id}>
+        <Icon name="branch" />
+        <span>{chosenName}</span>
         <Icon name="down" />
       </button>
       <Popover
@@ -51,7 +72,8 @@ export function BranchFilter({ branches, value, onChange }: { branches: CommitBr
         onBeforeToggle={(event) => {
           if (event.newState !== "open") return;
           setSearch("");
-          setActive(0);
+          // Without a search, the options are all of them.
+          setActive(Math.max(0, ordered.findIndex((branch) => (branch?.ref ?? null) === value)));
         }}
         onToggle={(event) => setIsOpen(event.newState === "open")}
       >
@@ -75,15 +97,13 @@ export function BranchFilter({ branches, value, onChange }: { branches: CommitBr
         />
         {/* Keeps the focus in the field. */}
         <div id={`${id}-list`} role="listbox" aria-label="Branches" onMouseDown={(event) => event.preventDefault()}>
-          {isOpen && options.map((branch, index) => {
-            const isChosen = (branch?.ref ?? null) === value;
-            return (
-              <div key={branch?.ref ?? ""} id={`${id}-${index}`} role="option" aria-selected={isChosen} data-active={index === current || undefined} title={branch?.name} onClick={() => choose(branch)}>
-                <span>{branch?.name ?? all}</span>
-                <small>{isChosen ? "✓" : branch && (branch.isRemote ? "Remote" : "Local")}</small>
-              </div>
-            );
-          })}
+          {isOpen && options[0] === null && renderOption(null)}
+          {isOpen && groups.map(({ label, branches }) => (
+            <div key={label} role="group" aria-labelledby={`${id}-${label}`}>
+              <div id={`${id}-${label}`} role="presentation" className="heading">{label}</div>
+              {branches.map(renderOption)}
+            </div>
+          ))}
         </div>
         {options.length === 0 && <p role="status">No matching branches</p>}
       </Popover>

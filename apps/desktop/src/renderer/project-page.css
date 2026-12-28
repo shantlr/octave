@@ -4,10 +4,27 @@
 .project-page .tile { width: 48px; height: 48px; font-size: 24px; border-radius: 14px; }
 .project-page h1 { font-size: 26px; letter-spacing: -.85px; line-height: 1.25; }
 .project-page :is(h2,h3) { font-size: 16px; letter-spacing: -.3px; }
-.project-page nav { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: 24px 0 32px; overflow: auto; }
-.project-page nav button { padding: 10px 0; color: var(--sub); border-radius: 0; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 550; }
-.project-page nav button:hover, .project-page nav [aria-current] { color: var(--accent); }
-.project-page nav [aria-current] { border-color: currentColor; }
+
+/* The name and the tabs stay where they are on every tab. Only what is below them scrolls. */
+.project-page.tabbed { container-type: inline-size; display: flex; flex-direction: column; padding: 0; }
+.tabbed > * { --inset: 24px; }
+.tabbed > header { flex: none; gap: 12px; padding: 20px var(--inset) 12px; }
+.project-page.tabbed > header .tile { width: 39px; height: 39px; font-size: 20px; border-radius: 12px; }
+.project-page.tabbed > header h1 { min-width: 0; font-size: 23px; letter-spacing: -.7px; overflow-wrap: anywhere; }
+.project-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 0 var(--inset); border-bottom: 1px solid var(--line); }
+.project-bar nav { display: flex; gap: 22px; max-width: 100%; height: 46px; overflow: auto hidden; }
+.project-bar nav button { flex: none; height: 46px; padding: 0; color: var(--sub); border-radius: 0; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 550; }
+.project-bar nav button:hover, .project-bar nav [aria-current] { color: var(--accent); }
+.project-bar nav [aria-current] { border-color: currentColor; }
+.project-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 9px; min-width: 0; margin-left: auto; padding-bottom: 5px; }
+.project-tools:empty { display: none; }
+.project-content { flex: 1; min-height: 0; overflow: auto; padding: 32px 5vw clamp(28px, 6vh, 72px); }
+@container (max-width: 740px) {
+  .tabbed > * { --inset: 12px; }
+  .tabbed > header { padding-top: 12px; }
+  .project-bar nav { gap: 15px; }
+}
+
 .project-page fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .project-page :is(.project-box,.agent-fields) { display: block; border: 1px solid var(--line); border-radius: 13px; margin: 12px 0 23px; box-shadow: 0 2px 4px #20213904; }
 .project-page :is(.project-box,.agent-fields,.project-repo) > .field { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 16.5px 19px; }
@@ -29,7 +46,7 @@
 .project-page footer button { flex: none; }
 @media (max-width: 850px) {
   .project-page { padding: 32px 3vw; }
-  .project-page nav { gap: 15px; }
+  .project-content { padding: 32px 3vw; }
 }
 .new-project header { margin-bottom: 32px; }
 .new-project header p { color: var(--sub); font-size: 13px; }

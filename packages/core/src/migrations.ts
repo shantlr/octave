@@ -55,6 +55,11 @@ const eventsMigration = `-- NULL distinguishes runs from before activity recordi
 
 const threadMigration = "ALTER TABLE discussions ADD COLUMN focus TEXT; ALTER TABLE discussions ADD COLUMN question_notes TEXT;";
 
+const commitSettingsMigration = `CREATE TABLE commit_settings (
+     only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+     details_width INTEGER NOT NULL
+   ) STRICT;`;
+
 /** Append only. The position in this list is the schema version. */
 export const migrations: readonly string[] = [
   `
@@ -373,6 +378,7 @@ export const migrations: readonly string[] = [
   disabledAgentsMigration,
   threadMigration,
   eventsMigration,
+  commitSettingsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

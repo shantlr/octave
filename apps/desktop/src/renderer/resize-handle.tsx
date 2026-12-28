@@ -13,8 +13,8 @@ interface ResizeHandleProps extends Pick<ComponentProps<"div">, "className" | "t
   pane: RefObject<HTMLElement | null>;
   property?: "width" | `--${string}`;
   limits: { min: number; max: number };
-  /** Where the pane is. The handle is on its other side. */
-  side: "left" | "right";
+  /** Where the pane is. The handle is on its other side, and for a pane below, the width is a height. */
+  side: "left" | "right" | "below";
   /** How far an arrow key goes. */
   step?: number;
   /** What the window has for it now. Without it, only the limits count. */
@@ -35,6 +35,8 @@ export function ResizeHandle({ label, describe, width, pane, property = "width",
   const frame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const direction = side === "left" ? 1 : -1;
+  const isBelow = side === "below";
+  const along = ({ clientX, clientY }: PointerEvent) => (isBelow ? clientY : clientX);
   const clamp = (next: number) => Math.max(limits.min, Math.min(limits.max, room?.() ?? limits.max, Math.round(next)));
 
   function resize(next: number) {
@@ -54,7 +56,7 @@ export function ResizeHandle({ label, describe, width, pane, property = "width",
     <div
       {...rest}
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={isBelow ? "horizontal" : "vertical"}
       aria-label={label}
       aria-valuenow={shown}
       aria-valuemin={limits.min}
@@ -66,14 +68,15 @@ export function ResizeHandle({ label, describe, width, pane, property = "width",
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         // A line comes to the pointer that took it from beside it. A wide handle stays where it was taken.
-        const { left, right } = event.currentTarget.getBoundingClientRect();
-        const from = Math.max(left, Math.min(right - 1, event.clientX));
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+        const [start, end] = isBelow ? [top, bottom] : [left, right];
+        const from = Math.max(start, Math.min(end - 1, along(event)));
         // In a small window, the pane is narrower than the width it would like to have.
-        drag.current = { pointer: event.pointerId, from, to: event.clientX, width: clamp(width.current) };
+        drag.current = { pointer: event.pointerId, from, to: along(event), width: clamp(width.current) };
       }}
       onPointerMove={(event: PointerEvent<HTMLElement>) => {
         if (drag.current?.pointer !== event.pointerId) return;
-        drag.current.to = event.clientX;
+        drag.current.to = along(event);
         frame.current ||= requestAnimationFrame(follow);
       }}
       onLostPointerCapture={() => {
@@ -94,8 +97,8 @@ export function ResizeHandle({ label, describe, width, pane, property = "width",
         if (event.metaKey || event.ctrlKey || event.altKey) return;
         const from = clamp(width.current);
         const next = {
-          ArrowLeft: from - direction * step,
-          ArrowRight: from + direction * step,
+          [isBelow ? "ArrowUp" : "ArrowLeft"]: from - direction * step,
+          [isBelow ? "ArrowDown" : "ArrowRight"]: from + direction * step,
           ...(reset !== undefined && { Home: limits.min, End: limits.max, Enter: reset }),
         }[event.key];
         if (next === undefined) return;

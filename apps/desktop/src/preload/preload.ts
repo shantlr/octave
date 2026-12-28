@@ -34,6 +34,7 @@ const bridge: OctaveBridge = {
   answerRequest: (runId, requestId, decision) => send({ type: "request.answer", runId, requestId, decision }),
   saveSidebarOrder: (projectId, discussionIds) => send({ type: "sidebar.order", projectId, discussionIds }),
   saveSidebarWidth: (width) => send({ type: "sidebar.resize", width }),
+  saveCommitDetailsWidth: (width) => send({ type: "commit-details.resize", width }),
   getHistory: (discussionId, before) => send({ type: "history.get", discussionId, before }),
   listActivity: (runId) => send({ type: "activity.list", runId }),
   activityDetail: (runId, actionId) => send({ type: "activity.detail", runId, actionId }),

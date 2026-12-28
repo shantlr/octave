@@ -65,8 +65,13 @@ test("a profile from the first version upgrades and keeps its data", () => {
   database.close();
   const store = new Store(path);
   store.saveSidebarWidth(300);
-  expect(store.snapshot()).toMatchObject({ projects: [project], sidebarWidth: 300 });
+  expect(store.snapshot()).toMatchObject({ projects: [project], sidebarWidth: 300, commitDetailsWidth: null });
+  store.saveCommitDetailsWidth(420);
+  store.saveCommitDetailsWidth(480);
   store.close();
+  const again = new Store(path);
+  expect(again.snapshot()).toMatchObject({ sidebarWidth: 300, commitDetailsWidth: 480 });
+  again.close();
 });
 
 test("only migrations that are new to a database run", () => {
