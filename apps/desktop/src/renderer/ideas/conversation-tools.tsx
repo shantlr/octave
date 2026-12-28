@@ -17,10 +17,12 @@ interface ConversationToolsProps {
   onOpenIdea: (ideaId: string) => void;
   /** Switches for the other panes beside the discussion. */
   children?: ReactNode;
+  /** Stands at the right end of the row. */
+  end?: ReactNode;
 }
 
 /** One quiet line above the composer. It never touches the draft. */
-export function ConversationTools({ discussion, control, coreStopped, message, onOpenIdea, children }: ConversationToolsProps) {
+export function ConversationTools({ discussion, control, coreStopped, message, onOpenIdea, children, end }: ConversationToolsProps) {
   const ideas = useWorkspaceStore(state => state.workspace!.ideas);
   const { linked, saved } = notesAround(ideas, discussion);
   const count = linked.length + saved.length;
@@ -58,11 +60,12 @@ export function ConversationTools({ discussion, control, coreStopped, message, o
           </button>
         </span>
       )}
+      {end}
     </div>
   );
 }
 
-type CaptureProps = Omit<ConversationToolsProps, "coreStopped" | "onOpenIdea" | "children"> & { disabled: boolean };
+type CaptureProps = Omit<ConversationToolsProps, "coreStopped" | "onOpenIdea" | "children" | "end"> & { disabled: boolean };
 
 /** Writes a thought down without leaving the conversation. */
 function Capture({ discussion, control, disabled, message }: CaptureProps) {
@@ -93,6 +96,7 @@ function Capture({ discussion, control, disabled, message }: CaptureProps) {
       <button
         type="button"
         className="quiet"
+        aria-label="Save idea"
         popoverTarget={popoverId}
         disabled={disabled}
         onPointerDown={() => {
@@ -100,7 +104,7 @@ function Capture({ discussion, control, disabled, message }: CaptureProps) {
           selected.current = field && document.activeElement === field ? field.value.slice(field.selectionStart, field.selectionEnd).trim() : "";
         }}
       >
-        <Icon name="plus" /> Save idea
+        <Icon name="plus" /> <span>Save idea</span>
       </button>
       <Popover id={popoverId} ref={card} className="popover capture" role="dialog" aria-label="Save idea" onToggle={({ newState }) => (newState === "open" ? open() : close())}>
         {note && (

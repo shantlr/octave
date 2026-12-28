@@ -4,7 +4,7 @@ import { instructions } from "@octave/agent-acp/instructions";
 import { useThreadScroll } from "./use-thread-scroll.ts";
 import { MessageColumn } from "../file-preview.tsx";
 import { isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { BriefButton, BriefNotice } from "../brief/brief-notice.tsx";
 import type { BriefControl } from "../brief/use-brief.ts";
 import { CommentChips, useCommenting } from "../comments.tsx";
@@ -32,7 +32,7 @@ import { Composer } from "./composer.tsx";
 import { MessageThread } from "./message-thread.tsx";
 import { useDiscussionActivity } from "./activity.ts";
 
-import { QuestionTray, ThreadTabs } from "./questions.tsx";
+import { OpenQuestions, ThreadTabs } from "./questions.tsx";
 
 interface ConversationProps {
   main?: Discussion;
@@ -88,6 +88,13 @@ export function Conversation({ discussion, main = discussion, onThread, project,
     void window.octave.removeComment(id, comment.id).catch(() => {});
     message.current?.focus();
   };
+
+  const actionRow = (end?: ReactNode) => (
+    <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea} end={end}>
+      {!implementation && <BriefButton discussionId={main.id} control={brief} />}
+      <StudioButton discussion={main} control={studio} message={message} />
+    </ConversationTools>
+  );
 
   return (
     <main className="conversation">
@@ -172,11 +179,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
           )}
         </CommentChips>
         {implementation && <ImplementationState implementation={implementation} disabled={coreStopped || (implementation.issue?.code === "writer-unconfirmed" && (live !== undefined || isSettling))} isUnderway={runs.length > 0} onContinue={actions.onQuickFix} />}
-        <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea}>
-          {!implementation && <BriefButton discussionId={main.id} control={brief} />}
-          <StudioButton discussion={main} control={studio} message={message} />
-        </ConversationTools>
-        {!implementation && onThread && <QuestionTray review={actions.onHandoff} main={main} active={discussion} select={onThread} />}
+        {!implementation && onThread ? <OpenQuestions review={actions.onHandoff} main={main} active={discussion} select={onThread}>{actionRow}</OpenQuestions> : actionRow()}
         <Composer
           replySlot={replySlot}
           permissions={implementation ? project : undefined}

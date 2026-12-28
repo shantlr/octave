@@ -820,9 +820,107 @@ test("open questions support private notes and simultaneous threads beside Studi
   await expect(page.getByRole("dialog", { name: "Preview of A1" })).toBeVisible();
   await page.keyboard.press("Escape");
   const tray = button(octave, "3 open questions");
-  await tray.click();
+  const list = page.getByRole("dialog", { name: "Open questions" });
   const rows = page.locator(".question-panel summary");
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  const places = async () => [await box(page.locator(".composer")), await box(page.getByTestId("thread"))];
+
+  await test.step("the count stands in the action row, and its list lies over the conversation", async () => {
+    const composer = await box(page.locator(".composer"));
+    const count = await box(tray);
+    const brief = await box(button(octave, "Brief"));
+    expect(count.x + count.width).toBeCloseTo(composer.x + composer.width, 0);
+    expect(count.y + count.height / 2).toBeCloseTo(brief.y + brief.height / 2, 0);
+    expect(composer.y - count.y - count.height).toBeLessThan(6);
+    await page.screenshot({ path: "test-reports/screenshots/questions-collapsed.png", animations: "disabled" });
+    const before = await places();
+    await tray.click();
+    await expect(list).toBeVisible();
+    await expect(list).toHaveCSS("opacity", "1");
+    expect(await places()).toEqual(before);
+    const panel = await box(list);
+    expect(panel.y + panel.height).toBeLessThanOrEqual(count.y);
+    expect(panel.x + panel.width).toBeCloseTo(count.x + count.width, 0);
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    expect(await places()).toEqual(before);
+    await tray.click();
+  });
+
+  await test.step("the narrowest conversation has room for the count beside a receipt", async () => {
+    const resize = (...size: [number, number]) => octave.app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0]!.setSize(width, height), size);
+    await page.keyboard.press("Escape");
+    await resize(1060, 700);
+    // The window takes its new size in more than one step.
+    const clear = () => expect(async () => {
+      const [studio, count, composer] = [await box(button(octave, "Design Studio")), await box(tray), await box(page.locator(".composer"))];
+      expect(count.x).toBeGreaterThanOrEqual(studio.x + studio.width);
+      expect(count.x + count.width).toBeCloseTo(composer.x + composer.width, 0);
+    }).toPass({ timeout: 3000 });
+    await expect.poll(async () => (await box(page.locator(".conversation"))).width).toBe(320);
+    await clear();
+    await page.screenshot({ path: "test-reports/screenshots/questions-narrow.png", animations: "disabled" });
+    await resize(1290, 700);
+    await button(octave, "Save idea").click();
+    await page.getByRole("dialog", { name: "Save idea" }).getByRole("textbox").fill("Group the reminders.");
+    await page.getByRole("dialog", { name: "Save idea" }).getByRole("button", { name: /^Done/ }).click();
+    await expect(page.getByText("Saved to Ideas.")).toBeVisible();
+    await clear();
+    await button(octave, "Undo").click({ trial: true, timeout: 3000 });
+    await page.screenshot({ path: "test-reports/screenshots/questions-receipt.png", animations: "disabled" });
+    await resize(1060, 700);
+    await expect.poll(async () => (await box(page.locator(".conversation"))).width).toBe(320);
+    await clear();
+    await resize(1290, 700);
+    await button(octave, "Undo").click();
+    await resize(1060, 700);
+    await expect.poll(async () => (await box(page.locator(".conversation"))).width).toBe(320);
+    await tray.click();
+    const panel = await box(list);
+    expect(panel.x).toBeGreaterThanOrEqual((await box(page.locator(".conversation"))).x);
+    expect(panel.y).toBeGreaterThanOrEqual(0);
+    await page.screenshot({ path: "test-reports/screenshots/questions-narrow-open.png", animations: "disabled" });
+    await resize(1340, 808);
+  });
+
+  await test.step("questions expand and collapse smoothly, and at once with reduced motion", async () => {
+    // The heights of the first two questions in each frame after a press on one of them.
+    const heights = (press: number) => page.locator(".question-panel details").evaluateAll(async (all, index) => {
+      const items = all.slice(0, 2) as any[];
+      const frames: number[][] = [items.map(item => item.offsetHeight)];
+      items[index].querySelector("summary").click();
+      const start = performance.now();
+      while (performance.now() - start < 350) {
+        await new Promise((next) => (globalThis as any).requestAnimationFrame(next));
+        frames.push(items.map(item => item.offsetHeight));
+      }
+      return frames;
+    }, press);
+    const between = (frames: number[][], item: number) => {
+      const [from, to] = [frames[0]![item]!, frames.at(-1)![item]!];
+      expect(from).not.toBe(to);
+      return frames.filter(frame => frame[item]! > Math.min(from, to) && frame[item]! < Math.max(from, to)).length;
+    };
+    expect(between(await heights(0), 0)).toBeGreaterThan(2);
+    const change = await heights(1);
+    for (const item of [0, 1]) expect(between(change, item)).toBeGreaterThan(2);
+    await expect(button(octave, "Comment")).toHaveCount(1);
+    expect(between(await heights(1), 1)).toBeGreaterThan(2);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await heights(0);
+    const still = await heights(1);
+    for (const item of [0, 1]) expect(between(still, item)).toBe(0);
+    await heights(1);
+    await expect(button(octave, "Comment")).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: null });
+  });
+
   await rows.first().click();
+  await button(octave, "Comment").click();
+  await field(octave, "Comment").fill("Weekly");
+  await page.keyboard.press("Escape");
+  await expect(field(octave, "Comment")).toBeHidden();
+  await expect(list).toBeVisible();
   const before = (await workspace(octave)).runs.length;
   await button(octave, "Comment").click();
   await field(octave, "Comment").fill("Check weekly schedules.");
@@ -845,6 +943,7 @@ test("open questions support private notes and simultaneous threads beside Studi
   await octave.finishLatest(4);
   await tray.click();
   await rows.first().click();
+  await expect.poll(() => page.locator(".question-panel").evaluate(panel => panel.getAnimations({ subtree: true }).length)).toBe(0);
   await page.screenshot({ path: "test-reports/screenshots/questions.png", animations: "disabled" });
   await button(octave, "Comment").click();
   await field(octave, "Comment").fill("Could we use a weekly reminder?");
@@ -863,6 +962,7 @@ test("open questions support private notes and simultaneous threads beside Studi
   await button(octave, "2 open questions").click();
   await button(octave, "Keep discussing").click();
   await expect(octave.message).toBeFocused();
+  await page.screenshot({ path: "test-reports/screenshots/question-settled.png", animations: "disabled" });
   await button(octave, "Finish thread").click();
   await expect(page.locator(".thread-digest")).toContainText("Reminders · Finished");
   await octave.finishLatest(4);

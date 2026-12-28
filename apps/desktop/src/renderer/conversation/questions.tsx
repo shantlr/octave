@@ -1,15 +1,21 @@
 import { briefLines, isLive, resolveAgent, type Discussion } from "@octave/contracts";
-import { useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useWorkspaceStore } from "../workspace.ts";
 import { parkQuestion } from "../handoff/document.ts";
 import { sendDraft } from "../submissions.ts";
+import { Popover } from "../ui/popover.tsx";
 import "./questions.css";
 
 interface Props {
   main: Discussion;
   active: Discussion;
   select: (id: string) => void;
+}
+
+interface OpenQuestionsProps extends Props {
   review?: () => void;
+  /** The action row above the composer, which holds the count at its end. */
+  children: (count: ReactNode) => ReactNode;
 }
 
 function useThreads(main: Discussion) {
@@ -42,35 +48,37 @@ function topic(question: string) {
   return word.charAt(0).toUpperCase() + word.slice(1, 25);
 }
 
-export function QuestionTray({ main, active, select, review }: Props) {
+/** The count in the action row, its list, and what a settled thread offers beneath the row. */
+export function OpenQuestions({ main, active, select, review, children }: OpenQuestionsProps) {
   const threads = useThreads(main);
   const brief = useWorkspaceStore(s => s.workspace!.briefs[main.id]);
   const questions = [...new Set(briefLines(brief?.openQuestions ?? ""))];
   const latest = useWorkspaceStore(s => s.runs.findLast(r => r.discussionId === active.id));
-  const [open, expand] = useState(false);
+  const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
   const [editing, edit] = useState("");
   const [pending, wait] = useState(false);
-  const [problem, report] = useState("");
+  /** It stays where it was reported, so opening or closing the list never moves the composer. */
+  const [problem, report] = useState<"list" | "row">();
   const [continued, keep] = useState("");
   const focus = active.focus;
   const settled = focus && latest?.status === "completed" && (!questions.includes(focus.question) || latest.quickReplies?.includes("Finish thread"));
-  if (!questions.length && !focus && !problem) return null;
 
   async function attempt(work: () => Promise<void>) {
     if (pending) return;
     wait(true);
-    report("");
+    report(undefined);
     try {
       await work();
     } catch {
-      report("Couldn’t complete that action. Check whether the thread is busy and try again.");
+      report(list.current?.matches(":popover-open") ? "list" : "row");
     } finally {
       wait(false);
     }
   }
 
   function go(id: string) {
-    expand(false);
+    list.current?.hidePopover();
     select(id);
   }
 
@@ -112,42 +120,54 @@ export function QuestionTray({ main, active, select, review }: Props) {
     go(main.id);
   }
 
-  return <div className="question-tray" onKeyDown={event => {
-    if (event.key === "Escape") editing ? edit("") : expand(false);
-  }}>
-    {settled && !open && <div className="focus-actions" role="group" aria-label="Suggested replies">
-      <button onClick={() => void attempt(finish)} disabled={pending}>Finish thread</button>
-      {continued !== latest.id && <button onClick={event => { keep(latest.id); event.currentTarget.closest("main")?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus(); }}>Keep discussing</button>}
-    </div>}
-    {problem && <div role="alert">{problem}</div>}
-    {questions.length > 0 && <>
-      <button className="question-toggle" aria-label={questions.length + (questions.length === 1 ? " open question" : " open questions")} aria-expanded={open} onClick={() => expand(!open)}>{questions.length} open question{questions.length === 1 ? "" : "s"}</button>
-      {open && <div className="question-panel">
-        {questions.map(question => {
-          const thread = threads.find(d => d.focus?.question === question);
-          const target = thread ?? main;
-          const notes = main.questionNotes?.filter(note => note.question === question) ?? [];
-          const key = JSON.stringify([main.id, question]);
-          return <details key={key} name="open-question">
-            <summary><div>{question}<small className={thread && "active"}>{thread?.title ?? topic(question)} · {thread ? "Thread open" : "Not started"}{notes.length > 0 && ` · ${notes.length} saved`}</small></div></summary>
-            {notes.map(({ text }, i) => <div className="question-note" key={i}><small>You · Saved on question</small>{text}</div>)}
-            {editing === question ? <CommentEditor id={key} pending={pending} target={thread?.title ?? "Main"} cancel={() => edit("")} submit={(text, post) => void attempt(async () => {
-              if (post) await send(target, `Question: ${question}\n\n${text}`);
-              else if ((await window.octave.saveQuestionComment(main.id, question, text)).status !== "accepted") throw Error();
-              drafts.delete(key);
-              edit("");
-            })} /> : <div className="focus-actions">
-              <button onClick={() => edit(question)}>Comment</button>
-              <button disabled={pending} onClick={() => thread ? go(thread.id) : void attempt(() => start(question))}>{thread ? "Resume thread" : "Start thread"}</button>
-              {!thread && <button disabled={pending} onClick={() => void attempt(() => send(main, question))}>Discuss in Main</button>}
-              <button disabled={pending} onClick={() => void attempt(() => park(question))}>Park for later</button>
-            </div>}
-          </details>;
-        })}
-        <button onClick={review}>Review for Handoff</button>
+  const inRow = problem === "row" || (problem && !questions.length);
+  const alert = <div role="alert">Couldn’t complete that action. Check whether the thread is busy and try again.</div>;
+  const count = questions.length > 0 && <>
+    <button type="button" className="question-toggle" popoverTarget={listId} aria-label={questions.length + (questions.length === 1 ? " open question" : " open questions")}>
+      {questions.length}<span>&nbsp;open<span>&nbsp;question{questions.length === 1 ? "" : "s"}</span></span>
+    </button>
+    <Popover id={listId} ref={list} className="popover question-panel" role="dialog" aria-label="Open questions" onKeyDown={event => {
+      if (event.key !== "Escape" || !editing) return;
+      // The first press leaves the comment, and the next one closes the list.
+      event.preventDefault();
+      edit("");
+    }}>
+      {problem === "list" && alert}
+      {questions.map(question => {
+        const thread = threads.find(d => d.focus?.question === question);
+        const target = thread ?? main;
+        const notes = main.questionNotes?.filter(note => note.question === question) ?? [];
+        const key = JSON.stringify([main.id, question]);
+        return <details key={key} name="open-question">
+          <summary><div>{question}<small className={thread && "active"}>{thread?.title ?? topic(question)} · {thread ? "Thread open" : "Not started"}{notes.length > 0 && ` · ${notes.length} saved`}</small></div></summary>
+          {notes.map(({ text }, i) => <div className="question-note" key={i}><small>You · Saved on question</small>{text}</div>)}
+          {editing === question ? <CommentEditor id={key} pending={pending} target={thread?.title ?? "Main"} cancel={() => edit("")} submit={(text, post) => void attempt(async () => {
+            if (post) await send(target, `Question: ${question}\n\n${text}`);
+            else if ((await window.octave.saveQuestionComment(main.id, question, text)).status !== "accepted") throw Error();
+            drafts.delete(key);
+            edit("");
+          })} /> : <div className="focus-actions">
+            <button onClick={() => edit(question)}>Comment</button>
+            <button disabled={pending} onClick={() => thread ? go(thread.id) : void attempt(() => start(question))}>{thread ? "Resume thread" : "Start thread"}</button>
+            {!thread && <button disabled={pending} onClick={() => void attempt(() => send(main, question))}>Discuss in Main</button>}
+            <button disabled={pending} onClick={() => void attempt(() => park(question))}>Park for later</button>
+          </div>}
+        </details>;
+      })}
+      <button onClick={() => { list.current?.hidePopover(); review?.(); }}>Review for Handoff</button>
+    </Popover>
+  </>;
+
+  return <>
+    {children(count)}
+    {(settled || inRow) && <div className="question-tray">
+      {settled && <div className="focus-actions" role="group" aria-label="Suggested replies">
+        <button onClick={() => void attempt(finish)} disabled={pending}>Finish thread</button>
+        {continued !== latest.id && <button onClick={event => { keep(latest.id); event.currentTarget.closest("main")?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus(); }}>Keep discussing</button>}
       </div>}
-    </>}
-  </div>;
+      {inRow && alert}
+    </div>}
+  </>;
 }
 
 function CommentEditor({ id, target, pending, submit, cancel }: {

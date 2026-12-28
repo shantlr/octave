@@ -6,7 +6,8 @@
 
 /* The numbers are in right-pane.tsx as well. */
 @container stage (width >= 800px) {
-  .conversation { min-width: 320px; }
+  /* More specific than style.css, which loads later and lets the conversation shrink. */
+  .stage > .conversation { min-width: 320px; }
 }
 /* The conversation keeps its size, and the pane lies over it, down to where someone writes. */
 @container stage (width < 800px) {
