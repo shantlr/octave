@@ -141,8 +141,7 @@ async function claudeToFolder() {
   await studio().getByRole("button", { name: /^Open A1/ }).click();
   await shoot("claude-3-a1");
   await studio().getByRole("button", { name: "Approve A1", exact: true }).click();
-  await studio().getByRole("button", { name: "Ask for changes" }).click();
-  await page.keyboard.type("in a new version, use a dark background and put failed runs first");
+  await page.getByLabel("Message", { exact: true }).fill("Change the mockup in a new version: use a dark background and put failed runs first");
   const known = await designIds();
   await send("a change", claude);
   const changed = await describe(known, 1);

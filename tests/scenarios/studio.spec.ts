@@ -15,6 +15,8 @@ type Picture = { naturalWidth: number };
 const designSteps = 3;
 /** Words, a page in two parts and the end. */
 const htmlSteps = 4;
+/** Any other answer. */
+const answerSteps = 4;
 
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
 const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
@@ -65,6 +67,10 @@ async function chooseLatest(octave: Instance) {
   await cards(octave).last().getByRole("button", { name: /^Open/ }).click();
 }
 
+/** What the agent got last. */
+const lastRequest = async (octave: Instance) => (await workspace(octave)).entries.findLast(({ role }) => role === "user")!.text;
+const selected = (octave: Instance, label: string) => octave.page.getByRole("group", { name: `Selected mockup ${label}`, exact: true });
+
 async function exportTo(octave: Instance, path: string) {
   await octave.app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = ((...args: unknown[]) => {
@@ -72,6 +78,7 @@ async function exportTo(octave: Instance, path: string) {
       return Promise.resolve({ canceled: false, filePath });
     }) as typeof dialog.showSaveDialog;
   }, path);
+  await inStudio(octave, "More actions").click();
   await inStudio(octave, "Export").click();
   await expect(studio(octave).getByRole("status")).toContainText("Exported");
   const asked = await octave.app.evaluate(() => (globalThis as unknown as { asked: { defaultPath: string } }).asked);
@@ -114,12 +121,19 @@ test("a discussion goes from a request to directions, a branch, an approval and 
   await test.step("a change becomes the next revision of the same direction", async () => {
     await inStudio(octave, "Open A1, Calm list").click();
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
-    await inStudio(octave, "Ask for changes").click();
-    // The agent can read the file, so its path is enough.
-    await expect(octave.message).toHaveValue(/^Change the mockup “Calm list” \(calm-list\/v1\): \n\nCreate this mockup in/);
-    await expect(octave.message).not.toHaveValue(/This is the mockup I mean/);
-    await window.keyboard.type("warmer colors");
+    await expect(studio(octave).locator("footer")).toHaveCount(0);
+    for (const name of ["Ask for changes", "Branch"]) await expect(inStudio(octave, name)).toHaveCount(0);
+    // Nothing is below the preview, so it goes down to the edge.
+    const [pane, area] = [(await studio(octave).boundingBox())!, (await studio(octave).locator(".preview").boundingBox())!];
+    expect(pane.y + pane.height - area.y - area.height).toBeLessThanOrEqual(12);
+    await expect(selected(octave, "A1")).toHaveText(/A1\s*Calm list/);
+    await expect(octave.message).toHaveValue("");
+    await octave.screenshot("62b-selected");
+    await octave.message.fill("Change the mockup to warmer colors");
     await send(octave, designSteps);
+    // The agent can read the file, so its path is enough.
+    expect(await lastRequest(octave)).toBe("Selected in the Studio: mockup A1 “Calm list” (./studio/calm-list/v1/index.html)\n\n---\n\nChange the mockup to warmer colors");
+    await expect(window.locator(".bubble").last()).toHaveText(/^A1 Calm list\s*Change the mockup to warmer colors$/);
     await expect(window.locator(".reply-designs button").last()).toContainText("Created · A2");
     await inStudio(octave, "Go to A2, the newest").click();
     await expect(preview(octave, "A2").getByRole("heading")).toHaveText("Calm list, warmer");
@@ -135,7 +149,10 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await inStudio(octave, "Approve A1").click();
     await expect(approvals(octave)).toHaveText([/You approved A1 · Calm list/]);
     await expect(inStudio(octave, "A1 is approved")).toBeDisabled();
-    await inStudio(octave, "Branch").click();
+    await octave.screenshot("63b-approved");
+    await inStudio(octave, "Canvas").click();
+    await inStudio(octave, "Branch A1").click();
+    await inStudio(octave, /^Open D1/).click();
     await expect(studio(octave)).toContainText("Made from A1.");
     await expect(preview(octave, "D1").getByRole("heading")).toHaveText("Calm list");
     await inStudio(octave, /^D1, revisions/).click();
@@ -400,6 +417,13 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     await octave.message.fill("Still room to write");
     await inStudio(octave, "Desktop").click();
     await octave.screenshot("67-small");
+    // The longer word fits as well.
+    await inStudio(octave, "Approve A1").click();
+    for (const name of ["A1 is approved", "Close Design Studio"]) await expect(inStudio(octave, name)).toBeInViewport({ ratio: 1 });
+    await inStudio(octave, "More actions").click();
+    await expect(inStudio(octave, "Export")).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("67b-menu");
+    await window.keyboard.press("Escape");
     await inStudio(octave, "Canvas").click();
     await expect(cards(octave)).toHaveCount(1);
     await pictureOfCanvas(octave, "68-small-directions");
@@ -423,10 +447,15 @@ test("a request says which page it means, and a passage in a long page can be fo
   await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Pasted list");
 
   await test.step("a page without a file goes along, and its change arrives as a file", async () => {
-    await inStudio(octave, "Ask for changes").click();
-    await expect(octave.message).toHaveValue(/^Change the mockup “Pasted list” \(A1\): \n\nCreate this mockup in[^]*This is the mockup I mean:[^]*<title>Pasted list<\/title>/);
-    await window.keyboard.type("warmer colors");
+    await octave.message.fill("What is good about it?");
+    await send(octave, answerSteps);
+    expect(await lastRequest(octave)).toMatch(/^Selected in the Studio: mockup A1 “Pasted list”\n\nThis is its page:\n\n```html\n[^]*<title>Pasted list<\/title>[^]*\n```\n\n---\n\nWhat is good about it\?$/);
+    // People read which one it was, and not its markup.
+    await expect(window.locator(".bubble").last()).toHaveText(/^A1 Pasted list\s*What is good about it\?$/);
+    await octave.message.fill("Change the mockup to warmer colors");
     await send(octave, designSteps);
+    // The same agent has it already.
+    expect(await lastRequest(octave)).toBe("Selected in the Studio: mockup A1 “Pasted list”\nIts page is in an earlier message.\n\n---\n\nChange the mockup to warmer colors");
     await chooseLatest(octave);
     await expect(preview(octave, "B1").getByRole("heading")).toHaveText("Calm list, warmer");
   });
@@ -482,9 +511,15 @@ test("a request says which page it means, and a passage in a long page can be fo
     await toggle(again).click();
     // The pasted page has no file that a path could name.
     await inStudio(again, "Open A1, Pasted list").click();
-    await inStudio(again, "Ask for changes").click();
-    await expect(studio(again)).toContainText("nothing was added to your message");
-    await expect(again.message).toHaveValue("");
+    // The agent of this window's messages has the page. Another discussion has one that no agent got.
+    await inStudio(again, /^A1, revisions/).click();
+    await inStudio(again, "Paste HTML…").click();
+    await paste(again, page("Never sent"), "New direction on its own");
+    await expect(selected(again, "C1")).toBeVisible();
+    await again.message.fill("Darker");
+    await again.message.press("ControlOrMeta+Enter");
+    await expect(again.page.locator(".composer [role=status]")).toContainText("could not be read, so nothing was sent");
+    await expect(again.message).toHaveValue("Darker");
     await again.quit();
   });
 });
@@ -525,7 +560,9 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   const { designs } = await workspace(octave);
   expect(designs.revisions).toHaveLength(1);
   expect(designs.approvals[0]?.revisionId).toBe(designs.revisions[0]?.id);
-  await inStudio(octave, "Branch").click();
+  await inStudio(octave, "Canvas").click();
+  await inStudio(octave, "Branch A1").click();
+  await inStudio(octave, /^Open B1/).click();
   const copy = preview(octave, "B1");
   await expect(copy.locator("img")).toHaveJSProperty("naturalWidth", 12);
   await copy.locator("button").click({ trial: true });
@@ -601,6 +638,7 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setMinimumSize(640, 480));
   await resize(octave, 640, 600);
   await expect(overlay).toBeVisible();
+  for (const name of ["Approve A1", "More actions", "Close Design Studio"]) await expect(inStudio(octave, name)).toBeInViewport({ ratio: 1 });
   await octave.screenshot("mockups-small");
   await resize(octave, 1440, 900);
   await expect(overlay).toHaveCount(0);
@@ -629,9 +667,27 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   await inStudio(octave, "Close Design Studio").click();
   await expect(studio(octave)).toHaveCount(0);
   await rows.last().click();
-  await inStudio(octave, "Ask for changes").click();
-  await expect(octave.message).toBeFocused();
-  await expect(octave.message).toHaveValue(/Discussion side panel/);
+  await expect(overlay).toBeVisible();
+  // The Studio covers the message, so it has to close before anyone can write about what it showed.
+  await inStudio(octave, "Close Design Studio").click();
+  await expect(studio(octave)).toHaveCount(0);
+  await expect(selected(octave, "B1")).toContainText("Discussion side panel");
+  await octave.screenshot("mockups-kept");
+  await octave.message.fill("Make it wider");
+  await send(octave, 4);
+  expect(await lastRequest(octave)).toBe("Selected in the Studio: mockup B1 “Discussion side panel” (./studio/panel/index.html)\n\n---\n\nMake it wider");
+  // Only that one message. Later ones can be about something else.
+  await expect(selected(octave, "B1")).toHaveCount(0);
+  await rows.last().click();
+  await inStudio(octave, "Close Design Studio").click();
+  await button(octave, "Leave out B1").click();
+  await expect(selected(octave, "B1")).toHaveCount(0);
+  // Beside the discussion, closing it ends the selection as well.
+  await resize(octave, 1440, 900);
+  await rows.last().click();
+  await expect(selected(octave, "B1")).toBeVisible();
+  await inStudio(octave, "Close Design Studio").click();
+  await expect(selected(octave, "B1")).toHaveCount(0);
   await octave.quit();
   const again = await lab.open("mockups");
   await openDiagnostics(again);

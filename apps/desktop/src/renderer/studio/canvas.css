@@ -41,10 +41,19 @@
   .studio .canvas-controls { justify-content: center; }
   .viewports + .canvas-toggle kbd { display: none; }
 }
-@container studio (max-width: 380px) {
+@container studio (max-width: 560px) {
+  .studio > header:has(.viewports) { gap: 5px; }
+}
+@container studio (480px < width <= 540px) {
+  /* One letter of it would be left. The menu before it and the chip in the chat say which one it is. */
+  .studio > header:has(.viewports) h2 { color: transparent; }
+}
+@container studio (max-width: 480px) {
   /* The widths get a line of their own. All of it in one line would push the window sideways. */
   .studio > header:has(.viewports) { height: auto; min-height: 48px; padding-block: 9px 10px; flex-wrap: wrap; }
   .studio header > .viewports { order: 1; flex: 1 0 100%; }
   .studio .viewports button { flex: 1; }
+}
+@container studio (max-width: 380px) {
   .canvas-controls kbd { display: none; }
 }

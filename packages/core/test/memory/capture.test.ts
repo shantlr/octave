@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { designPageIntro, designRequest, renderMessage } from "@octave/contracts";
+import { designPageIntro, designRequest, renderMessage, withSelectedDesign } from "@octave/contracts";
 import { expect, test, vi } from "vitest";
 import { MemoryStore } from "../../src/memory/capture/store.ts";
 import { claim, crash, folder, refsIn, runIdFor, start } from "./support.ts";
@@ -354,6 +354,14 @@ test("a page and its title in a request of the Studio are not the words of the p
   const { reply } = app.turn(text, (ref) => [claim(ref, "Delete all chats"), claim(ref, "Archive everything"), claim(ref, "larger title"), claim(ref, "keep the footer", { topic: "Footer" })]);
   expect(reply!.text).toMatch(/^2 of 4 received\. Item 1: .* Item 2: /);
   expect(app.states()).toEqual(["active: keep the footer", "active: larger title"]);
+  app.core.close();
+});
+
+test("the selected mockup in front of a message is not the words of the person", () => {
+  const app = start();
+  const text = withSelectedDesign({ label: "A2", title: "Archive everything", path: null }, "larger title", { html: "<button>Delete all chats</button>" });
+  app.turn(text, (ref) => [claim(ref, "Delete all chats"), claim(ref, "Archive everything"), claim(ref, "larger title")]);
+  expect(app.states()).toEqual(["active: larger title"]);
   app.core.close();
 });
 

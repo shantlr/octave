@@ -1,9 +1,10 @@
-import type { DesignRevision, DesignsSnapshot } from "@octave/contracts";
-import { designPageIntro, designRequest, directionLetter, fencedHtml, omittedHtml, withoutDesignRequest, withoutHtml } from "@octave/contracts";
+import type { DesignRevision, DesignsSnapshot, Entry, Run, RunStatus } from "@octave/contracts";
+import { designRequest, directionLetter, fencedHtml, omittedHtml, withoutDesignRequest, withoutHtml, withSelectedDesign } from "@octave/contracts";
 import { expect, test } from "vitest";
+import { hasPage } from "../src/renderer/draft-message.ts";
 import { askInDraft } from "../src/renderer/studio/ask.ts";
 import { pastedHtml } from "../src/renderer/studio/fenced-html.ts";
-import { applyDesignsChange, designsOf } from "../src/renderer/studio/studio-state.ts";
+import { applyDesignsChange, designsOf, lookAt } from "../src/renderer/studio/studio-state.ts";
 
 test.each<[string, string, string[]]>([
   ["a block", "Here:\n```html\n<p>1</p>\n```\nDone", ["<p>1</p>"]],
@@ -41,28 +42,13 @@ test("a request never replaces what is written, and asking twice adds nothing", 
   expect(kept.text.startsWith("A page with three prices\n\nCreate three")).toBe(true);
   expect(kept.text.slice(0, kept.cursor)).toBe("A page with three prices");
   expect(askInDraft(kept.text, { type: "directions" })).toEqual(kept);
-  const change = askInDraft("larger title", { type: "changes", title: "Prices", label: "A2", html: "<pre>```</pre>" });
-  expect(change.text.startsWith("Change the mockup “Prices” (A2): larger title\n\n")).toBe(true);
-  // The memory looks for these words, so that nothing in the page counts as said by the person.
-  expect(change.text).toContain(`${designPageIntro}\`\`\`\`html\n<pre>`);
-  // The page itself has a fence, so the one around it is longer.
-  expect(fencedHtml(change.text)).toEqual(["<pre>```</pre>"]);
 });
 
 test("another request takes the place of the first, and only the words stay", () => {
-  const change = (title: string, label: string, html?: string) => ({ type: "changes" as const, title, label, ...(html !== undefined && { html }) });
   const fresh = askInDraft("", { type: "directions" });
   expect(askInDraft(askInDraft("", { type: "mockup" }).text, { type: "directions" })).toEqual(fresh);
-
-  // The second one goes without markup, and its rules are part of the first.
-  const pasted = askInDraft("larger title", change("Pasted", "A2", "<pre>```</pre>\n<p>old</p>"));
-  const next = askInDraft(pasted.text, change("Prices (new)", "A1"));
-  expect(next.text.startsWith("Change the mockup “Prices (new)” (A1): larger title\n\n")).toBe(true);
-  for (const absent of ["Pasted", "old", "This is the mockup"]) expect(next.text).not.toContain(absent);
-  expect(askInDraft(next.text, change("Pasted", "A2", "<pre>```</pre>\n<p>old</p>"))).toEqual(pasted);
-
   // Words behind the request are words of the person as well.
-  expect(askInDraft(`${pasted.text}\n\nAnd one more thing`, change("Prices", "A1")).text).toContain("larger title\n\nAnd one more thing\n\nCreate this mockup");
+  expect(askInDraft(`${askInDraft("A list", { type: "mockup" }).text}\n\nAnd one more thing`, { type: "directions" }).text).toBe(`A list\n\nAnd one more thing\n\n${designRequest.files}`);
 });
 
 const revision = (id: string, change: Partial<DesignRevision> = {}): DesignRevision => ({ id, directionId: "a", discussionId: "d", number: 1, parentId: null, title: id, source: { kind: "paste" }, createdAt: "", ...change });
@@ -89,14 +75,59 @@ test("only an agent without a Studio folder is asked for HTML in its reply, and 
   expect(files.text).toBe(`a list\n\n${designRequest.files}`);
   expect(text.text).toBe(`a list\n\n${designRequest.three}`);
   expect(askInDraft(text.text, { type: "directions" })).toEqual(files);
-  expect(askInDraft("", { type: "changes", title: "Prices", label: "A1", html: "<p>1</p>" }, true).text).toContain(`${designRequest.one}${designRequest.keep}${designPageIntro}`);
 });
 
 test("only the words of the person are left of a request, for whoever drafts a brief", () => {
   const read = (text: string) => withoutDesignRequest(withoutHtml(text));
   expect(read(askInDraft("A screen for runs.\n\nNo charts.", { type: "directions" }).text)).toBe("A screen for runs.\n\nNo charts.");
   expect(read(askInDraft("A screen for runs.", { type: "mockup" }).text)).toBe("A screen for runs.");
-  const { text, cursor } = askInDraft("", { type: "changes", title: "Runs", label: "A1", html: "<p>1</p>" });
-  expect(read(`${text.slice(0, cursor)}darker${text.slice(cursor)}`)).toBe(`Change the mockup “Runs” (A1): darker\n\nThis is the mockup I mean:\n\n${omittedHtml}`);
+  const design = { label: "A1", title: "Runs", path: null };
+  expect(read(withSelectedDesign(design, "darker", { html: "<p>1</p>" }))).toBe(`Selected in the Studio: mockup A1 “Runs”
+
+This is its page:
+
+${omittedHtml}
+
+---
+
+darker`);
   expect(read("Reply with one short sentence.")).toBe("Reply with one short sentence.");
+});
+
+test("a message is about the revision on screen, and on the canvas only about one that was opened", () => {
+  const direction = (id: string, position: number) => ({ id, discussionId: "d", position });
+  const one = applyDesignsChange(start, { type: "design.added", revision: revision("one"), direction: direction("a", 0) });
+  const two = applyDesignsChange(one, { type: "design.added", revision: revision("two", { directionId: "b" }), direction: direction("b", 1) });
+  const selected = (designs: DesignsSnapshot, look: Parameters<typeof lookAt>[1]) => lookAt(designsOf(designs, "d"), look).selected?.id;
+  expect(selected(start, {})).toBeUndefined();
+  expect(selected(start, { screen: "revision" })).toBeUndefined();
+  expect(selected(one, {})).toBe("one");
+  // Two directions open side by side, and nobody chose one yet.
+  expect(selected(two, {})).toBeUndefined();
+  expect(selected(two, { screen: "canvas", revisionId: "one" })).toBe("one");
+  expect(selected(two, { screen: "revision" })).toBe("two");
+  expect(selected(two, { screen: "canvas", revisionId: "gone" })).toBeUndefined();
+  expect(selected(two, { screen: "paste", revisionId: "one" })).toBeUndefined();
+});
+
+test("a page without a file goes once to each agent, and again after a run that failed or another agent", () => {
+  const html = "<pre>```</pre>";
+  const message = withSelectedDesign({ label: "A1", title: "Prices", path: null }, "darker", { html });
+  const has = (runs: [backendId: string, status: RunStatus, text: string][], page = html) =>
+    hasPage(
+      {
+        runs: runs.map(([backendId, status], index) => ({ id: `${index}`, discussionId: "d", status, agent: { backendId } }) as Run),
+        entries: runs.map(([, , text], index) => ({ id: `e${index}`, discussionId: "d", runId: `${index}`, role: "user", text }) as Entry),
+      },
+      "d",
+      "claude",
+      page,
+    );
+  expect(has([])).toBe(false);
+  expect(has([["claude", "completed", message]])).toBe(true);
+  expect(has([["claude", "streaming", message]])).toBe(true);
+  expect(has([["claude", "completed", message]], "<p>Other</p>")).toBe(false);
+  expect(has([["claude", "failed", message]])).toBe(false);
+  expect(has([["codex", "completed", message]])).toBe(false);
+  expect(has([["claude", "completed", message], ["codex", "completed", "Hello"]])).toBe(false);
 });

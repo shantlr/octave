@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { designPageIntro, designRequest, renderDesignComment, renderMessage, withoutDesignRequest, type AgentSelection, type CodeComment, type DesignComment, type DesignTarget, type Entry, type PassageComment, type RunFailure, type RunUsage, type UsageScope, type UsageSource } from "@octave/contracts";
+import { designPageIntro, designRequest, renderDesignComment, renderMessage, withoutDesignRequest, withoutSelectedDesign, type AgentSelection, type CodeComment, type DesignComment, type DesignTarget, type Entry, type PassageComment, type RunFailure, type RunUsage, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { DeliveryStatus, ReviewComment, UserMessageDelivery } from "../../decision-evidence.ts";
 import type { RunRates } from "../../pricing/rates.ts";
 import type { UsageRecord } from "../../pricing/usage.ts";
@@ -319,7 +319,7 @@ export class Ledger {
       ...designs.map(({ id: commentId, label, target, text: words }) => ({ id: commentId, quote: { entryId: null, text: `Mockup ${label}: ${target.trail.join(" › ")}` }, text: words })),
       ...code.map(({ id: commentId, excerpt, text: words }) => ({ id: commentId, quote: { entryId: null, text: excerpt }, text: words })),
     ];
-    const typed = typedPartOf(text, [...passages.map((comment) => renderMessage("", [comment])), ...designs.map(renderDesignComment), ...code.map((comment) => renderMessage("", [], [comment as CodeComment]))]);
+    const typed = typedPartOf(withoutSelectedDesign(text), [...passages.map((comment) => renderMessage("", [comment])), ...designs.map(renderDesignComment), ...code.map((comment) => renderMessage("", [], [comment as CodeComment]))]);
     return typed === undefined ? comments : [...comments, { id: remark, quote: null, text: ownWords(typed) }];
   }
 
@@ -346,7 +346,8 @@ const attachedPage = new RegExp(`${designPageIntro}(\`{3,})html\\n[^]*?\\n\\1(?=
 const pageTitle = /^Change the mockup “.*?” \([A-Z]+\d+\): /;
 
 /** Without what the Studio wrote around them. */
-export function ownWords(text: string) {
+export function ownWords(message: string) {
+  const text = withoutSelectedDesign(message);
   return Object.values(designRequest).some((request) => text.includes(request)) ? withoutDesignRequest(text.replace(attachedPage, "").replace(pageTitle, "")) : text;
 }
 

@@ -1,11 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
-import { designRequest, fencedHtml, type AgentSelection, type OctaveBridge } from "@octave/contracts";
+import { fencedHtml, readSelectedDesign, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
@@ -20,9 +21,10 @@ import { forget, settle } from "./agents.ts";
  * The canvas of the Studio with pages of real agents, in a hidden, disposable Octave. Three requests for each agent, each counted before it goes out:
  * three directions, a new version of A1 while someone uses the canvas, and a change to a pasted page, which goes along with the message.
  * `--comments` has one page made, comments on one part of a card, and checks that the agent finds and changes exactly that part.
+ * `--pasted` selects a page that has no file, asks for a change without naming it, and then asks about it again without sending it twice.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
-const { values } = parseArgs({ options: { brainstorm: { type: "boolean" }, comments: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { brainstorm: { type: "boolean" }, comments: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 150_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -106,9 +108,11 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   const reply = (await workspace()).entries.filter(({ runId, role }) => runId === run.id && role === "agent").map(({ text }) => text).join("\n");
   if (values.save) writeFileSync(join(values.save, `${who}-${purpose.replaceAll(" ", "-")}.md`), reply);
   check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
-  if (values.brainstorm) console.log("     reply", reply.slice(-400));
+  if (values.brainstorm || values.comments || values.pasted) console.log("     reply", reply.slice(-400));
   return { run };
 }
+
+const lastRequest = async (discussionId: string) => (await workspace()).entries.findLast((entry) => entry.discussionId === discussionId && entry.role === "user")!.text;
 
 /** The words and the styles of each picture on the canvas, read by the test driver. A change of colors alone is a change too. */
 async function pictures() {
@@ -145,6 +149,7 @@ async function run(who: string, selection: AgentSelection) {
     await page.keyboard.press("Escape");
   }
   if (values.comments) return comments(who, selection);
+  if (values.pasted) return pastedPage(who, selection);
   if (values.brainstorm) {
     await message().fill("Can you make an actual interactive mockup of a counter? Just one button labeled 0. Clicking it changes its label to 1. Use vanilla HTML and JavaScript. Keep the reply short. If a write fails, report the exact error.");
     const first = await send(who, "counter", selection, async discussionId => {
@@ -179,24 +184,27 @@ async function run(who: string, selection: AgentSelection) {
       if (result.status === "loaded") console.log("     markup", result.design.html.slice(-900));
       throw error;
     }
-    await inStudio("Branch").click();
+    await inStudio("Canvas").click();
+    await inStudio("Branch A1").click();
+    await inStudio(/^Open B1,/).click();
     await inStudio("Approve B1").waitFor({ timeout: 8000 });
     const state = await workspace();
     const branch = state.designs.revisions.find(item => item.parentId === revision.id);
     if (!branch?.studio) throw new Error("Missing file-backed branch");
     check("branch started at 0", (await counter.innerText()).trim() === "0");
+    // A click right after a frame appears only gives it the focus.
+    await wait(500);
     await counter.click();
     check("branch kept its script", (await counter.innerText()).trim() === "1");
-    await inStudio("Ask for changes").click();
-    await page.keyboard.type("In this branch only, change the button to go from 0 to 2 on click. Edit in place. Keep your reply short.");
-    const draft = await message().inputValue();
-    check("toolbar targets the branch", draft.includes(branch.studio.path) && (values.rehearse || draft.includes(designRequest.file)));
+    // The message names no revision, so only the selection says which one is meant.
+    await message().fill("Change the button to go from 0 to 2 on click. Edit in place. Keep your reply short.");
     await send(who, "edit branch", selection, async () => {
       if (!values.rehearse) return;
       const discussion = state.discussions.find(d => d.id === revision.discussionId)!;
       const dir = join(profile.root, "projects", discussion.homeProjectId, "discussions", discussion.id, "workspace", "studio", branch.studio!.path);
       writeFileSync(join(dir, "index.html"), '<button onclick="this.textContent=2">0</button>');
     });
+    check("the message names the branch", (await lastRequest(revision.discussionId)).includes(`(./studio/${branch.studio.path}/index.html)`));
     await counter.click({ timeout: 8000 });
     check("branch changed independently", (await counter.innerText()).trim() === "2" &&
       (await workspace()).designs.revisions.find(item => item.id === revision.id)?.studio?.digest === revision.studio?.digest);
@@ -222,8 +230,7 @@ async function run(who: string, selection: AgentSelection) {
 
   await inStudio(/^Open A1,/).click();
   await inStudio("Approve A1").click();
-  await inStudio("Ask for changes").click();
-  await page.keyboard.type("in a new version, use a dark background and put failed runs first");
+  await message().fill("Change the mockup in a new version: use a dark background and put failed runs first");
   await send(who, "a change to A1", selection, async () => {
     // The composer has the focus after sending, and a V there would be text.
     await message().fill("Written while the agent works");
@@ -267,11 +274,10 @@ async function run(who: string, selection: AgentSelection) {
   const withPaste = await pictures();
   const pasted = added(branched, withPaste);
   await inStudio(/^Open [A-Z]+1, Run list/).click();
-  await inStudio("Ask for changes").click();
-  const request = await message().inputValue();
-  check("the pasted page goes along with the request", request.includes("This is the mockup I mean") && request.includes(designRequest.file) && fencedHtml(request).length === 1);
-  await page.keyboard.type("add a column for the duration");
+  await message().fill("Change the mockup: add a column for the duration");
   await send(who, "a change to a pasted page", selection);
+  const request = await lastRequest(discussionId);
+  check("the pasted page went along with the message", readSelectedDesign(request)?.design.title === "Run list" && fencedHtml(request).length === 1);
   const total = (await designs()).revisions;
   // An agent may also keep the pasted page as a first version, and put the change into the next one.
   const answers = total.slice(6);
@@ -341,9 +347,37 @@ async function comments(who: string, selection: AgentSelection) {
   await wait(500);
   const shown = (await all.allTextContents()).map((text) => text.trim());
   console.log(`     amounts now: ${shown.join(", ")}`);
+  const { homeProjectId } = (await workspace()).discussions.find(({ id }) => id === discussionId)!;
+  const file = join(profile.root, "projects", homeProjectId, "discussions", discussionId, "workspace", "studio", before.studio!.path, "index.html");
+  console.log(`     in the file: ${readFileSync(file, "utf8").match(/\$\d+/g)?.join(", ")}, seen by the Studio: ${(await revision())?.studio?.digest !== before.studio!.digest}`);
+  for (const step of (await workspace()).runs.findLast((one) => one.discussionId === discussionId)?.activity ?? []) console.log(`     step ${step.status} ${step.title.slice(0, 200)}`);
   check("only the amount with the comment changed", shown.join() === "$450,$300");
   check("no comment is left, and there is still one revision", (await workspace()).designComments.length === 0 && (await workspace()).designs.revisions.filter((revision) => revision.discussionId === discussionId).length === 1);
   await shoot(`${who}-changed`);
+}
+/** The page goes along once, and the change arrives as a file. */
+async function pastedPage(who: string, selection: AgentSelection) {
+  await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await inStudio("Paste HTML").click();
+  await studio().getByRole("textbox", { name: "HTML" }).fill("<!doctype html><html><head><title>Run list</title></head><body><h1>Run list</h1><ul><li>Nightly check, failed</li></ul></body></html>");
+  await inStudio("Open preview").click();
+  await page.getByRole("group", { name: "Selected mockup A1" }).waitFor({ timeout: 8000 });
+  await message().fill("Change the mockup: add the duration, 4 minutes, to the run. Keep the reply short.");
+  const { run: { discussionId } } = await send(who, "a change to a pasted page", selection);
+  const first = await lastRequest(discussionId);
+  check("the page went along", readSelectedDesign(first)?.design.title === "Run list" && fencedHtml(first).length === 1);
+  const { homeProjectId } = (await workspace()).discussions.find(({ id }) => id === discussionId)!;
+  const folder = join(profile.root, "projects", homeProjectId, "discussions", discussionId, "workspace", "studio");
+  console.log(`     files: ${existsSync(folder) ? readdirSync(folder, { recursive: true }).join(", ") : "none"}`);
+  const made = async () => (await workspace()).designs.revisions.filter((revision) => revision.discussionId === discussionId && revision.studio);
+  await until("the changed page", async () => (await made()).length > 0, 15_000).catch(() => {});
+  check(`the change arrived as a file, got ${(await made()).length}`, (await made()).length > 0);
+  await message().fill("Which check is in the selected mockup? Answer with its name only.");
+  await send(who, "a question about it", selection);
+  const second = await lastRequest(discussionId);
+  check("the page did not go twice", readSelectedDesign(second)?.design.title === "Run list" && fencedHtml(second).length === 0);
+  const answer = (await workspace()).entries.findLast((entry) => entry.discussionId === discussionId && entry.role === "agent")!.text;
+  check("the agent still knows it", values.rehearse || /nightly check/i.test(answer));
 }
 const firstChip = () => page.locator(".design-chip").first();
 /** The layer for comments covers the page, so the click goes to a place and not to the element. */
@@ -363,7 +397,9 @@ try {
     await app!.close().catch(() => {});
   }
   await wait(1000);
-  check(`none of ${seen.size} processes is left`, ![...seen].some(isAlive));
+  const left = [...seen].filter(isAlive);
+  if (left.length > 0) console.log(spawnSync("ps", ["-o", "pid,ppid,etime,command", "-p", left.join()], { encoding: "utf8" }).stdout.slice(0, 1500));
+  check(`none of ${seen.size} processes is left`, left.length === 0);
 } finally {
   await app?.close().catch(() => {});
   const file = join(profile.root, "data", "octave.db");

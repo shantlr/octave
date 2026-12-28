@@ -292,10 +292,15 @@ test("a pasted page without scripts takes comments and still runs nothing", asyn
   await expect(pins(octave)).toHaveText(["1"]);
   expect(await octave.page.evaluate(() => (globalThis as unknown as { reached?: number }).reached)).toBeUndefined();
 
-  await test.step("the agent never got this page, so it can be added", async () => {
-    await inStudio(octave, "Add the page to your message").click();
-    await expect(octave.message).toHaveValue(/^Change the mockup “Cash flow” \(A1\): [^]*This is the mockup I mean/);
-    await expect(inStudio(octave, "Add the page to your message")).toHaveCount(0);
+  await test.step("the agent never got this page, so it goes along with the comment", async () => {
+    await expect(octave.page.getByRole("group", { name: "Selected mockup A1" })).toBeVisible();
+    await octave.message.fill("");
+    await send(octave);
+    const text = (await workspace(octave)).entries.findLast(({ role }) => role === "user")!.text;
+    expect(text).toMatch(/^Selected in the Studio: mockup A1 “Cash flow”\n\nThis is its page:\n\n```html\n<!doctype html>[^]*\n```\n\n---\n\nMockup A1 “Cash flow”, element “[^]*Show cents$/);
+    await expect(octave.page.locator(".bubble").last()).not.toContainText("doctype");
+    await expect(octave.page.locator(".bubble").last().getByRole("figure")).toHaveText(/Show cents/);
+    await comment(octave, "[data-label] b", "Show cents again");
   });
 
   await test.step("a click elsewhere keeps the words, and the narrowest pane still has room for the note", async () => {

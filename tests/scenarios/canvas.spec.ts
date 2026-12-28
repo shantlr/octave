@@ -120,8 +120,7 @@ test("three directions, an approval, a revision and a branch from the older one,
   await inStudio(octave, "Open A1, Calm list").click();
   await inStudio(octave, "Approve A1").click();
   await expect(inStudio(octave, "A1 is approved")).toBeVisible();
-  await inStudio(octave, "Ask for changes").click();
-  await window.keyboard.type("warmer colors");
+  await octave.message.fill("Change the mockup to warmer colors");
   await send(octave, designSteps);
   await inStudio(octave, "Go to A2, the newest").click();
   await expect(preview(octave, "A2").getByRole("heading")).toHaveText("Calm list, warmer");

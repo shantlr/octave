@@ -1,8 +1,8 @@
 import { AgentPicker } from "../ui/agent-picker.tsx";
 import { useAttachments } from "../attachments.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
-import { findSelectionProblem, maxMessageLength, renderMessage, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type DesignComment, type Discussion, type WorkspaceSnapshot } from "@octave/contracts";
-import { useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { findSelectionProblem, maxMessageLength, renderMessage, withSelectedDesign, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type DesignComment, type Discussion, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
+import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { describeAgent, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
 import { ariaKeys, send as sendShortcut, isSendShortcut, sendKey } from "../shortcuts.ts";
@@ -21,6 +21,10 @@ interface ComposerProps {
   passageDraft: PassageDraft;
   codeComments: CodeComment[];
   designComments: DesignComment[];
+  /** Goes along with every message. */
+  selected: SelectedDesign | undefined;
+  /** The message as the agent of this backend gets it. Undefined when the selected page could not be read. */
+  withSelected: (text: string, backendId: string) => Promise<string | undefined>;
   message: RefObject<HTMLTextAreaElement | null>;
   activity: DiscussionActivity;
   /** A message is on its way back into the draft. */
@@ -34,7 +38,7 @@ interface ComposerProps {
   onDraftSent: (text: string) => void;
 }
 
-export function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, designComments, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
+export function Composer({ permissions, discussion, agent, projectAgent, catalog, quotas, draft, passageDraft, codeComments, designComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew, onDraft, onDraftSent }: ComposerProps) {
   const discussionId = discussion.id;
   const { live, pending, workerName, isSettling } = activity;
   const [problem, setProblem] = useState("");
@@ -51,25 +55,34 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
   const attachments = useAttachments(message, draft, maxMessageLength, change, coreStopped || isEditing);
   const { comments } = passageDraft;
   const whole = comments ? renderMessage(draft, comments, codeComments, designComments) : "";
-  const isTooLong = whole.length > maxMessageLength;
+  // A page that does not fit stays out, and leaves this note instead.
+  const isTooLong = (selected ? withSelectedDesign(selected, whole, selected.path === null ? "too-long" : undefined) : whole).length > maxMessageLength;
+  /** The page may have to be read first. A second key press meanwhile is not a second message. */
+  const isSending = useRef(false);
   /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
   const hasReceiver = live ? live.status !== "stopping" : blocked === undefined && !isSettling && agent !== null && !selectionProblem;
   const canSend = comments !== undefined && !attachments.saving && whole.trim() !== "" && !isTooLong && !coreStopped && !isEditing && hasReceiver;
   const send = async () => {
-    if (!canSend) return;
+    const backendId = (live?.agent ?? agent)?.backendId;
+    if (!canSend || isSending.current || backendId === undefined) return;
+    isSending.current = true;
     const parts = { text: draft, commentIds: [...comments, ...designComments, ...codeComments].map((comment) => comment.id) };
     try {
+      const text = await withSelected(whole, backendId);
+      if (text === undefined) return setProblem("The selected mockup could not be read, so nothing was sent. Try again.");
       if (live) {
-        const result = await sendDraft(discussionId, whole, (id) => window.octave.steerRun(discussionId, live.id, id, whole, parts));
+        const result = await sendDraft(discussionId, text, (id) => window.octave.steerRun(discussionId, live.id, id, text, parts));
         if (result.status === "rejected") return setProblem(explainSteer(result));
       } else if (agent) {
-        const result = await sendDraft(discussionId, whole, (id) => window.octave.submitMessage(discussionId, id, whole, agent, parts));
+        const result = await sendDraft(discussionId, text, (id) => window.octave.submitMessage(discussionId, id, text, agent, parts));
         if (result.status === "rejected") return setProblem(explainRejection(result));
       } else return;
       setProblem("");
       onDraftSent(draft);
     } catch {
       setProblem("Your message was not sent.");
+    } finally {
+      isSending.current = false;
     }
   };
 

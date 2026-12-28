@@ -29,7 +29,7 @@ More: [selecting a part](previews/element-comments/part.png), [writing](previews
 | Canvas and images | The comment keeps the point that was clicked, in percent |
 | The agent gets | Revision, file, names, selector, the start of the HTML, and the comment |
 | Changed pages | If the page changed and the element looks different, the comment has no pin and says so. It never moves to something similar. It is still sent |
-| Pasted pages | The agent may not have the page. "Add the page to your message" puts it there |
+| Pasted pages | The agent may not have the page. It goes along by itself while its revision is selected in the Studio |
 | Unsaved words | A click elsewhere saves them. After a failed save, they wait in the note, and the message is not sent without them |
 
 ## How a page is read

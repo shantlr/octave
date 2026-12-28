@@ -9,7 +9,7 @@ import { Canvas } from "./canvas.tsx";
 import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
 import { CanvasButton, CloseButton, type ScreenProps } from "./studio-parts.tsx";
-import { designsOf } from "./studio-state.ts";
+import { designsOf, lookAt } from "./studio-state.ts";
 import type { StudioControl, Viewport } from "./use-studio.ts";
 
 /** The conversation stays wide enough to read and write in. The styles keep to the same number. */
@@ -73,8 +73,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const invalid = workspace.designs.invalidStudioPaths?.[id];
   const view = control.view(id);
-  const base = designs.find(view.revisionId) ?? designs.newest;
-  const screen = view.screen === "paste" || !base ? view.screen : (view.screen ?? (designs.directions.length > 1 ? "canvas" : "revision"));
+  const { base, screen } = lookAt(designs, view);
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
   const comments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   /** The composer decides whether and what it sends, as with its own button. */
@@ -100,7 +99,7 @@ export function Studio({ discussion: { id }, workspace, control, coreStopped }: 
   }, [screen]);
 
   return (
-    <PaneDialog ref={shell} className="studio-shell" label="Studio" onClose={() => control.close(id)}>
+    <PaneDialog ref={shell} className="studio-shell" label="Studio" onClose={() => control.close(id, shell.current!.open)}>
       <StudioScope value={scope}>
         <div className="divider studio-divider" {...dividerProps} />
         <aside ref={pane} className="studio" aria-label="Design Studio" style={{ width }} onKeyDown={ignoreHeldEnter}>
@@ -154,7 +153,6 @@ const viewportNames: Record<Viewport, { name: string; title: string }> = {
 
 function Revision({ discussionId, designs, revision, control, disabled, comments, onCanvas, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onCanvas: () => void; onSend: () => void }) {
   const isCommenting = control.comments.isOn(discussionId) && !disabled;
-  const needsPage = comments.some(({ revisionId }) => revisionId === revision.id) && control.needsPage(revision);
   const label = designs.label(revision);
   const direction = designs.directionOf(revision);
   const newest = direction.revisions.at(-1)!;
@@ -197,46 +195,36 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
           <Icon name="comment" /> <span>Comment</span>
         </button>
         <CanvasButton onClick={onCanvas} />
+        <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
+          <button type="button" title={`Save ${label} as one HTML file`} disabled={disabled} onClick={() => void control.exportHtml(revision, label)}>
+            Export
+          </button>
+        </Menu>
+        <button type="button" className="primary approve" aria-label={isApproved ? `${label} is approved` : `Approve ${label}`} title={isApproved ? `${label} is approved` : `Approve ${label}`} disabled={disabled || isApproved} onClick={() => void control.approve(revision)}>
+          {isApproved ? "Approved" : "Approve"}
+        </button>
         <CloseButton discussionId={discussionId} control={control} />
       </header>
       <Preview digest={revision.studio?.digest} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} isReadable={isCommenting} layer={(view) => <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />}>
-        {(design) => (
-          <div className="studio-facts">
-            <span>
-              {[
-                isUnusual && (revision.source.kind === "branch" ? `Starts as a copy of ${designs.label(parent)}.` : `Made from ${designs.label(parent)}.`),
-                design && missingText(design),
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            </span>
-            {needsPage ? (
-              <button type="button" className="quiet" disabled={disabled} title="The agent does not have this page yet, only the parts with a comment" onClick={() => void control.ask(discussionId, revision)}>
-                Add the page to your message
-              </button>
-            ) : isCommenting && <small>Click an element. ↑ ↓ select around or inside it. Esc ends.</small>}
-            {newest !== revision && (
-              <button type="button" className="quiet" onClick={() => control.open(newest)}>
-                Go to {designs.label(newest)}, the newest
-              </button>
-            )}
-          </div>
-        )}
+        {(design) => {
+          const facts = [
+            isUnusual && (revision.source.kind === "branch" ? `Starts as a copy of ${designs.label(parent)}.` : `Made from ${designs.label(parent)}.`),
+            design && missingText(design),
+          ].filter(Boolean);
+          if (facts.length === 0 && !isCommenting && newest === revision) return null;
+          return (
+            <div className="studio-facts">
+              <span>{facts.join(" ")}</span>
+              {isCommenting && <small>Click an element. ↑ ↓ select around or inside it. Esc ends.</small>}
+              {newest !== revision && (
+                <button type="button" className="quiet" onClick={() => control.open(newest)}>
+                  Go to {designs.label(newest)}, the newest
+                </button>
+              )}
+            </div>
+          );
+        }}
       </Preview>
-      <footer>
-        <button type="button" className="outline" disabled={disabled} title="Writes a request into your message" onClick={() => void control.ask(discussionId, revision)}>
-          Ask for changes
-        </button>
-        <button type="button" className="outline" disabled={disabled} title={`Start another direction from ${label}`} onClick={() => void control.branch(revision)}>
-          Branch
-        </button>
-        <button type="button" className="outline" title={`Save ${label} as one HTML file`} disabled={disabled} onClick={() => void control.exportHtml(revision, label)}>
-          Export
-        </button>
-        <button type="button" className="primary" disabled={disabled || isApproved} onClick={() => void control.approve(revision)}>
-          {isApproved ? `${label} is approved` : `Approve ${label}`}
-        </button>
-      </footer>
     </>
   );
 }

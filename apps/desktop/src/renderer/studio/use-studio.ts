@@ -1,4 +1,4 @@
-import { maxMessageLength, type DesignPlace, type DesignRevision, type WorkspaceSnapshot } from "@octave/contracts";
+import { maxMessageLength, withSelectedDesign, type DesignPlace, type DesignRevision, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
 import type { Action } from "../workspace-state.ts";
 import { askInDraft, type Ask } from "./ask.ts";
@@ -6,19 +6,27 @@ import type { CanvasMemory } from "./canvas-layout.ts";
 import { useDesignComments } from "./use-design-comments.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { designFileName, designTitle, prepareDesign } from "./preview-document.ts";
-import { designsOf } from "./studio-state.ts";
+import { hasPage } from "../draft-message.ts";
+import { lookAt, type Designs, type Look } from "./studio-state.ts";
 
 export type Viewport = "pane" | "desktop" | "phone";
 
-interface View {
-  /** The next revision continues from here. Without a choice, that is the newest one. */
-  revisionId?: string;
+interface View extends Look {
   replyRunId?: string | undefined;
-  screen?: "canvas" | "revision" | "paste" | undefined;
+  /** The Studio covered the message and had to close first, so the selection still goes with the next one. */
+  isKept?: boolean;
   /** Kept while another pane or discussion is open. */
   pasted?: string;
   /** What just happened, or did not. */
   notice?: { text: string; isProblem: boolean } | undefined;
+}
+
+/** The revision that goes along with a message. */
+export interface Selected {
+  revision: DesignRevision;
+  design: SelectedDesign;
+  /** The Studio is closed, and only the next message gets it. */
+  isKept: boolean;
 }
 
 interface StudioOptions {
@@ -68,6 +76,7 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   }, [workspace]);
 
   const change = (discussionId: string, next: View) => setViews((current) => ({ ...current, [discussionId]: { ...current[discussionId], notice: undefined, ...next } }));
+  const setKept = (discussionId: string, isKept: boolean) => setViews((current) => ((current[discussionId]?.isKept ?? false) === isKept ? current : { ...current, [discussionId]: { ...current[discussionId], isKept } }));
   const problem = (discussionId: string, text: string) => change(discussionId, { notice: { text, isProblem: true } });
   /** A second click while the first is being saved would make the same design twice. */
   const once = async <Result,>(work: () => Promise<Result>) => {
@@ -80,7 +89,7 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
     }
   };
   const show = (discussionId: string, view: View) => {
-    change(discussionId, view);
+    change(discussionId, { ...view, isKept: false });
     panes.show(discussionId, { type: "studio" });
   };
   const comments = useDesignComments(workspace?.designComments, (revisionId, discussionId) => show(discussionId, { revisionId, screen: "revision" }));
@@ -92,8 +101,33 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
   return {
     view: (discussionId: string): View => views[discussionId] ?? {},
     isOpen: (discussionId: string) => panes.isOpen(discussionId, "studio"),
-    close: panes.close,
-    toggle: (discussionId: string) => panes.toggle(discussionId, "studio"),
+    /** `isCovering` when nobody could write beside it. */
+    close: (discussionId: string, isCovering: boolean) => {
+      setKept(discussionId, isCovering);
+      panes.close(discussionId);
+    },
+    toggle: (discussionId: string) => {
+      setKept(discussionId, false);
+      panes.toggle(discussionId, "studio");
+    },
+    /** What the next message is about. */
+    selected: (designs: Designs, discussionId: string): Selected | undefined => {
+      const view = views[discussionId] ?? {};
+      const isOpen = panes.isOpen(discussionId, "studio");
+      if (!isOpen && !view.isKept) return undefined;
+      const { selected } = lookAt(designs, view);
+      return selected && { revision: selected, design: { label: designs.label(selected), title: selected.title, path: selected.studio?.path ?? null }, isKept: !isOpen };
+    },
+    /** After the message has left, or when the person does not want it. */
+    dropKept: (discussionId: string) => setKept(discussionId, false),
+    /** The message with the selected revision in front. A page without a file goes along once for each agent. Undefined when it could not be read. */
+    withSelected: async ({ revision, design }: Selected, message: string, backendId: string) => {
+      if (design.path !== null) return withSelectedDesign(design, message);
+      const html = await readMarkup(revision.id);
+      if (html === undefined || !latest.current) return undefined;
+      const whole = withSelectedDesign(design, message, hasPage(latest.current, revision.discussionId, backendId, html) ? "sent" : { html });
+      return whole.length > maxMessageLength ? withSelectedDesign(design, message, "too-long") : whole;
+    },
     /** Shows a revision as it was, whatever came after it. */
     open: (revision: DesignRevision, replyRunId?: string) => show(revision.discussionId, { revisionId: revision.id, replyRunId, screen: "revision" }),
     showCanvas: (discussionId: string) => change(discussionId, { screen: "canvas" }),
@@ -145,36 +179,18 @@ export function useStudio({ workspace, dispatch, panes }: StudioOptions) {
         change(revision.discussionId, { notice: result?.status === "saved" ? { text: `Exported ${label}.`, isProblem: false } : { text: `${label} was not exported. Try again.`, isProblem: true } });
       }),
     /** Only writes into the draft. Sending stays with the person and the composer. */
-    ask: async (discussionId: string, ask: Exclude<Ask, { type: "changes" }> | DesignRevision) => {
+    ask: async (discussionId: string, request: Ask) => {
       if (!workspace) return;
-      // The Studio only sees the files of a discussion. The checkout of an implementation has none for it, so a page from there is pasted.
+      // The Studio only sees the files of a discussion. The checkout of an implementation has none for it, so the person pastes a page from there.
       const asksForText = workspace.implementations.some((item) => item.discussionId === discussionId);
-      let request: Ask;
-      if ("type" in ask) request = ask;
-      else if (ask.studio) {
-        request = { type: "changes", title: ask.title, label: ask.studio.path };
-      } else {
-        const designs = designsOf(workspace.designs, discussionId);
-        const html = await readMarkup(ask.id);
-        if (html === undefined) return problem(discussionId, "The design could not be read, so nothing was added to your message. Try again.");
-        request = { type: "changes", title: ask.title, label: designs.label(ask), html };
-      }
-      // Someone may have typed while the markup was read.
       const { text, cursor: at } = askInDraft(latest.current?.drafts[discussionId] ?? "", request, asksForText);
-      if (text.length > maxMessageLength) return problem(discussionId, "This design is too long to send along with a message.");
+      if (text.length > maxMessageLength) return problem(discussionId, "Your message is too long for this request.");
       dispatch({ type: "draft", discussionId, text });
       setCursor({ discussionId, at });
       if (asksForText) change(discussionId, { notice: { text: "The agent will reply with HTML. Paste it here to see it.", isProblem: false } });
       await window.octave.saveDraft(discussionId, text).catch(() => problem(discussionId, "Your draft was not saved."));
     },
     comments,
-    /** Comments name a part of a page. The agent needs the page as well, unless it is a file. */
-    needsPage: (revision: DesignRevision) => {
-      if (!workspace || revision.studio) return false;
-      const { discussionId } = revision;
-      const label = designsOf(workspace.designs, discussionId).label(revision);
-      return !workspace.drafts[discussionId]?.startsWith(`Change the mockup “${revision.title}” (${label}): `);
-    },
     cursor,
     clearCursor: () => setCursor(undefined),
   };

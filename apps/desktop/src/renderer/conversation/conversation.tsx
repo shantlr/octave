@@ -14,9 +14,10 @@ import { ImplementationIntroduction, ImplementationState } from "../implementati
 import { explainSilence } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { Approvals } from "../studio/approvals.tsx";
-import { DesignCommentChips } from "../studio/comment-chips.tsx";
+import { DesignCommentChips, SelectedDesignChip } from "../studio/comment-chips.tsx";
 import { ReplyDesigns } from "../studio/reply-designs.tsx";
 import { StudioButton } from "../studio/studio-button.tsx";
+import { designsOf } from "../studio/studio-state.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
 import type { Action } from "../workspace-state.ts";
 import { Header, type HeaderActions } from "./header.tsx";
@@ -61,6 +62,8 @@ export function Conversation({ discussion, project, implementation, workspace, d
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
   const { message } = brief;
   const designComments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
+  const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
+  const selected = studio.selected(designs, id);
   const commenting = useCommenting({
     discussionId: id, comments, thread, message, coreStopped,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
@@ -135,7 +138,7 @@ export function Conversation({ discussion, project, implementation, workspace, d
           {commenting.note}
         </MessageColumn>
       </div>
-      <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment}>
+      <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={(comment) => comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment)} onRemove={removeComment} before={selected && <SelectedDesignChip selected={selected} control={studio} />}>
         {codeComments.length + designComments.length > 0 && (
           <>
             <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />
@@ -159,6 +162,8 @@ export function Conversation({ discussion, project, implementation, workspace, d
         passageDraft={passageDraft}
         codeComments={codeComments}
         designComments={designComments}
+        selected={selected?.design}
+        withSelected={async (text, backendId) => (selected ? studio.withSelected(selected, text, backendId) : text)}
         message={message}
         activity={activity}
         isEditing={isEditing}
@@ -167,7 +172,10 @@ export function Conversation({ discussion, project, implementation, workspace, d
         coreStopped={coreStopped}
         isNew={isNew}
         onDraft={(text) => dispatch({ type: "draft", discussionId: id, text })}
-        onDraftSent={(text) => dispatch({ type: "draft-sent", discussionId: id, text })}
+        onDraftSent={(text) => {
+          dispatch({ type: "draft-sent", discussionId: id, text });
+          studio.dropKept(id);
+        }}
       />
     </main>
   );

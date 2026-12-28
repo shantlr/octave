@@ -1,6 +1,24 @@
 import { targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
-import type { StudioControl } from "./use-studio.ts";
+import type { Selected, StudioControl } from "./use-studio.ts";
+
+/** Goes along with the message without being asked for, so it has to be in sight. */
+export function SelectedDesignChip({ selected: { revision: { discussionId }, design: { label, title }, isKept }, control }: { selected: Selected; control: StudioControl }) {
+  const effect = isKept ? "Goes along with your next message." : "Goes along with your messages while the Studio is open.";
+  return (
+    <div className="selected-design" role="group" aria-label={`Selected mockup ${label}`} title={`${label} · ${title}\n${effect}`}>
+      <Icon name="studio" />
+      <span>
+        <b>{label}</b> {title}
+      </span>
+      {isKept && (
+        <button type="button" aria-label={`Leave out ${label}`} title="Leave it out" onClick={() => control.dropKept(discussionId)}>
+          <Icon name="close" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Stand in one row with the comments on replies. */
 export function DesignCommentChips({ comments, revisions, control, disabled }: { comments: DesignComment[]; revisions: DesignRevision[]; control: StudioControl; disabled: boolean }) {

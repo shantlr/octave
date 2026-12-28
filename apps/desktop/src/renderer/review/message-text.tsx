@@ -1,22 +1,32 @@
-import { describeLines, readCodeComments, readDesignComments, type SentCodeComment, type SentDesignComment } from "@octave/contracts";
+import { describeLines, readCodeComments, readDesignComments, readSelectedDesign, type SentCodeComment, type SentDesignComment } from "@octave/contracts";
 import { useMemo } from "react";
 import { Icon } from "../controls.tsx";
 import { sideNames } from "./review-text.ts";
 
 /** Comments on code stand last, so everything on mockups is in what comes before them. */
-function readParts(message: string) {
+function readParts(whole: string) {
+  const selected = readSelectedDesign(whole);
+  const message = selected?.message ?? whole;
   const code = readCodeComments(message);
   const designs = readDesignComments(code?.before ?? message);
-  if (!code && !designs) return undefined;
-  return { before: designs?.before ?? code?.before ?? "", designs: designs?.comments ?? [], between: code && designs?.text, code: code?.comments ?? [], text: code?.text ?? designs?.text };
+  if (!code && !designs) return selected && { selected: selected.design, before: "", designs: [], between: undefined, code: [], text: message };
+  return { selected: selected?.design, before: designs?.before ?? code?.before ?? "", designs: designs?.comments ?? [], between: code && designs?.text, code: code?.comments ?? [], text: code?.text ?? designs?.text };
 }
 
-/** A message of the person. The agent got its comments on code and mockups as text, which people read more easily as cards. */
+/** A message of the person. The agent got the selected mockup and the comments on code and mockups as text, which people read more easily as cards. */
 export function MessageText({ text }: { text: string }) {
   const parts = useMemo(() => readParts(text), [text]);
   if (!parts) return <p className="bubble">{text}</p>;
   return (
     <div className="bubble with-code">
+      {parts.selected && (
+        <p className="sent-selection" title={parts.selected.path === null ? undefined : `studio/${parts.selected.path}`}>
+          <Icon name="studio" />
+          <span>
+            <b>{parts.selected.label}</b> {parts.selected.title}
+          </span>
+        </p>
+      )}
       {parts.before && <p>{parts.before}</p>}
       {parts.designs.map((comment, index) => (
         <SentDesign key={`design-${index}`} comment={comment} />

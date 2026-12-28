@@ -27,7 +27,7 @@ Pictures of each step: `OCTAVE_SCREENSHOTS=<folder> pnpm test:e2e --scenario can
 ### Walkthrough
 
 1. Open "Agent diagnostics", click "Design Studio" and "Ask for three directions". Press ⌘Enter. When the reply has ended, click "Open 3 as directions". The canvas has A1, B1 and C1 below each other.
-2. Click A1 and then "Approve A1". Click "Ask for changes", type `warmer colors`, press ⌘Enter, and click "Open as A2" below the reply.
+2. Click A1 and then "Approve A1". A1 now stands above the message. Type `Change the mockup to warmer colors`, press ⌘Enter, and open A2 below the reply.
 3. Click an empty part of the discussion, so that you are not typing, and press V. A2 stands to the right of A1. A1 says "Approved", and A2 has the purple edge.
 4. Click "Branch A1". D1 appears below A1 with "From A1" and gets the purple edge.
 5. Drag with the pointer on a picture. The canvas follows and nothing opens. Click the picture: its preview opens. Press V: the canvas is where you left it.
@@ -48,7 +48,7 @@ More: [canvas](previews/v2a/canvas.png), [40 directions](previews/v2a/many.png),
 | Lines | An arrow to the next revision, and one from the source to its branch. No line crosses a card. A revision that was made from an older one says "From A1" instead of having an arrow |
 | Card | A picture, the name and a title of up to two lines. "Approved" is on exactly the approved revision |
 | Purple edge | The revision the next change starts from. "Current" returns to it. Looking around never changes it |
-| Branch | From exactly the revision on the card. A double click makes one. The copy becomes the current revision, as with "Branch" in the preview |
+| Branch | From exactly the revision on the card. A double click makes one. The copy becomes the current revision |
 | When it opens | With V or "Canvas", and by itself where the grid did: after "Open 3 as directions", and when a discussion has several directions |
 | First look | Everything, if the names can be read (50% or more). Otherwise the current card at 75% |
 | Zoom | 20% to 200%. "Fit all" can go lower. It stays fitted when the pane changes, until you move |

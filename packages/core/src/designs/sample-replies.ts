@@ -1,4 +1,4 @@
-import { designRequest } from "@octave/contracts";
+import { designRequest, readSelectedDesign } from "@octave/contracts";
 import type { Step } from "../agent.ts";
 
 interface Look {
@@ -67,28 +67,29 @@ const design = (path: string, look: Look, parent?: string) => ({
 });
 
 /** The next version of a design that has files, and a direction of its own for any other page. */
-function changedFiles(message: string) {
-  const [, parent, folder, number] = /^\s*Change the mockup “.*?” \((([\w/-]+)\/v(\d+))\): /.exec(message) ?? [];
+function changedFiles(path: string | null) {
+  const [parent, folder, number] = /^([\w/-]+)\/v(\d+)$/.exec(path ?? "") ?? [];
   return parent ? design(`${folder}/v${Number(number) + 1}`, changed, parent) : design(`${changed.slug}/v1`, changed);
 }
 
-/** The sample agent draws when the Studio asks for files, and writes a page into its reply when someone asks for an HTML block. Undefined for any other message. */
+/** The sample agent draws when the Studio asks for files, changes the selected mockup when someone asks to “change the mockup”, and writes a page into its reply when someone asks for an HTML block. Undefined for any other message. */
 export function designReply(prompt: string): Step[] | undefined {
   // A new session gets the earlier messages first, and those do not ask for anything.
   const message = prompt.split("The person now writes:").at(-1)!;
-  const isChange = /^\s*Change the mockup/.test(message);
+  const selected = readSelectedDesign(message.trimStart());
+  const isChange = selected !== undefined && /^change the mockup\b/i.test(selected.message);
   const isSeveral = message.includes(designRequest.files);
-  if (isSeveral || message.includes(designRequest.file)) {
+  if (isSeveral || isChange || message.includes(designRequest.file)) {
     return [
       { type: "text", text: isSeveral ? "Three sample directions. This reply comes from a script." : "A sample mockup. This reply comes from a script." },
-      { type: "files", files: isSeveral ? Object.assign({}, ...looks.map((look) => design(`${look.slug}/v1`, look))) : isChange ? changedFiles(message) : design(`${looks[0]!.slug}/v1`, looks[0]!) },
+      { type: "files", files: isSeveral ? Object.assign({}, ...looks.map((look) => design(`${look.slug}/v1`, look))) : isChange ? changedFiles(selected.design.path) : design(`${looks[0]!.slug}/v1`, looks[0]!) },
       { type: "completed" },
     ];
   }
   if (!message.includes("```html block")) return undefined;
   return [
     { type: "text", text: "A sample page. This reply comes from a script.\n\n" },
-    ...(message.includes(designRequest.three) ? looks : [isChange ? changed : looks[0]!]).flatMap(block),
+    ...(message.includes(designRequest.three) ? looks : [looks[0]!]).flatMap(block),
     { type: "completed" },
   ];
 }

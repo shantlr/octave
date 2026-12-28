@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { maxKnowledgeLength, type AgentCatalog, type CoreCommand, type WorkspaceEvent } from "@octave/contracts";
+import { maxKnowledgeLength, withSelectedDesign, type AgentCatalog, type CoreCommand, type WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AgentRun } from "../../src/agent.ts";
 import { Core } from "../../src/core.ts";
@@ -90,6 +90,16 @@ function start() {
     },
   };
 }
+
+test("the selected mockup in front of a message does not change what is looked up", () => {
+  const { memory, preview } = start();
+  memory.put({ id: "timer", scope: inOctave, topic: "Timer", text: "The timer counts down" });
+  memory.put({ id: "words", scope: inOctave, topic: "Studio", text: "The Studio opens beside the discussion" });
+  const known = ({ used, related }: ReturnType<typeof preview>) => [used, related].map((items) => items.map(({ item }) => item.id));
+  const message = "Make the timer larger";
+  const whole = withSelectedDesign({ label: "A1", title: "Studio beside the discussion", path: null }, message, { html: "<h1>Studio</h1>" });
+  expect(known(preview(whole))).toEqual(known(preview(message)));
+});
 
 test("with nothing recorded, a message goes out as it was written", () => {
   const { submit, answer, prompt, last, handle } = start();

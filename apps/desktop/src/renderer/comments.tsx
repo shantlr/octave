@@ -325,12 +325,14 @@ interface CommentChipsProps {
   disabled: boolean;
   onOpen: (comment: PassageComment) => void;
   onRemove: (comment: PassageComment) => void;
+  /** Stands before them, and is no comment. */
+  before?: ReactNode;
   /** More chips for the same row. `undefined` when there are none. */
   children?: ReactNode;
 }
 
 /** Lies over the empty end of the thread, so the text does not move when the first comment arrives. */
-export function CommentChips({ comments, disabled, onOpen, onRemove, children }: CommentChipsProps) {
+export function CommentChips({ comments, disabled, onOpen, onRemove, before, children }: CommentChipsProps) {
   const list = useRef<HTMLUListElement>(null);
   const known = useRef(new Set(comments.map(({ id }) => id)));
   useLayoutEffect(() => {
@@ -339,23 +341,29 @@ export function CommentChips({ comments, disabled, onOpen, onRemove, children }:
     if (added !== -1) list.current?.children[added]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [comments]);
 
-  if (comments.length === 0 && !children) return null;
+  const hasComments = comments.length > 0 || !!children;
+  if (!hasComments && !before) return null;
   return (
     <div className="comments">
-      <ul ref={list} aria-label="Comments in this draft">
-        {comments.map((comment) => (
-          <li key={comment.id}>
-            <button type="button" aria-label={`Edit comment: ${comment.text}`} title={comment.quote.slice(0, 300)} disabled={disabled} onClick={() => onOpen(comment)}>
-              <Icon name="comment" />
-              <span>{comment.entryId === null && "Brief · "}{comment.text}</span>
-            </button>
-            <button type="button" aria-label={`Remove comment: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => onRemove(comment)}>
-              <Icon name="close" />
-            </button>
-          </li>
-        ))}
-        {children}
-      </ul>
+      <div className="chips">
+        {before}
+        {hasComments && (
+          <ul ref={list} aria-label="Comments in this draft">
+            {comments.map((comment) => (
+              <li key={comment.id}>
+                <button type="button" aria-label={`Edit comment: ${comment.text}`} title={comment.quote.slice(0, 300)} disabled={disabled} onClick={() => onOpen(comment)}>
+                  <Icon name="comment" />
+                  <span>{comment.entryId === null && "Brief · "}{comment.text}</span>
+                </button>
+                <button type="button" aria-label={`Remove comment: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => onRemove(comment)}>
+                  <Icon name="close" />
+                </button>
+              </li>
+            ))}
+            {children}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

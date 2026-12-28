@@ -16,6 +16,7 @@ export * from "./implementations.ts";
 export * from "./memory.ts";
 export * from "./quota.ts";
 export * from "./review.ts";
+export * from "./selected-design.ts";
 export * from "./steering.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ModelRef, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";

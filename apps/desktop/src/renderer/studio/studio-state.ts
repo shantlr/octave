@@ -46,3 +46,20 @@ export function designsOf(designs: DesignsSnapshot, discussionId: string) {
 }
 
 export type Designs = ReturnType<typeof designsOf>;
+
+/** What someone chose in the Studio. */
+export interface Look {
+  /** The next revision continues from here. Without a choice, that is the newest one. */
+  revisionId?: string;
+  screen?: "canvas" | "revision" | "paste" | undefined;
+}
+
+/** What the Studio shows for it. */
+export function lookAt(designs: Designs, { revisionId, screen: wanted }: Look) {
+  const chosen = designs.find(revisionId);
+  const base = chosen ?? designs.newest;
+  const screen = wanted === "paste" || !base ? wanted : (wanted ?? (designs.directions.length > 1 ? "canvas" : "revision"));
+  // Several new directions open side by side. Until the person opens one of them, a message is about none in particular.
+  const selected = screen === "revision" ? base : screen === "canvas" ? chosen : undefined;
+  return { base, screen, selected };
+}

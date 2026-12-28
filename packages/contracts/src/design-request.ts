@@ -7,10 +7,11 @@ export const designRequest = {
   three: `Show three clearly different directions. Reply with three complete HTML documents, each in its own \`\`\`html block and with its own <title>. ${rules}`,
   file: "Create this mockup in ./studio/ using the Studio skill.",
   files: "Create three clearly different directions in ./studio/ using the Studio skill.",
+  /** Only in messages from before the selected mockup went along by itself. */
   keep: " Keep what I did not mention as it is.",
 } as const;
 
-/** Comes before the page that a change is about, when the Studio adds it to the message. */
+/** Came before the page that a change was about. Such messages are still in older discussions. */
 export const designPageIntro = "\n\nThis is the mockup I mean:\n\n";
 
 /** A message with only the words of the person. */

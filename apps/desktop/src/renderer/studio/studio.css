@@ -47,6 +47,7 @@
 .studio > header, .paste > header { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; }
 .studio h2 { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 620; }
 .studio header > button, .studio .viewports { flex: none; }
+.studio .approve { height: 30px; padding: 0 11px; }
 .studio footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 12px; }
 .studio footer .primary { margin-left: auto; }
 .revision-button { height: 30px; padding: 0 8px 0 10px; font-variant-numeric: tabular-nums; }
@@ -58,13 +59,13 @@
 .viewports button { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 550; border-radius: 7px; color: var(--sub); }
 .viewports [aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px #20213920; }
 
-.preview { flex: 1; min-height: 0; margin: 0 12px; display: grid; position: relative; overflow: hidden; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.preview { flex: 1; min-height: 0; margin: 0 12px 12px; display: grid; position: relative; overflow: hidden; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 /* Outside of the layout. Its width would otherwise stretch the area that it is measured by. */
 .preview iframe { position: absolute; top: 0; border: 0; transform-origin: 0 0; background: #fff; color-scheme: light; }
 .preview p { margin: auto; font-size: 13px; color: var(--sub); }
 /* Otherwise the frame would take the pointer away from the divider beside it. */
 .divider:active ~ .studio iframe { pointer-events: none; }
-.studio-facts { flex: none; min-height: 28px; margin: 6px 12px 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
+.studio-facts { flex: none; min-height: 28px; margin: -6px 12px 6px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
 .studio-facts span { flex: 1; min-width: 0; }
 .studio-facts .quiet { flex: none; font-weight: 550; color: var(--accent); }
 .studio-notice { flex: none; padding: 0 14px 12px; font-size: 12px; color: var(--sub); }
@@ -98,7 +99,7 @@
 @media (max-height: 600px) {
   .studio > header, .paste > header { height: 48px; }
   .studio footer { padding-block: 6px 8px; }
-  .studio-facts { margin-top: 2px; }
+  .studio-facts { margin-block: -10px 2px; }
 }
 /* `.conversation` is the container here, and the queries of the ideas use it as well. */
 @container (max-width: 430px) {

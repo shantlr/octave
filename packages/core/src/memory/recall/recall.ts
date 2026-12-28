@@ -1,4 +1,4 @@
-import type { DecisionRecord, Discussion, Entry, KnowledgeItem, KnowledgePreview, MemoryCommand, MemoryResults, UsedKnowledge, WorkspaceChange } from "@octave/contracts";
+import { withoutSelectedDesign, type DecisionRecord, type Discussion, type Entry, type KnowledgeItem, type KnowledgePreview, type MemoryCommand, type MemoryResults, type UsedKnowledge, type WorkspaceChange } from "@octave/contracts";
 import { buildDiscussionHandoff, defaultHandoffLimits, messageMarker, renderDiscussionHandoff, type HandoffOverflow } from "../../discussion-handoff.ts";
 import type { Store, StoredSession } from "../../store.ts";
 import type { MemoryFrame, MemoryItem, MemoryPort, MemoryRef } from "../contract.ts";
@@ -60,8 +60,10 @@ export class Recall {
 
     // Until the first message or the person names it, the title says nothing.
     const title = discussion.isTitleProvisional ? "" : discussion.title;
-    const topic = topicOf(text, title);
-    const frame = store.memory.read(discussion.id, latest?.id ?? null, buildQuery(text, title));
+    // The mockup beside the message would bring in knowledge about mockups, whatever the message is about.
+    const words = withoutSelectedDesign(text);
+    const topic = topicOf(words, title);
+    const frame = store.memory.read(discussion.id, latest?.id ?? null, buildQuery(words, title));
     if (previous && !this.#mustRenew(discussion.id, previous, frame)) {
       const selection = selectKnowledge({ ...sourceOf(frame), sent: sentOf(frame), decisions: this.#decisionsOf(frame), handedOver: [], topic, homeProjectId: discussion.homeProjectId, limit: knowledgeLimit });
       if (selection.untold.length === 0) {

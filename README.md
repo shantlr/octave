@@ -101,6 +101,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
     pnpm live:implementation --auto                           # switch modes while both agents work and resume in Ask
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing
+    pnpm live:canvas --pasted                                  # a pasted page that goes along with a message, `--rehearse` uses nothing
     pnpm live:canvas --comments                                # a comment on one part of a mockup, `--rehearse` uses nothing
     node packages/agent-acp/live/terminal.ts --live            # a terminal beside each agent, `--rehearse` uses nothing
     pnpm live usage                                            # today's count
