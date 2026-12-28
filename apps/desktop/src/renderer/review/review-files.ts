@@ -36,6 +36,9 @@ function buildTree(rows: TreeFile[], path = ""): Folder {
   return { path, files, folders, count: rows.length };
 }
 
+/** How many folders lie inside each other at the deepest place. */
+export const levelsOf = (folder: Folder): number => Math.max(0, ...folder.folders.map((child) => 1 + levelsOf(child)));
+
 /** Navigation visits direct files first, then each subtree, including collapsed folders. */
 function treeOrder(folder: Folder): TreeFile[] {
   return folder.files.concat(folder.folders.flatMap(treeOrder));

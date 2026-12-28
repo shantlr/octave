@@ -2,7 +2,7 @@ import type { ChangedFile } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
 import { statuses } from "./review-text.ts";
-import { nameOf, type Folder, type TreeFile } from "./review-files.ts";
+import { levelsOf, nameOf, type Folder, type TreeFile } from "./review-files.ts";
 
 interface Actions {
   stalePath: string | undefined;
@@ -62,7 +62,7 @@ export function FileTree({ root, path, ...actions }: Actions & { root: Folder; p
                 <span>{nameOf(child.path)}</span>
                 <small>{child.count}</small>
               </button>
-              <div className="folder-files" data-open={!isClosed} inert={isClosed}>
+              <div className="folder-files" data-deep={depth >= 3} data-open={!isClosed} inert={isClosed}>
                 {contents(child, depth + 1)}
               </div>
             </li>
@@ -72,7 +72,7 @@ export function FileTree({ root, path, ...actions }: Actions & { root: Folder; p
     );
   }
 
-  return <nav ref={list} className="tree" aria-label="Changed files">{contents(root)}</nav>;
+  return <nav ref={list} className="tree" style={{ "--levels": levelsOf(root) } as CSSProperties} aria-label="Changed files">{contents(root)}</nav>;
 }
 
 function FileRow({ file: { path, change, commentCount }, isCurrent, stalePath, onOpen, onViewed }: Actions & { file: TreeFile; isCurrent: boolean }) {

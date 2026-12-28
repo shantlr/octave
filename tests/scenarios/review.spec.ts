@@ -728,6 +728,140 @@ test("the file list and its folders slide instead of jumping", async ({ lab }) =
   await octave.quit();
 });
 
+test("the file tree never scrolls sideways, and long names leave the statuses in view", async ({ lab }) => {
+  const root = createApp(join(lab.root, "app"));
+  const deep = `src/${Array.from({ length: 12 }, (_, index) => `a-folder-with-a-long-name-${index + 1}`).join("/")}`;
+  const longName = "a-component-with-a-name-that-never-fits-beside-its-statuses.tsx";
+  const path = `${deep}/${longName}`;
+  write(root, { [path]: "export const first = 1;\n", ...Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`src/lib/entry-${index + 1}.ts`, "new\n"])) });
+  const { octave, page } = await start(lab, "tree-width", root);
+  await openFile(page, longName);
+
+  // One row with every status at once: a comment, a change after it was viewed, and its letter.
+  await dragLines(page, "export const first = 1;", "export const first = 1;");
+  await page.keyboard.type("Rename this.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await fileRow(page, longName).hover();
+  await viewed(page, path).click();
+  await expect(viewed(page, path)).toBeChecked();
+  write(root, { [path]: "export const second = 2;\n" });
+  const row = fileRow(page, longName);
+  await expect(row.getByRole("img", { name: "Changed since viewed" })).toBeVisible();
+  await expect(row.locator(".comment-count")).toBeVisible();
+
+  const divider = page.getByRole("separator", { name: "Resize files" });
+  const resize = async (width: number) => {
+    await divider.scrollIntoViewIfNeeded();
+    const box = (await divider.boundingBox())!;
+    await page.mouse.move(box.x, 300);
+    await page.mouse.down();
+    await page.mouse.move((await page.locator(".review").boundingBox())!.x + width, 300, { steps: 4 });
+    await page.mouse.up();
+    await expect(divider).toHaveAttribute("aria-valuenow", String(width));
+  };
+  for (const width of [160, 212, 216, 240, 330]) {
+    await test.step(`at ${width} pixels`, async () => {
+      await resize(width);
+      await row.scrollIntoViewIfNeeded();
+      const pane = (await tree(page).boundingBox())!;
+      await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+      await page.mouse.wheel(400, 0);
+      const measured = await tree(page).evaluate((element) => {
+        // Neither the wheel nor the page can move it sideways.
+        element.scrollLeft = 1000;
+        const edge = element.getBoundingClientRect().left + element.clientLeft + element.clientWidth;
+        return {
+          left: element.scrollLeft,
+          overflow: element.scrollWidth - element.clientWidth,
+          scrollsDown: element.scrollHeight > element.clientHeight,
+          // The clipping of folders hides what is too wide from scrollWidth.
+          outside: [...element.querySelectorAll("button, button > *")].filter((part) => part.getBoundingClientRect().right > edge).length,
+        };
+      });
+      expect(measured).toEqual({ left: 0, overflow: 0, scrollsDown: true, outside: 0 });
+      // One deep folder does not squeeze the others, and no line runs through an icon.
+      const lines = (await page.evaluate(`(() => {
+        const left = (part) => part.getBoundingClientRect().left;
+        const icon = (path) => left(document.querySelector('.tree .file[title="' + path + '"] > svg'));
+        const crossed = [...document.querySelectorAll(".tree .file > svg")].filter((svg) => {
+          for (let folder = svg.closest(".folder-files"); folder; folder = folder.parentElement.closest(".folder-files")) {
+            const line = getComputedStyle(folder, "::before");
+            const width = parseFloat(line.borderLeftWidth);
+            if (width > 0 && left(folder) + parseFloat(line.left) + width > left(svg)) return true;
+          }
+          return false;
+        });
+        return { step: icon("src/lib/entry-1.ts") - icon("src/legacy.ts"), crossed: crossed.length };
+      })()`)) as { step: number; crossed: number };
+      expect(lines.step).toBeGreaterThanOrEqual(10);
+      expect(lines.crossed).toBe(0);
+      const name = row.locator(".name");
+      await expect(name).toHaveCSS("text-overflow", "ellipsis");
+      expect(await name.evaluate((element) => element.scrollWidth > element.clientWidth && element.clientWidth >= 20)).toBe(true);
+      // The statuses stand side by side, none over another or cut off.
+      const parts = await row.evaluate((element) => [...element.children].slice(1).map((part) => {
+        const { left, right } = part.getBoundingClientRect();
+        return { left, right, fits: part.className === "name" || part.scrollWidth <= part.clientWidth };
+      }));
+      expect(parts).toHaveLength(4);
+      parts.forEach((part, index) => {
+        expect(part.fits).toBe(true);
+        if (index > 0) expect(part.left).toBeGreaterThanOrEqual(parts[index - 1]!.right);
+      });
+      await screenshot(page, `23-tree-${width}`);
+    });
+  }
+  await expect(row).toHaveAttribute("title", path);
+
+  await test.step("the path above the code stays on one line and keeps the name of the file", async () => {
+    const heading = page.locator(".file-heading strong");
+    await resize(160);
+    await expect(heading).toHaveAttribute("title", path);
+    const measure = () => heading.evaluate((element) => {
+      const [folders, name] = [...element.children].map((part) => ({ isCut: part.scrollWidth > part.clientWidth, width: part.clientWidth }));
+      return { height: element.clientHeight, folders: folders!, name: name!, fits: element.scrollWidth <= element.clientWidth };
+    });
+    const wide = await measure();
+    expect(wide).toMatchObject({ folders: { isCut: true }, name: { isCut: false }, fits: true });
+    expect(wide.height).toBeLessThan(24);
+    await screenshot(page, "24-long-path");
+    // Without place for the whole name, it is cut as well.
+    await resize(400);
+    const narrow = await measure();
+    expect(narrow).toMatchObject({ name: { isCut: true }, fits: true });
+    expect(narrow.height).toBe(wide.height);
+    await screenshot(page, "25-long-name");
+    // The page's own event, because the clipboard belongs to the person.
+    const copied = await page.evaluate(`(() => {
+      const heading = document.querySelector(".file-heading strong");
+      getSelection().selectAllChildren(heading);
+      const clipboardData = new DataTransfer();
+      heading.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+      getSelection().removeAllRanges();
+      return clipboardData.getData("text/plain");
+    })()`);
+    expect(copied).toBe(path);
+  });
+
+  await test.step("a short path and a rename are shown in full", async () => {
+    await resize(160);
+    await openFile(page, "new-name.ts");
+    const heading = page.locator(".file-heading strong");
+    await expect(heading).toHaveText("src/lib/old-name.ts → src/lib/new-name.ts");
+    await expect(heading).toHaveAttribute("title", "src/lib/old-name.ts → src/lib/new-name.ts");
+    await screenshot(page, "26-renamed-path");
+  });
+  await expect(tree(page).getByRole("button", { name: /^a-folder-with-a-long-name-12/ })).toHaveAttribute("title", deep);
+
+  await resize(160);
+  const top = () => tree(page).evaluate((element) => element.scrollTop);
+  await tree(page).evaluate((element) => { element.scrollTop = 0; });
+  await tree(page).hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(top).toBeGreaterThan(0);
+  await octave.quit();
+});
+
 test("a narrow window has everything within reach", async ({ lab }) => {
   const { octave, page } = await start(lab, "narrow");
   const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);

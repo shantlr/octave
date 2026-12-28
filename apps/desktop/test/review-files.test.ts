@@ -1,6 +1,6 @@
 import type { ChangedFile } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { reviewFiles } from "../src/renderer/review/review-files.ts";
+import { levelsOf, reviewFiles } from "../src/renderer/review/review-files.ts";
 
 const changed = (path: string, oldPath: string | null = null): ChangedFile => ({
   path, oldPath, status: oldPath ? "renamed" : "changed", version: "v1", viewed: "no",
@@ -24,4 +24,11 @@ test("unchanged files with comments stay in folder order alongside changes", () 
     { path: "docs/b", change: changed("docs/b"), commentCount: 0 },
   ]);
   expect(reviewFiles([], []).files).toEqual([]);
+});
+
+test("the deepest folder counts, wherever it is", () => {
+  const levels = (...paths: string[]) => levelsOf(reviewFiles(paths.map((path) => changed(path)), []).rootFolder);
+  expect(levels()).toBe(0);
+  expect(levels("a")).toBe(0);
+  expect(levels("a/b/c/d", "e/f", "g")).toBe(3);
 });

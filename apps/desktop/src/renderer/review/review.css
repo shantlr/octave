@@ -27,9 +27,10 @@
 .review .tree-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--side); }
 .review .tree-slot > .divider::after { inset-inline: -5px; background: linear-gradient(#b9b9cf 0 0) center / 3px 32px no-repeat; }
 .review .tree-slot > .divider:is(:hover, :focus-visible, :active)::after { background-image: linear-gradient(var(--accent) 0 0); background-size: 4px 32px; }
-.review .tree { container-type: inline-size; flex: 1; min-height: 0; overflow: auto; padding: 6px; }
-.review .tree > ul { --step: clamp(8px, 5cqi, 14px); --gap: clamp(4px, 2.4cqi, 7px); --row: 27px; min-width: min-content; }
-.review .tree ul { --indent: calc(var(--depth) * var(--step)); }
+.review .tree { container-type: inline-size; flex: 1; min-height: 0; overflow: hidden auto; padding: 6px; }
+/* A row never gets wider than the pane. The first three levels keep their step. Deeper ones share what is left beside --content, the place for the start of a name and its statuses. */
+.review .tree > ul { --content: 160px; --step: clamp(10px, 5cqi, 14px); --deep-step: clamp(0px, (100cqi - var(--content) - 3 * var(--step)) / max(1, var(--levels) - 3), var(--step)); --gap: clamp(4px, 2.4cqi, 7px); --row: 27px; }
+.review .tree ul { --indent: calc(min(var(--depth), 3) * var(--step) + max(0, var(--depth) - 3) * var(--deep-step)); }
 .review .tree button { width: 100%; height: var(--row); display: flex; align-items: center; gap: var(--gap); padding: 0 6px 0 calc(6px + var(--indent)); border-radius: 5px; text-align: left; font-size: 13px; }
 .review .tree .folder:hover, .review .file-row:hover .file[aria-current="false"] { background: var(--bubble); }
 .review .tree button:focus-visible { outline-offset: -2px; }
@@ -43,9 +44,11 @@
 @container (max-width: 200px) {
   .review .folder svg + svg { width: 0; opacity: 0; margin-right: calc(-1 * var(--gap)); }
 }
-.review .folder-files { position: relative; display: grid; grid-template-rows: 1fr; transition: grid-template-rows 200ms var(--ease-out), opacity 160ms, visibility 200ms; }
+.review .folder-files { position: relative; display: grid; grid-template: 1fr / minmax(0, 1fr); transition: grid-template-rows 200ms var(--ease-out), opacity 160ms, visibility 200ms; }
 .review .folder-files[data-open="false"] { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
 .review .folder-files::before { content: ""; position: absolute; inset: 0 auto 0 calc(12px + var(--indent)); border-left: 1px solid #dedfec; pointer-events: none; }
+/* Lines this close together would run through the icons. */
+.review .folder-files[data-deep="true"]::before { border-left-width: clamp(0px, (var(--deep-step) - 9px) * 99, 1px); }
 .review .folder-files > ul { min-height: 0; overflow: clip; }
 .review .file-row { position: relative; }
 .review .tree .file { padding-left: calc(5px + var(--indent)); font-size: 12px; }
@@ -62,7 +65,7 @@
   .review .tree .round-checkbox { opacity: 1; }
   .review .round-checkbox + .file > svg { visibility: hidden; }
 }
-.review .file .name { flex: 1; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review .file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review .tree .folder[data-active="true"], .review .file[aria-current="true"] { background: var(--selected); color: var(--accent); font-weight: 570; }
 .review .file.deleted .name { text-decoration: line-through; }
 .review .file .letter { flex: none; width: 12px; text-align: center; font: 600 11px ui-monospace, Menlo, monospace; color: var(--sub); }
@@ -71,11 +74,20 @@
 .review .file svg { width: 13px; height: 13px; }
 .review .comment-count { flex: none; display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--accent); }
 .review .stale { font-size: 11px; font-weight: 550; line-height: 1.25; color: var(--warning); }
+@container (max-width: 200px) {
+  .review .tree > ul { --content: 112px; }
+  /* A dot, because the word would leave no place for the name. */
+  .review .stale { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); font-size: 0; }
+}
 .review .omitted { padding: 10px 16px; font-size: 12px; color: var(--sub); border-top: 1px solid var(--line); }
 
 .review .file-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .review .file-heading { flex: none; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 5px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
-.review .file-heading strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
+.review .file-heading strong { display: flex; min-width: 0; font-weight: 600; line-height: 1.35; }
+.review .file-heading strong > span { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+/* The folders give way first. The name is only cut when it does not fit alone. */
+.review .folders { flex: 0 1 auto; min-width: 0; }
+.review .file-name { flex: none; max-width: 100%; }
 .review .old-path { font-weight: 400; color: var(--sub); }
 .review .status-name { flex: none; padding: 1px 8px; border-radius: 6px; background: var(--bubble); font-size: 12px; color: var(--sub); }
 .review .counts { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }

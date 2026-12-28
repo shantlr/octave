@@ -1,9 +1,10 @@
 import type { CodeComment, ReviewBase, ReviewFile, ReviewView } from "@octave/contracts";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ClipboardEvent, type ReactNode } from "react";
 import { CodeView, linesOfFile } from "./code-view.tsx";
 import { buildRows, countChanges, type LineRange } from "./diff.ts";
 import { ImagePreview } from "./image-view.tsx";
 import type { Notes } from "./notes.tsx";
+import { nameOf } from "./review-files.ts";
 import { explainContent, nameBase, notices, repositoryProblems, statuses } from "./review-text.ts";
 import type { ShownFile, useCommentStates } from "./use-review.ts";
 
@@ -23,8 +24,18 @@ interface OpenFileProps {
 
 const noLines = { original: undefined, current: undefined };
 
+/** The browser would copy the folders and the name as two lines, and leave out folders that have no place. */
+function copyPath(event: ClipboardEvent<HTMLElement>) {
+  const text = getSelection()?.getRangeAt(0).toString();
+  // A selection that goes on below the heading is copied as usual.
+  if (!text || !event.currentTarget.textContent.includes(text)) return;
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", text);
+}
+
 export function OpenFile({ shown, base, view, problem, outdated, comments, states, notes, onRefresh, onSelect }: OpenFileProps) {
   const { file, path } = shown;
+  const name = nameOf(path);
   // The same content keeps its lines, so marking a file as viewed does not compare it again.
   const lines = useMemo(() => (file ? linesOfFile(file) : noLines), [file?.version]);
   const counts = useMemo(() => (lines.original && lines.current ? countChanges(buildRows(lines.original, lines.current, "unified")) : undefined), [lines]);
@@ -41,9 +52,12 @@ export function OpenFile({ shown, base, view, problem, outdated, comments, state
   return (
     <section className="file-pane" aria-label={path}>
       <div className="file-heading">
-        <strong title={path}>
-          {file?.oldPath && <span className="old-path">{file.oldPath} → </span>}
-          {path}
+        <strong title={file?.oldPath ? `${file.oldPath} → ${path}` : path} onCopy={copyPath}>
+          <span className="folders">
+            {file?.oldPath && <span className="old-path">{file.oldPath} → </span>}
+            {path.slice(0, -name.length)}
+          </span>
+          <span className="file-name">{name}</span>
         </strong>
         {file && file.status !== "changed" && <span className="status-name">{statuses[file.status].name}</span>}
         {(file?.current.type === "link" || (file?.current.type === "absent" && file.original.type === "link")) && <span className="status-name">Link</span>}
