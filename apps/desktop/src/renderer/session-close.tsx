@@ -17,6 +17,17 @@ function busySessions(workspace?: WorkspaceSnapshot) {
   return busy;
 }
 
+export async function closeSession(id: string, childIds: string[] = []) {
+  try {
+    const result = await window.octave.closeDiscussion(id, childIds);
+    if (result.status === "accepted") return "closed";
+    if (result.reason === "run-active" || result.reason === "draft-active") return "running";
+    return "failed";
+  } catch {
+    return "failed";
+  }
+}
+
 interface Selection {
   parent: Discussion;
   children: Discussion[];
@@ -44,19 +55,14 @@ export function useSessionClose(workspace: WorkspaceSnapshot | undefined, stoppe
   async function close(parent: Discussion, childIds: string[]) {
     if (pending.current) return;
     pending.current = true;
-    try {
-      const result = await window.octave.closeDiscussion(parent.id, childIds);
-      if (result.status === "accepted") {
-        if (selection) setLeaving(true);
-      } else {
-        setError(result.reason === "run-active" || result.reason === "draft-active"
-          ? "Work is still running. Wait for it to finish, then try again."
-          : "Could not close the session. Try again.");
-      }
-    } catch {
-      setError("Could not close the session. Try again.");
-    } finally {
-      pending.current = false;
+    const outcome = await closeSession(parent.id, childIds);
+    pending.current = false;
+    if (outcome === "closed") {
+      if (selection) setLeaving(true);
+    } else {
+      setError(outcome === "running"
+        ? "Work is still running. Wait for it to finish, then try again."
+        : "Could not close the session. Try again.");
     }
   }
 
@@ -130,5 +136,5 @@ export function useSessionClose(workspace: WorkspaceSnapshot | undefined, stoppe
       </Dialog>
     </DialogPresence>
   );
-  return { actions, dialog };
+  return { actions, dialog, busy };
 }

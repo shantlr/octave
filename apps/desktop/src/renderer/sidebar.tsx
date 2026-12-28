@@ -1,3 +1,4 @@
+import { useSessionSelection } from "./session-selection.tsx";
 import { Elapsed } from "./conversation/check.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import { sidebarWidths, type Discussion, type InstanceSummary, type UpdateState, type WorkspaceSnapshot } from "@octave/contracts";
@@ -58,6 +59,8 @@ export function Sidebar({ initialWidth, instance, updateNotice, workspace, selec
   const statuses = new Map(discussions.map(({ id }) => [id, statusOf(id, workspace!, unread)]));
   const summaries = new Map(Array.from(byPlan, ([id, work]) => [id, groupStatus(work, statuses)]));
   const close = useSessionClose(workspace, coreStopped, (id) => statuses.get(id) ?? "");
+
+  const selection = useSessionSelection(discussions, close.busy, coreStopped);
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
@@ -145,6 +148,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, workspace, selec
               <div className="project-fold" inert={!!collapsedProjects[project.id]}>
                 <DiscussionList
                   actions={close.actions}
+                  sessionButton={selection.button}
                   byDiscussion={byDiscussion}
                   hasUnreadImplementation={(id) => summaries.get(id) === "New"}
                   order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
@@ -173,6 +177,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, workspace, selec
           </footer>
         )}
         <div className="sidebar-foot">
+          {selection.footer}
           {instance.canUpdate && <UpdateNotice notice={updateNotice} onOpen={() => onSettings({ section: "updates" })} />}
           {workspace && <SubscriptionRow catalog={workspace.catalog} quotas={workspace.quotas} />}
         </div>

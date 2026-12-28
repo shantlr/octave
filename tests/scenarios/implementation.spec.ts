@@ -594,6 +594,18 @@ test("two agents implement in one repository at the same time, and a double clic
   await expect(running).not.toBeChecked();
   await octave.screenshot("close-running");
   await confirmation.getByText("Cancel").click();
+  await test.step("bulk close skips running work and leaves unselected implementations open", async () => {
+    await parent.click({ modifiers: ["ControlOrMeta"] });
+    await row(octave, "Remove what is old").click({ modifiers: ["ControlOrMeta"] });
+    await page.locator(".close-selected").click();
+    await expect(parent).toHaveCount(0);
+    await expect(currency).toBeVisible();
+    await expect(page.locator(".close-notice")).toContainText("Still running and left open: Remove what is old");
+    await octave.screenshot("bulk-running");
+    await page.keyboard.press("Escape");
+    await page.evaluate(id => (globalThis as unknown as Window).octave.reopenDiscussion(id), fixtureIds.diagnostics);
+    await expect(parent).toBeVisible();
+  });
   codex.uses(two.turnId, 100);
   codex.completes(two.turnId);
   await expect(row(octave, "Remove what is old")).not.toContainText("Working");

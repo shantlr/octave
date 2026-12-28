@@ -1,3 +1,4 @@
+import type { SessionButton } from "./session-selection.tsx";
 import type { Discussion } from "@octave/contracts";
 import { useId, useState, type ReactNode } from "react";
 import { Icon } from "./controls.tsx";
@@ -5,6 +6,7 @@ import { Icon } from "./controls.tsx";
 interface Props {
   parent: Discussion;
   hasUnread: boolean;
+  sessionButton: SessionButton;
   actions: (discussion: Discussion) => ReactNode;
   sessions: Discussion[];
   active: Discussion[];
@@ -14,7 +16,7 @@ interface Props {
   children: (selectParent: () => void, collapsed?: boolean, representsSelection?: boolean) => ReactNode;
 }
 
-export function SessionGroup({ parent, hasUnread, actions, sessions, active, selectedId, onSelect, render, children }: Props) {
+export function SessionGroup({ parent, hasUnread, actions, sessionButton, sessions, active, selectedId, onSelect, render, children }: Props) {
   const id = useId();
   // A new launch or the last merge resets a manual toggle. Run updates do not.
   const key = active.map(({ id }) => id).sort().join(",");
@@ -25,11 +27,11 @@ export function SessionGroup({ parent, hasUnread, actions, sessions, active, sel
     if (!open && hasUnread) setToggle({ key, open: true });
     onSelect(parent.id);
   }
-  if (!sessions.length) return <div className="session-row">{children(selectParent)}{actions(parent)}</div>;
+  if (!sessions.length) return <div className="session-row" data-group-end>{children(selectParent)}{actions(parent)}</div>;
   const current = sessions.some(({ id }) => id === selectedId);
   return (
     <>
-      <div className="session-row session-parent">
+      <div className="session-row session-parent" data-group-end={!open || undefined}>
         <button className="session-toggle" aria-label="Implementation sessions" aria-description={parent.title} aria-controls={id} aria-expanded={open} onClick={() => setToggle({ key, open: !open })}>
           <Icon name="disclosure" />
         </button>
@@ -38,9 +40,9 @@ export function SessionGroup({ parent, hasUnread, actions, sessions, active, sel
       </div>
       <div id={id} className="sessions" inert={!open}>
         <ul>
-          {sessions.map((session) => (
-            <li className="session-row" key={session.id}>
-              <button className="discussion" aria-current={open && selectedId === session.id} onClick={() => onSelect(session.id)}>
+          {sessions.map((session, index) => (
+            <li className="session-row" key={session.id} data-group-end={open && index === sessions.length - 1 || undefined}>
+              <button className="discussion" aria-current={open && selectedId === session.id} {...sessionButton(session.id, () => onSelect(session.id))}>
                 {render(session)}
               </button>
               {actions(session)}

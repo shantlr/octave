@@ -1096,6 +1096,49 @@ test("reorder discussions within one project without opening them", async ({ lab
   await again.quit();
 });
 
+test("bulk close uses the adjusted range and keeps closed sessions in History", async ({ lab }) => {
+  const octave = await lab.open("bulk");
+  const { page } = octave;
+  const diagnostics = octave.row("Octave", "Agent diagnostics");
+  const linked = octave.row("Octave", "Passenger types");
+  await diagnostics.click();
+  await page.keyboard.press("ControlOrMeta+n");
+  await page.getByRole("button", { name: "Create discussion" }).click();
+  const created = octave.row("Octave", "New discussion");
+  const close = page.locator(".close-selected");
+  await created.click({ modifiers: ["ControlOrMeta"] });
+  await linked.click({ modifiers: ["Shift"] });
+  await expect(close).toHaveText("Close 3 sessions");
+  await expect(diagnostics).toHaveAttribute("aria-pressed", "true");
+  await expect(octave.row("OES", "Passenger types")).toHaveAttribute("aria-pressed", "true");
+  await expect(created).toHaveCSS("border-bottom-left-radius", "0px");
+  await expect(diagnostics).toHaveCSS("border-radius", "0px");
+  await expect(linked).toHaveCSS("border-top-left-radius", "0px");
+  // The selection outline must fit even when the row also shows a status and menu.
+  await expect.poll(() => linked.evaluate(row => row.getBoundingClientRect().right <= row.closest(".project-fold")!.getBoundingClientRect().right)).toBe(true);
+  await octave.screenshot("bulk-range");
+  await diagnostics.click({ modifiers: ["ControlOrMeta"] });
+  await expect(created).toHaveCSS("border-bottom-left-radius", "8px");
+  await expect(linked).toHaveCSS("border-top-left-radius", "8px");
+  await octave.screenshot("bulk-split");
+  await page.keyboard.press("Escape");
+  await expect(close).toHaveCount(0);
+  await expect(page.locator('.discussion[aria-pressed="true"]')).toHaveCount(0);
+  await octave.screenshot("bulk-cleared");
+  for (const row of [created, diagnostics, linked, linked]) await row.click({ modifiers: ["ControlOrMeta"] });
+  await expect(linked).toHaveAttribute("aria-pressed", "false");
+  await expect(close).toHaveText("Close 2 sessions");
+  await octave.screenshot("bulk-adjusted");
+  await close.click();
+  await expect(rows(octave, "Octave")).toHaveText(["Passenger types"]);
+  await menu(octave, "Octave menu", "History")();
+  for (const title of ["New discussion", "Agent diagnostics"]) {
+    await expect(page.getByRole("button", { name: "Reopen " + title })).toBeVisible();
+  }
+  await octave.screenshot("bulk-history");
+  await octave.quit();
+});
+
 test("project pages and independent folding keep linked discussions and Ideas separate", async ({ lab }) => {
   const octave = await lab.open("projects");
   const { page } = octave;

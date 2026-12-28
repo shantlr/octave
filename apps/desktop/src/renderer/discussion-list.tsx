@@ -1,3 +1,4 @@
+import type { SessionButton } from "./session-selection.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import type { Discussion, Implementation } from "@octave/contracts";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
@@ -13,6 +14,7 @@ interface Props {
   order: string[] | undefined;
   onSelect: (id: string) => void;
   selectedId: string | undefined;
+  sessionButton: SessionButton;
   actions: (discussion: Discussion) => ReactNode;
   children: (discussion: Discussion, collapsed?: boolean) => ReactNode;
 }
@@ -58,7 +60,7 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   }
 }
 
-export function DiscussionList({ onOrder, discussions, byDiscussion, hasUnreadImplementation, order, selectedId, onSelect, actions, children }: Props) {
+export function DiscussionList({ onOrder, discussions, byDiscussion, hasUnreadImplementation, order, selectedId, onSelect, actions, sessionButton, children }: Props) {
   const positions = new Map(order?.map((id, index) => [id, index]));
   // Only rank current members. New discussions precede the saved order.
   const ordered = discussions.toSorted((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
@@ -119,6 +121,7 @@ export function DiscussionList({ onOrder, discussions, byDiscussion, hasUnreadIm
               parent={discussion}
               hasUnread={hasUnreadImplementation(discussion.id)}
               actions={actions}
+              sessionButton={sessionButton}
               sessions={sessions}
               active={active}
               selectedId={selectedId}
@@ -130,8 +133,9 @@ export function DiscussionList({ onOrder, discussions, byDiscussion, hasUnreadIm
                   className="discussion"
                   aria-current={representsSelection || discussion.id === selectedId}
                   aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-                  onClick={(event) => {
-                    if (!event.detail || !suppressClick.current) selectParent();
+                  {...sessionButton(discussion.id, selectParent)}
+                  onClickCapture={event => {
+                    if (event.detail && suppressClick.current) event.stopPropagation();
                   }}
                   onKeyDown={(event) => {
                     if (drag || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
