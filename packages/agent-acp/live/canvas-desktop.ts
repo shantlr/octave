@@ -22,6 +22,7 @@ import { forget, settle } from "./agents.ts";
  * The canvas of the Studio with pages of real agents, in a hidden, disposable Octave. Three requests for each agent, each counted before it goes out:
  * three directions, a new version of A1 while someone uses the canvas, and a change to a pasted page, which goes along with the message.
  * `--comments` has one page made, comments on one part of a card, and checks that the agent finds and changes exactly that part.
+ * A second comment goes to a side thread, whose own session has to find the same file, while Main stays on screen.
  * `--pasted` selects a page that has no file, asks for a change without naming it, and then asks about it again without sending it twice.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
@@ -358,7 +359,7 @@ async function run(who: string, selection: AgentSelection) {
 
 /** A page with two cards that look alike, so the words of a comment alone do not say which one is meant. */
 async function comments(who: string, selection: AgentSelection) {
-  const make = (first: string) => `<!doctype html><title>Balances</title><style>div{padding:20px;margin:12px;background:#eef}b{display:block;width:max-content}</style><div data-label="Savings card">Savings<b>${first}</b></div><div data-label="Checking card">Checking<b>$300</b></div>`;
+  const make = (first: string, second = "$300") => `<!doctype html><title>Balances</title><style>div{padding:20px;margin:12px;background:#eef}b{display:block;width:max-content}</style><div data-label="Savings card">Savings<b>${first}</b></div><div data-label="Checking card">Checking<b>${second}</b></div>`;
   const rehearse = async (discussionId: string, html: string) => {
     if (!values.rehearse) return;
     const { homeProjectId } = (await workspace()).discussions.find(({ id }) => id === discussionId)!;
@@ -398,6 +399,27 @@ async function comments(who: string, selection: AgentSelection) {
   check("only the amount with the comment changed", shown.join() === "$450,$300");
   check("no comment is left, and there is still one revision", (await workspace()).designComments.length === 0 && (await workspace()).designs.revisions.filter((revision) => revision.discussionId === discussionId).length === 1);
   await shoot(`${who}-changed`);
+
+  const threadId = `discussion-${newId()}`;
+  await page.evaluate(([mainId, projectId, id]) => (globalThis as unknown as Global).octave.createDiscussion(id, projectId, "Checking amount", { mainId, question: "Which amount belongs to checking?" }), [discussionId, homeProjectId, threadId] as const);
+  await clickAt(all.nth(1));
+  await studio().getByRole("textbox", { name: "Comment on element" }).fill("Change this amount to $120. Edit in place. Keep the reply short.");
+  await choose(studio(), "Send to", "Checking amount");
+  await shoot(`${who}-thread`);
+  const inMain = async () => { const { runs, entries } = await workspace(); return JSON.stringify([runs.filter((one) => one.discussionId === discussionId), entries.filter((one) => one.discussionId === discussionId)]); };
+  const untouched = await inMain();
+  const digest = (await revision())?.studio?.digest;
+  const aside = await send(who, "a comment for a side thread", selection, () => rehearse(discussionId, make("$450", "$120")), () => inStudio(/^Send comment/).click());
+  check("the side thread got it once, with the file and the element", aside.run.discussionId === threadId && (await workspace()).entries.filter(({ role, text }) => role === "user" && text.includes(`./studio/${before.studio!.path}/index.html`) && text.includes("Change this amount to $120")).length === 1);
+  check("Main got nothing, and stays on screen", (await inMain()) === untouched && (await button("Main").getAttribute("aria-pressed")) === "true");
+  await until("the page from the side thread", async () => (await revision())?.studio?.digest !== digest, 15_000).catch(() => {});
+  await wait(500);
+  const files = readdirSync(join(file, "../../.."), { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith("index.html"));
+  console.log(`     in the file: ${readFileSync(file, "utf8").match(/\$\d+/g)?.join(", ")}, seen by the Studio: ${(await revision())?.studio?.digest !== digest}, pages: ${files.join(", ")}`);
+  for (const step of (await workspace()).runs.findLast((one) => one.discussionId === threadId)?.activity ?? []) console.log(`     step ${step.status} ${step.title.slice(0, 200)}`);
+  const last = (await all.allTextContents()).map((text) => text.trim());
+  console.log(`     amounts now: ${last.join(", ")}`);
+  check("the side thread changed only its amount in the shared mockup", last.join() === "$450,$120");
 }
 /** The page goes along once, and the change arrives as a file. */
 async function pastedPage(who: string, selection: AgentSelection) {

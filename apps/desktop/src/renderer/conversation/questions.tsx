@@ -7,6 +7,7 @@ import { isSendShortcut } from "../shortcuts.ts";
 import { sendDraft } from "../submissions.ts";
 import { Popover } from "../ui/popover.tsx";
 import { topicOf } from "./question-topic.ts";
+import { openThreads } from "./threads.ts";
 import "./questions.css";
 
 interface Props {
@@ -30,7 +31,7 @@ interface OpenQuestionsProps extends Props {
 
 function useThreads(main: Discussion) {
   const discussions = useWorkspaceStore(s => s.workspace!.discussions);
-  return discussions.filter(d => d.focus?.mainId === main.id && !d.closedAt);
+  return openThreads(discussions, main.id);
 }
 
 export function ThreadTabs({ main, active, select }: Props) {

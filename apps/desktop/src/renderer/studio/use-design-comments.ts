@@ -1,17 +1,34 @@
 import { isSameTarget, type DesignComment, type DesignRevision, type DesignTarget, type NewDesignComment } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 
-/** The one note that is being written in a discussion. */
+/** The one note that is being written in a Studio. */
 export interface DesignNote {
   comment: NewDesignComment;
+  /** The thread that was active when the note was started, or the one that the person chose for it. */
+  threadId: string;
   isNew: boolean;
   words: string;
   problem: string;
   isSaving: boolean;
 }
 
-/** Comments on mockups while they are written. They outlive the pane and a change of discussion, so no words get lost on the way. */
-export function useDesignComments(comments: DesignComment[] | undefined, show: (revisionId: string, discussionId: string) => void, send: (discussionId: string, id: string) => Promise<boolean>) {
+interface DesignCommentsOptions {
+  comments: DesignComment[] | undefined;
+  /** The discussion whose Studio a thread shares. */
+  mainOf: (threadId: string) => string;
+  /** The thread on screen. */
+  activeThread: (discussionId: string) => string;
+  /** The chosen thread, or Main once that one has finished. */
+  receiver: (discussionId: string, threadId: string) => string;
+  show: (revisionId: string, discussionId: string) => void;
+  send: (threadId: string, id: string) => Promise<boolean>;
+}
+
+/**
+ * Comments on mockups while they are written. They outlive the pane and a change of discussion, so no words get lost on the way.
+ * `discussionId` is the discussion that the Studio belongs to. A comment itself names the thread that gets it.
+ */
+export function useDesignComments({ comments, mainOf, activeThread, receiver, show, send }: DesignCommentsOptions) {
   const [notes, setNotes] = useState<Readonly<Record<string, DesignNote | undefined>>>({});
   const [active, setActive] = useState<ReadonlySet<string>>(new Set());
   /** Changes with each request to scroll to a comment, so the same one can be asked for again. */
@@ -30,23 +47,23 @@ export function useDesignComments(comments: DesignComment[] | undefined, show: (
     known.current = comments;
     const has = (id: string) => comments?.some((comment) => comment.id === id);
     // It went out with the message, or was removed. Changed words stay, because the person has to decide about them.
-    for (const [discussionId, note] of Object.entries(latest.current)) if (note && !note.isNew && !note.isSaving && note.words === note.comment.text && !has(note.comment.id)) put(discussionId, undefined);
+    for (const [discussionId, note] of Object.entries(latest.current)) if (note && !note.isNew && !note.isSaving && note.words === note.comment.text && note.threadId === note.comment.discussionId && !has(note.comment.id)) put(discussionId, undefined);
   }, [comments]);
 
   const save = async (discussionId: string, note: DesignNote, submit: boolean) => {
-    const text = note.words.trim();
+    const comment = { ...note.comment, discussionId: receiver(discussionId, note.threadId), text: note.words.trim() };
     put(discussionId, { ...note, isSaving: true, problem: "" });
-    const result = await window.octave.designs.saveComment({ ...note.comment, text }).catch(() => undefined);
+    const result = await window.octave.designs.saveComment(comment).catch(() => undefined);
     if (result?.status === "accepted") {
-      if (submit && !(await send(discussionId, note.comment.id).catch(() => false))) {
-        put(discussionId, { ...note, comment: { ...note.comment, text }, isNew: false, isSaving: false, problem: "Not sent. Try again." });
+      if (submit && !(await send(comment.discussionId, comment.id).catch(() => false))) {
+        put(discussionId, { ...note, comment, isNew: false, isSaving: false, problem: "Not sent. Try again." });
         return false;
       }
       put(discussionId, undefined);
       return true;
     }
     const reason = result?.status === "rejected" ? result.reason : undefined;
-    put(discussionId, { ...note, isSaving: false, problem: reason === "already-sent" ? "Already sent. Your change was not saved." : reason === "unknown-revision" ? "This mockup is gone, so the comment was not saved." : "Not saved. Try again." });
+    put(discussionId, { ...note, isSaving: false, problem: reason === "already-sent" ? "Already sent. Your change was not saved." : reason === "discussion-closed" ? "This thread has finished. Try again." : reason === "unknown-revision" ? "This mockup is gone, so the comment was not saved." : "Not saved. Try again." });
     return false;
   };
 
@@ -57,7 +74,7 @@ export function useDesignComments(comments: DesignComment[] | undefined, show: (
     const note = latest.current[discussionId];
     if (!note) return Promise.resolve(true);
     const text = note.words.trim();
-    if (text === "" || (!submit && text === note.comment.text)) {
+    if (text === "" || (!submit && text === note.comment.text && receiver(discussionId, note.threadId) === note.comment.discussionId)) {
       put(discussionId, undefined);
       return Promise.resolve(true);
     }
@@ -68,11 +85,11 @@ export function useDesignComments(comments: DesignComment[] | undefined, show: (
     return result;
   };
 
-  const open = async ({ id, discussionId, revisionId, digest, target, text }: NewDesignComment, isNew: boolean) => {
+  const open = async (discussionId: string, { id, discussionId: threadId, revisionId, digest, target, text }: NewDesignComment, isNew: boolean) => {
     // Without the names that the core gave a saved one. Only the core decides about those.
-    const comment = { id, discussionId, revisionId, digest, target, text };
+    const comment = { id, discussionId: threadId, revisionId, digest, target, text };
     if (latest.current[discussionId]?.comment.id === comment.id) return;
-    if (await keep(discussionId)) put(discussionId, { comment, isNew, words: comment.text, problem: "", isSaving: false });
+    if (await keep(discussionId)) put(discussionId, { comment, threadId, isNew, words: comment.text, problem: "", isSaving: false });
   };
 
   const setOn = (discussionId: string, isOn: boolean) => {
@@ -93,26 +110,33 @@ export function useDesignComments(comments: DesignComment[] | undefined, show: (
       const note = latest.current[discussionId];
       if (note && !note.isSaving) put(discussionId, { ...note, words, problem: "" });
     },
+    /** Only for this note. The conversation on screen stays. */
+    choose: (discussionId: string, threadId: string) => {
+      const note = latest.current[discussionId];
+      if (note && !note.isSaving) put(discussionId, { ...note, threadId, problem: "" });
+    },
     keep,
     /** Throws the words away. */
     cancel: (discussionId: string) => put(discussionId, undefined),
     /** On a part that has a comment already, that one opens. */
     comment: ({ id: revisionId, discussionId, studio }: DesignRevision, target: DesignTarget) => {
       const existing = known.current?.find((comment) => comment.revisionId === revisionId && isSameTarget(comment.target, target));
-      return existing ? open(existing, false) : open({ id: `design-comment-${crypto.randomUUID()}`, discussionId, revisionId, digest: studio?.digest ?? null, target, text: "" }, true);
+      return existing ? open(discussionId, existing, false) : open(discussionId, { id: `design-comment-${crypto.randomUUID()}`, discussionId: activeThread(discussionId), revisionId, digest: studio?.digest ?? null, target, text: "" }, true);
     },
-    open: (comment: DesignComment) => open(comment, false),
+    open: (comment: DesignComment) => open(mainOf(comment.discussionId), comment, false),
     /** Goes to the part, wherever the person is now. */
     reveal: async (comment: DesignComment) => {
-      show(comment.revisionId, comment.discussionId);
-      setOn(comment.discussionId, true);
-      await open(comment, false);
+      const discussionId = mainOf(comment.discussionId);
+      show(comment.revisionId, discussionId);
+      setOn(discussionId, true);
+      await open(discussionId, comment, false);
       setWanted({ id: comment.id });
     },
     wanted,
-    remove: async ({ id, discussionId }: Pick<DesignComment, "id" | "discussionId">) => {
+    remove: async ({ id, discussionId: threadId }: Pick<DesignComment, "id" | "discussionId">) => {
+      const discussionId = mainOf(threadId);
       // The chip and the pin stay when this fails, so they always show what will be sent.
-      const result = await window.octave.designs.removeComment(discussionId, id).catch(() => undefined);
+      const result = await window.octave.designs.removeComment(known.current?.find((comment) => comment.id === id)?.discussionId ?? threadId, id).catch(() => undefined);
       const note = latest.current[discussionId];
       if (note?.comment.id !== id) return;
       put(discussionId, result?.status === "accepted" ? undefined : { ...note, problem: "Not deleted. Try again." });

@@ -1,9 +1,12 @@
 import { maxMessageLength, targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { receiverOf, receiversOf, type ThreadChoice } from "../conversation/threads.ts";
 import { Icon } from "../controls.tsx";
+import { Select } from "../select.tsx";
 import "./comments.css";
 import { isSendShortcut, sendKey } from "../shortcuts.ts";
 import { useShortcuts } from "../ui/keys.ts";
+import { useWorkspaceStore } from "../workspace.ts";
 import { besideBox, pinPlaces } from "./comment-layout.ts";
 import type { Box, Place } from "./inspector-messages.ts";
 import type { DesignCommentsControl, DesignNote } from "./use-design-comments.ts";
@@ -22,7 +25,7 @@ export interface FrameView {
 
 interface CommentLayerProps extends FrameView {
   revision: DesignRevision;
-  /** All of the discussion that wait in its draft. */
+  /** All that wait in a draft. Those of every thread have a pin, because the threads share the mockups. */
   comments: DesignComment[];
   control: DesignCommentsControl;
   disabled: boolean;
@@ -36,6 +39,7 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
   const { discussionId } = revision;
   const isOn = control.isOn(discussionId) && !disabled;
   const own = comments.filter(({ revisionId }) => revisionId === revision.id);
+  const discussions = useWorkspaceStore((state) => state.workspace!.discussions);
   const open = control.note(discussionId);
   const note = open?.comment.revisionId === revision.id ? open : undefined;
   const surface = useRef<HTMLDivElement>(null);
@@ -182,6 +186,8 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
           isLost={notePlace === "lost"}
           box={noteBox}
           area={area}
+          threads={receiversOf(discussions, discussionId)}
+          onThread={(threadId) => control.choose(discussionId, threadId)}
           onWrite={(words) => control.write(discussionId, words)}
           onSave={() => void control.keep(discussionId, true)}
           onCancel={() => control.cancel(discussionId)}
@@ -216,6 +222,9 @@ interface NoteEditorProps {
   isLost: boolean;
   box: Box | undefined;
   area: FrameView["area"];
+  /** Where the comment can go. */
+  threads: [ThreadChoice, ...ThreadChoice[]];
+  onThread: (threadId: string) => void;
   onWrite: (words: string) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -223,7 +232,7 @@ interface NoteEditorProps {
   onDelete: () => void;
 }
 
-function NoteEditor({ note, number, isLost, box, area, onWrite, onSave, onCancel, onLeave, onDelete }: NoteEditorProps) {
+function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrite, onSave, onCancel, onLeave, onDelete }: NoteEditorProps) {
   const { comment, isNew, words, problem, isSaving } = note;
   const card = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -249,13 +258,19 @@ function NoteEditor({ note, number, isLost, box, area, onWrite, onSave, onCancel
         if (!isEmpty) onSave();
       }}
       onKeyDown={(event) => {
-        if (isSaving || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        if (isSendShortcut(event)) {
+          event.preventDefault();
+          if (!event.repeat && !isEmpty && !isSaving) onSave();
+          return;
+        }
+        // The list of threads closes first.
+        if (event.defaultPrevented || isSaving || event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
         onCancel();
       }}
-      // Another window can take the focus as well, and gives it back.
+      // Another window can take the focus as well, and gives it back. The threads share the Studio, so the note stays open while someone looks into another one.
       onBlur={({ relatedTarget, currentTarget }) => {
-        if (relatedTarget && !currentTarget.contains(relatedTarget) && !relatedTarget.closest(".comment-layer")) onLeave();
+        if (relatedTarget && !currentTarget.contains(relatedTarget) && !relatedTarget.closest(".comment-layer, .focus-tabs")) onLeave();
       }}
     >
       <header>
@@ -274,12 +289,13 @@ function NoteEditor({ note, number, isLost, box, area, onWrite, onSave, onCancel
         readOnly={isSaving}
         value={words}
         onChange={({ target }) => onWrite(target.value)}
-        onKeyDown={(event) => {
-          if (!isSendShortcut(event)) return;
-          event.preventDefault();
-          if (!event.repeat && !isEmpty) onSave();
-        }}
       />
+      {threads.length > 1 && (
+        <div className="comment-thread">
+          Send to
+          <Select label="Send to" compact={{}} value={receiverOf(threads, note.threadId).id} options={threads.map(({ id, name }) => ({ value: id, label: name }))} disabled={isSaving} onChange={onThread} />
+        </div>
+      )}
       {problem && <p role="alert">{problem}</p>}
       <footer>
         {!isNew && (

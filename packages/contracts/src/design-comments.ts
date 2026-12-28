@@ -18,6 +18,7 @@ export interface DesignTarget {
 /** A note on a part of a mockup. It stays editable until explicitly submitted. */
 export interface DesignComment {
   id: string;
+  /** Who gets it: the discussion of the mockup, or one of its threads. It can change until the comment is sent. */
   discussionId: string;
   revisionId: string;
   /** The content of a workspace page, which can change in place. `null` for a page that never changes. */

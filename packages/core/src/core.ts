@@ -461,7 +461,7 @@ export class Core {
           if (focus && !closedAt) this.#store.finishThread(session, this.#summaries.get(focus.mainId)?.submissionId ?? `finished-${randomUUID()}`);
           this.#store.setClosedAt(id, closedAt ?? now);
           // Opening it again later is no request to send what was forgotten here.
-          return [...this.#steers.hold(id, ({ hold }) => hold ?? "stopped"), { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }, ...(focus ? this.#moveQuestionComments(focus.mainId, focus.question) : [])];
+          return [...this.#steers.hold(id, ({ hold }) => hold ?? "stopped"), { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }, ...(focus ? [...this.#moveQuestionComments(focus.mainId, focus.question), ...this.#store.designComments.move(id, focus.mainId).map((comment) => ({ type: "design-comment.changed" as const, comment }))] : [])];
         }));
         for (const session of sessions) {
           if (!session.focus || session.closedAt) continue;

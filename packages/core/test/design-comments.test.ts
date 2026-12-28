@@ -75,6 +75,33 @@ test("a message takes it along once, and names a new discussion after the words"
   core.close();
 });
 
+test("a comment goes to the thread that was chosen for it, and back to Main when that thread finishes", () => {
+  const { core, handle, workspace, addPage, save } = start();
+  addPage();
+  const projectId = workspace().discussions.find(({ id }) => id === diagnostics)!.homeProjectId;
+  for (const id of ["label", "icon"]) expect(handle({ type: "discussion.create", projectId, discussionId: id, focus: { mainId: diagnostics, question: id } })).toMatchObject({ status: "accepted" });
+  const places = () => workspace().designComments.map(({ id, discussionId, text }) => [id, discussionId, text]);
+  const submit = (discussionId: string, submissionId: string, commentIds: string[]) => handle({ type: "message.submit", discussionId, submissionId, text: submissionId, selection: sampleSelection, draft: { text: "", commentIds } });
+
+  expect(save({ ...comment, discussionId: "label" })).toEqual({ status: "accepted" });
+  expect(save({ ...comment, discussionId: "icon", text: "Rounder" })).toEqual({ status: "accepted" });
+  expect(places()).toEqual([["m1", "icon", "Rounder"]]);
+  expect(save({ ...comment, discussionId: checkout })).toEqual({ status: "rejected", reason: "unknown-source" });
+
+  // Another thread cannot take it along.
+  submit(diagnostics, "main", ["m1"]);
+  expect(places()).toHaveLength(1);
+  submit("icon", "side", ["m1"]);
+  expect(places()).toEqual([]);
+  expect(save({ ...comment, discussionId: diagnostics })).toEqual({ status: "rejected", reason: "already-sent" });
+
+  save({ ...comment, id: "m2", discussionId: "label" });
+  expect(handle({ type: "discussion.close", discussionId: "label" })).toMatchObject({ status: "accepted" });
+  expect(places()).toEqual([["m2", diagnostics, "Less padding"]]);
+  expect(save({ ...comment, id: "m3", discussionId: "label" })).toEqual({ status: "rejected", reason: "discussion-closed" });
+  core.close();
+});
+
 test("a message that the agent did not read gives it back", () => {
   const app = startMemory();
   const saved = addTo(app, "Less padding");

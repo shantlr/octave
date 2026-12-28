@@ -27,6 +27,7 @@ More: [selecting a part](previews/element-comments/part.png), [writing](previews
 | Left out | What is invisible, empty layers over the page, and boxes around exactly the same place as what is in them |
 | Names | `data-label` if the page has one, then other labels, words, headings and class names. The Studio skill asks agents for `data-label`, but nothing depends on it |
 | Canvas and images | The comment keeps the point that was clicked, in percent |
+| Threads | A comment goes to the thread that was open when it was started. With side threads, "Send to" picks another one for that comment, and the conversation on screen stays. If the thread finishes first, the comment waits in Main |
 | The agent gets | Revision, file, names, selector, the start of the HTML, and the comment |
 | Changed pages | If the page changed and the element looks different, the comment has no pin and says so. It never moves to something similar. It is still sent |
 | Pasted pages | The agent may not have the page. It goes along by itself while its revision is selected in the Studio |

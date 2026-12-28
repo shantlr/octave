@@ -5,6 +5,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { delayNextComment } from "../support/comment-save.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
+import { choose, field as select } from "../support/select.ts";
 
 type Window = { octave: OctaveBridge };
 
@@ -490,4 +491,153 @@ test("a failed submission can be retried without retyping", async ({ lab }) => {
   await expect(card(octave)).toHaveCount(0);
   await expect(chips(octave)).toHaveCount(0);
   expect((await workspace(octave)).entries.filter(({ role, text }) => role === "user" && text.includes("Say which month"))).toHaveLength(1);
+});
+
+const tab = (octave: Instance, name: string | RegExp) => octave.page.getByRole("navigation", { name: "Brainstorm threads" }).getByRole("button", { name });
+const sendTo = (octave: Instance) => select(studio(octave), "Send to");
+
+async function openThread(octave: Instance, id: string, title: string) {
+  await octave.page.evaluate(async ([mainId, projectId, id, title]) => {
+    await (globalThis as unknown as Window).octave.createDiscussion(id!, projectId!, title!, { mainId: mainId!, question: `${title}?` });
+  }, [fixtureIds.diagnostics, fixtureIds.octave, id, title]);
+  await expect(tab(octave, title)).toBeVisible();
+}
+
+/** Opens the note on an element with the pointer. */
+async function point(octave: Instance, selector: string, from?: { x: number; y: number }) {
+  const { x, y } = await spot(octave, selector, from);
+  await octave.page.mouse.click(x, y);
+  await expect(field(octave)).toBeFocused();
+}
+
+test("a comment goes to the thread that is chosen for it, and the conversation on screen stays", async ({ lab }) => {
+  const { octave } = await openFile(lab, "threads");
+  const { keyboard } = octave.page;
+  const main = fixtureIds.diagnostics;
+  const requests = async (discussionId: string) => (await workspace(octave)).entries.filter((entry) => entry.discussionId === discussionId && entry.role === "user").map(({ text }) => text);
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900));
+  await paneSettled(octave.page);
+
+  await test.step("with Main alone there is nothing to choose, and the comment goes to Main", async () => {
+    await inStudio(octave, "Comment").click();
+    await point(octave, "h1");
+    await expect(card(octave)).not.toContainText("Send to");
+    await expect(sendTo(octave)).toHaveCount(0);
+    await field(octave).fill("Say which month");
+    await octave.screenshot("90-main-only");
+    await keyboard.press("ControlOrMeta+Enter");
+    await expect(card(octave)).toHaveCount(0);
+    await expect.poll(async () => (await requests(main)).length).toBe(2);
+    expect((await requests(main))[1]).toContain("Say which month");
+  });
+
+  await openThread(octave, "copy", "Checkout copy");
+  await openThread(octave, "pricing", "Pricing");
+
+  await test.step("while Main works, a comment for a side thread leaves it alone", async () => {
+    const before = (await workspace(octave)).runs.find(({ discussionId, status }) => discussionId === main && status === "streaming")!;
+    expect(before).toBeDefined();
+    await point(octave, "[data-label] b");
+    await expect(sendTo(octave)).toHaveText("Main");
+    await field(octave).fill("Show cents");
+    await octave.screenshot("91-main");
+    await sendTo(octave).click();
+    await octave.screenshot("92-choices");
+    await expect(octave.page.getByRole("listbox", { name: "Send to" }).getByRole("option")).toHaveText(["Main", "Checkout copy", "Pricing"]);
+    // Escape closes the list, and the words stay.
+    await keyboard.press("Escape");
+    await expect(octave.page.getByRole("listbox", { name: "Send to" })).toBeHidden();
+    await expect(field(octave)).toHaveValue("Show cents");
+    await choose(studio(octave), "Send to", "Pricing");
+    await expect(sendTo(octave)).toHaveText("Pricing");
+    await expect(tab(octave, "Main")).toHaveAttribute("aria-pressed", "true");
+    // The focus is still on the choice.
+    await keyboard.press("ControlOrMeta+Enter");
+    await expect(card(octave)).toHaveCount(0);
+    await expect.poll(() => requests("pricing")).toHaveLength(1);
+    const [text] = await requests("pricing");
+    expect(text).toContain("Mockup A1 “Cash flow” (./studio/cash/v1/index.html), element “");
+    expect(text).toContain("› Balance card › $48,250”");
+    expect(text).toMatch(/Show cents$/);
+    expect(await requests(main)).toHaveLength(2);
+    const { runs, steers, designComments } = await workspace(octave);
+    expect(runs.find(({ id }) => id === before.id)).toEqual(before);
+    expect(runs.filter(({ discussionId }) => discussionId === main)).toHaveLength(2);
+    expect(steers).toEqual([]);
+    expect(designComments).toEqual([]);
+    await expect(tab(octave, "Main")).toHaveAttribute("aria-pressed", "true");
+    await expect(octave.page.locator(".bubble").filter({ hasText: "Show cents" })).toHaveCount(0);
+    await octave.screenshot("93-sent-aside");
+    // The working thread gets the next one in the same run.
+    await point(octave, "#export", { x: 5, y: 5 });
+    await expect(sendTo(octave)).toHaveText("Main");
+    await choose(studio(octave), "Send to", "Pricing");
+    await field(octave).fill("Say what it exports");
+    await keyboard.press("ControlOrMeta+Enter");
+    await expect(card(octave)).toHaveCount(0);
+    const after = await workspace(octave);
+    expect(after.runs.filter(({ discussionId }) => discussionId === "pricing")).toHaveLength(1);
+    expect(after.steers.map(({ discussionId }) => discussionId)).toEqual(["pricing"]);
+  });
+
+  await test.step("a note keeps its thread while the person looks into others, and a new one starts with the thread on screen", async () => {
+    await point(octave, "[data-label] em");
+    await field(octave).fill("Say since when");
+    await choose(studio(octave), "Send to", "Pricing");
+    await tab(octave, "Checkout copy").click();
+    await expect(tab(octave, "Checkout copy")).toHaveAttribute("aria-pressed", "true");
+    await expect(field(octave)).toHaveValue("Say since when");
+    await expect(sendTo(octave)).toHaveText("Pricing");
+    await octave.screenshot("94-kept");
+    // A click on the page keeps the words with their thread.
+    await point(octave, "h1");
+    await expect(card(octave)).toHaveAccessibleName("Comment on Cash flow");
+    await expect(sendTo(octave)).toHaveText("Checkout copy");
+    await expect(tab(octave, "Pricing, 1 queued")).toBeVisible();
+    await expect(chips(octave)).toHaveCount(0);
+    await field(octave).fill("A shorter title");
+    await keyboard.press("ControlOrMeta+Enter");
+    await expect(octave.page.locator(".bubble")).toHaveCount(1);
+    expect((await requests("copy"))[0]).toMatch(/A shorter title$/);
+    await pins(octave).first().click();
+    await expect(field(octave)).toHaveValue("Say since when");
+    await expect(sendTo(octave)).toHaveText("Pricing");
+  });
+
+  await test.step("only the thread can change, and its chip leads back to the element", async () => {
+    await choose(studio(octave), "Send to", "Main");
+    await inStudio(octave, "Close comment").click();
+    await expect(tab(octave, "Main, 1 queued")).toBeVisible();
+    await expect(tab(octave, "Pricing")).toHaveAccessibleName("Pricing");
+    await pins(octave).first().click();
+    await choose(studio(octave), "Send to", "Checkout copy");
+    await inStudio(octave, "Close comment").click();
+    await expect(chips(octave)).toHaveText([/Say since when/]);
+    await chips(octave).getByRole("button", { name: /^Open comment/ }).click();
+    await expect(sendTo(octave)).toHaveText("Checkout copy");
+    await inStudio(octave, "Delete").click();
+    await expect(chips(octave)).toHaveCount(0);
+    await expect(card(octave)).toHaveCount(0);
+  });
+});
+
+test("a comment for a thread that finishes meanwhile goes on in Main", async ({ lab }) => {
+  const { octave } = await openFile(lab, "finished");
+  await openThread(octave, "pricing", "Pricing");
+  await inStudio(octave, "Comment").click();
+  await point(octave, "h1");
+  await choose(studio(octave), "Send to", "Pricing");
+  await field(octave).fill("Say which month");
+  await inStudio(octave, "Close comment").click();
+  await expect(tab(octave, "Pricing, 1 queued")).toBeVisible();
+  await point(octave, "[data-label] b");
+  await choose(studio(octave), "Send to", "Pricing");
+  await field(octave).fill("Show cents");
+  await octave.page.evaluate(() => (globalThis as unknown as Window).octave.closeDiscussion("pricing"));
+  await expect(sendTo(octave)).toHaveCount(0);
+  await expect(chips(octave)).toHaveText([/Say which month/]);
+  await expect(field(octave)).toHaveValue("Show cents");
+  await inStudio(octave, "Close comment").click();
+  await expect(chips(octave)).toHaveCount(2);
+  expect((await workspace(octave)).designComments.map(({ discussionId }) => discussionId)).toEqual([fixtureIds.diagnostics, fixtureIds.diagnostics]);
 });

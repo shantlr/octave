@@ -43,13 +43,18 @@ export class DesignCommentStore {
 
   save({ id, discussionId, revisionId, digest, label, title, path, target, text }: DesignComment) {
     this.#database
-      .prepare(`INSERT INTO design_comments (id, discussion_id, revision_id, digest, label, title, path, target, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET text = excluded.text`)
+      .prepare(`INSERT INTO design_comments (id, discussion_id, revision_id, digest, label, title, path, target, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET discussion_id = excluded.discussion_id, text = excluded.text`)
       .run(id, discussionId, revisionId, digest, label, title, path, JSON.stringify(target), text);
   }
 
   /** Returns how many there were. A sent comment stays. */
   remove(discussionId: string, id: string) {
     return Number(this.#database.prepare(`DELETE FROM design_comments WHERE id = ? AND discussion_id = ? AND ${inDraft}`).run(id, discussionId).changes);
+  }
+
+  /** Brings those that wait in one draft to another. Returns them. */
+  move(fromId: string, toId: string) {
+    return (this.#all(`UPDATE design_comments SET discussion_id = ? WHERE discussion_id = ? AND ${inDraft} RETURNING ${columns}`, toId, fromId) as Row[]).map(read);
   }
 
   drafts() {

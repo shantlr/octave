@@ -141,7 +141,7 @@ export interface DesignsResults {
   "design.organize": DesignsResults["design.approve"];
   "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
   "design.get": { status: "loaded"; design: DesignDocument } | { status: "rejected"; reason: "unknown-revision" };
-  "design-comment.save": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "unknown-source" | "already-sent" };
+  "design-comment.save": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "unknown-source" | "already-sent" | "discussion-closed" };
   "design-comment.remove": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
   "studio.resize": null;
   "phone-size.save": { status: "accepted" } | { status: "rejected"; reason: "name-taken" };

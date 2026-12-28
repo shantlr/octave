@@ -32,7 +32,6 @@ export function Studio({ discussion: { id, title }, control, coreStopped }: Stud
   const view = control.view(id);
   const { base, screen, selected } = lookAt(designs, view);
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
-  const comments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   /** The composer decides whether and what it sends, as with its own button. */
   const sendDraft = () => pane.current!.closest(".stage")!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
   const toggleCanvas = () => {
@@ -56,7 +55,7 @@ export function Studio({ discussion: { id, title }, control, coreStopped }: Stud
 
   return (
     <RightPane ref={pane} className="studio" label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDown={ignoreHeldEnter}>
-      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} title={title} base={base} selected={selected} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={comments} onCanvas={toggleCanvas} onSend={sendDraft} />}
+      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} title={title} base={base} selected={selected} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={workspace.designComments} onCanvas={toggleCanvas} onSend={sendDraft} />}
       {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
       {view.notice && (
         <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>

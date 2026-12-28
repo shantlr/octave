@@ -221,17 +221,23 @@ export class Designs {
     return { status: "accepted", revisionId: added.id };
   }
 
-  /** Only the note changes later, never what it is about. That still works after the page has left the workspace. */
+  /** Only the note and its thread change later, never what it is about. That still works after the page has left the workspace. */
   #saveComment(comment: NewDesignComment): DesignsResults["design-comment.save"] {
-    const { designComments } = this.#options.store;
+    const { store } = this.#options;
+    const { designComments } = store;
+    // All threads of a discussion share its Studio.
+    const mainOf = (id: string) => store.findDiscussion(id)?.focus?.mainId ?? id;
     const existing = designComments.find(comment.id);
     // A sent message has the note as it was, so a later change would only pretend to change it.
     if (existing?.isSent) return { status: "rejected", reason: "already-sent" };
-    const place = ({ discussionId, revisionId, digest, target }: NewDesignComment) => JSON.stringify([discussionId, revisionId, digest, target.trail, target.selector, target.words, target.point, target.snippet]);
+    const place = ({ discussionId, revisionId, digest, target }: NewDesignComment) => JSON.stringify([mainOf(discussionId), revisionId, digest, target.trail, target.selector, target.words, target.point, target.snippet]);
     if (existing && place(existing.comment) !== place(comment)) return { status: "rejected", reason: "unknown-source" };
     const revision = this.#designs.find(comment.revisionId);
-    if (!existing && revision?.discussionId !== comment.discussionId) return { status: "rejected", reason: "unknown-revision" };
-    const saved: DesignComment = existing ? { ...existing.comment, text: comment.text } : { ...comment, label: this.#label(revision!), title: revision!.title.replace(/\s+/g, " "), path: revision!.studio?.path ?? null };
+    if (!existing && revision?.discussionId !== mainOf(comment.discussionId)) return { status: "rejected", reason: "unknown-revision" };
+    const receiver = store.findDiscussion(comment.discussionId);
+    // The thread can have finished since the window looked. Nobody could send the comment from there.
+    if (receiver?.focus && receiver.closedAt !== null) return { status: "rejected", reason: "discussion-closed" };
+    const saved: DesignComment = existing ? { ...existing.comment, discussionId: comment.discussionId, text: comment.text } : { ...comment, label: this.#label(revision!), title: revision!.title.replace(/\s+/g, " "), path: revision!.studio?.path ?? null };
     return this.#options.accept(() => {
       designComments.save(saved);
       return [{ type: "design-comment.changed", comment: saved }];
