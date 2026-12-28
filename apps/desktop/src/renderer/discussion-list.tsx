@@ -3,37 +3,41 @@ import { useShortcuts } from "./ui/keys.ts";
 import type { Discussion } from "@octave/contracts";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { dragBy, insertRows, shiftOf, startDrag, stepRows, type RowDrag } from "./row-drag.ts";
+import { brainstormOf, type Parents } from "./session-families.ts";
 import { SessionGroup } from "./session-group.tsx";
 
 interface Props {
   onOrder: (ids: string[]) => void;
   discussions: Discussion[];
-  parents: ReadonlyMap<string, string | null>;
+  parents: Parents;
   order: string[] | undefined;
   onSelect: (id: string) => void;
   selectedId: string | undefined;
   sessionButton: SessionButton;
+  isSelected: (id: string) => boolean;
   actions: (discussion: Discussion) => ReactNode;
   children: (discussion: Discussion, collapsed?: boolean) => ReactNode;
 }
 
-interface Drag {
+interface Press {
   pointer: number;
   start: number;
-  height: number;
-  tops: number[];
-  from: number;
-  to: number;
-  offset: number;
   moving: boolean;
+  rows: RowDrag;
 }
 
-function rowOffset(index: number, drag?: Drag) {
-  if (!drag) return 0;
-  if (index === drag.from) return drag.offset;
-  if (index > drag.from && index <= drag.to) return -drag.height;
-  if (index < drag.from && index >= drag.to) return drag.height;
-  return 0;
+/** Held rows follow the pointer at once and glide only toward each other. */
+function rowStyle(id: string, { moving, rows }: Press) {
+  if (!moving) return undefined;
+  const gather = rows.gather.get(id);
+  if (gather === undefined) return { transform: `translateY(${shiftOf(rows, id)}px)` };
+  return { translate: `0 ${gather}px`, transform: `translateY(${rows.top - rows.home}px)` };
+}
+
+function joins(id: string, { moving, rows: { held } }: Press) {
+  if (!moving || !held.includes(id)) return undefined;
+  return [id !== held[0] && "above", id !== held.at(-1) && "below"].filter(Boolean).join(" ") || undefined;
 }
 
 function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
@@ -58,45 +62,52 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   }
 }
 
-export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, sessionButton, children }: Props) {
+export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, sessionButton, isSelected, children }: Props) {
   const positions = new Map(order?.map((id, index) => [id, index]));
   // Only rank current members. New discussions precede the saved order.
   const ordered = discussions.toSorted((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
   const members = new Set(ordered.map(({ id }) => id));
   // Keep standalone work and sessions whose brainstorm is closed in the root list.
   const groups = Map.groupBy(ordered, ({ id }) => {
-    const parent = parents.get(id);
-    return parent && members.has(parent) && !parents.has(parent) ? parent : null;
+    const parent = brainstormOf(id, parents);
+    return parent && members.has(parent) ? parent : null;
   });
   const rows = groups.get(null) ?? [];
+  const ids = rows.map(({ id }) => id);
   const list = useRef<HTMLUListElement>(null);
-  const [drag, setDrag] = useState<Drag>();
+  const [drag, setDrag] = useState<Press>();
+  // The measured places no longer fit once a session arrives or closes.
+  if (drag && drag.rows.ids.join() !== ids.join()) setDrag(undefined);
   const suppressClick = useRef(false);
-  useShortcuts("interaction", drag ? [{ key: "Escape", editing: true, run: () => setDrag(undefined) }] : []);
+  useShortcuts("interaction", drag ? [{ key: "Escape", editing: true, run: () => settle() }] : []);
   const movable = rows.length > 1;
 
   useEffect(() => {
     if (!drag) return;
-    const cancel = () => setDrag(undefined);
+    const cancel = () => settle();
     window.addEventListener("blur", cancel);
     return () => {
       window.removeEventListener("blur", cancel);
     };
   }, [drag?.pointer]);
 
-  function finish(from: number, to: number) {
+  /** A selected row takes the other selected rows of this list along. */
+  function heldWith(id: string) {
+    return isSelected(id) ? isSelected : (other: string) => other === id;
+  }
+
+  /** Ends a drag or a keyboard move. Without a new order, every row returns to its place. */
+  function settle(next = ids) {
     const items = Array.from(list.current!.querySelectorAll(":scope > li:not(.insertion)"));
     const tops = items.map((item) => item.getBoundingClientRect().top);
     for (const item of items) {
       for (const animation of item.getAnimations()) animation.cancel();
     }
-    const ids = rows.map(({ id }) => id);
-    ids.splice(to, 0, ids.splice(from, 1)[0]!);
     // Keep each row at its current visual position across the DOM reorder,
     // including neighbors still gliding when the pointer was released.
     flushSync(() => {
       setDrag(undefined);
-      if (from !== to) onOrder(ids.flatMap((id) => [id, ...(groups.get(id) ?? []).map((child) => child.id)]));
+      if (next.join() !== ids.join()) onOrder(next.flatMap((id) => [id, ...(groups.get(id) ?? []).map((child) => child.id)]));
     });
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       items.forEach((item, index) => {
@@ -108,12 +119,11 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
 
   return (
     <ul className="discussion-list" ref={list} onKeyDown={navigateRows} data-moving={drag?.moving || undefined}>
-      {rows.map((discussion, index) => {
-        const held = drag?.from === index;
-        const shift = rowOffset(index, drag);
+      {rows.map((discussion) => {
+        const held = drag?.rows.held.includes(discussion.id);
         const sessions = groups.get(discussion.id) ?? [];
         return (
-          <li key={discussion.id} className={held ? "held" : undefined} style={{ transform: shift ? `translateY(${shift}px)` : undefined }}>
+          <li key={discussion.id} className={held ? "held" : undefined} data-joins={drag && joins(discussion.id, drag)} style={drag && rowStyle(discussion.id, drag)}>
             <SessionGroup
               parent={discussion}
               actions={actions}
@@ -135,42 +145,36 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
                   onKeyDown={(event) => {
                     if (drag || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
                     event.preventDefault();
-                    const to = index + (event.key === "ArrowUp" ? -1 : 1);
-                    if (!rows[to]) return;
-                    finish(index, to);
+                    settle(stepRows(ids, discussion.id, heldWith(discussion.id), event.key === "ArrowUp" ? -1 : 1));
                     event.currentTarget.focus({ preventScroll: true });
                   }}
                   onPointerDown={(event) => {
                     if (!event.isPrimary || event.button !== 0) return;
                     suppressClick.current = false;
                     if (!movable) return;
-                    for (const animation of event.currentTarget.closest("li")!.getAnimations()) animation.cancel();
+                    const items = Array.from(list.current!.children);
+                    const measured = startDrag(ids, items.map(item => item.getBoundingClientRect().height), discussion.id, heldWith(discussion.id));
+                    for (const id of measured.held) {
+                      for (const animation of items[ids.indexOf(id)]!.getAnimations()) animation.cancel();
+                    }
                     event.currentTarget.setPointerCapture(event.pointerId);
-                    const heights = Array.from(list.current!.children, (item) => item.getBoundingClientRect().height);
-                    const tops = [0];
-                    for (const height of heights) tops.push(tops.at(-1)! + height);
-                    setDrag({ tops, pointer: event.pointerId, start: event.clientY, height: heights[index]!, from: index, to: index, offset: 0, moving: false });
+                    setDrag({ pointer: event.pointerId, start: event.clientY, moving: false, rows: measured });
                   }}
                   onPointerMove={(event) => {
                     if (!drag || drag.pointer !== event.pointerId) return;
                     const dy = event.clientY - drag.start;
                     if (!drag.moving && Math.abs(dy) < 4) return;
                     suppressClick.current = true;
-                    // Measure against the original slots, never an animated neighbor.
-                    const start = drag.tops[drag.from]!;
-                    const offset = Math.max(-start, Math.min(dy, drag.tops.at(-1)! - drag.height - start));
-                    const edge = start + offset + (offset > 0 ? drag.height : 0);
-                    let to = drag.from;
-                    while (to > 0 && edge < (drag.tops[to - 1]! + drag.tops[to]!) / 2) to--;
-                    while (to < rows.length - 1 && edge >= (drag.tops[to + 1]! + drag.tops[to + 2]!) / 2) to++;
-                    setDrag({ ...drag, moving: true, offset, to });
+                    setDrag({ ...drag, moving: true, rows: dragBy(drag.rows, dy) });
                   }}
                   onPointerUp={(event) => {
                     if (drag?.pointer !== event.pointerId) return;
-                    if (drag.moving) finish(drag.from, drag.to);
+                    if (drag.moving) settle(insertRows(drag.rows.others, drag.rows.held, drag.rows.to));
                     else setDrag(undefined);
                   }}
-                  onLostPointerCapture={() => setDrag(undefined)}
+                  onLostPointerCapture={() => {
+                    if (drag) settle();
+                  }}
                 >
                   {children(discussion, collapsed)}
                 </button>
@@ -179,7 +183,7 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
           </li>
         );
       })}
-      {drag?.moving && <li aria-hidden="true" className="insertion" style={{ top: drag.to > drag.from ? drag.tops[drag.to + 1]! - drag.height : drag.tops[drag.to] }} />}
+      {drag?.moving && <li aria-hidden="true" className="insertion" style={{ top: drag.rows.slots[drag.rows.to] }} />}
     </ul>
   );
 }

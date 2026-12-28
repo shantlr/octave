@@ -87,11 +87,13 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   background: radial-gradient(circle, currentColor 1px, transparent 1.3px) 0 0 / 4px 4px;
   opacity: .65;
 }
-.discussion-list[data-moving] .held { position: relative; z-index: 1; }
-.discussion-list[data-moving] .held .discussion { cursor: grabbing; background-color: var(--paper); box-shadow: 0 2px 8px #20213922; }
+.discussion-list[data-moving] .discussion { cursor: grabbing; }
+.discussion-list[data-moving] .held { position: relative; z-index: 1; border-radius: 8px; background: var(--paper); box-shadow: 0 5px 9px -3px #20213938; }
+.discussion-list[data-moving] .held :is(.session-row, .discussion):not([aria-pressed="true"], :has(> [aria-pressed="true"])) { background-color: var(--paper); }
 .discussion-list .insertion { position: absolute; z-index: 2; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .discussion-list[data-moving] > li:not(.held) { transition: transform 150ms var(--ease-out); }
+  .discussion-list[data-moving] > .held { transition: translate 180ms var(--ease-out); }
 }
 .discussion { width: 100%; height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 34px; position: relative; font-size: 13px; line-height: normal; color: var(--sub); text-align: left; }
 .discussion:hover { background: var(--bubble); }
@@ -593,16 +595,18 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .check pre { margin: 4px 0; padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--side); border-radius: 6px; font-size: 12px; }
 
 /* Join visible neighbors within a project, including expanded implementations.
-   During a drag each row moves independently. */
-.discussion-list:not([data-moving]) {
+   During a drag only the rows in hand touch each other, wherever they stand in the list. */
+.discussion-list {
   .session-row:has(+ .session-row > [aria-pressed="true"]),
   .session-parent:has(+ .sessions:not([inert]) li:first-child > [aria-pressed="true"]),
-  > li:has(+ li > .session-row > [aria-pressed="true"]) [data-group-end] {
+  &:not([data-moving]) > li:has(+ li > .session-row > [aria-pressed="true"]) [data-group-end],
+  > li[data-joins~="below"] [data-group-end] {
     --selection-bottom: 0px;
   }
   .session-row:has(> [aria-pressed="true"]) + .session-row,
   .session-parent:has(> [aria-pressed="true"]) + .sessions li:first-child,
-  > li:has([data-group-end] > [aria-pressed="true"]) + li > .session-row {
+  &:not([data-moving]) > li:has([data-group-end] > [aria-pressed="true"]) + li > .session-row,
+  > li[data-joins~="above"] > .session-row {
     --selection-top: 0px;
   }
 }

@@ -69,7 +69,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
   const byPlan = Map.groupBy(parents, ([, parent]) => parent);
   const close = useSessionClose(coreStopped);
   const notes = useSessionNotes(coreStopped);
-  const selection = useSessionSelection(discussions, coreStopped);
+  const selection = useSessionSelection(discussions, parents, coreStopped);
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
@@ -154,6 +154,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
                     </>
                   )}
                   sessionButton={selection.button}
+                  isSelected={selection.has}
                   parents={parents}
                   order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
                   onOrder={(ids) => saveOrder(project.id, ids)}

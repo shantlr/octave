@@ -888,10 +888,9 @@ test("two agents implement in one repository at the same time, and a double clic
   await confirmation.getByText("Cancel").click();
   await test.step("bulk close skips running work and leaves unselected implementations open", async () => {
     await parent.click({ modifiers: ["ControlOrMeta"] });
-    await row(octave, "Remove what is old").click({ modifiers: ["ControlOrMeta"] });
     await page.locator(".close-selected").click();
     const bulk = dialog(octave, "Close selected sessions");
-    await expect(bulk).toContainText("1 running session will stay open.");
+    await expect(bulk).toContainText("1 running child session will stay open.");
     await bulk.getByRole("checkbox", { name: "Include 1 child session" }).uncheck();
     await bulk.getByRole("button", { name: "Close 1 session" }).click();
     await expect(parent).toHaveCount(0);
