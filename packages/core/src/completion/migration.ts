@@ -1,4 +1,4 @@
-// `ignored_version` was never used later on. `squashMigration` takes it away.
+// `ignored_version` is no longer used. Older profiles still have it.
 export const completionMigration = `
   -- What a person decided once about a repository. No row means that nothing was decided.
   CREATE TABLE repository_delivery (
@@ -63,10 +63,11 @@ export const squashMigration = `
     issue TEXT,
     merged_at TEXT,
     cleanup TEXT NOT NULL CHECK (cleanup IN ('none', 'pending', 'removed', 'kept')),
-    cleanup_issue TEXT
+    cleanup_issue TEXT,
+    ignored_version TEXT
   ) STRICT;
   INSERT INTO new_completions
-    SELECT id, implementation_id, kind, source_ref, source, target_ref, target, result, tree, created_at, status, issue, merged_at, cleanup, cleanup_issue
+    SELECT id, implementation_id, kind, source_ref, source, target_ref, target, result, tree, created_at, status, issue, merged_at, cleanup, cleanup_issue, ignored_version
     FROM implementation_completions ORDER BY rowid;
   DROP TABLE implementation_completions;
   ALTER TABLE new_completions RENAME TO implementation_completions;

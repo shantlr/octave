@@ -162,6 +162,6 @@ test("the upgrade keeps all commits in every known repository, and every merge o
   ]);
   expect(database.prepare("SELECT id, kind, status, cleanup FROM implementation_completions").get()).toEqual({ id: "m", kind: "merge", status: "merged", cleanup: "kept" });
   expect(() => database.exec("UPDATE implementation_completions SET result = 'x'")).toThrow("What was approved never changes");
-  expect(() => database.exec("INSERT INTO implementation_completions SELECT 'n', implementation_id, 'squash', source_ref, source, target_ref, target, result, tree, created_at, status, issue, merged_at, cleanup, cleanup_issue FROM implementation_completions")).toThrow("UNIQUE");
+  expect(() => database.exec("INSERT INTO implementation_completions SELECT 'n', implementation_id, 'squash', source_ref, source, target_ref, target, result, tree, created_at, status, issue, merged_at, cleanup, cleanup_issue, ignored_version FROM implementation_completions")).toThrow("UNIQUE");
   database.close();
 });
