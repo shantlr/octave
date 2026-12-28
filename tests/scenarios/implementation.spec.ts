@@ -239,7 +239,8 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     expect(readFileSync(join(checkout, "README.md"), "utf8")).toBe("# Shop\n");
     await expect(octave.page.getByRole("region", { name: "Implementation", exact: true })).toContainText(`octave/`);
     const working = page.locator('.sessions [data-status="Working"]');
-    await expect(working).toHaveText("Working");
+    await expect(working).toContainText("Working");
+    await expect(working.getByRole("img", { name: "Claude Code" })).toBeVisible();
     await expect(working.locator("svg")).toHaveCSS("animation-name", "turning");
   });
 
@@ -514,6 +515,11 @@ test("long session names leave room for sidebar states and actions", async ({ la
       await page.mouse.move(500, 300);
       await page.locator(".session-parent .session-more").press("Tab");
       await expect(child.locator(".discussion")).toBeFocused();
+      // Even in the narrowest sidebar, the name of the agent leaves the title readable.
+      const agent = child.locator(".agent-name");
+      await expect(agent).toBeInViewport({ ratio: 1 });
+      const name = (await child.locator(".title").boundingBox())!;
+      expect((await agent.boundingBox())!.y).toBeGreaterThanOrEqual(name.y + name.height);
     }
     await expect(child.locator(".session-more")).toHaveCSS("opacity", "1");
     await expect(child.locator(".session-more")).toBeInViewport({ ratio: 1 });
@@ -625,6 +631,48 @@ test("two agents implement in one repository at the same time, and a double clic
   await expect(row(octave, "Add a currency")).toContainText("Working");
   await expect(row(octave, "Remove what is old")).toContainText("Working");
   await octave.screenshot("10-two-at-once");
+  await test.step("each running session shows the logo of its agent, and names it on hover and focus", async () => {
+    const { page } = octave;
+    const sidebar = (name: string) => page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/sidebar-agents-${name}.png`, animations: "disabled" });
+    await page.mouse.move(500, 300);
+    await sidebar("both");
+    const sources = new Set<string | null>();
+    for (const [title, agent] of [["Add a currency", "Claude Code"], ["Remove what is old", "Codex"]] as const) {
+      const session = page.locator(".sessions").getByRole("button", { name: `${title} Working ${agent}`, exact: true });
+      const logo = session.getByRole("img", { name: agent, exact: true });
+      const name = session.locator(".agent-name");
+      await expect(session.locator('[data-status="Working"] > svg')).toHaveCSS("animation-name", "turning");
+      await expect(logo).toHaveJSProperty("complete", true);
+      await expect(logo).not.toHaveJSProperty("naturalWidth", 0);
+      await expect(logo).toHaveCSS("animation-name", "none");
+      sources.add(await logo.getAttribute("src"));
+      await expect(name).toBeHidden();
+      const resting = (await logo.boundingBox())!;
+      await page.mouse.move(resting.x + resting.width / 2, resting.y + resting.height / 2);
+      expect(await logo.boundingBox()).toEqual(resting);
+      await expect(name).toHaveText(agent);
+      await expect(name).toBeInViewport({ ratio: 1 });
+      await sidebar(`hover-${agent === "Codex" ? "codex" : "claude"}`);
+      await page.mouse.move(500, 300);
+      await expect(name).toBeHidden();
+      await row(octave, "Agent diagnostics").focus();
+      for (let i = 0; i < 3 && !await session.evaluate(node => node === node.ownerDocument.activeElement); i++) await page.keyboard.press("ArrowDown");
+      await expect(session).toBeFocused();
+      await expect(name).toBeInViewport({ ratio: 1 });
+      await sidebar(`focus-${agent === "Codex" ? "codex" : "claude"}`);
+    }
+    expect(sources.size).toBe(2);
+    await expect(page.locator('.quota-provider[data-provider="claude-code"] img')).toHaveAttribute("src", [...sources][0]!);
+    // One logo would hide the other agent, so the folded group keeps only the loader.
+    await toggle.click();
+    const folded = page.locator('.session-parent [data-status="Working"]');
+    await expect(folded.locator("svg")).toBeVisible();
+    await expect(folded).toHaveText("Working");
+    await expect(folded.getByRole("img")).toHaveCount(0);
+    await page.mouse.move(500, 300);
+    await sidebar("folded");
+    await toggle.click();
+  });
 
   for (const [title, changed, other] of [["Add a currency", "price.ts", "legacy.ts"], ["Remove what is old", "legacy.ts", "price.ts"]] as const) {
     await row(octave, title).click();

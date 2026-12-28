@@ -108,6 +108,18 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .session-toggle svg path { stroke-width: 1.6; }
 .discussion small[data-status="Merged"] { color: #20735e; }
 .discussion small:is([data-status="Working"], [data-status="Open"]) { color: #696e84; }
+.discussion .working-text { position: absolute; right: 0; width: 1px; overflow: hidden; clip-path: inset(50%); }
+.discussion { anchor-scope: --agent-logo; }
+.discussion .agent-logo { flex: none; anchor-name: --agent-logo; }
+/* Room for the menu button, also while it is hidden. Otherwise the logo moves away from the pointer that reaches for it. */
+.discussion:has([data-status="Working"]:not([aria-hidden="true"]) .agent-logo) { padding-right: 36px; }
+.discussion small[data-status="Working"] { position: relative; }
+/* Fixed, because the lists around it cut off what goes past their edges. Below the logo, the title stays readable. */
+.discussion .agent-name {
+  display: none; position: fixed; position-anchor: --agent-logo; position-area: bottom span-left; position-try-fallbacks: flip-block; z-index: 3; margin: 7px 0;
+  padding: 3px 8px; border-radius: 6px; font: 12px/1.5 system-ui; white-space: nowrap; background: var(--ink); color: white; pointer-events: none;
+}
+.discussion .agent-logo:hover + .agent-name, .discussion:focus-visible .agent-name { display: block; }
 .discussion:has([data-status="Working"]:not([aria-hidden="true"])):not([aria-current="true"], :hover) { color: #74788d; }
 .discussion:has([data-status="Working"]) > svg { color: currentColor; }
 @media (prefers-reduced-motion: no-preference) {

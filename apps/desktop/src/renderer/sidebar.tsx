@@ -13,6 +13,7 @@ import { DiscussionList } from "./discussion-list.tsx";
 import { ariaKeys, label, newDiscussion, settingsKey } from "./shortcuts.ts";
 import mark from "../../../../docs/brand/octave-mark.svg";
 import { Icon, Menu, Tile } from "./controls.tsx";
+import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { useResizableWidth } from "./resize.ts";
 import type { SettingsPage } from "./settings.tsx";
 
@@ -212,6 +213,11 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
   const ownAttention = status === "Question" || status === "New" || status === "Failed";
   const showSummary = !!summary && (!ownAttention || (collapsed === true && summary === "Question"));
   const label = showSummary && !check ? summary : status;
+  const agentId = useWorkspaceStore(state => {
+    if (label !== "Working") return undefined;
+    const { agents, groupAgents } = sessionStatus(state);
+    return (showSummary && !check ? groupAgents : agents).get(discussion.id);
+  });
   const foldedStatus = collapsed === false && showSummary && !check;
   return (
     <>
@@ -220,11 +226,18 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
       <span className="title" title={discussion.title}>{discussion.title}</span>
       {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
         <small data-status={label} aria-hidden={foldedStatus}>
-          {label === "Working" && <Icon name="working" />}
+          {label === "Working" && <><Icon name="working" /><span className="working-text">Working</span></>}
+          {agentId && <WorkingAgent id={agentId} />}
           {label === "Merged" && <Icon name="merged" />}
-          {check ? <Elapsed check={check} /> : label}
+          {check ? <Elapsed check={check} /> : label !== "Working" && label}
         </small>
       )}
     </>
   );
+}
+
+function WorkingAgent({ id }: { id: string }) {
+  const name = useWorkspaceStore(state => state.workspace?.catalog.backends.find(backend => backend.id === id)?.name);
+  // The logo already gives assistive technology the name.
+  return name && hasLogo(id) && <><AgentLogo id={id} name={name} size={13} /><span className="agent-name" aria-hidden="true">{name}</span></>;
 }

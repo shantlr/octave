@@ -11,8 +11,12 @@ function derive(state: WorkspaceState) {
   const statuses = new Map(open.map(({ id }) => [id, statusOf(id, state, implementations)]));
   const groups = Map.groupBy(implementations, work => work.planningDiscussionId);
   const summaries = new Map(Array.from(groups, ([id, work]) => [id, groupStatus(work, statuses)]));
+  // Later runs replace earlier ones. Only a session that shows as working names its agent.
+  const agents = new Map(runs.filter(run => statuses.get(run.discussionId) === "Working").map(run => [run.discussionId, run.agent.backendId]));
+  // A folded group stands for its brainstorm and all active work in it.
+  const groupAgents = new Map(Array.from(groups, ([id, work]) => [id, sharedAgent([id, ...work.filter(isActiveImplementation).map(item => item.discussionId)], agents)]));
   const checks = new Map(runs.map(run => [run.discussionId, run.checks?.find(item => !item.ended)]));
-  return { workspace, runs, requests, unread, parents, active, statuses, summaries, checks, busy: busySessions(state) };
+  return { workspace, runs, requests, unread, parents, active, statuses, summaries, agents, groupAgents, checks, busy: busySessions(state) };
 }
 
 let cached: ReturnType<typeof derive> | undefined;
@@ -46,6 +50,12 @@ function statusOf(discussionId: string, { runs, requests, unread }: WorkspaceSta
   if (latest?.status === "failed") return "Failed";
   if (unread.has(discussionId)) return "New";
   return latest?.status === "interrupted" ? "Interrupted" : implementation ? "Open" : "";
+}
+
+/** Undefined when different agents are working, because one logo would hide the others. */
+function sharedAgent(ids: (string | null)[], agents: ReadonlyMap<string | null, string>) {
+  const working = new Set(ids.map(id => agents.get(id)).filter(agent => agent !== undefined));
+  return working.size === 1 ? [...working][0] : undefined;
 }
 
 function groupStatus(work: WorkspaceData["implementations"], statuses: ReadonlyMap<string, string>) {

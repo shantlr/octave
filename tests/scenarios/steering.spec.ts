@@ -517,9 +517,10 @@ test("the agent choice says what is left of each subscription, and never sells a
   // Give each indicator as little room as three subscriptions would have at minimum width.
   await row.evaluate((element) => { element.style.width = "115px"; });
   await expect(claudeLimit.getByText("0%", { exact: true })).toBeHidden();
-  await expect(claudeLimit.locator("svg")).toBeVisible();
-  await expect(codexLimit.locator("img")).toBeVisible();
-  expect(await codexLimit.locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  for (const limit of [claudeLimit, codexLimit]) {
+    await expect(limit.locator("img")).toBeVisible();
+    expect(await limit.locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  }
   for (const indicator of [claudeLimit, codexLimit]) {
     await expect(indicator.locator(".quota-track")).toBeVisible();
   }
