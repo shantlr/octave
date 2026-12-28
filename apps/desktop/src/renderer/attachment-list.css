@@ -1,0 +1,18 @@
+/* Up to two rows, and half of the next to show that it scrolls.
+   The padding is room inside the scrolling area for outlines and remove buttons. The margin takes it back. */
+.attachment-list { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; max-height: 172px; margin: -8px -8px 2px; padding: 8px; overflow-y: auto; }
+.attachment-list > .outline { min-width: 0; max-width: min(220px, 100%); height: 28px; padding: 0 8px; gap: 6px; font-size: 12px; }
+.attachment-list span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.attachment-file { display: inline-flex; align-items: center; gap: 6px; max-width: min(220px, 100%); height: 28px; padding: 0 8px; border-radius: 8px; background: var(--paper); font-size: 12px; font-weight: 550; }
+.attachment-image { position: relative; flex: none; width: 56px; height: 56px; }
+.attachment-image .open { display: block; width: 100%; height: 100%; padding: 0; border-radius: 12px; background: var(--side); box-shadow: 0 0 0 1px var(--line); cursor: zoom-in; }
+.attachment-image .open:hover { box-shadow: 0 0 0 2px var(--accent); }
+.attachment-image .open:focus-visible { outline-offset: 2px; }
+.attachment-image img { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.attachment-image .remove { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border-radius: 50%; background: var(--ink); color: white; box-shadow: 0 0 0 2px var(--paper); }
+/* Easier to hit than it looks. */
+.attachment-image .remove::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; }
+.attachment-image .remove:hover:enabled { background: var(--accent); }
+.attachment-image .remove:disabled { background: var(--sub); opacity: 1; }
+.attachment-image .remove svg { width: 12px; height: 12px; }
+.bubble .attachment-list { max-height: none; margin: 0; padding: 0; gap: 8px; overflow: visible; }

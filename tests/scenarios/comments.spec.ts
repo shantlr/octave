@@ -391,6 +391,21 @@ test("passages cross formatting, code and tables, repeat, overlap, and go out in
   await octave.quit();
 });
 
+test("a comment and an image go out together without any words", async ({ lab }) => {
+  const octave = await openReply(lab, "comment-image");
+  const { page } = octave;
+  await comment(octave, "helper", "Like in this picture");
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  await page.locator('.composer input[type="file"]').setInputFiles({ name: "layout.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") });
+  await expect(page.locator(".composer .attachment-image img")).toBeVisible();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const request = page.locator(".request").last();
+  await expect(request).toContainText("Like in this picture");
+  await expect(request.getByRole("button", { name: "Preview layout.png" })).toBeVisible();
+  await expect(request).not.toContainText("---");
+  await expect(request).not.toContainText(".octave");
+});
+
 test("Send waits for a failed comment edit and includes the retried words once", async ({ lab }) => {
   const octave = await openReply(lab, "send-edited-comment");
   await comment(octave, "helper", "Original");

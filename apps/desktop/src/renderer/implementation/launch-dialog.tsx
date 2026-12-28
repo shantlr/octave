@@ -86,8 +86,9 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
               Goal
             </label>
             <textarea ref={goalField} {...attachments.events} id="launch-goal" rows={3} autoFocus maxLength={attachments.maxLength} placeholder="What should be different afterwards?" value={attachments.body} onChange={({ target }) => attachments.edit(target.value)} onKeyDown={(event) => isSendShortcut(event) && void start()} />
-            {attachments.chips}
+            {attachments.list}
             {attachments.controls}
+            {attachments.error}
           </>
         )}
         {earlier.length > 0 && <StartedFrom implementations={earlier} workspace={workspace} onOpen={onLaunched} />}

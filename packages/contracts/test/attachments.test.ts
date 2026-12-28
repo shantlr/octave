@@ -13,6 +13,14 @@ test("attachments accept a single filename and bounded binary data", () => {
   }
 });
 
+test("a stored attachment is named by its id and filename only", () => {
+  const stored = { type: "attachment.load", attachmentId: "4a1f0e2e-2d7f-4efb-8db9-7438c19bb999", name: "layout.png" };
+  expect(parseCommand(stored)).toEqual(stored);
+  for (const change of [{ attachmentId: ".." }, { attachmentId: `${stored.attachmentId}/..` }, { name: "../layout.png" }, { name: ".." }, { path: "/tmp" }]) {
+    expect(() => parseCommand({ ...stored, ...change })).toThrow(InvalidCommandError);
+  }
+});
+
 test("attachment names and multiline text round trip independently", () => {
   const files = [attachment("4a1f0e2e-2d7f-4efb-8db9-7438c19bb999", 'report "final".pdf')];
   for (const body of ["", "hello", "one\n\ntwo\n", "Attachment: unrelated prose"]) {

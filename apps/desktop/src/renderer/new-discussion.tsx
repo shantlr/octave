@@ -153,15 +153,14 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
                 {project?.autoPermissions && <p>Automatic permissions are enabled for this project.</p>}
               </div>
             )}
-            <div role="alert">{tooLong ? attachments.chips ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : implementation ? launchError || (review && !agent && "Choose a model to start.") : problem}</div>
+            <div role="alert">{tooLong ? attachments.hasFiles ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : implementation ? launchError || (review && !agent && "Choose a model to start.") : problem}</div>
           </section>
-          {(!review || attachments.chips) && (
-            <div className="attachments">
-              {!review && attachments.controls}
-              {attachments.chips}
-            </div>
-          )}
+          <div className="attachments">
+            {attachments.list}
+            {!review && attachments.error}
+          </div>
           <footer>
+            {!review && attachments.controls}
             <DiscussionModel catalog={catalog} pins={workspace.pinnedModels} preferred={preferred} choice={choice} onChange={(value) => {
               setChoice(value);
               if (!review) input.current?.focus();

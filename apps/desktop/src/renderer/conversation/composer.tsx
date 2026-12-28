@@ -110,7 +110,7 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
         void send();
       }}
     >
-      {attachments.chips}
+      {attachments.list}
       <textarea
         {...attachments.events}
         ref={message}
@@ -130,6 +130,7 @@ export function Composer({ permissions, discussion, agent, projectAgent, catalog
       />
       <div className="actions">
         {attachments.controls}
+        {attachments.error}
         <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} quotas={quotas} workerName={live && workerName} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
         {permissions && <Permissions project={permissions} active={live} disabled={coreStopped || live?.status === "stopping" || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}

@@ -11,7 +11,7 @@ export function isSvg(text: string) {
 }
 
 // Outside a workspace only image bytes may cross the bridge. Never open pipes or devices.
-export async function localImage(path: string): Promise<FileContent> {
+export async function localImage(path: string, maxBytes = maxImageBytes): Promise<FileContent> {
   const restricted = { type: "unavailable", reason: "special-file" } as const;
   try {
     if (!(await stat(path)).isFile()) return restricted;
@@ -19,7 +19,7 @@ export async function localImage(path: string): Promise<FileContent> {
     try {
       const info = await file.stat();
       if (!info.isFile()) return restricted;
-      if (info.size > maxImageBytes) return { type: "large", bytes: info.size };
+      if (info.size > maxBytes) return { type: "large", bytes: info.size };
       const bytes = Buffer.alloc(info.size);
       let offset = 0;
       while (offset < bytes.length) {

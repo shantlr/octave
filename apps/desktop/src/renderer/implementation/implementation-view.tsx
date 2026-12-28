@@ -1,6 +1,7 @@
-import { branchNameOf, choicesFor, isPreparing, type Completion, type Implementation, type ImplementationChoice, type WorkspaceSnapshot } from "@octave/contracts";
+import { branchNameOf, choicesFor, isPreparing, splitAttachments, type Completion, type Implementation, type ImplementationChoice, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Outcome } from "../completion/outcome.tsx";
+import { AttachmentList } from "../attachment-list.tsx";
 import { Dialog, Icon } from "../controls.tsx";
 import "./implementation.css";
 import { choiceHints, describeWorker, explain, nameChoice, scopeName, shortCommit } from "./words.ts";
@@ -193,22 +194,26 @@ function ImplementationIssue({ implementation, disabled }: { implementation: Imp
 /** The scope, word for word. It stays readable for as long as the work goes on. */
 export function ScopeDialog({ implementation, onClose }: { implementation: Implementation; onClose: () => void }) {
   const { scope } = implementation;
+  const { body, files } = scope.type === "goal" ? splitAttachments(scope.markdown) : { body: scope.markdown, files: [] };
   const [status, setStatus] = useState("");
   return (
     <Dialog label={scopeName(implementation)} className="editor scope" onClose={onClose}>
       <div className="scope-body">
         <h2>{scope.title}</h2>
         <p className="lead">{scope.type === "brief" ? `Ready ${scope.number}, as you approved it. The implementation keeps to this version.` : "The goal of this quick fix."}</p>
-        <pre tabIndex={0} aria-label={scopeName(implementation)}>
-          {scope.markdown}
-        </pre>
+        <AttachmentList files={files} />
+        {body && (
+          <pre tabIndex={0} aria-label={scopeName(implementation)}>
+            {body}
+          </pre>
+        )}
         <footer>
           <span role="status">{status}</span>
           <button
             type="button"
             className="outline"
             onClick={() =>
-              void window.octave.copyText(scope.markdown).then(
+              void window.octave.copyText(body).then(
                 () => setStatus("Copied"),
                 () => setStatus("Could not copy it."),
               )

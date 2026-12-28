@@ -414,7 +414,7 @@ test("attachments preserve the draft and the bytes of pasted and picked files", 
   expect(paths.every((path) => path.startsWith(".octave/attachments/"))).toBe(true);
   await send(reopened).click();
   await expect(reopened.message).toHaveValue("");
-  await expect(reopened.page.locator(".attachment-list")).toHaveCount(0);
+  await expect(reopened.page.locator(".composer .attachment-list")).toHaveCount(0);
   const folder = join(octave.launch.profile.root, "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace");
   await expect.poll(() => paths.map((path) => readFileSync(join(folder, path)))).toEqual([Buffer.from([137, 80, 78, 71]), Buffer.from("first"), Buffer.from("second")]);
   await reopened.quit();

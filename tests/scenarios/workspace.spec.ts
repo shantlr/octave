@@ -839,20 +839,36 @@ test("the lists of a new discussion stay in view and within reach in the smalles
 });
 
 /** A real picture, drawn in the window, arrives like one from the clipboard or from a folder. */
-const give = (target: Locator, how: "paste" | "drop", name: string, size?: number) =>
-  target.evaluate(async (element, [how, name, size]) => {
+const give = (target: Locator, how: "paste" | "drop", name: string, size?: number, [width, height, color] = [320, 200, "#5b5bd6"] as [number, number, string]) =>
+  target.evaluate(async (element, [how, name, size, width, height, color]) => {
     const view = globalThis as any;
-    const canvas = new view.OffscreenCanvas(320, 200);
+    const canvas = new view.OffscreenCanvas(width, height);
     const context = canvas.getContext("2d");
-    context.fillStyle = "#5b5bd6";
-    context.fillRect(0, 0, 320, 200);
+    context.fillStyle = color;
+    context.fillRect(0, 0, width, height);
     context.fillStyle = "#f5b83d";
-    context.fillRect(110, 50, 100, 100);
+    context.fillRect(width / 2 - 50, height / 2 - 50, 100, 100);
     const data = new view.DataTransfer();
     data.items.add(size ? new File([new Uint8Array(size)], name) : new File([await canvas.convertToBlob()], name, { type: "image/png" }));
     const options = { bubbles: true, cancelable: true };
     element.dispatchEvent(how === "paste" ? new view.ClipboardEvent("paste", { ...options, clipboardData: data }) : new view.DragEvent("drop", { ...options, dataTransfer: data }));
-  }, [how, name, size] as const);
+  }, [how, name, size, width, height, color] as const);
+
+/** Everything around the thumbnails stays inside the part of the row that shows. */
+async function expectUnclipped(list: Locator) {
+  // A dialog that still opens is a little smaller.
+  await list.evaluate((element) => Promise.all(element.ownerDocument.getAnimations().filter((one: any) => one.effect?.getComputedTiming().iterations !== Infinity).map((one: any) => one.finished.catch(() => {}))));
+  const area = (await list.boundingBox())!;
+  for (const image of await list.locator(".attachment-image").all()) {
+    const { x, y, width, height } = (await image.boundingBox())!;
+    expect([width, height]).toEqual([56, 56]);
+    // The focus ring reaches 4 px beyond the image, the remove button with its edge 8 px.
+    expect(x - area.x).toBeGreaterThanOrEqual(4);
+    expect(y - area.y).toBeGreaterThanOrEqual(8);
+    expect(area.x + area.width - x - width).toBeGreaterThanOrEqual(8);
+  }
+  expect(await list.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+}
 
 test("new discussion sends pasted, picked and dropped files with the first message", async ({ lab }) => {
   const octave = await lab.open("initial-attachments");
@@ -864,15 +880,15 @@ test("new discussion sends pasted, picked and dropped files with the first messa
   await octave.screenshot("attachments-empty");
   await prompt.fill("Compare these layouts.");
   await give(prompt, "paste", "image.png");
-  await expect(remove("image.png").locator("img")).toHaveJSProperty("naturalWidth", 56);
+  await expect(dialog.getByRole("button", { name: "Preview image.png" }).locator("img")).toHaveJSProperty("naturalWidth", 112);
   await expect(prompt).toHaveValue("Compare these layouts.");
   await expect(prompt).toBeFocused();
 
   const choice = page.waitForEvent("filechooser");
-  await dialog.getByRole("button", { name: "Attach", exact: true }).click();
+  await dialog.locator("footer").getByRole("button", { name: "Attach files", exact: true }).click();
   await (await choice).setFiles(["notes.txt", "discard.txt"].map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(name) })));
   await expect(remove("notes.txt")).toBeVisible();
-  await expect(remove("notes.txt").locator("img")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Preview notes.txt" })).toHaveCount(0);
   await remove("discard.txt").click();
   await expect(remove("discard.txt")).toHaveCount(0);
   // Anywhere in the dialog, not only on the text.
@@ -882,7 +898,7 @@ test("new discussion sends pasted, picked and dropped files with the first messa
 
   await give(prompt, "paste", "large.bin", maxAttachmentBytes + 1);
   await expect(dialog.getByText("Choose files up to 25 MB each.")).toBeVisible();
-  await expect(dialog.locator(".attachment-list button")).toHaveCount(3);
+  await expect(dialog.getByRole("button", { name: /^Remove / })).toHaveCount(3);
   await octave.screenshot("attachments-too-large");
 
   await test.step("they stay across projects and the review of an implementation", async () => {
@@ -912,6 +928,116 @@ test("new discussion sends pasted, picked and dropped files with the first messa
   expect(stored[0]!.subarray(1, 4).toString()).toBe("PNG");
   expect(stored[1]!.toString()).toBe("notes.txt");
 });
+
+for (const place of ["New Discussion", "the session composer"] as const) {
+  test(`images in ${place} open in a preview and leave one by one, and the draft stays`, async ({ lab }) => {
+    const octave = await lab.open("image-previews");
+    const { page } = octave;
+    const isNew = place === "New Discussion";
+    if (isNew) await page.locator(".new-discussion").click();
+    // Nobody works in this one, so the message starts a reply.
+    else await octave.row("Octave", "Agent diagnostics").click();
+    const area = page.locator(isNew ? "dialog.discussion-start" : ".composer");
+    const prompt = isNew ? page.getByLabel("First message") : octave.message;
+    const shot = (name: string) => octave.screenshot(`${isNew ? "new" : "composer"}-${name}`);
+    const open = (name: string) => area.getByRole("button", { name: `Preview ${name}` });
+    const remove = (name: string) => area.getByRole("button", { name: `Remove ${name}` });
+    const preview = page.getByRole("dialog", { name: "Image preview" });
+    const shown = (name: string) => preview.getByRole("img", { name });
+    const names = () => area.locator(".attachment-image .open").evaluateAll((all) => all.map((one) => one.title));
+
+    await prompt.fill("Compare these layouts.");
+    await give(prompt, "paste", "wide.png", undefined, [640, 160, "#5b5bd6"]);
+    await expect(open("wide.png")).toBeVisible();
+    await give(prompt, "drop", "tall.png", undefined, [150, 600, "#2f8f6b"]);
+    await expect(open("tall.png")).toBeVisible();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20" fill="#c2577a"/></svg>';
+    await area.locator('input[type="file"]').setInputFiles([
+      { name: "shape.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) },
+      { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not a picture") },
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") },
+    ]);
+    // Closing the file picker without a choice sends the same event as Escape in a dialog.
+    await area.locator('input[type="file"]').evaluate((input) => input.dispatchEvent(new Event("cancel", { bubbles: true })));
+    await expect(area.locator(".attachment-image img")).toHaveCount(3);
+    expect(await names()).toEqual(["wide.png", "tall.png", "shape.svg"]);
+    await expect(open("broken.png")).toHaveCount(0);
+    await expect(remove("broken.png")).toBeVisible();
+    await expectUnclipped(area.locator(".attachment-list"));
+    await shot("thumbnails");
+    await open("wide.png").hover();
+    await shot("hover");
+
+    for (const [name, width, height, close] of [["tall.png", 150, 600, "Escape"], ["wide.png", 640, 160, "Close"]] as const) {
+      await open(name).click();
+      await expect(shown(name)).toHaveJSProperty("naturalWidth", width);
+      await expect(shown(name)).toHaveJSProperty("naturalHeight", height);
+      await expect(shown(name)).toHaveCSS("object-fit", "contain");
+      await shot(`preview-${name.slice(0, 4)}`);
+      if (close === "Escape") await page.keyboard.press("Escape");
+      else await preview.getByRole("button", { name: "Close" }).click();
+      await expect(preview).toHaveCount(0);
+      await expect(area).toBeVisible();
+      await expect(open(name)).toBeFocused();
+      await expect(prompt).toHaveValue("Compare these layouts.");
+      expect(await names()).toEqual(["wide.png", "tall.png", "shape.svg"]);
+    }
+
+    await test.step("with the keyboard, and nothing reaches the draft behind the preview", async () => {
+      await prompt.focus();
+      await open("wide.png").focus();
+      await page.keyboard.press("Tab");
+      await expect(remove("wide.png")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(open("tall.png")).toBeFocused();
+      await shot("focus");
+      await page.keyboard.press("Enter");
+      await expect(shown("tall.png")).toBeVisible();
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await give(preview.getByRole("button", { name: "Close" }), "paste", "stray.png");
+      await give(shown("tall.png"), "drop", "stray.png");
+      await page.keyboard.press("Escape");
+      await expect(preview).toHaveCount(0);
+      await expect(prompt).toHaveValue("Compare these layouts.");
+      expect(await names()).toEqual(["wide.png", "tall.png", "shape.svg"]);
+      await remove("tall.png").focus();
+      await page.keyboard.press("Enter");
+      await expect(open("tall.png")).toHaveCount(0);
+      expect(await names()).toEqual(["wide.png", "shape.svg"]);
+      await expect(preview).toHaveCount(0);
+    });
+
+    // Enough for a second row, with thumbnails at each edge.
+    for (let index = 0; index < 12; index += 1) {
+      await give(prompt, "paste", `more-${index}.png`);
+      await expect(open(`more-${index}.png`)).toBeVisible();
+    }
+    await expect(area.locator(".attachment-image img")).toHaveCount(14);
+    await expectUnclipped(area.locator(".attachment-list"));
+    await shot("many");
+    await page.setViewportSize({ width: 480, height: 620 });
+    await expectUnclipped(area.locator(".attachment-list"));
+    await shot("narrow");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (let index = 0; index < 12; index += 1) await remove(`more-${index}.png`).click();
+
+    await prompt.press("ControlOrMeta+Enter");
+    const request = page.locator(".request").last();
+    await expect(request).toContainText("Compare these layouts.");
+    await expect(request.locator(".attachment-image img")).toHaveCount(2);
+    expect(await request.locator(".attachment-image .open").evaluateAll((all) => all.map((one) => one.title))).toEqual(["wide.png", "shape.svg"]);
+    expect(await request.innerHTML()).not.toMatch(/\.octave|Attachment:/);
+    await expect(request.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+    await expect(request.locator(".attachment-file")).toHaveText(["broken.png", "notes.txt"]);
+    const images = (await request.locator(".attachment-list").boundingBox())!;
+    expect((await request.getByText("Compare these layouts.").boundingBox())!.y).toBeGreaterThanOrEqual(images.y + images.height);
+    await shot("sent");
+    await request.getByRole("button", { name: "Preview wide.png" }).click();
+    await expect(shown("wide.png")).toHaveJSProperty("naturalWidth", 640);
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+  });
+}
 
 test("a new discussion with only an image is named after it, and stays a draft without an agent", async ({ lab }) => {
   const octave = await lab.open("attachment-only");
