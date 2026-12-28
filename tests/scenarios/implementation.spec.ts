@@ -9,7 +9,7 @@ import { instructions } from "../../packages/agent-acp/src/instructions.ts";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { createShop, implementAlone } from "../support/implementers.ts";
-import { choose, field } from "../support/select.ts";
+import { choose, chooseModel, field } from "../support/select.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 
 /** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
@@ -1120,6 +1120,10 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
 
 test("compact handoff starts a separate checkout with the selected defaults", async ({ lab, agents }) => {
   const root = createApp(lab);
+  const longName = "Luna extended context preview";
+  agents.onAgent = (agent) => {
+    if ("modelName" in agent) agent.modelName = longName;
+  };
   const octave = await open(lab, agents, "compact", root);
   const { page } = octave;
   await button(octave, "Handoff").click();
@@ -1129,7 +1133,26 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   await expect(button(octave, "Approve & start")).toBeEnabled();
   await expect(page.getByText("shop / main")).toBeVisible();
   await expect(page.getByText("Approved mockup")).toHaveCount(0);
+  await chooseModel(page, "Implementation model", longName);
+  await expect(dialog(octave, "Handoff")).toHaveCSS("width", "596px");
   await octave.screenshot("compact-configured");
+  const footer = dialog(octave, "Handoff").locator("footer");
+  await expect(footer.locator("kbd:visible")).toHaveCount(2);
+  const centers = await footer.locator("button:visible").evaluateAll((buttons) => buttons.map((button) => {
+    const rect = button.getBoundingClientRect();
+    return rect.y + rect.height / 2;
+  }));
+  expect(centers).toHaveLength(4);
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+  await octave.app.evaluate(({ BrowserWindow }) => {
+    const [window] = BrowserWindow.getAllWindows();
+    window!.setMinimumSize(1, 1);
+    window!.setSize(380, 640);
+  });
+  await expect.poll(() => footer.evaluate((element) => element.clientWidth)).toBeLessThan(380);
+  expect(await footer.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await octave.screenshot("compact-narrow");
+  await chooseModel(page, "Implementation model", "Haiku 5.5");
   await page.keyboard.press("Meta+Enter");
   const claude = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
   await claude.message(1);
