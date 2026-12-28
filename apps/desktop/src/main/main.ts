@@ -13,6 +13,7 @@ import { createDiagnostics } from "@octave/core/diagnostics";
 import { attachmentMarker } from "../core/attachments.ts";
 import type { AgentControl } from "../core/protocol.ts";
 import { CoreProcess } from "./core-process.ts";
+import { mockupPage, readMockupPage } from "./mockup-pages.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch, type UpdateSource } from "./launch.ts";
 import { macMenu, rebuildItem } from "./menu.ts";
@@ -386,12 +387,11 @@ function run(launch: Launch, paths: ProfilePaths) {
     session.defaultSession.setPermissionCheckHandler(() => false);
     // A separate response policy allows scripts in an opaque sandbox without relaxing the app's script policy.
     protocol.handle("octave-studio", async ({ url }) => {
-      const match = /^octave-studio:\/\/preview\/(studio-[a-f0-9]{64})\/([a-f0-9]{64})$/.exec(url);
-      if (!core || !match) return new Response(null, { status: 404 });
-      const result = await core.handle({ type: "design.get", revisionId: match[1]! });
-      if (result.status !== "loaded" || result.design.studio?.digest !== match[2]) return new Response(null, { status: 404 });
+      const wanted = mockupPage(url);
+      const html = core && wanted && await readMockupPage(core, wanted);
+      if (!html) return new Response(null, { status: 404 });
       // At the end, so the page has the same structure as without it. The script removes its own element.
-      const page = `${result.design.html}<script>${studioInspector.replaceAll("</script", "<\\/script")}</script>`;
+      const page = `${html}<script>${studioInspector.replaceAll("</script", "<\\/script")}</script>`;
       return new Response(page, { headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": designPolicy + "; sandbox allow-scripts; script-src 'unsafe-inline' data:; worker-src 'none'; frame-src 'none'",

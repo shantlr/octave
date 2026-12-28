@@ -64,11 +64,6 @@
 /* The thread can be long, so this stands above the message field instead of inside. */
 .conversation > :is(.implementation-issue, .preparation) { flex: none; width: min(810px, 100% - 48px); margin: 0 auto 10px; }
 
-.scope { width: 680px; }
-.scope[open] { display: flex; }
-.scope-body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 24px 26px 22px; }
-.scope h2 { margin-right: 40px; overflow-wrap: anywhere; }
-.scope pre { flex: 1; min-height: 80px; margin: 0; padding: 14px 16px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--side); font: 12.5px/1.55 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .workspace-actions { flex: none; display: flex; align-items: center; gap: 8px; }
 .workspace-actions:empty { display: none; }

@@ -188,6 +188,8 @@ export type BriefCommand =
   | { type: "brief.approve"; discussionId: string; revisionId: string; brief: Brief; markdown: string }
   /** An approved brief with the design that it names, whatever was approved since. */
   | { type: "brief.bundle"; revisionId: string }
+  /** The page of the design as it was when the brief was approved. */
+  | { type: "brief.mockup"; revisionId: string }
   /** The whole text before and after one change. */
   | { type: "brief.changes"; updateId: string };
 
@@ -217,6 +219,8 @@ export interface BriefResults {
   "brief.choose": Result<"unknown-draft" | "not-offered" | "unknown-design" | "out-of-date">;
   "brief.approve": Result<"unknown-discussion" | "goal-missing" | "out-of-date" | "unknown-design" | "id-conflict">;
   "brief.bundle": { status: "loaded"; bundle: BriefBundle } | BundleProblem;
+  /** `html` is as it was written. `isInteractive`: it came from the workspace, so its preview runs scripts. */
+  "brief.mockup": { status: "loaded"; html: string; isInteractive: boolean } | BundleProblem;
   "brief.changes": { status: "loaded"; before: string; text: string } | { status: "rejected"; reason: "unknown-update" };
   /** `folder` is the name of the new folder. `incomplete`: it could not be written, and what is there could not be removed. */
   "brief.export-folder": { status: "saved" | "incomplete"; folder: string } | { status: "cancelled" | "failed" } | BundleProblem;
@@ -229,6 +233,7 @@ export interface BriefBridge {
   choose(draftId: string, section: BriefSection, choice: SuggestionChoice | null, brief: Brief): Promise<BriefResults["brief.choose"]>;
   approve(discussionId: string, revisionId: string, brief: Brief, markdown: string): Promise<BriefResults["brief.approve"]>;
   bundle(revisionId: string): Promise<BriefResults["brief.bundle"]>;
+  mockup(revisionId: string): Promise<BriefResults["brief.mockup"]>;
   changes(updateId: string): Promise<BriefResults["brief.changes"]>;
   /** The person picks where the new folder goes in a system dialog. */
   exportFolder(revisionId: string, design: BriefExportCommand["design"]): Promise<BriefResults["brief.export-folder"]>;
@@ -246,6 +251,9 @@ export function includedDecisions({ discussion, decisions, brief }: Pick<BriefSo
   return decisions.filter(({ id, discussionId, status }) => discussionId === discussion.id && status === "active" && !brief.excludedDecisionIds.includes(id));
 }
 
+/** How an export names an artifact. Its IDs are for programs. */
+export const artifactLine = ({ id, kind, label, revision }: ArtifactReference) => `- ${label} (${kind} ${id}${revision === null ? "" : `, revision ${revision}`})`;
+
 /** The whole export. It takes no messages, drafts or diagnostics, so none of them can end up in a brief. */
 export function renderBrief({ discussion, projects, decisions, brief }: BriefSource) {
   const name = (projectId: string) => projects.find(({ id }) => id === projectId)?.name ?? "";
@@ -259,7 +267,7 @@ export function renderBrief({ discussion, projects, decisions, brief }: BriefSou
     ["Acceptance checks", list(brief.acceptanceChecks, "- [ ] ")],
     ["Ruled out", list(brief.ruledOut, "- ")],
     ["Parked for later", list(brief.parked, "- ")],
-    ["Artifacts", brief.artifacts.map(({ id, kind, label, revision }) => `- ${label} (${kind} ${id}${revision === null ? "" : `, revision ${revision}`})`).join("\n")],
+    ["Artifacts", brief.artifacts.map(artifactLine).join("\n")],
   ] as const;
 
   return [
@@ -341,6 +349,9 @@ export function parseBriefCommand(input: Record<string, unknown>, read: CommandR
     case "brief.bundle":
       read.fields("revisionId");
       return { type: "brief.bundle", revisionId: id("revisionId") };
+    case "brief.mockup":
+      read.fields("revisionId");
+      return { type: "brief.mockup", revisionId: id("revisionId") };
     case "brief.changes":
       read.fields("updateId");
       return { type: "brief.changes", updateId: id("updateId") };

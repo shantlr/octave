@@ -1,14 +1,19 @@
 import type { SkillId } from "@octave/agent-acp/instructions";
 import { useState } from "react";
 
-type TogglePane = "ideas" | "studio" | "review" | "knowledge" | "brief";
+type TogglePane = "ideas" | "studio" | "review" | "knowledge" | "brief" | "scope";
 export type ImageTarget = { entryId: string | undefined };
 /** What one chip beneath a reply stands for. */
 export interface ReplySource {
   runId: string;
   name: SkillId | "knowledge";
 }
-type Pane = { type: TogglePane } | { type: "file"; target: string; image?: ImageTarget | undefined } | { type: "source"; source: ReplySource };
+/** The approved version of a brief that a mockup belongs to. */
+export interface ReadyBrief {
+  revisionId: string;
+  number: number;
+}
+type Pane = { type: TogglePane } | { type: "file"; target: string; image?: ImageTarget | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief };
 type OpenPane = Pane & {
   /** It slides out, and counts as closed. */
   isLeaving?: true;
@@ -21,6 +26,8 @@ export function useDiscussionPanes() {
   const [open, setOpen] = useState<Readonly<Record<string, OpenPane | undefined>>>({});
   const [briefWidth, setBriefWidth] = useState<number>();
   const [reviewWidth, setReviewWidth] = useState<number>();
+  const [scopeWidth, setScopeWidth] = useState<number>();
+  const [mockupWidth, setMockupWidth] = useState<number>();
   const [sourceWidth, setSourceWidth] = useState<number>();
   // Only the latest jump is pending, even when the discussion changes.
   const [jump, setJump] = useState<{ discussionId: string; id: string }>();
@@ -53,6 +60,15 @@ export function useDiscussionPanes() {
       const pane = shown(discussionId);
       return pane?.type === "source" ? pane.source : undefined;
     },
+    /** The brief whose mockup is open. */
+    mockupOf(discussionId: string) {
+      const pane = shown(discussionId);
+      return pane?.type === "mockup" ? pane.brief.revisionId : undefined;
+    },
+    scopeWidth,
+    setScopeWidth,
+    mockupWidth,
+    setMockupWidth,
     briefWidth,
     setBriefWidth,
     reviewWidth,

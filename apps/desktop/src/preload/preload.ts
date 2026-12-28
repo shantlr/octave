@@ -52,6 +52,7 @@ const bridge: OctaveBridge = {
     choose: (draftId, section, choice, brief) => send({ type: "brief.choose", draftId, section, choice, brief }),
     approve: (discussionId, revisionId, brief, markdown) => send({ type: "brief.approve", discussionId, revisionId, brief, markdown }),
     bundle: (revisionId) => send({ type: "brief.bundle", revisionId }),
+    mockup: (revisionId) => send({ type: "brief.mockup", revisionId }),
     changes: (updateId) => send({ type: "brief.changes", updateId }),
     exportFolder: (revisionId, design) => send({ type: "brief.export-folder", revisionId, design }),
   },

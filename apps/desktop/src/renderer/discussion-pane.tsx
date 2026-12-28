@@ -6,6 +6,8 @@ import type { BriefControl } from "./brief/use-brief.ts";
 import { FilePane } from "./file-preview.tsx";
 import { LinkedNotes } from "./ideas/linked-notes.tsx";
 import type { IdeasControl } from "./ideas/use-ideas.ts";
+import { MockupPane } from "./implementation/mockup-pane.tsx";
+import { ScopePane } from "./implementation/scope-pane.tsx";
 import { KnowledgePane } from "./knowledge/knowledge-pane.tsx";
 import type { KnowledgeControl } from "./knowledge/use-knowledge.ts";
 import type { DiscussionPanes } from "./panes.ts";
@@ -50,6 +52,12 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       break;
     case "source":
       content = <SourcePane discussionId={id} source={pane.source} isLeaving={pane.isLeaving === true} knowledge={replyKnowledge.get(pane.source.runId)} panes={panes} />;
+      break;
+    case "scope":
+      content = <ScopePane discussionId={id} panes={panes} />;
+      break;
+    case "mockup":
+      content = <MockupPane key={pane.brief.revisionId} discussionId={id} brief={pane.brief} isLeaving={pane.isLeaving === true} panes={panes} />;
       break;
     case "review":
       content = (

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { briefDesign, briefSections, currentEvidence, documentText, emptyBrief, findSelectionProblem, includedDecisions, readDocument, renderBrief, storableText, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage } from "../agent.ts";
 import type { Designs } from "../designs/designs.ts";
+import { readyMockup } from "../implementations/mockup.ts";
 import { brainstormPath, openBrainstorm } from "../designs/workspace.ts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
 import type { RunRates } from "../pricing/rates.ts";
@@ -112,6 +113,8 @@ export class Briefs {
         return this.#approve(command);
       case "brief.bundle":
         return this.#bundle(command.revisionId);
+      case "brief.mockup":
+        return this.#mockup(command.revisionId);
       case "brief.changes": {
         const changes = this.#briefs.changes(command.updateId);
         return changes ? { status: "loaded", ...changes } : { status: "rejected", reason: "unknown-update" };
@@ -238,6 +241,15 @@ export class Briefs {
     if (!reference) return { status: "loaded", bundle: { brief, design: null } };
     const design = this.#hasOwnDesign(brief.discussionId, brief) ? this.#options.designs.find(reference.revision!) : undefined;
     return design ? { status: "loaded", bundle: { brief, design } } : { status: "rejected", reason: "missing-design" };
+  }
+
+  /** Only the page that was approved. A page of the workspace can have changed since, so it never takes the place of a missing one. */
+  #mockup(revisionId: string): BriefResults["brief.mockup"] {
+    const brief = this.#briefs.findRevision(revisionId);
+    if (!brief) return { status: "rejected", reason: "unknown-brief" };
+    const mockup = readyMockup(this.#options.store, brief);
+    if (!mockup?.html || !mockup.isExact) return { status: "rejected", reason: "missing-design" };
+    return { status: "loaded", html: mockup.html, isInteractive: briefDesign(brief)!.revision!.startsWith("studio-") };
   }
 
   #read(discussionId: string, { excludedDecisionIds, includedNoteIds }: Pick<Brief, "excludedDecisionIds" | "includedNoteIds">) {

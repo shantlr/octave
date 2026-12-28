@@ -1,9 +1,10 @@
 import { useWorkspaceFields } from "../workspace.ts";
-import { branchNameOf, choicesFor, isPreparing, splitAttachments, type Completion, type Implementation, type ImplementationChoice } from "@octave/contracts";
+import { branchNameOf, choicesFor, isPreparing, type Completion, type Implementation, type ImplementationChoice } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Outcome } from "../completion/outcome.tsx";
-import { AttachmentList } from "../attachment-list.tsx";
-import { Dialog, Icon } from "../controls.tsx";
+import type { DiscussionPanes } from "../panes.ts";
+import { Icon } from "../controls.tsx";
+import { ApprovedBrief, type OnFold } from "./approved-brief.tsx";
 import "./implementation.css";
 import { choiceHints, describeWorker, explain, nameChoice, scopeName, shortCommit } from "./words.ts";
 
@@ -12,12 +13,14 @@ interface IntroductionProps {
   disabled: boolean;
   /** Something was sent already, so the end of the discussion shows the preparation. */
   isUnderway: boolean;
+  panes: DiscussionPanes;
+  onFold: OnFold;
   onScope: () => void;
   onPlanning: (discussionId: string) => void;
 }
 
 /** Stands at the beginning of the discussion: what is done, where, and how far the preparation is. */
-export function ImplementationIntroduction({ implementation, disabled, isUnderway, onScope, onPlanning }: IntroductionProps) {
+export function ImplementationIntroduction({ implementation, disabled, isUnderway, panes, onFold, onScope, onPlanning }: IntroductionProps) {
   const workspace = useWorkspaceFields(({ discussions, catalog }) => ({ discussions, catalog }));
   const { scope, planningDiscussionId, repositoryName, branch, baseRef, base, targetRef, status, setup } = implementation;
   const planning = workspace.discussions.find(({ id }) => id === planningDiscussionId);
@@ -38,29 +41,28 @@ export function ImplementationIntroduction({ implementation, disabled, isUnderwa
         · from {branchNameOf(baseRef)} <code>{shortCommit(base)}</code>
         {targetRef && ` · goes to ${branchNameOf(targetRef)}`}
       </p>
-      <ul className="origin">
-        <li>
-          <Icon name="check" />
-          <span>
-            {scopeName(implementation)}
-            {scope.type === "brief" && ` · Ready ${scope.number}`}
-          </span>
-          <button type="button" className="quiet" onClick={onScope}>
-            Read
-          </button>
-        </li>
-        {planning && (
+      {scope.type === "brief" ? (
+        <ApprovedBrief discussionId={implementation.discussionId} scope={scope} planning={planning} panes={panes} onFold={onFold} onPlanning={onPlanning} />
+      ) : (
+        <ul className="origin">
           <li>
-            <Icon name="comment" />
-            <span title={planning.title}>
-              {scope.type === "brief" ? "Planned in" : "Started in"} “{planning.title}”
-            </span>
-            <button type="button" className="quiet" onClick={() => onPlanning(planning.id)}>
-              Open
+            <Icon name="check" />
+            <span>{scopeName(implementation)}</span>
+            <button type="button" className="quiet" onClick={onScope}>
+              Read
             </button>
           </li>
-        )}
-      </ul>
+          {planning && (
+            <li>
+              <Icon name="comment" />
+              <span title={planning.title}>Started in “{planning.title}”</span>
+              <button type="button" className="quiet" onClick={() => onPlanning(planning.id)}>
+                Open
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
       {status !== "started" && !isUnderway && <Preparation implementation={implementation} disabled={disabled} />}
       {status === "started" && setup.state !== "none" && (
         <details className="setup-record">
@@ -189,41 +191,5 @@ function ImplementationIssue({ implementation, disabled }: { implementation: Imp
       {choices.map((choice) => choiceHints[choice] && <small key={choice}>{choiceHints[choice]}</small>)}
       {problem && <p role="alert">{problem}</p>}
     </section>
-  );
-}
-
-/** The scope, word for word. It stays readable for as long as the work goes on. */
-export function ScopeDialog({ implementation, onClose }: { implementation: Implementation; onClose: () => void }) {
-  const { scope } = implementation;
-  const { body, files } = scope.type === "goal" ? splitAttachments(scope.markdown) : { body: scope.markdown, files: [] };
-  const [status, setStatus] = useState("");
-  return (
-    <Dialog label={scopeName(implementation)} className="editor scope" onClose={onClose}>
-      <div className="scope-body">
-        <h2>{scope.title}</h2>
-        <p className="lead">{scope.type === "brief" ? `Ready ${scope.number}, as you approved it. The implementation keeps to this version.` : "The goal of this quick fix."}</p>
-        <AttachmentList files={files} />
-        {body && (
-          <pre tabIndex={0} aria-label={scopeName(implementation)}>
-            {body}
-          </pre>
-        )}
-        <footer>
-          <span role="status">{status}</span>
-          <button
-            type="button"
-            className="outline"
-            onClick={() =>
-              void window.octave.copyText(body).then(
-                () => setStatus("Copied"),
-                () => setStatus("Could not copy it."),
-              )
-            }
-          >
-            Copy
-          </button>
-        </footer>
-      </div>
-    </Dialog>
   );
 }

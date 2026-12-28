@@ -449,6 +449,7 @@ export class Core {
       case "brief.choose":
       case "brief.approve":
       case "brief.bundle":
+      case "brief.mockup":
       case "brief.changes":
         return this.#briefs.handle(command);
       case "design.add":

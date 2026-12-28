@@ -100,7 +100,7 @@ export function Header({ discussion, implementation, panes, isWorking, coreStopp
       {implementation ? (
         <>
           <div className="workspace-actions" />
-          <button className="outline" onClick={onScope}>
+          <button className="outline" data-scope aria-pressed={panes.isOpen(discussion.id, "scope")} onClick={onScope}>
             {scopeName(implementation)}
           </button>
         </>
