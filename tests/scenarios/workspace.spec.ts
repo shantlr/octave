@@ -651,7 +651,7 @@ test("new discussion waits for confirmation from the sidebar or shortcut", async
   await expect(octave.row("OES", "New discussion")).toHaveAttribute("aria-current", "true");
 });
 
-test("new discussion keeps a draft for each project and mode across shortcuts, resizing and implementation review", async ({ lab }) => {
+test("new discussion keeps a draft for each project and mode across shortcuts, resizing and implementation", async ({ lab }) => {
   const octave = await lab.open("discussion-keys");
   const { page } = octave;
   await page.keyboard.press("ControlOrMeta+n");
@@ -689,10 +689,10 @@ test("new discussion keeps a draft for each project and mode across shortcuts, r
   await expect(page.getByLabel("Implementation goal")).toBeFocused();
   await page.keyboard.type("Shorten the draft.");
   await octave.screenshot("discussion-implementation");
+  // Without a repository, there is nothing to start in yet.
+  await expect(page.getByRole("button", { name: "Start implementation" })).toBeDisabled();
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(page.getByRole("button", { name: "Edit goal" })).toBeVisible();
-  await octave.screenshot("discussion-review");
-  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Implementation goal")).toHaveValue("Shorten the draft.");
   await page.keyboard.press("ControlOrMeta+i");
   await expect(prompt).toHaveValue("Review the draft.");
   await expect(picks.first()).toHaveAttribute("aria-pressed", "true");
@@ -920,7 +920,7 @@ test("new discussion sends pasted, picked and dropped files with the first messa
   await expect(dialog.getByRole("button", { name: /^Remove / })).toHaveCount(3);
   await octave.screenshot("attachments-too-large");
 
-  await test.step("they stay with their own prompt across projects and the review of an implementation", async () => {
+  await test.step("they stay with their own prompt across projects and modes", async () => {
     await page.keyboard.press("ControlOrMeta+ArrowDown");
     await expect(dialog.getByRole("button", { name: /^Remove / })).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+ArrowUp");
@@ -929,12 +929,8 @@ test("new discussion sends pasted, picked and dropped files with the first messa
     await page.getByLabel("Implementation goal").fill("Build the first layout.");
     await give(page.getByLabel("Implementation goal"), "paste", "goal.png");
     await expect(remove("goal.png")).toBeVisible();
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(dialog.locator(".goal")).toHaveText("Build the first layout.");
-    await expect(remove("goal.png")).toBeDisabled();
-    await octave.screenshot("attachments-review");
-    await page.keyboard.press("Escape");
     await expect(remove("goal.png")).toBeEnabled();
+    await octave.screenshot("attachments-implementation");
     await page.keyboard.press("ControlOrMeta+i");
     await expect(remove("image.png")).toBeEnabled();
   });

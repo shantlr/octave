@@ -34,6 +34,8 @@ useLaunchRepository     owns the selection
        └──→ LaunchDialog             submits the launch request
 ```
 
+The New discussion dialog uses the same hook. Its [inline setup](../apps/desktop/src/renderer/implementation/inline-setup.tsx) shows only the choices that need attention beside the goal.
+
 Keep decisions that depend only on inputs in [plain functions](../apps/desktop/src/renderer/implementation/launch-branches.ts). Use a hook for state and effects that share a lifetime. Extract a component when it owns a recognizable piece of the interface. If an extraction just forwards arguments and leaves the same decisions in the caller, keep the code together.
 
 ## Who owns the state, and for how long?

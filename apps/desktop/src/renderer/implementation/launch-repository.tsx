@@ -12,7 +12,12 @@ const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short",
 
 export function useLaunchRepository(workspace: WorkspaceData, projectIds: string[]) {
   const repositories = workspace.repositories.filter(({ projectId }) => projectIds.includes(projectId));
-  const [chosenId, setChosenId] = useState(() => workspace.implementations.findLast(({ repositoryId }) => repositories.some(({ id }) => id === repositoryId))?.repositoryId);
+  // From when the dialog opened. A launch elsewhere must not change which repository is about to be used.
+  const [earlier] = useState(workspace.implementations);
+  const [chosenIds, setChosenIds] = useState(() => new Map<string, string>());
+  const scope = projectIds.join();
+  const chosenId = chosenIds.get(scope) ?? earlier.findLast(({ repositoryId }) => repositories.some(({ id }) => id === repositoryId))?.repositoryId;
+  const setChosenId = (id: string) => setChosenIds((current) => new Map(current).set(scope, id));
   const repository = repositories.length === 1 ? repositories[0] : repositories.find(({ id }) => id === chosenId);
   const { look, refreshing } = useBase(repository?.id);
   const base = look?.status === "found" ? look.base : undefined;
@@ -21,12 +26,13 @@ export function useLaunchRepository(workspace: WorkspaceData, projectIds: string
     if (!repository) return;
     setChoices((current) => new Map(current).set(repository.id, { ...current.get(repository.id), ...change }));
   };
-  const branches = launchBranches(base?.branches ?? [], repository?.delivery?.targetRef ?? null, repository && choices.get(repository.id));
+  const chosen = repository && choices.get(repository.id);
+  const branches = launchBranches(base?.branches ?? [], repository?.delivery?.targetRef ?? null, chosen);
   const { branch, target } = branches;
   const launch = !refreshing && repository && branch && target
     ? { repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, targetRef: target.ref }
     : undefined;
-  return { repositories, repository, look, base, ...branches, refreshing, launch, setChosenId, choose };
+  return { repositories, repository, look, base, ...branches, refreshing, launch, hasChosenStart: chosen?.start !== undefined, isChanged: chosenIds.size > 0 || choices.size > 0, setChosenId, choose };
 }
 
 export function LaunchRepositoryFields({ choice, projectId }: { choice: ReturnType<typeof useLaunchRepository>; projectId: string }) {
@@ -88,10 +94,10 @@ function describeEdits(count: number | null, name: string) {
   return `${start}${count === 1 ? "One file" : `${count} files`} in ${name} ${count === 1 ? "has" : "have"} changes that are not committed. They stay there, and the agent does not get them.`;
 }
 
-const nameOf = ({ id, name, path }: ProjectRepository, all: ProjectRepository[]) => (all.some((other) => other.id !== id && other.name === name) ? path.split("/").slice(-2).join("/") : name);
+export const nameOf = ({ id, name, path }: ProjectRepository, all: ProjectRepository[]) => (all.some((other) => other.id !== id && other.name === name) ? path.split("/").slice(-2).join("/") : name);
 
 /** A project without a repository can still get one here, so nobody has to start again from the settings. */
-function AddRepository({ projectId }: { projectId: string }) {
+export function useAddRepository(projectId: string, onAdded?: () => void) {
   const [problem, setProblem] = useState("");
   const isChoosing = useRef(false);
   const add = async () => {
@@ -102,9 +108,17 @@ function AddRepository({ projectId }: { projectId: string }) {
     if (found.status === "found") {
       const saved = await window.octave.review.saveRepositories(projectId, [found.path]).catch(() => undefined);
       setProblem(saved?.status === "accepted" ? "" : "The repository was not saved. Try again.");
+      if (saved?.status === "accepted") onAdded?.();
     }
     isChoosing.current = false;
   };
+  return { add, problem };
+}
+
+export const noRepository = "The project has none yet. The one you choose is added to it.";
+
+function AddRepository({ projectId }: { projectId: string }) {
+  const { add, problem } = useAddRepository(projectId);
   return (
     <div>
       <div className="field">
@@ -114,7 +128,7 @@ function AddRepository({ projectId }: { projectId: string }) {
         </button>
       </div>
       <p className="launch-hint" role={problem ? "alert" : undefined}>
-        {problem || "The project has none yet. The one you choose is added to it."}
+        {problem || noRepository}
       </p>
     </div>
   );

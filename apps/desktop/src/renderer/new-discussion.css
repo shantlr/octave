@@ -31,19 +31,23 @@
   .mode-row [role=group] button { padding: 6px 10px; gap: 6px; color: var(--sub); }
   .mode-row button[aria-pressed=true] { background: white; color: var(--accent); box-shadow: 0 1px 4px #20213922; }
   textarea { field-sizing: content; min-height: min(156px,38vh); max-height: 38vh; margin: 22px 0 10px; padding: 0; font-size: 17px; line-height: 1.55; border: 0; outline: none; caret-color: var(--accent); }
-  textarea[hidden] { display: none; }
   textarea::placeholder { color: #85889e; }
-  .launch { min-height: 156px; margin: 22px 0 10px; width: auto; }
-  .branch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .branch-row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 40%; }
-  .branch-row .select { height: 30px; max-width: 40%; font-size: 13px; font-weight: 550; background: var(--side); padding: 5px 8px; }
-  /* The review moves the focus here, which the browser would not show after a shortcut. */
-  .branch-row .select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .branch-row .quiet { margin-left: auto; height: 32px; padding: 6px 9px; color: var(--ink); font-size: 13px; font-weight: 550; }
-  .launch > .goal { margin-bottom: 12px; font-size: 16px; }
-  .launch > p:not(.goal) { margin-top: 12px; font-size: 13px; color: var(--sub); }
-  .launch > p { overflow: auto; max-height: 54px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .launch-fields { clear: both; }
+  .inline-setup { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; font-size: 12px; color: var(--sub); }
+  .inline-setup > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+  .inline-setup :is(.select, .outline) { height: 28px; padding: 4px 6px; font-size: 12px; font-weight: 550; color: var(--ink); background: var(--side); border: 0; border-radius: 8px; }
+  .inline-setup .select { max-width: 220px; }
+  .inline-setup :is(.select, .outline):is(:hover:enabled, [aria-expanded="true"]) { background: var(--bubble); }
+  .inline-setup > p { width: 100%; max-height: 54px; overflow: auto; margin-top: 2px; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .starting-branch { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--sub); }
+  .starting-branch > svg { flex: none; width: 15px; height: 15px; }
+  footer .starting-branch { flex: 0 1 auto; padding-left: 5px; margin-right: 6px; }
+  /* The branch needs the room of the hints, which stay in the tooltips. Long names give way before the line breaks. */
+  footer:has(.starting-branch) .select kbd { display: none; }
+  @container (min-width: 501px) {
+    footer:has(.starting-branch) { flex-wrap: nowrap; }
+    footer:has(.starting-branch) > :is(.attach, .primary, .select ~ .select) { flex: none; }
+  }
+  footer .starting-branch .select { max-width: 126px; padding-inline: 2px; color: var(--ink); }
 
   .attachments { padding: 0 24px; }
   .attachments:not(:empty) { padding-bottom: 8px; }

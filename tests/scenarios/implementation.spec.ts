@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { emptyBrief, type AgentSelection, type Implementation, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { instructions } from "../../packages/agent-acp/src/instructions.ts";
@@ -136,31 +136,197 @@ test("a comment on a streaming implementation reply steers the same run", async 
   await octave.quit();
 });
 
-test("new discussion reviews the starting branch before launching an implementation", async ({ lab, agents }) => {
+const goalField = (page: Page) => page.getByLabel("Implementation goal");
+const startButton = (page: Page) => page.locator("dialog").getByRole("button", { name: "Start implementation" });
+
+async function openNewImplementation(octave: Instance, goal: string) {
+  await octave.page.evaluate((agent) => (globalThis as unknown as Window).octave.saveDefaultAgent(agent), claudeCode);
+  // The last dialog can still be fading out.
+  await expect(octave.page.locator("dialog")).toHaveCount(0);
+  await octave.page.keyboard.press("ControlOrMeta+n");
+  await octave.page.keyboard.press("ControlOrMeta+i");
+  await expect(goalField(octave.page)).toBeFocused();
+  await octave.page.keyboard.type(goal);
+}
+
+test("new discussion starts an implementation in one step, and its branch can change beside the goal", async ({ lab, agents }) => {
   const root = createApp(lab);
   git(root, "branch", "develop");
+  const longName = "Luna extended context preview";
+  agents.onAgent = (agent) => {
+    if ("modelName" in agent) agent.modelName = longName;
+  };
   const octave = await open(lab, agents, "discussion-launch", root);
   const { page } = octave;
-  await page.evaluate((agent) => (globalThis as unknown as Window).octave.saveDefaultAgent(agent), claudeCode);
-  await page.keyboard.press("ControlOrMeta+n");
-  await page.keyboard.press("ControlOrMeta+i");
-  await page.getByLabel("Implementation goal").fill("Review the draft.");
-  await page.keyboard.press("ControlOrMeta+Enter");
   const branch = field(page, "Starting branch");
-  await expect(branch).toBeFocused();
-  await expect(branch).toHaveCSS("outline-style", "solid");
-  await expect(branch).toHaveText("main");
-  expect((await workspace(octave)).implementations).toHaveLength(0);
-  await octave.screenshot("discussion-branch");
-  await branch.press("ArrowDown");
-  await expect(page.getByRole("option", { name: "main", exact: true })).toHaveAttribute("aria-selected", "true");
-  await octave.screenshot("discussion-branch-open");
-  await page.keyboard.press("Escape");
-  await choose(page, "Starting branch", "develop");
-  await expect(branch).toHaveText("develop");
+
+  await test.step("only the goal is missing, and one shortcut starts", async () => {
+    await openNewImplementation(octave, "");
+    await expect(branch).toHaveText("main");
+    await expect(startButton(page)).toBeDisabled();
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(goalField(page)).toBeFocused();
+    await octave.screenshot("one-step-empty");
+    await page.keyboard.type("Review the draft.");
+    await expect(startButton(page)).toBeEnabled();
+    await octave.screenshot("one-step-single");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(button(octave, "Goal")).toBeVisible();
+    expect((await workspace(octave)).implementations).toMatchObject([{ baseRef: "refs/heads/main", targetRef: "refs/heads/main", setupCommand: null, scope: { markdown: "Review the draft." } }]);
+  });
+
+  await test.step("another branch also asks where the work goes, and the goal stays in reach", async () => {
+    await openNewImplementation(octave, "Shorten");
+    await expect(field(page, "Merge into")).toHaveCount(0);
+    await branch.click();
+    await expect(page.getByRole("option", { name: "main", exact: true })).toHaveAttribute("aria-selected", "true");
+    await octave.screenshot("one-step-branch-open");
+    await page.keyboard.press("Escape");
+    await choose(page, "Starting branch", "develop");
+    await expect(goalField(page)).toBeFocused();
+    await expect(field(page, "Merge into")).toHaveText("develop");
+    await choose(page, "Merge into", "main");
+    await page.keyboard.type(" the draft.");
+    await expect(goalField(page)).toHaveValue("Shorten the draft.");
+    await octave.screenshot("one-step-branches");
+    await startButton(page).click();
+    await expect(page.locator("dialog")).toHaveCount(0);
+    expect((await workspace(octave)).implementations.at(-1)).toMatchObject({ baseRef: "refs/heads/develop", targetRef: "refs/heads/main" });
+  });
+
+  await test.step("a start waits for branches that are looked up again, and keeps the goal when one is gone", async () => {
+    await openNewImplementation(octave, "Check the label");
+    await choose(page, "Starting branch", "develop");
+    await expect(startButton(page)).toBeEnabled();
+    const { held, releaseLast, releaseAll } = await holdBranchLookups(octave);
+    const focus = () => page.evaluate(() => (globalThis as any).dispatchEvent(new Event("focus")));
+    git(root, "branch", "-m", "develop", "renamed");
+    await focus();
+    await expect.poll(held).toBe(1);
+    await expect(startButton(page)).toBeDisabled();
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await releaseLast();
+    await expect(page.locator("dialog").getByRole("alert")).toHaveText("The local branch develop is no longer available. Choose where to start.");
+    await expect(branch).toHaveText("Choose branch…");
+    await expect(startButton(page)).toBeDisabled();
+    await expect(goalField(page)).toHaveValue("Check the label");
+    await octave.screenshot("one-step-branch-missing");
+    await choose(page, "Starting branch", "renamed");
+    await expect(startButton(page)).toBeEnabled();
+    expect((await workspace(octave)).implementations).toHaveLength(2);
+    await releaseAll();
+  });
+
+  await test.step("a thinking level and a long branch name still leave the footer on one line", async () => {
+    git(root, "branch", "a-much-longer-name-for-a-branch");
+    await page.evaluate(() => (globalThis as any).dispatchEvent(new Event("focus")));
+    await chooseModel(page, "Model", longName);
+    await choose(page, "Thinking level", { value: "low" });
+    await choose(page, "Starting branch", "a-much-longer-name-for-a-branch");
+    await expect(startButton(page)).toBeEnabled();
+    await octave.screenshot("one-step-full-footer");
+    const middle = async (target: Locator) => { const { y, height } = (await target.boundingBox())!; return y + height / 2; };
+    expect(Math.abs(await middle(startButton(page)) - await middle(field(page, "Model")))).toBeLessThan(3);
+    expect(Math.abs(await middle(branch) - await middle(field(page, "Model")))).toBeLessThan(3);
+    expect(await field(page, "Thinking level").locator("span").evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
+
+test("new discussion shows the repository, setup command and permissions of a project with several repositories", async ({ lab, agents }) => {
+  const { octave, page } = await openTwoRepositories(lab, agents);
+  await page.evaluate((id) => (globalThis as unknown as Window).octave.setProjectPermissions(id, true), fixtureIds.octave);
+  await openNewImplementation(octave, "Check the label");
+  const repository = field(page, "Repository");
+  const composer = page.locator("dialog");
+  await expect(repository).toHaveText("Choose repository…");
+  await expect(field(page, "Starting branch")).toHaveCount(0);
+  await expect(startButton(page)).toBeDisabled();
+  await octave.screenshot("one-step-choose-repository");
+  await choose(page, "Repository", "meadow");
+  await expect(goalField(page)).toBeFocused();
+  await expect(field(page, "Starting branch")).toHaveText("main");
+  await expect(field(page, "Merge into")).toHaveText("main");
+  await expect(composer.getByText("Automatic permissions enabled.", { exact: true })).toBeVisible();
+  await expect(startButton(page)).toBeEnabled();
+
+  await test.step("the choice survives a look at the discussion, which shows nothing of it", async () => {
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(page.getByRole("button", { name: "Create discussion" })).toBeEnabled();
+    for (const label of ["Repository", "Starting branch", "Merge into"]) await expect(field(page, label)).toHaveCount(0);
+    await octave.screenshot("one-step-back-to-discussion");
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(repository).toHaveText("meadow");
+    await expect(goalField(page)).toHaveValue("Check the label");
+  });
+
+  await test.step("a refused start says why beside the goal, and the next one uses the setup of the last", async () => {
+    const { repositories } = await workspace(octave);
+    const { id } = repositories.find(({ name }) => name === "meadow")!;
+    await page.evaluate(async ([repositoryId, base, selection]) => {
+      const { implementations } = (globalThis as unknown as Window).octave;
+      await implementations.launch({ launchId: "launch-earlier", source: { type: "goal", goal: "Earlier work", discussionId: null }, repositoryId, baseRef: "refs/heads/main", base, selection, setupCommand: "echo ready" });
+    }, [id, git(join(lab.root, "meadow"), "rev-parse", "main").trim(), claudeCode] as const);
+    await page.evaluate(() => (globalThis as any).dispatchEvent(new Event("focus")));
+    await expect(composer.getByText("Setup command · echo ready · Automatic permissions enabled.", { exact: true })).toBeVisible();
+    await octave.screenshot("one-step-many");
+    await octave.app.evaluate(({ ipcMain }) => {
+      const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+      ipcMain.removeHandler("octave:command");
+      let isRefused = false;
+      ipcMain.handle("octave:command", (event, input) => {
+        if (input.type !== "implementation.launch" || isRefused) return original(event, input);
+        isRefused = true;
+        return { status: "rejected", reason: "storage-unavailable" };
+      });
+    });
+    await startButton(page).click();
+    await expect(composer.getByRole("alert")).toContainText("Octave cannot use its folder for checkouts.");
+    await expect(goalField(page)).toHaveValue("Check the label");
+    await octave.screenshot("one-step-refused");
+    await goalField(page).press("ControlOrMeta+Enter");
+    await expect(composer).toHaveCount(0);
+    expect((await workspace(octave)).implementations.at(-1)).toMatchObject({ repositoryId: id, setupCommand: "echo ready", scope: { markdown: "Check the label" } });
+  });
+
+  await test.step("the repository used last is there at once", async () => {
+    await openNewImplementation(octave, "Next");
+    await expect(repository).toHaveText("meadow");
+    await expect(startButton(page)).toBeEnabled();
+  });
+
+  await test.step("everything stays in reach in the smallest window and as if zoomed in", async () => {
+    for (const [width, height] of [[760, 480], [507, 320]] as const) {
+      await page.setViewportSize({ width, height });
+      await octave.screenshot(`one-step-many-${width}`);
+      await startButton(page).scrollIntoViewIfNeeded();
+      await expect(startButton(page)).toBeInViewport({ ratio: 1 });
+      expect(await composer.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    }
+  });
+});
+
+test("new discussion adds a missing repository and asks for a missing model without leaving the goal", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const octave = await open(lab, agents, "discussion-no-repository");
+  const { page } = octave;
+  await pick(octave, root);
+  await openNewImplementation(octave, "Check the label");
+  await expect(startButton(page)).toBeDisabled();
+  await octave.screenshot("one-step-no-repository");
+  await button(octave, "Choose repository…").click();
+  await expect(field(page, "Starting branch")).toHaveText("main");
+  await expect(goalField(page)).toBeFocused();
+  await expect(goalField(page)).toHaveValue("Check the label");
+  await expect(startButton(page)).toBeEnabled();
+  await page.evaluate(() => (globalThis as unknown as Window).octave.saveDefaultAgent(null));
+  await expect(page.locator("dialog").getByRole("alert")).toHaveText("Choose a model to start.");
+  await expect(startButton(page)).toBeDisabled();
+  await octave.screenshot("one-step-no-model");
+  await chooseModel(page, "Model", "Haiku 5.5");
+  await expect(startButton(page)).toBeEnabled();
   await page.keyboard.press("ControlOrMeta+Enter");
-  await expect(button(octave, "Goal")).toBeVisible();
-  expect((await workspace(octave)).implementations).toMatchObject([{ baseRef: "refs/heads/develop" }]);
+  await expect(page.locator("dialog")).toHaveCount(0);
+  expect((await workspace(octave)).implementations).toHaveLength(1);
 });
 
 test("the transcript expands the system prompt for the current session", async ({ lab, agents }) => {
@@ -791,7 +957,7 @@ test("a renamed explicit start branch requires a new choice", async ({ lab, agen
   await octave.quit();
 });
 
-async function twoRepositories(lab: Lab, agents: StandInAgents) {
+async function openTwoRepositories(lab: Lab, agents: StandInAgents) {
   const first = createApp(lab, "orchard");
   const second = createApp(lab, "meadow");
   const octave = await open(lab, agents, "setup-choice", first);
@@ -803,10 +969,15 @@ async function twoRepositories(lab: Lab, agents: StandInAgents) {
     return review.saveRepositories(projectId, [...paths]);
   }, [fixtureIds.octave, [first, second]] as const);
   expect(saved).toEqual({ status: "accepted" });
-  await button(octave, "Discussion menu").click();
-  await button(octave, "Quick fix…").click();
-  await choose(page, "Repository", "orchard");
   return { octave, page, first };
+}
+
+async function twoRepositories(lab: Lab, agents: StandInAgents) {
+  const opened = await openTwoRepositories(lab, agents);
+  await button(opened.octave, "Discussion menu").click();
+  await button(opened.octave, "Quick fix…").click();
+  await choose(opened.page, "Repository", "orchard");
+  return opened;
 }
 
 async function holdBranchLookups(octave: Instance) {
@@ -822,7 +993,12 @@ async function holdBranchLookups(octave: Instance) {
   });
   const held = () => octave.app.evaluate(() => (globalThis as any).held.length);
   const releaseLast = () => octave.app.evaluate(() => (globalThis as any).held.pop()());
-  return { held, releaseLast };
+  /** Later lookups are answered at once again. */
+  const releaseAll = () => octave.app.evaluate(() => {
+    const shared = globalThis as unknown as { held: { push(resume: () => void): void } };
+    shared.held = { push: (resume) => resume() };
+  });
+  return { held, releaseLast, releaseAll };
 }
 
 test("refocusing Quick fix prevents launch until the current branch list arrives", async ({ lab, agents }) => {
