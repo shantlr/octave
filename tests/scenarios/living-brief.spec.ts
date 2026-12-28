@@ -164,8 +164,8 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await expect(text(octave)).toContainText("Pull the edge");
     expect(await marked(octave)).toEqual([]);
     await octave.page.getByRole("button", { name: "Edit comment: By how much?" }).click();
-    await expect(pane(octave).locator(".note blockquote")).toHaveText("Drag the divider");
-    await expect(pane(octave).locator(".note")).toContainText("From an earlier version of the brief.");
+    await expect(pane(octave).getByRole("dialog", { name: "Passage comment" }).locator("blockquote")).toHaveText("Drag the divider");
+    await expect(pane(octave).getByRole("dialog", { name: "Passage comment" })).toContainText("From an earlier version of the brief.");
     await octave.screenshot("brief-6-earlier-quote");
     await octave.page.keyboard.press("Escape");
     await octave.page.getByRole("button", { name: "Remove comment: By how much?" }).click();

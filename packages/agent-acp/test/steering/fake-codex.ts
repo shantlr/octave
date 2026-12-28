@@ -20,6 +20,7 @@ export const threadId = "01a2ae0b-0000-7000-8000-000000000001";
  * of a real run on 25 December 2026. A test decides when anything happens.
  */
 export class FakeCodex {
+  modelName = "GPT-6 Luna";
   /** Messages that started a turn, and messages that joined one. */
   readonly starts: Input[] = [];
   readonly steers: Input[] = [];
@@ -69,7 +70,7 @@ export class FakeCodex {
       case "permissionProfile/list":
         return reply({ data: [":read-only", ":workspace", ":danger-full-access"].map((name) => ({ id: name, description: null, allowed: true })), nextCursor: null });
       case "model/list":
-        return reply({ data: [{ id: model, model, displayName: "GPT-6 Luna", description: "", hidden: false, isDefault: true, inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }], defaultReasoningEffort: "low", additionalSpeedTiers: [], serviceTiers: [] }], nextCursor: null });
+        return reply({ data: [{ id: model, model, displayName: this.modelName, description: "", hidden: false, isDefault: true, inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }], defaultReasoningEffort: "low", additionalSpeedTiers: [], serviceTiers: [] }], nextCursor: null });
       case "thread/start":
       case "thread/resume":
         this.thread = params;

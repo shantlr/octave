@@ -472,3 +472,12 @@ test("a correction may be as long as its field allows", () => {
   expect(edit("grid", { action: "correct", text })).toEqual({ status: "accepted" });
   expect(preview("Hello").used).toMatchObject([{ item: { text } }]);
 });
+
+test("the project page lists only active knowledge scoped to that project", () => {
+  const { memory, handle } = start();
+  memory.put({ id: "local", scope: inOctave, text: "Use a compact list" });
+  memory.put({ id: "old", scope: inOctave, state: "withdrawn", text: "Use cards" });
+  memory.put({ id: "shared", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Use short names" });
+  expect(handle({ type: "memory.project", projectId: octave })).toEqual([{ id: "local", text: "Use a compact list" }]);
+  expect(handle({ type: "memory.project", projectId: oes })).toEqual([]);
+});

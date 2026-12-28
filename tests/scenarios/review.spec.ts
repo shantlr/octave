@@ -953,3 +953,36 @@ test("a file without permission and an empty project say what is wrong", async (
   rmSync(root, { recursive: true });
   await octave.quit();
 });
+
+test("project page confirms typed paths and checks picked folders for Git and duplicates", async ({ lab }) => {
+  const root = createApp(join(lab.root, "app"));
+  const octave = await lab.open("paths");
+  const { page } = octave;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Octave").click();
+  await button("Add repository").click();
+  const path = page.getByLabel("Repository path").last();
+  await path.fill("~/work/example");
+  await octave.screenshot("project-path");
+  await pick(octave, lab.root);
+  await button("Browse…").click();
+  await expect(page.getByRole("alert")).toContainText("not a Git working tree");
+  await expect(path).toHaveValue("~/work/example");
+  await path.fill(root);
+  await octave.app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async (...args: object[]) => {
+      const options = args.at(-1);
+      const matches = options && "defaultPath" in options && options.defaultPath === folder;
+      return { canceled: !matches, filePaths: matches ? [folder] : [] };
+    };
+  }, root);
+  await button("Save changes").click();
+  await expect(page.getByText("Changes saved")).toBeVisible();
+  await button("Add repository").click();
+  await pick(octave, root);
+  await button("Browse…").last().click();
+  await expect(page.getByRole("alert")).toContainText("already");
+  await button("Cancel").click();
+  await expect(page.getByLabel("Repository path")).toHaveCount(1);
+  await expect(path).toHaveValue(root);
+});

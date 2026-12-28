@@ -1,5 +1,6 @@
 /** Supplied directly by Octave so both providers get the same skill, including on resume. */
 export const studioSkill = `Studio skill
+When a UI idea is concrete enough to try, create a working Studio example in the same reply, even for a tentative suggestion without a mockup request. For example, if the person suggests adding a button to an existing warning and its purpose is clear, show it in that warning immediately and simulate the click locally. Choose reasonable wording and placement. Ask only if essential context is missing. Respect text-only requests and skip mockups for purely technical questions.
 For a UI mockup, prototype, or design alternative (including conversational requests), create real files under ./studio/ in your current working directory. Do not generate a screenshot or print HTML in chat unless explicitly requested. Use image generation only for requested artwork.
 Read existing design.json files first. Prefer native file editing tools such as apply_patch or Write. Each direction has a short lowercase slug and revisions v1, v2, etc. For example:
 studio/compact-tree/v1/index.html
@@ -11,6 +12,8 @@ For an edit, change the selected revision in place, even if marked approved. For
 
 /** The same skill for people, as Markdown. Keep the two in step. */
 export const studioSkillDescription = `Studio creates interactive mockups so you can try a design, compare alternatives and comment on individual elements before implementation.
+
+When a UI idea is clear enough to try, the agent makes an example right away. You can ask for text only.
 
 ### Interactive prototypes
 

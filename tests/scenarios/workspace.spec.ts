@@ -75,15 +75,19 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
 
   await test.step("the project overrides the default and goes back to it", async () => {
     await menu(octave, "Octave menu", "Project settings")();
-    await onlyDialog(octave, "Project settings");
-    await choose(page, "Agent", "Sample without options");
+    await expect(page.getByRole("form", { name: "Project settings" })).toBeVisible();
+    await choose(page, "Default agent", "Sample without options");
     await octave.screenshot("06-project-settings");
     await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Changes saved")).toBeVisible();
+    await rows(octave, "Octave").first().click();
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample without options");
     await menu(octave, "Octave menu", "Project settings")();
-    await onlyDialog(octave, "Project settings");
-    await choose(page, "Agent", "Global default · Sample agent");
+    await expect(page.getByRole("form", { name: "Project settings" })).toBeVisible();
+    await choose(page, "Default agent", "Global default · Sample agent");
     await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Changes saved")).toBeVisible();
+    await rows(octave, "Octave").first().click();
     await expect(page.getByRole("button", { name: "Agent for this discussion" })).toHaveText("Sample agent");
   });
 
@@ -95,7 +99,10 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
     await octave.message.fill("Kept while closed");
     await menu(octave, "Discussion menu", "Close discussion")();
     await expect(page.getByRole("heading", { name: "No open discussions" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Octave", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Octave", exact: true }).click();
+    await expect(page.getByLabel("Project name")).toHaveValue("Octave");
+    await page.getByRole("button", { name: "History" }).click();
+    await expect(page.getByRole("button", { name: "Reopen Quiet sidebar" })).toBeVisible();
     await octave.screenshot("07-nothing-open");
   });
   await octave.quit();
@@ -1226,6 +1233,99 @@ test("reorder discussions within one project without opening them", async ({ lab
   await again.quit();
 });
 
+test("bulk close uses the adjusted range and keeps closed sessions in History", async ({ lab }) => {
+  const octave = await lab.open("bulk");
+  const { page } = octave;
+  const diagnostics = octave.row("Octave", "Agent diagnostics");
+  const linked = octave.row("Octave", "Passenger types");
+  await diagnostics.click();
+  await page.keyboard.press("ControlOrMeta+n");
+  await page.getByRole("button", { name: "Create discussion" }).click();
+  const created = octave.row("Octave", "New discussion");
+  const close = page.locator(".close-selected");
+  await created.click({ modifiers: ["ControlOrMeta"] });
+  await linked.click({ modifiers: ["Shift"] });
+  await expect(close).toHaveText("Close 3 sessions");
+  await expect(diagnostics).toHaveAttribute("aria-pressed", "true");
+  await expect(octave.row("OES", "Passenger types")).toHaveAttribute("aria-pressed", "true");
+  await expect(created).toHaveCSS("border-bottom-left-radius", "0px");
+  await expect(diagnostics).toHaveCSS("border-radius", "0px");
+  await expect(linked).toHaveCSS("border-top-left-radius", "0px");
+  // The selection outline must fit even when the row also shows a status and menu.
+  await expect.poll(() => linked.evaluate(row => row.getBoundingClientRect().right <= row.closest(".project-fold")!.getBoundingClientRect().right)).toBe(true);
+  await octave.screenshot("bulk-range");
+  await diagnostics.click({ modifiers: ["ControlOrMeta"] });
+  await expect(created).toHaveCSS("border-bottom-left-radius", "8px");
+  await expect(linked).toHaveCSS("border-top-left-radius", "8px");
+  await octave.screenshot("bulk-split");
+  await page.keyboard.press("Escape");
+  await expect(close).toHaveCount(0);
+  await expect(page.locator('.discussion[aria-pressed="true"]')).toHaveCount(0);
+  await octave.screenshot("bulk-cleared");
+  for (const row of [created, diagnostics, linked, linked]) await row.click({ modifiers: ["ControlOrMeta"] });
+  await expect(linked).toHaveAttribute("aria-pressed", "false");
+  await expect(close).toHaveText("Close 2 sessions");
+  await octave.screenshot("bulk-adjusted");
+  await close.click();
+  await expect(rows(octave, "Octave")).toHaveText(["Passenger types"]);
+  await menu(octave, "Octave menu", "History")();
+  for (const title of ["New discussion", "Agent diagnostics"]) {
+    await expect(page.getByRole("button", { name: "Reopen " + title })).toBeVisible();
+  }
+  await octave.screenshot("bulk-history");
+  await octave.quit();
+});
+
+test("project pages and independent folding keep linked discussions and Ideas separate", async ({ lab }) => {
+  const octave = await lab.open("projects");
+  const { page } = octave;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const title = page.getByLabel("Project name");
+  await button("Octave").click();
+  await expect(title).toHaveValue("Octave");
+  await expect(page.locator(".project-page nav button")).toHaveText(["Settings", "Knowledge", "History"]);
+  await octave.screenshot("project-settings");
+  await title.fill("Edited");
+  await button("OES").click();
+  await expect(title).toHaveValue("OES");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const fold = page.getByRole("region", { name: "Octave", exact: true }).locator(".project-fold");
+  const height = await fold.evaluate(node => node.clientHeight);
+  const halfway = await fold.evaluate(async node => {
+    node.parentElement.querySelector(".project-toggle").click();
+    await new Promise(resolve => node.ownerDocument.defaultView.requestAnimationFrame(resolve));
+    const motion = node.getAnimations().find(({ transitionProperty }: { transitionProperty: string }) => transitionProperty === "grid-template-rows");
+    motion.currentTime = Number(motion.effect!.getTiming().duration) / 2;
+    return node.clientHeight;
+  });
+  expect(halfway).toBeGreaterThan(0);
+  expect(halfway).toBeLessThan(height);
+  await expect(octave.row("Octave", "Passenger types")).toBeHidden();
+  await expect(octave.row("OES", "Passenger types")).toBeVisible();
+  await button("Octave menu").click();
+  await expect(title).toHaveValue("OES");
+  await expect(button("Toggle Octave")).toHaveAttribute("aria-expanded", "false");
+  await octave.screenshot("project-menu");
+  await button("Ideas").click();
+  await expect(page.locator(".ideas header")).toContainText("Octave");
+  await button("Octave").click();
+  await expect(title).toHaveValue("Edited");
+  await button("Cancel").click();
+  await button("Knowledge").click();
+  await expect(page.locator(".project-page .none, .project-page li").first()).toBeVisible();
+  await expect(page.locator(".project-page")).not.toContainText("Loading…");
+  await octave.screenshot("project-knowledge");
+  await button("Octave ideas").click();
+  await expect(page.locator(".ideas header")).toContainText("Octave");
+  await expect(button("Toggle Octave")).toHaveAttribute("aria-expanded", "false");
+  await octave.screenshot("project-ideas");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await button("Toggle Octave").click();
+  expect(await fold.evaluate(node => node.getAnimations().length)).toBe(0);
+  await expect(octave.row("Octave", "Passenger types")).toBeVisible();
+  await expect(rows(octave, "Octave")).toHaveText(["Agent diagnostics", "Passenger types"]);
+});
+
 for (const focused of [true, false]) {
   test(`session activity while Octave is ${focused ? "focused" : "in the background"}`, async ({ lab }) => {
     const octave = await lab.open("session-activity");
@@ -1266,6 +1366,12 @@ for (const focused of [true, false]) {
     }
     await octave.deliver(6);
     await check("Question");
+    const toggle = page.getByRole("button", { name: "Toggle Octave" });
+    await toggle.click();
+    await expect(octave.row("OES", "Passenger types").locator("[data-activity]")).toBeVisible();
+    await expect(allRings).toHaveCount(1);
+    await toggle.click();
+    await expect(ring).toBeVisible();
     await row.click();
     expect(await allRings.evaluateAll(elements => elements.flatMap(el => el.getAnimations()))).toEqual([]);
     await page.getByRole("button", { name: "Allow once" }).click();

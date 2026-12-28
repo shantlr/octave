@@ -112,3 +112,10 @@ test("a text that came back during a gap in the events is on screen after the re
   expect(gap("Newer and more", "Newer")).toBe("Newer and more");
   expect(gap("", "Old", [returned])).toBe("");
 });
+
+test("opening a project wins over late navigation and leaves hidden replies unread", () => {
+  const page: Action = { type: "project-opened", place: { projectId: "p", tab: "Settings" } };
+  const entry: WorkspaceChange = { type: "entry.added", entry: { ...workspace.entries[0]!, id: "later" } };
+  expect(play(selected, page, project, created, entry)).toMatchObject({ projectAt: page.place, selectedId: "a", unread: new Set(["a"]) });
+  expect(play(page, entry, { type: "selected", discussionId: "a" })).toMatchObject({ projectAt: undefined, unread: new Set() });
+});

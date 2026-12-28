@@ -1,0 +1,32 @@
+.project-page { flex: 1; min-width: 0; overflow: auto; padding: clamp(28px, 6vh, 72px) 5vw; }
+.project-page article { max-width: 720px; margin: auto; overflow-wrap: anywhere; }
+.project-page header { display: flex; align-items: center; gap: 14px; }
+.project-page .tile { width: 48px; height: 48px; font-size: 24px; border-radius: 14px; }
+.project-page h1 { font-size: 26px; letter-spacing: -.85px; line-height: 1.25; }
+.project-page :is(h2,h3) { font-size: 16px; letter-spacing: -.3px; }
+.project-page nav { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: 24px 0 32px; overflow: auto; }
+.project-page nav button { padding: 10px 0; color: var(--sub); border-radius: 0; border-bottom: 2px solid transparent; font-size: 13px; font-weight: 550; }
+.project-page nav button:hover, .project-page nav [aria-current] { color: var(--accent); }
+.project-page nav [aria-current] { border-color: currentColor; }
+.project-page fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.project-page :is(.project-box,.agent-fields) { display: block; border: 1px solid var(--line); border-radius: 13px; margin: 12px 0 23px; box-shadow: 0 2px 4px #20213904; }
+.project-page :is(.project-box,.agent-fields,.project-repo) > .field { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 16.5px 19px; }
+.project-page :is(.agent-fields,.project-box) > * + * { border-top: 1px solid var(--line); }
+.project-page :is(input[type=text],.select) { border: 1px solid #dedfeb; border-radius: 8px; width: min(100%,280px); height: 35px; padding: 0 10px; font-weight: 400; }
+.project-page .colors { margin: 0; gap: 10px; flex-wrap: wrap; }
+.project-page .colors input { width: 23px; height: 23px; outline-offset: 2px; outline-width: 2px; }
+.project-page .agent-fields .field small { display: block; color: var(--sub); font-size: 12px; font-weight: 400; }
+.project-page .project-repo > .field { flex-wrap: nowrap; color: var(--accent); }
+.project-repo input[type=text] { flex: 1; min-width: 0; color: var(--ink); }
+.project-repo .delivery { padding: 0 19px 12px; }
+.add-path { display: flex; align-items: center; gap: 9px; color: var(--accent); padding: 13px 18px; width: 100%; font-size: 13px; font-weight: 550; }
+.add-path:hover { background: var(--bubble); }
+.project-page .rows .row { font-size: 13px; font-weight: 550; padding: 14px 5px; }
+.project-page .rows .name { font-size: inherit; }
+.project-page footer { display: flex; gap: 9px; align-items: center; }
+.project-page footer > :first-child { margin-right: auto; }
+.project-page footer button { flex: none; }
+@media (max-width: 850px) {
+  .project-page { padding: 32px 3vw; }
+  .project-page nav { gap: 15px; }
+}

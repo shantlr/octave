@@ -46,7 +46,9 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .app { height: 100%; display: flex; }
 
 .sidebar { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; background: var(--side); }
-.brand { height: 60px; flex: none; display: flex; align-items: center; gap: 9px; padding-left: 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.7px; }
+.brand { height: 60px; flex: none; display: flex; align-items: center; padding-left: 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.7px; }
+/* The only gap. Another one before the buttons would not fit in the narrowest sidebar. */
+.brand img { margin-right: 9px; }
 .new-discussion { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 11px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); font-weight: 550; }
 .new-discussion small { font-size: 12px; margin-left: auto; color: var(--sub); font-weight: 400; }
 .new-discussion:hover:enabled { background: var(--bubble); }
@@ -57,11 +59,25 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .projects > section:not(:hover) .project-heading:not(:has(:focus-visible)) > .quiet:not([aria-current], :has(+ :popover-open)),
   .reply:not(:hover) > .byline > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
 }
-.projects { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
+.projects { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
 .project-ideas[aria-current] { color: var(--accent); background: var(--selected); }
-.project-heading { display: flex; align-items: center; padding: 7px 0 1px; }
-.projects h2 { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 4px 8px; font-size: 14px; font-weight: 620; }
-.projects h2 span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-heading { display: flex; align-items: center; margin-top: 6px; border-radius: 8px; }
+.projects > section:first-child .project-heading { margin-top: 13px; }
+.project-heading:hover { background: #edeff9; }
+.project-heading:has(.project-link[aria-current]) { background: var(--selected); color: var(--accent); }
+.project-toggle { display: grid; place-items: center; width: 27px; height: 35px; }
+.project-toggle:hover { background: var(--bubble); }
+.project-toggle svg { width: 13px; height: 13px; }
+.project-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.project-fold { display: grid; grid-template-rows: 1fr; }
+.project-fold[inert] { grid-template-rows: 0fr; visibility: hidden; }
+.project-fold > ul { min-width: 0; min-height: 0; overflow: clip; overflow-clip-margin: 5px; }
+@media (prefers-reduced-motion: no-preference) {
+  .project-toggle svg { transition: transform .24s; }
+  .project-fold { transition: grid-template-rows .24s, visibility .24s; }
+}
+.project-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; height: 35px; padding: 0 7px 0 0; font-size: 14px; font-weight: 620; }
+.project-link span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: white; background: var(--tile); }
 .discussion-list { position: relative; }
 .discussion-list .discussion { user-select: none; touch-action: pan-x; }
@@ -116,7 +132,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .session-parent small[aria-hidden="true"] { opacity: 0; max-width: 0; margin-left: -7px; padding: 0; }
 .session-toggle { position: absolute; z-index: 1; inset: 0 auto 0 6px; margin: auto; width: 26px; height: 28px; padding: 0; border-radius: 6px; display: grid; place-items: center; color: var(--sub); }
 .session-parent:has([aria-current="true"]) .session-toggle { color: var(--accent); }
-.session-parent:hover .discussion:not([aria-current="true"]) { background: var(--bubble); }
+.session-parent:hover .discussion:not([aria-current="true"], [aria-pressed="true"]) { background: var(--bubble); }
 .session-toggle:hover { background: #dedff5; color: var(--accent); }
 .session-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sessions { display: grid; grid-template-rows: 1fr; opacity: 1; }
@@ -130,13 +146,17 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .session-toggle svg, .sessions .discussion { transition: transform 190ms var(--ease-out); }
   .session-parent small { transition: opacity 130ms ease, max-width 190ms ease, margin-left 190ms ease; }
 }
-.open-settings { position: relative; margin-left: auto; width: 30px; height: 30px; display: grid; place-items: center; color: var(--sub); }
-.open-settings svg { width: 17px; height: 17px; }
-.open-settings:is(:hover, :focus-visible):enabled { background: var(--selected); color: var(--accent); }
-.open-settings:is(:hover, :focus-visible):enabled::after {
+.brand-actions { margin-left: auto; display: flex; gap: 2px; }
+.brand-actions > button { position: relative; width: 30px; height: 30px; display: grid; place-items: center; color: var(--sub); }
+.brand-actions > .open-updates { color: var(--accent); }
+.brand-actions svg { width: 17px; height: 17px; }
+.brand-actions > button:is(:hover, :focus-visible):enabled { background: var(--selected); color: var(--accent); }
+.brand-actions > button:is(:hover, :focus-visible):enabled::after {
   content: attr(data-tip); white-space: pre; position: absolute; right: 0; top: 32px; z-index: 2;
   font: 12px/1.5 system-ui; background: var(--ink); color: white; padding: 5px 9px; border-radius: 6px;
 }
+/* Ends below Settings. Further left, the narrowest sidebar would cut off its beginning. */
+.brand-actions > .open-updates:is(:hover, :focus-visible):enabled::after { right: -32px; }
 .instance { flex: none; display: grid; padding: 12px 8px 0; border-top: 1px solid var(--line); font-size: 12px; color: var(--sub); }
 /* The end of a profile name tells two profiles of one checkout apart, so it wraps instead of being cut. */
 .instance strong { color: var(--ink); font-weight: 570; line-height: 1.35; overflow-wrap: anywhere; }
@@ -255,6 +275,11 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 ::highlight(comment-overlap) { background-color: #c3bbff; color: #282546; }
 ::highlight(comment-open) { background-color: #b3a9fb; color: #1d1a3d; }
 .note { position: absolute; z-index: 3; width: min(356px, 100%); padding: 10px 12px; border: 1px solid var(--accent); border-radius: 14px; background: var(--paper); box-shadow: 0 10px 32px #21194c24; font-size: 13px; line-height: 1.45; }
+@media (prefers-reduced-motion: no-preference) {
+  /* A chosen comment takes the place of a card that is already there, so it does not fade in again. */
+  .note:not([data-chosen]) { animation: note-enter 180ms var(--ease-out); }
+  @keyframes note-enter { from { opacity: 0; transform: translateY(var(--enter-from)); } }
+}
 .note textarea { display: block; width: 100%; height: 62px; padding: 2px 4px; resize: none; border: 0; outline: 0; background: none; font-size: 14px; }
 .note textarea::placeholder { color: var(--sub); }
 .note footer { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
@@ -519,3 +544,41 @@ article { font-size: 15px; line-height: 1.6; margin-bottom: 28px; }
 .check summary strong { flex: none; font-weight: 550; }
 .check summary code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
 .check pre { margin: 4px 0; padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--side); border-radius: 6px; font-size: 12px; }
+
+/* Join visible neighbors within a project, including expanded implementations.
+   During a drag each row moves independently. */
+.discussion-list:not([data-moving]) {
+  .session-row:has(+ .session-row > [aria-pressed="true"]),
+  .session-parent:has(+ .sessions:not([inert]) li:first-child > [aria-pressed="true"]),
+  > li:has(+ li > .session-row > [aria-pressed="true"]) [data-group-end] {
+    --selection-bottom: 0px;
+  }
+  .session-row:has(> [aria-pressed="true"]) + .session-row,
+  .session-parent:has(> [aria-pressed="true"]) + .sessions li:first-child,
+  > li:has([data-group-end] > [aria-pressed="true"]) + li > .session-row {
+    --selection-top: 0px;
+  }
+}
+.session-row:has(> [aria-pressed="true"]) {
+  border-radius: var(--selection-top, 8px) var(--selection-top, 8px) var(--selection-bottom, 8px) var(--selection-bottom, 8px);
+  > .discussion { background: #e7e7fd; color: var(--accent); border-radius: inherit; }
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border: 1.5px solid var(--accent);
+    border-top-width: var(--selection-top, 1.5px);
+    border-bottom-width: var(--selection-bottom, 1.5px);
+    border-radius: inherit;
+  }
+}
+.discussion[aria-pressed="true"] .title::before { content: "✓"; margin-right: 6px; font-weight: 700; }
+.close-selected { width: 100%; margin-bottom: 8px; }
+.close-notice { max-height: 100px; overflow: auto; overflow-wrap: anywhere; padding: 8px; font-size: 13px; color: var(--sub); }
+
+.quick-replies { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+.quick-replies button { display: flex; align-items: center; gap: 6px; padding: 8px 13px; font-size: 13px; font-weight: 550; line-height: normal; color: #5945b6; background: white; border: 1px solid #d6d1ef; border-radius: 8px; overflow-wrap: anywhere; }
+.quick-replies svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.quick-replies button:hover { background: #eeeffc; }
+.quick-replies button:active { transform: translateY(1px); }

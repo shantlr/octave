@@ -9,7 +9,7 @@ import { instructions } from "../../packages/agent-acp/src/instructions.ts";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { createShop, implementAlone } from "../support/implementers.ts";
-import { choose, field } from "../support/select.ts";
+import { choose, chooseModel, field } from "../support/select.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 
 /** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
@@ -123,7 +123,7 @@ test("a comment on a streaming implementation reply steers the same run", async 
   finishReply("\n\n[prices]: https://example.com/prices");
   await expect(reply.getByRole("link")).toHaveText("prices");
   await octave.page.getByRole("button", { name: "Edit comment: Include tax?", exact: true }).click();
-  await expect(octave.page.locator(".note blockquote")).toHaveText("Checking [prices].");
+  await expect(octave.page.getByRole("dialog", { name: "Passage comment" }).locator("blockquote")).toHaveText("Checking [prices].");
   await octave.screenshot("implementation-quote");
   await field.press("Escape");
   await octave.message.press("ControlOrMeta+Enter");
@@ -475,6 +475,66 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   expect(original(root)).toEqual(before);
 });
 
+test("long session names leave room for sidebar states and actions", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "long-names", createApp(lab));
+  const { page } = octave;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openQuickFix(octave, "Add a currency");
+  await button(octave, "Start").click();
+  const child = page.locator(".sessions .session-row");
+  await expect(child).toContainText("Working");
+  const childId = (await workspace(octave)).implementations[0]!.discussionId;
+  const divider = page.getByRole("separator", { name: "Resize sidebar" });
+  for (let i = 0; i < 3; i++) await divider.press("ArrowLeft");
+  await expect(divider).toHaveAttribute("aria-valuenow", "200");
+
+  const projects = page.locator(".projects");
+  const toggle = button(octave, "Implementation sessions");
+  const project = button(octave, "Toggle Octave");
+  const screenshots = process.env["OCTAVE_SCREENSHOTS"];
+  async function fits() {
+    expect(await projects.evaluate(list => list.scrollWidth - list.clientWidth)).toBe(0);
+    for (const status of await projects.locator('small[data-status]:not([aria-hidden="true"], [inert] *):visible').all()) {
+      await expect(status).toBeInViewport({ ratio: 1 });
+      expect(await status.evaluate(label => label.scrollWidth <= label.clientWidth)).toBe(true);
+    }
+  }
+
+  for (const [mode, title] of [["hover", "Show each price in the currency selected by the visitor"], ["focus", "Currency".repeat(12)]] as const) {
+    await page.evaluate(async ([parent, child, title]) => {
+      const { octave } = globalThis as unknown as Window;
+      await octave.renameDiscussion(parent, title);
+      await octave.renameDiscussion(child, title);
+    }, [fixtureIds.diagnostics, childId, title] as const);
+    await expect(child.locator(".title")).toHaveText(title);
+    await fits();
+    if (mode === "hover") await child.hover();
+    else {
+      await page.mouse.move(500, 300);
+      await page.locator(".session-parent .session-more").press("Tab");
+      await expect(child.locator(".discussion")).toBeFocused();
+    }
+    await expect(child.locator(".session-more")).toHaveCSS("opacity", "1");
+    await expect(child.locator(".session-more")).toBeInViewport({ ratio: 1 });
+    await expect(child.locator(".title")).toHaveCSS("text-overflow", "ellipsis");
+    expect(await child.locator(".title").evaluate(name => name.scrollWidth > name.clientWidth)).toBe(true);
+    await fits();
+    if (screenshots) await page.locator(".sidebar").screenshot({ path: join(screenshots, mode + ".png") });
+    await toggle.click();
+    await fits();
+    if (screenshots && mode === "focus") await page.locator(".sidebar").screenshot({ path: join(screenshots, "folded.png") });
+    await project.click();
+    await fits();
+    await project.click();
+    await toggle.click();
+  }
+
+  await page.addStyleTag({ content: ".projects { max-height: 100px }" });
+  await projects.locator(".discussion").last().scrollIntoViewIfNeeded();
+  expect(await projects.evaluate(list => list.scrollTop)).toBeGreaterThan(0);
+  await expect(projects.locator(".discussion").last()).toBeInViewport({ ratio: 1 });
+});
+
 test("two agents implement in one repository at the same time, and a double click starts one", async ({ lab, agents }) => {
   const root = createApp(lab);
   const before = original(root);
@@ -604,6 +664,18 @@ test("two agents implement in one repository at the same time, and a double clic
   await expect(running).not.toBeChecked();
   await octave.screenshot("close-running");
   await confirmation.getByText("Cancel").click();
+  await test.step("bulk close skips running work and leaves unselected implementations open", async () => {
+    await parent.click({ modifiers: ["ControlOrMeta"] });
+    await row(octave, "Remove what is old").click({ modifiers: ["ControlOrMeta"] });
+    await page.locator(".close-selected").click();
+    await expect(parent).toHaveCount(0);
+    await expect(currency).toBeVisible();
+    await expect(page.locator(".close-notice")).toContainText("Still running and left open: Remove what is old");
+    await octave.screenshot("bulk-running");
+    await page.keyboard.press("Escape");
+    await page.evaluate(id => (globalThis as unknown as Window).octave.reopenDiscussion(id), fixtureIds.diagnostics);
+    await expect(parent).toBeVisible();
+  });
   codex.uses(two.turnId, 100);
   codex.completes(two.turnId);
   await expect(row(octave, "Remove what is old")).not.toContainText("Working");
@@ -1130,6 +1202,10 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
 
 test("compact handoff starts a separate checkout with the selected defaults", async ({ lab, agents }) => {
   const root = createApp(lab);
+  const longName = "Luna extended context preview";
+  agents.onAgent = (agent) => {
+    if ("modelName" in agent) agent.modelName = longName;
+  };
   const octave = await open(lab, agents, "compact", root);
   const { page } = octave;
   await button(octave, "Handoff").click();
@@ -1139,7 +1215,26 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   await expect(button(octave, "Approve & start")).toBeEnabled();
   await expect(page.getByText("shop / main")).toBeVisible();
   await expect(page.getByText("Approved mockup")).toHaveCount(0);
+  await chooseModel(page, "Implementation model", longName);
+  await expect(dialog(octave, "Handoff")).toHaveCSS("width", "596px");
   await octave.screenshot("compact-configured");
+  const footer = dialog(octave, "Handoff").locator("footer");
+  await expect(footer.locator("kbd:visible")).toHaveCount(2);
+  const centers = await footer.locator("button:visible").evaluateAll((buttons) => buttons.map((button) => {
+    const rect = button.getBoundingClientRect();
+    return rect.y + rect.height / 2;
+  }));
+  expect(centers).toHaveLength(4);
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+  await octave.app.evaluate(({ BrowserWindow }) => {
+    const [window] = BrowserWindow.getAllWindows();
+    window!.setMinimumSize(1, 1);
+    window!.setSize(380, 640);
+  });
+  await expect.poll(() => footer.evaluate((element) => element.clientWidth)).toBeLessThan(380);
+  expect(await footer.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await octave.screenshot("compact-narrow");
+  await chooseModel(page, "Implementation model", "Haiku 5.5");
   await page.keyboard.press("Meta+Enter");
   const claude = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
   await claude.message(1);

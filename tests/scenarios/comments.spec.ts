@@ -40,7 +40,11 @@ const stop = (octave: Instance) => octave.page.getByRole("button", { name: "Stop
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
 const selection = (octave: Instance) => octave.page.evaluate(() => String((globalThis as unknown as { getSelection(): unknown }).getSelection()));
 const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
-const boxOf = async (octave: Instance) => (await card(octave).boundingBox())!;
+/** Where the note comes to rest. It moves a little while it appears. */
+async function boxOf(octave: Instance) {
+  await card(octave).evaluate((element) => Promise.all(element.getAnimations().map(({ finished }: { finished: Promise<unknown> }) => finished)));
+  return (await card(octave).boundingBox())!;
+}
 
 /** The words each kind of highlight covers. */
 const marked = (octave: Instance, layer = "comment") =>
@@ -296,6 +300,138 @@ test("selected text opens a note at once, and nothing around it moves", async ({
   expect(await locate(octave, "Saved bookings")).toEqual(place);
   expect(await octave.message.boundingBox()).toEqual(composer);
   expect(await page.evaluate(() => (globalThis as any).shifts)).toEqual([]);
+  await octave.quit();
+});
+
+test("a note fades in away from its passage, takes the first key and fades out", async ({ lab }) => {
+  const octave = await openReply(lab, "entrance");
+  const { page } = octave;
+  /** Stops each entrance before its first frame, so the test does not depend on timing. */
+  await page.evaluate(() => {
+    const view = globalThis as any;
+    view.entrances = [];
+    view.exits = [];
+    new view.MutationObserver((changes: any[]) => {
+      for (const node of changes.flatMap(({ addedNodes }) => [...addedNodes])) {
+        if (!node.classList?.contains("note")) continue;
+        const animations = node.getAnimations();
+        for (const animation of animations) animation.pause();
+        const { opacity } = view.getComputedStyle(node);
+        (node.inert ? view.exits : view.entrances).push({ opacity, top: node.getBoundingClientRect().top, timings: animations.map((animation: any) => [animation.effect.getTiming().delay, animation.effect.getTiming().duration]) });
+      }
+    }).observe(view.document.body, { subtree: true, childList: true });
+  });
+  const entrance = () => page.evaluate(() => (globalThis as any).entrances.at(-1) as { opacity: string; top: number; timings: number[][] });
+  const picture = page.locator(".note[inert]");
+  /** What fades out is stopped as well. Looks at it halfway, then lets it end. */
+  const leave = async () => {
+    await expect(card(octave)).toBeHidden();
+    await expect(picture).toHaveCount(1);
+    const exit = await page.evaluate(() => (globalThis as any).exits.at(-1) as { opacity: string; top: number; timings: number[][] });
+    expect(exit.timings).toEqual([[0, 100]]);
+    const halfway = await picture.evaluate((element) => {
+      const [animation] = element.getAnimations();
+      animation.currentTime = 50;
+      const opacity = Number(element.ownerDocument.defaultView!.getComputedStyle(element).opacity);
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const isInTheWay = element.contains(element.ownerDocument.elementFromPoint(left + width / 2, top + height / 2));
+      animation.play();
+      return { opacity, top: top as number, isInTheWay };
+    });
+    expect(halfway.opacity).toBeGreaterThan(0);
+    expect(halfway.opacity).toBeLessThan(Number(exit.opacity));
+    expect(halfway.top).toBeCloseTo(exit.top, 1);
+    expect(halfway.isInTheWay).toBe(false);
+    await expect(page.locator(".note")).toHaveCount(0);
+    return exit;
+  };
+  const at = (time: number) =>
+    card(octave).evaluate((element, currentTime) => {
+      element.getAnimations()[0]!.currentTime = currentTime;
+      return { opacity: Number(element.ownerDocument.defaultView!.getComputedStyle(element).opacity), top: element.getBoundingClientRect().top as number };
+    }, time);
+  const play = () => card(octave).evaluate((element) => element.getAnimations().forEach((animation: any) => animation.play()));
+
+  await test.step("below its passage it moves down, and the first key counts", async () => {
+    await note(octave, "keep their price");
+    const first = await entrance();
+    expect(first).toMatchObject({ opacity: "0", timings: [[0, 180]] });
+    await page.keyboard.type("N");
+    await expect(field(octave)).toHaveValue("N");
+    const halfway = await at(40);
+    expect(halfway.opacity).toBeGreaterThan(0);
+    expect(halfway.opacity).toBeLessThan(1);
+    expect(halfway.top).toBeGreaterThan(first.top);
+    await play();
+    await page.keyboard.type("ow");
+    const { y } = await boxOf(octave);
+    expect(y).toBeGreaterThan((await locate(octave, "keep their price")).bottom);
+    expect(y - first.top).toBeCloseTo(4, 1);
+    await expect(card(octave)).toHaveCSS("opacity", "1");
+    await expect(field(octave)).toHaveValue("Now");
+    await page.keyboard.press("Escape");
+    expect(await leave()).toMatchObject({ opacity: "1", top: y });
+  });
+
+  await test.step("dismissed while it appears, nothing stays", async () => {
+    // Different words: Escape gives the selection back, and pressing on selected text would drag it.
+    for (const [words, dismiss] of [["Saved bookings", () => page.keyboard.press("Escape")], ["A missing", () => thread(octave).click({ position: { x: 8, y: 40 } })]] as const) {
+      await note(octave, words);
+      const shown = await at(40);
+      await dismiss();
+      const exit = await leave();
+      expect(Number(exit.opacity)).toBeCloseTo(shown.opacity, 2);
+      expect(exit.top).toBeCloseTo(shown.top, 1);
+      expect(await marked(octave, "comment-open")).toEqual([]);
+    }
+  });
+
+  await test.step("a comment chosen from several takes over without another entrance", async () => {
+    for (const words of ["keep their price", "their price"]) {
+      await note(octave, words);
+      await play();
+      await page.keyboard.type(words);
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await leave();
+    }
+    await click(octave, "their");
+    const several = page.getByRole("dialog", { name: "Comments on this passage" });
+    await several.evaluate((element) => element.getAnimations().forEach((animation: any) => animation.play()));
+    await several.getByRole("button", { name: "their price", exact: true }).click();
+    await expect(field(octave)).toHaveValue("their price");
+    expect(await entrance()).toMatchObject({ opacity: "1", timings: [] });
+    await expect(picture).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await leave();
+  });
+
+  await test.step("above its passage it moves up", async () => {
+    // Close to the lower edge there is no room below.
+    await resize(octave, 820, 600);
+    await expect.poll(() => page.evaluate(() => (globalThis as any).innerWidth)).toBe(820);
+    const { bottom } = await locate(octave, "Ask before");
+    await thread(octave).evaluate((element, end) => (element.scrollTop += end - element.getBoundingClientRect().bottom + 60), bottom);
+    await note(octave, "Ask before");
+    const first = await entrance();
+    expect(first.opacity).toBe("0");
+    await play();
+    const { y, height } = await boxOf(octave);
+    expect(y + height).toBeLessThan((await locate(octave, "Ask before")).top);
+    expect(first.top - y).toBeCloseTo(4, 1);
+    await octave.screenshot("39-note-above");
+    await page.keyboard.press("Escape");
+    await leave();
+  });
+
+  await test.step("with reduced motion it comes and goes at once", async () => {
+    const before = await page.evaluate(() => (globalThis as any).exits.length);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await note(octave, "is shown");
+    expect(await entrance()).toMatchObject({ opacity: "1", timings: [] });
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".note")).toHaveCount(0);
+    expect(await page.evaluate(() => (globalThis as any).exits.length)).toBe(before);
+  });
   await octave.quit();
 });
 

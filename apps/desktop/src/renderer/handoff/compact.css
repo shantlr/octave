@@ -34,8 +34,10 @@
 .dialog.compact-brief footer { margin: 0; padding: 14px 18px; gap: 5px; flex-wrap: wrap; }
 .compact-brief footer button { font: 550 13px system-ui; height: auto; padding: 9px 12px; }
 .compact-brief kbd { font: 12px system-ui; border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
-.compact-brief fieldset { padding: 0; border: 0; min-width: 0; }
+.compact-brief fieldset { flex: 1 1 350px; padding: 0; border: 0; min-width: 0; }
 .compact-brief section { gap: 1px; flex-wrap: wrap; }
+/* Wrap based on the space needed for the controls, then give spare room to the model name. */
+.compact-brief footer .select:first-child { flex: 1 1 120px; max-width: max-content; }
 .compact-brief footer .select { border-radius: 7px; padding: 8px 6px; line-height: 1.55; color: #464962; }
 .compact-brief footer .select span { max-width: 136px; }
 .compact-brief footer .select svg { color: inherit; }

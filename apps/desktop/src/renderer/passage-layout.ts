@@ -40,13 +40,16 @@ export function placeCard(card: HTMLElement, thread: HTMLElement, range: Range |
   const passage = range?.getBoundingClientRect();
   const isVisible = passage && passage.bottom > pane.top && passage.top < pane.bottom;
   let top = lowest;
+  let isAbove = false;
   if (passage) {
     const below = passage.bottom + gap;
     const above = passage.top - gap - card.offsetHeight;
     if (!isVisible || below <= lowest) top = below;
-    else if (above >= pane.top + gap) top = above;
+    else if (above >= pane.top + gap) [top, isAbove] = [above, true];
   }
   const left = Math.max(0, Math.min((passage?.left ?? column.left) - column.left, column.width - card.offsetWidth));
   card.style.left = `${left}px`;
   card.style.top = `${top - column.top}px`;
+  // The entrance starts on the side of the passage and moves away from it.
+  card.style.setProperty("--enter-from", isAbove ? "4px" : "-4px");
 }

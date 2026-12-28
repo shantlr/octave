@@ -2,7 +2,7 @@ import type { PassageComment } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 
 export type Note =
-  | { type: "write"; comment: PassageComment; isNew: boolean }
+  | { type: "write"; comment: PassageComment; isNew: boolean; /** Picked from the card with several comments, and takes its place. */ isChosen?: boolean }
   /** Several comments on the place that was clicked. */
   | { type: "choose"; comments: PassageComment[] };
 

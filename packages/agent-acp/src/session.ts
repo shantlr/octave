@@ -268,8 +268,9 @@ export class Session {
       this.#sawProgress();
       const { prompt, handoff, submissionId, providerSessionId } = this.#options;
       const text = handoff !== undefined && providerSessionId === undefined ? `${handoff}\n\n${prompt}` : prompt;
-      const resumedCodex = providerSessionId !== undefined && this.#options.provider.backendId === "codex";
-      await agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, resumedCodex ? this.#options.role : undefined), idempotencyKey: submissionId });
+      // Codex can skip the Studio and Quick Replies instructions even on the first Brainstorm turn.
+      const codex = this.#options.provider.backendId === "codex";
+      await agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, codex && providerSessionId !== undefined ? this.#options.role : undefined, codex && this.#options.role === "brainstorm"), idempotencyKey: submissionId });
       this.#prompt.inserted = true;
       this.#follow();
       this.#deliver();

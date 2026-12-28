@@ -155,7 +155,7 @@ export type ReviewReadCommand =
 export type InspectCommand = { type: "repository.inspect"; path: string };
 
 /** Answered by the main process. */
-export type ChooseRepositoryCommand = { type: "repository.choose" };
+export type ChooseRepositoryCommand = { type: "repository.choose"; defaultPath?: string };
 
 type Accepted<Reason extends string> = { status: "accepted" } | { status: "rejected"; reason: Reason };
 export type InspectResult = { status: "found"; path: string; name: string } | { status: "rejected"; reason: RepositoryProblem };
@@ -180,7 +180,7 @@ export interface ReviewResults {
 
 export interface ReviewBridge {
   /** Asks for a folder in a system dialog. */
-  chooseRepository(): Promise<ReviewResults["repository.choose"]>;
+  chooseRepository(defaultPath?: string): Promise<ReviewResults["repository.choose"]>;
   /** The whole list of a project. A path has to be in it already, or come from `chooseRepository`. */
   saveRepositories(projectId: string, paths: string[]): Promise<ReviewResults["repositories.save"]>;
   get(discussionId: string): Promise<ReviewResults["review.get"]>;
@@ -277,9 +277,13 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
   const flag = (value: unknown, name: string) => (typeof value === "boolean" ? value : read.refuse(`Invalid ${name}`));
   const repository = () => ({ discussionId: id("discussionId"), repositoryId: id("repositoryId") });
   switch (input["type"]) {
-    case "repository.choose":
-      read.fields();
-      return { type: "repository.choose" };
+    case "repository.choose": {
+      read.fields("defaultPath");
+      const path = input["defaultPath"];
+      if (path === undefined) return { type: "repository.choose" };
+      if (typeof path !== "string" || !path || path.length > maxPathLength || path.includes("\0")) return read.refuse("Invalid path");
+      return { type: "repository.choose", defaultPath: path };
+    }
     case "repositories.save": {
       read.fields("projectId", "paths");
       const paths = input["paths"];

@@ -161,7 +161,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await page.getByRole("checkbox", { name: "Remove the worktree after a merge" }).scrollIntoViewIfNeeded();
     await octave.screenshot("01-settings");
     await button(page, "Save changes").click();
-    await expect(page.getByRole("dialog", { name: "Project settings" })).toBeHidden();
+    await expect(page.getByText("Changes saved")).toBeVisible();
   });
 
   await test.step("a new implementation starts there, and shows its destination before it starts", async () => {

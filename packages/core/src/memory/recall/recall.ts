@@ -261,7 +261,7 @@ export class Recall {
   }
 }
 
-type KnowledgeCommand = Exclude<MemoryCommand, { type: "memory.save-settings" | "memory.usage" }>;
+type KnowledgeCommand = Exclude<MemoryCommand, { type: "memory.save-settings" | "memory.usage" | "memory.project" }>;
 
 interface Told {
   oldest: number;
