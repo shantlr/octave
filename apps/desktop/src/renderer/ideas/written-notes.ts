@@ -8,8 +8,7 @@ export interface WrittenNote {
   source: IdeaSource | null;
   /** False while a new note has no words yet. */
   isSent: boolean;
-  /** Of the last answer. Words that are on their way keep the state from before. */
-  state: "new" | "saved" | "failed";
+  state: "new" | "saving" | "saved" | "failed";
   saving: Promise<boolean>;
 }
 
@@ -44,7 +43,7 @@ export function writeNote(ideaId: string, projectId: string, text: string, sourc
         () => false,
       )
     : Promise.resolve(true);
-  const note: WrittenNote = { projectId, text, source, isSent, state: before?.state ?? (isKnown ? "saved" : "new"), saving };
+  const note: WrittenNote = { projectId, text, source, isSent, state: isSent ? "saving" : "new", saving };
   put(ideaId, note);
   if (isSent) {
     void saving.then((isSaved) => {
@@ -63,5 +62,8 @@ export async function ensureSaved(ideaId: string): Promise<boolean> {
   const latest = written.get(ideaId)!;
   // More was written while waiting.
   if (latest.saving !== note.saving) return ensureSaved(ideaId);
-  return isSaved || writeNote(ideaId, latest.projectId, latest.text, latest.source, true);
+  if (isSaved) return true;
+  const retry = writeNote(ideaId, latest.projectId, latest.text, latest.source, true);
+  const retried = await retry;
+  return written.get(ideaId)?.saving === retry ? retried : ensureSaved(ideaId);
 }

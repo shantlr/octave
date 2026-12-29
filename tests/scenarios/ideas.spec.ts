@@ -210,6 +210,56 @@ test("a source far up in a long discussion is loaded and found", async ({ lab })
   await octave.quit();
 });
 
+test("Done and the save shortcut finish only saved ideas", async ({ lab }) => {
+  const octave = await lab.open("done");
+  const { page } = octave;
+  await openDiagnostics(octave);
+  await openIdeas(octave);
+  const before = (await workspace(octave)).discussions.length;
+  await write(octave, "Garden plans");
+  await page.keyboard.press("ControlOrMeta+Shift+n");
+  await expect(note(octave)).toBeFocused();
+  await expect(button(octave, "Done")).toBeDisabled();
+  await octave.screenshot("ideas-new");
+  await page.keyboard.press("n");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("Next season");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(note(octave)).toHaveCount(0);
+  const first = rows(octave).first();
+  await expect(first).toContainText("✓ Saved");
+  await expect(first.getByRole("button")).toBeFocused();
+  await first.getByRole("button").click();
+  await expect(note(octave)).toHaveValue("n\nNext season");
+  await note(octave).fill("calendar");
+  await button(octave, "Done").click();
+  await expect(note(octave)).toHaveCount(0);
+  await expect(first).toContainText("calendar");
+  await octave.screenshot("ideas-done");
+  await first.getByRole("button").click();
+  await expect(note(octave)).toBeFocused();
+  await page.mouse.move(0, 0);
+  await octave.screenshot("ideas-edit");
+  for (const text of ["Edited idea", "New thought"]) {
+    if (text === "New thought") await page.keyboard.press("ControlOrMeta+Shift+n");
+    await failNotes(octave, true);
+    await note(octave).fill(text);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(page.getByText("Not saved.", { exact: false })).toBeVisible();
+    await expect(note(octave)).toHaveValue(text);
+    await expect(notes(octave).getByRole("status")).toHaveCount(0);
+    if (text === "Edited idea") await octave.screenshot("ideas-failure");
+    await failNotes(octave, false);
+    await button(octave, "Done").click();
+    await expect(note(octave)).toHaveCount(0);
+    expect((await workspace(octave)).ideas.notes.some(item => item.text === text)).toBe(true);
+  }
+  expect((await workspace(octave)).discussions).toHaveLength(before);
+  await page.keyboard.press("ControlOrMeta+n");
+  await expect(page.getByRole("dialog", { name: "New discussion" })).toBeVisible();
+  await octave.quit();
+});
+
 test("notes start a discussion once, stay after it closes, and start a new one again", async ({ lab }) => {
   const octave = await lab.open("start");
   const { page } = octave;
@@ -221,7 +271,7 @@ test("notes start a discussion once, stay after it closes, and start a new one a
   const { connections } = await octave.controlAgent({ type: "stats" });
   const single = "Phone approvals\n\nI miss requests away from my desk.\n\nHelp me explore this idea.";
 
-  await test.step("one note, with the send shortcut held down", async () => {
+  await test.step("one note, only when explicitly started", async () => {
     await rows(octave).filter({ hasText: "Phone" }).getByRole("button").click();
     await octave.screenshot("54-ideas");
     await note(octave).focus();
@@ -229,6 +279,9 @@ test("notes start a discussion once, stay after it closes, and start a new one a
     for (let press = 0; press < 4; press += 1) await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
     await page.keyboard.up("ControlOrMeta");
+    await expect(note(octave)).toHaveCount(0);
+    await rows(octave).filter({ hasText: "Phone" }).getByRole("button").click();
+    await button(octave, "Start discussion").click();
     await expect(bubbles(octave)).toHaveText([single]);
     await expect(octave.message).toHaveValue("");
     await expect(octave.row("Octave", "Phone approvals")).toHaveAttribute("aria-current", "true");

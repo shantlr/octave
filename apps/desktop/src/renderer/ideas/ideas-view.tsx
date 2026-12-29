@@ -2,13 +2,16 @@ import type { WorkspaceData } from "../workspace-state.ts";
 import { ideaTitle, matchesSearch, type Idea, type Project } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
-import { sendKey } from "../shortcuts.ts";
+import { ariaKeys, isMac, label, send, sendKey } from "../shortcuts.ts";
+import { useShortcuts } from "../ui/keys.ts";
 import { notesOf, pendingOf } from "./ideas-state.ts";
 import { DiscussionLink, Sources } from "./links.tsx";
 import { Suggestions } from "./suggestions.tsx";
 import { NoteEditor } from "./note-editor.tsx";
+import { useWrittenNote } from "./written-notes.ts";
 import type { IdeasControl } from "./use-ideas.ts";
 
+const newIdea = { key: "n", mod: true, shift: true };
 const newId = () => `idea-${crypto.randomUUID()}`;
 
 interface IdeasViewProps {
@@ -30,7 +33,18 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
   const notes = notesOf(workspace.ideas, project.id);
   const [draftId, setDraftId] = useState(newId);
   const [openId, setOpen] = useState(() => ideaId ?? (notes.length ? undefined : draftId));
+  const draft = useWrittenNote(draftId);
   const [tab, setTab] = useState<"inbox" | "suggestions" | "explored">("inbox");
+  const [savedId, setSavedId] = useState<string>();
+  const savedRow = useRef<HTMLButtonElement>(null);
+  useShortcuts("workspace", [{ ...newIdea, editing: true, disabled: coreStopped, run: create }]);
+  useLayoutEffect(() => {
+    if (!savedId) return;
+    savedRow.current?.focus();
+    const timer = setTimeout(() => setSavedId(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [savedId]);
+
   const body = useRef<HTMLDivElement>(null);
   const linked = new Set(workspace.ideas.links.map(link => link.ideaId));
   const discussed = notes.filter(item => linked.has(item.id));
@@ -47,6 +61,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
   }, [openId]);
 
   function browse(next: typeof tab, id?: string) {
+    setSavedId(undefined);
     setTab(next);
     setSearch("");
     setOpen(id);
@@ -77,17 +92,27 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
 
   const editor = openId && (
     <section key="editor" className="idea-page" aria-label="Note">
-      <NoteEditor key={openId} ideaId={openId} projectId={project.id} idea={note} label="Note" placeholder="What do you want to come back to?" autoFocus={!note} disabled={coreStopped} onSubmit={() => void control.start(project.id, [openId])}>
+      <NoteEditor key={openId} ideaId={openId} projectId={project.id} idea={note} label="Note" placeholder="What do you want to come back to?" autoFocus disabled={coreStopped} onSubmit={() => {
+        setOpen(undefined);
+        setSavedId(openId);
+      }}>
         {({ text, status, submit }) => (
           <div className="idea-actions">
-            {note && (
+            {note ? (
               <button className="quiet" disabled={coreStopped} onClick={() => void remove(note)}>
+                Delete
+              </button>
+            ) : (
+              <button className="quiet" disabled={coreStopped || draft?.isSent} onClick={() => setOpen(undefined)}>
                 Delete
               </button>
             )}
             {status}
-            <button className="primary" title={`Start discussion (${sendKey})`} disabled={coreStopped || text.trim() === ""} onClick={submit}>
+            <button className="outline" disabled={coreStopped || text.trim() === ""} onClick={() => void control.start(project.id, [openId])}>
               Start discussion
+            </button>
+            <button className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={coreStopped || text.trim() === ""} onClick={submit}>
+              Done <kbd aria-hidden>{isMac ? "⌘↵" : sendKey}</kbd>
             </button>
           </div>
         )}
@@ -116,8 +141,8 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
         <section className="idea-list" aria-label="Notes">
           <div className="idea-list-top">
             <h1>Ideas</h1>
-            <button className="primary" disabled={coreStopped} onClick={create}>
-              <Icon name="plus" /> New idea
+            <button className="primary" aria-keyshortcuts={ariaKeys(newIdea)} disabled={coreStopped} onClick={create}>
+              <Icon name="plus" /> New idea <kbd aria-hidden>{label(newIdea)}</kbd>
             </button>
           </div>
           <div className="idea-filters">
@@ -138,7 +163,19 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
             <>
               <ul>
                 {(openId && !note ? [undefined, ...found] : found).map(item => {
-                  if (!item) return <li key={openId} role="presentation">{editor}</li>;
+                  if (!item) return (
+                    <li key={openId} className="idea-draft">
+                      <button className="idea-expand" aria-expanded onClick={() => setOpen(undefined)}>
+                        <Icon name="disclosure" />
+                        <span>
+                          <b>{draft?.text.trim() ? ideaTitle(draft.text) : "New idea"}</b>
+                          <small><Icon name="pen" />Personal note</small>
+                        </span>
+                        <small>Today</small>
+                      </button>
+                      {editor}
+                    </li>
+                  );
                   const expanded = item.id === openId;
                   const preview = item.text.trim().replace(/^[^\n]*/, "").trim();
                   const date = new Date(item.createdAt);
@@ -146,14 +183,17 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
                     <li key={item.id} className="idea-row">
                       <div className="idea-summary">
                         <Checkbox label={`Select ${ideaTitle(item.text)}`} checked={control.checked.has(item.id)} onChange={() => control.toggle(item.id)} />
-                        <button className="idea-expand" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : item.id)}>
+                        <button className="idea-expand" ref={savedId === item.id ? savedRow : undefined} aria-expanded={expanded} onClick={() => {
+                          setSavedId(undefined);
+                          setOpen(expanded ? undefined : item.id);
+                        }}>
                           <Icon name="disclosure" />
                           <span>
                             <b>{ideaTitle(item.text)}</b>
                             {!expanded && preview && <span>{preview}</span>}
                             <small><Icon name={item.sources.length ? "comment" : "pen"} />{describeOrigin(item, workspace)}</small>
                           </span>
-                          <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toDateString() === new Date().toDateString() ? "Today" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time>
+                          {savedId === item.id ? <small role="status">✓ Saved</small> : <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toDateString() === new Date().toDateString() ? "Today" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time>}
                         </button>
                       </div>
                       {expanded && editor}

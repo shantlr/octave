@@ -1,5 +1,5 @@
 import { maxMessageLength, type Idea, type IdeaSource } from "@octave/contracts";
-import type { KeyboardEvent, ReactNode } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { isSendShortcut } from "../shortcuts.ts";
 import { ensureSaved, useWrittenNote, writeNote } from "./written-notes.ts";
 
@@ -23,6 +23,7 @@ interface NoteEditorProps {
 
 /** One note that saves itself with every change. Give it the note's ID as its key. */
 export function NoteEditor({ ideaId, projectId, idea, source, initial = "", label, placeholder, autoFocus = false, disabled, onSubmit, children }: NoteEditorProps) {
+  const field = useRef<HTMLTextAreaElement>(null);
   const written = useWrittenNote(ideaId);
   const text = written?.text ?? idea?.text ?? initial;
   const state = written?.state ?? (idea ? "saved" : "new");
@@ -32,12 +33,13 @@ export function NoteEditor({ ideaId, projectId, idea, source, initial = "", labe
     if (disabled || text.trim() === "") return;
     // Also the words that were filled in.
     if (!idea && !written) save(text);
-    if (await ensureSaved(ideaId)) onSubmit();
+    if (await ensureSaved(ideaId) && field.current) onSubmit();
   };
 
   return (
     <>
       <textarea
+        ref={field}
         className="note-text"
         aria-label={label}
         placeholder={placeholder}
@@ -64,7 +66,7 @@ export function NoteEditor({ ideaId, projectId, idea, source, initial = "", labe
               </button>
             </span>
           ) : (
-            <span role="status">{state === "saved" ? "Saved" : "Saves as you type"}</span>
+            <span role="status">{state === "saved" ? "Saved" : state === "saving" ? "Saving…" : "Saves as you type"}</span>
           ),
       })}
     </>
