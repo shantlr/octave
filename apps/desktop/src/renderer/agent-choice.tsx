@@ -1,5 +1,7 @@
 import { configurableAgents, offeredAgents, thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ResendSteerResult, type Run, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult, type UnavailableReason } from "@octave/contracts";
-import { useEffect } from "react";
+import { useEffect, type ComponentProps } from "react";
+import { ClaudeDefault, ModelLogo } from "./model-label.tsx";
+import { isClaudeDefault } from "./model-options.ts";
 import { Select } from "./select.tsx";
 
 const unavailable: Record<UnavailableReason, string> = {
@@ -100,6 +102,13 @@ export function describeAgent({ backends }: AgentCatalog, selection: AgentDefaul
   return [backend.name, ...(modelId === null ? [] : [nameOf(backend.models, modelId)]), ...(thinkingId === null ? [] : [nameOf(thinkingLevelsFor(backend, modelId), thinkingId)])].join(" · ");
 }
 
+/** The same on a closed picker, where Claude's own default is short. */
+export function AgentLabel({ catalog, agent }: { catalog: AgentCatalog; agent: AgentSelection }) {
+  if (agent.modelId === null || !isClaudeDefault(catalog, agent)) return describeAgent(catalog, agent);
+  const backend = catalog.backends.find(({ id }) => id === agent.backendId);
+  return <><ClaudeDefault />{agent.thinkingId !== null && ` · ${backend ? nameOf(thinkingLevelsFor(backend, agent.modelId), agent.thinkingId) : agent.thinkingId}`}</>;
+}
+
 /** Keeps the agents apart from the other choices in the same list. */
 const agentPrefix = "agent:";
 const agentValue = (backendId: string) => `${agentPrefix}${backendId}`;
@@ -152,6 +161,8 @@ export function AgentFields({ label = "Agent", hint, emptySelection, showOptions
       {showOptions && <>
         <Options
           label="Model"
+          icon={backend?.models.length ? <ModelLogo agent={selection!} /> : undefined}
+          shown={backend?.models.length && isClaudeDefault(catalog, selection ?? null) ? <ClaudeDefault /> : undefined}
           options={backend?.models ?? []}
           value={selection?.modelId ?? null}
           fallback={defaultLabel(backend?.models, backend?.defaults.modelId)}
@@ -182,7 +193,7 @@ function emptyLabel(selection: AgentSelection | undefined, status: AgentBackend[
   return status === "available" ? "Not adjustable" : "Not available";
 }
 
-interface OptionsProps {
+interface OptionsProps extends Pick<ComponentProps<typeof Select>, "icon" | "shown"> {
   label: string;
   options: { id: string; name: string; description?: string }[];
   value: string | null;
@@ -191,12 +202,14 @@ interface OptionsProps {
   onChange: (id: string | null) => void;
 }
 
-function Options({ label, options, value, fallback, empty, onChange }: OptionsProps) {
+function Options({ icon, shown, label, options, value, fallback, empty, onChange }: OptionsProps) {
   const isMissing = value !== null && !options.some((option) => option.id === value);
   const isEmpty = options.length === 0 && !isMissing;
   return (
     <Select
       label={label}
+      icon={icon}
+      shown={shown}
       disabled={isEmpty}
       value={value ?? ""}
       options={[

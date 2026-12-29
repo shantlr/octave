@@ -1,6 +1,6 @@
 import type { AgentCatalog } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { modelName, modelOptions, nextPinned } from "../src/renderer/model-options.ts";
+import { isClaudeDefault, modelName, modelOptions, nextPinned } from "../src/renderer/model-options.ts";
 import { Typeahead } from "../src/renderer/typeahead.ts";
 
 const backend = (id: string, models: string[], status: "available" | "unchecked" | "unavailable" = "available", isOff = false): AgentCatalog["backends"][number] => ({
@@ -49,6 +49,15 @@ test("an agent that is off or not ready offers nothing, and its pins wait", () =
 
 test("a choice is named by its model, else by its provider", () => {
   expect([chosen("a", "two"), chosen("a", null), chosen("c", null), chosen("x", null), null].map((agent) => modelName(catalog, agent))).toEqual(["two", "one", "C", "x", undefined]);
+});
+
+test("only the model that Claude offers as its default counts as one, also when no model was chosen", () => {
+  const claude = { backends: [backend("claude-code", ["default", "haiku"]), backend("codex", ["default"])] };
+  const answers = (from: AgentCatalog) => [chosen("claude-code", "default"), chosen("claude-code", null), chosen("claude-code", "haiku"), chosen("codex", "default"), null].map((agent) => isClaudeDefault(from, agent));
+  expect(answers(claude)).toEqual([true, true, false, false, false]);
+  // The default is a named model, or Claude was not asked yet.
+  expect(answers({ backends: [backend("claude-code", ["haiku", "default"])] })).toEqual([true, false, false, false, false]);
+  expect(answers({ backends: [backend("claude-code", [], "unchecked")] })).toEqual([true, false, false, false, false]);
 });
 
 test("the shortcut goes through the pinned models in their order, and past those that cannot be used", () => {

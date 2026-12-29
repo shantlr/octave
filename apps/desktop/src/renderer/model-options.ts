@@ -27,6 +27,12 @@ export function modelName({ backends }: AgentCatalog, agent: AgentDefault) {
   return backend?.models.find(({ id }) => id === (agent.modelId ?? backend.defaults.modelId))?.name ?? backend?.name ?? agent.backendId;
 }
 
+/** Whether this ends up at the model that Claude itself offers as its default, chosen by name or because no model was chosen. */
+export function isClaudeDefault({ backends }: AgentCatalog, agent: AgentDefault) {
+  if (agent?.backendId !== "claude-code") return false;
+  return (agent.modelId ?? backends.find(({ id }) => id === agent.backendId)?.defaults.modelId) === "default";
+}
+
 /** Each model appears once, and only those of agents that are ready and turned on. A pin for a model that nobody offers now is left out, and comes back with its model. */
 export function modelOptions(catalog: AgentCatalog, pins: ModelRef[], chosen: AgentDefault): ModelOptions {
   const groups = offeredAgents(catalog).map(({ id: backendId, name: source, models }) => {

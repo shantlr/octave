@@ -28,6 +28,9 @@ interface CompactTrigger {
 }
 
 interface SelectProps {
+  icon?: ReactNode;
+  /** Takes the place of the name of the chosen option on the closed field. The list keeps that name. */
+  shown?: ReactNode;
   hint?: string | undefined;
   label: string;
   options: (SelectOption | SelectGroup)[];
@@ -44,7 +47,7 @@ const pageSize = 10;
  * A labelled field that offers one choice from a list, after the "select-only combobox" pattern of the ARIA practices.
  * Focus never leaves the button. `aria-activedescendant` tells assistive technology which option the keys are on.
  */
-export function Select({ hint: description, label, options: entries, compact, showDescriptions, value, disabled = false, onChange }: SelectProps) {
+export function Select({ icon, shown, hint: description, label, options: entries, compact, showDescriptions, value, disabled = false, onChange }: SelectProps) {
   const id = useId();
   // The keys move through all options in the order on screen, whatever group they are in.
   const options = entries.flatMap((entry) => ("options" in entry ? entry.options.map((option) => (entry.disabled ? { ...option, disabled: true } : option)) : entry));
@@ -183,8 +186,8 @@ export function Select({ hint: description, label, options: entries, compact, sh
         onKeyDown={onKeyDown}
         onBlur={close}
       >
-        {compact?.icon}
-        <span>{compact?.text ?? options.find((option) => option.value === value)?.label}</span>
+        {compact?.icon ?? icon}
+        <span>{compact?.text ?? shown ?? options.find((option) => option.value === value)?.label}</span>
         {hint && <kbd aria-hidden>{hint}</kbd>}
         <Icon name="down" />
       </button>

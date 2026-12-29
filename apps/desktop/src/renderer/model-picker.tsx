@@ -4,6 +4,8 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, ty
 import { flushSync } from "react-dom";
 import { Icon } from "./controls.tsx";
 import { explainNoAgents } from "./agent-choice.tsx";
+import { ModelLabel, ModelLogo } from "./model-label.tsx";
+import { hasLogo } from "./agent-logo.tsx";
 import { isSameModel, modelName, modelOptions, nextPinned, type ModelOption } from "./model-options.ts";
 import { pickerKeys, pickerPressed, shortcutHint, shortcutKeys } from "./shortcuts.ts";
 import { Typeahead } from "./typeahead.ts";
@@ -12,6 +14,7 @@ import "./model-picker.css";
 interface Props {
   variant?: "compact" | "field";
   label: string;
+  /** Stands in for the logo while there is none. */
   icon?: ReactNode;
   catalog: AgentCatalog;
   pins: ModelRef[];
@@ -51,6 +54,8 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
   const [switched, setSwitched] = useState<object>();
   const inUse = projectDefault?.isChosen ? projectDefault.agent : value;
   const { pinned, current, groups } = modelOptions(catalog, pins, value);
+  const agentName = inUse && catalog.backends.find(({ id }) => id === inUse.backendId)?.name;
+  const inUseName = [...new Set([agentName, modelName(catalog, inUse)])].filter(Boolean).join(" · ");
   const noAgents = explainNoAgents(catalog);
   const isExpanded = expanded ?? pinned.length === 0;
   const landed = value ? pinned.find((option) => isSameModel(option, value)) : undefined;
@@ -213,7 +218,7 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
         role="combobox"
         className={`select ${variant === "compact" ? "compact" : "model-field"}${showsStrip ? " switched" : ""}`}
         aria-label={label}
-        title={`${label} (${shortcutHint(shortcut)})`}
+        title={`${label}${inUseName && `: ${inUseName}`} (${shortcutHint(shortcut)})`}
         data-shortcut={shortcut}
         aria-keyshortcuts={shortcutKeys(shortcut)}
         aria-haspopup="dialog"
@@ -234,8 +239,8 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
           else toggle();
         }}
       >
-        {icon}
-        <span ref={nameOnButton}>{modelName(catalog, inUse) ?? "Choose model"}</span>
+        {inUse && hasLogo(inUse.backendId) ? <ModelLogo agent={inUse} /> : icon}
+        <span ref={nameOnButton}><ModelLabel catalog={catalog} agent={inUse} /></span>
         {variant === "compact" && <kbd aria-hidden>{shortcutHint(shortcut)}</kbd>}
         <Icon name="down" />
       </button>

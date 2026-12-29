@@ -41,6 +41,8 @@ export class FakeClaude {
   holdModeChange?: () => void;
   /** Without an account, as for someone who never used Claude Code. */
   isSignedIn = true;
+  /** What else it says about its default model, such as another name or its effort levels. */
+  defaultModel: Frame = {};
   /** Never says who is signed in. */
   isSilent = false;
   /** Works with a key, which costs extra. */
@@ -106,7 +108,7 @@ export class FakeClaude {
           // The SDK ends the session when Claude Code does not confirm what the request carried.
           ...Object.fromEntries(Object.entries(applied).flatMap(([name, answer]) => (request[name] === undefined ? [] : [[answer, true]]))),
           commands: [],
-          models: [{ value: "default", resolvedModel: model, displayName: "Default", description: "", supportsAutoMode: true }, { value: "haiku", resolvedModel: model, displayName: "Haiku", description: "", supportsAutoMode: true }],
+          models: [{ value: "default", resolvedModel: model, displayName: "Default", description: "", supportsAutoMode: true, ...this.defaultModel }, { value: "haiku", resolvedModel: model, displayName: "Haiku", description: "", supportsAutoMode: true }],
           account: this.isSilent || this.usesKey ? {} : this.isSignedIn ? { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" } : {},
           output_style: "default",
           available_output_styles: ["default"],

@@ -1,6 +1,7 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import type { AgentDefault } from "@octave/contracts";
-import { AgentFields, describeAgent } from "../agent-choice.tsx";
+import { ModelLogo } from "../model-label.tsx";
+import { AgentFields, AgentLabel } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
 import { Popover } from "./popover.tsx";
 
@@ -17,7 +18,8 @@ export function AgentPicker({ label, agent, disabled, missing, children, ...fiel
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className={missing ? "quiet agent missing" : "quiet agent"} aria-label={label} popoverTarget={id} disabled={disabled}>
-      <span>{agent ? describeAgent(fields.catalog, agent) : "Choose an agent"}</span>
+      <ModelLogo agent={agent} />
+      <span>{agent ? <AgentLabel catalog={fields.catalog} agent={agent} /> : "Choose an agent"}</span>
       <Icon name="down" />
     </button>
     <Popover id={id} className="popover agent-popover" onToggle={event => {
