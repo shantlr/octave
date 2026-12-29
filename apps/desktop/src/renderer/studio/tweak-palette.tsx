@@ -39,30 +39,8 @@ function useTweakedPage({ revision, control, frame }: PaletteProps) {
 export function TweakPalette(props: PaletteProps) {
   const { revision, label, control, disabled } = props;
   useTweakedPage(props);
-  const show = useRef<HTMLButtonElement>(null);
-  const isShown = !control.isHidden && !control.isOriginal(revision);
-  const wasShown = useRef(isShown);
-  useEffect(() => {
-    // The button that had the focus went away with the palette.
-    if (wasShown.current && !isShown && document.activeElement === document.body) show.current?.focus({ preventScroll: true });
-    wasShown.current = isShown;
-  }, [isShown]);
-
-  if (isShown) return <Palette revision={revision} label={label} control={control} disabled={disabled} />;
-  return (
-    <button
-      ref={show}
-      type="button"
-      className="outline tweaks-show"
-      onClick={() => {
-        control.showOriginal(revision, false);
-        control.setHidden(false);
-        control.setCollapsed(false);
-      }}
-    >
-      Tweak design
-    </button>
-  );
+  if (control.isHidden || control.isOriginal(revision)) return null;
+  return <Palette revision={revision} label={label} control={control} disabled={disabled} />;
 }
 
 function Palette({ revision, label, control, disabled }: Omit<PaletteProps, "frame">) {
@@ -71,7 +49,16 @@ function Palette({ revision, label, control, disabled }: Omit<PaletteProps, "fra
   const groups = useRef<HTMLDivElement>(null);
   const grab = useRef<{ x: number; y: number }>(undefined);
   const groupsId = useId();
-  useShortcuts(palette, [{ key: "Escape", editing: true, run: () => control.setHidden(true) }]);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (document.activeElement === control.launcher.current) closeButton.current?.focus({ preventScroll: true });
+  }, [control.launcher]);
+
+  function hide() {
+    control.setHidden(true);
+    control.launcher.current?.focus({ preventScroll: true });
+  }
+  useShortcuts(palette, [{ key: "Escape", editing: true, run: hide }]);
 
   /** The place that the person chose stays, so the palette returns to it when there is room again. */
   const put = () => {
@@ -139,7 +126,7 @@ function Palette({ revision, label, control, disabled }: Omit<PaletteProps, "fra
         <button type="button" className="quiet tweaks-fold" title={isCollapsed ? "Expand tweaks" : "Collapse tweaks"} aria-label={isCollapsed ? "Expand tweaks" : "Collapse tweaks"} aria-expanded={!isCollapsed} aria-controls={groupsId} onClick={toggle}>
           <Icon name="down" />
         </button>
-        <button type="button" className="quiet" title="Hide tweaks" aria-label="Hide tweaks" onClick={() => control.setHidden(true)}>
+        <button ref={closeButton} type="button" className="quiet" title="Hide tweaks" aria-label="Hide tweaks" onClick={hide}>
           <Icon name="close" />
         </button>
       </header>

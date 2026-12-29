@@ -40,9 +40,10 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
   }, [revision.id]);
 
   const { tweaks } = control;
-  const parts = tweaks.views(revision);
+  const parts = revision.studio ? tweaks.views(revision) : [];
   if (count < 2 && parts.length === 0) return null;
   const isOriginal = tweaks.isOriginal(revision);
+  const isShown = !tweaks.isHidden && !isOriginal;
   const settled = parts.filter(({ isCommitted }) => isCommitted).length;
   const tab = (version: DesignRevision, open: () => void) => {
     const label = designs.label(version);
@@ -69,6 +70,26 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
       </nav>}
       {parts.length > 0 && (
         <div className="tweak-actions">
+          <button
+            ref={tweaks.launcher}
+            type="button"
+            className="outline tweaks-show"
+            aria-expanded={isShown}
+            onClick={() => {
+              tweaks.setHidden(isShown);
+              if (!isShown) {
+                tweaks.showOriginal(revision, false);
+                tweaks.setCollapsed(false);
+              }
+            }}
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" fill="white" strokeWidth="1.5">
+              <path d="M1 5H15M1 11H15" />
+              <circle cx="5" cy="5" r="2" />
+              <circle cx="11" cy="11" r="2" />
+            </svg>
+            Tweak design
+          </button>
           <button type="button" className="outline" aria-pressed={isOriginal} onClick={() => tweaks.showOriginal(revision, !isOriginal)}>
             {isOriginal ? "Back to edits" : "Show original"}
           </button>

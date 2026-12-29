@@ -172,11 +172,15 @@ test("a person mixes alternatives and sliders in a palette that stays out of the
     await expect(studio(octave).getByText("Viewing original")).toBeVisible();
     await inStudio(octave, "Tweak design").click();
     await expect.poll(() => css(octave, "h1", "fontSize")).toBe("34px");
+    await expect(inPalette(octave, "Hide tweaks")).toBeFocused();
     await inPalette(octave, "Hide tweaks").press("Escape");
     await expect(palette(octave)).toHaveCount(0);
     await expect(inStudio(octave, "Tweak design")).toBeFocused();
     expect(await css(octave, "h1", "fontSize")).toBe("34px");
+    await expect(studio(octave).locator(".tweak-actions button")).toHaveText(["Tweak design", "Show original", "Reset drafts"]);
     await octave.screenshot("tweaks-5-hidden");
+    await page(octave).getByRole("button", { name: "Save template" }).click();
+    await expect(page(octave).getByRole("button", { name: "Saved" })).toBeVisible();
     await inStudio(octave, "Tweak design").click();
     await slider(octave, "Header, Title size").press("Escape");
     await expect(palette(octave)).toHaveCount(0);
@@ -204,6 +208,9 @@ test("a person mixes alternatives and sliders in a palette that stays out of the
       await expect.poll(() => least(octave)).toBeGreaterThanOrEqual(6);
       await slider(octave, "Names, Font size").scrollIntoViewIfNeeded();
       await expect(slider(octave, "Names, Font size")).toBeInViewport({ ratio: 1 });
+      for (const action of ["Tweak design", "Show original", "Reset drafts"]) {
+        await expect(inStudio(octave, action)).toBeInViewport({ ratio: 1 });
+      }
       await octave.screenshot(`tweaks-6-${width}`);
     }
     await resize(octave, 1500, 900);
@@ -289,6 +296,7 @@ test("one part is committed and another one goes back to the agent, while the re
     await send(again, "Go on");
     await expect(studio(again).getByRole("alert")).toContainText("projects/v1 (tweaks)");
     await expect(palette(again)).toHaveCount(0);
+    await expect(inStudio(again, "Tweak design")).toHaveCount(0);
     await expect(page(again).getByRole("heading", { name: "Projects" })).toBeVisible();
   });
 });

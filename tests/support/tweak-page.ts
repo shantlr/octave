@@ -32,4 +32,5 @@ button { padding: 9px 13px; border: 0; border-radius: 8px; font: inherit; font-w
 [data-tweak-status=outline] .badge { background: white; border: 1px solid #dfe4e6; color: #535d64; border-radius: 6px }
 </style></head><body><main><div class="top" data-label="Project header"><h1>Projects</h1><button onclick="this.textContent='Clicked'">＋ New project</button></div>
 ${rows}
+<button style="position:fixed;bottom:10px;right:10px" onclick="this.textContent='Saved'">Save template</button>
 </main><script>let changes = 0; addEventListener("tweak", () => { document.body.dataset.changes = ++changes; });</script></body></html>`;

@@ -44,6 +44,7 @@ export function useTweaks(commits: TweakCommit[] | undefined, send: Send) {
   /** Changes with every move of the pointer, so it is not part of the state. It starts at the lower right. */
   const place = useRef<PalettePlace>({ x: Infinity, y: Infinity });
   const scroll = useRef(0);
+  const launcher = useRef<HTMLButtonElement>(null);
 
   const change = (key: string, next: Draft) => {
     latest.current = { ...latest.current, [key]: { ...latest.current[key], ...next } };
@@ -90,6 +91,7 @@ export function useTweaks(commits: TweakCommit[] | undefined, send: Send) {
     setHidden: setIsHidden,
     isCollapsed,
     setCollapsed: setIsCollapsed,
+    launcher,
     place,
     scroll,
   };
