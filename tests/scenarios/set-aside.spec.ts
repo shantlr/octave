@@ -66,39 +66,199 @@ async function fitAll(octave: Instance) {
   await octave.page.waitForTimeout(250);
 }
 
-test("set-aside tabs stay struck through in place until brought back", async ({ lab }) => {
-  const octave = await lab.open("aside-tabs");
-  await withPages(octave, [
-    ...separatePages,
-    { ...separatePages[0]!, path: "a-wide/v2", parent: "a-wide/v1", title: "Wide second" },
-    { ...separatePages[0]!, path: "a-wide/v3", parent: "a-wide/v2", title: "Wide third" },
-    { ...separatePages[1]!, path: "d-list/v1", title: "List" },
-  ]);
-  await fitAll(octave);
-  await inStudio(octave, "Set aside B1").click();
-  await inStudio(octave, "Set aside C1").click();
-  await openCard(octave, "D1");
-  const tabs = studio(octave).getByRole("navigation", { name: "Design versions" }).getByRole("button");
-  const order = ["A1", "A2", "A3", "B1", "C1", "D1"];
-  await expect(tabs).toHaveText(order);
-  await expect(tab(octave, "D1")).toHaveAttribute("aria-current", "true");
-  const selectedColor = await tab(octave, "D1").evaluate((button) => (globalThis as any).getComputedStyle(button).color as string);
-  const b = tab(octave, "B1, set aside");
-  const c = tab(octave, "C1, set aside");
-  await expect(b).toHaveCSS("text-decoration-line", "line-through");
-  await expect(c).toHaveCSS("text-decoration-line", "line-through");
-  await octave.screenshot("tabs-d1");
+const strip = (octave: Instance) => studio(octave).getByRole("navigation", { name: "Design versions" });
+const places = (octave: Instance) => strip(octave).locator(":scope > button");
+const popup = (octave: Instance) => strip(octave).getByRole("group", { name: /set aside$/ });
+const setAside = (octave: Instance, titles: string[], isSetAside = true) => octave.page.evaluate(async ([titles, isSetAside]) => {
+  const { octave } = globalThis as unknown as Window;
+  for (const { id, title } of (await octave.getWorkspace()).designs.revisions) if (titles.includes(title)) await octave.designs.setAside(id, isSetAside);
+}, [titles, isSetAside] as const);
+/** Names such as "a1", which are their titles as well. The letters have to follow each other. */
+const versionPages = (names: string[]) => names.map((name) => {
+  const [letter, number] = [name[0]!, Number(name.slice(1))];
+  return { path: `${letter}-page/v${number}`, title: name, html: `<!doctype html><title>${name}</title><h1>${name}</h1>`, ...(number > 1 && { parent: `${letter}-page/v${number - 1}` }) };
+});
+/** Away from the row and from the popup. */
+const moveAway = (octave: Instance) => studio(octave).getByRole("heading", { level: 2 }).hover();
 
-  await b.click();
-  await expect(b).toHaveAttribute("aria-current", "true");
-  await expect(b).toHaveCSS("text-decoration-line", "line-through");
-  await expect(b).toHaveCSS("color", selectedColor);
-  await octave.screenshot("tabs-b1");
-  await inStudio(octave, "Bring back B1").click();
-  await expect(tab(octave, "B1")).toHaveCSS("text-decoration-line", "none");
-  await expect(c).toHaveCSS("text-decoration-line", "line-through");
-  await expect(tabs).toHaveText(order);
-  await octave.screenshot("tabs-restored");
+const asideNames = ["A1", "A2", "A3", "B1", "C1", "D1", "D2", "E1"];
+
+/** Two runs with an approved, a single set-aside and other versions around them. G1 is open. */
+async function withRuns(octave: Instance) {
+  await withPages(octave, versionPages(["a1", "a2", "a3", "b1", "c1", "d1", "d2", "e1", "e2", "f1", "g1", "h1", "h2", "h3", "i1"]));
+  await setAside(octave, [...asideNames, "F1", "H2", "H3"].map((name) => name.toLowerCase()));
+  await fitAll(octave);
+  await openCard(octave, "E2");
+  await inStudio(octave, "Approve E2").click();
+  await tab(octave, "G1").click();
+  return { group: tab(octave, "8 set aside, A1 through E1"), second: tab(octave, "2 set aside, H2 through H3") };
+}
+
+test("neighboring set-aside versions share one place that the pointer opens", async ({ lab }) => {
+  const octave = await lab.open("aside-groups");
+  const { keyboard } = octave.page;
+  const { group, second } = await withRuns(octave);
+
+  await test.step("the runs are collapsed, and everything else stays in its place", async () => {
+    await expect(places(octave)).toHaveText(["•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    await expect(tab(octave, "E2, approved").locator("svg")).toBeVisible();
+    await expect(tab(octave, "F1, set aside")).toHaveCSS("text-decoration-line", "line-through");
+    await expect(popup(octave)).toHaveCount(0);
+    await moveAway(octave);
+    await octave.screenshot("group-1-collapsed");
+  });
+
+  await test.step("the pointer opens a group for as long as it stays", async () => {
+    await group.hover();
+    await expect(popup(octave)).toContainText("8 set aside");
+    await expect(popup(octave).getByRole("button")).toHaveText(asideNames);
+    for (const item of await popup(octave).getByRole("button").all()) await expect(item).toHaveCSS("text-decoration-line", "line-through");
+    await octave.screenshot("group-2-hover");
+    await popup(octave).getByRole("button", { name: "C1, set aside" }).hover();
+    await octave.page.waitForTimeout(400);
+    await expect(popup(octave)).toBeVisible();
+    await second.hover();
+    await expect(popup(octave).getByRole("button")).toHaveText(["H2", "H3"]);
+    await octave.screenshot("group-3-second");
+    // The popup lies over the page, so the pointer goes straight from one to the other.
+    const page = (await studio(octave).locator(".preview").boundingBox())!;
+    await octave.page.mouse.move(page.x + 20, page.y + 100);
+    await expect(popup(octave)).toHaveCount(0);
+  });
+
+  await test.step("a click keeps it open until a click elsewhere, also one into the page", async () => {
+    await group.click();
+    await moveAway(octave);
+    await octave.page.waitForTimeout(400);
+    await expect(popup(octave)).toBeVisible();
+    await second.hover();
+    await expect(popup(octave).getByRole("button")).toHaveText(asideNames);
+    await studio(octave).getByRole("heading", { level: 2 }).click();
+    await expect(popup(octave)).toHaveCount(0);
+    await group.click();
+    await expect(popup(octave)).toBeVisible();
+    await group.click();
+    await expect(popup(octave)).toHaveCount(0);
+    await group.click();
+    await expect(popup(octave)).toBeVisible();
+    const page = (await studio(octave).locator(".preview").boundingBox())!;
+    await octave.page.mouse.click(page.x + 20, page.y + 100);
+    await expect(popup(octave)).toHaveCount(0);
+    // The page has the keyboard now, and keeps it while the pointer looks into a group.
+    await octave.page.frameLocator('iframe[title="Preview of G1"]').getByRole("heading").click();
+    await expect.poll(() => octave.page.evaluate(() => (globalThis as any).document.activeElement.tagName as string)).toBe("IFRAME");
+    await group.hover();
+    await expect(popup(octave)).toBeVisible();
+    await keyboard.press("Escape");
+    await expect(popup(octave)).toHaveCount(0);
+    await expect(studio(octave)).toBeVisible();
+  });
+
+  await test.step("it fades both ways, and not at all with reduced motion", async () => {
+    // Watched inside the page, because it takes less time than a call from here.
+    const opacities = () => octave.page.evaluate(async () => {
+      const { document, getComputedStyle, requestAnimationFrame } = globalThis as any;
+      const button = document.querySelector(".aside-group");
+      const element = button.nextElementSibling;
+      const seen: number[][] = [];
+      for (const _ of ["in", "out"]) {
+        button.click();
+        const steps: number[] = [];
+        for (const start = performance.now(); performance.now() - start < 300; await new Promise(requestAnimationFrame)) if (getComputedStyle(element).display !== "none") steps.push(Number(getComputedStyle(element).opacity));
+        seen.push(steps.filter((value) => value > 0 && value < 1));
+      }
+      return seen;
+    });
+    await moveAway(octave);
+    const [fadeIn, fadeOut] = await opacities();
+    expect(fadeIn!.length).toBeGreaterThan(0);
+    expect(fadeOut!.length).toBeGreaterThan(0);
+    await octave.page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await opacities()).toEqual([[], []]);
+  });
+});
+
+test("a set-aside version leaves its group while it is chosen, also with the keyboard", async ({ lab }) => {
+  const octave = await lab.open("aside-chosen");
+  const { keyboard } = octave.page;
+  const { group } = await withRuns(octave);
+
+  await test.step("the keyboard opens it, goes in, and comes back with Escape", async () => {
+    await moveAway(octave);
+    await tab(octave, "E2, approved").focus();
+    await keyboard.press("Shift+Tab");
+    await expect(group).toBeFocused();
+    await expect(popup(octave)).toBeVisible();
+    await keyboard.press("Escape");
+    await expect(popup(octave)).toHaveCount(0);
+    await expect(group).toBeFocused();
+    await keyboard.press("Enter");
+    await expect(popup(octave).getByRole("button", { name: "A1, set aside" })).toBeFocused();
+    await keyboard.press("Tab");
+    await expect(popup(octave).getByRole("button", { name: "A2, set aside" })).toBeFocused();
+    await octave.screenshot("group-4-keyboard");
+    await keyboard.press("Escape");
+    await expect(popup(octave)).toHaveCount(0);
+    await expect(group).toBeFocused();
+    await keyboard.press("Tab");
+    await expect(tab(octave, "E2, approved")).toBeFocused();
+    await keyboard.press("Shift+Tab");
+    await expect(popup(octave)).toBeVisible();
+    await keyboard.press("ArrowUp");
+    await expect(popup(octave).getByRole("button", { name: "A1, set aside" })).toBeFocused();
+    await tab(octave, "G1").focus();
+    await expect(popup(octave)).toHaveCount(0);
+  });
+
+  await test.step("a chosen version stands in its place, and goes back when another one is chosen", async () => {
+    await group.click();
+    await popup(octave).getByRole("button", { name: "C1, set aside" }).click();
+    await expect(popup(octave)).toHaveCount(0);
+    await expect(places(octave)).toHaveText(["•••", "C1", "•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    const chosen = tab(octave, "C1, set aside");
+    await expect(chosen).toHaveAttribute("aria-current", "true");
+    await expect(chosen).toHaveCSS("text-decoration-line", "line-through");
+    await expect(chosen).toBeFocused();
+    await moveAway(octave);
+    await octave.screenshot("group-5-selected");
+    await tab(octave, "3 set aside, D1 through E1").hover();
+    await expect(popup(octave).getByRole("button")).toHaveText(["D1", "D2", "E1"]);
+    await tab(octave, "4 set aside, A1 through B1").click();
+    await popup(octave).getByRole("button", { name: "A2, set aside" }).click();
+    await expect(places(octave)).toHaveText(["A1", "A2", "•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    await tab(octave, "G1").click();
+    await expect(places(octave)).toHaveText(["•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    expect(await asideTitles(octave)).toHaveLength(11);
+  });
+
+  await test.step("a group follows what is brought back, also while it is open", async () => {
+    await group.click();
+    await setAside(octave, ["b1"], false);
+    await expect(places(octave)).toHaveText(["•••", "B1", "•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    await expect(popup(octave).getByRole("button")).toHaveText(["A1", "A2", "A3"]);
+    await keyboard.press("Escape");
+    await setAside(octave, ["h2"], false);
+    await expect(places(octave)).toHaveText(["•••", "B1", "•••", "E2", "F1", "G1", "H1", "H2", "H3", "I1"]);
+  });
+
+  await test.step("in the narrowest pane, the popup stays inside the window and points at its group", async () => {
+    await setAside(octave, ["b1"]);
+    await octave.page.evaluate(() => (globalThis as unknown as Window).octave.designs.savePaneWidth(280));
+    await octave.page.reload();
+    await octave.row("Octave", "Agent diagnostics").click();
+    await openStudio(octave);
+    await paneSettled(octave.page);
+    await fitAll(octave);
+    await openCard(octave, "G1");
+    const group = tab(octave, "8 set aside, A1 through E1");
+    await group.click();
+    await octave.page.waitForTimeout(200);
+    const [box, pane, own] = [(await popup(octave).boundingBox())!, (await studio(octave).boundingBox())!, (await group.boundingBox())!];
+    expect(box.x).toBeGreaterThanOrEqual(pane.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width);
+    expect(box.y + box.height).toBeLessThan(own.y);
+    await octave.screenshot("group-6-narrow");
+  });
 });
 
 test("a person sets variants aside and brings them back from cards, previews and the full preview", async ({ lab }) => {

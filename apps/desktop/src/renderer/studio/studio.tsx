@@ -28,7 +28,12 @@ interface StudioProps {
 export function Studio({ discussion: { id, title }, control, coreStopped }: StudioProps) {
   const workspace = useWorkspaceFields(({ designs, designComments }) => ({ designs, designComments }));
   const pane = useRef<HTMLElement>(null);
-  useFrameEscape(pane, () => { if (isOver(pane.current!) && !document.querySelector("dialog[open]")) control.close(id); });
+  useFrameEscape(pane, () => {
+    // The pointer can open one while the page keeps the focus.
+    const popover = pane.current!.querySelector<HTMLElement>(":popover-open");
+    if (popover) popover.hidePopover();
+    else if (isOver(pane.current!) && !document.querySelector("dialog[open]")) control.close(id);
+  });
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const invalid = workspace.designs.invalidStudioPaths?.[id];
   const view = control.view(id);
