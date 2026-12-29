@@ -1,7 +1,6 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { useEffect, useState } from "react";
-import { resolveAgent, type NotificationSettings, type AgentDefault, type Discussion, type Project } from "@octave/contracts";
-import { describeAgent } from "./agent-choice.tsx";
+import { type NotificationSettings, type AgentDefault, type Discussion, type Project } from "@octave/contracts";
 import { AgentSettingsPage } from "./agent-settings.tsx";
 import { Checkbox, Dialog, Icon, Tile } from "./controls.tsx";
 import { MemorySettingsPage } from "./knowledge/memory-settings.tsx";
@@ -10,7 +9,7 @@ import { isUpdateAvailable, shortRevision } from "./updates/update-words.ts";
 import { UpdatesPage } from "./updates/updates-page.tsx";
 import type { UpdatesControl } from "./updates/use-updates.ts";
 
-export type SettingsPage = { section: "storage" } | { section: "notifications" } | { section: "agents" } | { section: "memory" } | { section: "updates" } | { section: "projects"; projectId?: string };
+export type SettingsPage = { section: "storage" } | { section: "notifications" } | { section: "agents" } | { section: "memory" } | { section: "updates" } | { section: "projects" };
 
 interface SettingsProps {
   revision: string | undefined;
@@ -24,16 +23,11 @@ interface SettingsProps {
   onClose: () => void;
   onDefaultAgent: (agent: AgentDefault) => void;
   onNewProject: () => void;
-  onEditProject: (project: Project) => void;
-  onNewDiscussion: (projectId: string) => void;
-  onOpen: (discussionId: string) => void;
-  onReopen: (discussionId: string) => void;
-  onIdeas: (projectId: string) => void;
+  onProject: (projectId: string) => void;
 }
 
 export function Settings(props: SettingsProps) {
   const { page, workspace, problem, updates, onPage, onClose, onDefaultAgent } = props;
-  const project = page.section === "projects" ? workspace.projects.find(({ id }) => id === page.projectId) : undefined;
 
   return (
     <Dialog label="Settings" className="settings" onClose={onClose}>
@@ -62,14 +56,13 @@ export function Settings(props: SettingsProps) {
         )}
         {props.revision && <small className="build-revision">Build {shortRevision(props.revision)}</small>}
       </nav>
-      <div className="settings-page" key={`${page.section} ${project?.id}`}>
+      <div className="settings-page" key={page.section}>
         {page.section === "storage" && <StorageSettingsPage timing={workspace.cleanupTiming} disabled={props.coreStopped} />}
         {page.section === "updates" && updates && <UpdatesPage updates={updates} />}
         {page.section === "notifications" && <Notifications />}
         {page.section === "memory" && <MemorySettingsPage workspace={workspace} memoryVersion={props.memoryVersion} disabled={props.coreStopped} />}
         {page.section === "agents" && <AgentSettingsPage workspace={workspace} disabled={props.coreStopped} onDefaultAgent={onDefaultAgent} />}
-        {page.section === "projects" && !project && <ProjectList {...props} />}
-        {project && <ProjectPage {...props} project={project} />}
+        {page.section === "projects" && <ProjectList {...props} />}
         <p role="alert">{problem}</p>
       </div>
     </Dialog>
@@ -119,11 +112,10 @@ function Notifications() {
 
 const isIn = (project: Project) => (discussion: Discussion) => discussion.homeProjectId === project.id || discussion.linkedProjectIds.includes(project.id);
 
-function ProjectList({ workspace, onPage, onNewProject }: SettingsProps) {
+function ProjectList({ workspace, onProject, onNewProject }: SettingsProps) {
   return (
     <>
       <h2>Projects</h2>
-      <p className="lead">The sidebar shows only projects with an open discussion. All of them are here.</p>
       <button className="outline" onClick={onNewProject}>
         <Icon name="plus" /> New project
       </button>
@@ -132,7 +124,7 @@ function ProjectList({ workspace, onPage, onNewProject }: SettingsProps) {
           const count = workspace.discussions.filter(isIn(project)).filter(({ closedAt }) => closedAt === null).length;
           return (
             <li key={project.id}>
-              <button onClick={() => onPage({ section: "projects", projectId: project.id })}>
+              <button onClick={() => onProject(project.id)}>
                 <Tile {...project} />
                 <span className="name">{project.name}</span>
                 <small>{count === 0 ? "Nothing open" : `${count} open`}</small>
@@ -145,51 +137,7 @@ function ProjectList({ workspace, onPage, onNewProject }: SettingsProps) {
   );
 }
 
-function ProjectPage({ project, workspace, onPage, onEditProject, onNewDiscussion, onOpen, onReopen, onIdeas }: SettingsProps & { project: Project }) {
-  const discussions = workspace.discussions.filter(isIn(project));
-  const open = discussions.filter(({ closedAt }) => closedAt === null);
-  const agent = resolveAgent(workspace, project, { agent: null });
-  return (
-    <>
-      <button className="quiet back" onClick={() => onPage({ section: "projects" })}>
-        <Icon name="back" /> All projects
-      </button>
-      <h2 className="project-title">
-        <Tile {...project} />
-        <span>{project.name}</span>
-      </h2>
-      <p className="lead">
-        {describeAgent(workspace.catalog, agent)} · {project.agentOverride ? "Set for this project" : "Global default"}
-      </p>
-      <div className="row-actions">
-        <button className="primary" onClick={() => onNewDiscussion(project.id)}>
-          New discussion
-        </button>
-        <button className="outline" onClick={() => onEditProject(project)}>
-          Edit project
-        </button>
-        <button className="outline" onClick={() => onIdeas(project.id)}>
-          Ideas
-        </button>
-      </div>
-      <h3>Open</h3>
-      {open.length === 0 && <p className="none">No open discussions.</p>}
-      <ul className="rows">
-        {open.map(({ id, title }) => (
-          <li key={id}>
-            <button onClick={() => onOpen(id)}>
-              <span className="name">{title}</span>
-              <small>Open</small>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <ProjectHistory project={project} workspace={workspace} onReopen={onReopen} />
-    </>
-  );
-}
-
-export function ProjectHistory({ project, workspace, onReopen }: Pick<SettingsProps, "workspace" | "onReopen"> & { project: Project }) {
+export function ProjectHistory({ project, workspace, onReopen }: { workspace: WorkspaceData; project: Project; onReopen: (id: string) => void }) {
   const closed = workspace.discussions.filter(isIn(project)).filter(({ closedAt }) => closedAt !== null).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!));
   return (
     <>

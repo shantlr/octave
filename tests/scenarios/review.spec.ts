@@ -5,6 +5,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { delayNextComment } from "../support/comment-save.ts";
 import { paneSettled } from "../support/right-pane.ts";
 import { cardPath, changedCard, createApp, picture } from "../support/review-demo.ts";
 
@@ -23,27 +24,18 @@ async function openProjectSettings({ page }: Instance, project: string) {
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Projects", exact: true }).click();
   await settings.getByRole("button", { name: project }).click();
-  await settings.getByRole("button", { name: "Edit project" }).click();
-  return page.getByRole("dialog", { name: "Project settings" });
+  await expect(settings).toHaveCount(0);
+  return page.getByRole("form", { name: "Project settings" });
 }
 
 async function addRepositories(octave: Instance, project: string, ...paths: string[]) {
-  const dialog = await openProjectSettings(octave, project);
+  const form = await openProjectSettings(octave, project);
   for (const path of paths) {
     await pick(octave, path);
-    await dialog.getByRole("button", { name: "Add repository…" }).click();
-    await expect(dialog.getByRole("region", { name: "Repositories" }).getByText(path, { exact: true })).toBeVisible();
+    await form.getByRole("button", { name: "Add repository" }).click();
+    await expect(form.getByLabel("Repository path").last()).toHaveValue(path);
   }
-  await saveProject(octave);
-}
-
-/** Back to the discussion, where no dialog covers it. */
-async function saveProject({ page }: Instance) {
-  const dialog = page.getByRole("dialog", { name: "Project settings" });
-  await dialog.getByRole("button", { name: "Save changes" }).click();
-  await expect(dialog).toBeHidden();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await octave.row("Octave", "Agent diagnostics").click();
 }
 
 const reviewButton = (octave: Instance) => octave.page.getByRole("button", { name: "Review code" });
@@ -122,7 +114,7 @@ test("a repository is optional, joins a project in its settings, and is never wr
   await test.step("a folder without Git, a cancelled dialog and a repeated folder add nothing", async () => {
     const dialog = await openProjectSettings(octave, "Octave");
     const list = dialog.getByRole("region", { name: "Repositories" });
-    const add = dialog.getByRole("button", { name: "Add repository…" });
+    const add = dialog.getByRole("button", { name: "Add repository" });
     await pick(octave, lab.root);
     await add.click();
     await expect(list.getByRole("alert")).toHaveText("This folder is not a Git working tree.");
@@ -132,14 +124,14 @@ test("a repository is optional, joins a project in its settings, and is never wr
     // A folder inside leads to its checkout.
     await pick(octave, join(root, "src/lib"));
     await add.click();
-    await expect(list.getByRole("listitem")).toHaveText([`app${root}Save first. Then you can choose here how finished work is merged.`]);
+    await expect(list.getByLabel("Repository path")).toHaveValue(root);
     await add.click();
     await expect(list.getByRole("alert")).toHaveText("This repository is in the list already.");
     await pick(octave, second);
     await add.click();
-    await expect(list.getByRole("listitem")).toHaveCount(2);
+    await expect(list.getByLabel("Repository path")).toHaveCount(2);
     await octave.screenshot("01-project-settings");
-    await saveProject(octave);
+    await octave.row("Octave", "Agent diagnostics").click();
   });
 
   await test.step("a review looks at one of several, and names what it cannot show", async () => {
@@ -946,8 +938,8 @@ test("a file without permission and an empty project say what is wrong", async (
   await expect(banner(page)).toContainText("This file changed on disk.");
 
   const dialog = await openProjectSettings(octave, "Octave");
-  await dialog.getByRole("button", { name: "Remove repository app" }).click();
-  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await dialog.getByRole("button", { name: "Remove repository" }).click();
+  await octave.row("Octave", "Agent diagnostics").click();
   await expect(page.getByRole("heading", { name: "No repository in this project" })).toBeVisible();
   await octave.page.keyboard.press("Escape");
   await expect(reviewButton(octave)).toHaveCount(0);
@@ -961,14 +953,26 @@ test("project page confirms typed paths and checks picked folders for Git and du
   const { page } = octave;
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Octave").click();
+  await pick(octave, lab.root);
   await button("Add repository").click();
-  const path = page.getByLabel("Repository path").last();
+  await expect(page.getByRole("alert")).toContainText("not a Git working tree");
+  const other = createApp(join(lab.root, "other"));
+  const fail = await delayNextComment(octave, "repositories.save");
+  await pick(octave, other);
+  await button("Add repository").click();
+  const path = page.getByLabel("Repository path");
+  await expect(path).toHaveValue(other);
+  await fail();
+  await expect(page.getByRole("alert")).toContainText("repository list");
+  await page.getByRole("radio", { name: "Pink" }).check();
+  await button("Retry").click();
+  await expect(page.getByText("✓ Saved")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Pink" })).toBeChecked();
+  await pick(octave, undefined);
   await path.fill("~/work/example");
   await octave.screenshot("project-path");
-  await pick(octave, lab.root);
-  await button("Browse…").click();
-  await expect(page.getByRole("alert")).toContainText("not a Git working tree");
-  await expect(path).toHaveValue("~/work/example");
+  await path.press("Enter");
+  await expect(path).toHaveValue(other);
   await path.fill(root);
   await octave.app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async (...args: object[]) => {
@@ -977,13 +981,12 @@ test("project page confirms typed paths and checks picked folders for Git and du
       return { canceled: !matches, filePaths: matches ? [folder] : [] };
     };
   }, root);
-  await button("Save changes").click();
-  await expect(page.getByText("Changes saved")).toBeVisible();
-  await button("Add repository").click();
+  await path.press("Enter");
+  await expect(path).toHaveValue(root);
+  await expect(page.getByText("✓ Saved")).toBeVisible();
   await pick(octave, root);
-  await button("Browse…").last().click();
+  await button("Add repository").click();
   await expect(page.getByRole("alert")).toContainText("already");
-  await button("Cancel").click();
   await expect(page.getByLabel("Repository path")).toHaveCount(1);
   await expect(path).toHaveValue(root);
 });

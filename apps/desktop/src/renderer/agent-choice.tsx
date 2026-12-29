@@ -102,6 +102,7 @@ interface AgentFieldsProps {
   label?: string;
   hint?: string;
   emptySelection?: string;
+  showOptions?: boolean;
   catalog: AgentCatalog;
   /** An agent, or the value of one of the other options. */
   value: AgentSelection | string;
@@ -118,7 +119,7 @@ function nameUnoffered(backend: AgentBackend | undefined, id: string) {
 }
 
 /** Offers only agents that are ready and turned on. A saved choice that disappeared stays visible until the user replaces it. */
-export function AgentFields({ label = "Agent", hint, emptySelection, catalog, value, others, onChange }: AgentFieldsProps) {
+export function AgentFields({ label = "Agent", hint, emptySelection, showOptions = true, catalog, value, others, onChange }: AgentFieldsProps) {
   useEffect(() => void window.octave.refreshCatalog().catch(() => {}), []);
 
   const selection = typeof value === "string" ? undefined : value;
@@ -142,25 +143,27 @@ export function AgentFields({ label = "Agent", hint, emptySelection, catalog, va
         onChange={(chosen) => onChange(chosen.startsWith(agentPrefix) ? { backendId: chosen.slice(agentPrefix.length), modelId: null, thinkingId: null } : chosen)}
       />
       {noAgents && <p className="no-agents" role="status">{noAgents}</p>}
-      <Options
-        label="Model"
-        options={backend?.models ?? []}
-        value={selection?.modelId ?? null}
-        fallback={defaultLabel(backend?.models, backend?.defaults.modelId)}
-        empty={emptySelection ?? emptyLabel(selection, status)}
-        onChange={(modelId) => {
-          const isKept = thinkingLevelsFor(backend!, modelId).some((level) => level.id === selection!.thinkingId);
-          onChange({ ...selection!, modelId, thinkingId: isKept ? selection!.thinkingId : null });
-        }}
-      />
-      <Options
-        label="Thinking level"
-        options={levels}
-        value={selection?.thinkingId ?? null}
-        fallback={defaultLabel(levels, selection?.modelId === null ? backend?.defaults.thinkingId : null)}
-        empty={emptySelection ?? emptyLabel(selection, status)}
-        onChange={(thinkingId) => onChange({ ...selection!, thinkingId })}
-      />
+      {showOptions && <>
+        <Options
+          label="Model"
+          options={backend?.models ?? []}
+          value={selection?.modelId ?? null}
+          fallback={defaultLabel(backend?.models, backend?.defaults.modelId)}
+          empty={emptySelection ?? emptyLabel(selection, status)}
+          onChange={(modelId) => {
+            const isKept = thinkingLevelsFor(backend!, modelId).some((level) => level.id === selection!.thinkingId);
+            onChange({ ...selection!, modelId, thinkingId: isKept ? selection!.thinkingId : null });
+          }}
+        />
+        <Options
+          label="Thinking level"
+          options={levels}
+          value={selection?.thinkingId ?? null}
+          fallback={defaultLabel(levels, selection?.modelId === null ? backend?.defaults.thinkingId : null)}
+          empty={emptySelection ?? emptyLabel(selection, status)}
+          onChange={(thinkingId) => onChange({ ...selection!, thinkingId })}
+        />
+      </>}
     </div>
   );
 }

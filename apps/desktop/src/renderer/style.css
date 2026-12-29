@@ -539,9 +539,6 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 
 .editor { width: 468px; }
 .editor form { padding: 24px 26px 22px; }
-.project-name { display: flex; gap: 10px; }
-.project-name .tile { width: 42px; height: 42px; border-radius: 12px; font-size: 19px; }
-.project-name input { flex: 1; min-width: 0; height: 42px; }
 .colors { display: flex; gap: 12px; margin: 14px 0 22px 54px; }
 .colors input { appearance: none; width: 18px; height: 18px; margin: 0; border-radius: 50%; background: currentColor; cursor: pointer; }
 .colors input:checked { outline: 1.5px solid; outline-offset: 3px; }
@@ -575,10 +572,6 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .rows .name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .rows small { flex: none; font-size: 12px; color: var(--sub); }
 .rows .name small { display: block; }
-.back { margin: 0 0 8px -8px; font-size: 13px; }
-.project-title { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
-.project-title .tile { width: 26px; height: 26px; border-radius: 8px; font-size: 14px; }
-.row-actions { display: flex; gap: 8px; }
 
 .handoff { width: 960px; height: 640px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
 .handoff[open] { display: grid; }

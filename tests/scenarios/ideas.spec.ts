@@ -168,7 +168,7 @@ test("a passage and a tangent become notes, the draft stays, and both lead back"
     await button(octave, /^Settings/).click();
     await page.getByRole("button", { name: "Projects", exact: true }).click();
     await page.getByRole("button", { name: /^Octave \d/ }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Ideas", exact: true }).click();
+    await button(octave, "Octave ideas").click();
     await rows(octave).filter({ hasText: "Noted." }).getByRole("button").click();
     await note(octave).fill("Say where a reply comes from");
     await expect(noteState(octave)).toHaveText("Saved");
@@ -744,15 +744,16 @@ test("a jump that did not happen does not move the discussion later", async ({ l
   await octave.deliver(2);
   await expect(page.getByTestId("reply-text").last()).toContainText("Understood.");
   await closeDiscussion(octave);
-  // Without an open discussion, OES is only in Settings.
+  // Settings also lists OES without an open discussion.
   await openProject(octave);
-  await page.getByRole("dialog").getByRole("button", { name: "Ideas", exact: true }).click();
+  await button(octave, "OES ideas").click();
   await rows(octave).first().getByRole("button").click();
   await failNotes(octave, true, "discussion.reopen");
   await page.getByRole("region", { name: "Where it came from" }).getByRole("button").click();
   await expect(page.getByRole("alert").filter({ hasText: "That change was not saved." })).toBeVisible();
   await failNotes(octave, false);
   await openProject(octave);
+  await button(octave, "History").click();
   await button(octave, "Reopen Passenger types").click();
   await expect(page.getByTestId("reply-text").last()).toBeInViewport();
   await page.waitForTimeout(500);

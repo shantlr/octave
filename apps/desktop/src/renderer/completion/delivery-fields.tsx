@@ -43,7 +43,7 @@ export function DeliveryFields({ repositoryId, name, delivery, onChange }: { rep
 
 function summarize({ mode, targetRef, removesCheckout, method }: RepositoryDelivery) {
   const branch = targetRef && branchNameOf(targetRef);
-  const way = mode === "local" ? `${method === "squash" ? "Squashes and merges" : "Merges directly"}${branch ? ` into ${branch}` : ""}` : mode === "manual" ? `Merged by hand${branch ? ` into ${branch}` : ""}` : branch ? `Goes to ${branch}` : "Choose how finished work is merged";
+  const way = mode === "local" ? `${method === "squash" ? "Squashes and merges" : "Merges directly"}${branch ? ` into ${branch}` : ""}` : mode === "manual" ? `Merged by hand${branch ? ` into ${branch}` : ""}` : branch ? `Goes to ${branch}` : "Merging · Ask each time";
   const isDecided = mode === "local" || (mode === null && branch);
   return `${way}${removesCheckout && isDecided ? " · removes the worktree" : ""}`;
 }

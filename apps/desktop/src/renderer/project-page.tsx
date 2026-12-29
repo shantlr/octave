@@ -10,25 +10,11 @@ import type { RepositoryChoice } from "./review/repositories-field.tsx";
 import { repositoryProblems } from "./review/review-text.ts";
 import { ProjectHistory } from "./settings.tsx";
 import type { ProjectPlace } from "./workspace-state.ts";
+import type { useProjectChanges } from "./project-changes.ts";
 import "./project-page.css";
 
-interface Draft {
-  project: Project;
-  repositories: RepositoryChoice[];
-  busy?: boolean;
-  problem?: string;
-}
-
-// Keep edits through tab changes, discussions and visits to other projects.
-export function useProjectDrafts() {
-  const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({});
-  return {
-    drafts,
-    setDraft: (id: string, draft: Draft | undefined) => setDrafts(previous => ({ ...previous, [id]: draft })),
-  };
-}
-
-interface Props extends ReturnType<typeof useProjectDrafts> {
+interface Props {
+  changes: ReturnType<typeof useProjectChanges>;
   project: Project;
   workspace: WorkspaceData;
   memoryVersion: number;
@@ -36,19 +22,22 @@ interface Props extends ReturnType<typeof useProjectDrafts> {
   onNavigate: (place: ProjectPlace) => void;
   onCommitDetailsWidth: (width: number) => Promise<unknown>;
   onReopen: (id: string) => void;
-  onSave: (project: Project, repositories: RepositoryChoice[]) => Promise<{ status: string }>;
   disabled: boolean;
 }
 
 export function ProjectPage(props: Props) {
   const { project, workspace, memoryVersion, place, onNavigate, onReopen, onCommitDetailsWidth } = props;
+  const edits = props.changes(project, workspace.repositories.filter(repo => repo.projectId === project.id));
   const content = useRef<HTMLElement>(null);
   // The Git tab has its controls beside the tabs, and keeps what they do to itself.
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => { content.current?.scrollTo(0, 0); }, [place]);
   return (
     <main className="project-page tabbed">
-      <header><Tile {...project} /><h1>{project.name}</h1></header>
+      <header>
+        <Tile {...edits.project} /><h1>{edits.project.name}</h1>
+        {!!edits.saved && place.tab === "Settings" && <Saved key={edits.saved} at={edits.saved} />}
+      </header>
       <div className="project-bar">
         <nav aria-label="Project">
           {(["Settings", "Knowledge", "History", "Git"] as const).map(tab => (
@@ -60,12 +49,17 @@ export function ProjectPage(props: Props) {
       {place.tab === "Git" ? (
         <GitTab projectId={project.id} repositories={workspace.repositories.filter(repo => repo.projectId === project.id)} toolbar={toolbar} detailsWidth={workspace.commitDetailsWidth} onDetailsWidth={onCommitDetailsWidth} />
       ) : <section className="project-content" ref={content}><article>
-        {place.tab === "Settings" && <ProjectForm {...props} />}
+        {place.tab === "Settings" && <ProjectForm edits={edits} workspace={workspace} disabled={props.disabled} />}
         {place.tab === "Knowledge" && <ProjectKnowledge id={project.id} version={memoryVersion} />}
         {place.tab === "History" && <ProjectHistory project={project} workspace={workspace} onReopen={onReopen} />}
       </article></section>}
     </main>
   );
+}
+
+function Saved({ at }: { at: number }) {
+  const [visible, setVisible] = useState(() => Date.now() - at < 1600);
+  return visible ? <output onAnimationEnd={() => setVisible(false)}>✓ Saved</output> : null;
 }
 
 function ProjectKnowledge({ id, version }: { id: string; version: number }) {
@@ -83,88 +77,89 @@ function ProjectKnowledge({ id, version }: { id: string; version: number }) {
   </>;
 }
 
-function ProjectForm({ project, workspace, drafts, setDraft, onSave, disabled }: Props) {
-  const [saved, setSaved] = useState(false);
-  const original = workspace.repositories.filter(repo => repo.projectId === project.id);
-  const draft = drafts[project.id];
-  const { project: edited, repositories, busy, problem } = draft ?? { project, repositories: original };
-  const changed = JSON.stringify([edited, repositories]) !== JSON.stringify([project, original]);
-  const update = (changes: Partial<Draft>) => {
-    setSaved(false);
-    const next = { project: edited, repositories, ...changes };
-    const reset = !next.busy && !next.problem && JSON.stringify([next.project, next.repositories]) === JSON.stringify([project, original]);
-    setDraft(project.id, reset ? undefined : next);
-  };
+function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "disabled"> & { edits: ReturnType<Props["changes"]> }) {
+  const { project, repositories, failures, save } = edits;
+  const [name, setName] = useState<string>();
+  const [problem, setProblem] = useState("");
+  const [choosing, setChoosing] = useState(false);
+  const change = (label: string, apply: (original: Project) => Project) => save({ kind: "project", label, apply });
   const chooseCleanup = (kind: CleanupKind, wait: CleanupWait | null) => {
-    const { cleanup: _, ...others } = edited;
-    const cleanup = overrideCleanup(edited.cleanup, kind, wait);
-    update({ project: { ...others, ...(cleanup && { cleanup }) } });
+    change(kind === "branches" ? "merged branch cleanup" : "discussion compression", current => {
+      const { cleanup: previous, ...others } = current;
+      const cleanup = overrideCleanup(previous, kind, wait);
+      return { ...others, ...(cleanup && { cleanup }) };
+    });
   };
-  const replace = (index: number, repo: RepositoryChoice) => update({ repositories: repositories.with(index, repo) });
+  const saveList = (next: RepositoryChoice[]) => save({ kind: "repositories", label: "repository list", repositories: next });
 
-  async function choose(next: RepositoryChoice[], index: number) {
-    const path = next[index]!.path.trim();
-    const result = await window.octave.review.chooseRepository(path || undefined);
-    if (result.status === "cancelled") return;
-    if (result.status === "rejected") throw new Error(repositoryProblems[result.reason]);
-    if (next.some((repo, i) => i !== index && repo.path.trim() === result.path)) throw new Error("This repository is in the list already.");
-    return next.find(repo => repo.path === result.path && repo.name) ?? original.find(repo => repo.path === result.path) ?? { path: result.path, name: result.name };
-  }
-
-  async function apply(browse?: number) {
-    if (busy || disabled) return;
-    update({ busy: true });
-    const next = [...repositories];
+  async function choose(index: number, path?: string) {
+    setProblem("");
+    setChoosing(true);
     try {
-      for (const [index, repo] of next.entries()) {
-        if (browse !== undefined ? index !== browse : !!repo.name) continue;
-        const chosen = await choose(next, index);
-        if (!chosen) return update({ repositories: next });
-        next[index] = chosen;
-        if (browse !== undefined) return update({ repositories: next });
-      }
-      if ((await onSave(edited, next)).status !== "accepted") return update({ repositories: next, problem: "Could not save all changes. Try again." });
-      setDraft(project.id, undefined);
-      setSaved(true);
-    } catch (error) {
-      update({ repositories: next, problem: error instanceof Error ? error.message : "Could not save changes." });
+      const result = await window.octave.review.chooseRepository(path?.trim() || undefined);
+      if (result.status === "cancelled") return;
+      if (result.status === "rejected") return setProblem(repositoryProblems[result.reason]);
+      if (repositories.some((repo, i) => i !== index && repo.path === result.path)) return setProblem("This repository is in the list already.");
+      if (repositories[index]?.path === result.path) return;
+      const repo = { path: result.path, name: result.name };
+      saveList(index === repositories.length ? [...repositories, repo] : repositories.with(index, repo));
+    } catch {
+      setProblem("Could not choose a folder. Try again.");
+    } finally {
+      setChoosing(false);
     }
   }
 
   return (
-    <form aria-label="Project settings" onSubmit={event => { event.preventDefault(); if (changed) void apply(); }}>
-      <fieldset disabled={disabled || busy}>
+    <form aria-label="Project settings" onSubmit={event => event.preventDefault()}>
+      <fieldset disabled={disabled}>
+        {failures.length > 0 && <div className="project-errors">
+          {failures.map(failure => <div role="alert" key={failure.kind === "delivery" ? failure.id : failure.label}>
+            Could not save {failure.label}. <button type="button" className="outline" onClick={() => save(failure)}>Retry</button>
+          </div>)}
+        </div>}
         <h2>General</h2>
-        <ProjectOptions inline project={edited} workspace={workspace} onChange={project => update({ project })}>
+        <ProjectOptions project={project} workspace={workspace} onChange={({ color, agentOverride }) => {
+          if (color !== project.color) change("project color", current => ({ ...current, color }));
+          else change("default agent", current => ({ ...current, agentOverride }));
+        }}>
           <label className="field">Project name
-            <input type="text" required maxLength={maxTitleLength} value={edited.name} onChange={event => update({ project: { ...edited, name: event.target.value } })} />
+            <input type="text" maxLength={maxTitleLength} value={name ?? project.name} onBlur={() => { if (name?.trim()) setName(undefined); }}
+              onChange={({ target }) => {
+                setName(target.value);
+                const value = target.value.trim();
+                if (value) change("project name", current => ({ ...current, name: value }));
+              }} />
           </label>
+          {name !== undefined && !name.trim() && <div role="alert">Enter a project name.</div>}
         </ProjectOptions>
         <h2>Repositories</h2>
-        <section className="project-box">
+        <fieldset role="region" className="project-box" aria-label="Repositories" disabled={choosing}>
           {repositories.map((repo, index) => (
-            <div className="project-repo" key={index}>
+            <div className="project-repo" key={repo.path}>
               <div className="field">
                 <Icon name="code" />
-                <input type="text" autoFocus={!repo.path} aria-label="Repository path" placeholder="~/work/repository" required value={repo.path}
-                  onChange={event => replace(index, { name: "", path: event.target.value })} />
-                <button type="button" className="outline" onClick={() => void apply(index)}>Browse…</button>
-                <button type="button" className="quiet" aria-label="Remove repository" onClick={() => update({ repositories: repositories.filter((_, i) => i !== index) })}><Icon name="close" /></button>
+                <input type="text" aria-label="Repository path" defaultValue={repo.path}
+                  onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                  onBlur={({ currentTarget }) => {
+                    const path = currentTarget.value;
+                    currentTarget.value = repo.path;
+                    if (path !== repo.path) void choose(index, path);
+                  }} />
+                <button type="button" className="outline" onClick={() => void choose(index, repo.path)}>Browse…</button>
+                <button type="button" className="quiet" aria-label="Remove repository" onClick={() => saveList(repositories.filter((_, i) => i !== index))}><Icon name="close" /></button>
               </div>
-              {repo.id && <DeliveryFields key={repo.id} repositoryId={repo.id} name={repo.name} delivery={repo.delivery ?? defaultDelivery} onChange={delivery => replace(index, { ...repo, delivery })} />}
+              {repo.id && <DeliveryFields key={repo.id} repositoryId={repo.id} name={repo.name} delivery={repo.delivery ?? defaultDelivery}
+                onChange={delivery => save({ kind: "delivery", id: repo.id!, label: `merge settings for ${repo.name}`, delivery })} />}
             </div>
           ))}
-          <button type="button" className="add-path" onClick={() => update({ repositories: [...repositories, { name: "", path: "" }] })}><Icon name="plus" />Add repository</button>
-        </section>
+          {problem && <div role="alert">{problem}</div>}
+          <button type="button" className="add-path" onClick={() => void choose(repositories.length)}><Icon name="plus" />Add repository</button>
+        </fieldset>
         <h2>Cleanup</h2>
         <section className="project-box" aria-label="Cleanup">
-          <CleanupOverrideFields override={edited.cleanup} timing={workspace.cleanupTiming} onChange={chooseCleanup} />
+          <CleanupOverrideFields override={project.cleanup} timing={workspace.cleanupTiming} onChange={chooseCleanup} />
         </section>
-        <footer>
-          {problem ? <span role="alert">{problem}</span> : <small role="status">{saved ? "Changes saved" : repositories.some(repo => !repo.name) ? "Confirm new paths in the folder picker when saving." : ""}</small>}
-          {changed && <button type="button" className="quiet" onClick={() => setDraft(project.id, undefined)}>Cancel</button>}
-          <button className="primary" disabled={!changed || !edited.name.trim()}>Save changes</button>
-        </footer>
       </fieldset>
     </form>
   );

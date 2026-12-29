@@ -1,75 +1,22 @@
 import type { WorkspaceData } from "./workspace-state.ts";
-import { maxTitleLength, projectColors, type Discussion, type Project } from "@octave/contracts";
+import { projectColors, type Discussion, type Project } from "@octave/contracts";
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Checkbox, Dialog, Tile } from "./controls.tsx";
-import { RepositoriesField, type RepositoryChoice } from "./review/repositories-field.tsx";
 
 const palette = {
   Purple: projectColors[0], Plum: projectColors[3], Blue: projectColors[4], Teal: projectColors[1],
   Green: "#70a152", Orange: projectColors[2], Red: "#cc5869", Pink: projectColors[5],
 };
 
-interface ProjectEditorProps {
-  project: Project;
-  workspace: WorkspaceData;
-  problem: string;
-  /** Resolves to false when the project was not saved. */
-  onSave: (project: Project, repositories: RepositoryChoice[]) => Promise<boolean>;
-  onClose: () => void;
-}
-
-export function ProjectEditor({ project: original, workspace, problem, onSave, onClose }: ProjectEditorProps) {
-  const [edited, setEdited] = useState(original);
-  const [originalRepositories] = useState<RepositoryChoice[]>(() => workspace.repositories.filter(({ projectId }) => projectId === original.id));
-  const [repositories, setRepositories] = useState(originalRepositories);
-  const [isSaving, setIsSaving] = useState(false);
-  const { name, color } = edited;
-  const canSave = name.trim() !== "" && !isSaving;
-
-  return (
-    <Dialog label="Project settings" className="editor" isChanged={JSON.stringify([edited, repositories]) !== JSON.stringify([original, originalRepositories])} onClose={onClose}>
-      <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (!canSave) return;
-          setIsSaving(true);
-          if (!(await onSave(edited, repositories))) setIsSaving(false);
-        }}
-      >
-        <h2>Project settings</h2>
-        <p className="lead">Changes apply to this project only.</p>
-        <label className="field-label" htmlFor="project-name">
-          Project name
-        </label>
-        <div className="project-name">
-          <Tile name={name || " "} color={color} />
-          <input id="project-name" autoFocus autoComplete="off" maxLength={maxTitleLength} value={name} onChange={({ target }) => setEdited({ ...edited, name: target.value })} />
-        </div>
-        <ProjectOptions project={edited} workspace={workspace} onChange={setEdited} />
-        <RepositoriesField repositories={repositories} onChange={setRepositories} />
-        <footer>
-          <span role="alert">{problem}</span>
-          <button type="button" className="quiet" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="primary" disabled={!canSave}>
-            Save changes
-          </button>
-        </footer>
-      </form>
-    </Dialog>
-  );
-}
-
-export function ProjectOptions({ project, workspace, onChange, inline = false, children }: { project: Project; workspace: WorkspaceData; onChange: (project: Project) => void; inline?: boolean; children?: React.ReactNode }) {
+export function ProjectOptions({ project, workspace, onChange, children, creating = false }: { project: Project; workspace: WorkspaceData; onChange: (project: Project) => void; creating?: boolean; children?: React.ReactNode }) {
   const { color, agentOverride } = project;
   return (
     <>
-      <section className={inline ? "project-box" : undefined}>
+      <section className="project-box">
         {children}
-        <div className={inline ? "field" : undefined}>
-          {inline && "Project color"}
+        <div className="field">
+          Project color
           <div className="colors" role="radiogroup" aria-label="Color">
             {Object.entries(palette).map(([name, option]) => (
               <input key={option} type="radio" name="color" aria-label={name} checked={option === color} style={{ color: option }} onChange={() => onChange({ ...project, color: option })} />
@@ -77,11 +24,12 @@ export function ProjectOptions({ project, workspace, onChange, inline = false, c
           </div>
         </div>
       </section>
-      {inline && <h2>Agent</h2>}
+      <h2>Agent</h2>
       <AgentFields
-        {...(inline && !agentOverride?.selection && { emptySelection: agentOverride ? "Ask each time" : "Inherited from global settings" })}
-        {...(inline && { hint: "Used for new discussions in this project." })}
-        label={inline ? "Default agent" : "Agent"}
+        showOptions={creating || !!agentOverride?.selection}
+        {...(!agentOverride?.selection && { emptySelection: agentOverride ? "Ask each time" : "Inherited from global settings" })}
+        hint="Used for new discussions in this project."
+        label="Default agent"
         catalog={workspace.catalog}
         others={[
           { value: "inherit", label: `Global default · ${describeAgent(workspace.catalog, workspace.defaultAgent)}` },

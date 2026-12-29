@@ -1,12 +1,12 @@
 import type { WorkspaceData } from "./workspace-state.ts";
-import type { RepositoryChoice } from "./review/repositories-field.tsx";
-import { ProjectPage, useProjectDrafts } from "./project-page.tsx";
+import { useProjectChanges } from "./project-changes.ts";
+import { ProjectPage } from "./project-page.tsx";
 import { NewProjectPage, useNewProject } from "./new-project-page.tsx";
 import { settingsKey } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
-import { resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary, type Project } from "@octave/contracts";
+import { resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary } from "@octave/contracts";
 import { useEffect, useEffectEvent, useState } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
@@ -26,7 +26,7 @@ import { useStudio } from "./studio/use-studio.ts";
 import "./knowledge/knowledge.css";
 import { useKnowledge } from "./knowledge/use-knowledge.ts";
 import { useReplyKnowledge } from "./reply-sources/use-reply-knowledge.ts";
-import { LinksDialog, ProjectEditor } from "./project-editor.tsx";
+import { LinksDialog } from "./project-editor.tsx";
 import "./review/associations.css";
 import "./review/review.css";
 import { Settings, type SettingsPage } from "./settings.tsx";
@@ -39,9 +39,8 @@ import { useWorkspace, useWorkspaceStore } from "./workspace.ts";
 
 /** One dialog at a time. */
 type Panel =
-  | { type: "discussion"; projectId: string; returnTo?: SettingsPage }
+  | { type: "discussion"; projectId: string }
   | { type: "settings"; page: SettingsPage }
-  | { type: "project"; project: Project; returnTo: SettingsPage }
   | { type: "links" }
   | { type: "handoff" | "records" }
   | { type: "launch"; intent: LaunchIntent }
@@ -135,7 +134,7 @@ export function App() {
 
   const openNewDiscussion = (projectId: string) => {
     setProblem("");
-    setPanel({ type: "discussion", projectId, ...(panel?.type === "settings" && { returnTo: panel.page }) });
+    setPanel({ type: "discussion", projectId });
   };
   const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean) => {
     const { workspace: current, clearSubmitted, editDraft, holdDraft } = useWorkspaceStore.getState();
@@ -178,7 +177,7 @@ export function App() {
   const updates = useUpdates(instance?.canUpdate === true);
   const updateNotice = useUpdateNotice(updates?.state, panel?.type === "settings" && panel.page.section === "updates");
   const panes = useDiscussionPanes();
-  const projectDrafts = useProjectDrafts();
+  const projectChanges = useProjectChanges();
   const newProject = useNewProject();
   const knowledge = useKnowledge(panes);
   const replyKnowledge = useReplyKnowledge(selectedId, state.memoryVersion);
@@ -186,29 +185,6 @@ export function App() {
   const active = workspace?.discussions.find(d => d.focus && d.focus.mainId === selectedId && !d.closedAt && d.id === state.tabs?.[d.focus.mainId]);
   const studio = useStudio({ panes, active });
   const ideas = useIdeas({ panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
-
-  const updateProject = async (edited: Project, repositories: RepositoryChoice[]) => {
-    const original = useWorkspaceStore.getState().workspace?.repositories.filter(repo => repo.projectId === edited.id) ?? [];
-    const paths = repositories.map(repo => repo.path);
-    const updated = await window.octave.updateProject(edited);
-    if (updated.status !== "accepted") return updated;
-    if (JSON.stringify(original.map(repo => repo.path)) !== JSON.stringify(paths)) {
-      const saved = await window.octave.review.saveRepositories(edited.id, paths);
-      if (saved.status !== "accepted") return saved;
-    }
-    for (const { id, delivery } of repositories) {
-      if (!id || !delivery || JSON.stringify(delivery) === JSON.stringify(original.find(repo => repo.id === id)?.delivery)) continue;
-      const saved = await window.octave.completion.saveDelivery(id, delivery);
-      if (saved.status !== "accepted") return saved;
-    }
-    return updated;
-  };
-
-  const saveProject = async (project: Project, repositories: RepositoryChoice[]) => {
-    if (panel?.type !== "project" || !(await attempt(() => updateProject(project, repositories)))) return false;
-    setPanel({ type: "settings", page: panel.returnTo });
-    return true;
-  };
 
   const openNewProject = () => {
     ideas.clearJump();
@@ -299,7 +275,7 @@ export function App() {
       ) : detail && pageProject && state.projectAt ? (
         <ProjectPage
           key={pageProject.id}
-          {...projectDrafts}
+          changes={projectChanges}
           place={state.projectAt}
           project={pageProject}
           workspace={detail}
@@ -311,7 +287,6 @@ export function App() {
             return window.octave.saveCommitDetailsWidth(width);
           }}
           onReopen={id => void ideas.show(id)}
-          onSave={updateProject}
         />
       ) : detail && ideasProject ? (
         <IdeasView
@@ -393,19 +368,7 @@ export function App() {
               onClose={close}
               onDefaultAgent={(agent) => void attempt(() => window.octave.saveDefaultAgent(agent))}
               onNewProject={openNewProject}
-              onEditProject={(edited) => {
-                // Resume a pending edit instead of starting a competing draft in a dialog.
-                if (projectDrafts.drafts[edited.id]) openProject(edited.id);
-                else setPanel({ type: "project", project: edited, returnTo: panel.page });
-              }}
-              onNewDiscussion={openNewDiscussion}
-              onOpen={(discussionId) => {
-                ideas.clearJump();
-                select(discussionId);
-                close();
-              }}
-              onReopen={(discussionId) => void ideas.show(discussionId)}
-              onIdeas={openIdeas}
+              onProject={openProject}
             />
           )}
           {detail && panel.type === "discussion" && (
@@ -416,16 +379,7 @@ export function App() {
               coreStopped={coreStopped}
               onStart={newDiscussion}
               onLaunched={openDiscussion}
-              onClose={() => setPanel(panel.returnTo && { type: "settings", page: panel.returnTo })}
-            />
-          )}
-          {detail && panel.type === "project" && (
-            <ProjectEditor
-              project={panel.project}
-              workspace={detail}
-              problem={problem}
-              onSave={saveProject}
-              onClose={() => setPanel({ type: "settings", page: panel.returnTo })}
+              onClose={close}
             />
           )}
           {detail && discussion && panel.type === "links" && (

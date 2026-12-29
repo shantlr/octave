@@ -163,7 +163,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
   await test.step("the settings say where finished work goes", async () => {
     await button(page, "Octave menu").click();
     await button(page, "Project settings").click();
-    await page.getByText("Choose how finished work is merged").click();
+    await page.getByText("Merging · Ask each time").click();
     await choose(page, "Merging", "Direct local merge");
     await choose(page, "Local branch", "develop");
     const cleanup = page.getByRole("checkbox", { name: "Remove the worktree after a merge" });
@@ -176,17 +176,15 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await cleanup.press("Space");
     await expect(cleanup).not.toBeChecked();
     await cleanup.scrollIntoViewIfNeeded();
+    await expect(page.getByText("✓ Saved")).toBeVisible();
     await octave.screenshot("01-settings");
-    await button(page, "Save changes").click();
-    await expect(page.getByText("Changes saved")).toBeVisible();
     await octave.row("Octave", "Agent diagnostics").click();
     await button(page, "Octave menu").click();
     await button(page, "Project settings").click();
     await page.getByText("Merges directly into develop").click();
     await expect(cleanup).not.toBeChecked();
     await cleanup.check();
-    await button(page, "Save changes").click();
-    await expect(page.getByText("Changes saved")).toBeVisible();
+    await expect(page.getByText("✓ Saved")).toBeVisible();
   });
 
   await test.step("a new implementation starts there, and shows its destination before it starts", async () => {
@@ -557,16 +555,15 @@ test("a merged branch goes after its time, which each project can choose, and co
     const form = page.getByRole("form", { name: "Project settings" });
     await expect(field(form, "Delete merged branches")).toHaveText("Global default · After 30 days");
     await field(form, "Delete merged branches").scrollIntoViewIfNeeded();
-    await expect(button(form, "Save changes")).toBeDisabled();
+    await expect(button(form, "Save changes")).toHaveCount(0);
     await shot(page, "23-project-follows");
     await choose(form, "Delete merged branches", "After 24 hours");
     await expect(form).toContainText("Set for this project");
     await choose(form, "Delete merged branches", "Global default · After 30 days");
-    await expect(button(form, "Save changes")).toBeDisabled();
+    await expect(button(form, "Save changes")).toHaveCount(0);
     await choose(form, "Delete merged branches", "After 24 hours");
+    await expect(page.getByText("✓ Saved")).toBeVisible();
     await shot(page, "24-project-override");
-    await button(form, "Save changes").click();
-    await expect(form.getByRole("status")).toHaveText("Changes saved");
   });
 
   await test.step("“Clean up now” deletes the branch", async () => {
@@ -1082,10 +1079,7 @@ test("each repository keeps its own merge method, and edits without a commit joi
   const shotFields = async (name: string) => {
     if (process.env["OCTAVE_SCREENSHOTS"]) await octave.page.locator(".delivery").first().screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], `${name}.png`), animations: "disabled" });
   };
-  const save = async () => {
-    await button(octave.page, "Save changes").click();
-    await expect(octave.page.getByText("Changes saved")).toBeVisible();
-  };
+  const saved = () => expect(octave.page.getByText("✓ Saved")).toBeVisible();
   await test.step("a new repository squashes, and a choice survives a restart", async () => {
     await settings();
     const method = () => field(octave.page, "Merge method");
@@ -1096,14 +1090,14 @@ test("each repository keeps its own merge method, and edits without a commit joi
     await expect(method()).toHaveCount(0);
     await choose(octave.page, "Merging", "Direct local merge");
     await choose(octave.page, "Merge method", "Keep all commits");
+    await saved();
     await shotFields("squash-11-settings-keep");
-    await save();
     await octave.quit();
     octave = await open(lab, agents);
     await settings();
     await expect(method()).toHaveText("Keep all commits");
     await choose(octave.page, "Merge method", "Squash into one commit");
-    await save();
+    await saved();
   });
 
   const { page } = octave;

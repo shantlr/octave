@@ -18,7 +18,7 @@
 .project-bar nav [aria-current] { border-color: currentColor; }
 .project-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 9px; min-width: 0; margin-left: auto; padding-bottom: 5px; }
 .project-tools:empty { display: none; }
-.project-content { flex: 1; min-height: 0; overflow: auto; padding: 32px 5vw clamp(28px, 6vh, 72px); }
+.project-content { flex: 1; min-height: 0; overflow: auto; padding: 32px 5% clamp(28px, 6vh, 72px); }
 @container (max-width: 740px) {
   .tabbed > * { --inset: 12px; }
   .tabbed > header { padding-top: 12px; }
@@ -34,9 +34,9 @@
 .project-page .colors input { width: 23px; height: 23px; outline-offset: 2px; outline-width: 2px; }
 .project-page :is(.project-box,.agent-fields) > .field small { display: block; color: var(--sub); font-size: 12px; font-weight: 400; }
 .project-page .no-agents { padding: 12px 19px; }
-.project-page .project-repo > .field { flex-wrap: nowrap; color: var(--accent); }
+.project-page .project-repo > .field { flex-wrap: nowrap; gap: 8px; }
 .project-repo input[type=text] { flex: 1; min-width: 0; color: var(--ink); }
-.project-repo .delivery { padding: 0 19px 12px; }
+.project-repo .delivery { padding: 0 19px 14px; }
 .add-path { display: flex; align-items: center; gap: 9px; color: var(--accent); padding: 13px 18px; width: 100%; font-size: 13px; font-weight: 550; }
 .add-path:hover { background: var(--bubble); }
 .project-page .rows .row { font-size: 13px; font-weight: 550; padding: 14px 5px; }
@@ -55,3 +55,12 @@
 .new-project .repositories .field-label small { font-size: 12px; letter-spacing: 0; }
 .new-project footer [role="alert"] { color: var(--warning); font-size: 13px; }
 .new-project footer .quiet { height: 34px; padding: 0 12px; font-size: 13px; font-weight: 550; color: var(--ink); }
+
+.project-page header output { margin-left: auto; color: var(--sub); font-size: 12px; white-space: nowrap; animation: project-saved 1.6s forwards; }
+@keyframes project-saved { 85% { opacity: 1; } 100% { opacity: 0; } }
+.tabbed fieldset [role=alert] { color: var(--warning); font-size: 12px; padding: 0 19px 10px; border: 0; }
+.tabbed :is(.project-box,.agent-fields,.project-repo) > .field { font-size: 14px; font-weight: 500; padding-block: 15px; }
+.tabbed .project-repo .outline { height: 35px; padding-inline: 10px; }
+.tabbed .add-path { height: 45px; }
+.tabbed :is(input[type=text],.select) { font-size: 13px; }
+.project-errors { position: sticky; top: 0; z-index: 1; background: var(--paper); }

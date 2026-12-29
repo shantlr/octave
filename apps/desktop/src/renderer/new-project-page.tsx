@@ -88,7 +88,7 @@ export function NewProjectPage({ draft, visit, workspace, coreStopped, onChange,
         >
           <fieldset disabled={coreStopped || isSaving}>
             <h2>General</h2>
-            <ProjectOptions inline project={project} workspace={workspace} onChange={(next) => onChange({ project: next })}>
+            <ProjectOptions creating project={project} workspace={workspace} onChange={(next) => onChange({ project: next })}>
               <label className="field">
                 Project name
                 <input ref={nameField} type="text" autoComplete="off" maxLength={maxTitleLength} value={project.name} onChange={({ target }) => onChange({ project: { ...project, name: target.value } })} />
