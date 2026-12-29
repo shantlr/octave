@@ -5,6 +5,7 @@ import { DeliveryFields } from "./completion/delivery-fields.tsx";
 import { CleanupOverrideFields } from "./cleanup-fields.tsx";
 import { GitTab } from "./commits/git-tab.tsx";
 import { Icon, Tile } from "./controls.tsx";
+import { SetupCommand } from "./setup-command.tsx";
 import { ProjectOptions } from "./project-editor.tsx";
 import type { RepositoryChoice } from "./review/repositories-field.tsx";
 import { repositoryProblems } from "./review/review-text.ts";
@@ -156,6 +157,9 @@ function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "
           {problem && <div role="alert">{problem}</div>}
           <button type="button" className="add-path" onClick={() => void choose(repositories.length)}><Icon name="plus" />Add repository</button>
         </fieldset>
+        <h2>Implementation</h2>
+        <SetupCommand key={project.id} saved={project.setupCommand} repositories={repositories}
+          save={setupCommand => change("setup command", current => ({ ...current, setupCommand }))} />
         <h2>Cleanup</h2>
         <section className="project-box" aria-label="Cleanup">
           <CleanupOverrideFields override={project.cleanup} timing={workspace.cleanupTiming} onChange={chooseCleanup} />

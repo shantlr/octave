@@ -431,7 +431,7 @@ test("dependency lanes keep the selected document beside the conversation and in
   expect(result.status).toBe("accepted");
   await toggle(octave).click();
   await paneSettled(octave.page);
-  const review = inPane(octave, /Review handoff/);
+  const review = inPane(octave, /^Handoff$/);
   await inPane(octave, /Review suggestions/).click();
   await expect(review).toBeDisabled();
   await octave.screenshot("G1");
@@ -476,17 +476,19 @@ test("dependency lanes keep the selected document beside the conversation and in
   await expect.poll(async () => (await divider.boundingBox())!.x).toBeGreaterThan(box.x + 30);
   expect(await pane(octave).boundingBox()).toEqual(before);
   await inPane(octave, /Commit conventions/).click();
+  await octave.screenshot("A1-pane");
   await review.click();
-  const dialog = octave.page.getByRole("dialog", { name: "Handoff" });
-  await expect(dialog.getByRole("heading", { name: "Commit conventions" })).toBeVisible();
-  await dialog.getByRole("button", { name: /Review suggestions/ }).click();
-  await dialog.getByRole("button", { name: "Changes", exact: true }).click();
-  await expect(dialog.locator(".added").first()).toBeVisible();
-  await octave.screenshot("E2-changes");
-  await dialog.getByRole("button", { name: "Changes", exact: true }).click();
-  await octave.screenshot("E2");
-  await dialog.getByRole("button", { name: /Squash merges/ }).click();
-  await dialog.getByRole("button", { name: "Handoff", exact: true }).click();
+  const dialog = octave.page.getByRole("dialog", { name: "Implement now" });
+  await expect(dialog).toContainText("Commit conventions");
+  await expect(octave.page.getByRole("dialog", { name: "Handoff" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(review).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  await expect(inPane(octave, /Commit conventions/)).toHaveAttribute("aria-pressed", "true");
+  expect(await pane(octave).boundingBox()).toEqual(before);
+  await inPane(octave, /Squash merges/).click();
+  await review.click();
+  await expect(dialog).toContainText("Squash merges");
   await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.title).toBe("Squash merges");
 });
 

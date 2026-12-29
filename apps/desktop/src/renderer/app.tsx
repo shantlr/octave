@@ -331,7 +331,7 @@ export function App() {
               onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
               onScope: () => panes.toggle(discussion.id, "scope"),
               onRecords: () => setPanel({ type: "records" }),
-              onHandoff: () => setPanel({ type: "handoff" }),
+              onHandoff: () => useWorkspaceStore.getState().workspace?.briefs[discussion.id]?.plan ? brief.open(discussion.id) : setPanel({ type: "handoff" }),
             }}
           />
           <DiscussionPane
@@ -344,7 +344,9 @@ export function App() {
             studio={studio}
             brief={brief}
             onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
-            onHandoff={() => setPanel({ type: "handoff" })}
+            onHandoff={(revision) => setPanel(revision
+              ? { type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } }
+              : { type: "handoff" })}
             knowledge={knowledge}
             replyKnowledge={replyKnowledge}
             onOpenIdea={(id) => openIdeas(project.id, id)}

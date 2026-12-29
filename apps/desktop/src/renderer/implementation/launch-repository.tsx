@@ -35,12 +35,19 @@ export function useLaunchRepository(workspace: WorkspaceData, projectIds: string
   return { repositories, repository, look, base, ...branches, refreshing, launch, hasChosenStart: chosen?.start !== undefined, isChanged: chosenIds.size > 0 || choices.size > 0, setChosenId, choose };
 }
 
-export function LaunchRepositoryFields({ choice, projectId }: { choice: ReturnType<typeof useLaunchRepository>; projectId: string }) {
+export function LaunchRepositoryFields({ choice, projectId, brief = false }: { brief?: boolean; choice: ReturnType<typeof useLaunchRepository>; projectId: string }) {
   const { repositories, repository, look, base, branch, targets, target, setChosenId, choose } = choice;
   return (
     <>
       {repositories.length === 0 ? (
         <AddRepository projectId={projectId} />
+      ) : repositories.length === 1 && brief ? (
+        <div className="launch-repository" title={repository!.path}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+            <rect x="2" y="1" width="12" height="14" rx="2" /><path d="M2 12h12M5 4v5" />
+          </svg>
+          {repository!.name}
+        </div>
       ) : repositories.length === 1 ? (
         <div className="field">
           <span>Repository</span>
@@ -69,7 +76,7 @@ export function LaunchRepositoryFields({ choice, projectId }: { choice: ReturnTy
                 <p title={branch.subject}>
                   {branch.subject} <small>{times.format(new Date(branch.committedAt))}</small>
                 </p>
-                <p className="stays-out">{describeEdits(base.editedFiles, repository.name)}</p>
+                {!brief && <p className="stays-out">{describeEdits(base.editedFiles, repository.name)}</p>}
               </>
             )}
           </div>
@@ -83,6 +90,7 @@ export function LaunchRepositoryFields({ choice, projectId }: { choice: ReturnTy
           onChange={(ref) => choose({ destination: ref })}
         />
       )}
+      {brief && repository && base && branch && <p className="launch-note">{describeEdits(base.editedFiles, repository.name)}</p>}
     </>
   );
 }

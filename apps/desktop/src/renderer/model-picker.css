@@ -65,9 +65,10 @@
 
   &.shown { visibility: visible; opacity: 1; transition: none; }
   /* The footers around it style their text. */
-  .dialog footer & span { flex: none; max-width: 100%; padding: 5px 10px; border-radius: 7px; font: 550 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--sub); overflow-wrap: anywhere; }
-  .dialog footer & .chosen { color: white; background: var(--accent); }
+  .dialog :is(footer, .launch-model) & span { flex: none; max-width: 100%; padding: 5px 10px; border-radius: 7px; font: 550 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--sub); overflow-wrap: anywhere; }
+  .dialog :is(footer, .launch-model) & .chosen { color: white; background: var(--accent); }
 }
+.launch-model .pinned-strip { bottom: calc(anchor(top) + 6px); left: auto; right: anchor(right); max-width: calc(100vw - 24px); }
 .select:has(+ .pinned-strip) { anchor-name: --model-picker; }
 footer:has(.pinned-strip) { anchor-name: --model-footer; }
 .dialog footer .select.switched { color: var(--accent); background: var(--bubble); }

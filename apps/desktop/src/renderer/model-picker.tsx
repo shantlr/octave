@@ -10,6 +10,7 @@ import { Typeahead } from "./typeahead.ts";
 import "./model-picker.css";
 
 interface Props {
+  variant?: "compact" | "field";
   label: string;
   icon?: ReactNode;
   catalog: AgentCatalog;
@@ -34,7 +35,7 @@ const pinKey = ({ backendId, modelId }: Pick<ModelOption, "backendId" | "modelId
  * The focus moves into the list, because every line can have a second button for its pin.
  * With pins, the shortcut goes to the next pinned model and leaves the list closed.
  */
-export function ModelPicker({ label, icon, catalog, pins, value, projectDefault, disabled = false, onChange }: Props) {
+export function ModelPicker({ variant = "compact", label, icon, catalog, pins, value, projectDefault, disabled = false, onChange }: Props) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const nameOnButton = useRef<HTMLSpanElement>(null);
@@ -210,7 +211,7 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
         ref={button}
         type="button"
         role="combobox"
-        className={showsStrip ? "select compact switched" : "select compact"}
+        className={`select ${variant === "compact" ? "compact" : "model-field"}${showsStrip ? " switched" : ""}`}
         aria-label={label}
         title={`${label} (${shortcutHint(shortcut)})`}
         data-shortcut={shortcut}
@@ -235,7 +236,7 @@ export function ModelPicker({ label, icon, catalog, pins, value, projectDefault,
       >
         {icon}
         <span ref={nameOnButton}>{modelName(catalog, inUse) ?? "Choose model"}</span>
-        <kbd aria-hidden>{shortcutHint(shortcut)}</kbd>
+        {variant === "compact" && <kbd aria-hidden>{shortcutHint(shortcut)}</kbd>}
         <Icon name="down" />
       </button>
       {/* Not a popover: those take the keys, and this must not get in the way of typing. */}

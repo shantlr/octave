@@ -29,7 +29,7 @@ interface Props {
   studio: StudioControl;
   brief: BriefControl;
   onBrief: (brief: Brief) => void;
-  onHandoff: () => void;
+  onHandoff: (revision?: import("@octave/contracts").BriefRevision) => void;
   knowledge: KnowledgeControl;
   replyKnowledge: KnowledgeByReply;
   onOpenIdea: (id: string) => void;

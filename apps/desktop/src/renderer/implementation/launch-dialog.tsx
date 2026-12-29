@@ -2,8 +2,9 @@ import type { WorkspaceData } from "../workspace-state.ts";
 import { useAttachments } from "../attachments.tsx";
 import { useDraft, useWorkspaceStore } from "../workspace.ts";
 import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type LaunchSource } from "@octave/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AgentFields, describeAgent, explainNoAgents, problems } from "../agent-choice.tsx";
+import { ModelPicker } from "../model-picker.tsx";
 import { Dialog, Icon } from "../controls.tsx";
 import { isSendShortcut } from "../shortcuts.ts";
 import "./implementation.css";
@@ -45,10 +46,13 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const project = workspace.projects.find(({ id }) => id === repository?.projectId);
   const [permissions, setPermissions] = useState<{ projectId: string; auto: boolean } | undefined>(initialPermissions);
   const autoPermissions = permissions && permissions.projectId === project?.id ? permissions.auto : undefined;
+  useEffect(() => {
+    if (intent.type === "brief") void window.octave.refreshCatalog().catch(() => {});
+  }, [intent.type]);
   const [selection, setSelection] = useState(agent);
   const agentProblem = selection ? findSelectionProblem(workspace.catalog, selection) : undefined;
   const [isAgentOpen, setIsAgentOpen] = useState(!agent || findSelectionProblem(workspace.catalog, agent) !== undefined);
-  const setup = useSetupCommand(repository?.id, base?.setupCommand);
+  const setup = useSetupCommand(repository?.id, project?.setupCommand ?? base?.setupCommand);
   const [problem, setProblem] = useState("");
   const goalField = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments(goalField, place, goal, maxGoalLength, draft.edit, disabled || isStarting);
@@ -59,7 +63,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
     if (!canStart) return;
     setSubmitted(goal);
     const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), discussionId: intent.discussionId };
-    const result = await window.octave.implementations.launch({ launchId, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: setup.value.trim() || null }, intent.type === "goal" ? { place, text: goal } : undefined).catch(() => undefined);
+    const result = await window.octave.implementations.launch({ launchId, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" ? base?.setupCommand ?? null : setup.value.trim() || null }, intent.type === "goal" ? { place, text: goal } : undefined).catch(() => undefined);
     if (result?.status === "accepted") {
       if (intent.type === "goal") clearSubmitted(place, goal);
       return onLaunched(result.discussionId);
@@ -86,11 +90,11 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   };
 
   return (
-    <Dialog label={intent.type === "brief" ? "Implement now" : "Quick fix"} className="editor launch" isChanged={(intent.type === "goal" && goal.trim() !== "") || setup.changed} onClose={onClose}>
+    <Dialog label={intent.type === "brief" ? "Implement now" : "Quick fix"} pickers={intent.type === "brief"} className={intent.type === "brief" ? "editor launch brief-launch" : "editor launch"} isChanged={(intent.type === "goal" && goal.trim() !== "") || setup.changed} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void start();
+          if (intent.type === "goal") void start();
         }}
       >
         <h2>{intent.type === "brief" ? "Implement now" : "Quick fix"}</h2>
@@ -113,9 +117,16 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
         {earlier.length > 0 && <StartedFrom implementations={earlier} workspace={workspace} onOpen={onLaunched} />}
 
         <div className="launch-fields">
-          <LaunchRepositoryFields choice={choice} projectId={intent.projectIds[0]!} />
+          <LaunchRepositoryFields brief={intent.type === "brief"} choice={choice} projectId={intent.projectIds[0]!} />
+          {intent.type === "brief" && <div className="field">
+            <span>Model</span>
+            <div className="launch-model">
+              <ModelPicker variant="field" label="Model" catalog={workspace.catalog} pins={workspace.pinnedModels}
+                value={selection} disabled={disabled || isStarting} onChange={(model) => setSelection({ ...model, thinkingId: null })} />
+            </div>
+          </div>}
           {project && <Permissions key={project.id} project={project} draft={autoPermissions} onDraft={(auto) => setPermissions({ projectId: project.id, auto })} disabled={disabled || isStarting} />}
-          {isAgentOpen ? (
+          {intent.type === "goal" && (isAgentOpen ? (
             <AgentFields catalog={workspace.catalog} value={selection ?? "none"} others={selection ? [] : [{ value: "none", label: "Choose…" }]} onChange={(value) => setSelection(typeof value === "string" ? null : value)} />
           ) : (
             <div className="field">
@@ -127,8 +138,8 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
                 </button>
               </span>
             </div>
-          )}
-          {setup.visible ? (
+          ))}
+          {intent.type === "goal" && (setup.visible ? (
             <div>
               <div className="field">
                 <label htmlFor="launch-setup">Setup command</label>
@@ -140,14 +151,14 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
             <button type="button" className="quiet add-setup" disabled={!base} onClick={setup.open}>
               <Icon name="plus" /> Setup command <small>optional</small>
             </button>
-          )}
+          ))}
         </div>
         <footer>
           <span role="alert">{missing()}</span>
           <button type="button" className="quiet" onClick={onClose}>
             Cancel
           </button>
-          <button className="primary" disabled={!canStart}>
+          <button className="primary" type={intent.type === "brief" ? "button" : "submit"} onClick={intent.type === "brief" ? start : undefined} disabled={!canStart}>
             {isStarting ? "Starting…" : "Start"}
           </button>
         </footer>

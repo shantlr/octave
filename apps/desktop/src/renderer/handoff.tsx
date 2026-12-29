@@ -1,4 +1,3 @@
-import { BriefPlan } from "./brief/plan.tsx";
 import type { WorkspaceData } from "./workspace-state.ts";
 import { send, ariaKeys } from "./shortcuts.ts";
 import { briefFileName, briefSections, maxMessageLength, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice } from "@octave/contracts";
@@ -150,9 +149,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
     { id: "ready", label: "Ready", isDisabled: !revision },
   ];
 
-  if (brief.plan && !records) return <Dialog label="Handoff" className="plan-dialog" onClose={onClose}>
-    <BriefPlan discussion={discussion} plan={brief.plan} disabled={disabled} onClose={onClose} onImplement={onImplement}/>
-  </Dialog>;
+
   if (!records) return <CompactHandoff
     discussion={discussion} workspace={workspace} brief={brief} agent={agent} disabled={disabled}
     drafting={drafting} latest={latest} busy={busy} pending={!!pending} status={status}

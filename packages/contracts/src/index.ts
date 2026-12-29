@@ -34,7 +34,7 @@ import type { DesignComment } from "./design-comments.ts";
 import { parseCompletionCommand, type CompletionBridge, type CompletionCommand, type CompletionResults } from "./completion.ts";
 import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignCommentChange, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot, type PhoneSize, type PhoneSizesChange } from "./designs.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
-import { parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
+import { parseSetup, parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
 import { parsePromptCommand, type LoadDraftResult, type PromptBridge, type PromptCommand, type PromptResults } from "./prompts.ts";
 import type { AgentQuota } from "./quota.ts";
@@ -55,6 +55,8 @@ export interface Project {
   name: string;
   color: string;
   agentOverride: ProjectAgentOverride;
+  /** Absent keeps repository defaults. Empty explicitly disables setup. */
+  setupCommand?: string;
   autoPermissions?: boolean;
   /** Missing when the project follows the choice for all projects. */
   cleanup?: CleanupOverride;
@@ -268,7 +270,7 @@ export type CoreCommand =
   /** New IDs come from the window, so a repeated command cannot create a second record. */
   | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "project.permissions"; projectId: string; auto: boolean; runId?: string }
-  | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride; /** Replaces the choices of the project. Without it, they stay. */ cleanup?: CleanupOverride }
+  | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride; setupCommand?: string; /** Replaces the choices of the project. Without it, they stay. */ cleanup?: CleanupOverride }
   | { type: "discussion.create"; focus?: Focus; discussionId: string; projectId: string; title?: string }
   | { type: "discussion.rename"; discussionId: string; title: string }
   /** Replaces the note. Empty text removes it. */
@@ -644,8 +646,8 @@ export function parseCommand(value: unknown): Command {
       if (typeof input["auto"] !== "boolean") throw new InvalidCommandError("Invalid permission mode");
       return { type: "project.permissions", projectId: id("projectId"), auto: input["auto"], ...(input["runId"] !== undefined && { runId: id("runId") }) };
     case "project.update":
-      fields("projectId", "name", "color", "agentOverride", "cleanup");
-      return { type: "project.update", ...project(), ...(input["cleanup"] !== undefined && { cleanup: parseCleanupOverride(input["cleanup"], reader()) }) };
+      fields("projectId", "name", "color", "agentOverride", "cleanup", "setupCommand");
+      return { type: "project.update", ...project(), ...(input["setupCommand"] !== undefined && { setupCommand: parseSetup(input["setupCommand"], reader()) ?? "" }), ...(input["cleanup"] !== undefined && { cleanup: parseCleanupOverride(input["cleanup"], reader()) }) };
     case "discussion.create":
       fields("discussionId", "projectId", "title", "mainId", "question");
       return { type: "discussion.create", ...("mainId" in input && { focus: { mainId: id("mainId"), question: parseText(input["question"], "question") } }), discussionId: id("discussionId"), projectId: id("projectId"), ...("title" in input && { title: parseTitle(input["title"], "title") }) };

@@ -165,7 +165,8 @@ export interface RunningProcess {
   command?: string;
 }
 
-export type ImplementationReadCommand = { type: "implementation.processes"; implementationId: string } | { type: "implementation.look"; repositoryId: string };
+export interface SetupSuggestion { command: string; script: string | null }
+export type ImplementationReadCommand = { type: "implementation.suggestions"; repositoryId: string } | { type: "implementation.processes"; implementationId: string } | { type: "implementation.look"; repositoryId: string };
 
 export type LaunchResult =
   | { status: "accepted"; discussionId: string; duplicate: boolean }
@@ -176,6 +177,7 @@ export interface ImplementationResults {
   /** `not-applicable`: something changed since the window was drawn. */
   "implementation.decide": { status: "accepted" } | { status: "rejected"; reason: "unknown-implementation" | "not-applicable" };
   "implementation.drop": { status: "accepted" } | { status: "rejected"; reason: "unknown-implementation" | "run-active" };
+  "implementation.suggestions": SetupSuggestion[];
   "implementation.processes": RunningProcess[] | null;
   "implementation.look": { status: "found"; base: LaunchBase } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
 }
@@ -183,6 +185,7 @@ export interface ImplementationResults {
 export type ImplementationEvent = { type: "implementation.changed"; implementation: Implementation };
 
 export interface ImplementationBridge {
+  suggestions(repositoryId: string): Promise<SetupSuggestion[]>;
   processes(implementationId: string): Promise<ImplementationResults["implementation.processes"]>;
   look(repositoryId: string): Promise<ImplementationResults["implementation.look"]>;
   /** An accepted launch clears `prompt`, unless something else was written there since. */
@@ -195,7 +198,7 @@ export const maxGoalLength = 4000;
 export const maxSetupLength = 2000;
 
 export function isImplementationRead<Command extends { type: string }>(command: Command): command is Extract<Command, ImplementationReadCommand> {
-  return command.type === "implementation.look" || command.type === "implementation.processes";
+  return command.type === "implementation.suggestions" || command.type === "implementation.look" || command.type === "implementation.processes";
 }
 
 export const branchNameOf = (ref: string) => ref.replace(/^refs\/heads\//, "");
@@ -207,6 +210,9 @@ export function parseImplementationCommand(input: Record<string, unknown>, read:
     case "implementation.processes":
       read.fields("implementationId");
       return { type: "implementation.processes", implementationId: id("implementationId") };
+    case "implementation.suggestions":
+      read.fields("repositoryId");
+      return { type: "implementation.suggestions", repositoryId: id("repositoryId") };
     case "implementation.look":
       read.fields("repositoryId");
       return { type: "implementation.look", repositoryId: id("repositoryId") };
@@ -244,7 +250,7 @@ function parseSource(value: unknown, read: CommandReader): LaunchSource {
 }
 
 /** One command line. */
-function parseSetup(value: unknown, read: CommandReader) {
+export function parseSetup(value: unknown, read: CommandReader) {
   if (value === null) return null;
   const command = read.text(value, "setupCommand").trim();
   if (command.length > maxSetupLength || /[\r\n]/.test(command)) return read.refuse("Invalid setupCommand");

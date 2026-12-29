@@ -7,6 +7,46 @@ import { sampleSelection } from "../src/sample-catalog.ts";
 import { createRepository, fingerprint, git, write } from "./support/repository.ts";
 import { app, diagnostics, folder, idOf, octaveProject, oes, otherSelection, prepared, reaches, start, until } from "./support/implementations.ts";
 
+test("project setup replaces repository history only on an explicit edit, including clear", async () => {
+  const { octave, root, repositoryId, look, request } = await prepared();
+  const path = createRepository(join(folder, "second"), {});
+  await octave.core.review.read({ type: "repository.inspect", path });
+  octave.handle({ type: "repositories.save", projectId: octaveProject, paths: [root, path] });
+  const second = octave.workspace().repositories.find(repo => repo.path === path)!.id;
+  const other = await octave.add(oes, createRepository(join(folder, "other"), {}));
+  idOf(octave.launch(request({ setupCommand: "echo legacy" })));
+  const commands = () => Promise.all([repositoryId, second, other].map(async id => (await look(id)).setupCommand));
+  const { name, color, agentOverride } = octave.workspace().projects.find(p => p.id === octaveProject)!;
+  const save = (setupCommand?: string) => expect(octave.handle({
+    type: "project.update", projectId: octaveProject, name, color, agentOverride,
+    ...(setupCommand !== undefined && { setupCommand }),
+  })).toMatchObject({ status: "accepted" });
+  save();
+  expect(await commands()).toEqual(["echo legacy", null, null]);
+  save("echo project");
+  save();
+  expect(await commands()).toEqual(["echo project", "echo project", null]);
+  save("");
+  expect(await commands()).toEqual([null, null, null]);
+});
+
+test("setup suggestions read scripts as data and tolerate missing or malformed manifests", async () => {
+  const { octave, repositoryId, root } = await prepared();
+  const read = () => octave.core.readImplementation({ type: "implementation.suggestions", repositoryId });
+  expect(await read()).toEqual([]);
+  writeFileSync(join(root, "package.json"), "{");
+  expect(await read()).toEqual([]);
+  writeFileSync(join(root, "package.json"), JSON.stringify({ packageManager: "yarn@4", scripts: {
+    install: "touch unexpected", "test:ui": "true", "-v": "true", "x;touch unexpected": "true",
+  } }));
+  expect(await read()).toEqual([
+    { command: "yarn install", script: null },
+    { command: "yarn run install", script: "install" },
+    { command: "yarn run test:ui", script: "test:ui" },
+  ]);
+  expect(existsSync(join(root, "unexpected"))).toBe(false);
+});
+
 test("shows what a launch starts from, and that edits stay out", async () => {
   const { look, root, repositoryId, octave } = await prepared();
   git(root, "branch", "older");

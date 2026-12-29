@@ -1,4 +1,27 @@
-.launch { width: 520px; }
+.editor.launch { width: min(490px, 94vw); max-height: 94dvh; overflow-y: auto; overflow-wrap: anywhere; container-type: inline-size; }
+.launch form, .launch-fields, .launch-fields > *, .launch .field > *, .launch footer > span { min-width: 0; }
+.launch .launch-fields { grid-template-columns: minmax(0, 1fr); }
+.launch .select svg { flex: none; }
+.brief-launch {
+  .launch-fields { gap: 12px; }
+  .launch-repository { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+  .launch-repository svg { flex: none; }
+  .launch-repository, .launch-fields > .field:first-child { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  .launch-base, .launch-note { margin: 0; min-height: 0; font-size: 12px; line-height: 1.5; color: var(--sub); }
+  .launch-base { margin-top: 6px; }
+  .launch-note { border-top: 1px solid var(--line); padding-top: 10px; }
+  .popover.options { position-area: bottom span-left; }
+  .field > .select, .launch-model { width: fit-content; max-width: 100%; justify-self: end; }
+  .field .select { padding: 6px 9px; height: 34px; background: #f4f5fb; border-color: transparent; font-size: 13px; font-weight: 500; }
+  .field .select:is(:hover:enabled, [aria-expanded=true]) { background: #e8e8fd; }
+}
+.launch footer { flex-wrap: wrap; }
+@container (width < 440px) {
+  .launch form { padding: 18px; }
+  .brief-launch .field > .select, .brief-launch .launch-model { width: 100%; }
+  .launch .field { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .launch .launch-base, .launch .launch-hint { margin-left: 0; }
+}
 .launch-fields { display: grid; gap: 14px; margin-top: 18px; }
 .launch .fixed { min-width: 0; height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launch .field input { height: 38px; font-weight: 400; }
@@ -8,7 +31,6 @@
 /* The look at the repository takes a moment, and its answer must not push the rest down. */
 .launch-base { min-height: 74px; }
 .launch-base p { overflow-wrap: anywhere; }
-.launch-base p:first-child:not([role]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launch-base .stays-out { margin-top: 3px; }
 .launch .launch-base [role="alert"], .launch .launch-hint[role="alert"] { font-size: 12px; }
 .launch .add-setup { justify-self: start; margin-left: -6px; font-size: 13px; }

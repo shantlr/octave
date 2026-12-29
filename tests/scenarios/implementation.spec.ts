@@ -85,6 +85,12 @@ async function openQuickFix(octave: Instance, goal: string) {
   await expect(field(octave.page, "Start from")).toContainText("main · ");
 }
 
+async function saveProjectSetup(octave: Instance, setupCommand: string) {
+  const project = (await workspace(octave)).projects.find(p => p.id === fixtureIds.octave)!;
+  const result = await octave.page.evaluate(p => (globalThis as unknown as Window).octave.updateProject(p), { ...project, setupCommand });
+  expect(result.status).toBe("accepted");
+}
+
 async function setUp(octave: Instance, command: string) {
   await button(octave, "Setup command optional").click();
   await octave.page.getByRole("textbox", { name: "Setup command" }).fill(command);
@@ -364,6 +370,7 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   const root = createApp(lab);
   const before = original(root);
   const octave = await open(lab, agents, "brief");
+  await saveProjectSetup(octave, "echo \"in $(basename \"$PWD\")\"; echo generated > setup.log; echo setup.log >> \"$(git rev-parse --git-path info/exclude)\"");
   const { page } = octave;
   const title = "Agent diagnostics";
 
@@ -382,8 +389,41 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await button(octave, "Choose repository…").click();
     await expect(field(page, "Start from")).toContainText(`main · ${before.head.slice(0, 7)}`);
     await expect(dialog(octave, "Implement now")).toContainText("3 files in shop have changes that are not committed. They stay there");
-    await expect(dialog(octave, "Implement now")).toContainText("Claude Code · Haiku");
-    await setUp(octave, "echo \"in $(basename \"$PWD\")\"; echo generated > setup.log; echo setup.log >> \"$(git rev-parse --git-path info/exclude)\"");
+    await expect(field(page, "Model")).toContainText("Haiku");
+    const launch = dialog(octave, "Implement now");
+    await octave.screenshot("B2-ready");
+    await field(page, "Model").press("ArrowDown");
+    await octave.screenshot("B2-model");
+    await page.keyboard.press("Escape");
+    await expect(field(page, "Model")).toBeFocused();
+    await page.evaluate(async () => {
+      const bridge = (globalThis as unknown as Window).octave;
+      await bridge.pinModel({ backendId: "claude-code", modelId: "haiku" }, true);
+      await bridge.pinModel({ backendId: "codex", modelId: "gpt-6-luna" }, true);
+    });
+    await page.keyboard.press("ControlOrMeta+Shift+m");
+    await expect(launch.locator(".pinned-strip")).toBeVisible();
+    await expect(field(page, "Model")).toContainText("Luna");
+    await page.keyboard.press("ControlOrMeta+Shift+m");
+    await expect(field(page, "Model")).toContainText("Haiku");
+    const labels = launch.locator(".select > span, .launch-base p[title]");
+    const originals = await labels.evaluateAll(nodes => nodes.map(node => node.firstChild!.textContent!));
+    await labels.evaluateAll(nodes => nodes.forEach(node => node.firstChild!.textContent = "long-branch-or-subject".repeat(12)));
+    for (const width of [468, 360]) {
+      await launch.evaluate((el, width) => { el.style.width = width + "px"; el.style.maxHeight = "330px"; }, width);
+      expect(await launch.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await button(octave, "Start").scrollIntoViewIfNeeded();
+      await expect(button(octave, "Start")).toBeInViewport();
+      expect(await launch.locator(".select").evaluateAll(nodes => nodes.every(node => {
+        const dialog = node.closest("dialog")!.getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        const arrow = node.querySelector("svg")!.getBoundingClientRect();
+        return box.left >= dialog.left && box.right <= dialog.right && arrow.right <= box.right;
+      }))).toBe(true);
+    }
+    await labels.evaluateAll((nodes, values) => nodes.forEach((node, index) => node.firstChild!.textContent = values[index]!), originals);
+    await launch.evaluate(el => { el.style.width = ""; el.style.maxHeight = ""; el.scrollTop = 0; });
+    await expect(page.locator("#launch-setup")).toHaveCount(0);
     await octave.screenshot("02-implement-now");
     await start(octave);
   });
@@ -1061,6 +1101,37 @@ test("returning to a repository waits for its new branch list", async ({ lab, ag
   await octave.quit();
 });
 
+test("project setup suggestions stay grouped and only fill the command", async ({ lab, agents }) => {
+  const { octave, page } = await openTwoRepositories(lab, agents);
+  for (const repo of (await workspace(octave)).repositories.filter(repo => repo.projectId === fixtureIds.octave)) {
+    writeFileSync(join(repo.path, "package.json"), JSON.stringify({ packageManager: "pnpm@10", scripts: {
+      build: "echo build", install: "true", "bad;name": "false", ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => ["test:" + i, "true"])),
+    } }));
+  }
+  await button(octave, "Octave menu").click();
+  await button(octave, "Project settings").click();
+  await page.locator(".setup-command summary").click();
+  const input = page.getByRole("combobox", { name: /Run before/ });
+  await input.focus();
+  const list = page.getByRole("listbox", { name: "Suggested commands" });
+  await expect(list.getByRole("group")).toHaveCount(2);
+  await expect(list).not.toContainText("bad;name");
+  await list.evaluate(el => { el.scrollTop = 80; });
+  await octave.screenshot("E1-suggestions");
+  await input.fill("build");
+  await expect(list.getByRole("option")).toHaveCount(2);
+  await input.press("Escape");
+  await expect(input).toHaveValue("build");
+  await input.press("ArrowUp");
+  await input.press("Enter");
+  await expect(input).toHaveValue("pnpm run build");
+  const saved = async () => (await workspace(octave)).projects.find(p => p.id === fixtureIds.octave)?.setupCommand;
+  await expect.poll(saved).toBe("pnpm run build");
+  await button(octave, "Clear").click();
+  await expect.poll(saved).toBe("");
+  await octave.quit();
+});
+
 test("setup edits stay with their repository when switching in Quick fix", async ({ lab, agents }) => {
   const { octave, page } = await twoRepositories(lab, agents);
   await setUp(octave, "echo orchard");
@@ -1637,6 +1708,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   const shop = createShop(join(lab.root, "shop"));
   const before = original(shop);
   const octave = await lab.open("walkthrough", { agents: agents.access });
+  await saveProjectSetup(octave, "echo hello; exit 7");
   const { page } = octave;
   await octave.row("Octave", "Agent diagnostics").click();
 
@@ -1648,10 +1720,10 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await pick(octave, shop);
   await button(octave, "Choose repository…").click();
   await expect(dialog(octave, "Implement now")).toContainText("2 files in shop have changes that are not committed.");
-  await button(octave, "Change agent").click();
-  await choose(page, "Agent", "Claude Code");
+  await field(page, "Model").click();
+  const models = page.locator(".model-picker:popover-open");
+  await models.getByRole("group", { name: "Claude Code" }).locator(".model").first().click();
   await choose(page, "Permissions", { value: "auto" });
-  await setUp(octave, "echo hello; exit 7");
   await start(octave);
   await expect(issue(octave)).toContainText("The setup failed with exit code 7", { timeout: 15_000 });
   await button(octave, "Continue without setup").click();

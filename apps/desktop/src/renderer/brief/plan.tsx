@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { Checkbox, Icon } from "../controls.tsx";
 import { DesignChoice } from "../handoff/design-choice.tsx";
+import { ariaKeys, send } from "../shortcuts.ts";
+import { useShortcuts } from "../ui/keys.ts";
 import { Markdown } from "../markdown.tsx";
 import { ResizeHandle } from "../resize-handle.tsx";
 import { designsOf } from "../studio/studio-state.ts";
@@ -19,11 +21,10 @@ interface Props {
   plan: Plan;
   disabled: boolean;
   onClose: () => void;
-  onHandoff?: () => void;
-  onImplement?: (revision: BriefRevision) => void;
+  onImplement: (revision: BriefRevision) => void;
 }
 
-export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onImplement }: Props) {
+export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: Props) {
   const { id } = discussion;
   const { designs, briefs, briefWork, implementations, projects, decisions } = useWorkspaceFields(({ designs, briefs, briefWork, implementations, projects, decisions }) => ({ designs, briefs, briefWork, implementations, projects, decisions }));
   const saved = briefs[id]!;
@@ -34,7 +35,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
     if (!selected) selection.setState({ [id]: node.id });
   }, [selected, id, node.id]);
   const rail = useRef<HTMLElement>(null);
-  const width = useRef(onImplement ? 326 : 222);
+  const width = useRef(222);
   const key = JSON.stringify([id, node.id]);
   const edit = edits(state => state[key]);
   const setEdit = (next: Edit | undefined) => edits.setState({ [key]: next });
@@ -50,7 +51,6 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
   const conflict = edit && edit.base !== node.document;
   const [problem, setProblem] = useState("");
   const [saving, setSaving] = useState(false);
-  const launched = useRef(false);
   const [pending, setPending] = useState<string>();
   const busy = disabled || saving || !!pending;
   const studio = designsOf(designs, id);
@@ -60,8 +60,8 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
   const ready = brief?.goal.trim() && !brief.openQuestions.trim() && !blocked && !run;
   const accepted = briefWork.revisions.find(r => r.id === pending);
   useEffect(() => {
-    if (accepted && onImplement && !launched.current) {
-      launched.current = true;
+    if (accepted) {
+      setPending(undefined);
       onImplement(accepted);
     }
   }, [accepted, onImplement]);
@@ -79,7 +79,6 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
 
   async function approve() {
     if (!brief || !ready || busy) return;
-    if (onHandoff) return onHandoff();
     const revision = "brief-" + crypto.randomUUID();
     setPending(revision);
     const markdown = renderBrief({ discussion, projects, decisions, brief });
@@ -90,6 +89,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
     }
   }
 
+  useShortcuts("workspace", ready && !edit && !busy ? [{ ...send, run: () => void approve() }] : []);
   const layout = lanes(rows.map(row => row.node));
   return <div className="brief-plan">
     <aside ref={rail} aria-label="Dependency lanes" style={{ width: width.current }}>
@@ -108,7 +108,6 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
     <ResizeHandle className="divider plan-divider" label="Resize dependency lanes" width={width} pane={rail} limits={{ min: 120, max: 360 }} side="left" room={() => (rail.current?.parentElement?.clientWidth ?? 600)-220} />
     <section>
       <header>
-        {onImplement && <strong>Brief</strong>}
         {!edit && before !== undefined && <button className="quiet" aria-pressed={marked === key} onClick={() => setMarked(marked === key ? undefined : key)}>Changes</button>}
         {edit && <button className="quiet" disabled={busy} onClick={() => setEdit(undefined)}>Cancel</button>}
         {!run && <button className="quiet" disabled={busy} onClick={() => edit ? void save({ ...node, document: edit.text }) : setEdit({ text: node.document, base: node.document })}>{conflict ? "Replace latest" : edit ? "Save" : "Edit"}</button>}
@@ -140,7 +139,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
           </details>}
         </>}
       </article>
-      {!run && !edit && <footer><small>{pages.length} approved mockup{pages.length === 1 ? "" : "s"} included</small><button className="primary" disabled={!ready || busy} onClick={() => void approve()}>{onImplement ? "Handoff" : "Review handoff"}</button></footer>}
+      {!run && !edit && <footer><small>{pages.length} approved mockup{pages.length === 1 ? "" : "s"} included</small><button className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!ready || disabled || saving} aria-disabled={!ready || busy} onClick={() => void approve()}>Handoff</button></footer>}
     </section>
   </div>;
 }

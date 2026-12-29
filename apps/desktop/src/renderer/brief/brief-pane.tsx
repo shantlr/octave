@@ -28,7 +28,7 @@ interface BriefPaneProps {
   panes: DiscussionPanes;
   coreStopped: boolean;
   onBrief: (brief: Brief) => void;
-  onHandoff: () => void;
+  onHandoff: (revision?: import("@octave/contracts").BriefRevision) => void;
 }
 
 /** The brief that the agent maintains, beside its discussion. The person reads, comments and edits. Approval has its own dialog. */
@@ -79,7 +79,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
     } else change(id, { edit: { ...edit, ...(result.status === "conflict" ? { agentVersion: result.agentVersion, problem: conflictText } : { problem: result.problem }) } });
   };
 
-  const canHandOff = text !== "" && !edit && !coreStopped;
+  const canHandOff = !brief.plan && text !== "" && !edit && !coreStopped;
   useShortcuts("workspace", canHandOff ? [{ ...send, run: onHandoff }] : []);
 
   const state = isPast ? `As of ${new Date(shown.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`
@@ -87,7 +87,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
     : `Draft${lastRevision ? `, changed since Ready ${lastRevision.number}` : ""}`;
 
   if (brief.plan) return <RightPane className="brief-pane" label="Brief" resizeLabel="Resize brief" initialWidth={panes.briefWidth ?? Math.round(window.innerWidth * 0.53)} limits={widths} onWidth={async next => panes.setBriefWidth(next)} onClose={() => control.close(id)}>
-    <BriefPlan discussion={discussion} plan={brief.plan} disabled={coreStopped} onClose={() => control.close(id)} onHandoff={onHandoff}/>
+    <BriefPlan discussion={discussion} plan={brief.plan} disabled={coreStopped} onClose={() => control.close(id)} onImplement={onHandoff}/>
   </RightPane>;
 
   return (
@@ -155,7 +155,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
           {comments.length > 0 ? (
             <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
           ) : <span>{approved.length === 1 ? "1 design included" : approved.length > 1 && `${approved.length} designs included`}</span>}
-          <button type="button" className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!canHandOff} onClick={onHandoff}>
+          <button type="button" className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!canHandOff} onClick={() => onHandoff()}>
             Review handoff <kbd aria-hidden>{sendKey}</kbd>
           </button>
         </footer>

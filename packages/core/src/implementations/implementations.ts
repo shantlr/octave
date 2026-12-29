@@ -1,3 +1,4 @@
+import { setupSuggestions } from "./setup-suggestions.ts";
 import { isAncestor } from "../completion/merge-git.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -132,10 +133,11 @@ export class Implementations {
     const { repositoryId } = command;
     const { store, countEdits } = this.#host;
     const repository = store.review.repositories().find(({ id }) => id === repositoryId);
+    if (command.type === "implementation.suggestions") return repository ? setupSuggestions(repository.path) : [];
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
     const [branches, edits] = await Promise.all([this.branches(repository.path), countEdits(repository.path)]);
     if ("problem" in branches) return { status: "rejected", reason: branches.problem };
-    return { status: "found", base: { branches: branches.found, editedFiles: edits ?? null, setupCommand: store.implementations.lastSetupCommand(repositoryId) } };
+    return { status: "found", base: { branches: branches.found, editedFiles: edits ?? null, setupCommand: (store.findProject(repository.projectId)?.setupCommand ?? store.implementations.lastSetupCommand(repositoryId)) || null } };
   }
 
   /** For everything in the core that needs the files of an implementation. The answer never comes from a window. */
@@ -299,7 +301,7 @@ export class Implementations {
     change(() => {
       const created = store.createDiscussion(discussion, planningDiscussionId === null ? "first" : "last");
       store.setDiscussionAgent(discussion.id, selection);
-      store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: request.setupCommand, base: request.base, targetRef: request.targetRef ?? null });
+      store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: (scope.type === "brief" ? store.findProject(repository.projectId)?.setupCommand ?? request.setupCommand : request.setupCommand) || null, base: request.base, targetRef: request.targetRef ?? null });
       if (prompt) store.clearSubmittedPrompt(prompt);
       const changes: WorkspaceChange[] = [created, this.#changed(id)];
       if (request.autoPermissions !== undefined) {

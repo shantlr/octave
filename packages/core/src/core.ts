@@ -435,7 +435,7 @@ export class Core {
         if (!this.#store.findProject(id)) return { status: "rejected", reason: "unknown-project" };
         const project = { id, name, color, agentOverride };
         return this.#accept(() => {
-          this.#store.updateProject(project);
+          this.#store.updateProject({ ...project, ...(command.setupCommand !== undefined && { setupCommand: command.setupCommand }) });
           if (cleanup) this.#store.cleanup.saveOverride(id, cleanup);
           return [{ type: "project.changed", project: this.#store.findProject(id)! }];
         });

@@ -45,7 +45,7 @@ const bridge: OctaveBridge = {
   getUsage: (runId) => send({ type: "usage.get", runId }),
   createProject: ({ id: projectId, name, color, agentOverride }, discussionId) => send({ type: "project.create", projectId, discussionId, name, color, agentOverride }),
   setProjectPermissions: (projectId, auto, runId) => send({ type: "project.permissions", projectId, auto, ...(runId !== undefined && { runId }) }),
-  updateProject: ({ id: projectId, name, color, agentOverride, cleanup = {} }) => send({ type: "project.update", projectId, name, color, agentOverride, cleanup }),
+  updateProject: ({ id: projectId, name, color, agentOverride, setupCommand, cleanup = {} }) => send({ type: "project.update", projectId, name, color, agentOverride, cleanup, ...(setupCommand !== undefined && { setupCommand }) }),
   createDiscussion: (discussionId, projectId, title, focus) => send({ type: "discussion.create", ...focus, discussionId, projectId, ...(title !== undefined && { title }) }),
   renameDiscussion: (discussionId, title) => send({ type: "discussion.rename", discussionId, title }),
   saveSessionNote: (discussionId, note) => send({ type: "discussion.note", discussionId, note }),
@@ -127,6 +127,7 @@ const bridge: OctaveBridge = {
   },
   implementations: {
     processes: (implementationId) => send({ type: "implementation.processes", implementationId }),
+    suggestions: (repositoryId) => send({ type: "implementation.suggestions", repositoryId }),
     look: (repositoryId) => send({ type: "implementation.look", repositoryId }),
     launch: (request, prompt) => send({ type: "implementation.launch", ...request, ...(prompt && { prompt }) }),
     decide: (implementationId, choice) => send({ type: "implementation.decide", implementationId, choice }),

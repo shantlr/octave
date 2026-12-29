@@ -405,6 +405,7 @@ export const migrations: readonly string[] = [
    ) VIRTUAL;`,
   `-- A fixed code. Why the account check before a message failed.
    ALTER TABLE runs ADD COLUMN account_problem TEXT;`,
+  `ALTER TABLE projects ADD COLUMN setup_command TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

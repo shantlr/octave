@@ -145,8 +145,8 @@ export class Store {
     this.#run(`UPDATE projects SET auto_permissions = ? WHERE id = ?`, Number(auto), id);
   }
 
-  updateProject({ id, name, color, agentOverride }: Project) {
-    this.#run(`UPDATE projects SET name = ?, color = ?, agent_override = ? WHERE id = ?`, name, color, toJson(agentOverride), id);
+  updateProject({ id, name, color, agentOverride, setupCommand }: Project) {
+    this.#run(`UPDATE projects SET name = ?, color = ?, agent_override = ?, setup_command = COALESCE(?, setup_command) WHERE id = ?`, name, color, toJson(agentOverride), setupCommand ?? null, id);
   }
 
   createDiscussion(discussion: Discussion, placement: "first" | "last" = "first") {
@@ -803,11 +803,11 @@ export class Store {
   }
 
   #projects(where = "", ...values: SQLInputValue[]) {
-    const rows = this.#all(`SELECT id, name, color, agent_override AS agentOverride, auto_permissions AS auto FROM projects ${where} ORDER BY position, rowid`, ...values) as (Omit<Project, "agentOverride"> & { auto: number; agentOverride: string | null })[];
+    const rows = this.#all(`SELECT id, name, color, agent_override AS agentOverride, setup_command AS setup, auto_permissions AS auto FROM projects ${where} ORDER BY position, rowid`, ...values) as (Omit<Project, "agentOverride"> & { setup: string | null; auto: number; agentOverride: string | null })[];
     const overrides = this.cleanup.overrides();
-    return rows.map(({ auto, ...row }): Project => {
+    return rows.map(({ auto, setup, ...row }): Project => {
       const cleanup = overrides.get(row.id);
-      return { ...row, ...(auto === 1 && { autoPermissions: true }), agentOverride: parseJson<NonNullable<ProjectAgentOverride>>(row.agentOverride), ...(cleanup && { cleanup }) };
+      return { ...row, ...(setup !== null && { setupCommand: setup }), ...(auto === 1 && { autoPermissions: true }), agentOverride: parseJson<NonNullable<ProjectAgentOverride>>(row.agentOverride), ...(cleanup && { cleanup }) };
     });
   }
 
