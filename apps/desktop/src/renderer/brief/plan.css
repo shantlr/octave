@@ -40,5 +40,6 @@ dialog.plan-dialog { width: 100vw; max-width: 100vw; height: 100vh; max-height: 
 .brief-plan .brief-design::after { content: "✓ Approved"; margin-left: auto; font-size: 11px; color: var(--sub); }
 .brief-plan header [aria-pressed=true] { color: var(--accent); background: var(--selected); }
 .plan-dialog .brief-plan .added:not(li), .plan-dialog .brief-plan li.added > * { color: #226044; background: #e8f7ef; border-radius: 4px; }
+.brief-plan [role=alert] textarea { height: 140px; margin: 8px 0; }
 .brief-plan [role=alert] { padding: 12px; margin-bottom: 12px; background: var(--side); border-radius: 8px; }
 .plan-dialog .brief-plan del { color: #984149; background: #fff0ee; border-radius: 4px; }

@@ -79,22 +79,25 @@ export class Briefs {
     return this.#live.size > 0;
   }
 
-  savePlan(id: string, plan: Plan, version: number, runId: string | null) {
+  /** Returns why the plan was not saved, in words for the agent. */
+  savePlan(id: string, plan: Plan, version: number, runId: string | null): string | null {
     try {
       plan = parsePlan(plan);
-    } catch {
-      return false;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
     }
     this.syncFile(id);
     const saved = this.#briefs.find(id) ?? emptyBrief;
-    if (version !== saved.agentVersion || !preparePlan(this.#options.store, id, plan)) return false;
+    if (version !== saved.agentVersion) return `The version ${version} is outdated. The current version is ${saved.agentVersion}. Read again and apply your change to the current plan.`;
+    const problem = preparePlan(this.#options.store, id, plan);
+    if (problem !== null) return problem;
     const brief = { ...saved, plan, agentVersion: version + 1 };
     this.#options.change(() => {
       this.#briefs.save(id, brief);
       const text = (value: Brief) => value.plan?.outcomes.map(n => n.title + "\n" + n.document).join("\n\n") ?? documentText(value);
       return [{ type: "brief.changed", update: this.#addUpdate(id, runId, runId ? "agent" : "user", text(saved), text(brief)), brief }];
     });
-    return true;
+    return null;
   }
 
   handle(command: BriefCommand): BriefResults[BriefCommand["type"]] {
@@ -102,7 +105,7 @@ export class Briefs {
     switch (command.type) {
       case "brief.save":
         if (!store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
-        if (command.brief.plan) return this.savePlan(command.discussionId, command.brief.plan, command.brief.agentVersion, null) ? { status: "accepted" } : { status: "rejected", reason: "out-of-date" };
+        if (command.brief.plan) return this.savePlan(command.discussionId, command.brief.plan, command.brief.agentVersion, null) === null ? { status: "accepted" } : { status: "rejected", reason: "out-of-date" };
         if (this.#briefs.find(command.discussionId)?.plan) return { status: "rejected", reason: "out-of-date" };
         if (!this.#mayKeepDesign(command.discussionId, command.brief)) return { status: "rejected", reason: "unknown-design" };
         if (this.#isOutOfDate(command.discussionId, command.brief)) return { status: "rejected", reason: "out-of-date" };

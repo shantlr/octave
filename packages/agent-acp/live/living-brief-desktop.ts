@@ -18,6 +18,7 @@ import { forget, settle } from "./agents.ts";
 /**
  * When real agents write the brief of a discussion, and what they do with the edits and comments of the person, in a hidden, disposable Octave.
  * `--answers` only has the agent record three open questions, and sends queued answers to two of them in one message.
+ * `--coordination` has the agent keep simple changes in one brief, split off a substantial feature, and merge everything into one again.
  * Short messages in three discussions and a focused thread for each agent. `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
  */
 const { values } = parseArgs({ options: { coordination: { type: "boolean" }, only: { type: "string" }, answers: { type: "boolean", default: false }, rehearse: { type: "boolean", default: false } } });
@@ -159,19 +160,37 @@ async function coordinate(who: string, selection: AgentSelection) {
   show(firstDraft);
   check("the first reply saved the copy feature", direct.hasUpdate && /copy/i.test(firstDraft));
 
-  await explicit.send("a separate deliverable", "Still planning only, without mockups or research. Also let people export every trip to CSV from the list. This ships independently of copying a booking code. Include testing and code review in the export work.");
-  if (values.rehearse) {
-    await page.evaluate(async id => {
-      const bridge = (globalThis as unknown as Global).octave;
-      const brief = (await bridge.getWorkspace()).briefs[id]!;
-      const outcomes = ["Copy booking code", "Export CSV"].map((title, index) => ({ id: "feature-" + index, title, document: index ? title + " with tests and code review" : title, mockups: [], requires: [] }));
-      await bridge.saveBrief(id, { ...brief, plan: { branch: "main", outcomes } });
-    }, explicit.id());
-  }
+  /** The briefs of the discussion now. Without a plan, brief.md is the only one. In a rehearsal, `played` is saved first. */
+  const briefsAfter = async (played: { title: string; document: string }[]) => {
+    if (values.rehearse) {
+      await page.evaluate(async ([id, played]) => {
+        const bridge = (globalThis as unknown as Global).octave;
+        const outcomes = played.map((item, index) => ({ ...item, id: "feature-" + index, mockups: [], requires: [] }));
+        const result = await bridge.saveBrief(id, { ...(await bridge.getWorkspace()).briefs[id]!, plan: { branch: "main", outcomes } });
+        if (result.status !== "accepted") throw new Error(result.reason);
+      }, [explicit.id(), played] as const);
+    }
+    const brief = (await workspace()).briefs[explicit.id()]!;
+    const briefs = brief.plan?.outcomes ?? [{ title: "brief.md", document: documentText(brief) }];
+    for (const { title, document } of briefs) show(`${title}\n${document}`);
+    return { briefs, branch: brief.plan?.branch ?? "main" };
+  };
+  const small = await explicit.send("two more simple changes", "Still planning only, without mockups or research. Two more small things, independent of each other and of the Copy button: show the trip number in bold in the list, and rename the Cancel button of the trip form to Discard.", "Add a Copy button, a bold trip number and a Discard button.\n\n## Acceptance checks\n- [ ] It copies the booking code\n");
+  const simple = await briefsAfter([{ title: "Trip details", document: "Copy the booking code. Bold trip number. Discard button." }]);
+  check("simple changes stay in one brief, even when they are independent", simple.briefs.length === 1 && [/copy|copies/i, /bold/i, /discard/i].every((word) => word.test(simple.briefs[0]!.document)));
+  check("the agent does not ask how to split them", !/(separate|split|one brief|several briefs)[^.?!\n]*\?/i.test(small.reply));
+
+  const question = "How long do offline changes wait?";
+  await explicit.send("a substantial separate feature", `Still planning only, without mockups or research. Now something large and unrelated to those small changes: an offline mode for the whole app, with a local database, a sync engine, conflict resolution between devices and its own settings page. It will take weeks. Include testing and code review in it. Record this open question word for word: ${question}`);
+  const large = await briefsAfter([{ title: "Trip details", document: "Copy the booking code. Bold trip number. Discard button." }, { title: "Offline mode", document: `Offline sync with tests and code review.\n\n## Open questions\n- ${question}` }]);
+  const offline = large.briefs.filter(({ title, document }) => /offline/i.test(title + document));
+  check("a substantial, separate feature gets its own brief, with its technical steps inside", large.briefs.length === 2 && offline.length === 1 && /test/i.test(offline[0]!.document) && /review/i.test(offline[0]!.document));
+
+  const together = await explicit.send("everything in one go", "Actually, let's do everything in one go.");
+  const merged = await briefsAfter([{ title: "Trips", document: `Copy the booking code. Bold trip number. Discard button. Offline sync.\n\n## Open questions\n- ${question}` }]);
+  check("everything in one go becomes one brief in the same reply", merged.briefs.length === 1 && merged.branch === "main" && !/shared (feature )?branch/i.test(together.reply));
+  check("the merged brief keeps the content and the open question", merged.briefs.length === 1 && [/copy|copies/i, /bold/i, /discard/i, /offline/i].every((word) => word.test(merged.briefs[0]!.document)) && merged.briefs[0]!.document.includes(question));
   const coordinated = await workspace();
-  const outcomes = coordinated.briefs[explicit.id()]?.plan?.outcomes ?? [];
-  console.log("     Saved outcomes", outcomes);
-  check("two deliverables with technical steps kept inside", outcomes.length === 2 && outcomes.every(node => !node.requires.length) && outcomes.some(node => /csv/i.test(node.title + node.document) && /test/i.test(node.document) && /review/i.test(node.document)) && outcomes.some(node => /copy|copies/i.test(node.title + node.document)));
   check("drafting starts no implementation", !coordinated.implementations.some(item => item.planningDiscussionId === explicit.id()));
 }
 

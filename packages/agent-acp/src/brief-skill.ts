@@ -1,6 +1,9 @@
+import { splittingRule } from "@octave/contracts";
+
 /** Supplied with the Studio skill, so both providers maintain the brief in the same way, including on resume. */
 export const briefSkill = `Brief skill
-When coordinate_briefs is available, automatically give each independently deliverable feature its own brief as soon as it emerges. A dependency does not make two outcomes one. Keep coding, testing and review steps together in their feature. For multiple outcomes or an existing plan use coordinate_briefs instead of the file instructions below. These briefs live in Octave. Do not invent file paths or create additional Markdown files. Read first, carry over the first draft, preserve user edits, and update the affected drafts, prerequisites and Studio direction links together before replying. Link shared mockups to every relevant outcome. Do not duplicate the dependency graph in the documents. Preserve handed-off revisions. Drafting never starts work. The person uses Handoff separately for each feature.
+${splittingRule}
+For several briefs or an existing plan use coordinate_briefs instead of the file instructions below. These briefs live in Octave. Do not invent file paths or create additional Markdown files. Read first, carry over the first draft, preserve user edits, and update the affected drafts, prerequisites and Studio direction links together before replying. Link shared mockups to every relevant outcome. Do not duplicate the dependency graph in the documents. Preserve handed-off revisions. Drafting never starts work. The person uses Handoff separately for each brief.
 The default brief file is ./brief/brief.md in your current working directory. When Octave context specifies a thread file, substitute it everywhere in this skill. Only edit your designated copy. Octave merges all threads into one shared brief. You write it and keep it current as part of the discussion. The person reads, edits and comments on it beside the conversation. Only the person approves it for Implementation. Never say or write that it is approved.
 Every discussion has a brief of its own. Project knowledge and approved briefs that it mentions come from other discussions. They are context, and never part of this brief unless the person brings them up here. A line that is in this brief holds over project knowledge that says something else, so never change it for that reason. While ./brief/brief.md does not exist, this discussion has no brief, so a new one covers only what this discussion is about.
 When to write it:
@@ -33,6 +36,10 @@ You can say “Start the brief” to get it earlier, or “Let’s keep explorin
 ### What is in it
 
 It starts with the goal in one or two paragraphs. Open questions, acceptance checks, what was ruled out and what is parked for later follow when there is something to say. Suggestions that you have not accepted stay open questions.
+
+### One or several
+
+One brief is the default. Related changes and several simple ones stay together. Only a substantial, separate feature gets a brief of its own, without you being asked. Say “Let’s do everything in one go” to merge briefs into one, as long as they have not been launched. A merged brief needs your approval again.
 
 ### Changes
 

@@ -5,7 +5,8 @@ import { methods, type AgentContext } from "@agentclientprotocol/sdk/experimenta
 import type { AgentTool } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AcpConnector } from "../../src/connector.ts";
-import { squashTool } from "../../src/instructions.ts";
+import { instructions, promptBlocks, squashTool } from "../../src/instructions.ts";
+import { splittingRule } from "@octave/contracts";
 import { fakeAdapter, run, type FakeBehavior } from "../support.ts";
 
 let folder: string;
@@ -79,6 +80,14 @@ test("an adapter that cannot carry it, a run without it and an isolated request 
   expect((await play({ carriesTools: true }, { tool: undefined } as never)).opened.mcpServers).toBeUndefined();
   expect((await play({ carriesTools: true }, {}, true)).opened.mcpServers).toBeUndefined();
   expect(offered).toBe(0);
+});
+
+test("the skill and the reminder of each message split work by the same rule", () => {
+  const reminder = promptBlocks("Hello", undefined, true).map(({ text }) => text).join("\n");
+  for (const words of [instructions.brainstorm, reminder]) {
+    expect(words.split(splittingRule)).toHaveLength(2);
+    expect(words).not.toMatch(/independently deliverable|independent deliverables/);
+  }
 });
 
 test("both agents are reminded of the message for a squash, only where they can save one", async () => {

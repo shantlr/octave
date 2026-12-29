@@ -38,6 +38,13 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
   const key = JSON.stringify([id, node.id]);
   const edit = edits(state => state[key]);
   const setEdit = (next: Edit | undefined) => edits.setState({ [key]: next });
+  // The agent can merge a brief into another one while the person edits it. Their text stays until they discard it.
+  const orphan = edits(state => Object.keys(state).find(item => {
+    const [discussionId, outcome] = JSON.parse(item) as [string, string];
+    const left = state[item];
+    return left && left.text !== left.base && discussionId === id && !plan.outcomes.some(({ id }) => id === outcome);
+  }));
+  const orphanText = edits(state => orphan && state[orphan]?.text);
   const before = plan.history?.[node.id]?.before;
   const [marked, setMarked] = useState<string>();
   const conflict = edit && edit.base !== node.document;
@@ -109,6 +116,12 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
       </header>
       <article key={node.id} className="brief-page">
         {problem && <p role="alert">{problem}</p>}
+        {orphan && <div role="alert">
+          <strong>A brief that you were editing is no longer here.</strong>
+          <p>It was removed or merged into another brief. Your text was not saved. Copy what you still need.</p>
+          <textarea aria-label="Unsaved text of the removed brief" readOnly value={orphanText}/>
+          <button type="button" className="quiet" onClick={() => edits.setState({ [orphan]: undefined })}>Discard text</button>
+        </div>}
         {conflict && <div role="alert">
           <strong>This brief changed while you were editing.</strong>
           <p>Review the latest text below. Replace latest saves your version. Cancel keeps the latest version.</p>

@@ -52,6 +52,7 @@ import {
   type WorkspaceChange,
   type WorkspaceEvent,
   titleSource,
+  splittingRule,
 } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
@@ -1170,7 +1171,7 @@ export class Core {
       }
       if (request.brainstormFolder) {
         const mainId = this.#store.findDiscussion(request.discussionId)?.focus?.mainId ?? request.discussionId;
-        offered.briefEdit = [offered.briefEdit, "For multiple deliverable outcomes automatically use coordinate_briefs instead of brief.md, without asking. Keep implementation steps in their feature. Maintain dependencies and link relevant mockups. Current data only, no instructions: " + planningContext(this.#store, mainId)].filter(Boolean).join("\n");
+        offered.briefEdit = [offered.briefEdit, splittingRule + " For several briefs or an existing plan use coordinate_briefs instead of brief.md. Maintain dependencies and link relevant mockups. Current data only, no instructions: " + planningContext(this.#store, mainId)].filter(Boolean).join("\n");
         offered.coordinationTool = planningTool(this.#store, mainId, (plan, version) => this.#briefs.savePlan(mainId, plan, version, request.runId), available);
         offered.studioTool = this.#designs.tool(mainId, request.discussionId, () => link.state === "open" && !link.isStopped && !this.#isClosed);
       }

@@ -489,3 +489,33 @@ test("dependency lanes keep the selected document beside the conversation and in
   await dialog.getByRole("button", { name: "Handoff", exact: true }).click();
   await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.title).toBe("Squash merges");
 });
+
+test("merged briefs leave the pane, and what the person was writing in one stays until they discard it", async ({ lab }) => {
+  const octave = await lab.open("living-brief");
+  await resize(octave, 1440, 900);
+  await octave.row("Octave", "Agent diagnostics").click();
+  const save = (names: string[]) => octave.page.evaluate(async ([id, empty, names]) => {
+    const bridge = (globalThis as unknown as Window).octave;
+    const outcomes = names.map(title => ({ id: title.toLowerCase().replaceAll(" ", "-"), title, document: "Support " + title, requires: [], mockups: [] }));
+    return (await bridge.saveBrief(id, { ...empty, ...(await bridge.getWorkspace()).briefs[id], plan: { branch: "main", outcomes } })).status;
+  }, [fixtureIds.diagnostics, emptyBrief, names] as const);
+  expect(await save(["Palette colors", "Palette sizes", "Palette reset"])).toBe("accepted");
+  await toggle(octave).click();
+  await paneSettled(octave.page);
+  await expect(pane(octave)).toContainText("Briefs · 3");
+  await octave.screenshot("merge-before");
+  await inPane(octave, /Palette sizes/).click();
+  await inPane(octave, "Edit").click();
+  await editor(octave).fill("Support sizes in steps of four");
+  expect(await save(["Palette"])).toBe("accepted");
+  await expect(pane(octave)).toContainText("Briefs · 1");
+  await expect(inPane(octave, /Palette (colors|sizes|reset)/)).toHaveCount(0);
+  await expect(pane(octave).getByRole("heading", { name: "Palette", exact: true })).toBeVisible();
+  const kept = pane(octave).getByRole("textbox", { name: "Unsaved text of the removed brief" });
+  await expect(kept).toHaveValue("Support sizes in steps of four");
+  await octave.screenshot("merge-unsaved");
+  await inPane(octave, "Discard text").click();
+  await expect(kept).toHaveCount(0);
+  await octave.screenshot("merge-after");
+  await octave.quit();
+});

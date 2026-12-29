@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { emptyBrief, parsePlan, renderBrief, type Outcome } from "@octave/contracts";
+import { emptyBrief, parsePlan, renderBrief, splittingRule, type Outcome } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { fixtureIds } from "../../src/scenarios.ts";
 import { sampleSelection } from "../../src/sample-catalog.ts";
@@ -142,3 +142,74 @@ test("a launched single brief retains its identity when the discussion grows", a
   expect(app.found(work.discussionId).scope.markdown).toBe(markdown);
   expect(await app.complete({ type: "completion.choose-target", discussionId: work.discussionId, targetRef: "refs/heads/main" })).toMatchObject({ status: "rejected" });
 });
+
+test("three briefs become one in a single update, and an approval from before cannot start anything", async () => {
+  const app = open();
+  Object.assign(app.agent, { offersTool: () => true });
+  const [repo] = await addRepository(app, createRepository(join(folder, "shop"), { "price.txt": "12" }));
+  const discussionId = fixtureIds.diagnostics;
+  for (const id of ["palette", "slider"]) app.handle({ type: "design.add", revisionId: id, discussionId, title: id, html: "<p>" + id + "</p>", source: { kind: "paste" }, place: { type: "separate" } });
+  const direction = (id: string) => app.workspace().designs.revisions.find(page => page.id === id)!.directionId;
+  app.agent.waits = true;
+  app.handle({ type: "message.submit", discussionId, submissionId: "merge", text: "Let's do everything in one go", selection: sampleSelection });
+  const tool = app.agent.runs.at(-1)!.coordinationTool!;
+  for (const words of [tool.description, app.agent.runs.at(-1)!.briefEdit]) expect(words).toContain(splittingRule);
+  const version = () => app.workspace().briefs[discussionId]?.agentVersion ?? 0;
+  const put = (outcomes: Outcome[], at = version(), branch = "main") => tool.call({ version: at, plan: { branch, outcomes } });
+  const color = { ...feature("color"), mockups: [direction("palette")] };
+  const size = { ...feature("size", ["color"]), mockups: [direction("slider")], document: "Set the size\n\n## Open questions\n- Which steps?" };
+  const reset = feature("reset");
+  expect(put([color, size, reset]).isError).toBe(false);
+
+  const approve = (node: Outcome, revisionId: string) => {
+    const { projects, discussions, decisions } = app.workspace();
+    const brief = { ...emptyBrief, goal: node.document, agentVersion: version(), artifacts: [{ kind: "outcome" as const, id: node.id, label: node.title, revision: null }] };
+    const markdown = renderBrief({ discussion: discussions.find(d => d.id === discussionId)!, projects, decisions, brief });
+    return app.handle({ type: "brief.approve", discussionId, revisionId, brief, markdown }).status;
+  };
+  expect(approve(reset, "reset-approved")).toBe("accepted");
+
+  // What a merge leaves behind is named, and a second update can add it.
+  const forgetful = put([{ ...reset, document: "Update everything" }]);
+  expect(forgetful.isError).toBe(false);
+  expect(JSON.parse(forgetful.text).notCarriedOver).toEqual({ openQuestions: ["Which steps?"], mockups: [direction("palette"), direction("slider")] });
+  expect(put([color, size, reset]).isError).toBe(false);
+  expect(approve(reset, "reset-again")).toBe("accepted");
+  const stale = version();
+  const merged = { ...reset, title: "Palette", mockups: [direction("palette"), direction("slider")], document: "Update color.ts, reset.ts and the size\n\n## Open questions\n- Which steps?" };
+  const result = put([merged]);
+  expect(result.isError).toBe(false);
+  expect(JSON.parse(result.text)).toMatchObject({ plan: { branch: "main", outcomes: [merged] } });
+  expect(JSON.parse(result.text).notCarriedOver).toBeUndefined();
+  expect(app.workspace().briefs[discussionId]!.plan!.outcomes).toEqual([merged]);
+
+  const start = (revisionId: string) => app.handle({ type: "implementation.launch", launchId: "launch-" + revisionId, source: { type: "brief", revisionId }, repositoryId: repo!, baseRef: "refs/heads/main", targetRef: "refs/heads/main", base: git(join(folder, "shop"), "rev-parse", "HEAD").trim(), selection: sampleSelection, setupCommand: "" });
+  for (const revisionId of ["reset-approved", "reset-again"]) expect(start(revisionId)).toMatchObject({ status: "rejected", reason: "unknown-brief" });
+  expect(app.workspace().implementations).toHaveLength(0);
+
+  const outdated = put([merged], stale);
+  expect(outdated).toMatchObject({ isError: true });
+  expect(outdated.text).toContain(`The version ${stale} is outdated. The current version is ${version()}.`);
+  expect(put([{ ...merged, requires: ["size"] }]).text).toContain('requires "size", which is not in the plan');
+  expect(put([{ ...merged, mockups: ["elsewhere"] }]).text).toContain("elsewhere");
+
+  // Without its open question, the merged brief can be approved and launched. From then on it stays.
+  const final = { ...merged, mockups: [], document: "Update all three" };
+  expect(put([final, color]).isError).toBe(false);
+  expect(approve(final, "merged-approved")).toBe("accepted");
+  app.agent.open.pop()!();
+  app.agent.waits = false;
+  await launch(app, repo!, { source: { type: "brief", revisionId: "merged-approved" } });
+  app.agent.waits = true;
+  app.handle({ type: "message.submit", discussionId, submissionId: "later", text: "One more", selection: sampleSelection });
+  await eventually(() => app.agent.runs.at(-1)!.submissionId === "later", "later");
+  const later = app.agent.runs.at(-1)!.coordinationTool!;
+  const change = (outcomes: Outcome[], branch = "main") => later.call({ version: version(), plan: { branch, outcomes } });
+  expect(change([color])).toMatchObject({ isError: true, text: expect.stringContaining('"Palette" (reset) is already launched and cannot be removed') });
+  expect(change([{ ...final, document: "Something else" }, color])).toMatchObject({ isError: true, text: expect.stringContaining('"Palette" (reset) is already launched and cannot be changed') });
+  expect(change([final, color], "feature").text).toContain("the branch has to stay main");
+  // What was not launched can still go.
+  expect(change([final]).isError).toBe(false);
+  expect(app.workspace().briefs[discussionId]!.plan!.outcomes).toEqual([final]);
+  app.agent.open.pop()!();
+}, 90000);
