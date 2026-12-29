@@ -76,7 +76,7 @@ Individual commands are also available.
     pnpm test:integration                         # integration checks without Electron
     pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, agent-settings, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, phone-preview, element-comments, tweaks, brief, living-brief, handoff, review, resize, implementation, terminal, git-graph, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, agent-settings, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, review, resize, implementation, terminal, git-graph, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances
@@ -110,6 +110,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing
     pnpm live:canvas --pasted                                  # a pasted page that goes along with a message, `--rehearse` uses nothing
     pnpm live:canvas --comments                                # comments on parts of a mockup, for Main and a side thread, `--rehearse` uses nothing
+    pnpm live:canvas --aside                                   # which mockups both agents set aside from the talk, `--rehearse` uses nothing
     pnpm live:understanding                                    # feedback on a text and tweaks in the Studio with both agents, `--part talk` or `studio` does one, `--rehearse` uses nothing
     node packages/agent-acp/live/terminal.ts --live            # a terminal beside each agent, `--rehearse` uses nothing
     pnpm live usage                                            # today's count

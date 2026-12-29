@@ -1,9 +1,11 @@
-import { designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type TweakCommit, type WorkspaceChange } from "@octave/contracts";
+import { designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type TweakCommit, type WorkspaceChange, withoutSelectedDesign } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { mockupTool, readChange, variantNote, type Variant } from "./set-aside.ts";
 import { brainstormPath, branchStudio, openBrainstorm, scanStudio, studioImages, type StudioPage } from "./workspace.ts";
 import type { Store } from "../store.ts";
+import type { AgentTool } from "../agent.ts";
 import type { DesignStore } from "./store.ts";
 
 const studioId = (discussionId: string, path: string) => "studio-" + createHash("sha256").update(JSON.stringify([discussionId, path])).digest("hex");
@@ -123,6 +125,8 @@ export class Designs {
         return this.#organize(command);
       case "design.approve":
         return this.#approve(command);
+      case "design.set-aside":
+        return this.#setAside(command);
       case "design.get": {
         const design = this.find(command.revisionId);
         return design ? { status: "loaded", design } : { status: "rejected", reason: "unknown-revision" };
@@ -266,7 +270,10 @@ export class Designs {
       const approval = active.find(a => a.revisionId === revisionId);
       return approval ? save(() => store.endApproval(approval.id, "removed")) : rejected;
     }
-    if (operation === "try") return save(() => store.organize(screen.root.directionId, "trial", revisionId));
+    if (operation === "try") return save(() => {
+      store.organize(screen.root.directionId, "trial", revisionId);
+      this.#bringBack(revision);
+    });
     if (operation === "group") {
       const destination = screens.find(s => s.id === target);
       if (target !== revision.directionId && !destination) return rejected;
@@ -300,6 +307,62 @@ export class Designs {
     });
   }
 
+  #setAside({ revisionId, isSetAside }: Extract<DesignsCommand, { type: "design.set-aside" }>): DesignsResults["design.set-aside"] {
+    const store = this.#designs;
+    const revision = store.find(revisionId);
+    if (!revision) return { status: "rejected", reason: "unknown-revision" };
+    // Handoff would still take it along.
+    if (isSetAside && store.isApproved(revisionId)) return { status: "rejected", reason: "approved" };
+    return this.#options.accept(() => {
+      store.setAsideByPerson(revisionId, isSetAside, this.#sharing(revision.discussionId));
+      return [{ type: "design.synced", designs: store.snapshot() }];
+    });
+  }
+
+  /** Whoever puts it into the flow or approves it has it in mind again. */
+  #bringBack({ id, discussionId, isSetAside }: DesignRevision) {
+    if (isSetAside) this.#designs.setAsideByPerson(id, false, this.#sharing(discussionId));
+  }
+
+  /** The discussion and its threads, which have one Studio. */
+  #sharing(discussionId: string) {
+    return [discussionId, ...this.#options.store.focused(discussionId).map(({ id }) => id)];
+  }
+
+  #variants(discussionId: string): Variant[] {
+    const { directions, revisions } = this.#designs.snapshot();
+    const letters = new Map(directions.map(({ id, position }) => [id, directionLetter(position)]));
+    return revisions
+      .filter((revision) => revision.discussionId === discussionId)
+      .map(({ id, directionId, number, title, studio, isSetAside = false }) => {
+        const letter = letters.get(directionId)!;
+        return { id, letter, label: `${letter}${number}`, title, path: studio?.path ?? null, isSetAside, isApproved: this.#designs.isApproved(id), choice: this.#designs.personChoice(id) };
+      });
+  }
+
+  /** What an agent has to know about the variants before it answers. Undefined while there is nothing to choose from. */
+  variantNote(mainId: string) {
+    return variantNote(this.#variants(mainId));
+  }
+
+  /** For one connection. `discussionId` is where its agent works, which can be a thread of `mainId`. */
+  tool(mainId: string, discussionId: string, isActive: () => boolean): AgentTool {
+    return mockupTool((input) => {
+      if (!isActive()) return { text: "This turn is over. Nothing was changed.", isError: true };
+      const variants = this.#variants(mainId);
+      const { changes, problems } = readChange(input, variants, (choice) => this.#designs.messagesSince(discussionId, choice).map(withoutSelectedDesign));
+      if (changes.length > 0) {
+        this.#options.accept(() => {
+          for (const { id, isSetAside } of changes) this.#designs.setAsideByAgent(id, isSetAside);
+          return [{ type: "design.synced", designs: this.#designs.snapshot() }];
+        });
+      }
+      const now = this.#variants(mainId);
+      const labels = (isSetAside: boolean) => now.filter((variant) => variant.isSetAside === isSetAside).map(({ label }) => label).join(", ") || "none";
+      return { text: [...problems, `Set aside now: ${labels(true)}. In consideration: ${labels(false)}.`].join(" "), isError: problems.length > 0 };
+    });
+  }
+
   #approve({ approvalId, revisionId }: Extract<DesignsCommand, { type: "design.approve" }>): DesignsResults["design.approve"] {
     const revision = this.#designs.find(revisionId);
     if (!revision) return { status: "rejected", reason: "unknown-revision" };
@@ -317,6 +380,7 @@ export class Designs {
       }
       if (screen.root.trial) this.#designs.organize(screen.root.directionId, "trial", revisionId);
       this.#designs.approve(approval);
+      this.#bringBack(revision);
       return [{ type: "design.synced", designs: this.#designs.snapshot() }];
     });
   }

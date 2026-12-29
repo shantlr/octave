@@ -1,10 +1,18 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize, type TweakCommit, type TweakSettings } from "@octave/contracts";
 
-type RevisionRow = { membershipJson: string | null; flowJson: string | null; tweakJson: string | null; orderJson: string | null; groupId: string | null; tried: string | null; path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
+/** When the person decided about a mockup. What they had written before that is no new feedback. */
+interface PersonChoice {
+  /** The last entry of any discussion at that time. */
+  after: number;
+  /** Messages that were on their way to an agent. */
+  waiting: string[];
+}
+
+type RevisionRow = { setAside: number; membershipJson: string | null; flowJson: string | null; tweakJson: string | null; orderJson: string | null; groupId: string | null; tried: string | null; path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
 
 const revisions = `
-  SELECT membership AS membershipJson, screen AS groupId, flows AS flowJson, tweaks AS tweakJson, orders AS orderJson, trial AS tried, studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
+  SELECT membership AS membershipJson, screen AS groupId, flows AS flowJson, tweaks AS tweakJson, orders AS orderJson, trial AS tried, is_set_aside AS setAside, studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
   FROM design_revisions AS revision JOIN design_directions AS direction ON direction.id = direction_id`;
 const approvals = `
   SELECT approval.ended, approval.id, discussion_id AS discussionId, revision_id AS revisionId, after_run_id AS afterRunId, approval.created_at AS createdAt
@@ -46,6 +54,33 @@ export class DesignStore {
 
   organize(direction: string, field: "screen" | "orders" | "trial" | "membership", value: string) {
     this.#run(`UPDATE design_directions SET ${field} = ? WHERE id = ?`, value, direction);
+  }
+
+  setAsideByPerson(id: string, isSetAside: boolean, discussionIds: readonly string[]) {
+    const [last] = this.#all(`SELECT coalesce(max(position), 0) AS position FROM entries`) as { position: number }[];
+    const waiting = this.#all(`SELECT id FROM steers WHERE status IN ('pending', 'queued', 'uncertain') AND resolution IS NULL AND discussion_id IN (SELECT value FROM json_each(?))`, JSON.stringify(discussionIds)) as { id: string }[];
+    const choice: PersonChoice = { after: last!.position, waiting: waiting.map((steer) => steer.id) };
+    this.#run("UPDATE design_revisions SET is_set_aside = ?, person_choice = ? WHERE id = ?", Number(isSetAside), JSON.stringify(choice), id);
+  }
+
+  setAsideByAgent(id: string, isSetAside: boolean) {
+    this.#run("UPDATE design_revisions SET is_set_aside = ?, person_choice = NULL WHERE id = ?", Number(isSetAside), id);
+  }
+
+  personChoice(id: string) {
+    const [row] = this.#all("SELECT person_choice AS choice FROM design_revisions WHERE id = ?", id) as { choice: string | null }[];
+    return row?.choice ? (JSON.parse(row.choice) as PersonChoice) : undefined;
+  }
+
+  /** What the person wrote after the choice, and an agent of this discussion has read. */
+  messagesSince(discussionId: string, { after, waiting }: PersonChoice) {
+    const rows = this.#all(
+      `SELECT entries.text FROM entries JOIN runs ON runs.id = run_id
+       WHERE entries.discussion_id = ? AND role = 'user' AND position > ?
+         AND iif(entries.id = runs.id || '-request', submission_id, replace(entries.id, '-message', '')) NOT IN (SELECT value FROM json_each(?))`,
+      discussionId, after, JSON.stringify(waiting),
+    ) as { text: string }[];
+    return rows.map(({ text }) => text);
   }
 
   endApproval(id: string, reason: "removed" | "replaced") {
@@ -164,7 +199,7 @@ export class DesignStore {
 
   #revisions(where: string, ...values: SQLInputValue[]) {
     const rows = this.#all(`${revisions} ${where} ORDER BY revision.rowid`, ...values) as RevisionRow[];
-    return rows.map(({ membershipJson, flowJson, tweakJson, orderJson, groupId, tried, sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(membershipJson && { membership: JSON.parse(membershipJson) }), ...(flowJson && { flows: JSON.parse(flowJson) }), ...(tweakJson && { tweaks: JSON.parse(tweakJson) }), ...(orderJson && { orders: JSON.parse(orderJson) }), ...(groupId && { screen: groupId }), ...(tried && { trial: tried }), ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
+    return rows.map(({ membershipJson, flowJson, tweakJson, orderJson, groupId, tried, setAside, sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(membershipJson && { membership: JSON.parse(membershipJson) }), ...(flowJson && { flows: JSON.parse(flowJson) }), ...(tweakJson && { tweaks: JSON.parse(tweakJson) }), ...(orderJson && { orders: JSON.parse(orderJson) }), ...(groupId && { screen: groupId }), ...(tried && { trial: tried }), ...(setAside === 1 && { isSetAside: true as const }), ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {

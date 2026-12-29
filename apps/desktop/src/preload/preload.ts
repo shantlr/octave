@@ -84,6 +84,7 @@ const bridge: OctaveBridge = {
     branch: (revisionId, fromId) => send({ type: "design.branch", revisionId, fromId }),
     organize: (revisionId, operation, target) => send({ type: "design.organize", revisionId, operation, target }),
     approve: (approvalId, revisionId) => send({ type: "design.approve", approvalId, revisionId }),
+    setAside: (revisionId, isSetAside) => send({ type: "design.set-aside", revisionId, isSetAside }),
     get: (revisionId) => send({ type: "design.get", revisionId }),
     exportHtml: (fileName, html) => send({ type: "design.export", fileName, html }),
     saveComment: (comment) => send({ type: "design-comment.save", comment }),

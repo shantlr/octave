@@ -91,7 +91,7 @@ export function crash() {
   };
 }
 
-export function start({ memory = {}, offersTool = true, isOffered = true }: { memory?: MemoryOptions; offersTool?: boolean; isOffered?: boolean } = {}) {
+export function start({ memory = {}, offersTool = true, isOffered = true, hasFolder = false }: { memory?: MemoryOptions; offersTool?: boolean; isOffered?: boolean; /** Its discussions have a workspace, as in the desktop app. */ hasFolder?: boolean } = {}) {
   const connections: Connection[] = [];
   const isolated: Connection[] = [];
   const events: WorkspaceEvent[] = [];
@@ -104,6 +104,7 @@ export function start({ memory = {}, offersTool = true, isOffered = true }: { me
   };
   const core = new Core({
     databasePath: join(folder, "octave.db"),
+    ...(hasFolder && { projectsFolder: join(folder, "projects") }),
     scenario,
     record: (name, details) => records.push({ name, ...details }),
     onEvent: (event) => events.push(event),

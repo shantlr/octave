@@ -45,7 +45,7 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, quo
       const job = journal.job();
       if (job.settings.databasePath !== settings.databasePath || job.settings.profileId !== settings.profileId ||
           job.settings.agents?.mode !== settings.agents?.mode || job.run.connectionId !== id) throw new StartupError("runner-incompatible");
-      const { tool: _tool, historyTools: _history, ...run } = job.run;
+      const { tool: _tool, historyTools: _history, studioTool: _studio, ...run } = job.run;
       if (run.workspace) {
         const mode = journal.db.prepare("SELECT body FROM commands WHERE result='true' ORDER BY id DESC LIMIT 1").get();
         if (mode) run.workspace.autoPermissions = JSON.parse(String(mode["body"])).auto;
@@ -70,7 +70,7 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, quo
   function attach(journal: Journal, file: string, run: AgentRun, receive: (message: SteerableMessage) => void): SteerableConnection {
     const { db } = journal;
     const pending = new Set(run.resume?.pending);
-    const tools = [run.tool, ...run.historyTools ?? []];
+    const tools = [run.tool, ...run.historyTools ?? [], run.studioTool];
     const modes = new Map<number, (ok: boolean) => void>();
     let cursor = 0;
     let closed = false;

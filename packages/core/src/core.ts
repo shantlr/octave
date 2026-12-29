@@ -576,6 +576,7 @@ export class Core {
       case "design.branch":
       case "design.organize":
       case "design.approve":
+      case "design.set-aside":
       case "design.get":
       case "design-comment.save":
       case "design-comment.remove":
@@ -1010,6 +1011,8 @@ export class Core {
           request.threadBase = base;
           const note = threadContext(this.#store, discussion, folder, name, this.#briefs.describeEdit(mainId));
           if (note) request.briefEdit = note;
+          const variants = this.#options.agent.offersTool?.(selection.backendId) ? this.#designs.variantNote(mainId) : undefined;
+          if (variants) request.studioNote = variants;
           this.#watchWorkspace(link, folder, mainId);
         }
         link.connection = this.#connect({ ...request, ...this.#store.discussionResearch(discussion) }, receive);
@@ -1084,20 +1087,26 @@ export class Core {
       pending: this.#store.pendingSteers(discussionId).map(s => s.id),
       restore: message => {
         if (message.type === "text") {
-          if (message.startsMessage && link.replies) link.replies = new QuickReplies();
+          if (message.startsMessage) {
+            link.title?.finishMessage();
+            if (link.replies) link.replies = new QuickReplies();
+            split = true;
+          }
           const text = link.title?.read(message.text) ?? message.text;
-          link.replies?.read(text);
-          split = false;
+          // A buffered title hasn't created an entry for the new message yet.
+          const visible = link.replies?.read(text) ?? text;
+          if (visible.replace(/^\n+/, "")) split = false;
+        }
+        if (message.type === "permission" || message.type === "steer-read" || (message.type === "connection" && message.continues)) {
+          split = true;
+          if (link.replies) link.replies = new QuickReplies();
         }
         if (message.type === "permission") {
-          split = true;
           // The core can have committed an answer just before losing its connection.
           const saved = this.#store.findRequest(message.requestId);
           if (saved?.status === "denied") link.connection?.answer(saved.id, "deny");
           if (saved?.status === "allowed") link.connection?.answer(saved.id, saved.sessionApproval === "granted" ? "allow-session" : "allow");
         }
-        if (message.type === "steer-read" || (message.type === "connection" && message.continues)) split = true;
-        if (split && link.replies) link.replies = new QuickReplies();
         if (message.type === "session" && run.sessionId && !this.#store.hasProviderSession(run.sessionId)) this.#unprovenSessions.set(id, message.providerSessionId);
         if ("sequence" in message && message.sequence === lastSequence && split && parts) link.part++;
       },
@@ -1115,6 +1124,10 @@ export class Core {
     if (agent.offersTool?.(request.selection.backendId)) {
       const squash = this.#squashMessages.toolFor(link);
       offered.historyTools = [...this.#store.historyTools(request.discussionId, () => link.state === "open"), ...(squash ? [squash] : [])];
+      if (request.brainstormFolder) {
+        const mainId = this.#store.findDiscussion(request.discussionId)?.focus?.mainId ?? request.discussionId;
+        offered.studioTool = this.#designs.tool(mainId, request.discussionId, () => link.state === "open" && !link.isStopped && !this.#isClosed);
+      }
     }
     return this.#memory.attach(offered, link, agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage));
   }
@@ -1355,8 +1368,12 @@ export class Core {
             tally.bytesWritten += Buffer.byteLength(text);
             tally.firstTextMs ??= Date.now() - tally.startedAt;
           }
-          if (message.startsMessage) splitReply(this.#store, link);
-          return this.#addReplyText(link, link.title?.read(text) ?? text);
+          const changes: WorkspaceChange[] = [];
+          if (message.startsMessage) {
+            if (link.title) changes.push(...this.#addReplyText(link, link.title.finishMessage()));
+            splitReply(this.#store, link);
+          }
+          return [...changes, ...this.#addReplyText(link, link.title?.read(text) ?? text)];
         }
         case "permission": {
           // An agent that is stopping gets no more answers.
@@ -1420,7 +1437,7 @@ export class Core {
       if (link?.title) {
         const reader = link.title;
         delete link.title;
-        changes.push(...this.#addReplyText(link, reader.finish()));
+        changes.push(...this.#addReplyText(link, reader.finishMessage()));
         const { mode, proposal } = reader;
         if (status === "completed" && mode && proposal && this.#store.applyTitle(run.discussionId, mode, proposal.title, proposal.tentative)) {
           changes.push({ type: "discussion.changed", discussion: this.#store.findDiscussion(run.discussionId)! });

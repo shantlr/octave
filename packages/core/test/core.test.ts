@@ -407,3 +407,60 @@ test.each(["rename", "failed", "invalid"])("the title survives %s during generat
   expect(reply()).toEqual(["Try mint."]);
   core.close();
 });
+
+test("only a message boundary lets a split private title follow progress", () => {
+  const { core, title, submit, reply } = titleConversation();
+  const { send } = submit("Plants");
+  send({ type: "text", sequence: 1, text: "Checking." });
+  send({ type: "text", sequence: 2, text: "\n[[octave-title:Example only]]" });
+  send({ type: "text", sequence: 3, startsMessage: true, text: "\n\nComparing." });
+  const progress = ["Checking.\n[[octave-title:Example only]]", "Comparing."];
+  send({ type: "text", sequence: 4, startsMessage: true, text: "\n\n[[octave-ti" });
+  expect(reply()).toEqual(progress);
+  send({ type: "text", sequence: 5, text: "tle:Growing basil indoors]]" });
+  expect(reply()).toEqual(progress);
+  expect(title()).toBe("Plants");
+  send({ type: "text", sequence: 6, text: "\nTry basil." });
+  send({ type: "completed", sequence: 7 });
+  expect(reply()).toEqual([...progress, "Try basil."]);
+  expect(title()).toBe("Growing basil indoors");
+  core.close();
+});
+
+test("replay restores a pending private title and the answer after progress", () => {
+  const first = titleConversation();
+  const { run, send } = first.submit("Plants");
+  const history: AgentMessage[] = [
+    { type: "text", sequence: 1, text: "Checking." },
+    { type: "text", sequence: 2, startsMessage: true, text: "\n\n[[octave-ti" },
+    { type: "text", sequence: 3, text: "tle:Growing basil" },
+  ];
+  history.forEach(send);
+  first.core.close();
+
+  let deliver!: typeof send;
+  const connector = manual((receive, request) => {
+    if (!request.resume) return;
+    history.forEach(request.resume.restore);
+    deliver = receive;
+  });
+  connector.resume = id => id === run.connectionId ? run : undefined;
+  const { core, workspace } = start({ connector });
+  deliver({ type: "text", sequence: 4, text: " indoors]]\nTry basil." });
+  deliver({ type: "completed", sequence: 5 });
+  expect(workspace().discussions.find(d => d.id === run.discussionId)?.title).toBe("Growing basil indoors");
+  expect(workspace().entries.filter(e => e.runId === run.runId && e.role === "agent").map(e => e.text)).toEqual(["Checking.", "Try basil."]);
+  core.close();
+});
+
+test("a title example inside a message stays visible and doesn't trigger another request", () => {
+  const { core, title, submit, reply } = titleConversation();
+  const { send } = submit("Plants");
+  send({ type: "text", sequence: 1, text: "Example:\n" });
+  send({ type: "text", sequence: 2, text: "[[octave-title:Growing basil indoors]]\n" });
+  send({ type: "completed", sequence: 3 });
+  expect(reply()).toEqual(["Example:\n[[octave-title:Growing basil indoors]]\n"]);
+  expect(title()).toBe("Plants");
+  expect(submit("More").run.titleInstruction).toBeUndefined();
+  core.close();
+});

@@ -229,6 +229,7 @@ async function execute() {
   if (approvals) acp?.restoreApprovals(run.discussionId, approvals.scope, approvals.commands);
   if (run.tool) bind(run.tool);
   run.historyTools?.forEach(bind);
+  if (run.studioTool) bind(run.studioTool);
   // Neither provider guarantees idempotent prompt delivery. Never replay beyond this point.
   if (!db.prepare("UPDATE state SET dispatched=1, runner=? WHERE attempts=? AND dispatched=0 AND cancelled=0 AND closed=0 AND done=0").run(process.pid, Number(process.argv[4])).changes) return;
   const recovery = journal.recovery();

@@ -1,6 +1,8 @@
 import type { DesignRevision } from "@octave/contracts";
 import { Icon, Menu } from "../controls.tsx";
 import type { Rect } from "./canvas-layout.ts";
+import { AsideButton } from "./aside-button.tsx";
+import { hasOwnRow } from "./flow-layout.ts";
 import type { PlacedDesign, PlacedFlow, PlacedStep } from "./flow-layout.ts";
 import { relationOf, sharedText } from "./flow-words.ts";
 import { Preview } from "./preview.tsx";
@@ -60,6 +62,13 @@ export function FlowLane({ flow, isFocused, selected, pictures, ...shared }: Flo
           const { root, current, options } = step;
           const label = designs.label(current);
           const shares = sharedText(designs.flows.filter(({ steps }) => steps.some(({ id }) => id === step.id)).length);
+          const { isSetAside } = current;
+          const designsButton = options.length > 1 && (
+            <button type="button" className="outline" aria-label={`${history ? "Hide" : "Show"} designs of ${label}`} aria-expanded={history !== undefined} onClick={() => actions.toggleHistory(key)}>
+              {history ? "Hide" : "Show"} designs
+            </button>
+          );
+          const isApproved = step.approved === current;
           const isLast = index === steps.length - 1;
           return (
             <li key={key} aria-label={`${number}. ${root.title}`} data-screen={step.id}>
@@ -72,19 +81,17 @@ export function FlowLane({ flow, isFocused, selected, pictures, ...shared }: Flo
                   <button type="button" disabled={disabled} onClick={() => actions.branch(name, placed)}>Branch {label}</button>
                 </Menu>
               </div>
-              <article className="canvas-card" aria-label={label} data-place={key} data-current={selected === current || undefined} data-pending={step.approved !== current || undefined} style={at(card)} onFocus={({ target }) => actions.reveal(target, card)}>
+              <article className="canvas-card" aria-label={label} data-place={key} data-current={selected === current || undefined} data-pending={(!isApproved && !isSetAside) || undefined} data-aside={isSetAside} style={at(card)} onFocus={({ target }) => actions.reveal(target, card)}>
                 <Picture {...placed} designs={designs} hasPicture={pictures.has(key)} isCurrent={selected === current} onOpen={() => actions.preview(name, step.id, current)}>
-                  {shares && options.length > 1 && <span className="shared">{shares}</span>}
+                  {shares && (options.length > 1 || !isApproved) && <span className="shared">{shares}</span>}
                 </Picture>
                 <div className="card-actions">
-                  <ApprovalButton screen={step} revision={current} designs={designs} control={control} disabled={disabled} />
-                  {shares && options.length < 2 && <span className="shared">{shares}</span>}
-                  {options.length > 1 && (
-                    <button type="button" className="outline" aria-label={`${history ? "Hide" : "Show"} designs of ${label}`} aria-expanded={history !== undefined} onClick={() => actions.toggleHistory(key)}>
-                      {history ? "Hide" : "Show"} designs
-                    </button>
-                  )}
+                  {isSetAside ? <small>Set aside</small> : <ApprovalButton screen={step} revision={current} designs={designs} control={control} disabled={disabled} />}
+                  {shares && options.length < 2 && isApproved && <span className="shared">{shares}</span>}
+                  <AsideButton revision={current} designs={designs} control={control} disabled={disabled} />
+                  {!hasOwnRow(step) && designsButton}
                 </div>
+                {hasOwnRow(step) && <div className="card-actions">{designsButton}</div>}
               </article>
               {history && <div className="history-line" style={at(history.line)} />}
               {history && (
@@ -115,7 +122,7 @@ function Transition({ action, change, isPlain, ...place }: Rect & { action: stri
 function Picture({ revision, designs, hasPicture, isCurrent, onOpen, children }: PlacedDesign & { designs: Designs; hasPicture: boolean; isCurrent: boolean; onOpen: () => void; children?: React.ReactNode }) {
   const label = designs.label(revision);
   return (
-    <button type="button" className="card-open" aria-label={`Open ${label}, ${revision.title}${designs.approvedIds.has(revision.id) ? ", approved" : ""}`} title={revision.title} aria-current={isCurrent} onClick={onOpen}>
+    <button type="button" className="card-open" aria-label={`Open ${label}, ${revision.title}${designs.approvedIds.has(revision.id) ? ", approved" : revision.isSetAside ? ", set aside" : ""}`} title={revision.title} aria-current={isCurrent} onClick={onOpen}>
       <span className="thumbnail" inert>
         {hasPicture ? <Preview studio={revision.studio} revisionId={revision.id} title="" viewport="desktop" isThumbnail /> : <span className="no-thumbnail">{label}</span>}
       </span>
@@ -137,11 +144,16 @@ function HistoryCard({ entry, screen, flow, hasPicture, isCurrent, designs, cont
       <small className="history-relation" style={{ left: card.x, top: card.y - 24, width: card.width }}>
         {relationOf(designs, revision)}{designs.approvedIds.has(revision.id) && " · ✓ Approved"}
       </small>
-      <article className="canvas-card history-card" aria-label={`${label} in the history`} data-place={key} data-current={isCurrent || undefined} style={at(card)} onFocus={({ target }) => actions.reveal(target, card)}>
+      <article className="canvas-card history-card" aria-label={`${label} in the history`} data-place={key} data-current={isCurrent || undefined} data-aside={revision.isSetAside} style={at(card)} onFocus={({ target }) => actions.reveal(target, card)}>
         <Picture {...entry} designs={designs} hasPicture={hasPicture} isCurrent={isCurrent} onOpen={() => actions.preview(flow, screen.id, revision)} />
-        <button type="button" className="outline pick" disabled={disabled || isInFlow} onClick={() => void control.organize(revision, "try")}>
-          {isInFlow ? "✓ In flow" : `Try ${label} in flow`}
-        </button>
+        <div className="card-actions">
+          {revision.isSetAside ? <small>Set aside</small> : (
+            <button type="button" className="outline pick" disabled={disabled || isInFlow} onClick={() => void control.organize(revision, "try")}>
+              {isInFlow ? "✓ In flow" : `Try ${label} in flow`}
+            </button>
+          )}
+          <AsideButton revision={revision} designs={designs} control={control} disabled={disabled} />
+        </div>
       </article>
     </li>
   );

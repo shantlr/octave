@@ -99,6 +99,8 @@ export interface AgentRun {
   titleInstruction?: string;
   /** What the person changed in the brief file after the agent did. The file alone does not say whose words are whose. */
   briefEdit?: string;
+  /** The mockups of the discussion, and which of them are still in consideration. */
+  studioNote?: string;
   threadBase?: import("@octave/contracts").Brief;
   /** `scenario` is sample data. It must never reach a live backend, whatever the selection says. */
   origin: "user" | "scenario";
@@ -118,6 +120,8 @@ export interface AgentRun {
   tool?: AgentTool;
   /** Further tools besides `tool`: for the history, and for the message of a squash. */
   historyTools?: AgentTool[];
+  /** Only for a discussion with a Studio. */
+  studioTool?: AgentTool;
   /** The most tokens that an isolated request may use, as far as the adapter can estimate them. */
   tokenLimit?: number;
 }

@@ -29,6 +29,7 @@ test("valid commands pass unchanged", () => {
     { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "separate" } },
     { type: "phone-size.save", size: { id: "s", name: "Small phone", width: 1, height: 10_000 } },
     { type: "phone-size.remove", sizeId: "s" },
+    { type: "design.set-aside", revisionId: "r", isSetAside: true },
     { type: "design.export", fileName: "Prices-A2.html", html: "<p>" },
     // The exported page of a design at the limit is longer than the design.
     { type: "design.export", fileName: "a.html", html: "x".repeat(maxDesignLength + 500) },
@@ -97,6 +98,7 @@ test.each([
   // HTML in a reply is code, and never becomes a design.
   { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "reply", entryId: "e", block: 0 }, place: { type: "separate" } },
   { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "iterate" } },
+  { type: "design.set-aside", revisionId: "r", isSetAside: "yes" },
   { type: "design.export", fileName: "../a.html", html: "<p>" },
   { type: "design.export", fileName: "a.app", html: "<p>" },
   { type: "studio.resize", width: 10 },

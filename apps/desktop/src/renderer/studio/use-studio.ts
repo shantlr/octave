@@ -194,6 +194,11 @@ export function useStudio({ panes, active }: StudioOptions) {
         const result = await window.octave.designs.organize(revision.id, operation, target).catch(() => undefined);
         if (result?.status !== "accepted") problem(revision.discussionId, "Couldn’t update the flow. Keep only one approval per screen and try again.");
       }),
+    /** It says what should be, so nothing is lost when several follow each other quickly. */
+    setAside: async (revision: DesignRevision, isSetAside: boolean) => {
+      const result = await window.octave.designs.setAside(revision.id, isSetAside).catch(() => undefined);
+      if (result?.status !== "accepted") problem(revision.discussionId, result?.reason === "approved" ? "An approved mockup goes along to Handoff. Remove its approval first." : `The mockup was not ${isSetAside ? "set aside" : "brought back"}. Try again.`);
+    },
     startPaste: (discussionId: string) => change(discussionId, { screen: "paste" }),
     setPasted: (discussionId: string, pasted: string) => change(discussionId, { pasted }),
     leavePaste: (discussionId: string) => setViews((current) => ({ ...current, [viewId(discussionId)]: { ...current[viewId(discussionId)], screen: undefined, notice: undefined } })),

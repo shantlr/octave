@@ -37,6 +37,17 @@
 .studio h2 { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 620; }
 .studio header > :is(button, .viewports, .width-menu, .approval-state) { flex: none; }
 .approval-state { display: flex; }
+.approval-state .aside { height: 30px; padding: 0 9px; font-size: 13px; }
+.approval-state .aside:has(~ .primary) { margin-right: 8px; }
+@container studio (min-width: 600px) {
+  .studio .menu .menu-aside { display: none; }
+}
+/* The menu has it then. The way back stays in sight. */
+@container studio (max-width: 599.9px) {
+  .approval-state:not([data-aside]) > .aside { display: none; }
+}
+.studio h2:has(+ .aside-state) { flex: 0 1 auto; }
+.aside-state { flex: none; margin-right: auto; font-size: 12px; font-weight: 600; color: var(--sub); }
 .studio .approve { height: 30px; padding: 0 11px; }
 .studio .approved { padding-left: 8px; display: flex; align-items: center; gap: 5px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--accent); background: #e8e4fd; }
 .studio :is(.approved, .versions) path { stroke-width: 2; }
@@ -74,6 +85,7 @@
 .studio .studio-facts + .versions { padding-top: 0; }
 .versions .viewports { min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .versions .viewports button { flex: none; height: 28px; padding: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; outline-offset: -2px; }
+.studio .versions .viewports [data-aside] { color: hsl(230 8% 55%); font-weight: 450; }
 .versions .viewports button:has(svg) { display: flex; align-items: center; gap: 5px; }
 .versions svg { width: 13px; height: 13px; margin-left: -3px; color: var(--accent); }
 .studio-notice { flex: none; padding: 0 14px 12px; font-size: 12px; color: var(--sub); }

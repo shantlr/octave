@@ -373,7 +373,7 @@ test("the keyboard reaches every card, and the focus follows a branch", async ({
   await inStudio(octave, "Open A1, One").focus();
   await expectInCanvas(octave, "A1");
   // What is out of sight comes in, and the page itself never scrolls.
-  for (const name of ["Approve A1", "Arrange B1", "Open B1, Two"]) {
+  for (const name of ["Approve A1", "Set aside A1", "Arrange B1", "Open B1, Two"]) {
     await window.keyboard.press("Tab");
     await expect(inStudio(octave, name)).toBeFocused();
   }

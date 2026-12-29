@@ -4,7 +4,7 @@ import { cleanupMigration } from "./cleanup/migration.ts";
 import { turnsMigration } from "./turns/migration.ts";
 import { completionMigration, squashMigration } from "./completion/migration.ts";
 import { designCommentsMigration } from "./designs/comment-store.ts";
-import { designsMigration, phoneSizesMigration } from "./designs/migration.ts";
+import { designsMigration, phoneSizesMigration, setAsideMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
 import { briefsMigration, livingBriefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
@@ -394,6 +394,7 @@ export const migrations: readonly string[] = [
      steer_id TEXT REFERENCES steers (id),
      PRIMARY KEY (revision_id, part)
    ) STRICT;`,
+  setAsideMigration,
   squashMigration,
 ];
 
