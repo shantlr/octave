@@ -95,7 +95,9 @@ function withoutIndent(code: string) {
 }
 
 function SentDesign({ comment: { label, title, path, trail, selector, snippet, text } }: { comment: SentDesignComment }) {
-  const [element, ...around] = trail.split(" › ").reverse();
+  const parts = trail.split(" + ").map(part => part.split(" › "));
+  const element = parts.map(part => part.at(-1)).join(" + ");
+  const around = parts.map(part => part.slice(0, -1).join(" › ")).filter(Boolean).join(" + ");
   return (
     <figure className="sent-comment" aria-label={`Comment on ${label}, ${element}`}>
       <figcaption title={[`${label}, ${title}`, trail, ...(path === null ? [] : [`studio/${path}`]), selector, snippet.slice(0, 300)].join("\n")}>
@@ -103,7 +105,7 @@ function SentDesign({ comment: { label, title, path, trail, selector, snippet, t
         <strong>
           {label} · {element}
         </strong>
-        <span>{around.reverse().join(" › ")}</span>
+        <span>{around}</span>
       </figcaption>
       <p>{text}</p>
     </figure>

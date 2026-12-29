@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { designPageIntro, designRequest, renderDesignComment, renderMessage, withoutDesignRequest, withoutSelectedDesign, type AgentSelection, type CodeComment, type DesignComment, type DesignTarget, type Entry, type PassageComment, type RunFailure, type RunUsage, type UsageScope, type UsageSource } from "@octave/contracts";
+import { designPageIntro, designRequest, renderDesignComment, renderMessage, withoutDesignRequest, withoutSelectedDesign, type AgentSelection, type CodeComment, type DesignComment, targetTrail, type CommentTarget, type Entry, type PassageComment, type RunFailure, type RunUsage, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { DeliveryStatus, ReviewComment, UserMessageDelivery } from "../../decision-evidence.ts";
 import type { RunRates } from "../../pricing/rates.ts";
 import type { UsageRecord } from "../../pricing/usage.ts";
@@ -312,11 +312,11 @@ export class Ledger {
       .map(({ head, base, version, ...comment }) => ({ ...comment, revision: { head, version, ...(base !== null && { base }) } }));
     const designs = this.#sql
       .all<Pick<DesignComment, "id" | "label" | "title" | "path" | "text"> & { target: string }>(`SELECT id, label, title, path, target, text FROM design_comments WHERE ${where} ORDER BY rowid`, id)
-      .map(({ target, ...comment }) => ({ ...comment, target: JSON.parse(target) as DesignTarget }));
+      .map(({ target, ...comment }) => ({ ...comment, target: JSON.parse(target) as CommentTarget }));
     if (passages.length + designs.length + code.length === 0) return [];
     const comments = [
       ...passages.map(({ id: commentId, entryId, quote, text: words }) => ({ id: commentId, quote: { entryId, text: quote }, text: words })),
-      ...designs.map(({ id: commentId, label, target, text: words }) => ({ id: commentId, quote: { entryId: null, text: `Mockup ${label}: ${target.trail.join(" › ")}` }, text: words })),
+      ...designs.map(({ id: commentId, label, target, text: words }) => ({ id: commentId, quote: { entryId: null, text: `Mockup ${label}: ${targetTrail(target)}` }, text: words })),
       ...code.map(({ id: commentId, excerpt, text: words }) => ({ id: commentId, quote: { entryId: null, text: excerpt }, text: words })),
     ];
     const typed = typedPartOf(withoutSelectedDesign(text), [...passages.map((comment) => renderMessage("", [comment])), ...designs.map(renderDesignComment), ...code.map((comment) => renderMessage("", [], [comment as CodeComment]))]);

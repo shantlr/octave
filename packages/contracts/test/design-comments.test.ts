@@ -13,7 +13,7 @@ test("a message names the file, the element and how to find it, between replies 
 });
 
 test("a sent message shows the same comments again, whatever the page has in it", () => {
-  const second: DesignComment = { ...comment, label: "AB12", path: null, target: { ...target, selector: "#a\\`b", words: { text: "Save", index: 0 }, snippet: "<pre>\n```html\n</pre>" }, text: "Two\n\nparts" };
+  const second = { ...comment, label: "AB12", path: null, target: { ...target, selector: "#a\\`b", words: { text: "Save", index: 0 }, snippet: "<pre>\n```html\n</pre>" }, text: "Two\n\nparts" };
   const text = renderMessage("Typed\n\n---\n\nmore", [passage], [], [comment, second]);
   expect(readDesignComments(text)).toEqual({
     before: "> two\n\nWhy?",
@@ -40,4 +40,27 @@ test.each([
 ])("what a page claims about a target is refused: %o", (change) => {
   expect(parseTarget({ ...target, ...change })).toBeUndefined();
   expect(() => parseCommand({ type: "design-comment.save", comment: { ...added, target: { ...target, ...change } } })).toThrow(InvalidCommandError);
+});
+
+test("each group travels as one comment, with the parts and freehand geometry kept in order", () => {
+  const other = { ...target, trail: ["Income"], selector: "#income", snippet: "<b>Income</b>" };
+  const drawing = { width: 640, height: 480, points: [[10, 70], [20, 50], [30, 70]] };
+  const save = (target: unknown) => parseCommand({ type: "design-comment.save", comment: { ...added, target } });
+  expect(() => save({ drawings: [{ ...drawing, circled: Array(5).fill(target) }] })).toThrow(InvalidCommandError);
+  expect(() => save({ drawings: [{ ...drawing, circled: [drawing] }] })).toThrow(InvalidCommandError);
+  const elements = { elements: [target, other] };
+  const drawings = { drawings: [drawing] };
+  const message = (target: unknown) => {
+    const command = save(target);
+    if (command.type !== "design-comment.save") throw new Error("Expected a design comment");
+    return { ...comment, target: command.comment.target };
+  };
+  const sent = readDesignComments(renderMessage("", [], [], [message(elements), message(drawings)]));
+  expect(sent?.comments).toMatchObject([
+    { selector: target.selector + ", #income", snippet: expect.stringContaining(other.snippet), text: comment.text },
+    { trail: "Drawing [10,50 to 30,70 px]", snippet: expect.stringContaining('points="10,70 20,50 30,70"'), text: comment.text },
+  ]);
+  for (const invalid of [{ ...elements, ...drawings }, { elements: [target, drawing] }, { drawings: [target] }, { drawings: [] }, { drawings: [{ ...drawing, points: [[1, 2], [Infinity, 4]] }] }]) {
+    expect(() => save(invalid)).toThrow(InvalidCommandError);
+  }
 });

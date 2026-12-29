@@ -1,4 +1,4 @@
-import type { DesignTarget, PageTweaks } from "@octave/contracts";
+import type { CommentMark, DesignTarget, Drawing, PageTweaks } from "@octave/contracts";
 
 /** What the Studio and the inspector of a page tell each other. */
 
@@ -12,7 +12,7 @@ export interface Box {
 
 export interface WatchedComment {
   id: string;
-  target: DesignTarget;
+  target: CommentMark;
   /** The page is another one than at the time of the comment, so the element has to look the same as well. */
   isChanged: boolean;
 }
@@ -23,6 +23,7 @@ export type InspectorRequest =
   | { type: "point"; x: number; y: number }
   | { type: "leave" }
   | { type: "step"; to: "parent" | "child" | "next" | "previous" }
+  | { type: "inspectDrawing"; requestId: string; points: Drawing["points"] }
   | { type: "pick"; requestId: string }
   | { type: "scroll"; x: number; y: number; dx: number; dy: number }
   | { type: "watch"; comments: WatchedComment[] }
@@ -37,6 +38,7 @@ export type InspectorReply =
   | { type: "ready" }
   /** `trail` is missing when nothing is selected. */
   | { type: "selected"; trail: string[] | null; box: Box | null }
+  | { type: "circled"; requestId: string; parts: DesignTarget[] }
   | { type: "picked"; requestId: string; target: DesignTarget | null }
   | { type: "places"; places: Record<string, Place> }
   /** Someone pressed C while the page had the focus. */

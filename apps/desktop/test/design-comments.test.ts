@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { besideBox, pinPlaces } from "../src/renderer/studio/comment-layout.ts";
+import { drawingLoop } from "../src/renderer/studio/drawing-loop.ts";
 import { readReply } from "../src/renderer/studio/inspector-reply.ts";
 
 const area = { width: 600, height: 400 };
@@ -35,9 +36,18 @@ test("a page cannot send the Studio anything that does not look right", () => {
   expect(say({ type: "selected", trail: ["Page"], box })).toEqual({ type: "selected", trail: ["Page"], box });
   expect(say({ type: "selected", trail: ["Page"], box: { ...box, x: Infinity } })).toEqual({ type: "selected", trail: null, box: null });
   expect(say({ type: "selected", trail: ["x".repeat(500)], box })).toEqual({ type: "selected", trail: null, box: null });
+  expect(say({ type: "circled", requestId: "stroke", parts: [{ selector: "body" }] })).toBeUndefined();
   expect(say({ type: "picked", target: null })).toBeUndefined();
   expect(say({ type: "picked", requestId: "click", target: { trail: ["Page"] } })).toEqual({ type: "picked", requestId: "click", target: null });
   expect(say({ type: "places", places: { a: box, b: "lost", c: "elsewhere", d: null } })).toEqual({ type: "places", places: { a: box, b: "lost" } });
   for (const other of [null, 1, "ready", { type: "send" }]) expect(say(other)).toBeUndefined();
   expect(readReply(null)).toBeUndefined();
+});
+
+test("a nearly closed loop follows the stroke, excluding corners outside the line", () => {
+  const loop = drawingLoop([[0, 20], [20, 0], [40, 20], [20, 40], [2, 22]]);
+  expect(loop?.inside(20, 20)).toBe(true);
+  expect(loop?.inside(3, 3)).toBe(false);
+  expect(drawingLoop([[0, 20], [20, 0], [40, 20], [20, 40]])).toBeUndefined();
+  expect(drawingLoop([[0, 20], [20, 21], [40, 20], [0, 22]])).toBeUndefined();
 });

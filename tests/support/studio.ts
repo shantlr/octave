@@ -29,3 +29,12 @@ export async function branchFromPreview(octave: Instance, label: string) {
   await studio(octave).getByRole("button", { name: "More actions", exact: true }).click();
   await studio(octave).getByRole("button", { name: `Branch ${label}`, exact: true }).click();
 }
+
+export async function circlePreview(page: Page, { x, y, width, height }: { x: number; y: number; width: number; height: number }) {
+  for (let i = 0; i <= 32; i++) {
+    const angle = i * Math.PI / 16;
+    await page.mouse.move(x + width / 2 + (width / 2 + 5) * Math.cos(angle), y + height / 2 + (height / 2 + 5) * Math.sin(angle));
+    if (!i) await page.mouse.down();
+  }
+  await page.mouse.up();
+}

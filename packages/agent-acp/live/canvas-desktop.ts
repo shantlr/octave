@@ -11,7 +11,7 @@ import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { choose } from "../../../tests/support/select.ts";
-import { branchFromPreview, cards, openCard } from "../../../tests/support/studio.ts";
+import { branchFromPreview, cards, circlePreview, openCard } from "../../../tests/support/studio.ts";
 import { separatePages } from "../../../tests/support/variant-pages.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
@@ -383,13 +383,13 @@ async function comments(who: string, selection: AgentSelection) {
   await amounts.first().waitFor({ timeout: 8000 });
   check(`two amounts, got ${await amounts.count()}`, (await amounts.count()) === 2);
   await inStudio("Comment").click();
-  await clickAt(amounts.first());
+  await circlePreview(page, (await amounts.first().boundingBox())!);
   await studio().getByRole("textbox", { name: "Comment on element" }).fill("Change this amount to $450. Edit in place. Keep the reply short.");
   await shoot(`${who}-comment`);
   await send(who, "a comment on one amount", selection, (id) => rehearse(id, make("$450")), () => inStudio(/^Send comment/).click());
   const request = (await workspace()).entries.filter((entry) => entry.discussionId === discussionId && entry.role === "user").at(-1)!.text;
   console.log(`     the agent got\n${request.replace(/^/gm, "       | ")}`);
-  check("the comment went out with the file and the element", request.includes(`./studio/${before.studio!.path}/index.html`) && request.includes("$300"));
+  check("the comment went out with the file and the element", request.includes(`./studio/${before.studio!.path}/index.html`) && request.includes("Likely circled:") && request.includes("$300") && request.includes("<polyline points="));
   const all = studio().frameLocator("iframe").locator("b");
   await until("the new page", async () => (await revision())?.studio?.digest !== before.studio!.digest, 15_000).catch(() => {});
   await wait(500);
@@ -405,15 +405,21 @@ async function comments(who: string, selection: AgentSelection) {
 
   const threadId = `discussion-${newId()}`;
   await page.evaluate(([mainId, projectId, id]) => (globalThis as unknown as Global).octave.createDiscussion(id, projectId, "Checking amount", { mainId, question: "Which amount belongs to checking?" }), [discussionId, homeProjectId, threadId] as const);
+  await clickAt(all.first());
+  await studio().getByRole("textbox", { name: "Comment on element" }).waitFor();
   await clickAt(all.nth(1));
-  await studio().getByRole("textbox", { name: "Comment on element" }).fill("Change this amount to $120. Edit in place. Keep the reply short.");
+  await studio().getByText("2 targets", { exact: true }).waitFor();
+  await studio().getByRole("textbox", { name: "Comment on element" }).fill("Keep the first selected amount unchanged. Change the second to $120. Edit in place. Keep the reply short.");
   await choose(studio(), "Send to", "Checking amount");
   await shoot(`${who}-thread`);
   const inMain = async () => { const { runs, entries } = await workspace(); return JSON.stringify([runs.filter((one) => one.discussionId === discussionId), entries.filter((one) => one.discussionId === discussionId)]); };
   const untouched = await inMain();
   const digest = (await revision())?.studio?.digest;
   const aside = await send(who, "a comment for a side thread", selection, () => rehearse(discussionId, make("$450", "$120")), () => inStudio(/^Send comment/).click());
-  check("the side thread got it once, with the file and the element", aside.run.discussionId === threadId && (await workspace()).entries.filter(({ role, text }) => role === "user" && text.includes(`./studio/${before.studio!.path}/index.html`) && text.includes("Change this amount to $120")).length === 1);
+  // Both agents can choose the same file name in their separate discussions.
+  const deliveries = (await workspace()).entries.filter(entry => entry.discussionId === threadId && entry.role === "user" && entry.text.includes("Change the second to $120"));
+  const body = deliveries[0]?.text ?? "";
+  check("the side thread got it once, with the file and both elements", aside.run.discussionId === threadId && deliveries.length === 1 && body.includes(`./studio/${before.studio!.path}/index.html`) && body.includes("$450") && body.includes("$300"));
   check("Main got nothing, and stays on screen", (await inMain()) === untouched && (await button("Main").getAttribute("aria-pressed")) === "true");
   await until("the page from the side thread", async () => (await revision())?.studio?.digest !== digest, 15_000).catch(() => {});
   await wait(500);

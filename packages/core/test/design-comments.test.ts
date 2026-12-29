@@ -143,3 +143,17 @@ test.each(["comments", "reply links"])("a profile with only %s keeps its draft a
   expect(store.snapshot()).toMatchObject({ drafts: { d: "kept" }, designComments: [], designs: { replyDesigns: [] } });
   store.close();
 });
+
+test("editing saved marks checks the original target and keeps the words through a restart", () => {
+  const first = start();
+  first.addPage();
+  first.save(comment);
+  const changed = { ...comment, previousTarget: target, target: { elements: [target, { ...target, selector: "body" }] } };
+  expect(first.save(changed)).toEqual({ status: "accepted" });
+  expect(first.save(changed)).toEqual({ status: "accepted" });
+  expect(first.save({ ...comment, previousTarget: target })).toEqual({ status: "rejected", reason: "unknown-source" });
+  first.core.close();
+  const again = start();
+  expect(again.workspace().designComments).toEqual([{ ...named, target: changed.target }]);
+  again.core.close();
+});

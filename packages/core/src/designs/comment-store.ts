@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { DesignComment, DesignTarget } from "@octave/contracts";
+import type { DesignComment, CommentTarget } from "@octave/contracts";
 
 /** Without a reference to the revision: a page can leave the workspace while a comment on it waits or was sent. */
 export const designCommentsMigration = `
@@ -24,7 +24,7 @@ const columns = `id, discussion_id AS discussionId, revision_id AS revisionId, d
 const inDraft = `run_id IS NULL AND steer_id IS NULL`;
 
 type Row = Omit<DesignComment, "target"> & { target: string };
-const read = ({ target, ...row }: Row): DesignComment => ({ ...row, target: JSON.parse(target) as DesignTarget });
+const read = ({ target, ...row }: Row): DesignComment => ({ ...row, target: JSON.parse(target) as CommentTarget });
 
 /** Comments on mockups. They go through a draft as comments on replies do. */
 export class DesignCommentStore {
@@ -43,7 +43,7 @@ export class DesignCommentStore {
 
   save({ id, discussionId, revisionId, digest, label, title, path, target, text }: DesignComment) {
     this.#database
-      .prepare(`INSERT INTO design_comments (id, discussion_id, revision_id, digest, label, title, path, target, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET discussion_id = excluded.discussion_id, text = excluded.text`)
+      .prepare(`INSERT INTO design_comments (id, discussion_id, revision_id, digest, label, title, path, target, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET discussion_id = excluded.discussion_id, text = excluded.text, target = excluded.target`)
       .run(id, discussionId, revisionId, digest, label, title, path, JSON.stringify(target), text);
   }
 

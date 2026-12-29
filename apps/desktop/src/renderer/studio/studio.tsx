@@ -120,7 +120,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
         <button type="button" className="outline comment-toggle" aria-label="Comment" aria-pressed={isCommenting} aria-keyshortcuts="C" aria-describedby={commentTip} disabled={disabled} onClick={() => control.comments.setOn(discussionId, !isCommenting)}>
           <Icon name="comment" /> <span>Comment</span>
         </button>
-        <div className="comment-tip" role="tooltip" id={commentTip}>Click an element. <kbd>↑</kbd> <kbd>↓</kbd> Select parent or child. <kbd>Esc</kbd> Exit.</div>
+        <div className="comment-tip" role="tooltip" id={commentTip}>Click an element. Click again to deselect. Drag to draw freehand. <kbd>↑</kbd> <kbd>↓</kbd> Select parent or child. <kbd>Esc</kbd> Cancel or exit.</div>
         <CanvasButton onClick={onCanvas} />
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
           <button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && void control.branch(revision)}>Branch {label}</button>

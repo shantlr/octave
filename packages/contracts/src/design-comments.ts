@@ -28,12 +28,73 @@ export interface DesignComment {
   title: string;
   /** Below `studio` in the workspace of the discussion. `null` for a page that is no file there. */
   path: string | null;
-  target: DesignTarget;
+  target: CommentTarget;
   text: string;
 }
 
 /** What a window knows. The core adds what the revision is called. */
-export type NewDesignComment = Omit<DesignComment, "label" | "title" | "path">;
+export type NewDesignComment = Omit<DesignComment, "label" | "title" | "path"> & { previousTarget?: CommentTarget };
+
+/** Page coordinates in CSS pixels, independent of Studio zoom and scroll. */
+export interface Drawing {
+  width: number;
+  height: number;
+  points: [number, number][];
+  /** Inferred from the visible page at draw time. Never an explicit selection. */
+  circled?: DesignTarget[];
+}
+
+export type CommentTarget = DesignTarget | { elements: DesignTarget[] } | { drawings: Drawing[] };
+export type CommentMark = DesignTarget | Drawing;
+export const maxMarks = 24;
+export const maxPoints = 512;
+
+export function marksOf(target: CommentTarget): CommentMark[] {
+  return "elements" in target ? target.elements : "drawings" in target ? target.drawings : [target];
+}
+
+export function groupMarks(marks: CommentMark[]): CommentTarget | undefined {
+  if (!marks.length) return undefined;
+  if (marks.every(mark => "points" in mark)) return { drawings: marks };
+  if (marks.every(mark => "selector" in mark)) return marks.length === 1 ? marks[0] : { elements: marks };
+  return undefined;
+}
+
+function parseGroup(value: unknown): CommentTarget | undefined {
+  if (!value || typeof value !== "object" || Object.keys(value).length !== 1) return parseTarget(value);
+  const elements = "elements" in value;
+  const items = elements ? value.elements : "drawings" in value ? value.drawings : null;
+  if (!Array.isArray(items) || !items.length || items.length > maxMarks) return undefined;
+  const marks: CommentMark[] = [];
+  for (const item of items) {
+    const mark = elements ? parseTarget(item) : parseDrawing(item);
+    if (!mark) return undefined;
+    marks.push(mark);
+  }
+  return groupMarks(marks);
+}
+
+export function parseCircled(value: unknown): DesignTarget[] | undefined {
+  if (!Array.isArray(value) || value.length > 4) return undefined;
+  const parts: DesignTarget[] = [];
+  for (const item of value) {
+    const part = parseTarget(item);
+    if (!part) return undefined;
+    parts.push(part);
+  }
+  return parts;
+}
+
+function parseDrawing(value: unknown): Drawing | undefined {
+  const { width, height, points, circled, ...rest } = (value ?? {}) as Record<string, unknown>;
+  const pixel = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && Math.abs(n) <= 1e8;
+  if (Object.keys(rest).length || !pixel(width) || !pixel(height) || width <= 0 || height <= 0) return undefined;
+  if (!Array.isArray(points) || points.length < 2 || points.length > maxPoints) return undefined;
+  for (const p of points) if (!Array.isArray(p) || p.length !== 2 || !pixel(p[0]) || !pixel(p[1])) return undefined;
+  if (circled === undefined) return { width, height, points };
+  const parts = parseCircled(circled);
+  return parts && { width, height, points, circled: parts };
+}
 
 export const targetLimits = { trail: 12, name: 80, selector: 2000, words: 400, snippet: 1200 } as const;
 
@@ -68,7 +129,7 @@ function parsePoint(value: unknown): DesignTarget["point"] | undefined {
 }
 
 export function parseDesignComment(value: unknown, read: CommandReader): NewDesignComment {
-  const input = read.object(value, "id", "discussionId", "revisionId", "digest", "target", "text");
+  const input = read.object(value, "id", "discussionId", "revisionId", "digest", "target", "text", "previousTarget");
   const digest = input["digest"];
   const text = read.text(input["text"], "text").trim();
   if (text === "" || (digest !== null && (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)))) return read.refuse("Invalid comment");
@@ -77,7 +138,8 @@ export function parseDesignComment(value: unknown, read: CommandReader): NewDesi
     discussionId: read.id(input["discussionId"], "discussionId"),
     revisionId: read.id(input["revisionId"], "revisionId"),
     digest,
-    target: parseTarget(input["target"]) ?? read.refuse("Invalid target"),
+    ...("previousTarget" in input ? { previousTarget: parseGroup(input["previousTarget"]) ?? read.refuse("Invalid previous target") } : {}),
+    target: parseGroup(input["target"]) ?? read.refuse("Invalid target"),
     text,
   };
 }
@@ -87,16 +149,38 @@ export function isSameTarget(one: DesignTarget, other: DesignTarget) {
   return one.selector === other.selector && one.words?.index === other.words?.index && one.words?.text === other.words?.text && one.point?.x === other.point?.x && one.point?.y === other.point?.y;
 }
 
-export const targetName = ({ trail }: Pick<DesignTarget, "trail">) => trail.at(-1)!;
+export const markName = (mark: CommentMark) => "points" in mark ? "Drawing" : mark.trail.at(-1)!;
+export const targetName = (target: CommentTarget) => marksOf(target).map(markName).join(" + ");
+export function targetTrail(target: CommentTarget) {
+  return marksOf(target).map(mark => {
+    if ("trail" in mark) return mark.trail.join(" › ");
+    const xs = mark.points.map(([x]) => x);
+    const ys = mark.points.map(([, y]) => y);
+    return `Drawing [${Math.min(...xs)},${Math.min(...ys)} to ${Math.max(...xs)},${Math.max(...ys)} px]`;
+  }).join(" + ");
+}
 
 /** As the agent gets it. The path and the selector say where to look, and the HTML what to look for. */
 export function renderDesignComment({ label, title, path, target, text }: Pick<DesignComment, "label" | "title" | "path" | "target" | "text">) {
-  const { trail, selector, words, point, snippet } = target;
+  const marks = marksOf(target);
+  const selector = marks.map(mark => "points" in mark ? "document" : mark.selector).join(", ");
+  const snippet = marks.map(mark => {
+    if ("points" in mark) {
+      const stroke = `<!-- Freehand, document coordinates in CSS pixels from top left, viewport ${mark.width}×${mark.height} -->\n<polyline points="${mark.points.join(" ")}" />`;
+      const context = mark.circled?.map(part => `<!-- Likely circled: ${part.trail.join(" › ")} | Selector: ${part.selector} -->\n${part.snippet}`);
+      return [stroke, ...(context ?? [])].join("\n");
+    }
+    if (marks.length === 1) return mark.snippet;
+    const detail = mark.words ? `text ${mark.words.index}: ${mark.words.text}` : mark.point ? `at ${mark.point.x}%, ${mark.point.y}%` : "";
+    return `<!-- ${mark.selector} ${detail} -->\n${mark.snippet}`;
+  }).join("\n");
+  const { words, point } = "selector" in target ? target : { words: null, point: null };
   const file = path === null ? "" : ` (./studio/${path}/index.html)`;
   const part = words ? ", only its own text" : point ? `, at ${point.x}% from the left and ${point.y}% from the top` : "";
   const mark = codeFence(selector, 1);
   const fence = codeFence(snippet, 3);
-  return `Mockup ${label} “${title}”${file}, element “${trail.join(" › ")}”${part}\nSelector: ${mark} ${selector} ${mark}\n\n${fence}html\n${snippet}\n${fence}\n\n${text}`;
+  const kind = "drawings" in target ? "freehand" : "elements" in target ? "elements" : "element";
+  return `Mockup ${label} “${title}”${file}, ${kind} “${targetTrail(target)}”${part}\nSelector: ${mark} ${selector} ${mark}\n\n${fence}html\n${snippet}\n${fence}\n\n${text}`;
 }
 
 /** What a sent message still says about a comment on a mockup. */
@@ -106,7 +190,7 @@ export interface SentDesignComment extends Pick<DesignComment, "label" | "title"
   snippet: string;
 }
 
-const sentComment = String.raw`Mockup ([A-Z]+\d+) “([^\r\n]*)”(?: \(\./studio/([\w/-]+)/index\.html\))?, element “([^\r\n]*)”(?:, only its own text|, at \d+% from the left and \d+% from the top)?\nSelector: (\x60+) ([^\r\n]+) \5\n\n(\x60{3,})html\n([\s\S]*?)\n\7\n\n`;
+const sentComment = String.raw`Mockup ([A-Z]+\d+) “([^\r\n]*)”(?: \(\./studio/([\w/-]+)/index\.html\))?, (?:elements?|freehand) “([^\r\n]*)”(?:, only its own text|, at \d+% from the left and \d+% from the top)?\nSelector: (\x60+) ([^\r\n]+) \5\n\n(\x60{3,})html\n([\s\S]*?)\n\7\n\n`;
 
 /** The counterpart of `readCodeComments`, for the part of a message that stands before the comments on code. */
 export function readDesignComments(message: string): { before: string; comments: SentDesignComment[]; text: string } | undefined {

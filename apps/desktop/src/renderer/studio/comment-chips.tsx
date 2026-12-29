@@ -1,4 +1,4 @@
-import { targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
+import { targetTrail, targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import type { StudioControl } from "./use-studio.ts";
 
@@ -12,7 +12,7 @@ export function DesignCommentChips({ comments, revisions, control, disabled }: {
         <button
           type="button"
           aria-label={`Open comment on ${place}: ${comment.text}`}
-          title={isGone ? "This mockup is no longer in the Studio." : `${comment.title}\n${comment.target.trail.join(" › ")}`}
+          title={isGone ? "This mockup is no longer in the Studio." : `${comment.title}\n${targetTrail(comment.target)}`}
           disabled={disabled || isGone}
           onClick={() => void control.comments.reveal(comment)}
         >

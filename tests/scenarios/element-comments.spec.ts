@@ -1,3 +1,4 @@
+import { circlePreview } from "../support/studio.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OctaveBridge } from "@octave/contracts";
@@ -165,7 +166,7 @@ test("parts of a component and the whole of it take comments, which can be sent 
     await expect(chips(octave)).toHaveText([/A1 · \$48,250\s*Show cents/, /A1 · Balance card\s*Less padding/, /A1 · Export\s*Say what/, /A1 · Drawing\s*This corner/]);
     await octave.screenshot("83-pins");
     const { designComments } = await workspace(octave);
-    expect(designComments.map(({ target }) => [target.selector, target.words?.text ?? null, target.point])).toEqual([
+    expect(designComments.map(({ target }) => "selector" in target && [target.selector, target.words?.text ?? null, target.point])).toEqual([
       ["body > main > div:nth-of-type(1) > div:nth-of-type(1) > b", null, null],
       ["body > main > div:nth-of-type(1) > div:nth-of-type(1)", null, null],
       ["#export", null, null],
@@ -400,8 +401,8 @@ test("comment mode keeps the preview and the version tabs in place, and its butt
   await test.step("the pointer and the keyboard both show the instructions", async () => {
     await expect(tip).toBeHidden();
     await tipFits();
-    await expect(tip).toHaveText("Click an element. ↑ ↓ Select parent or child. Esc Exit.");
-    await expect(inStudio(octave, "Comment")).toHaveAccessibleDescription(/Click an element.*parent or child.*Esc Exit/);
+    await expect(tip).toHaveText("Click an element. Click again to deselect. Drag to draw freehand. ↑ ↓ Select parent or child. Esc Cancel or exit.");
+    await expect(inStudio(octave, "Comment")).toHaveAccessibleDescription(/Click an element.*parent or child.*Esc Cancel or exit/);
     await inStudio(octave, "Comment").click();
     await expect(tip).toBeVisible();
     await octave.screenshot("89-tip-commenting");
@@ -589,7 +590,15 @@ test("a comment goes to the thread that is chosen for it, and the conversation o
     await expect(field(octave)).toHaveValue("Say since when");
     await expect(sendTo(octave)).toHaveText("Pricing");
     await octave.screenshot("94-kept");
-    // A click on the page keeps the words with their thread.
+    // A second target keeps the words and chosen thread until the note closes.
+    await hover(octave, "h1");
+    await octave.page.mouse.down();
+    await octave.page.mouse.up();
+    await expect(card(octave)).toContainText("2 targets");
+    await expect(sendTo(octave)).toHaveText("Pricing");
+    await card(octave).getByText("↶ Undo").click();
+    await inStudio(octave, "Close comment").click();
+    await expect(card(octave)).toHaveCount(0);
     await point(octave, "h1");
     await expect(card(octave)).toHaveAccessibleName("Comment on Cash flow");
     await expect(sendTo(octave)).toHaveText("Checkout copy");
@@ -640,4 +649,104 @@ test("a comment for a thread that finishes meanwhile goes on in Main", async ({ 
   await inStudio(octave, "Close comment").click();
   await expect(chips(octave)).toHaveCount(2);
   expect((await workspace(octave)).designComments.map(({ discussionId }) => discussionId)).toEqual([fixtureIds.diagnostics, fixtureIds.diagnostics]);
+});
+
+test("one comment can select several elements or draw, and Escape discards even a captured drag", async ({ lab }) => {
+  const { octave } = await openFile(lab, "gestures");
+  const { mouse, keyboard } = octave.page;
+  await paneSettled(octave.page);
+  await inStudio(octave, "Comment").click();
+  const first = await spot(octave, "[data-label] b");
+  const second = await spot(octave, ".income-card b");
+  const targets = card(octave).locator(".comment-targets button");
+  const strokes = studio(octave).locator(".comment-ink polyline");
+  await mouse.click(first.x, first.y);
+  await field(octave).fill("Check this gap");
+  await mouse.click(second.x, second.y);
+  await expect(targets).toHaveCount(2);
+  await expect(studio(octave).locator(".comment-box[data-open]")).toHaveCount(2);
+  await octave.screenshot("precision-elements");
+  await targets.first().click();
+  await expect(targets).toHaveCount(1);
+  await expect(field(octave)).toHaveValue("Check this gap");
+  await card(octave).getByText("↶ Undo").click();
+  await expect(targets).toHaveCount(2);
+  const drag = async () => {
+    const x = (await spot(octave, ".cards")).x;
+    await mouse.move(x - 25, first.y);
+    await mouse.down();
+    await expect(surface(octave)).toHaveCSS("cursor", "default");
+    await mouse.move(x, first.y - 20, { steps: 4 });
+    await mouse.move(x + 25, first.y, { steps: 4 });
+    await expect(surface(octave)).toHaveCSS("cursor", "crosshair");
+  };
+  await drag();
+  await mouse.up();
+  await expect(surface(octave)).toHaveCSS("cursor", "default");
+  await expect(targets).toHaveText(["Drawing ×"]);
+  await expect(field(octave)).toHaveValue("Check this gap");
+  await octave.screenshot("precision-drawing");
+  await mouse.click(first.x, first.y);
+  await expect(strokes).toHaveCount(0);
+  await expect(targets).toHaveText(["$48,250 ×"]);
+  await card(octave).getByText("↶ Undo").click();
+  await expect(strokes).toHaveCount(1);
+  await drag();
+  await keyboard.press("Escape");
+  await mouse.up();
+  await expect(strokes).toHaveCount(0);
+  await expect(card(octave)).toHaveCount(0);
+  await expect(surface(octave)).toHaveCSS("cursor", "default");
+  await keyboard.press("Escape");
+  await expect(surface(octave)).toHaveCount(0);
+  await inStudio(octave, "Comment").click();
+  await drag();
+  await mouse.up();
+  await expect(field(octave)).toHaveValue("");
+  await field(octave).fill("More space");
+  await inStudio(octave, "Close comment").click();
+  await pins(octave).first().click();
+  await expect(strokes).toHaveCount(1);
+  const before = (await strokes.boundingBox())!;
+  await hover(octave, "h1");
+  await mouse.wheel(0, 40);
+  await expect.poll(async () => Math.round(before.y - (await strokes.boundingBox())!.y)).toBe(40);
+  await inStudio(octave, /^Send comment/).click();
+  await expect(octave.page.locator(".bubble")).toHaveCount(2);
+  const text = (await workspace(octave)).entries.findLast(({ role }) => role === "user")!.text;
+  expect(text).toContain("<polyline points=");
+  expect(text).toContain("More space");
+});
+
+test("a freehand loop describes the visible amount, but a loop in a gap and an underline stay unlabelled", async ({ lab }) => {
+  const { octave } = await openFile(lab, "circled");
+  await paneSettled(octave.page);
+  await inStudio(octave, "Comment").click();
+  const amount = (await preview(octave, "A1").locator("[data-label] b").boundingBox())!;
+  const gap = await spot(octave, ".cards");
+  await circlePreview(octave.page, amount);
+  await field(octave).fill("Check this amount");
+  await expect(card(octave).locator(".comment-targets button")).toHaveText(["Drawing ×"]);
+  await octave.screenshot("precision-circle");
+  await circlePreview(octave.page, { x: gap.x - 7, y: gap.y - 7, width: 14, height: 14 });
+  const { mouse } = octave.page;
+  await mouse.move(amount.x, amount.y + amount.height);
+  await mouse.down();
+  await mouse.move(amount.x + amount.width, amount.y + amount.height, { steps: 6 });
+  await mouse.up();
+  await inStudio(octave, "Close comment").click();
+  await expect(pins(octave)).toHaveCount(1);
+  const target = (await workspace(octave)).designComments[0]!.target;
+  if (!("drawings" in target)) throw new Error("Expected only drawings");
+  expect(target.drawings.map(mark => mark.circled?.map(part => part.selector))).toEqual([
+    ["body > main > div:nth-of-type(1) > div:nth-of-type(1) > b"], undefined, undefined,
+  ]);
+  await pins(octave).first().click();
+  await inStudio(octave, /^Send comment/).click();
+  await expect(octave.page.locator(".bubble")).toHaveCount(2);
+  const request = (await workspace(octave)).entries.findLast(entry => entry.role === "user")!.text;
+  expect(request.match(/Likely circled:/g)).toHaveLength(1);
+  expect(request).toContain("Balance card › $48,250");
+  expect(request).toContain("<b>$48,250</b>");
+  expect(request.match(/<polyline points=/g)).toHaveLength(3);
 });

@@ -1,4 +1,5 @@
-import type { DesignTarget } from "@octave/contracts";
+import { drawingLoop } from "./drawing-loop.ts";
+import type { DesignTarget, Drawing } from "@octave/contracts";
 import type { Box, InspectorReply, InspectorRequest, Place, WatchedComment } from "./inspector-messages.ts";
 
 /**
@@ -239,27 +240,62 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
     return cut(copy.outerHTML.replaceAll("\0", "").replace(/data:[^"')\s]{80,}/g, "data:…"), limits.snippet);
   }
 
-  function describe(): DesignTarget | null {
-    const current = chain[depth];
+  function describe(parts: Part[], at?: { x: number; y: number }): DesignTarget | null {
+    const current = parts[0];
     if (!current?.element.isConnected) return null;
     const { element, text } = current;
     const selector = selectorOf(element);
     if (selector.length > limits.selector) return null;
     const { x, y, width, height } = element.getBoundingClientRect();
     const percent = (part: number, whole: number) => Math.min(100, Math.max(0, Math.round((part / whole) * 100)));
-    const isPicture = pointer !== undefined && width > 0 && height > 0 && !text && element.matches(pictures) && contains({ x, y, width, height }, pointer);
+    const isPicture = at !== undefined && width > 0 && height > 0 && !text && element.matches(pictures) && contains({ x, y, width, height }, at);
     return {
-      trail: trail(),
+      trail: parts.slice(0, limits.trail).map(nameOf).reverse(),
       selector,
       words: text && { text: clean(text.nodeValue).slice(0, limits.words), index: textsOf(element).indexOf(text) },
-      point: isPicture ? { x: percent(pointer!.x - x, width), y: percent(pointer!.y - y, height) } : null,
+      point: isPicture ? { x: percent(at!.x - x, width), y: percent(at!.y - y, height) } : null,
       snippet: snippetOf(element),
     };
   }
 
   const trail = () => chain.slice(depth, depth + limits.trail).map(nameOf).reverse();
 
-  function find({ target: { selector, words, snippet }, isChanged }: WatchedComment): Part | undefined {
+  /** Sample only what is visible through the loop. A container behind a gap
+   * does not qualify just because the stroke lies inside its bounds. */
+  function circled(points: Drawing["points"]): DesignTarget[] {
+    const loop = drawingLoop(points);
+    if (!loop) return [];
+    const { left, top, width, height, inside } = loop;
+    const hits = new Map<Element, number>();
+    for (let row = 0; row < 7; row++) {
+      for (let col = 0; col < 7; col++) {
+        const x = left + (col + 0.5) * width / 7;
+        const y = top + (row + 0.5) * height / 7;
+        if (!inside(x, y)) continue;
+        const at = { x: x - view.scrollX, y: y - view.scrollY };
+        const element = topAt(at);
+        if (element === page.body || !paints(element, at)) continue;
+        const rect = element.getBoundingClientRect();
+        // A short label may occupy just the start of a full-width heading.
+        const text = textAt(element, at);
+        const box = text && (rect.width > width || rect.height > height) ? linesOf(text).all : rect;
+        if (box.width > width * 1.25 || box.height > height * 1.25) continue;
+        if (!inside(box.x + view.scrollX + box.width / 2, box.y + view.scrollY + box.height / 2)) continue;
+        hits.set(element, (hits.get(element) ?? 0) + 1);
+      }
+    }
+    const parts: DesignTarget[] = [];
+    for (const [element] of [...hits].sort((a, b) => b[1] - a[1])) {
+      const part = describe(chainFrom({ element, text: null }));
+      if (part && !parts.some(other => other.selector === part.selector)) parts.push(part);
+      if (parts.length === 4) break;
+    }
+    return parts;
+  }
+
+  function find({ target, isChanged }: WatchedComment): Part | undefined {
+    if ("points" in target) return undefined;
+    const { selector, words, snippet } = target;
     let element: Element | null = null;
     try {
       element = page.querySelector(selector);
@@ -273,6 +309,15 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
   }
 
   function placeOf(comment: WatchedComment): Place {
+    if ("points" in comment.target) {
+      if (comment.isChanged) return "lost";
+      const xs = comment.target.points.map(([x]) => x - view.scrollX);
+      const ys = comment.target.points.map(([, y]) => y - view.scrollY);
+      const x = Math.min(...xs), y = Math.min(...ys);
+      const right = Math.max(...xs), bottom = Math.max(...ys);
+      if (right < 0 || bottom < 0 || x > view.innerWidth || y > view.innerHeight) return "hidden";
+      return { x, y, width: right - x, height: bottom - y };
+    }
     const part = find(comment);
     if (!part) return "lost";
     const box = visiblePart(part);
@@ -293,7 +338,10 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
     if (chain[depth] && !chain[depth]!.element.isConnected) select([]);
     const current = chain[depth];
     const selected: InspectorReply = { type: "selected", trail: current ? trail() : null, box: current ? boxOf(current) : null };
-    const places: InspectorReply = { type: "places", places: Object.fromEntries(watched.map((comment) => [comment.id, placeOf(comment)])) };
+    const places: InspectorReply = { type: "places", places: {
+      viewport: { x: view.scrollX, y: view.scrollY, width: view.innerWidth, height: view.innerHeight },
+      ...Object.fromEntries(watched.map((comment) => [comment.id, placeOf(comment)])),
+    } };
     const now = { selected: JSON.stringify(selected), places: JSON.stringify(places) };
     if (now.selected !== sent.selected) reply(selected);
     if (now.places !== sent.places) reply(places);
@@ -345,8 +393,11 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
         step(request.to);
         chain[depth]?.element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
         break;
+      case "inspectDrawing":
+        reply({ type: "circled", requestId: request.requestId, parts: circled(request.points) });
+        return;
       case "pick":
-        reply({ type: "picked", requestId: request.requestId, target: describe() });
+        reply({ type: "picked", requestId: request.requestId, target: describe(chain.slice(depth), pointer) });
         return;
       case "scroll":
         scroll(request);
@@ -357,6 +408,10 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
         break;
       case "reveal": {
         const comment = watched.find(({ id }) => id === request.id);
+        if (comment && !comment.isChanged && "points" in comment.target) {
+          const [x, y] = comment.target.points[0]!;
+          view.scrollTo({ left: x - view.innerWidth / 2, top: y - view.innerHeight / 2, behavior: "instant" });
+        }
         const part = comment && find(comment);
         part?.element.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
         break;

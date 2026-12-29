@@ -41,7 +41,7 @@ function studioInspector(): Plugin {
     resolveId: (id) => (id === name ? `\0${name}` : undefined),
     async load(id) {
       if (id !== `\0${name}`) return undefined;
-      for (const file of ["inspector.ts", "page-tweaks.ts", "inspector-frame.ts"]) this.addWatchFile(join(folder, file));
+      for (const file of ["inspector.ts", "drawing-loop.ts", "page-tweaks.ts", "inspector-frame.ts"]) this.addWatchFile(join(folder, file));
       const built = (await build({
         configFile: false,
         logLevel: "warn",

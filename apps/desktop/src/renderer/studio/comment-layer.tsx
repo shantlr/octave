@@ -1,4 +1,4 @@
-import { maxMessageLength, targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
+import { maxMessageLength, markName, marksOf, targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { receiverOf, receiversOf, type ThreadChoice } from "../conversation/threads.ts";
 import { Icon } from "../controls.tsx";
@@ -10,6 +10,7 @@ import { useWorkspaceStore } from "../workspace.ts";
 import { besideBox, pinPlaces } from "./comment-layout.ts";
 import type { Box, Place } from "./inspector-messages.ts";
 import type { DesignCommentsControl, DesignNote } from "./use-design-comments.ts";
+import { useCommentGesture } from "./use-comment-gesture.ts";
 import { useInspector } from "./use-inspector.ts";
 
 /** How the page of a preview lies in its area. */
@@ -46,13 +47,17 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
   const [selected, setSelected] = useState<{ trail: string[]; box: Box }>();
   const [places, setPlaces] = useState<Record<string, Place>>({});
   const digest = revision.studio?.digest ?? null;
-  const watched = [...own, ...(note?.isNew ? [note.comment] : [])].map(({ id, target, digest: before }) => ({ id, target, isChanged: before !== digest }));
+  const watched = [...own.filter(c => c.id !== note?.comment.id), ...(note ? [note.comment] : [])].flatMap(comment =>
+    (comment === note?.comment ? note.marks : marksOf(comment.target)).map((target, i) => ({
+      id: i ? `${comment.id}:${i}` : comment.id, target, isChanged: comment.digest !== digest,
+    }))
+  );
 
   const toggle = (next = !isOn) => {
     if (disabled) return;
     control.setOn(discussionId, next);
   };
-  const ask = useInspector({
+  const { ask, inspectDrawing } = useInspector({
     frame,
     hasScripts,
     isOn,
@@ -77,9 +82,27 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
     ask({ type: "pick", requestId: pendingPick.current });
   };
 
+  const at = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
+    const { x, y } = surface.current!.getBoundingClientRect();
+    return { x: (clientX - x - screen.x) / scale, y: (clientY - y - screen.y) / scale };
+  };
+  const viewport = typeof places.viewport === "object" ? places.viewport : { x: 0, y: 0, width: Math.round(screen.width / scale), height: Math.round(screen.height / scale) };
+  const gesture = useCommentGesture(isOn && !note?.isSaving, viewport, at, pick, drawing => {
+    ask({ type: "leave" });
+    void control.comment(revision, drawing, inspectDrawing(drawing));
+  });
+  const cancel = () => {
+    const drafting = note || gesture.drag.current || pendingPick.current;
+    gesture.cancel();
+    ask({ type: "leave" });
+    pendingPick.current = undefined;
+    if (!drafting) toggle(false);
+    else if (!note?.isSaving) control.cancel(discussionId);
+  };
+
   useShortcuts("workspace", disabled ? [] : [
     { key: "c", run: () => toggle(!isOn) },
-    ...(isOn ? [{ key: "Escape", run: () => toggle(false) }] : []),
+    ...(isOn ? [{ key: "Escape", run: cancel }] : []),
   ]);
 
   // Only when the person starts or closes a note. A discussion that opens in this state leaves the focus where it is.
@@ -111,11 +134,8 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
 
   if (!isOn) return null;
   const toArea = ({ x, y, width, height }: Box): Box => ({ x: x * scale + screen.x, y: y * scale + screen.y, width: width * scale, height: height * scale });
-  const at = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
-    const { x, y } = surface.current!.getBoundingClientRect();
-    return { x: (clientX - x - screen.x) / scale, y: (clientY - y - screen.y) / scale };
-  };
   const press = (event: KeyboardEvent) => {
+    if (gesture.drag.current) return;
     if (isSendShortcut(event)) {
       event.preventDefault();
       if (event.repeat) return;
@@ -133,29 +153,49 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
   const pins = pinPlaces(own.map(({ id }) => places[id]).map((place) => (typeof place === "object" ? toArea(place) : undefined)), screen);
   const notePlace = note && places[note.comment.id];
   const noteBox = typeof notePlace === "object" ? toArea(notePlace) : undefined;
-  const box = selected && toArea(selected.box);
+  const marks = note?.marks ?? [];
+  const activePlaces = marks.map((_, i) => i ? places[`${note!.comment.id}:${i}`] : notePlace);
+  const strokes = marks.flatMap((mark, i) => "points" in mark && activePlaces[i] !== "lost" ? [mark.points] : []);
+  const hoveringMark = selected && activePlaces.some(p => typeof p === "object" && p.x === selected.box.x && p.y === selected.box.y && p.width === selected.box.width && p.height === selected.box.height);
+  const box = !gesture.ink && !hoveringMark && selected && toArea(selected.box);
   const onScreen = ({ x, y, width, height }: Box) => ({ left: x - screen.x, top: y - screen.y, width, height });
 
   return (
     <div className="comment-layer">
       <div
         ref={surface}
-        className="comment-surface"
+        className="comment-surface" data-drawing={gesture.ink ? "" : undefined}
         role="application"
         aria-label="Comment on the mockup"
-        aria-description="Arrow keys move between elements. Enter comments on the selected one. Escape leaves."
+        aria-description="Arrow keys move between elements. Enter comments on the selected one. Drag to draw. Escape cancels a comment or leaves."
         tabIndex={0}
         onKeyDown={press}
-        onPointerMove={(event: PointerEvent) => ask({ type: "point", ...at(event) })}
+        onPointerDown={event => {
+          gesture.down(event);
+          if (gesture.drag.current?.id === event.pointerId) ask({ type: "point", ...at(event) });
+        }}
+        onPointerMove={(event: PointerEvent) => gesture.drag.current ? gesture.move(event) : ask({ type: "point", ...at(event) })}
         onPointerLeave={() => ask({ type: "leave" })}
-        onClick={pick}
+        onPointerUp={gesture.up}
+        onLostPointerCapture={event => {
+          if (gesture.drag.current?.id === event.pointerId) gesture.cancel();
+        }}
+        onPointerCancel={event => { if (gesture.drag.current?.id === event.pointerId) gesture.cancel(); }}
         onWheel={(event) => {
-          if (!event.ctrlKey) ask({ type: "scroll", ...at(event), dx: event.deltaX / scale, dy: event.deltaY / scale });
+          if (!gesture.drag.current && !event.ctrlKey) ask({ type: "scroll", ...at(event), dx: event.deltaX / scale, dy: event.deltaY / scale });
         }}
       />
       {/* An element can go on far beyond the screen that shows it. */}
       <div className="comment-screen" style={{ left: screen.x, top: screen.y, width: screen.width, height: screen.height }}>
-        {noteBox && <div className="comment-box" data-open style={onScreen(noteBox)} />}
+        {!gesture.ink && marks.map((mark, i) => {
+          const place = activePlaces[i];
+          return "selector" in mark && typeof place === "object" && <div key={i} className="comment-box" data-open style={onScreen(toArea(place))} />;
+        })}
+        <svg className="comment-ink" width="100%" height="100%">
+          {[...strokes, ...(gesture.ink ? [gesture.ink] : [])].map((points, i) =>
+            <polyline key={i} points={points.map(([x, y]) => `${(x - viewport.x) * scale},${(y - viewport.y) * scale}`).join(" ")} />
+          )}
+        </svg>
         {box && <div className="comment-box" style={onScreen(box)} />}
       </div>
       {box && !note && <Trail trail={selected.trail} box={box} area={area} />}
@@ -183,14 +223,16 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
           key={note.comment.id}
           note={note}
           number={note.isNew ? own.length + 1 : own.findIndex(({ id }) => id === note.comment.id) + 1}
-          isLost={notePlace === "lost"}
+          isLost={activePlaces.includes("lost")}
           box={noteBox}
           area={area}
           threads={receiversOf(discussions, discussionId)}
           onThread={(threadId) => control.choose(discussionId, threadId)}
           onWrite={(words) => control.write(discussionId, words)}
           onSave={() => void control.keep(discussionId, true)}
-          onCancel={() => control.cancel(discussionId)}
+          onCancel={cancel}
+          onDetach={i => control.detach(discussionId, i)}
+          onUndo={() => control.undo(discussionId)}
           onLeave={() => void control.keep(discussionId)}
           onDelete={() => void control.remove(note.comment)}
         />
@@ -228,12 +270,14 @@ interface NoteEditorProps {
   onWrite: (words: string) => void;
   onSave: () => void;
   onCancel: () => void;
+  onDetach: (i: number) => void;
+  onUndo: () => void;
   onLeave: () => void;
   onDelete: () => void;
 }
 
-function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrite, onSave, onCancel, onLeave, onDelete }: NoteEditorProps) {
-  const { comment, isNew, words, problem, isSaving } = note;
+function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrite, onSave, onCancel, onDetach, onUndo, onLeave, onDelete }: NoteEditorProps) {
+  const { marks, isNew, words, problem, isSaving } = note;
   const card = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const [size, setSize] = useState({ width: 312, height: 190 });
@@ -244,14 +288,14 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
     observer.observe(card.current!);
     return () => observer.disconnect();
   }, []);
-  const { x, y } = besideBox(box, size, area);
-  const isEmpty = words.trim() === "";
+  const { x, y } = besideBox(box && box.y + box.height > area.height - size.height - 16 ? box : undefined, size, area);
+  const isEmpty = !marks.length || words.trim() === "";
   return (
     <form
       ref={card}
       className="comment-note"
       role="dialog"
-      aria-label={`Comment on ${targetName(comment.target)}`}
+      aria-label={`Comment on ${marks.map(markName).join(" + ") || "mockup"}`}
       style={{ left: x, top: y }}
       onSubmit={(event) => {
         event.preventDefault();
@@ -266,7 +310,7 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
         // The list of threads closes first.
         if (event.defaultPrevented || isSaving || event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
-        onCancel();
+        if (!event.repeat) onCancel();
       }}
       // Another window can take the focus as well, and gives it back. The threads share the Studio, so the note stays open while someone looks into another one.
       onBlur={({ relatedTarget, currentTarget }) => {
@@ -275,12 +319,20 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
     >
       <header>
         <span className="comment-number">{number}</span>
-        <strong title={comment.target.trail.join(" › ")}>{targetName(comment.target)}</strong>
+        <strong>{marks.length ? `${marks.length} target${marks.length === 1 ? "" : "s"}` : "Select a target"}</strong>
+        <button type="button" className="quiet" disabled={isSaving || !note.history.length} onClick={onUndo}>↶ Undo</button>
         <button type="button" className="quiet" aria-label="Close comment" title="Close and keep what is written" disabled={isSaving} onClick={onLeave}>
           <Icon name="close" />
         </button>
       </header>
-      {isLost && <small>This element is not on the page any more. The comment is still sent with its description.</small>}
+      <div className="comment-targets">
+        {marks.map((mark, i) => (
+          <button key={i} type="button" disabled={isSaving} title={"trail" in mark ? mark.trail.join(" › ") : `Drawing ${i + 1}`} aria-label={`Remove ${markName(mark)}`} onClick={() => onDetach(i)}>
+            {markName(mark)} ×
+          </button>
+        ))}
+      </div>
+      {isLost && <small>{marks.some(mark => "points" in mark) ? "The page has changed since this drawing." : "This element is not on the page any more."} The comment is still sent with its description.</small>}
       <textarea
         ref={field}
         aria-label="Comment on element"

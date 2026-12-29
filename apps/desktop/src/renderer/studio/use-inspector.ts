@@ -1,3 +1,4 @@
+import type { DesignTarget, Drawing } from "@octave/contracts";
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import type { InspectorReply, InspectorRequest, WatchedComment } from "./inspector-messages.ts";
 import { createInspector } from "./inspector.ts";
@@ -21,11 +22,32 @@ export function useInspector({ frame, hasScripts, isOn, loads, watched, onReply 
     if (hasScripts) frame.current?.contentWindow?.postMessage({ octaveStudio: request }, "*");
     else direct.current?.(request);
   };
+  // Keep the stroke usable even when a scripted preview stops responding.
+  const pending = useRef(new Map<string, (parts: DesignTarget[]) => void>());
+  function inspectDrawing(drawing: Drawing) {
+    return new Promise<Drawing>(resolve => {
+      const requestId = crypto.randomUUID();
+      const finish = (parts: DesignTarget[]) => {
+        pending.current.delete(requestId);
+        clearTimeout(timer);
+        resolve(parts.length ? { ...drawing, circled: parts } : drawing);
+      };
+      const timer = setTimeout(() => finish([]), 350);
+      pending.current.set(requestId, finish);
+      try {
+        ask({ type: "inspectDrawing", requestId, points: drawing.points });
+      } catch {
+        // The frame may have navigated or detached during the gesture.
+        finish([]);
+      }
+    });
+  }
   const begin = useEffectEvent(() => {
     ask({ type: "start" });
     ask({ type: "watch", comments: watched });
   });
   const receive = useEffectEvent((reply: InspectorReply) => {
+    if (reply.type === "circled") return pending.current.get(reply.requestId)?.(reply.parts);
     // The page was loaded again, and its inspector knows nothing.
     if (reply.type === "ready") {
       if (isOn) begin();
@@ -62,5 +84,5 @@ export function useInspector({ frame, hasScripts, isOn, loads, watched, onReply 
   useEffect(() => {
     if (isOn) ask({ type: "watch", comments: watched });
   }, [isOn, list]);
-  return ask;
+  return { ask, inspectDrawing };
 }

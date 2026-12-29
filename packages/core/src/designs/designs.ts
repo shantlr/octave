@@ -2,6 +2,7 @@ import { designFlows, directionLetter, isSamePhoneName, type ArtifactReference, 
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { mockupTool, readChange, variantNote, type Variant } from "./set-aside.ts";
 import { brainstormPath, branchStudio, openBrainstorm, scanStudio, studioImages, type StudioPage } from "./workspace.ts";
 import type { Store } from "../store.ts";
@@ -241,14 +242,20 @@ export class Designs {
     const existing = designComments.find(comment.id);
     // A sent message has the note as it was, so a later change would only pretend to change it.
     if (existing?.isSent) return { status: "rejected", reason: "already-sent" };
-    const place = ({ discussionId, revisionId, digest, target }: NewDesignComment) => JSON.stringify([mainOf(discussionId), revisionId, digest, target.trail, target.selector, target.words, target.point, target.snippet]);
-    if (existing && place(existing.comment) !== place(comment)) return { status: "rejected", reason: "unknown-source" };
+    if (existing) {
+      const original = existing.comment;
+      const sameSource = mainOf(original.discussionId) === mainOf(comment.discussionId) && original.revisionId === comment.revisionId && original.digest === comment.digest;
+      // A retry can arrive after the edit has already been saved.
+      const sameTarget = isDeepStrictEqual(original.target, comment.target) || isDeepStrictEqual(original.target, comment.previousTarget);
+      if (!sameSource || !sameTarget) return { status: "rejected", reason: "unknown-source" };
+    }
     const revision = this.#designs.find(comment.revisionId);
     if (!existing && revision?.discussionId !== mainOf(comment.discussionId)) return { status: "rejected", reason: "unknown-revision" };
     const receiver = store.findDiscussion(comment.discussionId);
     // The thread can have finished since the window looked. Nobody could send the comment from there.
     if (receiver?.focus && receiver.closedAt !== null) return { status: "rejected", reason: "discussion-closed" };
-    const saved: DesignComment = existing ? { ...existing.comment, discussionId: comment.discussionId, text: comment.text } : { ...comment, label: this.#label(revision!), title: revision!.title.replace(/\s+/g, " "), path: revision!.studio?.path ?? null };
+    const { previousTarget: _previous, ...current } = comment;
+    const saved: DesignComment = existing ? { ...existing.comment, target: comment.target, discussionId: comment.discussionId, text: comment.text } : { ...current, label: this.#label(revision!), title: revision!.title.replace(/\s+/g, " "), path: revision!.studio?.path ?? null };
     return this.#options.accept(() => {
       designComments.save(saved);
       return [{ type: "design-comment.changed", comment: saved }];

@@ -1,4 +1,4 @@
-import { parseTarget, targetLimits } from "@octave/contracts";
+import { parseCircled, parseTarget, targetLimits } from "@octave/contracts";
 import type { Box, InspectorReply, Place } from "./inspector-messages.ts";
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -16,6 +16,11 @@ export function readReply(data: unknown): InspectorReply | undefined {
     case "ready":
     case "toggle":
       return { type: message["type"] };
+    case "circled": {
+      const requestId = message["requestId"];
+      const parts = parseCircled(message["parts"]);
+      return typeof requestId === "string" && parts ? { type: "circled", requestId, parts } : undefined;
+    }
     case "picked": {
       const requestId = message["requestId"];
       if (typeof requestId !== "string") return undefined;
