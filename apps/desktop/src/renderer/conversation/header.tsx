@@ -112,8 +112,8 @@ export function Header({ discussion, implementation, studio, panes, isWorking, c
         />
         {!implementation && <PaneButton name="Studio" icon="studio" isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}
         <PaneButton name="Memory" editing={!implementation} icon="knowledge" description={knowledgeDescription} shortcut={paneKeys.memory} isOpen={panes.isOpen(discussion.id, "knowledge")} onToggle={() => panes.toggle(discussion.id, "knowledge")} />
-        {implementation && implementation.branch !== null && <PaneButton name="Review" icon="code" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={() => panes.toggle(discussion.id, "review")} />}
         <TerminalButton discussion={discussion} panes={panes} editing={!implementation} />
+        {implementation && implementation.branch !== null && <PaneButton name="Review" icon="code" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={() => panes.toggle(discussion.id, "review")} />}
         {!implementation && <PaneButton name="Handoff" editing icon="arrow" shortcut={paneKeys.handoff} disabled={coreStopped} onToggle={onHandoff} />}
       </div>
     </header>

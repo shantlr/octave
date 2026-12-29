@@ -1100,6 +1100,25 @@ test("each header button shows its shortcut, which opens and closes the same pan
   };
   const thread = page.getByTestId("thread");
 
+  await test.step("Review comes right after the whole terminal control, also with the Tab key", async () => {
+    const controls = page.locator(".conversation > header .pane-buttons").getByRole("button");
+    const order = ["Goal", "Memory", "Terminal", "Run a command", "Review"];
+    await expect(controls).toHaveCount(order.length);
+    for (const [index, name] of order.entries()) await expect(controls.nth(index)).toHaveAccessibleName(name);
+    await controls.first().focus();
+    for (const name of order.slice(1)) {
+      await page.keyboard.press("Tab");
+      await expect(button(octave, name)).toBeFocused();
+    }
+    await octave.screenshot("pane-shortcuts-order");
+    const menu = page.getByRole("group", { name: "Saved commands" });
+    await button(octave, "Run a command").click();
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("pane-shortcuts-run-menu");
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  });
+
   await test.step("the key does what a click does", async () => {
     await thread.focus();
     for (const [name, key, title] of buttons) {
