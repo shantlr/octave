@@ -1,7 +1,9 @@
+import { sampleProcesses } from "./process-details.ts";
 import { execFile } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
-interface ProcessEntry {
+export interface ProcessEntry {
+  stats?: string;
   pid: number;
   parent: number;
   group: number;
@@ -10,16 +12,17 @@ interface ProcessEntry {
 }
 
 /** Undefined when the list cannot be read. */
-function listProcesses(): Promise<ProcessEntry[] | undefined> {
+function listProcesses(details: boolean): Promise<ProcessEntry[] | undefined> {
   return new Promise((done) => {
-    execFile("/bin/ps", ["-axo", "pid=,ppid=,pgid=,stat=,lstart="], { env: { LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024, timeout: 5000 }, (error, output) => {
+    const fields = "pid=,ppid=,pgid=,stat=,lstart=" + (details ? ",etime=,pcpu=,rss=,comm=" : "");
+    execFile("/bin/ps", ["-axww", "-o", fields], { env: { LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024, timeout: 5000 }, (error, output) => {
       if (error) return done(undefined);
       const entries = output.split("\n").flatMap((line) => {
-        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
+        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)(?:\s+(.*))?\s*$/.exec(line);
         // One that ended and that nobody asked about any more does nothing.
-        return match && !match[4]!.startsWith("Z") ? [{ pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), startedAt: match[5]! }] : [];
+        return match && !match[4]!.startsWith("Z") ? [{ pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), startedAt: match[5]!, ...(match[6] && { stats: match[6] }) }] : [];
       });
-      done(entries.length === 0 ? undefined : entries);
+      done(entries.some(entry => entry.pid === process.pid) ? entries : undefined);
     });
   });
 }
@@ -44,7 +47,11 @@ export class OwnedProcesses {
 
   /** Looks again. Undefined when nobody can tell. */
   async alive(): Promise<number[] | undefined> {
-    const entries = await listProcesses();
+    return (await this.#snapshot(false))?.map(({ pid }) => pid);
+  }
+
+  async #snapshot(details: boolean) {
+    const entries = await listProcesses(details);
     if (!entries) return undefined;
     const isKnown = ({ pid, startedAt }: ProcessEntry) => this.#known.get(pid) === startedAt;
     const root = this.#isRootSeen ? undefined : entries.find(({ pid }) => pid === this.#root);
@@ -67,10 +74,15 @@ export class OwnedProcesses {
         isGrowing = true;
       }
     }
-    const alive = entries.filter(isKnown).map(({ pid }) => pid);
+    const alive = entries.filter(isKnown);
     // Whatever is gone cannot come back.
-    for (const pid of this.#known.keys()) if (!alive.includes(pid)) this.#known.delete(pid);
+    for (const pid of this.#known.keys()) if (!alive.some(entry => entry.pid === pid)) this.#known.delete(pid);
     return alive;
+  }
+
+  async details() {
+    const entries = await this.#snapshot(true);
+    return entries ? sampleProcesses(entries) : null;
   }
 
   /** Waits for the last ones to go. Returns how many are left. When nobody can tell, one of them could be. */

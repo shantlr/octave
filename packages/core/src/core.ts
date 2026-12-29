@@ -26,6 +26,7 @@ import {
   type Implementation,
   type Discussion,
   type ImplementationReadCommand,
+  type ImplementationResults,
   type PassageComment,
   type PermissionRequest,
   type ReplyUsage,
@@ -606,7 +607,7 @@ export class Core {
     return this.#implementations.resolve(discussionId);
   }
 
-  /** What a repository offers for a launch. */
+  readImplementation<C extends ImplementationReadCommand>(command: C): Promise<ImplementationResults[C["type"]]>;
   readImplementation(command: ImplementationReadCommand) {
     return this.#implementations.read(command);
   }

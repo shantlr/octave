@@ -153,8 +153,19 @@ export type ImplementationCommand =
   /** Says that the work is given up, or not after all. Changes no file and no branch. */
   | { type: "implementation.drop"; implementationId: string; isDropped: boolean };
 
-/** Reads the repository, so its answer takes a moment. */
-export type ImplementationReadCommand = { type: "implementation.look"; repositoryId: string };
+/** A transient sample. Command lines may contain private arguments. */
+export interface RunningProcess {
+  pid: number;
+  parent: number;
+  name: string;
+  seconds: number | null;
+  cpu: number | null;
+  rssKiB: number | null;
+  folder?: string;
+  command?: string;
+}
+
+export type ImplementationReadCommand = { type: "implementation.processes"; implementationId: string } | { type: "implementation.look"; repositoryId: string };
 
 export type LaunchResult =
   | { status: "accepted"; discussionId: string; duplicate: boolean }
@@ -165,12 +176,14 @@ export interface ImplementationResults {
   /** `not-applicable`: something changed since the window was drawn. */
   "implementation.decide": { status: "accepted" } | { status: "rejected"; reason: "unknown-implementation" | "not-applicable" };
   "implementation.drop": { status: "accepted" } | { status: "rejected"; reason: "unknown-implementation" | "run-active" };
+  "implementation.processes": RunningProcess[] | null;
   "implementation.look": { status: "found"; base: LaunchBase } | { status: "rejected"; reason: "unknown-repository" | RepositoryProblem };
 }
 
 export type ImplementationEvent = { type: "implementation.changed"; implementation: Implementation };
 
 export interface ImplementationBridge {
+  processes(implementationId: string): Promise<ImplementationResults["implementation.processes"]>;
   look(repositoryId: string): Promise<ImplementationResults["implementation.look"]>;
   /** An accepted launch clears `prompt`, unless something else was written there since. */
   launch(request: LaunchRequest, prompt?: SubmittedPrompt): Promise<LaunchResult>;
@@ -182,7 +195,7 @@ export const maxGoalLength = 4000;
 export const maxSetupLength = 2000;
 
 export function isImplementationRead<Command extends { type: string }>(command: Command): command is Extract<Command, ImplementationReadCommand> {
-  return command.type === "implementation.look";
+  return command.type === "implementation.look" || command.type === "implementation.processes";
 }
 
 export const branchNameOf = (ref: string) => ref.replace(/^refs\/heads\//, "");
@@ -191,6 +204,9 @@ export const branchNameOf = (ref: string) => ref.replace(/^refs\/heads\//, "");
 export function parseImplementationCommand(input: Record<string, unknown>, read: CommandReader, parseSelection: (value: unknown) => AgentSelection): ImplementationCommand | ImplementationReadCommand | undefined {
   const id = (name: string) => read.id(input[name], name);
   switch (input["type"]) {
+    case "implementation.processes":
+      read.fields("implementationId");
+      return { type: "implementation.processes", implementationId: id("implementationId") };
     case "implementation.look":
       read.fields("repositoryId");
       return { type: "implementation.look", repositoryId: id("repositoryId") };

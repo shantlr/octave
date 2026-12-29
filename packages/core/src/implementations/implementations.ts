@@ -123,7 +123,12 @@ export class Implementations {
     });
   }
 
-  async read({ repositoryId }: ImplementationReadCommand): Promise<ImplementationResults["implementation.look"]> {
+  async read(command: ImplementationReadCommand): Promise<ImplementationResults[ImplementationReadCommand["type"]]> {
+    if (command.type === "implementation.processes") {
+      const owned = this.#left.get(command.implementationId);
+      return owned ? owned.details() : null;
+    }
+    const { repositoryId } = command;
     const { store, countEdits } = this.#host;
     const repository = store.review.repositories().find(({ id }) => id === repositoryId);
     if (!repository) return { status: "rejected", reason: "unknown-repository" };

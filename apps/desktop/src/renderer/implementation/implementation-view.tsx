@@ -1,3 +1,4 @@
+import { ProcessWarning } from "./process-warning.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
 import { branchNameOf, choicesFor, isPreparing, type Completion, type Implementation, type ImplementationChoice } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
@@ -159,6 +160,7 @@ function CheckoutProcesses({ processes }: { processes: { command: string; pid: n
 function ImplementationIssue({ implementation, disabled }: { implementation: Implementation; disabled: boolean }) {
   const [problem, setProblem] = useState("");
   const [isSending, setIsSending] = useState(false);
+  if (implementation.issue?.code === "processes-left" && !implementation.completion) return <ProcessWarning key={implementation.id} id={implementation.id} disabled={disabled} />;
   const advisory = implementation.status === "started" && implementation.issue?.code === "writer-unconfirmed";
   const explanation = explain(implementation);
   const choices = choicesFor(implementation);

@@ -149,6 +149,8 @@ test("a program that the agent left behind keeps the checkout until it is gone",
   await new Promise((resolve) => setTimeout(resolve, 2500));
   crew.workers[0]!.reply();
   await until(() => expect(octave.found(id).issue?.code).toBe("processes-left"));
+  const sample = () => octave.core.readImplementation({ type: "implementation.processes", implementationId: octave.found(id).id });
+  expect(await sample()).toEqual(expect.arrayContaining([expect.objectContaining({ name: "sleep", cpu: expect.any(Number), rssKiB: expect.any(Number), seconds: expect.any(Number), folder: expect.any(String) })]));
   expect(octave.submit(id, "s2", "Go on")).toEqual({ status: "rejected", reason: "workspace-unavailable" });
   octave.handle({ type: "implementation.decide", implementationId: octave.found(id).id, choice: "end-processes" });
   await until(() => expect(octave.found(id).issue).toBeNull());

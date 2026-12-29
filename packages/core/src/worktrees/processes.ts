@@ -34,7 +34,7 @@ export async function processesInside(folder: string) {
     const starter = processes.get(parent);
     return command === "git" && (parent === process.pid || (starter !== undefined && isOwnGit(starter)));
   };
-  return [...processes].filter(([, one]) => (isInside(folder, one.folder) || isInside(folder, realOrSame(unescape(one.folder)))) && !isOwnGit(one))
+  return [...processes].filter(([, one]) => (isInside(folder, one.folder) || isInside(folder, realOrSame(decodeLsofPath(one.folder)))) && !isOwnGit(one))
     .map(([pid, { command }]) => ({ pid, command: command || "Unknown program" }));
 }
 
@@ -73,7 +73,7 @@ function runLsof(): Promise<Map<number, Process> | undefined> {
 }
 
 /** lsof writes "é" as "\xc3\xa9". It is asked to do so always, because an app that starts without a terminal has no UTF-8 locale either. */
-function unescape(path: string) {
+export function decodeLsofPath(path: string) {
   return path.replace(/(?:\\x[0-9a-f]{2})+/g, (bytes) => Buffer.from(bytes.replaceAll("\\x", ""), "hex").toString("utf8"));
 }
 
