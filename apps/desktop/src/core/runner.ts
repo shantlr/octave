@@ -233,9 +233,13 @@ async function execute() {
   /** What the person wrote before the agent confirmed its account, with its number in the journal. Another agent can still get it. */
   let held: { id: number; submissionId: string; text: string }[] = [];
   const sample = new ScriptedAgent({ script: scenarios[settings.scenario].script });
-  const { connector, acp } = createAgents(sample, settings, record, quota => journal.send("output", { type: "quota", quota }), report => {
-    if (report.problem) look = recordAccountFailure(record, reach, report, attempt);
-    else confirmed();
+  const { connector, acp } = createAgents(sample, settings, record, {
+    onQuota: quota => journal.send("output", { type: "quota", quota }),
+    onSent: () => journal.send("output", { type: "sent" }),
+    onAccount: report => {
+      if (report.problem) look = recordAccountFailure(record, reach, report, attempt);
+      else confirmed();
+    },
   });
   if (approvals) acp?.restoreApprovals(run.discussionId, approvals.scope, approvals.commands);
   if (run.tool) bind(run.tool);
@@ -328,11 +332,19 @@ async function execute() {
   let cursor = recovery?.taken ?? 0;
   let stopping = 0;
   const connection = connector.connectSteerable!(work, receive);
-  if (recovery) journal.setRecovery({ provider: connection.processId ?? 0 });
+  let provider = 0;
+  /** Codex starts only after its settings are ready, but always long before it could get the message. */
+  const noteProvider = () => {
+    if (provider || !connection.processId) return;
+    provider = connection.processId;
+    if (recovery) journal.setRecovery({ provider });
+  };
+  noteProvider();
   /** Up to where another worker need not read again. */
   const taken = () => held[0] ? held[0].id - 1 : cursor;
   let changingMode = false;
   for (;;) {
+    noteProvider();
     const state = journal.state();
     if (state.closed || abandoned()) break;
     if (state.cancelled && !stopping) {

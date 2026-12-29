@@ -380,7 +380,7 @@ export class Core {
       case "run.cancel":
         return this.#links.cancel(command.runId);
       case "catalog.refresh":
-        void this.refreshCatalog();
+        void this.refreshCatalog(command.force);
         return null;
       case "request.answer":
         return this.#answer(command.runId, command.requestId, command.decision);
@@ -670,9 +670,9 @@ export class Core {
     return this.#memory.status(discussionId);
   }
 
-  /** Resolves when every agent has said whether it can be used. */
-  async refreshCatalog(): Promise<null> {
-    await this.#options.agent.refreshCatalog();
+  /** Resolves when it is known of every agent whether it can be used. Without `force`, a recent answer is enough. */
+  async refreshCatalog(force?: boolean): Promise<null> {
+    await this.#options.agent.refreshCatalog(force);
     return null;
   }
 

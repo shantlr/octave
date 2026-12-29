@@ -45,7 +45,7 @@ async function environment(backendId: BackendId, input: Input) {
 
 async function talk(backendId: BackendId, env: Record<string, string>, { tool, prompt, resume }: { tool: AgentTool; prompt: string; resume?: string | undefined }) {
   const provider = offering(providers[backendId], tool.name);
-  const adapter = startAdapter(agentCommand(provider, import.meta.url, project, env), project);
+  const adapter = startAdapter(await agentCommand(provider, import.meta.url, project, env), project);
   const tools = new ToolServer(tool);
   const { app, initialize } = connectClient();
   const idle = Promise.withResolvers<void>();

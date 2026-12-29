@@ -112,3 +112,9 @@ test.each([
 ])("invalid command %# is refused", (command) => {
   expect(() => parseCommand(command)).toThrow(InvalidCommandError);
 });
+
+test("only a check that the user asked for leaves out a recent one", () => {
+  expect(parseCommand({ type: "catalog.refresh" })).toEqual({ type: "catalog.refresh" });
+  expect(parseCommand({ type: "catalog.refresh", force: true })).toEqual({ type: "catalog.refresh", force: true });
+  for (const force of [false, "true", 1]) expect(() => parseCommand({ type: "catalog.refresh", force })).toThrow(InvalidCommandError);
+});

@@ -12,7 +12,7 @@ test.concurrent("the servers of a project stay out as well, although the adapter
   await talk(unprotected(), { send: false });
   expect(steps()).toContain("notes started");
   rmSync(log);
-  await talk(octave());
+  await talk(await octave());
   expect(steps()).toEqual([]);
 }, 20_000);
 
@@ -31,18 +31,17 @@ test.concurrent("a plugin with a server neither starts it nor keeps Codex from s
   }
   runCodex("plugin", "marketplace", "add", join(home, "market"));
   runCodex("plugin", "add", "plug@local");
-  await talk(octave());
+  await talk(await octave());
   expect(steps()).toEqual([]);
 }, 20_000);
 
 test.concurrent("a server on the web is not contacted", async ({ launch }) => {
   const { log, octave, personal, steps, talk, unprotected } = launch;
-  // In a program of its own, because reading the names holds up this one.
   const web = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { require("fs").appendFileSync(${JSON.stringify(log)}, q.url + "\\n"); r.writeHead(404).end(); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); })`]);
   try {
     const [port] = (await once(web.stdout, "data")) as [Buffer];
     personal(`[mcp_servers.web]\nurl = "http://127.0.0.1:${String(port).trim()}/mcp"`);
-    await talk(octave());
+    await talk(await octave());
     expect(steps()).toEqual([]);
     await talk(unprotected());
     expect(steps()).toContain("/mcp");
@@ -54,7 +53,7 @@ test.concurrent("a server on the web is not contacted", async ({ launch }) => {
 test.concurrent("a server that is removed or added after the start changes nothing", async ({ launch }) => {
   const { octave, personal, server, steps, talk } = launch;
   personal(server());
-  const command = octave();
+  const command = await octave();
   personal();
   await talk(command, { beforeMessage: () => personal(server("late")) });
   expect(steps()).toEqual([]);

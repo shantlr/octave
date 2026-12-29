@@ -25,8 +25,8 @@ export class RoutedConnector implements AgentConnector {
     for (const connector of [this.#sample, this.#live]) connector.restoreCatalog(cached);
   }
 
-  async refreshCatalog() {
-    await Promise.all([this.#sample, this.#live].map((connector) => connector.refreshCatalog()));
+  async refreshCatalog(force?: boolean) {
+    await Promise.all([this.#sample, this.#live].map((connector) => connector.refreshCatalog(force)));
   }
 
   /** Only a message of a person that names a real agent gets to one. Everything else is played from a script. */

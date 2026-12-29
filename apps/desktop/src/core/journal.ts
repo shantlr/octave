@@ -25,6 +25,8 @@ export type Output =
   | { type: "answered"; requestId: string }
   /** What the next worker goes on with. */
   | { type: "continues"; session: string; done: string[]; cutOff: string[] }
+  /** The message has just left for the agent. Missing in the journal of an older version. */
+  | { type: "sent" }
   | { type: "quota"; quota: AgentQuota }
   | { type: "offered"; name: string }
   | { type: "call"; name: string; input: unknown };

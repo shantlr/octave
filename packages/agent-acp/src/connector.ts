@@ -8,7 +8,7 @@ import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
 import { brainstorming, drafting, isolated, providers, researching, writing, writingMode, type Provider } from "./providers.ts";
-import { fetchQuota, remainingCooldown } from "./quota-refresh.ts";
+import { fetchQuota, mergeQuota, remainingCooldown } from "./quota-refresh.ts";
 import { refreshInterval, type QuotaObservation } from "./quota-meters.ts";
 import type { Reach } from "./reach.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
@@ -46,6 +46,8 @@ export interface AcpConnectorOptions {
   onStats?: (run: AgentRun, stats: SessionStats) => void;
   /** Hears each new observation. An error in it is dropped, because quota information may never disturb a run. */
   onQuota?: (observation: QuotaObservation) => void;
+  /** The message of a run has just left for its agent. */
+  onSent?: (run: AgentRun) => void;
   /** Hears of each account check, also one that passed. For a run, before the message about its end. */
   onAccount?: (report: AccountReport) => void;
   onChecked?: (backendId: BackendId, availability: AgentBackend["availability"], durationMs: number) => void;
@@ -53,6 +55,9 @@ export interface AcpConnectorOptions {
 
 /** Far more than the longest request for a draft and its answer. */
 const isolatedTokens = 200_000;
+
+/** How long a dialog may rely on an agent that could be used. */
+const checkLifetime = 5 * 60_000;
 
 const names: Record<BackendId, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
@@ -66,7 +71,13 @@ export class AcpConnector implements AgentConnector {
   readonly #sessions = new Set<Session>();
   /** By discussion, while its last program is still ending. */
   readonly #closing = new Map<string, Promise<void>>();
-  readonly #checks = new Map<BackendId, Promise<void>>();
+  /** The latest check of each agent, while it is under way. */
+  readonly #checks = new Map<BackendId, { done: Promise<void> }>();
+  /** When an agent was last found available. Only kept for this start, because anything can change until the next one. */
+  readonly #availableAt = new Map<BackendId, number>();
+  /** Messages on their way to an agent, and the usage check that waits for them. */
+  readonly #starting = new Map<BackendId, Set<symbol>>();
+  readonly #waiting = new Map<BackendId, () => void>();
   readonly #quotas = new Map<BackendId, QuotaObservation>();
   /** A runner lasts one turn. Its owner can carry approvals to the next turn in memory.
    * #open validates the session, mode and checkout before using them. */
@@ -104,7 +115,35 @@ export class AcpConnector implements AgentConnector {
     if (!this.#quotas.has(observation.backendId)) this.#quotas.set(observation.backendId, observation);
   }
 
-  /** Refresh independently of discussions, respecting recent Claude reads across restarts. */
+  /** What a run in another process of Octave heard. Without it, this one would ask again for the same numbers. */
+  reportQuota(observation: QuotaObservation, isUpdate = false) {
+    const { backendId } = observation;
+    const known = this.quota(backendId);
+    const merged = mergeQuota(known, observation, Date.now(), { ...providers[backendId], isUpdate });
+    if (merged !== known) this.#setQuota(merged);
+  }
+
+  /**
+   * A message to this agent is on its way, in this process or in another one. A usage check that falls due waits meanwhile.
+   * Has to be told when the message was sent, or that its start failed. Only the first word counts.
+   */
+  messageStarts(backendId: BackendId) {
+    const starting = this.#starting.get(backendId) ?? new Set();
+    this.#starting.set(backendId, starting);
+    const start = Symbol(backendId);
+    starting.add(start);
+    return (how: "sent" | "failed") => {
+      if (!starting.delete(start)) return;
+      // The agent may no longer be available, so the next dialog looks again.
+      if (how === "failed") this.#availableAt.delete(backendId);
+      if (starting.size) return;
+      const check = this.#waiting.get(backendId);
+      this.#waiting.delete(backendId);
+      check?.();
+    };
+  }
+
+  /** Refresh independently of discussions, respecting recent reads by them, also across restarts. */
   watchQuotas(signal: AbortSignal) {
     for (const id of backendIds) {
       const poll = async () => {
@@ -114,6 +153,11 @@ export class AcpConnector implements AgentConnector {
         if (delay) {
           // A successful discussion read can end a longer failure cooldown.
           timer = setTimeout(poll, Math.min(delay, refreshInterval[id]));
+          return;
+        }
+        if (this.#starting.get(id)?.size) {
+          // Asks again whether it is still due, because the message brings the numbers along.
+          this.#waiting.set(id, () => void poll());
           return;
         }
         const provider = providers[id];
@@ -142,17 +186,28 @@ export class AcpConnector implements AgentConnector {
     this.#backends = this.#backends.map((backend) => cached.backends.find(({ id, kind }) => id === backend.id && kind === "live") ?? backend);
   }
 
-  /** Joins a check that is under way. */
-  async refreshCatalog() {
+  /**
+   * Joins a check that is under way, and relies on a recent one that found the agent available. With `force`, every agent is
+   * asked anew. An older check that is still under way then no longer counts.
+   */
+  async refreshCatalog(force = false) {
     for (const backendId of backendIds) {
-      if (this.#checks.has(backendId)) continue;
+      if (!force && (this.#checks.has(backendId) || this.#isRecent(backendId))) continue;
       this.stats.refreshes += 1;
       // The last answer stands meanwhile, so nothing flickers. Each run checks the account again anyway.
       const backend = this.#backends.find(({ id }) => id === backendId)!;
       if (backend.availability.status === "unchecked") this.#update(backendId, { availability: { status: "checking" } });
-      this.#checks.set(backendId, this.#discover(backendId).finally(() => this.#checks.delete(backendId)));
+      const check = { done: Promise.resolve() };
+      const isLatest = () => this.#checks.get(backendId) === check;
+      this.#checks.set(backendId, check);
+      check.done = this.#discover(backendId, isLatest).finally(() => isLatest() && this.#checks.delete(backendId));
     }
-    await Promise.all(this.#checks.values());
+    await Promise.all([...this.#checks.values()].map(({ done }) => done));
+  }
+
+  #isRecent(backendId: BackendId) {
+    const age = Date.now() - (this.#availableAt.get(backendId) ?? Number.NEGATIVE_INFINITY);
+    return age >= 0 && age < checkLifetime;
   }
 
   connect(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
@@ -254,7 +309,14 @@ export class AcpConnector implements AgentConnector {
     const roots = research ? run.researchRoots : undefined;
     // Preparing the program can take seconds by itself.
     const startedAt = performance.now();
-    const adapter = this.#options.start(research ? researching(provider, roots) : provider, cwd, run);
+    const settleStart = this.messageStarts(backendId);
+    let adapter: Adapter;
+    try {
+      adapter = this.#options.start(research ? researching(provider, roots) : provider, cwd, run);
+    } catch (error) {
+      settleStart("failed");
+      throw error;
+    }
     const session = new Session({
       keepActivityDetails: !!run.workspace,
       ...(roots && { researchRoots: roots }),
@@ -285,16 +347,27 @@ export class AcpConnector implements AgentConnector {
       },
       startedAt,
       onAccount: (check) => this.#options.onAccount?.({ ...check, backendId, during: "run", run }),
+      onSent: () => {
+        settleStart("sent");
+        try {
+          this.#options.onSent?.(run);
+        } catch {
+          // The message is on its way, and nothing about it may fail because of this.
+        }
+      },
       onQuota: (report) => this.#observeQuota(provider, report),
     });
     this.#sessions.add(session);
     void session.ended.then(() => {
+      settleStart("failed");
       this.#options.onStats?.(run, session.stats);
     });
 
     return {
       source: this.#options.source ?? "replay",
-      processId: adapter.pid,
+      get processId() {
+        return adapter.pid;
+      },
       ended,
       answer: (id, decision) => {
         const key = openKeys.get(id);
@@ -341,7 +414,7 @@ export class AcpConnector implements AgentConnector {
     await Promise.all([...this.#sessions].map((session) => session.close()));
   }
 
-  async #discover(backendId: BackendId) {
+  async #discover(backendId: BackendId, isLatest: () => boolean) {
     const provider = providers[backendId];
     const cwd = this.#folderFor("catalog");
     const startedAt = performance.now();
@@ -359,7 +432,10 @@ export class AcpConnector implements AgentConnector {
     if (found.status === "unavailable") found = { ...found, reason: this.#explain(backendId, found.reason) };
     const availability = found.status === "unavailable" ? found : { status: found.status };
     this.#options.onChecked?.(backendId, availability, Math.round(performance.now() - startedAt));
+    if (!isLatest()) return;
     if (isSignedOut) this.#forgetQuota(backendId);
+    if (found.status === "available") this.#availableAt.set(backendId, Date.now());
+    else this.#availableAt.delete(backendId);
     if (found.status === "unavailable") this.#update(backendId, { availability: found });
     else {
       const { models, thinkingLevels, defaults } = found.capabilities;
@@ -378,17 +454,14 @@ export class AcpConnector implements AgentConnector {
   }
 
   /** All sessions of a backend use the same account, so the latest word counts, whichever session it came from. */
-  #observeQuota({ backendId, hidesFailedQuota }: Provider, report: QuotaReport) {
+  #observeQuota({ backendId }: Provider, report: QuotaReport) {
     const now = Date.now();
-    const known = this.quota(backendId);
-    // An empty answer can hide a failed read. It may not erase values, which get old by themselves.
-    const isUnclear = report.type === "answer" && report.pools.length === 0 && hidesFailedQuota && !!known.snapshot?.pools.length;
-    if (report.type === "failed" || isUnclear) this.#setQuota({ ...known, failedAt: now });
-    else this.#setQuota({ backendId, snapshot: { backendId, pools: report.pools, receivedAt: now }, failedAt: null });
+    this.reportQuota(report.type === "failed" ? { backendId, snapshot: null, failedAt: now } : { backendId, snapshot: { backendId, pools: report.pools, receivedAt: now }, failedAt: null }, report.type === "update");
   }
 
   /** Nobody is signed in, so the values belong to an account that is gone. */
   #forgetQuota(backendId: BackendId) {
+    this.#availableAt.delete(backendId);
     const previous = this.#quotas.get(backendId);
     const cleared = { backendId, snapshot: null, failedAt: null };
     // Invalidate any pending answer even if there is nothing to clear in storage.

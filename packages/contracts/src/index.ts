@@ -258,7 +258,7 @@ export type CoreCommand =
   /** The selection only counts when the message starts a run. */
   | { type: "steer.resend"; steerId: string; selection: AgentSelection | null }
   | { type: "run.cancel"; runId: string }
-  | { type: "catalog.refresh" }
+  | { type: "catalog.refresh"; /** The user asked for a check, so a recent one does not count. */ force?: true }
   | { type: "request.answer"; runId: string; requestId: string; decision: Decision }
   | { type: "sidebar.order"; projectId: string; discussionIds: string[] }
   | { type: "sidebar.resize"; width: number }
@@ -376,8 +376,8 @@ export interface OctaveBridge {
   resolveSteer(steerId: string, choice: SteerChoice): Promise<ResolveSteerResult>;
   resendSteer(steerId: string, selection: AgentSelection | null): Promise<ResendSteerResult>;
   cancelRun(runId: string): Promise<CancelResult>;
-  /** Resolves when every agent has been checked. */
-  refreshCatalog(): Promise<null>;
+  /** Resolves when every agent has been checked. Relies on a recent check that found an agent available, unless `force` is set. */
+  refreshCatalog(force?: true): Promise<null>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
   saveSidebarOrder(projectId: string, discussionIds: string[]): Promise<null>;
   saveSidebarWidth(width: number): Promise<null>;
@@ -572,7 +572,6 @@ export function parseCommand(value: unknown): Command {
     case "storage.inspect":
     case "storage.cleanup":
     case "workspace.get":
-    case "catalog.refresh":
     case "instance.summary":
     case "window.ready":
     case "update.look":
@@ -580,6 +579,10 @@ export function parseCommand(value: unknown): Command {
     case "update.open-log":
       fields();
       return { type: input["type"] };
+    case "catalog.refresh":
+      fields("force");
+      if (input["force"] !== undefined && input["force"] !== true) throw new InvalidCommandError("Invalid check");
+      return { type: "catalog.refresh", ...(input["force"] === true && { force: true }) };
     case "draft.get":
       fields("discussionId");
       return { type: "draft.get", discussionId: id("discussionId") };

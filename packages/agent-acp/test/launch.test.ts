@@ -25,12 +25,12 @@ test.concurrent("unprotected, a personal tool that calls itself read-only runs w
 test.concurrent("in Octave a personal server is not started, not offered and cannot be called", async ({ launch }) => {
   const { model, octave, personal, server, steps, talk } = launch;
   personal(server(), server("with.dot"));
-  const { sessionId } = await talk(octave());
+  const { sessionId } = await talk(await octave());
   expect(model.offered()).toContain("exec_command");
   expect(model.offered()).not.toContain("mcp__notes");
   expect(model.results()).toContain("unsupported call");
   // A session that is opened again reads the settings again.
-  await talk(octave(), { resume: sessionId });
+  await talk(await octave(), { resume: sessionId });
   expect(model.offered()).not.toContain("mcp__notes");
   expect(steps()).toEqual([]);
 }, 20_000);
@@ -42,7 +42,7 @@ test.concurrent("a real Codex draft can research without starting a personal ser
   const config = join(home, "attached", ".codex");
   mkdirSync(config, { recursive: true });
   writeFileSync(join(config, "config.toml"), server("attached"));
-  const { sessionId } = await talk(octave(additionalDirectories), { draft: true, additionalDirectories });
+  const { sessionId } = await talk(await octave(additionalDirectories), { draft: true, additionalDirectories });
   expect(model.offered()).toContain("exec_command");
   expect(model.results()).toContain("unsupported call");
   expect(steps()).toEqual([]);
@@ -55,6 +55,6 @@ test.concurrent("a session that once had a personal server does not bring it bac
   personal(server());
   const { sessionId } = await talk(unprotected());
   rmSync(log);
-  await talk(octave(), { resume: sessionId });
+  await talk(await octave(), { resume: sessionId });
   expect(steps()).toEqual([]);
 }, 20_000);

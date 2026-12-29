@@ -60,8 +60,8 @@ test.each(["claude-code", "codex"] as const)("the recorded lists of %s become ch
   const backend = () => connector.catalog.backends.find(({ id }) => id === backendId)!;
   await vi.waitFor(() => expect(backend().availability).toEqual({ status: "available" }), 5000);
   const { models } = backend();
-  // Opening the choice again must not block a message in the meantime, and does not start a second check.
-  connector.refreshCatalog();
+  // Another check must not block a message in the meantime, and opening the choice during it does not start one more.
+  connector.refreshCatalog(true);
   connector.refreshCatalog();
   expect(backend().availability).toEqual({ status: "available" });
   expect(connector.stats.refreshes).toBe(4);

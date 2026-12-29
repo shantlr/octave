@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { AgentQuota } from "@octave/contracts";
 import { StartupError, isSteerMessage, type AgentConnector, type AgentRun, type SteerableConnection, type SteerableMessage } from "@octave/core";
 import { Journal, leaseHeld, removeJournal, type Approvals } from "./journal.ts";
+import type { MessageWatch } from "./agents.ts";
 import type { CoreSettings } from "./protocol.ts";
 
-export function supervise(connector: AgentConnector, settings: CoreSettings, quota: (value: AgentQuota) => void, entry: string) {
+export function supervise(connector: AgentConnector, settings: CoreSettings, watch: MessageWatch, entry: string) {
   const folder = join(dirname(settings.databasePath), "runners");
   const direct = connector.connectSteerable?.bind(connector);
   const approvals = new Map<string, Approvals>();
@@ -90,9 +90,12 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, quo
     }
     const initial = journal.state();
     const processId = initial.done || leaseHeld(file + ".lease") ? initial.supervisor : launch();
+    /** Until the first message is sent, also while its agent waits for a connection or is tried again. */
+    const settleStart = watch.messageStarts(run.selection.backendId);
     let lastCheck = Date.now();
     function finish() {
       clearInterval(timer);
+      settleStart("failed");
       for (const settle of modes.values()) settle(false);
       db.close();
       resolve();
@@ -126,8 +129,12 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, quo
       const rows = journal.read("output", cursor);
       for (const { id, body, result } of rows) {
         cursor = id;
-        if (body.type === "message") {
+        if (body.type === "sent") settleStart("sent");
+        else if (body.type === "message") {
           const message = body.message;
+          if (message.type === "failed" || message.type === "disconnected") settleStart("failed");
+          // The journal of an older version does not say when the message was sent.
+          else if (message.type !== "session" && message.type !== "connection" && !isSteerMessage(message)) settleStart("sent");
           const unsettled = isSteerMessage(message) && pending.has(message.submissionId);
           if (!unsettled && "sequence" in message && message.sequence <= (run.resume?.sequence ?? 0)) {
             run.resume?.restore(message);
@@ -138,7 +145,7 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, quo
           if (closed || detached) return;
         } else if (body.type === "approvals") {
           if (!run.resume) approvals.set(run.discussionId, body.approvals);
-        } else if (body.type === "quota") quota(body.quota);
+        } else if (body.type === "quota") watch.observeQuota(body.quota);
         else if (!result && (body.type === "call" || body.type === "offered")) {
           const tool = tools.find(t => t?.name === body.name);
           const answer = body.type === "call" ? tool?.call(body.input) : tool?.onOffered();
@@ -165,6 +172,7 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, quo
       close() {
         db.exec("UPDATE state SET closed=1");
         closed = true;
+        settleStart("failed");
       },
       detach() {
         detached = true;

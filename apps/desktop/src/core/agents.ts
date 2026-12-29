@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
-import { AcpConnector, hasProgram, isInstalled, replayConnector, reachProvider, reachStandIn, RoutedConnector, startAgent, startStandIn, toAgentQuota, toObservation, type AccountReport, type AcpConnectorOptions, type Reach } from "@octave/agent-acp";
+import { AcpConnector, backendIds, hasProgram, isInstalled, replayConnector, reachProvider, reachStandIn, RoutedConnector, startAgent, startStandIn, toAgentQuota, toObservation, type AccountReport, type AcpConnectorOptions, type Reach } from "@octave/agent-acp";
 import type { AgentQuota } from "@octave/contracts";
 import type { AgentConnector, ScriptedAgent } from "@octave/core";
 import type { Record as RecordDiagnostic } from "@octave/core/diagnostics";
@@ -30,15 +30,31 @@ export async function recordAccountFailure(record: RecordDiagnostic, reach: Reac
   return isReached;
 }
 
+interface AgentHooks {
+  onQuota: (quota: AgentQuota) => void;
+  /** Instead of logging a failed account check. */
+  onAccount?: (report: AccountReport) => void;
+  /** The message of the run has just left for its agent. */
+  onSent?: () => void;
+}
+
+/** What the agents of this process have to know about messages that another process sends. */
+export interface MessageWatch {
+  /** The result has to be called when the message was sent, or when its start failed. Only the first call counts. */
+  messageStarts: (backendId: string) => (how: "sent" | "failed") => void;
+  observeQuota: (quota: AgentQuota) => void;
+}
+
 /** The only place that decides whether this Octave can reach a real agent. */
-export function createAgents(sample: ScriptedAgent, settings: CoreSettings, record: RecordDiagnostic, onQuota: (quota: AgentQuota) => void, onAccount?: (report: AccountReport) => void): { acp?: AcpConnector; connector: AgentConnector; stats: () => AcpConnector["stats"]; startQuotas: (quotas: AgentQuota[], signal: AbortSignal) => void } {
+export function createAgents(sample: ScriptedAgent, settings: CoreSettings, record: RecordDiagnostic, { onQuota, onAccount, onSent }: AgentHooks): MessageWatch & { acp?: AcpConnector; connector: AgentConnector; stats: () => AcpConnector["stats"]; startQuotas: (quotas: AgentQuota[], signal: AbortSignal) => void } {
   const { agents, agentFolder: folder } = settings;
-  if (!agents) return { connector: sample, stats: () => ({ prompts: 0, refreshes: 0 }), startQuotas: () => {} };
+  if (!agents) return { connector: sample, stats: () => ({ prompts: 0, refreshes: 0 }), startQuotas: () => {}, messageStarts: () => () => {}, observeQuota: () => {} };
 
   const { reach } = reachOf(settings);
   const options: Omit<AcpConnectorOptions, "start" | "source"> = {
     folder,
     onAccount: onAccount ?? ((report) => void (report.problem && recordAccountFailure(record, reach, report, report.run && 1))),
+    ...(onSent && { onSent }),
     prepareAttachments: (cwd, text) => prepareAttachments(dirname(settings.databasePath), cwd, text),
     onQuota: (observation) => onQuota(toAgentQuota(observation)),
     onStats: ({ discussionId, runId, selection }, { startMs, firstTextMs, received, duplicates, blockedPermissions, instructionProfile }) =>
@@ -67,5 +83,13 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
     for (const observation of quotas.map(toObservation)) if (observation) live.restoreQuota(observation);
     if (agents.mode !== "replay") live.watchQuotas(signal);
   };
-  return { acp: live, connector: new RoutedConnector(sample, live), stats: () => live.stats, startQuotas };
+  const messageStarts = (backendId: string) => {
+    const known = backendIds.find((id) => id === backendId);
+    return known ? live.messageStarts(known) : () => {};
+  };
+  const observeQuota = (quota: AgentQuota) => {
+    const observation = toObservation(quota);
+    if (observation) live.reportQuota(observation);
+  };
+  return { acp: live, connector: new RoutedConnector(sample, live), stats: () => live.stats, startQuotas, messageStarts, observeQuota };
 }

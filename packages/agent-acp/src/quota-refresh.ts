@@ -8,12 +8,28 @@ import type { QuotaReport } from "./session.ts";
 
 /** Recheck the stored timestamps on wake-up. A discussion may have refreshed them since the timer was set. */
 export function remainingCooldown({ backendId, snapshot, failedAt }: QuotaObservation, now: number) {
-  if (backendId !== "claude-code") return 0;
-  const last = failedAt ?? snapshot?.receivedAt;
+  // Codex may be asked again soon after it could not say. Only numbers make another look unnecessary.
+  const last = backendId === "codex" ? snapshot?.receivedAt : failedAt ?? snapshot?.receivedAt;
   if (last === undefined || last > now) return 0;
   // Claude's adapter can return no pools on a throttled read, even on the first attempt.
-  const interval = failedAt !== null || !snapshot?.pools.length ? 60 * 60_000 : refreshInterval[backendId];
+  const interval = backendId === "claude-code" && (failedAt !== null || !snapshot?.pools.length) ? 60 * 60_000 : refreshInterval[backendId];
   return Math.max(0, interval - (now - last));
+}
+
+/**
+ * What is known after another word about the same account. `next` can come from another process of Octave, so it can be older
+ * than what is known, and it knows nothing about earlier words. `isUpdate` when the agent said it by itself.
+ */
+export function mergeQuota(known: QuotaObservation, next: QuotaObservation, now: number, { hidesFailedQuota, isUpdate = false }: Pick<Provider, "hidesFailedQuota"> & { isUpdate?: boolean }): QuotaObservation {
+  const latest = ({ snapshot, failedAt }: QuotaObservation) => Math.max(snapshot?.receivedAt ?? 0, failedAt ?? 0);
+  // Nobody is signed in any more. A time in the future comes from a wrong clock, and would keep everything else out.
+  if (!next.snapshot && next.failedAt === null) return next;
+  if (latest(next) < latest(known) && latest(known) <= now) return known;
+  const { snapshot, failedAt } = next;
+  // An empty answer can hide a failed read. It may not erase values, which get old by themselves. An update is only empty when they are gone.
+  if (!isUpdate && snapshot?.pools.length === 0 && hidesFailedQuota && known.snapshot?.pools.length) return { ...known, failedAt: failedAt ?? snapshot.receivedAt };
+  const isKnownNewer = known.snapshot && (!snapshot || (known.snapshot.receivedAt > snapshot.receivedAt && known.snapshot.receivedAt <= now));
+  return { ...next, snapshot: isKnownNewer ? known.snapshot : snapshot };
 }
 
 /** One status request, without a discussion, prompt, or any of the person's project settings. */

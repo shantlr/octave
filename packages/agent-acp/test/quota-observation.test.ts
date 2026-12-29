@@ -330,3 +330,106 @@ test.each(["failure", "empty"])("Claude waits one hour after a background %s, ac
     vi.useRealTimers();
   }
 });
+
+/** Codex as it is asked in the background. Claude Code is never due. */
+function watchCodex(pools: () => QuotaPool[] = () => [plan(30, { poolId: "codex" })]) {
+  const checked = vi.fn(pools);
+  const seen: QuotaObservation[] = [];
+  const connector = new AcpConnector({ folder, start: () => fakeAdapter({ identity: "account", onQuota: checked }).adapter, onQuota: (observation) => seen.push(observation) });
+  const at = (backendId: "codex" | "claude-code", usedPercent: number, receivedAt = Date.now()): QuotaObservation => ({ backendId, snapshot: { backendId, pools: [plan(usedPercent, { poolId: "codex" })], receivedAt }, failedAt: null });
+  connector.restoreQuota(at("claude-code", 1));
+  const stop = new AbortController();
+  return { connector, checked, seen, at: (usedPercent: number, receivedAt?: number) => at("codex", usedPercent, receivedAt), stop, used: () => connector.quota("codex").snapshot?.pools[0]?.meters[0]?.usedPercent };
+}
+
+test("Codex is not asked for numbers that a message in another process just brought", async () => {
+  vi.useFakeTimers();
+  const { connector, checked, seen, at, stop, used } = watchCodex();
+  try {
+    connector.restoreQuota(at(10, Date.now() - 2 * minute));
+    connector.watchQuotas(stop.signal);
+    // Also right after a start of Octave.
+    await vi.advanceTimersByTimeAsync(minute - 1);
+    expect(checked).not.toHaveBeenCalled();
+    connector.reportQuota(at(20));
+    expect(seen).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(3 * minute - 1);
+    expect([checked.mock.calls.length, used()]).toEqual([0, 20]);
+    await vi.advanceTimersByTimeAsync(2);
+    expect([checked.mock.calls.length, used()]).toEqual([1, 30]);
+  } finally {
+    stop.abort();
+    vi.useRealTimers();
+  }
+});
+
+test("a usage check that falls due waits until every message to that agent was sent or failed", async () => {
+  vi.useFakeTimers();
+  const { connector, checked, at, stop } = watchCodex();
+  try {
+    const [first, second] = [connector.messageStarts("codex"), connector.messageStarts("codex")];
+    connector.messageStarts("claude-code");
+    connector.watchQuotas(stop.signal);
+    await vi.advanceTimersByTimeAsync(10 * minute);
+    first("sent");
+    first("failed");
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(checked).not.toHaveBeenCalled();
+    second("failed");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(checked).toHaveBeenCalledTimes(1);
+
+    const third = connector.messageStarts("codex");
+    await vi.advanceTimersByTimeAsync(5 * minute);
+    connector.reportQuota(at(40));
+    third("sent");
+    await vi.advanceTimersByTimeAsync(3 * minute - 1);
+    expect(checked).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(checked).toHaveBeenCalledTimes(2);
+
+    connector.messageStarts("codex");
+    await vi.advanceTimersByTimeAsync(5 * minute);
+    stop.abort();
+    expect(checked).toHaveBeenCalledTimes(2);
+  } finally {
+    stop.abort();
+    vi.useRealTimers();
+  }
+});
+
+test("a message counts as starting until its prompt leaves, and the numbers are known by then", async () => {
+  const states: unknown[] = [];
+  const connector: AcpConnector = new AcpConnector({
+    folder,
+    start: () => fakeAdapter({ identity: "account", onQuota: () => [plan(40)], onPrompt: () => states.push("read") }).adapter,
+    onSent: ({ runId }) => {
+      states.push([runId, connector.quota("claude-code").snapshot?.pools[0]?.meters[0]?.usedPercent]);
+      throw new Error("Nothing about the message may fail because of this");
+    },
+  });
+  const messages: string[] = [];
+  connector.connect(run(), ({ type }) => messages.push(type));
+  await vi.waitFor(() => expect(messages).toContain("completed"));
+  expect(states).toEqual([["run-1", 40], "read"]);
+  await connector.closeAll();
+});
+
+test("a word from another process never takes the place of a newer one, and a failed read keeps the numbers", () => {
+  const { connector, seen, at, used } = watchCodex();
+  const now = Date.now();
+  connector.reportQuota(at(50, now - minute));
+  connector.reportQuota(at(10, now - 9 * minute));
+  expect(used()).toBe(50);
+  expect(seen).toHaveLength(1);
+  connector.reportQuota({ backendId: "codex", snapshot: null, failedAt: now });
+  expect(connector.quota("codex")).toMatchObject({ failedAt: now, snapshot: { receivedAt: now - minute } });
+  connector.reportQuota({ ...at(20, now - 2 * minute), failedAt: now });
+  expect(used()).toBe(50);
+  // The clock was wrong when these came, so they keep nothing out.
+  connector.reportQuota(at(99, now + 60 * minute));
+  connector.reportQuota(at(60, now));
+  expect(used()).toBe(60);
+  connector.reportQuota({ backendId: "codex", snapshot: null, failedAt: null });
+  expect(connector.quota("codex").snapshot).toBeNull();
+});

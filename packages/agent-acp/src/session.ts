@@ -73,6 +73,8 @@ export interface SessionOptions {
   startedAt?: number;
   /** Hears how the account check went, before its result takes effect. */
   onAccount?: (check: AccountCheck) => void;
+  /** The first message has just left for the agent. */
+  onSent?: () => void;
   /** Each quota answer and update. No event, because it is about the account and not the run. May not throw, because the usage limit is checked after it. */
   onQuota?: (report: QuotaReport) => void;
 }
@@ -282,7 +284,9 @@ export class Session {
       const codex = this.#options.provider.backendId === "codex";
       // Both agents can forget at the end of a turn what only their session told them.
       const offersSquash = this.#options.tools?.some(({ name }) => name === squashTool);
-      await agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, codex && providerSessionId !== undefined ? this.#options.role : undefined, codex && this.#options.role === "brainstorm", offersSquash), idempotencyKey: submissionId });
+      const answer = agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, codex && providerSessionId !== undefined ? this.#options.role : undefined, codex && this.#options.role === "brainstorm", offersSquash), idempotencyKey: submissionId });
+      this.#options.onSent?.();
+      await answer;
       this.#prompt.inserted = true;
       this.#follow();
       this.#deliver();

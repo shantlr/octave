@@ -49,7 +49,7 @@ export function AgentSettingsPage({ workspace, disabled, onDefaultAgent }: { wor
     const before = readyIn(catalog);
     setStatus({ type: "checking" });
     try {
-      await window.octave.refreshCatalog();
+      await window.octave.refreshCatalog(true);
       setStatus({ type: "checked", before });
     } catch {
       setStatus({ type: "said", text: "The agents could not be checked. Try again." });

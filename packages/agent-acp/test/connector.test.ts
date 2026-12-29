@@ -449,6 +449,66 @@ test("a check that is under way is joined, and the next one asks again", async (
   expect(connector.catalog.backends.every(({ availability }) => availability.status === "available")).toBe(true);
 });
 
+test("a dialog relies on an available agent for five minutes, and asks again about one that was not", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const started: string[] = [];
+    let codexAccount = "none";
+    const connector = new AcpConnector({ folder, start: ({ backendId }) => (started.push(backendId), fakeAdapter({ identity: backendId === "codex" ? codexAccount : "account" }).adapter) });
+    const open = async (force?: boolean) => {
+      started.length = 0;
+      await connector.refreshCatalog(force);
+      return [...started];
+    };
+    // What another start of Octave knew does not count.
+    connector.restoreCatalog({ backends: connector.catalog.backends.map((backend) => ({ ...backend, availability: { status: "available" } })) });
+    expect(await open()).toEqual(["claude-code", "codex"]);
+    codexAccount = "account";
+    expect(await open()).toEqual(["codex"]);
+    vi.setSystemTime(Date.now() + 5 * 60_000 - 1000);
+    expect(await open()).toEqual([]);
+    expect(connector.catalog.backends.every(({ models }) => models.length > 0)).toBe(true);
+    expect(await open(true)).toEqual(["claude-code", "codex"]);
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    expect(await open()).toEqual(["claude-code", "codex"]);
+    // The clock was set back, so the age is unknown.
+    vi.setSystemTime(Date.now() - 60_000);
+    expect(await open()).toEqual(["claude-code", "codex"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a message that could not start makes the next dialog ask again", async () => {
+  const connector = new AcpConnector({ folder, start: () => fakeAdapter(subscription).adapter });
+  await connector.refreshCatalog();
+  connector.messageStarts("codex")("sent");
+  await connector.refreshCatalog();
+  expect(connector.stats.refreshes).toBe(2);
+  connector.messageStarts("codex")("failed");
+  await connector.refreshCatalog();
+  expect(connector.stats.refreshes).toBe(3);
+});
+
+test("a check that a person asks for starts anew, and an older answer that comes later does not count", async () => {
+  const stuck = Promise.withResolvers<void>();
+  const connector = new AcpConnector({ folder, start: () => {
+    const { adapter } = fakeAdapter({ identity: connector.stats.refreshes <= 2 ? "none" : "account" });
+    // The first programs are only gone, and with them their checks, when the test says so.
+    return connector.stats.refreshes <= 2 ? { ...adapter, stop: async () => { await stuck.promise; await adapter.stop(); } } : adapter;
+  } });
+  const states = () => connector.catalog.backends.map(({ availability }) => availability.status);
+  const older = connector.refreshCatalog();
+  await connector.refreshCatalog(true);
+  expect(connector.stats.refreshes).toBe(4);
+  expect(states()).toEqual(["available", "available"]);
+  stuck.resolve();
+  await older;
+  expect(states()).toEqual(["available", "available"]);
+  await connector.refreshCatalog();
+  expect(connector.stats.refreshes).toBe(4);
+});
+
 test("what is known about an agent stands while it is checked again", async () => {
   const connector = new AcpConnector({ folder, isInstalled: () => false, start: () => fakeAdapter({ identity: "none" }).adapter });
   const states = () => connector.catalog.backends.map(({ availability }) => ("reason" in availability ? availability.reason : availability.status));

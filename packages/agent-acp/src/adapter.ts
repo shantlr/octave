@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import { ndJsonStream, type Stream } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import { ndJsonStream, type AnyMessage, type Stream } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 
 export interface AdapterCommand {
   command: string;
@@ -13,7 +13,8 @@ export interface AdapterCommand {
 /** One program between Octave and an agent, with everything it started. */
 export interface Adapter {
   stream: Stream;
-  pid: number | undefined;
+  /** Missing until the program runs. */
+  readonly pid: number | undefined;
   /** Resolves when the program is gone, or could not start. Never rejects. */
   exited: Promise<"exited" | "not-started">;
   stop(): Promise<void>;
@@ -47,6 +48,16 @@ export function installedAdapter(packageName: string, from: string): AdapterComm
 
 const stopTimeout = 5000;
 
+/** Ends a program that leads a group of its own, with everything it started. */
+export function killGroup(pid: number | undefined) {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // The group is empty.
+  }
+}
+
 export function startAdapter({ command, args, env }: AdapterCommand, cwd: string): Adapter {
   // A group of its own lets a forced stop reach the agent below the adapter as well.
   const child = spawn(command, args, { cwd, env: adapterEnvironment(process.env, env), stdio: ["pipe", "pipe", "ignore"], detached: true });
@@ -56,14 +67,7 @@ export function startAdapter({ command, args, env }: AdapterCommand, cwd: string
   });
   // Writing to a program that just ended is reported through `exited`.
   child.stdin.on("error", () => {});
-  const kill = () => {
-    if (child.pid === undefined) return;
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      // The group is empty.
-    }
-  };
+  const kill = () => killGroup(child.pid);
   // Octave can end without a chance to wait. Nothing it started may go on.
   process.once("exit", kill);
 
@@ -82,5 +86,44 @@ export function startAdapter({ command, args, env }: AdapterCommand, cwd: string
         kill();
         process.off("exit", kill);
       })()),
+  };
+}
+
+/**
+ * An adapter whose command takes a moment to prepare. What is sent meanwhile waits for the program. A preparation that fails
+ * starts nothing, and looks like a program that ended at once.
+ */
+export function startAdapterLater(prepare: (signal: AbortSignal) => Promise<AdapterCommand>, cwd: string): Adapter {
+  const input = new TransformStream<AnyMessage, AnyMessage>();
+  const output = new TransformStream<AnyMessage, AnyMessage>();
+  const stopped = new AbortController();
+  let adapter: Adapter | undefined;
+  // Either side can be gone first. `exited` says so, and nobody waits for the pipes.
+  const drop = () => {};
+  const exited = (async () => {
+    try {
+      const command = await prepare(stopped.signal);
+      stopped.signal.throwIfAborted();
+      adapter = startAdapter(command, cwd);
+    } catch {
+      input.readable.cancel().catch(drop);
+      output.writable.close().catch(drop);
+      return "exited" as const;
+    }
+    input.readable.pipeTo(adapter.stream.writable).catch(drop);
+    adapter.stream.readable.pipeTo(output.writable).catch(drop);
+    return adapter.exited;
+  })();
+  return {
+    stream: { writable: input.writable, readable: output.readable },
+    get pid() {
+      return adapter?.pid;
+    },
+    exited,
+    stop: async () => {
+      stopped.abort();
+      await adapter?.stop();
+      await exited;
+    },
   };
 }

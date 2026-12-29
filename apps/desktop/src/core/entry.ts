@@ -26,8 +26,8 @@ async function start(settings: CoreSettings) {
   try {
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
-    const agents = createAgents(agent, settings, record, (quota) => core.observeQuota(quota));
-    const prompts = supervise(agents.connector, settings, quota => core.observeQuota(quota), join(import.meta.dirname, "runner.js"));
+    const agents = createAgents(agent, settings, record, { onQuota: (quota) => core.observeQuota(quota) });
+    const prompts = supervise(agents.connector, settings, agents, join(import.meta.dirname, "runner.js"));
     const stats = agents.stats;
     agents.stats = () => {
       const current = stats();
@@ -86,7 +86,7 @@ function answer(id: number, command: CoreQuestion) {
   }
   if (command.type === "catalog.refresh") {
     // Answers when every agent has, so a window can say what a check found.
-    void getRunning().core.refreshCatalog().then(
+    void getRunning().core.refreshCatalog(command.force).then(
       result => send({ type: "result", id, result }),
       () => send({ type: "error", id, message: "The agents could not be checked" }),
     );
