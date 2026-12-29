@@ -85,6 +85,7 @@ const button = (name: string | RegExp) => ({ page }: Instance) => page.getByRole
 const panes: [name: string, open: (octave: Instance) => Locator, close: string][] = [
   ["Knowledge", button("Memory"), "Close Knowledge"],
   ["Brief", button("Brief"), "Close brief"],
+  ["Terminal", button("Terminal"), "Hide terminal"],
   ["Design Studio", button("Studio"), "Close Design Studio"],
   ["Linked ideas", button("Linked idea"), "Close linked ideas"],
   ["File preview", ({ reply }) => reply.last().getByRole("button", { name: "the card" }), "Close file preview"],
@@ -273,8 +274,8 @@ test("discussion header keeps actions beside the title as Studio resizes", async
   await drag(670);
   expect(await clipped()).toBe(false);
   const tooltip = (control: Locator) => control.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node, "::after").content);
-  const actions = ["Brief", "Studio", "Memory", "Handoff"];
-  await expect(header.locator(".pane-button span")).toHaveText(actions);
+  const actions = ["Brief", "Studio", "Memory", "Terminal", "Handoff"];
+  await expect(header.locator(".header-action span")).toHaveText(actions);
   for (const name of actions) {
     const control = action(name);
     await expect(control.locator("svg")).toBeVisible();
@@ -284,12 +285,13 @@ test("discussion header keeps actions beside the title as Studio resizes", async
   await octave.screenshot("header-tooltip");
   await page.mouse.move(0, 0);
   await octave.screenshot("header-compact");
-  await action("Studio").press("Tab");
-  await expect(action("Memory")).toBeFocused();
-  await action("Memory").press("Tab");
-  await expect(action("Handoff")).toBeFocused();
+  await action("Studio").focus();
+  for (const name of ["Memory", "Terminal", "Run a command", "Handoff"]) {
+    await page.keyboard.press("Tab");
+    await expect(action(name)).toBeFocused();
+  }
   expect(await tooltip(action("Handoff"))).toBe(JSON.stringify("Handoff " + await action("Handoff").locator("kbd").textContent()));
-  await drag(850);
+  await drag(910);
   await expect(action("Handoff").locator("span")).toBeVisible();
   await button("Discussion menu")(octave).click();
   await button("Rename")(octave).click();
@@ -311,7 +313,7 @@ test("discussion header keeps actions beside the title as Studio resizes", async
   await octave.screenshot("header-narrow");
   await button("Close Design Studio")(octave).click();
   await expect(action("Handoff").locator("span")).toBeVisible();
-  await expect(header.locator(".pane-button span")).toHaveText(actions);
+  await expect(header.locator(".header-action span")).toHaveText(actions);
   await expect(pane(octave)).toHaveCount(0);
   await page.mouse.move(0, 0);
   await octave.screenshot("header-wide");

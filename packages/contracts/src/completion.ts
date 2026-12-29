@@ -164,8 +164,9 @@ export interface CompletionResults {
   /**
    * `stale`: something is different from what was on screen. `already-started`: another click was first.
    * `not-merged`: The destination was not updated. The worktree may have a new commit. `uncertain`: look at it.
+   * `terminal-in-use`: a program in the terminal of the checkout could not be ended, or the person wants to keep it before a cleanup.
    */
-  "completion.merge": { status: "merged"; duplicate: boolean } | (Refused<"unknown-implementation" | "stale" | "already-started" | "operation-conflict" | "message-missing" | "not-merged" | "uncertain"> & { message?: string; conflict?: MergeConflict });
+  "completion.merge": { status: "merged"; duplicate: boolean } | (Refused<"unknown-implementation" | "stale" | "already-started" | "operation-conflict" | "message-missing" | "not-merged" | "uncertain" | "terminal-in-use"> & { message?: string; conflict?: MergeConflict });
   /** `changes` names what the message is about, so an edit of it is not offered for other changes. Also there when no message could be written. */
   "completion.message":
     | { status: "ready"; message: string; changes: string; commits: number; files: number }
@@ -173,7 +174,7 @@ export interface CompletionResults {
     | Refused<NoCompletion | "stale">;
   "completion.check": Changed<NoCompletion>;
   "completion.discard": Changed<NoCompletion>;
-  "completion.clean-up": Changed<NoCompletion>;
+  "completion.clean-up": { status: "accepted" } | (Refused<NoCompletion | "terminal-in-use"> & { message?: string });
   "completion.keep": Changed<NoCompletion>;
   "completion.restore": { status: "accepted" } | (Refused<NoCompletion | "failed"> & { message?: string });
   "completion.ask-commit": SubmitResult | Refused<NoCompletion | "stale" | "no-agent">;

@@ -1,7 +1,7 @@
 /**
- * The terminal and Open in, with two throwaway checkouts and your own shell:
+ * Open in, with two throwaway checkouts:
  *
- *     node --disable-warning=ExperimentalWarning apps/desktop/test/terminal-host/run.ts [--fake-apps] [--hidden]
+ *     node --disable-warning=ExperimentalWarning apps/desktop/test/open-in-host/run.ts [--fake-apps] [--hidden]
  *
  * Everything is deleted when you quit.
  */
@@ -9,15 +9,15 @@ import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { desktopRoot, electronPath, newId } from "../../../../tools/launch.ts";
-import { buildTerminalHost } from "./build.ts";
+import { buildOpenInHost } from "./build.ts";
 import { hostVariable, type HostLaunch } from "./launch.ts";
 import { createHostWorld } from "./world.ts";
 
 const hidden = process.argv.includes("--hidden");
-const build = join(desktopRoot, "out", `terminal-host-${newId()}`);
+const build = join(desktopRoot, "out", `open-in-host-${newId()}`);
 const world = await createHostWorld();
 try {
-  await buildTerminalHost(build);
+  await buildOpenInHost(build);
   const launch: HostLaunch = { ...world.launch, hidden, fakeApps: process.argv.includes("--fake-apps") };
   console.log(`Original:  ${world.repository}\nDiscount:  ${world.bindings.discount.path}\nTax:       ${world.bindings.tax.path}`);
   const electron = spawn(electronPath({ hidden }), [join(build, "main.js")], { env: { ...process.env, [hostVariable]: JSON.stringify(launch) }, stdio: "inherit" });

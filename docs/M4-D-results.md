@@ -103,7 +103,7 @@ Ran on 26 December 2026, in a hidden Octave with a made-up repository. The last 
 
 ## Limits
 
-- The terminal of M4-C is not part of the app yet. When it is wired in, `Completions` has to ask the same terminal manager with `useOf` and `holdClosed` around the cleanup. Until then, any program in the worktree blocks the cleanup.
+- The [terminal](terminal.md) of the implementation ends before a cleanup. A merge ends it without a question, and "Remove worktree" asks first when a program runs there. Any other program in the worktree still blocks the cleanup.
 - Merge commits are not signed, also when your Git settings sign commits.
 - Between the last check and the move by Git, some milliseconds remain in which another program could switch the branch of the destination folder.
 - Two profiles of Octave do not share a lock. Git still refuses to move a branch from another commit than the expected one.

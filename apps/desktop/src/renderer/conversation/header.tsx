@@ -6,6 +6,7 @@ import { Icon, Menu } from "../controls.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
 import { paneKeys } from "../shortcuts.ts";
+import { TerminalButton } from "../terminal/terminal-button.tsx";
 import { PaneButton } from "./pane-button.tsx";
 
 const knowledgeDescription = "What the agent is told besides your message";
@@ -111,11 +112,9 @@ export function Header({ discussion, implementation, studio, panes, isWorking, c
         />
         {!implementation && <PaneButton name="Studio" icon="studio" isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}
         <PaneButton name="Memory" editing={!implementation} icon="knowledge" description={knowledgeDescription} shortcut={paneKeys.memory} isOpen={panes.isOpen(discussion.id, "knowledge")} onToggle={() => panes.toggle(discussion.id, "knowledge")} />
-        {implementation ? (
-          implementation.branch !== null && <PaneButton name="Review" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={() => panes.toggle(discussion.id, "review")} />
-        ) : (
-          <PaneButton name="Handoff" editing icon="arrow" shortcut={paneKeys.handoff} disabled={coreStopped} onToggle={onHandoff} />
-        )}
+        {implementation && implementation.branch !== null && <PaneButton name="Review" icon="code" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={() => panes.toggle(discussion.id, "review")} />}
+        <TerminalButton discussion={discussion} panes={panes} editing={!implementation} />
+        {!implementation && <PaneButton name="Handoff" editing icon="arrow" shortcut={paneKeys.handoff} disabled={coreStopped} onToggle={onHandoff} />}
       </div>
     </header>
   );

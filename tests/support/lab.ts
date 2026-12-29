@@ -27,6 +27,7 @@ interface LaunchOptions {
   agents?: AgentAccess;
   askBeforeQuit?: boolean;
   updates?: UpdateSource;
+  terminalShell?: Launch["terminalShell"];
 }
 
 /** One running Octave with a real window. */
@@ -170,7 +171,7 @@ export class Lab {
     mkdirSync(join(this.root, "profiles"));
   }
 
-  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents, updates }: LaunchOptions = {}): Launch {
+  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents, updates, terminalShell }: LaunchOptions = {}): Launch {
     return {
       profile: { id: profileId, root: join(this.root, "profiles", profileId), kind },
       launchId: `${this.run.id}-${newId()}`,
@@ -181,12 +182,13 @@ export class Lab {
       ...(rendererUrl !== undefined && { rendererUrl }),
       ...(agents && { agents }),
       ...(updates && { updates }),
+      ...(terminalShell && { terminalShell }),
     };
   }
 
   async open(profileId: string, options: LaunchOptions = {}) {
     const launch = this.settings(profileId, options);
-    const app = await _electron.launch({ timeout: startTimeout, executablePath: electronPath({ hidden: !this.run.headed }), args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.home && { HOME: options.home }) } }).catch((error: unknown) => {
+    const app = await _electron.launch({ timeout: startTimeout, executablePath: electronPath({ hidden: !this.run.headed }), args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.terminalShell && { BASH_SILENCE_DEPRECATION_WARNING: "1" }), ...(options.home && { HOME: options.home }) } }).catch((error: unknown) => {
       // Playwright has ended the process by now. The report still needs what it logged.
       const { profile, launchId, scenario } = launch;
       this.observed.push({ profileId: profile.id, launchId, scenario, isRunning: () => false, diagnostics: () => readDiagnostics(join(profile.root, "logs")) });

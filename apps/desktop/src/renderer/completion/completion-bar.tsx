@@ -293,6 +293,8 @@ function explainMerge(answer: CompletionResults["completion.merge"] | undefined)
       return "Something has changed since you looked. Nothing was merged. Look at it again.";
     case "not-merged":
       return `Nothing was merged. ${answer.message ?? ""}`;
+    case "terminal-in-use":
+      return answer.message ?? "";
     // The bar says so itself.
     case "already-started":
     case "uncertain":

@@ -2,6 +2,7 @@ import { Checkbox } from "../controls.tsx";
 import { commitDetailsWidths, type Commit, type CommitBranch, type ProjectRepository } from "@octave/contracts";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { RepositoryChoice } from "../repository-choice.tsx";
 import { ResizeHandle } from "../resize-handle.tsx";
 import { repositoryProblems } from "../review/review-text.ts";
 import { BranchFilter } from "./branch-filter.tsx";
@@ -26,7 +27,6 @@ interface GitTabProps extends DetailsSize {
 
 /** The commits of a project, one repository at a time. */
 export function GitTab({ projectId, repositories, toolbar, ...size }: GitTabProps) {
-  const name = useId();
   const [chosen, setChosen] = useState<string>();
   const [hidesRemotes, setHidesRemotes] = useState(false);
   // The chosen one can leave the project in the meantime.
@@ -35,14 +35,7 @@ export function GitTab({ projectId, repositories, toolbar, ...size }: GitTabProp
   return (
     <section className="git-tab" aria-label="Commit history">
       {toolbar && repositories.length > 1 && createPortal(
-        <div role="radiogroup" aria-label="Repository" className="repository-choice">
-          {repositories.map((repository) => (
-            <label key={repository.id} title={repository.path}>
-              <input type="radio" name={name} checked={repository === active} onChange={() => setChosen(repository.id)} />
-              <span>{repository.name}</span>
-            </label>
-          ))}
-        </div>,
+        <RepositoryChoice label="Repository" options={repositories.map(({ id, name, path }) => ({ id, name, title: path }))} chosen={active.id} onChoose={setChosen} />,
         toolbar,
       )}
       {/* Nothing of one repository may stay for another. */}

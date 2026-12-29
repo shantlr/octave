@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 // By its path, because core does not export the worktrees yet. A type leaves nothing in the build.
 import type { WorktreeBinding } from "../../../../../packages/core/src/worktrees/index.ts";
@@ -7,10 +7,7 @@ export type { WorktreeBinding };
 
 export type ImplementationWorkspace =
   | { status: "ready"; binding: WorktreeBinding }
-  /**
-   * `code` can be logged. `message` tells the person what to do. With `implementationId`, a shell that already runs for
-   * that implementation stays usable, for example in the middle of a rebase. The ID must be unique in all repositories.
-   */
+  /** `code` can be logged. `message` tells the person what to do. */
   | { status: "unavailable"; code: string; message: string; implementationId?: string };
 
 /** Belongs to the host. Only it knows which implementation a discussion has, and it checks the checkout on every call. */
@@ -31,7 +28,7 @@ export function folderIdentity(path: string): string | undefined {
  * the folder is a linked checkout of that repository on that branch. The original checkout never passes, because its
  * `.git` is a folder.
  */
-export function isCheckoutOf({ path, branch, repository }: WorktreeBinding): boolean {
+export function isCheckoutOf({ path, branch, repository }: Pick<WorktreeBinding, "path" | "branch"> & { repository: { commonDir: string } }): boolean {
   try {
     if (folderIdentity(path) === undefined || !isSame(realpathSync.native(path), path)) return false;
     const link = join(path, ".git");
@@ -41,6 +38,25 @@ export function isCheckoutOf({ path, branch, repository }: WorktreeBinding): boo
     return readFileSync(join(gitFolder, "HEAD"), "utf8").trimEnd() === `ref: refs/heads/${branch}`;
   } catch {
     return false;
+  }
+}
+
+export function isFolder(path: string) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** What Git has checked out there, without starting Git. Null for a single commit and outside of a repository. */
+export function branchOf(folder: string): string | null {
+  try {
+    const link = join(folder, ".git");
+    const gitFolder = statSync(link).isFile() ? resolve(folder, readFileSync(link, "utf8").replace(/^gitdir: /, "").trimEnd()) : link;
+    return /^ref: refs\/heads\/(.+)$/.exec(readFileSync(join(gitFolder, "HEAD"), "utf8").trimEnd())?.[1] ?? null;
+  } catch {
+    return null;
   }
 }
 

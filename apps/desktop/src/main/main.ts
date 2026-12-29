@@ -18,9 +18,14 @@ import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch, type UpdateSource } from "./launch.ts";
 import { macMenu, rebuildItem } from "./menu.ts";
 import { personalLaunch, prepareProfile, type ProfilePaths } from "./profile.ts";
-import { installedApp } from "./update-record.ts";
+import { CheckoutGuard, countPrograms, describePrograms, reportLeft } from "./terminal-host.ts";
+import { registerTerminalIpc, Terminals, type RunningProgram } from "./terminal/index.ts";
+import { installedApp, readUpdate } from "./update-record.ts";
 import { Updates } from "./updates.ts";
 import { createWindow, focusWindow, isTrustedSender, pageAddress } from "./window.ts";
+
+/** What a crash left behind is ended before the core looks at the checkouts, but it must not keep Octave from starting. In milliseconds. */
+const recoveryPatience = 2000;
 
 /** A page that crashes again this soon would only keep crashing. */
 const crashPause = 10_000;
@@ -75,7 +80,26 @@ function run(launch: Launch, paths: ProfilePaths) {
   let isShown = false;
   let hasBeenReady = false;
   let lastCrash = -Infinity;
+  /** A signal, a hidden test or a rebuild gets no questions. */
+  let isQuiet = !(launch.askBeforeQuit ?? !launch.hidden);
   record("app.started");
+
+  const updateFile = join(paths.data, "update.json");
+  const terminals = new Terminals({
+    resolve: ({ discussionId, repositoryId }) => {
+      if (!core) throw new Error("The core has not started");
+      return core.handle({ type: "terminal.place", discussionId, repositoryId });
+    },
+    folder: paths.data,
+    record: ({ operation, outcome, reason }) => record(operation, { reason: reason ?? outcome }),
+    // While Octave quits, this has to be read first.
+    onLeft: (names) => {
+      if (!isQuiet && !isStopping) void reportLeft(names, window);
+    },
+    ...(launch.terminalShell && { shell: launch.terminalShell }),
+  });
+  const guard = new CheckoutGuard(terminals, !isQuiet);
+  registerTerminalIpc({ ipcMain, terminals, isTrusted: (event) => isTrustedSender(event, window, pageAddress(launch)) });
 
   const openWindow = () => {
     if (window) return focusWindow(window, launch);
@@ -113,7 +137,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     window?.webContents.send(channels.updateChanged, state);
   };
   const source = updateSource(launch);
-  const updates = source && new Updates({ ...source, file: join(paths.data, "update.json"), logPath: join(paths.logs, "update.log"), onChange: showUpdate });
+  const updates = source && new Updates({ ...source, file: updateFile, logPath: join(paths.logs, "update.log"), onChange: showUpdate });
   if (updates?.state.status === "restarted") record("update.restarted");
   const rebuild = async () => {
     record("update.started");
@@ -178,6 +202,8 @@ function run(launch: Launch, paths: ProfilePaths) {
       if (isPreparing(event.implementation) || event.implementation.completion?.status === "merging") liveRuns.set(id, "streaming");
       else liveRuns.delete(id);
     }
+    if (event.type === "discussion.changed" && event.discussion.closedAt !== null) void terminals.endDiscussion(event.discussion.id);
+    guard.receive(event);
     window?.webContents.send(channels.workspaceEvent, event);
   };
 
@@ -228,21 +254,32 @@ function run(launch: Launch, paths: ProfilePaths) {
 
   const askToQuit = async () => {
     isAsking = true;
-    const total = [...liveRuns.keys()].filter(id => !background.has(id)).length;
+    const agents = [...liveRuns.keys()].filter(id => !background.has(id)).length;
+    // A rebuild was asked for in the window, which says what it does.
+    const isRebuilding = readUpdate(updateFile)?.phase === "restarting";
+    const programs = isRebuilding ? [] : await terminals.running();
+    const isConfirmed = (agents === 0 && programs.length === 0) || (await confirmQuit(agents, programs));
+    isAsking = false;
+    if (isConfirmed) stopAndQuit();
+    // Without a window there would be nothing left to show that Octave stayed.
+    else if (!window && !isStopping) openWindow();
+  };
+
+  const confirmQuit = async (agents: number, programs: RunningProgram[]) => {
     const waiting = [...liveRuns].filter(([id, status]) => !background.has(id) && status === "waiting").length;
+    const aboutAgents = `${waiting > 0 ? `${waiting === 1 ? "1 is" : `${waiting} are`} waiting for your answer. ` : ""}Stopped work shows as interrupted next time, and nothing is sent again. To keep agents running, close the window instead.`;
+    const active = agents === 1 ? "1 agent is still active" : `${agents} agents are still active`;
+    const running = countPrograms(programs.length);
     const { response } = await dialog.showMessageBox({
       type: "warning",
-      message: total === 1 ? "1 agent is still active" : `${total} agents are still active`,
-      detail: `${waiting > 0 ? `${waiting === 1 ? "1 is" : `${waiting} are`} waiting for your answer. ` : ""}Stopped work shows as interrupted next time, and nothing is sent again. To keep agents running, close the window instead.`,
+      message: agents > 0 ? active : running,
+      detail: [...(agents > 0 ? [aboutAgents] : []), ...(programs.length > 0 ? [`${agents > 0 ? `${running}, and quitting ends ${programs.length === 1 ? "it" : "them"}:` : `Quitting ends ${programs.length === 1 ? "it" : "them"}:`}\n${describePrograms(programs)}`] : [])].join("\n\n"),
       buttons: ["Stay open", "Stop and quit"],
       defaultId: 0,
       cancelId: 0,
     });
-    isAsking = false;
     record("app.quit-answered", { reason: response === 1 ? "stop" : "stay" });
-    if (response === 1) stopAndQuit();
-    // Without a window there would be nothing left to show that Octave stayed.
-    else if (!window && !isStopping) openWindow();
+    return response === 1;
   };
 
   const stopCore = async () => {
@@ -260,6 +297,8 @@ function run(launch: Launch, paths: ProfilePaths) {
         opened.close();
       });
     }
+    const left = await terminals.close();
+    if (left.length > 0 && !isQuiet) await reportLeft(left);
     await core?.stop();
     hasStopped = true;
   };
@@ -335,6 +374,10 @@ function run(launch: Launch, paths: ProfilePaths) {
       const stem = command.fileName.replace(/\.[^.]*$/, "").replace(/[^\p{L}\p{N}_-]/gu, "-").slice(0, 80);
       return exportFile(`${stem || "image"}.${extension}`, bytes, { name: "Image", extensions: [extension] });
     }
+    if (command.type === "completion.clean-up" || command.type === "completion.merge") {
+      const running = core;
+      return guard.handle(command, window, () => running.handle(command));
+    }
     return core.handle(command);
   };
 
@@ -367,14 +410,17 @@ function run(launch: Launch, paths: ProfilePaths) {
     // Also for a second quit, which would otherwise overtake the core while it closes the database.
     event.preventDefault();
     if (isStopping || isAsking) return;
-    if ([...liveRuns.keys()].some(id => !background.has(id)) && (launch.askBeforeQuit ?? !launch.hidden)) void askToQuit();
+    if (!isQuiet && ([...liveRuns.keys()].some(id => !background.has(id)) || terminals.hasOpen())) void askToQuit();
     else stopAndQuit();
   });
 
   void app.whenReady().then(async () => {
     // A launcher or terminal that ends Octave cannot answer a question. Chromium installs its own handlers while it
     // starts and turns these signals into a normal quit, so handlers from before this point would be replaced.
-    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stopAndQuit);
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {
+      isQuiet = true;
+      stopAndQuit();
+    });
     // A killed test runner cannot close its hidden window. Leave personal and visible sessions alone.
     const runner = Number(process.env["OCTAVE_RUNNER_PID"]);
     if (launch.hidden && profile.kind !== "personal" && Number.isSafeInteger(runner) && runner > 0) {
@@ -430,6 +476,8 @@ function run(launch: Launch, paths: ProfilePaths) {
       if (updates) showUpdate(updates.state);
     }
     if (!launch.hidden) app.dock?.setIcon(join(import.meta.dirname, "icon.png"));
+
+    await Promise.race([terminals.recover(), new Promise((resolve) => setTimeout(resolve, recoveryPatience))]);
 
     // A hidden development launcher may exit while its supervised agents keep working.
     const testOwner = Number(process.env["OCTAVE_TEST_OWNER"]);

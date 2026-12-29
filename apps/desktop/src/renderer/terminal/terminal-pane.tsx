@@ -1,94 +1,119 @@
-import { terminalWidths, type OpenTerminalResult, type TerminalExit } from "@octave/contracts/terminal";
-import { useState } from "react";
+import type { Discussion } from "@octave/contracts";
+import { terminalWidths, type TerminalPlace } from "@octave/contracts/terminal";
+import { useEffect, useEffectEvent, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { Icon } from "../controls.tsx";
+import type { DiscussionPanes } from "../panes.ts";
+import { RepositoryChoice } from "../repository-choice.tsx";
 import { RightPane } from "../right-pane.tsx";
+import { label, paneKeys } from "../shortcuts.ts";
+import { RunMenu } from "./run-menu.tsx";
+import { chooseRepository, clearProblem, keyOf, newShell, tabsOf, useTerminalStore, withStarting } from "./store.ts";
+import { TabLine } from "./tab-line.tsx";
 import { TerminalScreen } from "./terminal-screen.tsx";
+import { useTerminalPlaces } from "./use-terminal-places.ts";
 import "./terminal.css";
 
-
-export function TerminalIcon() {
+/** Stands beside the conversation. Hiding it only takes the view away, and everything keeps running. */
+export function TerminalPane({ discussion, panes, commandIn }: { discussion: Discussion; panes: DiscussionPanes; commandIn: string | undefined }) {
+  const { repositories, repository, place } = useTerminalPlaces(discussion);
+  const busy = useTerminalStore(useShallow(({ spaces }) => (spaces ?? []).filter(({ discussionId, tabs }) => discussionId === discussion.id && tabs.some(({ status }) => status === "running")).map(({ repositoryId }) => repositoryId)));
+  const close = () => panes.close(discussion.id);
+  // Without a screen, nothing has taken the keyboard, and a later one must not. Strict mode mounts twice within the same task.
+  useEffect(() => () => queueMicrotask(() => useTerminalStore.setState({ wantsFocus: false })), []);
+  const hide = `Hide. Everything keeps running. ${label(paneKeys.terminal)}, or Esc outside the terminal`;
   return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-      <path d="M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10h3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/** For the header of the discussion. */
-export function TerminalButton({ isOpen, disabled = false, onToggle }: { isOpen: boolean; disabled?: boolean; onToggle: () => void }) {
-  return (
-    <button type="button" className="outline terminal-button" title={`${isOpen ? "Hide" : "Show"} terminal (T)`} aria-keyshortcuts="T" aria-pressed={isOpen} disabled={disabled} onClick={onToggle}>
-      <TerminalIcon /> Terminal
-    </button>
-  );
-}
-
-interface TerminalPaneProps {
-  discussionId: string;
-  initialWidth?: number;
-  onWidth?: (width: number) => Promise<unknown>;
-  /** True when the person has just asked for it. Going to another discussion must not take the focus from the message. */
-  takesFocus: boolean;
-  onHide: () => void;
-}
-
-/** Stands beside the conversation. Give it the discussion as its key. */
-export function TerminalPane({ discussionId, initialWidth = terminalWidths.initial, onWidth = () => Promise.resolve(), takesFocus, onHide }: TerminalPaneProps) {
-  /** Every try is a new screen, and only the first one is not asked for with a button. */
-  const [attempt, setAttempt] = useState({ number: 0, restart: false });
-  const [result, setResult] = useState<OpenTerminalResult>();
-  const [exit, setExit] = useState<TerminalExit>();
-  const [isStopping, setIsStopping] = useState(false);
-
-  const openAgain = (restart: boolean) => {
-    setResult(undefined);
-    setExit(undefined);
-    setAttempt(({ number }) => ({ number: number + 1, restart }));
-  };
-  const stop = async () => {
-    setIsStopping(true);
-    await window.octaveTerminal.stop(discussionId).catch(() => {});
-    setIsStopping(false);
-    openAgain(false);
-  };
-
-  return (
-    <RightPane role="region" className="terminal-pane" label="Terminal" resizeLabel="Resize terminal" initialWidth={initialWidth} limits={terminalWidths} onWidth={onWidth} onClose={onHide}>
+    <RightPane
+      role="region"
+      className="terminal-pane"
+      label="Terminal"
+      resizeLabel="Resize terminal"
+      initialWidth={panes.terminalWidth ?? terminalWidths.initial}
+      limits={terminalWidths}
+      onWidth={async (width) => panes.setTerminalWidth(width)}
+      onClose={close}
+    >
       <header>
-        <h2>Terminal</h2>
-        <small title={result?.status === "open" ? result.branch : undefined}>{result?.status === "open" && result.branch}</small>
-        <button type="button" className="quiet" aria-label="Hide terminal" title="Hide terminal (T or Esc outside the terminal)" onClick={onHide}>
+        <Title key={place && keyOf(place)} place={place} />
+        {repository && repositories.length > 1 && (
+          <RepositoryChoice
+            label="Repository"
+            options={repositories.map(({ id, name, path }) => ({ id, name, title: path, mark: busy.includes(id) && <i className="dot" data-status="running" role="img" aria-label="Something is running" title="Something is running" /> }))}
+            chosen={repository.id}
+            onChoose={(id) => chooseRepository(discussion.id, id)}
+          />
+        )}
+        <button type="button" className="quiet" aria-label="Hide terminal" title={hide} onClick={close}>
           <Icon name="close" />
         </button>
       </header>
-      {result?.status === "open" && result.notice && !exit && (
-        <p className="terminal-notice" role="status">
-          {result.notice}
-        </p>
-      )}
-      {result?.status === "unavailable" ? (
-        <div className="terminal-refusal">
-          <p role="alert">{result.message}</p>
-          {result.canStop && (
-            <button type="button" className="outline" disabled={isStopping} onClick={() => void stop()}>
-              Stop terminal
-            </button>
-          )}
-          <button type="button" className="outline" disabled={isStopping} onClick={() => openAgain(false)}>
-            Check again
-          </button>
-        </div>
+      {place && repository ? (
+        <Tabs key={keyOf(place)} place={place} repositoryName={repository.name} hasSeveral={repositories.length > 1} startsShell={commandIn !== repository.id} />
       ) : (
-        <TerminalScreen key={attempt.number} discussionId={discussionId} restart={attempt.restart} takesFocus={takesFocus || attempt.number > 0} onOpened={setResult} onEnded={setExit} />
-      )}
-      {exit && (
-        <p className="terminal-end" role="status">
-          <span>{exit.reason === "stopped" ? "The terminal was stopped." : exit.code === 0 ? "The shell ended." : `The shell ended with code ${exit.code}.`}</span>
-          <button type="button" className="outline" onClick={() => openAgain(true)}>
-            New terminal
-          </button>
-        </p>
+        <div className="terminal-empty">
+          <p>This project has no repository yet. Add one in its settings to use the terminal here.</p>
+        </div>
       )}
     </RightPane>
+  );
+}
+
+/** Where the shell is stands in the tooltip. It is looked up again each time somebody reaches for it, because the branch can change. */
+function Title({ place }: { place: TerminalPlace | undefined }) {
+  const [folder, setFolder] = useState<{ path: string; branch: string | null } | null>(null);
+  const look = () => {
+    if (place) void window.octaveTerminal.getFolder(place).then(setFolder, () => {});
+  };
+  const lookOnce = useEffectEvent(look);
+  useEffect(() => lookOnce(), []);
+  return (
+    <h2 title={folder ? [folder.branch, folder.path].filter(Boolean).join("\n") : undefined} onPointerEnter={look}>
+      Terminal
+    </h2>
+  );
+}
+
+function Tabs({ place, repositoryName, hasSeveral, startsShell }: { place: TerminalPlace; repositoryName: string; hasSeveral: boolean; startsShell: boolean }) {
+  const key = keyOf(place);
+  const { spaces, starting, shown, problem } = useTerminalStore(useShallow((state) => ({ spaces: state.spaces, starting: state.starting[key], shown: state.shown[key], problem: state.problems[key] })));
+  const tabs = withStarting(tabsOf(spaces, place), starting);
+  const front = tabs.find(({ id }) => id === shown) ?? tabs[0];
+  const isLoaded = spaces !== undefined;
+  // Only when it comes into view. After the person has closed the last one, there is a choice instead.
+  const start = useEffectEvent(() => {
+    const state = useTerminalStore.getState();
+    if (startsShell && withStarting(tabsOf(state.spaces, place), state.starting[key]).length === 0) newShell(place);
+  });
+  useEffect(() => {
+    if (isLoaded) start();
+  }, [isLoaded]);
+
+  return (
+    <>
+      <TabLine place={place} repositoryName={repositoryName} hasSeveral={hasSeveral} tabs={tabs} shownId={front?.id} />
+      {problem && (
+        <p className="terminal-problem" role="alert">
+          <span>{problem}</span>
+          <button type="button" className="quiet" aria-label="Dismiss" onClick={() => clearProblem(place)}>
+            <Icon name="close" />
+          </button>
+        </p>
+      )}
+      {front ? (
+        <TerminalScreen key={front.id} place={place} tabId={front.id} isStarting={starting?.includes(front.id) ?? false} />
+      ) : (
+        isLoaded && (
+          <div className="terminal-empty">
+            <p>Nothing is open here.</p>
+            <button type="button" className="outline" onClick={() => newShell(place)}>
+              New shell
+            </button>
+            <RunMenu place={place} repositoryName={repositoryName} hasSeveral={hasSeveral} className="outline">
+              Run a command
+            </RunMenu>
+          </div>
+        )
+      )}
+    </>
   );
 }

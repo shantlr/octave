@@ -113,10 +113,13 @@ const worktrees = new Worktrees({ root });
 const keyOf = (backendId: string) => ({ repositoryId: "live", implementationId: backendId });
 const terminals = new Terminals({
   // The login shell of the person, as in Octave.
-  resolve: async (id) => {
-    const { state, binding, issue } = await worktrees.inspect(keyOf(id));
-    return state === "ready" ? { status: "ready", binding } : { status: "unavailable", code: issue?.code ?? state, message: issue?.message ?? "", implementationId: id };
+  resolve: async ({ discussionId }) => {
+    const { state, binding, issue } = await worktrees.inspect(keyOf(discussionId));
+    const place = { title: discussionId, repository: { name: "live", path: repository } };
+    if (state !== "ready") return { status: "unavailable", code: issue?.code ?? state, message: issue?.message ?? "", ...place };
+    return { status: "ready", ...place, checkout: { path: binding.path, branch: binding.branch, commonDir: binding.repository.commonDir } };
   },
+  folder: fixture.folder,
 });
 const sessions: { backendId: BackendId; path: string; sessionId: string }[] = [];
 const problems: string[] = [];
@@ -130,10 +133,11 @@ async function until(check: () => unknown, seconds: number) {
 }
 
 let views = 0;
-async function openTerminal(id: string, restart = false) {
+async function openTerminal(id: string) {
   const viewId = `view-${(views += 1)}`;
   let text = "";
-  const { status } = await terminals.open({ discussionId: id, viewId, restart, cols: 160, rows: 40 }, {
+  const place = { discussionId: id, repositoryId: "live" };
+  const { status } = await terminals.startShell({ ...place, tabId: `tab-${views}`, viewId, cols: 160, rows: 40 }, {
     owner: null,
     send: (event) => {
       if ("data" in event) text += event.data;
@@ -174,15 +178,15 @@ try {
       void running.then(() => (isOver = true));
       let command14: Awaited<ReturnType<typeof agentSleep>>;
       expect(await until(async () => isOver || (command14 = await agentSleep(path)), 100) && !isOver, `${id}: the agent is in the middle of a command`);
-      const use = await terminals.useOf(keyOf(id));
-      expect(use?.foreground === "node", `${id}: the terminal reports the server of the person, and has ${use?.background} other programs`);
+      const programs = await terminals.running(id);
+      expect(programs.length === 1 && programs[0]!.name === "node", `${id}: the terminal reports only the server of the person`);
 
-      const release = await terminals.holdClosed(keyOf(id));
+      const release = await terminals.holdClosed(id);
       const after = (await listProcesses())!;
       expect(command14 !== undefined && after.some(({ pid, started }) => pid === command14!.pid && started === command14!.started) && !isOver, `${id}: stopping the terminal left the agent's command alone`);
-      expect((await terminals.useOf(keyOf(id))) === null, `${id}: the shell and the server ended`);
+      expect((await terminals.running(id)).length === 0, `${id}: the shell and the server ended`);
       release();
-      const second = await openTerminal(id, true);
+      const second = await openTerminal(id);
 
       const turn = await running;
       writer.release();
@@ -201,7 +205,7 @@ try {
   );
   expect(JSON.stringify(stateOf(repository)) === JSON.stringify(before), "the original is unchanged");
   for (const id of chosen) {
-    const release = await terminals.holdClosed(keyOf(id));
+    const release = await terminals.holdClosed(id);
     const outcome = await worktrees.cleanup(keyOf(id)).then(({ state }) => state, (error: { blockers?: { code: string }[] }) => JSON.stringify(error.blockers?.map(({ code }) => code)));
     release();
     expect(outcome === "removed", `${id}: the cleanup after closing the terminal: ${outcome}`);

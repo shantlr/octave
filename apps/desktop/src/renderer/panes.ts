@@ -1,7 +1,7 @@
 import type { SkillId } from "@octave/agent-acp/instructions";
 import { useState } from "react";
 
-type TogglePane = "ideas" | "studio" | "review" | "knowledge" | "brief" | "scope";
+type TogglePane = "terminal" | "ideas" | "studio" | "review" | "knowledge" | "brief" | "scope";
 export type ImageTarget = { entryId: string | undefined };
 /** What one chip beneath a reply stands for. */
 export interface ReplySource {
@@ -14,7 +14,7 @@ export interface ReadyBrief {
   revisionId: string;
   number: number;
 }
-type Pane = { type: TogglePane } | { type: "file"; target: string; image?: ImageTarget | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief };
+type Pane = { type: Exclude<TogglePane, "terminal"> } | { type: "terminal"; /** The repository in which a command was started, so it needs no shell. */ commandIn?: string } | { type: "file"; target: string; image?: ImageTarget | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief };
 type OpenPane = Pane & {
   /** It slides out, and counts as closed. */
   isLeaving?: true;
@@ -29,6 +29,7 @@ export function useDiscussionPanes() {
   const [reviewWidth, setReviewWidth] = useState<number>();
   const [scopeWidth, setScopeWidth] = useState<number>();
   const [mockupWidth, setMockupWidth] = useState<number>();
+  const [terminalWidth, setTerminalWidth] = useState<number>();
   const [sourceWidth, setSourceWidth] = useState<number>();
   /** The turn that a review is about. Without one, that is the whole implementation. */
   const [turns, setTurns] = useState<Readonly<Record<string, string | undefined>>>({});
@@ -81,6 +82,8 @@ export function useDiscussionPanes() {
       const pane = shown(discussionId);
       return pane?.type === "mockup" ? [pane.brief.revisionId, pane.brief.designId].filter(Boolean).join("/") : undefined;
     },
+    terminalWidth,
+    setTerminalWidth,
     scopeWidth,
     setScopeWidth,
     mockupWidth,

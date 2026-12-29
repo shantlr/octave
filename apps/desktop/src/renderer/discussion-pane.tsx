@@ -16,6 +16,7 @@ import { SourcePane } from "./reply-sources/source-pane.tsx";
 import type { KnowledgeByReply } from "./reply-sources/use-reply-knowledge.ts";
 import { ReviewPane } from "./review/review-app.tsx";
 import { Studio } from "./studio/studio.tsx";
+import { TerminalPane } from "./terminal/terminal-pane.tsx";
 import type { StudioControl } from "./studio/use-studio.ts";
 
 interface Props {
@@ -76,6 +77,9 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       break;
     case "studio":
       content = <Studio discussion={discussion} control={studio} coreStopped={coreStopped} />;
+      break;
+    case "terminal":
+      content = <TerminalPane discussion={discussion} panes={panes} commandIn={pane.commandIn} />;
       break;
     case "brief":
       content = <BriefPane discussion={discussion} control={brief} studio={studio} panes={panes} coreStopped={coreStopped} onBrief={onBrief} onHandoff={onHandoff} />;

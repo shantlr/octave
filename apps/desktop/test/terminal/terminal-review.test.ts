@@ -1,27 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, renameSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import headless from "@xterm/headless";
 import { describe, expect, test, vi } from "vitest";
 import { drawScreen, splitOpenSequence } from "../../src/main/terminal/screen.ts";
 import { SerializeAddon } from "../../src/main/terminal/serialize-addon.js";
 import { createTerminals, createWorld, isAlive } from "./support.ts";
-import { pidIn, until, waitForShell } from "./terminals-setup.ts";
+import { pidIn, until } from "./terminals-setup.ts";
 
 describe("what a review found", () => {
-  test("what is typed while the checkout is checked reaches the shell, in order", async () => {
-    const { resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const opening = show("one");
-    for (const key of "echo early-$((1+1))\n") terminals.input("view-1", key);
-    const one = await opening;
-    await until(() => one.text().includes("early-2"));
-  });
-
   test("a program is not held back by a window that nobody sees, and the screen is complete afterwards", async () => {
     const { bindings, resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const one = await show("one", { isSlow: true });
+    const { terminals, open } = createTerminals(resolve);
+    const one = await open("one", { isSlow: true });
     await until(() => one.events.length > 0);
     terminals.setVisible(one.viewId, false);
     one.type("yes octave | head -c 3000000; touch finished-$((1+1)); echo all-$((1+1))\n");
@@ -35,8 +26,8 @@ describe("what a review found", () => {
 
   test("waking a view twice while it is drawn sends each screen once", async () => {
     const { resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const one = await show("one");
+    const { terminals, open } = createTerminals(resolve);
+    const one = await open("one");
     terminals.setVisible(one.viewId, false);
     one.type("echo x-$((1+1))\n");
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -46,34 +37,27 @@ describe("what a review found", () => {
     await until(() => one.text().includes("y-2"));
   });
 
-  test("a program that a trap starts while the shell is stopped is stopped too, and an editor from before is not", async () => {
-    const { resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const one = await show("one");
+  test("a program that a trap starts while the shell is stopped is stopped too", async () => {
+    const { resolve } = await createWorld();
+    const { terminals, open } = createTerminals(resolve);
+    const one = await open("own");
     // Other worktrees can run this test at the same time.
-    const [editor, trap] = [`octave-editor-${process.pid}`, `octave-trap-${process.pid}`];
-    const run = (name: string) => `'${process.execPath}' -e 'setInterval(() => {}, 1000)' ${name} >/dev/null 2>&1`;
-    // Leaves the terminal and its parent, as an app does.
-    one.type(`python3 -c 'import os,sys; os.fork() and os._exit(0); os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' '${process.execPath}' -e 'setInterval(() => {}, 1000)' ${editor} </dev/null >/dev/null 2>&1; echo ok-$((1+1))\n`);
-    await until(() => one.text().includes("ok-2"));
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    one.type(`trap "nohup ${run(trap).replaceAll('"', '\\"')} &" EXIT; echo set-$((1+1))\n`);
+    const trap = `octave-trap-${process.pid}`;
+    one.type(`trap "nohup '${process.execPath}' -e 'setInterval(() => {}, 1000)' ${trap} >/dev/null 2>&1 &" EXIT; echo set-$((1+1))\n`);
     await until(() => one.text().includes("set-2"));
-    const running = (name: string) => execFileSync("/bin/ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.endsWith(` ${name}`)).map((line) => Number.parseInt(line, 10));
+    const running = () => execFileSync("/bin/ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.endsWith(` ${trap}`)).map((line) => Number.parseInt(line, 10));
     try {
-      expect(running(editor)).toHaveLength(1);
-      expect(await terminals.close()).toBe(true);
-      expect(running(trap)).toEqual([]);
-      expect(running(editor)).toHaveLength(1);
+      expect(await terminals.close()).toEqual([]);
+      expect(running()).toEqual([]);
     } finally {
-      for (const pid of [...running(editor), ...running(trap)]) process.kill(pid, "SIGKILL");
+      for (const pid of running()) process.kill(pid, "SIGKILL");
     }
   });
 
-  test("a program of another user counts as running, and a second try does not forget it", async () => {
-    const { resolve, keyOf } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const one = await show("one");
+  test("a program of another user is named, and a second try does not forget it", async () => {
+    const { resolve } = await createWorld();
+    const { terminals, open, left } = createTerminals(resolve);
+    const one = await open("own");
     // Its shell does not hang it up, or there would be nothing left to find.
     one.type("sleep 303 & disown; echo PID=$!\n");
     await until(() => pidIn(one.text()));
@@ -90,46 +74,20 @@ describe("what a review found", () => {
       throw Object.assign(new Error("not permitted"), { code: "EPERM" });
     });
     try {
-      const attempt = async () => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
         elapsed = 0;
         spy.mockClear();
-        await expect(terminals.holdClosed(keyOf("one"))).rejects.toThrow("could not be stopped");
+        await expect(terminals.holdClosed("own")).rejects.toThrow("sleep could not be ended");
         const signals = spy.mock.calls.filter(([target, signal]) => target === pid && signal !== 0).map(([, signal]) => signal);
         expect(signals).toEqual(["SIGHUP", "SIGCONT", "SIGTERM", "SIGCONT", "SIGKILL", "SIGKILL"]);
-      };
-      await attempt();
-      expect(await terminals.useOf(keyOf("one"))).toMatchObject({ foreground: null, background: 1 });
-      await attempt();
+      }
+      expect(left).toEqual(["sleep", "sleep"]);
     } finally {
       clock.mockRestore();
       spy.mockRestore();
     }
-    (await terminals.holdClosed(keyOf("one")))();
+    (await terminals.holdClosed("own"))();
     expect(isAlive(pid)).toBe(false);
-    expect(await terminals.useOf(keyOf("one"))).toBeNull();
-  });
-
-  test("another discussion of the same implementation can stop a shell whose folder was replaced", async () => {
-    const { bindings, resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(() => resolve("one"));
-    const first = await show("first");
-    await waitForShell(first);
-    terminals.hide(first.viewId);
-    const { path } = bindings[0]!;
-    renameSync(path, `${path}-old`);
-    cpSync(`${path}-old`, path, { recursive: true });
-    expect((await show("second")).result).toMatchObject({ canStop: true });
-    await terminals.stopFor("second");
-    expect(terminals.hasRunning()).toBe(false);
-  });
-
-  test("a discussion with a new implementation does not get the shell of the old one", async () => {
-    const { resolve } = await createWorld("one");
-    let isMoved = false;
-    const { terminals, show } = createTerminals((id) => (isMoved ? Promise.resolve({ status: "unavailable", code: "not-prepared", message: "Being prepared.", implementationId: "two" }) : resolve(id)));
-    terminals.hide((await show("one")).viewId);
-    isMoved = true;
-    expect((await show("one")).result).toEqual({ status: "unavailable", message: "Being prepared.", canStop: false });
   });
 
   test("the screen of a program such as vim comes back with its mouse, cursor and scrolling part", async () => {

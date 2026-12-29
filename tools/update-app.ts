@@ -6,6 +6,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import type { UpdatePhase } from "../packages/contracts/src/index.ts";
 import { describeFailure, installedApp as target, isUpdating, readUpdate, removeUpdate, updateFileVariable, writeUpdate } from "../apps/desktop/src/main/update-record.ts";
 import { cleanEnvironment } from "../apps/desktop/src/main/terminal/environment.ts";
+import { markVariable } from "../apps/desktop/src/main/terminal/process-tree.ts";
 import { currentBranch, repositoryRoot } from "./launch.ts";
 import { cleanupProfiles } from "./profile-cleanup.ts";
 
@@ -125,6 +126,8 @@ async function update(report: (phase: UpdatePhase) => void, isFromApp: boolean, 
 if (import.meta.main) {
   const given = process.env[updateFileVariable];
   delete process.env[updateFileVariable];
+  // Octave quits for the update, and ends everything in its terminals before the new app is in place.
+  if (process.env[markVariable]) throw new Error("This terminal is part of Octave and ends with it. Use Rebuild & Restart in Octave, or run pnpm update:app in another terminal.");
   const file = given ?? join(personal, "data/update.json");
   if (given === undefined && isUpdating(readUpdate(file))) throw new Error("Octave is already being updated.");
   const revision = text("git", "rev-parse", "HEAD");

@@ -1,166 +1,168 @@
 import { spawn } from "node:child_process";
-import { cpSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import { createTerminals, createWorld, isAlive } from "./support.ts";
-import { pidIn, until, waitForShell } from "./terminals-setup.ts";
+import { listProcesses } from "../../src/main/terminal/process-tree.ts";
+import { createFolder, createTerminals, createWorld, isAlive, placeOf } from "./support.ts";
+import { pidIn, until } from "./terminals-setup.ts";
+
+/** Start a program in a session of its own, as a daemon does, and print its number. macOS shows nothing about its own `perl`, except what it still has open. */
+const ownDaemon = `perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; $|=1; print "PERL=$$\\n"; $SIG{HUP}=$SIG{TERM}="IGNORE"; sleep 300'`;
+const daemon = `'${process.execPath}' -e 'const c = require("child_process").spawn(process.execPath, ["-e", "process.on(\\"SIGHUP\\",()=>{});process.on(\\"SIGTERM\\",()=>{});setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" }); c.unref(); console.log("DAEMON=" + c.pid)'`;
 
 describe("the end of a shell", () => {
-  test("it stays ended until the person asks for a new one", async () => {
-    const { resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const one = await show("one");
-    one.type("echo last-$((1+1)); exit 3\n");
-    await until(() => one.exit());
-    expect(one.exit()).toEqual({ reason: "exited", code: 3 });
-    expect(terminals.hasRunning()).toBe(false);
-
-    const again = await show("one");
-    await until(() => again.exit());
-    expect(again.text()).toContain("last-2");
-    expect(terminals.hasRunning()).toBe(false);
-
-    const fresh = await show("one", { restart: true });
-    fresh.type("echo fresh-$((1+1))\n");
-    await until(() => fresh.text().includes("fresh-2"));
-    expect(fresh.text()).not.toContain("last-2");
+  test("`exit` takes it away at once, with everything that it left behind", async () => {
+    const { resolve } = await createWorld();
+    const { open, tabsOf } = createTerminals(resolve);
+    const [one, other] = [await open("own"), await open("own")];
+    one.type(`nohup sleep 301 >/dev/null 2>&1 & echo LEFT=$!\n${daemon}\n${ownDaemon}\n`);
+    const labels = ["LEFT", "DAEMON", "PERL"];
+    await until(() => labels.every((label) => pidIn(one.text(), label)));
+    const pids = labels.map((label) => pidIn(one.text(), label));
+    one.type("disown -a; exit 3\n");
+    await until(() => tabsOf("own").length === 1);
+    expect(tabsOf("own")[0]!.id).toBe(other.tabId);
+    await until(() => !pids.some(isAlive));
+    other.type("echo still-$((1+1))\n");
+    await until(() => other.text().includes("still-2"));
   });
 
-  test("a restart never replaces a shell that runs", async () => {
-    const { resolve } = await createWorld("one");
-    const { show } = createTerminals(resolve);
-    const one = await show("one");
-    one.type("echo PID=$$\n");
-    await until(() => pidIn(one.text()));
-    const again = await show("one", { restart: true });
-    again.type("echo NOW=$$\n");
-    await until(() => pidIn(again.text(), "NOW"));
-    expect(pidIn(again.text(), "NOW")).toBe(pidIn(one.text()));
+  test("one that never came up stays, so its message can be read", async () => {
+    const { resolve } = await createWorld();
+    const { terminals } = createTerminals(resolve);
+    const states: string[] = [];
+    terminals.follow("page", (event) => event.type === "state" && states.push(event.spaces[0]?.tabs[0]?.status ?? "none"));
+    const { Terminals } = await import("../../src/main/terminal/terminals.ts");
+    const broken = new Terminals({ resolve, folder: createFolder(), shell: { file: "/bin/bash", args: ["--noprofile", "--norc", "-c", "echo no-config-$((1+1)); exit 4"] } });
+    let text = "";
+    broken.follow("page", (event) => event.type === "state" && states.push(event.spaces[0]?.tabs[0]?.status ?? "none"));
+    await broken.startShell({ ...placeOf("own"), tabId: "tab", viewId: "view", cols: 80, rows: 24 }, { owner: {}, send: (event) => "data" in event && (text += event.data) });
+    await until(() => text.includes("ended with code 4"));
+    expect(text).toContain("no-config-2");
+    expect(states.at(-1)).toBe("failed");
+    await broken.close();
   });
 
-  test("stopping ends everything of the shell, also what ignores it, and nothing else", async () => {
-    const { resolve, keyOf, bindings } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const stranger = spawn("sleep", ["60"], { cwd: bindings[0]!.path });
-    const one = await show("one");
+  test("closing asks first when a program runs, and then ends everything, also what ignores it", async () => {
+    const { resolve, repository } = await createWorld();
+    const { terminals, open, tabsOf } = createTerminals(resolve);
+    const stranger = spawn("sleep", ["60"], { cwd: repository });
+    const one = await open("own");
     one.type("(trap '' HUP TERM; sh -c 'echo SUB=$PPID'; while :; do sleep 0.1; done) &\n");
-    one.type("sleep 301 & echo PAUSED=$! ; kill -STOP $! ; echo PID=$$\n");
+    // Before the pause it has to be more than a copy of the shell.
+    one.type("sleep 301 & echo PAUSED=$! ; sleep 1 ; kill -STOP $! ; echo PID=$$\n");
     await until(() => pidIn(one.text()) && pidIn(one.text(), "PAUSED") && pidIn(one.text(), "SUB"));
     const pids = [pidIn(one.text()), pidIn(one.text(), "PAUSED"), pidIn(one.text(), "SUB")];
+    expect(await terminals.closeTab(one.tabId, false)).toMatchObject({ status: "in-use", programs: expect.arrayContaining(["sleep"]) });
     expect(pids.every(isAlive)).toBe(true);
-    expect((await terminals.useOf(keyOf("one")))!.background).toBeGreaterThanOrEqual(2);
-
-    const release = await terminals.holdClosed(keyOf("one"));
-    expect(pids.filter(isAlive)).toEqual([]);
+    expect(await terminals.closeTab(one.tabId, true)).toEqual({ status: "closed" });
+    await until(() => tabsOf("own").length === 0);
+    await until(() => !pids.some(isAlive));
     expect(isAlive(stranger.pid!)).toBe(true);
-    expect(await terminals.useOf(keyOf("one"))).toBeNull();
-    expect((await show("one")).result).toMatchObject({ status: "unavailable", canStop: false });
-    release();
-    expect((await show("one", { restart: true })).result).toMatchObject({ status: "open" });
     stranger.kill();
   });
 
-  test("M4-A refuses a cleanup while a shell is open, and does it afterwards", async () => {
+  test("a cleanup is refused while a shell is open, and works while the terminal is held", async () => {
     const { resolve, keyOf, worktrees } = await createWorld("one", "two");
-    const { terminals, show } = createTerminals(resolve);
-    await show("one");
-    const two = await show("two");
+    const { terminals, open } = createTerminals(resolve);
+    await open("one");
+    const two = await open("two");
     await expect(worktrees.cleanup(keyOf("one"))).rejects.toMatchObject({ blockers: [{ code: "process-inside" }] });
-    const release = await terminals.holdClosed(keyOf("one"));
+    const release = await terminals.holdClosed("one");
+    expect((await open("one")).result).toMatchObject({ status: "unavailable", message: "This checkout is being cleaned up." });
     expect((await worktrees.cleanup(keyOf("one"))).state).toBe("removed");
     release();
-    expect((await show("one", { restart: true })).result).toMatchObject({ status: "unavailable" });
+    expect((await open("one")).result).toMatchObject({ status: "unavailable" });
     two.type("echo still-$((1+1))\n");
     await until(() => two.text().includes("still-2"));
   });
 
-  test("closing stops all shells, and none can start afterwards", async () => {
+  test("the end of a discussion takes its shells and commands, and what was being started", async () => {
+    const { resolve } = await createWorld();
+    const { terminals, open, save, run, tabsOf } = createTerminals(async (place) => {
+      await new Promise((done) => setTimeout(done, 50));
+      return resolve(place);
+    });
+    const one = await open("own");
+    const other = await open("other");
+    one.type("echo PID=$$\n");
+    await until(() => pidIn(one.text()));
+    const command = await save({ command: "sleep 300" });
+    await run("own", command);
+    const late = open("own");
+    const lateRun = run("own", command);
+    expect(await terminals.endDiscussion("own")).toEqual([]);
+    expect((await late).result).toMatchObject({ status: "unavailable" });
+    await lateRun;
+    expect(isAlive(pidIn(one.text()))).toBe(false);
+    other.type("echo still-$((1+1))\n");
+    await until(() => other.text().includes("still-2"));
+    expect(tabsOf("own")).toEqual([]);
+  });
+
+  test("closing ends all, and nothing can start afterwards", async () => {
     const { resolve } = await createWorld("one", "two");
-    const { terminals, show } = createTerminals(resolve);
-    const views = [await show("one"), await show("two")];
+    const { terminals, open } = createTerminals(resolve);
+    const views = [await open("one"), await open("two")];
     for (const view of views) view.type("echo PID=$$\n");
     await until(() => views.every((view) => pidIn(view.text())));
-    expect(await terminals.close()).toBe(true);
+    const before = (await listProcesses())!.filter(({ parent }) => parent === process.pid).length;
+    expect(await terminals.close()).toEqual([]);
     expect(views.map((view) => pidIn(view.text())).filter(isAlive)).toEqual([]);
-    expect((await show("one")).result).toMatchObject({ status: "unavailable" });
+    expect((await listProcesses())!.filter(({ parent }) => parent === process.pid).length).toBeLessThan(before);
+    expect((await open("one")).result).toMatchObject({ status: "unavailable" });
+  });
+
+  test("an app that was opened from a shell stays", async () => {
+    const { resolve } = await createWorld();
+    const { terminals, open } = createTerminals(resolve);
+    const app = join(createFolder(), "Editor.app", "Contents", "MacOS");
+    mkdirSync(app, { recursive: true });
+    copyFileSync(process.execPath, join(app, "Editor"));
+    const one = await open("own");
+    one.type(`perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; $|=1; print "EDITOR=$$\\n"; open STDOUT, ">/dev/null"; open STDERR, ">/dev/null"; exec @ARGV' '${join(app, "Editor")}' -e 'setInterval(()=>{},1000)' </dev/null; echo PID=$$\n`);
+    await until(() => pidIn(one.text(), "EDITOR") && pidIn(one.text()));
+    const editor = pidIn(one.text(), "EDITOR");
+    await expect.poll(async () => (await listProcesses())!.find(({ pid }) => pid === editor)?.path, { timeout: 20_000 }).toContain("Editor.app");
+    expect(await terminals.endAll()).toEqual([]);
+    expect(isAlive(pidIn(one.text()))).toBe(false);
+    expect(isAlive(editor)).toBe(true);
+    process.kill(editor);
   });
 });
 
-describe("the checkout", () => {
-  test("a discussion without an implementation gets no shell", async () => {
-    const { resolve } = await createWorld("one");
-    const { terminals, show, records } = createTerminals(resolve);
-    expect((await show("other")).result).toEqual({ status: "unavailable", message: "This discussion has no implementation.", canStop: false });
-    expect(terminals.hasRunning()).toBe(false);
-    expect(records).toEqual([{ operation: "terminal.start", outcome: "refused", reason: "no-implementation" }]);
-  });
-
+describe("the folder", () => {
   test("a missing checkout is refused, and the original is no replacement", async () => {
     const { bindings, resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
+    const { terminals, open, records } = createTerminals(resolve);
     rmSync(bindings[0]!.path, { recursive: true });
-    expect((await show("one")).result).toMatchObject({ status: "unavailable", canStop: false });
-    expect(terminals.hasRunning()).toBe(false);
+    expect((await open("one")).result).toMatchObject({ status: "unavailable" });
+    expect((await open("unknown")).result).toEqual({ status: "unavailable", message: "There is no such discussion." });
+    expect(terminals.hasOpen()).toBe(false);
+    expect(records.at(-1)).toEqual({ operation: "terminal.start", outcome: "refused", reason: "unknown" });
   });
 
-  test("a host that is wrong about the checkout is not believed", async () => {
+  test("an answer that is wrong about the checkout is not believed", async () => {
     const { bindings, repository } = await createWorld("one", "two");
     const [one, two] = bindings as [(typeof bindings)[0], (typeof bindings)[0]];
-    const wrong = [
-      { ...one, path: repository },
-      { ...one, path: two.path },
-      { ...one, path: `${one.path}/src` },
-      { ...one, path: `${one.path}/missing` },
-      { ...one, repository: { ...one.repository, commonDir: `${repository}/src` } },
-    ];
-    for (const binding of wrong) {
-      const { terminals, show } = createTerminals(() => Promise.resolve({ status: "ready", binding }));
-      expect((await show("one")).result).toMatchObject({ status: "unavailable" });
-      expect(terminals.hasRunning()).toBe(false);
+    const right = { path: one.path, branch: one.branch, commonDir: one.repository.commonDir };
+    const wrong = [{ path: repository }, { path: two.path }, { path: `${one.path}/src` }, { path: `${one.path}/missing` }, { commonDir: `${repository}/src` }].map((part) => ({ ...right, ...part }));
+    for (const checkout of wrong) {
+      const { terminals, open } = createTerminals(() => Promise.resolve({ status: "ready", title: "One", repository: { name: "shop", path: repository }, checkout }));
+      expect((await open("one")).result).toMatchObject({ status: "unavailable" });
+      expect(terminals.hasOpen()).toBe(false);
     }
-  });
-
-  test("a shell that runs stays usable on another branch, as in a rebase, and says so", async () => {
-    const { resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const one = await show("one");
-    one.type("git switch --detach --quiet && echo detached-$((1+1))\n");
-    await until(() => one.text().includes("detached-2"));
-    terminals.hide(one.viewId);
-    const again = await show("one");
-    expect(again.result).toMatchObject({ status: "open", notice: expect.any(String) });
-    again.type("git switch --quiet - && echo attached-$((1+1))\n");
-    await until(() => again.text().includes("attached-2"));
-    terminals.hide(again.viewId);
-    expect((await show("one")).result).toMatchObject({ status: "open", notice: null });
-  });
-
-  test("a shell in a folder that was replaced is not shown as if it were in the new one", async () => {
-    const { bindings, resolve } = await createWorld("one");
-    const { terminals, show } = createTerminals(resolve);
-    const one = await show("one");
-    await waitForShell(one);
-    terminals.hide(one.viewId);
-    const { path } = bindings[0]!;
-    renameSync(path, `${path}-old`);
-    mkdirSync(path);
-    cpSync(`${path}-old`, path, { recursive: true });
-    expect((await show("one")).result).toMatchObject({ status: "unavailable", canStop: true });
-    await terminals.stopFor("one");
-    expect(terminals.hasRunning()).toBe(false);
-    rmSync(path, { recursive: true });
-    renameSync(`${path}-old`, path);
-    expect((await show("one", { restart: true })).result).toMatchObject({ status: "open" });
   });
 });
 
 test("records have only fixed words, whatever is typed and printed", async () => {
-  const { resolve } = await createWorld("one");
-  const { terminals, records, show } = createTerminals(resolve);
-  const one = await show("one");
+  const { resolve } = await createWorld();
+  const { terminals, records, open } = createTerminals(resolve);
+  const one = await open("own");
   one.type("echo private-$((1+1)) >&2; no-such-program-xyz\n");
   await until(() => one.text().includes("private-2"));
-  await terminals.stopFor("one");
+  await terminals.endAll();
   expect(records).toEqual([
     { operation: "terminal.start", outcome: "done" },
     { operation: "terminal.end", outcome: "done", reason: "stopped" },
@@ -168,16 +170,30 @@ test("records have only fixed words, whatever is typed and printed", async () =>
   ]);
 });
 
-test("shells end when Octave is killed", async () => {
-  const { bindings } = await createWorld("one", "two");
+test("after a crash, the next start ends what is left, and no process that only has the same number", async () => {
+  const { repository } = await createWorld();
+  const folder = createFolder();
   const script = fileURLToPath(new URL("./crash-host.ts", import.meta.url));
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, JSON.stringify(bindings)], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, repository, folder, `nohup sleep 301 >/dev/null 2>&1 & echo LEFT=$! ; ${daemon}; echo SHELL=$$\n`], { stdio: ["ignore", "pipe", "inherit"] });
   let output = "";
   child.stdout.on("data", (part) => (output += part));
-  await until(() => output.includes("\n"));
-  const pids = JSON.parse(output) as number[];
-  expect(pids).toHaveLength(2);
+  await until(() => output.includes("WRITTEN"));
+  const pids = ["LEFT", "DAEMON", "SHELL"].map((label) => pidIn(output, label));
   expect(pids.every(isAlive)).toBe(true);
   child.kill("SIGKILL");
-  await until(() => !pids.some(isAlive));
+  // The system tells the shell. The others have chosen not to listen.
+  await until(() => !isAlive(pids[2]!));
+  expect(isAlive(pids[1]!)).toBe(true);
+
+  const stranger = spawn("sleep", ["60"]);
+  const file = join(folder, "terminal-processes.json");
+  const entries = JSON.parse(readFileSync(file, "utf8")) as { known: unknown[] }[];
+  entries[0]!.known.push({ pid: stranger.pid, started: "Mon Jan 1 00:00:00 2024" });
+  writeFileSync(file, JSON.stringify(entries));
+  const { terminals, left } = createTerminals(() => Promise.reject(new Error("unused")), folder);
+  await terminals.recover();
+  expect(pids.filter(isAlive)).toEqual([]);
+  expect(left).toEqual([]);
+  expect(isAlive(stranger.pid!)).toBe(true);
+  stranger.kill();
 });

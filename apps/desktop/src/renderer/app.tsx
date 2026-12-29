@@ -19,6 +19,7 @@ import "./ideas/ideas.css";
 import { IdeasView } from "./ideas/ideas-view.tsx";
 import { useIdeas } from "./ideas/use-ideas.ts";
 import { LaunchDialog, type LaunchIntent } from "./implementation/launch-dialog.tsx";
+import { TerminalDialogs } from "./terminal/terminal-dialogs.tsx";
 import { useDiscussionPanes } from "./panes.ts";
 import { useBrief } from "./brief/use-brief.ts";
 import "./studio/studio.css";
@@ -353,6 +354,7 @@ export function App() {
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={openNewProject} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
       )}
 
+      <TerminalDialogs />
       {opened.map(({ id, panel, isLeaving }) => (
         <DialogPresence key={id} isLeaving={isLeaving} onGone={() => setOpened((current) => current.filter((entry) => entry.id !== id))}>
           {detail && panel.type === "settings" && (

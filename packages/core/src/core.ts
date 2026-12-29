@@ -69,6 +69,8 @@ import { Recall, StaleKnowledge, type Context } from "./memory/recall/recall.ts"
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
 import { describeReply, sumReplies } from "./pricing/usage.ts";
+import type { TerminalPlaceAnswer, TerminalPlaceQuestion } from "@octave/contracts/terminal";
+import { findTerminalPlace } from "./terminal-place.ts";
 import { RepositoryError } from "./review/git.ts";
 import { Review } from "./review/review.ts";
 import { Commits } from "./commits/commits.ts";
@@ -607,6 +609,11 @@ export class Core {
    */
   resolveImplementationWorkspace(discussionId: string): Promise<ImplementationWorkspace> {
     return this.#implementations.resolve(discussionId);
+  }
+
+  /** For the terminals of the main process. A window can never ask this. */
+  terminalPlace(question: TerminalPlaceQuestion): Promise<TerminalPlaceAnswer> {
+    return findTerminalPlace({ store: this.#store, implementations: this.#implementations }, question);
   }
 
   readImplementation<C extends ImplementationReadCommand>(command: C): Promise<ImplementationResults[C["type"]]>;

@@ -66,6 +66,8 @@ Both adapters call open tools failed when the program below them ends. Such a to
 
 **Git history.** The Git tab of a project reads commits and branches [in the core](../packages/core/src/commits/commits.ts), without a lock and without hooks. A fetch changes only what Git knows about its remotes. It never asks for a password. It leaves `FETCH_HEAD` alone when it fails, so that file still tells when the last good fetch was.
 
+**Terminals.** Shells and saved commands belong to the main process, not to the core, so a restart of the core leaves them alone. The core only says [where a discussion works](../packages/core/src/terminal-place.ts). A reload or quit ends them with all programs that they started. See [Terminal](terminal.md).
+
 **Queue.** Messages that are written during an outage are stored as `queued` steers. The core sends them one at a time, each as a message of its own after the reply before it. A message with an unknown delivery holds all later ones in its discussion until the person decides. So do a stop and a reply that did not finish.
 
 **Tests.** Temporary launches track their test owner separately from the desktop launcher. Development builds stay available for retries until the profile has no runner journals and a development launch exits. Losing that process or removing the disposable profile ends its runners. Ordinary test teardown closes the profile’s jobs. Restart scenarios close only Electron and reuse the test profile.

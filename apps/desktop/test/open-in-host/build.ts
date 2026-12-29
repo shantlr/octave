@@ -4,7 +4,7 @@ import { rendererConfig } from "../../../../tools/build.ts";
 import { desktopRoot } from "../../../../tools/launch.ts";
 
 /** Below `apps/desktop`, because the native module of the terminal is found from there and not bundled. */
-export async function buildTerminalHost(outDir: string) {
+export async function buildOpenInHost(outDir: string) {
   const processConfig = (name: string, format: "es" | "cjs", file: string): InlineConfig => ({
     configFile: false,
     root: desktopRoot,

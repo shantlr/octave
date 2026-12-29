@@ -1,9 +1,10 @@
-import { maxInput, type OpenTerminalResult, type TerminalExit } from "@octave/contracts/terminal";
+import { maxInput, type TerminalPlace } from "@octave/contracts/terminal";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useEffectEvent, useRef } from "react";
-import "./bridge.ts";
+import { linkAddresses } from "./links.ts";
+import { rememberSize, shellRefused, useTerminalStore } from "./store.ts";
 
 const theme: ITheme = {
   background: "#ffffff",
@@ -39,20 +40,17 @@ const fonts = 'ui-monospace, Menlo, Consolas, "Symbols Nerd Font Mono", "FiraCod
 const resizePause = 80;
 
 interface TerminalScreenProps {
-  discussionId: string;
-  /** Starts a new shell when the last one has ended. */
-  restart: boolean;
-  takesFocus: boolean;
-  onOpened: (result: OpenTerminalResult) => void;
-  onEnded: (exit: TerminalExit) => void;
+  place: TerminalPlace;
+  tabId: string;
+  /** The main process does not have it yet, so this starts it. */
+  isStarting: boolean;
 }
 
-/** Shows a shell that lives in the main process. Mounting shows it, and unmounting only takes the view away. */
-export function TerminalScreen({ discussionId, restart, takesFocus, onOpened, onEnded }: TerminalScreenProps) {
+/** Shows a shell or a command that lives in the main process. Mounting shows it, and unmounting only takes the view away. */
+export function TerminalScreen({ place, tabId, isStarting }: TerminalScreenProps) {
   const element = useRef<HTMLDivElement>(null);
-  const reportOpened = useEffectEvent(onOpened);
-  const reportEnded = useEffectEvent(onEnded);
-  const startOptions = useEffectEvent(() => ({ restart, takesFocus }));
+  const screen = useRef<Terminal>(undefined);
+  const getStart = useEffectEvent(() => (isStarting ? place : undefined));
 
   useEffect(() => {
     const bridge = window.octaveTerminal;
@@ -65,21 +63,18 @@ export function TerminalScreen({ discussionId, restart, takesFocus, onOpened, on
       scrollback: 5000,
       cursorBlink: true,
       minimumContrastRatio: 4.5,
-      // The default asks and then opens a window, which Octave does not allow.
-      linkHandler: { activate: () => {} },
     });
+    screen.current = terminal;
+    const unlink = linkAddresses(terminal, (address) => void window.octave.openLink(address).catch(() => {}));
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element.current!);
     fit.fit();
-    const options = startOptions();
-    if (options.takesFocus) terminal.focus();
 
     let isGone = false;
     const stopListening = bridge.onEvent((event) => {
-      if (event.viewId !== viewId) return;
-      if (event.type === "ended") reportEnded(event.exit);
-      else if (event.type === "output") terminal.write(event.data, () => void bridge.reportDrawn(viewId, event.data.length).catch(() => {}));
+      if (event.type === "state" || event.viewId !== viewId) return;
+      if (event.type === "output") terminal.write(event.data, () => void bridge.reportDrawn(viewId, event.data.length).catch(() => {}));
       else {
         // In turn, or what is still waiting to be drawn would appear after it.
         terminal.write("", () => terminal.reset());
@@ -89,7 +84,12 @@ export function TerminalScreen({ discussionId, restart, takesFocus, onOpened, on
     terminal.onData((data) => {
       for (const part of split(data)) void bridge.input(viewId, part).catch(() => {});
     });
-    terminal.onResize(({ cols, rows }) => void bridge.resize(viewId, { cols, rows }).catch(() => {}));
+    const sizeOf = ({ cols, rows }: Terminal) => ({ cols, rows });
+    rememberSize(sizeOf(terminal));
+    terminal.onResize((size) => {
+      rememberSize(size);
+      void bridge.resize(viewId, size).catch(() => {});
+    });
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const observer = new ResizeObserver(() => {
@@ -101,16 +101,18 @@ export function TerminalScreen({ discussionId, restart, takesFocus, onOpened, on
     const reportVisible = () => void bridge.setVisible(viewId, !document.hidden).catch(() => {});
     document.addEventListener("visibilitychange", reportVisible);
 
-    const { cols, rows } = terminal;
-    bridge.open({ discussionId, viewId, restart: options.restart, cols, rows }).then(
+    const wanted = getStart();
+    const size = sizeOf(terminal);
+    const opened = wanted ? bridge.startShell(wanted, tabId, viewId, size) : bridge.show(tabId, viewId, size);
+    opened.then(
       (result) => {
+        if (wanted && result?.status === "unavailable") shellRefused(wanted, tabId, result.message);
         if (isGone) return;
-        reportOpened(result);
-        // It can have changed while the checkout was checked, when there was no shell to tell.
-        void bridge.resize(viewId, { cols: terminal.cols, rows: terminal.rows }).catch(() => {});
+        // It can have changed while the folder was checked, when there was no shell to tell.
+        void bridge.resize(viewId, sizeOf(terminal)).catch(() => {});
         reportVisible();
       },
-      () => !isGone && reportOpened({ status: "unavailable", message: "The terminal did not open. Try again.", canStop: false }),
+      () => wanted && shellRefused(wanted, tabId, "The shell did not start. Try again."),
     );
     return () => {
       isGone = true;
@@ -118,10 +120,20 @@ export function TerminalScreen({ discussionId, restart, takesFocus, onOpened, on
       observer.disconnect();
       document.removeEventListener("visibilitychange", reportVisible);
       stopListening();
+      unlink();
       void bridge.hide(viewId).catch(() => {});
       terminal.dispose();
+      screen.current = undefined;
     };
-  }, [discussionId]);
+  }, [tabId]);
+
+  const wantsFocus = useTerminalStore((state) => state.wantsFocus);
+  useEffect(() => {
+    if (!wantsFocus) return;
+    screen.current?.focus();
+    // Strict mode replaces the first screen within the same task.
+    queueMicrotask(() => useTerminalStore.setState({ wantsFocus: false }));
+  }, [wantsFocus]);
 
   return <div ref={element} className="terminal-screen" />;
 }

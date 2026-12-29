@@ -1,3 +1,4 @@
+import { TerminalSign } from "./terminal/terminal-sign.tsx";
 import { QuickAction } from "./quick-action.tsx";
 import { isReplying, sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
@@ -86,7 +87,8 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
     // Closed sessions stay in History, but closing one does not undo its merge.
     const grouped = collapsed !== undefined || !!work?.every(([id]) => !open.has(id));
     return <SessionLabel discussion={discussion} home={home?.name} linked={linked} ring={projectId === activityProject}
-      selected={discussion.id === selectedId} implementation={parents.has(discussion.id)} grouped={grouped} collapsed={collapsed} />;
+      selected={discussion.id === selectedId} implementation={parents.has(discussion.id)} grouped={grouped} collapsed={collapsed}
+      terminals={[discussion.id, ...(collapsed ? (work ?? []).map(([id]) => id).filter(id => open.has(id)) : [])]} />;
   }
 
   return (
@@ -216,7 +218,7 @@ function ActivityRing({ status, selected }: { status: string | undefined; select
   return <span key={status} aria-hidden="true" ref={ring} data-activity={status} />;
 }
 
-function SessionLabel({ discussion, home, linked, ring, selected, implementation, grouped, collapsed }: {
+function SessionLabel({ discussion, home, linked, ring, selected, implementation, grouped, collapsed, terminals }: {
   discussion: Discussion;
   home: string | undefined;
   linked: boolean;
@@ -225,6 +227,8 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
   implementation: boolean;
   grouped: boolean;
   collapsed: boolean | undefined;
+  /** The sessions whose terminals this row speaks for. */
+  terminals: readonly string[];
 }) {
   const status = useWorkspaceStore(state => sessionStatus(state).statuses.get(discussion.id));
   const summary = useWorkspaceStore(state => grouped && sessionStatus(state).summaries.get(discussion.id));
@@ -244,6 +248,7 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
       {ring && <ActivityRing status={status} selected={selected} />}
       {implementation && <Icon name="implementation" />}
       <span className="title" title={discussion.title}>{discussion.title}</span>
+      <TerminalSign discussionIds={terminals} />
       {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
         <small data-status={label} aria-hidden={foldedStatus}>
           {label === "Working" && <><Icon name="working" /><span className="working-text">Working</span></>}

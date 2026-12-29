@@ -92,6 +92,13 @@ function answer(id: number, command: CoreQuestion) {
     );
     return;
   }
+  if (command.type === "terminal.place") {
+    void getRunning().core.terminalPlace(command).then(
+      result => send({ type: "result", id, result }),
+      () => send({ type: "error", id, message: "The folder of the terminal could not be found" }),
+    );
+    return;
+  }
   if (!isReviewRead(command) && !isImplementationRead(command) && !isCompletionCommand(command) && !isCommitsCommand(command)) return respond(id, () => getRunning().core.handle(command));
   // Asks Git, and must not hold up anything else.
   new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCommitsCommand(command) ? getRunning().core.commits.handle(command) : isCompletionCommand(command) ? getRunning().core.complete(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(

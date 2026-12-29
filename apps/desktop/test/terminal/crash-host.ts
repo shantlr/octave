@@ -1,11 +1,23 @@
-/** Opens a shell with a program for each binding, prints their numbers and waits to be killed. */
-import { listProcesses } from "../../src/main/terminal/process-tree.ts";
+/** Opens a shell in a folder, types a line, prints what it answers and waits to be killed. */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Terminals } from "../../src/main/terminal/terminals.ts";
-import type { WorktreeBinding } from "../../src/main/terminal/workspace.ts";
 
-const bindings = JSON.parse(process.argv[2]!) as WorktreeBinding[];
-const terminals = new Terminals({ resolve: async (id) => ({ status: "ready", binding: bindings[Number(id)]! }), shell: { file: "/bin/bash", args: ["--noprofile", "--norc", "-i"] } });
-for (const [index] of bindings.entries()) await terminals.open({ discussionId: String(index), viewId: String(index), restart: false, cols: 80, rows: 24 }, { owner: null, send: () => {} });
-const rows = await listProcesses();
-console.log(JSON.stringify(rows!.filter(({ parent, name }) => parent === process.pid && name.includes("bash")).map(({ pid }) => pid)));
+const [, , path = "", folder = "", line = ""] = process.argv;
+const terminals = new Terminals({
+  resolve: () => Promise.resolve({ status: "ready", title: "Crash", repository: { name: "shop", path }, checkout: null }),
+  folder,
+  shell: { file: "/bin/bash", args: ["--noprofile", "--norc", "-i"] },
+});
+let text = "";
+await terminals.startShell({ discussionId: "one", repositoryId: "one", tabId: "tab", viewId: "view", cols: 200, rows: 24 }, { owner: null, send: (event) => "data" in event && (text += event.data) });
+terminals.input("view", line);
+const file = join(folder, "terminal-processes.json");
+const timer = setInterval(() => {
+  // The daemon is not in the file, and only recognized by its mark.
+  const pids = [...text.matchAll(/(?:LEFT|SHELL)=(\d+)/g)].map(([, pid]) => pid!);
+  if (pids.length < 2 || !existsSync(file) || !pids.every((pid) => readFileSync(file, "utf8").includes(`"pid":${pid}`))) return;
+  clearInterval(timer);
+  console.log(text, "WRITTEN");
+}, 50);
 setInterval(() => {}, 1000);

@@ -117,6 +117,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion .agent-logo { flex: none; anchor-name: --agent-logo; }
 /* Room for the menu button, also while it is hidden. Otherwise the logo moves away from the pointer that reaches for it. */
 .discussion:has([data-status="Working"]:not([aria-hidden="true"]) .agent-logo) { padding-right: 36px; }
+.discussion:has(> .terminal-sign:not([hidden])):not(:has(> small:not([aria-hidden="true"]))) { padding-right: 36px; }
 .discussion small[data-status="Working"] { position: relative; }
 /* Fixed, because the lists around it cut off what goes past their edges. Below the logo, the title stays readable. */
 .discussion .agent-name {
@@ -193,26 +194,28 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .home { flex: 0 1 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
 .rename { flex: 0 1 420px; min-width: 60px; height: 32px; margin-left: -9px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; outline: 0; background: var(--paper); font-weight: 600; }
 .also { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; font-size: 12px; }
-/* The keys stay in sight, so the buttons take a line of their own before the title gets too short. */
-.conversation > .implementation-header { height: auto; min-height: 60px; flex-wrap: wrap; row-gap: 6px; padding-block: 8px; }
 .title-line { flex: 1 1 170px; min-width: 0; min-height: 32px; display: flex; align-items: center; gap: inherit; }
-.pane-buttons { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: inherit; }
-.pane-button { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
-.outline.pane-button { color: var(--ink); }
-.primary.pane-button { padding-inline: 13px; border: 1px solid var(--accent); }
-.discussion-header .pane-buttons { flex-wrap: nowrap; flex: none; }
-.pane-button svg { display: none; }
-.pane-buttons .pane-button kbd { font: 500 11px/17px system-ui; padding: 1px 5px; border-color: #dcddec; border-radius: 4px; background: var(--side); color: var(--sub); }
+.pane-buttons { flex: none; margin-left: auto; display: flex; gap: inherit; }
+.header-action { flex: none; position: relative; display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.header-action svg { display: none; }
+.outline.header-action { color: var(--ink); }
+.primary.header-action { padding-inline: 13px; border: 1px solid var(--accent); }
+.pane-buttons .header-action kbd { font: 500 11px/17px system-ui; padding: 1px 5px; border-color: #dcddec; border-radius: 4px; background: var(--side); color: var(--sub); }
 .pane-button:is(:hover:enabled, [aria-pressed="true"]) { border-color: #c7bcff; background: #f2efff; color: var(--accent); }
-/* Leave room for the project and title. */
-@container (max-width: 840px) {
+.header-action[data-always-tip]:is(:hover, :focus-visible)::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 5px); right: 0; z-index: 5; pointer-events: none; white-space: pre;
+  max-width: min(420px, 60vw); overflow: hidden; text-overflow: ellipsis;
+  font: 12px/1.5 system-ui; background: var(--ink); color: white; padding: 5px 9px; border-radius: 6px;
+}
+/* Leave room for the project and title. The labels and keys go before anything would need a second line. */
+@container (max-width: 900px) {
   .conversation > header { gap: 6px; }
   .conversation > header .home { max-width: 22%; }
-  .discussion-header .pane-button { position: relative; justify-content: center; width: 34px; padding: 0; }
-  .discussion-header .pane-button svg { display: block; }
-  .discussion-header .pane-button :is(span, kbd) { display: none; }
-  .discussion-header .pane-button:is(:hover, :focus-visible)::after {
-    content: attr(data-tip); position: absolute; top: calc(100% + 5px); right: 0; z-index: 5; pointer-events: none;
+  .header-action, .primary.header-action { justify-content: center; width: 34px; padding: 0; }
+  .header-action svg { display: block; }
+  .pane-buttons .header-action :is(span, kbd) { display: none; }
+  .header-action:is(:hover, :focus-visible)::after {
+    content: attr(data-tip); position: absolute; top: calc(100% + 5px); right: 0; z-index: 5; pointer-events: none; white-space: pre;
     font: 12px/1.5 system-ui; background: var(--ink); color: white; padding: 5px 9px; border-radius: 6px;
   }
 }
@@ -223,9 +226,8 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .conversation > header, .conversation > header.discussion-header { gap: 4px; padding-inline: 10px; }
   .conversation > header .home, .conversation > header .home + span, .conversation > header .also:empty { display: none; }
   .conversation > header strong { flex-grow: 1; min-width: 40px; }
+  .terminal-split > .terminal-caret { width: 20px; }
   .discussion-header .rename { min-width: 0; }
-  .pane-button { gap: 5px; padding-inline: 6px; font-size: 12px; }
-  .pane-buttons .pane-button kbd { padding-inline: 4px; }
 }
 @container (max-width: 380px) {
   .conversation > header.discussion-header { padding-inline: 6px; }

@@ -65,7 +65,7 @@ function processConfig(outDir: string, watch: boolean, input: Record<string, str
       emptyOutDir: false,
       target: "node24",
       watch: watch ? {} : null,
-      rolldownOptions: { input, external: ["electron"], output },
+      rolldownOptions: { input, external: ["electron", "node-pty"], output },
     },
   };
 }

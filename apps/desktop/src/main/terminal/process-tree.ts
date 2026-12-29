@@ -12,6 +12,7 @@ export interface ProcessRow {
   /** Together with the number it names one process. Numbers are used again. */
   started: string;
   name: string;
+  path: string;
 }
 
 /** Undefined when it cannot be known. */
@@ -29,7 +30,7 @@ function parseRow(line: string): ProcessRow[] {
   const [, pid, parent, group, foreground, tty = "", started = "", name = ""] = match;
   // It has ended, and only its parent has not asked for the result yet.
   if (/^\(.*\)$|<defunct>/.test(name.trim())) return [];
-  return [{ pid: Number(pid), parent: Number(parent), group: Number(group), foreground: Number(foreground), tty, started, name: basename(name.trim()) }];
+  return [{ pid: Number(pid), parent: Number(parent), group: Number(group), foreground: Number(foreground), tty, started, name: basename(name.trim()), path: name.trim() }];
 }
 
 export function stillRunning(known: readonly ProcessRow[], rows: readonly ProcessRow[]) {
@@ -39,87 +40,140 @@ export function stillRunning(known: readonly ProcessRow[], rows: readonly Proces
 const isTerminal = (tty: string) => /\d/.test(tty);
 
 /**
- * Everything that belongs to these processes: their descendants, and what else is attached to the terminal of the
- * shell, such as a program whose parent has ended. A program that left both on purpose is no longer Octave's.
+ * An app that was opened from the terminal, such as an editor with `code .`. It has a window of its own and is the
+ * person's, although it got the variables of the shell. What a terminal really runs has a parent there, or its tty.
  */
-export function ownedBy(roots: readonly ProcessRow[], shell: number | undefined, rows: readonly ProcessRow[]): ProcessRow[] {
-  const owned = new Set(stillRunning(roots, rows));
-  const tty = [...owned].find(({ pid }) => pid === shell)?.tty;
+const isOpenedApp = ({ parent, tty, path }: ProcessRow) => parent === 1 && !isTerminal(tty) && path.includes(".app/Contents/");
+
+/**
+ * Everything that belongs to a terminal: what was seen there before, what is attached to it, what has detached
+ * itself, and all that they started. `keeper` is the process that holds the terminal open.
+ */
+export function ownedBy(known: readonly ProcessRow[], keeper: number | undefined, rows: readonly ProcessRow[], detached: ReadonlySet<number> = new Set()): ProcessRow[] {
+  const owned = new Set(stillRunning(known, rows));
+  const tty = [...owned].find(({ pid }) => pid === keeper)?.tty;
   if (tty !== undefined && isTerminal(tty)) for (const row of rows) if (row.tty === tty) owned.add(row);
+  if (detached.size > 0) {
+    const byId = new Map(rows.map((row) => [row.pid, row]));
+    const isInOpenedApp = (row: ProcessRow) => {
+      const seen = new Set<ProcessRow>();
+      for (let at: ProcessRow | undefined = row; at && !seen.has(at); at = byId.get(at.parent)) {
+        if (isOpenedApp(at)) return true;
+        seen.add(at);
+      }
+      return false;
+    };
+    for (const row of rows) if (detached.has(row.pid) && !isInOpenedApp(row)) owned.add(row);
+  }
   // A set also visits what is added on the way.
   for (const { pid } of owned) for (const row of rows) if (row.parent === pid) owned.add(row);
   return [...owned];
 }
 
-export interface TerminalActivity {
-  /** The program that has the keyboard, such as `node`. Null while the shell waits for a command. */
-  foreground: string | null;
-  /** Other programs that the shell started. Some shells always have a helper of their own. */
-  background: number;
-}
+export const knownShells: ReadonlySet<string> = new Set(["bash", "dash", "fish", "ksh", "sh", "zsh"]);
 
-export function activityOf(shell: number, shellName: string, rows: readonly ProcessRow[]): TerminalActivity {
-  const root = rows.find(({ pid }) => pid === shell);
-  if (!root) return { foreground: null, background: 0 };
-  const others = ownedBy([root], shell, rows).filter((row) => row !== root);
-  // A shell gives each command a group of its own.
-  const front = others.filter(({ group, tty }) => tty === root.tty && group === root.foreground && group !== root.group);
-  // `exec` puts a program in the place of the shell. The name of a login shell starts with a hyphen.
-  const replaced = root.name.replace(/^-/, "") === shellName ? null : root.name;
-  return { foreground: (front.find(({ pid, group }) => pid === group) ?? front[0])?.name ?? replaced, background: others.length - front.length };
+/** Programs that some shells and prompts keep for themselves. */
+const helpers = /^gitstatusd/;
+
+/** What a person would say runs in a shell, the program with the keyboard first. Empty while the shell waits for a command. */
+export function programsOf(shell: number, shellName: string, owned: readonly ProcessRow[]): ProcessRow[] {
+  const root = owned.find(({ pid }) => pid === shell);
+  if (!root) return [];
+  const nameOf = ({ name }: ProcessRow) => name.replace(/^-/, "");
+  const own = nameOf(root);
+  // `exec` puts a program in the place of the shell. Some people start another shell in that way.
+  if (own !== shellName && !knownShells.has(own)) return [root];
+  const byId = new Map(owned.map((row) => [row.pid, row]));
+  // A shell gives each command a group of its own, and its first process has the number of that group. The shell itself
+  // also starts copies of itself, for example to draw a prompt.
+  const jobs = owned.filter((row) => {
+    if (row === root || row.pid === root.parent || helpers.test(row.name)) return false;
+    const parent = byId.get(row.parent);
+    const isTop = parent === undefined || parent === root || (nameOf(parent) === own && parent.group === row.group);
+    return isTop && (nameOf(row) !== own || row.group === root.foreground);
+  });
+  return jobs.toSorted((left, right) => Number(right.group === root.foreground) - Number(left.group === root.foreground));
 }
 
 /** Set for every shell, so a program that was started from it can be recognized. */
 export const markVariable = "OCTAVE_TERMINAL_ID";
 
-/** macOS shows the variables of most programs, but not of its own, such as `sleep`. */
-function listMarked(mark: string): Promise<Set<number>> {
-  if (process.platform !== "darwin") return Promise.resolve(new Set());
+/** Which of these programs have one of the marks. macOS shows the variables of most programs, but not of its own, such as `sleep`. */
+function listMarked(marks: readonly string[], among: readonly number[]): Promise<number[]> {
+  if (process.platform !== "darwin" || marks.length === 0 || among.length === 0) return Promise.resolve([]);
   return new Promise((done) => {
-    execFile("/bin/ps", ["-axwwE", "-o", "pid=,command="], { env: { LC_ALL: "C" }, maxBuffer: 64 * 1024 * 1024, timeout: 5000 }, (error, output) => {
-      const lines = error ? [] : output.split("\n").filter((line) => line.includes(`${markVariable}=${mark}`));
-      done(new Set(lines.map((line) => Number.parseInt(line, 10))));
+    execFile("/bin/ps", ["-wwE", "-o", "pid=,command=", "-p", among.join(",")], { env: { LC_ALL: "C" }, maxBuffer: 64 * 1024 * 1024, timeout: 5000 }, (_error, output) => {
+      const lines = output.split("\n").filter((line) => marks.some((mark) => line.includes(`${markVariable}=${mark}`)));
+      done(lines.map((line) => Number.parseInt(line, 10)));
     });
   });
 }
 
-/** First as if the window of a terminal closed, then the usual request to end, then without a choice. In milliseconds. */
-const steps = [
-  { signal: "SIGHUP", wait: 1500 },
-  { signal: "SIGTERM", wait: 1500 },
+/** Which of these programs can still write to a terminal, although it is not theirs any more. */
+function listWriters(tty: string | undefined, among: readonly number[]): Promise<number[]> {
+  if (tty === undefined || !isTerminal(tty) || among.length === 0) return Promise.resolve([]);
+  return new Promise((done) => {
+    // It also fails when it finds nothing.
+    execFile("/usr/sbin/lsof", ["-nP", "-t", "-a", "-p", among.join(","), `/dev/${tty}`], { env: { LC_ALL: "C" }, timeout: 5000 }, (_error, output) => done(output.split("\n").filter(Boolean).map(Number)));
+  });
+}
+
+/** For a clock that was corrected in between. In milliseconds. */
+const clockMargin = 10_000;
+
+/**
+ * What has left the terminal of `keeper` on purpose, as a daemon does, and can still be recognized. Such a program, or
+ * one above it, has lost its parent, and started after the terminal. Looking closely only at these keeps a stop quick
+ * on a busy computer, where a look at every program can take seconds.
+ */
+export async function listDetached(keeper: number | undefined, marks: readonly string[], since: number, rows: readonly ProcessRow[]): Promise<Set<number>> {
+  // Octave holds the other end. Everything with a parent is found through it, and could be Octave's own.
+  const orphans = rows.filter(({ parent, started }) => parent === 1 && !(Date.parse(`${started} UTC`) < since - clockMargin)).map(({ pid }) => pid);
+  const children = Map.groupBy(rows, ({ parent }) => parent);
+  const all = new Set(orphans);
+  for (const pid of all) for (const child of children.get(pid) ?? []) all.add(child.pid);
+  const [marked, writers] = await Promise.all([listMarked(marks, [...all]), listWriters(rows.find(({ pid }) => pid === keeper)?.tty, orphans)]);
+  return new Set([...marked, ...writers]);
+}
+
+interface Step {
+  signal: NodeJS.Signals;
+  /** In milliseconds. */
+  wait: number;
+}
+const byForce: Step[] = [
   { signal: "SIGKILL", wait: 1500 },
   // For what a program started in the last moment before. Nothing is left then that could start more.
   { signal: "SIGKILL", wait: 1500 },
-] as const;
+];
+/** As if the window of a terminal closed, then the usual request to end, then without a choice. */
+export const closing: readonly Step[] = [{ signal: "SIGHUP", wait: 1500 }, { signal: "SIGTERM", wait: 1500 }, ...byForce];
+/** As with Ctrl+C, which gives a server the time to clean up. */
+export const interrupting: readonly Step[] = [{ signal: "SIGINT", wait: 3000 }, { signal: "SIGTERM", wait: 1500 }, ...byForce];
 
 interface EndRequest {
-  /** Undefined when it has ended, and only `left` is to be stopped. */
-  shell: number | undefined;
-  mark: string;
-  /** What an earlier attempt could not stop. */
-  left: readonly ProcessRow[];
+  /** Undefined when it has ended, and only what it left is to be stopped. */
+  keeper: number | undefined;
+  marks: readonly string[];
+  known: readonly ProcessRow[];
+  /** When the first of the terminals started. */
+  since: number;
+  steps?: readonly Step[];
 }
 
-/** Ends the shell and all that belongs to it. Resolves to what still runs, or to undefined when that cannot be known. */
-export async function endProcesses({ shell, mark, left }: EndRequest): Promise<ProcessRow[] | undefined> {
-  // The start of a process is known to the second.
-  const began = Math.floor(Date.now() / 1000) * 1000;
+/** Ends a terminal and all that belongs to it. Resolves to what still runs, or to undefined when that cannot be known. */
+export async function endTerminal({ keeper, marks, known, since, steps = closing }: EndRequest): Promise<ProcessRow[] | undefined> {
   let rows = await listProcesses();
   if (!rows) {
-    if (shell !== undefined) signal(shell, "SIGHUP");
+    if (keeper !== undefined) signal(keeper, "SIGHUP");
     return undefined;
   }
-  let owned = [...left, ...rows.filter(({ pid, parent }) => pid === shell && parent === process.pid)];
+  let owned = [...known, ...rows.filter(({ pid, parent }) => pid === keeper && parent === process.pid)];
   const groups = new Set<number>();
-  /**
-   * With what was started while it was stopped, such as by a trap of the shell. Such a program has lost its parent and
-   * its terminal. The mark alone is not enough: an editor that was opened from the terminal has it as well, and stays.
-   */
   const find = async (all: readonly ProcessRow[]) => {
-    const found = new Set(ownedBy(owned, shell, all));
-    const late = all.filter((row) => !found.has(row) && Date.parse(`${row.started} UTC`) >= began);
-    const marked = late.length > 0 ? await listMarked(mark) : new Set<number>();
-    for (const row of late) if (groups.has(row.group) || marked.has(row.pid)) found.add(row);
+    const found = new Set(ownedBy(owned, keeper, all, await listDetached(keeper, marks, since, all)));
+    // What a trap of the shell started has lost its parent and its terminal, and still is in one of these groups.
+    if (found.size > 0) for (const row of all) if (groups.has(row.group)) found.add(row);
     for (const { group } of found) groups.add(group);
     return [...found];
   };
@@ -127,16 +181,43 @@ export async function endProcesses({ shell, mark, left }: EndRequest): Promise<P
   for (const step of steps) {
     owned = await find(rows);
     if (owned.length === 0) return [];
-    for (const { pid } of owned) {
-      signal(pid, step.signal);
-      // A program that was paused with Ctrl+Z receives nothing until it goes on.
-      if (step.signal !== "SIGKILL") signal(pid, "SIGCONT");
-    }
-    for (const end = Date.now() + step.wait; Date.now() < end && owned.some(({ pid }) => isAlive(pid)); ) await sleep(50);
+    const others = owned.filter(({ pid }) => pid !== keeper);
+    // The keeper goes last. Until then, everything that is attached to the terminal can be found.
+    const isForced = step.signal === "SIGKILL";
+    await signalAll(isForced ? owned : others, step);
+    rows = await listProcesses();
+    if (!rows) return undefined;
+    if (isForced || keeper === undefined) continue;
+    owned = await find(rows);
+    if (owned.some(({ pid }) => pid !== keeper)) continue;
+    await signalAll(owned, byForce[0]!);
     rows = await listProcesses();
     if (!rows) return undefined;
   }
   return find(rows);
+}
+
+/** Ends these programs only. Resolves to those that still run, or to undefined when that cannot be known. */
+export async function endPrograms(programs: readonly ProcessRow[], steps: readonly Step[]): Promise<ProcessRow[] | undefined> {
+  let left = [...programs];
+  for (const step of steps) {
+    const rows = await listProcesses();
+    if (!rows) return undefined;
+    left = stillRunning(left, rows);
+    if (left.length === 0) return [];
+    await signalAll(left, step);
+  }
+  const rows = await listProcesses();
+  return rows && stillRunning(left, rows);
+}
+
+async function signalAll(rows: readonly ProcessRow[], step: Step) {
+  for (const { pid } of rows) {
+    signal(pid, step.signal);
+    // A program that was paused with Ctrl+Z receives nothing until it goes on.
+    if (step.signal !== "SIGKILL") signal(pid, "SIGCONT");
+  }
+  for (const end = Date.now() + step.wait; Date.now() < end && rows.some(({ pid }) => isAlive(pid)); ) await sleep(50);
 }
 
 function signal(pid: number, name: NodeJS.Signals) {

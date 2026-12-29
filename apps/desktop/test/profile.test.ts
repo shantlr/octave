@@ -62,6 +62,8 @@ test("a launch needs complete and valid settings", () => {
   const valid = { profile: profile("a"), launchId: "l", branch: "main", scenario: "empty", hidden: true };
   expect(parseLaunch(JSON.stringify(valid))).toEqual(valid);
   for (const memory of [{}, { isCapturing: false, backgroundTokens: 100_000 }]) expect(parseLaunch(JSON.stringify({ ...valid, memory }))).toEqual({ ...valid, memory });
+  const terminalShell = { file: "/bin/bash", args: ["-i"] };
+  expect(parseLaunch(JSON.stringify({ ...valid, terminalShell }))).toEqual({ ...valid, terminalShell });
   const invalid = [
     undefined,
     "{",
@@ -74,6 +76,8 @@ test("a launch needs complete and valid settings", () => {
       { ...valid, memory: "capture" },
       { ...valid, memory: { backgroundTokens: -1 } },
       { ...valid, memory: { isCapturing: "all" } },
+      { ...valid, terminalShell: "/bin/bash" },
+      { ...valid, profile: { ...valid.profile, kind: "development" }, terminalShell },
       { ...valid, rendererUrl: "http://127.0.0.1:1234/" },
       { ...valid, profile: { ...valid.profile, kind: "development" }, rendererUrl: "https://example.com/" },
       { ...valid, profile: { ...valid.profile, kind: "personal" } },

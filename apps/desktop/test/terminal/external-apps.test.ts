@@ -14,7 +14,7 @@ async function createApps(...installed: string[]) {
   for (const name of installed) mkdirSync(join(folder, name));
   const launches: string[][] = [];
   const options = {
-    resolve: world.resolve,
+    resolve: world.resolveImplementation,
     folders: [folder],
     platform: "darwin" as const,
     readBundleId: (app: string) => Promise.resolve(ids[basename(app)]),

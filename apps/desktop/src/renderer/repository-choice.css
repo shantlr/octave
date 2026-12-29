@@ -1,0 +1,6 @@
+.repository-choice { display: flex; gap: 4px; min-width: 0; max-width: 100%; padding: 3px; border-radius: 10px; background: #f3f4fa; overflow: auto; }
+.repository-choice label { position: relative; cursor: pointer; }
+.repository-choice input { position: absolute; opacity: 0; width: 1px; margin: 0; }
+.repository-choice span { display: flex; align-items: center; gap: 6px; padding: 5px 11px; font-size: 13px; font-weight: 550; color: var(--sub); white-space: nowrap; border-radius: 7px; }
+.repository-choice input:checked + span { color: var(--accent); background: var(--paper); box-shadow: 0 1px 4px #20213922; }
+.repository-choice input:focus-visible + span { outline: 2px solid var(--accent); }

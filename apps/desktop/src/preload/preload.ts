@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { channels, type Command, type CommandResults, type OctaveBridge, type UpdateState, type WorkspaceEvent } from "@octave/contracts";
+import { createTerminalBridge } from "./terminal.ts";
 
 function send<Type extends Command["type"]>(command: Extract<Command, { type: Type }>): Promise<CommandResults[Type]> {
   return ipcRenderer.invoke(channels.command, command);
@@ -168,3 +169,4 @@ const bridge: OctaveBridge = {
 };
 
 contextBridge.exposeInMainWorld("octave", bridge);
+contextBridge.exposeInMainWorld("octaveTerminal", createTerminalBridge(ipcRenderer));

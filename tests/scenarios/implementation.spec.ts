@@ -1093,7 +1093,7 @@ test("each header button shows its shortcut, which opens and closes the same pan
   await expect(octave.reply.last()).toHaveText("The price is fixed.");
 
   const pane = page.locator(".right-pane > aside");
-  const buttons = [["Goal", "g", "Goal"], ["Memory", "k", "Knowledge"], ["Review", "d", "Review code"]] as const;
+  const buttons = [["Goal", "g", "Goal"], ["Memory", "k", "Knowledge"], ["Review", "d", "Review code"], ["Terminal", "t", "Terminal"]] as const;
   const resize = async (width: number, height: number) => {
     await octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
     await expect.poll(() => page.evaluate<number>("innerWidth")).toBe(width);
@@ -1122,6 +1122,10 @@ test("each header button shows its shortcut, which opens and closes the same pan
       await expect(pane).toHaveAccessibleName(title);
       await paneSettled(page);
     }
+    // The last one is the terminal, which hands on what belongs to Octave.
+    await expect(page.locator(".terminal-screen textarea")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+Shift+d");
+    await expect(pane).toHaveAccessibleName("Review code");
     await page.getByRole("group", { name: "View", exact: true }).getByRole("button").first().focus();
     await page.keyboard.press("ControlOrMeta+Shift+d");
     await expect(pane).toHaveCount(0);
@@ -1160,27 +1164,23 @@ test("each header button shows its shortcut, which opens and closes the same pan
     await nothing();
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog")).toHaveCount(0);
-    // The terminal is not in the window yet. Its screen is known by this class.
-    await page.evaluate(`(() => {
-      const screen = document.createElement("div");
-      screen.className = "terminal-screen";
-      screen.tabIndex = 0;
-      document.querySelector(".conversation").append(screen);
-      screen.focus();
-    })()`);
-    await expect(page.locator(".terminal-screen")).toBeFocused();
-    await nothing();
-    await page.evaluate("document.querySelector('.terminal-screen').remove()");
   });
 
-  const inSight = async (names: string[]) => {
+  /** On one line in every size. The labels and keys go together, and then both are in the tooltip. */
+  const inSight = async (names: string[], hasLabels: boolean) => {
     for (const name of names) {
       await expect(button(octave, name)).toBeInViewport({ ratio: 1 });
-      await expect(button(octave, name).locator("kbd")).toBeInViewport({ ratio: 1 });
+      await expect(button(octave, name)).toHaveAttribute("data-tip", new RegExp(`^${name} \\S+`));
+      if (hasLabels) await expect(button(octave, name).locator("kbd")).toBeInViewport({ ratio: 1 });
+      else {
+        await expect(button(octave, name).locator("kbd")).toBeHidden();
+        await expect(button(octave, name).locator("svg")).toBeInViewport({ ratio: 1 });
+      }
     }
+    await expect(page.locator(".conversation > header")).toHaveCSS("height", "60px");
     expect(await page.locator(".conversation > header").evaluate((header: any) => {
       const area = header.getBoundingClientRect();
-      const parts = [...header.querySelectorAll(".title-line, .pane-button, .pane-button kbd")].map((part: any) => part.getBoundingClientRect());
+      const parts = [...header.querySelectorAll("strong, .header-action, .terminal-caret, .header-action kbd")].map((part: any) => part.getBoundingClientRect()).filter(({ width }) => width > 0);
       return header.scrollWidth <= header.clientWidth && parts.every(({ left, right, top, bottom }) => left >= area.left && right <= area.right && top >= area.top && bottom <= area.bottom);
     })).toBe(true);
     expect((await page.locator(".conversation > header strong").boundingBox())!.width).toBeGreaterThanOrEqual(40);
@@ -1189,7 +1189,7 @@ test("each header button shows its shortcut, which opens and closes the same pan
   const sizes = async (suffix: string) => {
     for (const width of [1340, 1000, 860, 760]) {
       await resize(width, 700);
-      await inSight(names);
+      await inSight(names, width === 1340);
       await octave.screenshot(`pane-shortcuts-${width}${suffix}`);
     }
     // Beside the review, the conversation is at its narrowest.
@@ -1197,12 +1197,12 @@ test("each header button shows its shortcut, which opens and closes the same pan
     await button(octave, "Review").click();
     await paneSettled(page);
     await page.mouse.move(0, 0);
-    await inSight(names);
+    await inSight(names, false);
     await octave.screenshot(`pane-shortcuts-beside${suffix}`);
     await button(octave, "Review").click();
     await expect(pane).toHaveCount(0);
   };
-  await test.step("the keys stay in sight at every width", () => sizes(""));
+  await test.step("the buttons stay on one line at every width, with their keys while there is room", () => sizes(""));
 
   await test.step("other systems use Ctrl+Shift", async () => {
     await page.addInitScript("Object.defineProperty(navigator, 'platform', { get: () => 'Win32' })");

@@ -7,9 +7,3 @@ export const until = (check: () => unknown, timeout = 20_000) => vi.waitFor(() =
 
 /** Computed by the shell, so the echo of what was typed never looks like its answer. */
 export const pidIn = (text: string, label = "PID") => Number(new RegExp(`${label}=(\\d+)`).exec(text)?.[1]);
-
-/** The macOS pty helper enters the folder after spawn returns. Wait for the shell before replacing it. */
-export async function waitForShell(view: { type: (text: string) => void; text: () => string }) {
-  view.type("echo ready-$((1+1))\n");
-  await until(() => view.text().includes("ready-2"));
-}

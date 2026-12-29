@@ -25,6 +25,8 @@ export interface Launch {
   memory?: Partial<MemorySettings>;
   /** Only for tests: stands in for the checkout and commit that an installed app was built from. */
   updates?: UpdateSource;
+  /** Only for tests: a shell without the settings of whoever runs them. */
+  terminalShell?: { file: string; args: string[] };
 }
 
 /** Where the installed app came from, and so where its next build comes from. */
@@ -53,7 +55,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates, terminalShell } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -73,6 +75,7 @@ export function parseLaunch(json: string | undefined): Launch {
     ...(agents !== undefined && { agents: parseAgents(agents, kind as ProfileKind) }),
     ...(memory !== undefined && { memory: parseMemory(memory) }),
     ...(updates !== undefined && { updates: parseUpdates(updates, kind as ProfileKind) }),
+    ...(terminalShell !== undefined && { terminalShell: parseShell(terminalShell, kind as ProfileKind) }),
     profile: { id, root, kind: kind as ProfileKind },
     launchId,
     branch,
@@ -101,6 +104,12 @@ function parseUpdates(value: unknown, kind: ProfileKind): UpdateSource {
   const { checkout, revision } = object(value);
   if (kind !== "test" || typeof checkout !== "string" || typeof revision !== "string") throw new LaunchError("The update setting is not valid");
   return { checkout, revision };
+}
+
+function parseShell(value: unknown, kind: ProfileKind) {
+  const { file, args } = object(value);
+  if (kind !== "test" || typeof file !== "string" || !Array.isArray(args) || !args.every((arg) => typeof arg === "string")) throw new LaunchError("The shell setting is not valid");
+  return { file, args };
 }
 
 function parseMemory(value: unknown): Partial<MemorySettings> {

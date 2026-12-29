@@ -1,4 +1,5 @@
 import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, ImplementationReadCommand, InspectCommand, MemorySettings, ReviewReadCommand, ScenarioName, StorageCommand, WorkspaceEvent } from "@octave/contracts";
+import type { TerminalPlaceAnswer, TerminalPlaceQuestion } from "@octave/contracts/terminal";
 import type { StartupErrorCode, Step } from "@octave/core";
 import type { AgentAccess } from "../main/launch.ts";
 
@@ -35,7 +36,10 @@ export interface AgentStats {
 }
 
 /** Everything the main process can ask the core. */
-export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand;
+export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion;
+export interface CoreAnswers extends CommandResults {
+  "terminal.place": TerminalPlaceAnswer;
+}
 
 export type StudioResponse = string | { type: string; data: Uint8Array<ArrayBuffer> } | null;
 
@@ -49,6 +53,6 @@ export type ToCore =
 export type FromCore =
   | { type: "ready" }
   | { type: "failed"; code: StartupErrorCode | "unexpected" }
-  | { type: "result"; id: number; result: CommandResults[CoreQuestion["type"]] | AgentStats | StudioResponse }
+  | { type: "result"; id: number; result: CoreAnswers[CoreQuestion["type"]] | AgentStats | StudioResponse }
   | { type: "error"; id: number; message: string }
   | { type: "event"; event: WorkspaceEvent };

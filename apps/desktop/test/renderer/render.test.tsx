@@ -58,6 +58,7 @@ test("concurrent streams, typing and status changes", async () => {
     disk.set(id, text);
     return { status: "saved" };
   });
+  vi.stubGlobal("octaveTerminal", { onEvent: () => () => {}, getState: async () => [] });
   vi.stubGlobal("octave", {
     onNotification: vi.fn(),
     onPageEscape: () => vi.fn(),

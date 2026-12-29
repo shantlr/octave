@@ -77,10 +77,12 @@ window.addEventListener("keydown", event => {
   const press = readPress(event, isMac);
   if (!press) return;
   const target = event.target instanceof Element ? event.target : document.activeElement ?? document.body;
-  if (belongsElsewhere(target)) return;
+  // Command never belongs to a program in the terminal. On other systems, Control does.
+  const isTerminal = !!target.closest(".terminal-screen");
+  if (belongsElsewhere(target) && !(isTerminal && isMac && press.mod)) return;
   if (!press.mod && navigation.test(event.key) && target.closest("button, a, [role=option], [role=slider], [role=separator]")) return;
   const stack = layers(target);
-  const result = resolve(stack, { ...press, editing: !!target.closest(editing) });
+  const result = resolve(stack, { ...press, editing: !isTerminal && !!target.closest(editing) });
   if (import.meta.env.DEV && sessionStorage.getItem("debugShortcuts")) console.debug(stack.map(layer => layer.name), result.layer?.name, result.reason);
   if (result.reason === "matched") {
     event.preventDefault();

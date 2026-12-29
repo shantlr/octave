@@ -1,18 +1,158 @@
-.terminal-button[aria-pressed="true"] { background: var(--bubble); color: var(--accent); }
+/* The sign of the terminal: an outline at rest, and filled with a blinking cursor while something runs. */
+.terminal-icon path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: fill 160ms ease, stroke 160ms ease; }
+.terminal-live, .terminal-split > .terminal-button.terminal-live { color: var(--accent); }
+.terminal-live .frame { fill: currentColor; }
+.terminal-live .prompt { stroke: var(--paper); }
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-live .cursor { animation: terminal-cursor 1.1s steps(1) infinite; }
+  @keyframes terminal-cursor { 50% { opacity: 0; } }
+}
+
+/* In the sidebar. The turning ring beside it belongs to the agent. */
+.terminal-sign { flex: none; display: flex; }
+.discussion .terminal-sign svg { display: block; width: 20px; height: 20px; }
+.terminal-sign[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-sign { transition: opacity 160ms ease, transform 160ms ease, display 160ms allow-discrete; }
+  .terminal-sign[hidden] { opacity: 0; transform: scale(.7); }
+  @starting-style { .terminal-sign:not([hidden]) { opacity: 0; transform: scale(.7); } }
+}
+
+/* In the header. One button to look, and a small one to start something. */
+.terminal-split { flex: none; display: flex; }
+.terminal-split > button { position: relative; }
+.terminal-split > button:is(:hover, :focus-visible, [aria-pressed="true"], [aria-expanded="true"]) { z-index: 1; }
+.terminal-split > .outline:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { border-color: #c7bcff; background: #f2efff; color: var(--accent); }
+.terminal-split > .terminal-button { border-radius: 8px 0 0 8px; }
+.terminal-split > .terminal-button svg { display: block; }
+.terminal-split > .terminal-button:last-child { border-radius: 8px; }
+.terminal-split > .terminal-caret { width: 24px; min-width: 0; padding: 0; margin-left: -1px; justify-content: center; border-radius: 0 8px 8px 0; }
+.terminal-caret svg { width: 11px; height: 11px; }
+
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #c2c5d6; }
+.dot[data-status="running"] { background: var(--accent); }
+.dot[data-status="passed"] { background: #2f9c7d; }
+.dot[data-status="failed"] { background: #c52e39; }
+
 .terminal-pane { display: flex; flex-direction: column; background: var(--paper); }
 .terminal-pane > header { flex: none; height: 60px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-.terminal-pane h2 { flex: none; font-size: 14px; font-weight: 620; }
-.terminal-pane header small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--sub); }
-.terminal-pane header button { flex: none; }
+.terminal-pane h2 { flex: 1 0 auto; font-size: 14px; font-weight: 620; }
+.terminal-pane > header > .quiet { flex: none; }
+.terminal-pane .repository-choice span { padding: 3px 9px; font-size: 12.5px; }
+
+/* One line, however much is open. New shell and Run stay in reach while the rest scrolls. */
+.tab-line { flex: none; height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--side); }
+.tab-line .quiet { height: 28px; font-size: 13px; font-weight: 550; }
+.tab-strip { position: relative; min-width: 0; display: flex; gap: 3px; padding: 2px; overflow-x: auto; scrollbar-width: none; user-select: none; }
+.new-shell { flex: none; }
+.tab-line .run-button { flex: none; margin-left: auto; color: var(--accent); white-space: nowrap; }
+.run-button svg { width: 11px; height: 11px; }
+.run-button[aria-expanded="true"] { background: #e7e7fd; }
+.tab { flex: none; display: flex; align-items: center; border-radius: 8px; color: var(--sub); }
+.tab:hover { background: var(--bubble); }
+.tab[data-shown] { background: #e7e7fd; color: var(--accent); }
+.tab .pick { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 5px 0 9px; font-size: 12.5px; font-weight: 550; white-space: nowrap; outline-offset: -2px; }
+.tab .quiet { min-width: 24px; width: 24px; padding: 0; color: inherit; outline-offset: -2px; }
+.tab .quiet:hover:enabled { background: #dcddf6; color: var(--accent); }
+.tab .quiet svg { width: 13px; height: 13px; }
+.tab .quiet svg.play { width: 11px; height: 11px; }
+.tab .port { height: 20px; padding: 0 5px; margin-right: 3px; border-radius: 5px; background: var(--paper); color: var(--accent); font: 11.5px ui-monospace, Menlo, monospace; }
+.tab .port:hover { text-decoration: underline; }
+.tab-strip[data-dragging], .tab-strip[data-dragging] button { cursor: grabbing; }
+.tab[data-held] { position: relative; z-index: 1; background: var(--paper); box-shadow: 0 3px 9px #20213930; }
+.tab[data-held][data-shown] { background: #e7e7fd; }
+@media (prefers-reduced-motion: no-preference) {
+  .tab-strip[data-dragging] .tab:not([data-held]) { transition: transform 180ms var(--ease-out); }
+}
+
 /* The padding is outside of what the rows and columns are measured in. */
 .terminal-screen { flex: 1; min-height: 0; min-width: 0; margin: 10px 4px 8px 14px; overflow: hidden; }
-.terminal-notice { flex: none; padding: 8px 16px; font-size: 12px; color: var(--warning); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.terminal-end { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 8px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--sub); }
-.terminal-end .outline { flex: none; color: var(--ink); }
-.terminal-refusal { margin: auto; max-width: 380px; padding: 0 20px 40px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; font-size: 13px; text-align: center; }
-.terminal-refusal p { flex: 1 0 100%; margin-bottom: 8px; color: var(--sub); overflow-wrap: anywhere; }
+.terminal-problem { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 16px; font-size: 13px; color: var(--warning); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.terminal-problem span { flex: 1; min-width: 0; }
+.terminal-empty { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 8px; padding: 18vh 20px 0; font-size: 13px; }
+.terminal-empty p { flex-basis: 100%; color: var(--sub); text-align: center; }
 
-.app:has(> .terminal-pane) > .conversation { min-width: 320px; }
+.run-menu { width: min(330px, 100vw - 20px); padding: 6px; margin: 5px 0; position-area: bottom span-left; position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline; font-size: 13px; font-weight: 400; color: var(--ink); white-space: nowrap; }
+.run-menu > input { width: 100%; height: 32px; padding: 0 10px; border: 1px solid #d9daea; border-radius: 8px; }
+.run-menu .results { max-height: min(290px, 45vh); margin: 5px 0; overflow: auto; }
+.run-menu p { padding: 8px 10px; color: var(--sub); }
+.run-menu .item { width: 100%; height: 32px; display: flex; align-items: center; gap: 12px; padding: 0 10px; text-align: left; outline-offset: -2px; }
+.run-menu .item span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.run-menu .item em { flex: none; margin-left: -6px; font-style: normal; font-size: 12px; color: var(--accent); }
+.run-menu .item code { flex: 1 1 0; min-width: 40px; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 12px ui-monospace, Menlo, monospace; color: var(--sub); }
+.run-menu .item.add { color: var(--accent); font-weight: 550; }
+.run-menu .item.add:hover { background: var(--bubble); }
+.run-menu .result { position: relative; display: flex; border-radius: 8px; }
+.run-menu .result:is(:hover, [data-active], :focus-within) { background: var(--bubble); }
+/* Lies over the end of the command, so nothing moves when it appears. */
+.run-menu .edit { position: absolute; right: 3px; top: 2px; padding: 0 7px; opacity: 0; font-size: 12px; font-weight: 550; background: var(--bubble); box-shadow: -10px 0 8px var(--bubble); }
+.run-menu .result:is(:hover, [data-active], :focus-within) .edit { opacity: 1; }
+.run-menu .edit:hover:enabled { background: #dcddf6; color: var(--accent); }
+
+.dialog:is(.command-editor, .port-dialog) { width: 480px; padding: 24px 26px 20px; }
+.command-editor small, .port-dialog small { display: block; font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--sub); }
+.dialog.command-editor > .lead { margin-bottom: 14px; }
+.command-editor .mono { font: 13px ui-monospace, Menlo, monospace; }
+.command-editor .pair { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
+.command-editor :is(.pair, .command-input) label { display: block; margin-top: 12px; font-size: 13px; font-weight: 580; }
+.command-editor :is(.pair, .command-input) input { display: block; height: 38px; margin-top: 6px; font-weight: 400; }
+.command-editor .hint { margin-top: 6px; }
+.command-input { position: relative; }
+.command-input .scripts { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; max-height: 214px; padding: 5px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 10px 34px #20213924; }
+.command-input .scripts[hidden] { display: none; }
+.command-input .scripts > small { padding: 4px 9px; font-weight: 600; }
+.command-input .script { display: flex; align-items: center; gap: 14px; height: 31px; padding: 0 9px; border-radius: 8px; cursor: pointer; font: 12.5px ui-monospace, Menlo, monospace; }
+.command-input .script:is(:hover, [aria-selected="true"]) { background: var(--bubble); }
+.command-input .script span { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-input .script b { color: var(--accent); font-weight: 600; }
+.command-input .script i { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-style: normal; font-size: 12px; color: var(--sub); }
+
+.port-box { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.port-box .pass { padding: 12px 14px; background: var(--side); }
+.port-box .check { display: flex; gap: 10px; font-size: 13px; font-weight: 580; cursor: pointer; }
+.port-box .check .round-checkbox { align-self: flex-start; margin-top: 2px; }
+.port-box .variable { display: flex; white-space: nowrap; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 7px; font-size: 13px; font-weight: 580; }
+.command-editor .port-box .variable input { width: 170px; height: 32px; }
+.port-box .pass .command-fold > div { padding-left: 26px; }
+.port-box .pass code { font: 12px ui-monospace, Menlo, monospace; }
+.port-box .pass button { padding: 0; color: var(--accent); font-weight: 600; }
+.port-box .mode { padding: 12px 14px; border-top: 1px solid var(--line); }
+.port-box .mode[data-chosen] { background: #f8f8ff; }
+.port-box .mode > label { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; font-weight: 580; cursor: pointer; }
+.port-box .mode > label input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.port-box .busy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 0 26px; font-size: 13px; }
+.port-box .busy small { flex-basis: 100%; }
+.port-box .busy .repository-choice span { padding: 3px 9px; font-size: 12.5px; }
+
+.command-editor .env { margin-top: 18px; font-size: 13px; }
+.command-editor .env b { font-weight: 580; }
+.command-editor .variable-fields { display: flex; align-items: center; gap: 6px; padding-top: 6px; }
+.command-editor .variable-row .variable-fields input { flex: 2; min-width: 0; height: 34px; }
+.command-editor .variable-row .variable-fields input + input { flex: 3; }
+.command-editor .add-variable { margin: 4px 0 2px -8px; padding: 0 8px; font-size: 13px; font-weight: 550; color: var(--accent); }
+.command-editor .runs-as { margin-top: 16px; padding: 9px 12px; border-radius: 9px; background: var(--side); }
+.command-editor .runs-as code { display: block; font: 12px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.command-editor .problem { padding-top: 12px; }
+.command-editor footer .quiet.danger { color: #a62334; }
+
+.port-dialog h2 { margin-right: 34px; }
+.port-dialog .holder { margin: 14px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--side); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.port-dialog p { font-size: 13px; }
+.port-dialog p + p { margin-top: 8px; }
+
+.command-fold { display: grid; grid-template-rows: 1fr; }
+.command-fold > div { min-width: 0; min-height: 0; overflow: clip; overflow-clip-margin: 4px; }
+.command-fold[inert] { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .command-fold { transition: grid-template-rows 220ms var(--ease-out), opacity 160ms ease, visibility 220ms; }
+  .command-input .scripts { transition: opacity 140ms ease, transform 140ms ease, display 140ms allow-discrete; }
+  .command-input .scripts[hidden] { opacity: 0; transform: translateY(-4px); }
+  @starting-style {
+    .command-input .scripts:not([hidden]) { opacity: 0; transform: translateY(-4px); }
+    /* What is there when the dialog opens comes with it. */
+    .command-editor[open] .variable-row { grid-template-rows: 0fr; opacity: 0; }
+  }
+}
 
 .menu .open-in-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .open-in p { max-width: 260px; padding: 8px 10px; font-size: 12px; color: var(--warning); overflow-wrap: anywhere; }
