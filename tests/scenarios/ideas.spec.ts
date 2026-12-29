@@ -338,8 +338,14 @@ test("notes start a discussion once, stay after it closes, and start a new one a
     await expect(voice).toBeChecked();
     await expect(note(octave)).toHaveValue("Phone approvals\n\nOnly when an agent is blocked.");
     await page.getByRole("checkbox", { name: "Select Phone approvals" }).check();
+    const discuss = button(octave, "Discuss selected");
+    // While a note is open, the keys only finish that note, wherever the focus is.
+    await expect(discuss).not.toHaveAttribute("aria-keyshortcuts");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(note(octave)).toHaveCount(0);
+    await expect(discuss).toHaveAttribute("aria-keyshortcuts", /Enter$/);
     await octave.screenshot("56-selected");
-    await button(octave, "Discuss selected").dblclick();
+    for (let press = 0; press < 2; press += 1) await page.keyboard.press("ControlOrMeta+Enter");
     await expect(bubbles(octave)).toHaveText(["Voice commands\n\n---\n\nPhone approvals\n\nOnly when an agent is blocked.\n\n---\n\nHelp me explore these ideas together."]);
     expect((await octave.controlAgent({ type: "stats" })).connections).toBe(connections + 2);
     const { discussions, ideas, runs } = await workspace(octave);
@@ -528,7 +534,8 @@ test("messages that put something off become suggestions to review", async ({ la
   await expect(suggestions(again).getByRole("checkbox")).toHaveCount(3);
   for (const name of ["Show the cost per project", "A printable summary", "Group notes by theme"]) await suggestion(again, name).getByRole("checkbox").check();
   await again.screenshot("60-save-three");
-  await suggestions(again).getByRole("button", { name: "Save 3 ideas" }).click();
+  await expect(suggestions(again).getByRole("button", { name: "Save 3 ideas" })).toHaveAttribute("aria-keyshortcuts", /Enter$/);
+  await again.page.keyboard.press("ControlOrMeta+Enter");
   await expect(suggestions(again).getByText("3 ideas saved to Inbox.")).toBeVisible();
   await expect(suggestions(again).getByText("Nothing to review.")).toBeVisible();
   await button(again, /^Inbox/).click();

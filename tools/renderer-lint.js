@@ -7,6 +7,25 @@ function isCheckbox(attribute) {
   return typeof type === "string" && type.toLowerCase() === "checkbox";
 }
 
+/** Primary buttons that submit nothing, by file. Each entry is a part of the button's source. */
+export const submitsNothing = {
+  "app.tsx": ["Create your first project", "Show projects"],
+  "completion/completion-bar.tsx": ["Squash and merge…", "Merge<span>into {name}</span>"],
+  "completion/outcome.tsx": ["Check again", "Retry cleanup"],
+  "conversation/message-thread.tsx": ["Allow once", "Allow for session"],
+  "conversation/pane-button.tsx": ["header-action pane-button"],
+  "handoff/suggestions-panel.tsx": ["Add all"],
+  "ideas/ideas-view.tsx": ["New idea"],
+  "implementation/implementation-view.tsx": ["nameChoice(choice, implementation)"],
+  "implementation/process-warning.tsx": ["View {count}"],
+  "markdown.tsx": ["Open in browser"],
+  "session-selection.tsx": ["Close {count} sessions"],
+  "studio/studio.tsx": ["Ask for a mockup", "Approve ${label}"],
+  "updates/updates-page.tsx": ["Rebuild &amp; Restart"],
+};
+
+const renderer = "/apps/desktop/src/renderer/";
+
 export default {
   meta: { name: "octave" },
   rules: {
@@ -20,6 +39,23 @@ export default {
               parent.type === "FunctionDeclaration" && parent.id?.name === "Checkbox"
             )) return;
             context.report({ node, message: "Use Checkbox from apps/desktop/src/renderer/controls.tsx." });
+          },
+        };
+      },
+    },
+    "submit-button": {
+      create(context) {
+        const path = context.filename.replaceAll("\\", "/");
+        const allowed = submitsNothing[path.slice(path.lastIndexOf(renderer) + renderer.length)] ?? [];
+        return {
+          JSXElement(node) {
+            const { name, attributes } = node.openingElement;
+            if (name.name !== "button") return;
+            const className = attributes.find(attribute => attribute.name?.name === "className");
+            if (!className || !/(?<![\w.-])primary(?![\w-])/.test(context.sourceCode.getText(className))) return;
+            const source = context.sourceCode.getText(node);
+            if (allowed.some(part => source.includes(part))) return;
+            context.report({ node: node.openingElement, message: "Use SubmitButton from apps/desktop/src/renderer/ui/submit-button.tsx, which adds Cmd+Enter and shows it. If this button submits nothing, add it to submitsNothing in tools/renderer-lint.js." });
           },
         };
       },

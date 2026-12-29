@@ -3,7 +3,7 @@ import { Popover } from "../ui/popover.tsx";
 import type { Discussion } from "@octave/contracts";
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Icon } from "../controls.tsx";
-import { sendKey } from "../shortcuts.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { notesAround } from "./ideas-state.ts";
 import { NoteEditor } from "./note-editor.tsx";
 import type { Capture as CapturedNote, IdeasControl } from "./use-ideas.ts";
@@ -125,9 +125,9 @@ function Capture({ discussion, control, disabled, message }: CaptureProps) {
             {({ text, status, submit }) => (
               <footer>
                 {status}
-                <button type="button" className="primary" disabled={text.trim() === ""} onClick={submit}>
-                  Done <kbd>{sendKey}</kbd>
-                </button>
+                <SubmitButton type="button" disabled={text.trim() === ""} onClick={submit}>
+                  Done
+                </SubmitButton>
               </footer>
             )}
           </NoteEditor>

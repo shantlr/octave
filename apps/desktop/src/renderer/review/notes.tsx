@@ -1,6 +1,6 @@
 import { describeLines, maxMessageLength, type CodeComment, type CodeCommentState } from "@octave/contracts";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { isSendShortcut, sendKey } from "../shortcuts.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { commentStates, sideNames } from "./review-text.ts";
 
 /** Unfinished words are kept this long after the last key. */
@@ -274,11 +274,6 @@ function Editor({ comment, notes, state, isDetached }: CommentProps) {
           setText(target.value);
           notes.write(target.value);
         }}
-        onKeyDown={(event) => {
-          if (!isSendShortcut(event)) return;
-          event.preventDefault();
-          if (!event.repeat && canAdd) void notes.add();
-        }}
         onCopy={(event) => {
           const { selectionStart, selectionEnd } = event.currentTarget;
           // Nothing is selected in the note, so the marked lines are what the person means.
@@ -292,9 +287,7 @@ function Editor({ comment, notes, state, isDetached }: CommentProps) {
         <button type="button" className="quiet" onClick={() => void notes.cancel()}>
           Cancel <kbd>Esc</kbd>
         </button>
-        <button className="primary" disabled={!canAdd}>
-          {comment.isAdded ? "Update comment" : "Add to draft"} <kbd>{sendKey}</kbd>
-        </button>
+        <SubmitButton disabled={!canAdd}>{comment.isAdded ? "Update comment" : "Add to draft"}</SubmitButton>
       </footer>
     </form>
   );

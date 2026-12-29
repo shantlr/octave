@@ -1,6 +1,7 @@
 import type { RunningProcess } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Dialog } from "../controls.tsx";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import "./process-warning.css";
 
 function duration(seconds: number | null) {
@@ -116,9 +117,9 @@ export function ProcessWarning({ id, disabled }: { id: string; disabled: boolean
       <nav className="answers">
         <button type="button" className="outline" onClick={close}>Close</button>
         {retry}
-        {rows && <button type="button" className="primary" disabled={disabled || busy} onClick={() => void end()}>
+        {rows && <SubmitButton type="button" disabled={disabled || busy} onClick={() => void end()}>
           {count === 1 ? "End process" : count === 2 ? "End both processes" : `End all ${count} processes`}
-        </button>}
+        </SubmitButton>}
       </nav>
     </Dialog>}
   </section>;

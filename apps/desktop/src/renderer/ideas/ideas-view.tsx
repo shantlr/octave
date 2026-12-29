@@ -2,8 +2,9 @@ import type { WorkspaceData } from "../workspace-state.ts";
 import { ideaTitle, matchesSearch, type Idea, type Project } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
-import { ariaKeys, isMac, label, send, sendKey } from "../shortcuts.ts";
+import { ariaKeys, label } from "../shortcuts.ts";
 import { useShortcuts } from "../ui/keys.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { notesOf, pendingOf } from "./ideas-state.ts";
 import { DiscussionLink, Sources } from "./links.tsx";
 import { Suggestions } from "./suggestions.tsx";
@@ -111,9 +112,9 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
             <button className="outline" disabled={coreStopped || text.trim() === ""} onClick={() => void control.start(project.id, [openId])}>
               Start discussion
             </button>
-            <button className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={coreStopped || text.trim() === ""} onClick={submit}>
-              Done <kbd aria-hidden>{isMac ? "⌘↵" : sendKey}</kbd>
-            </button>
+            <SubmitButton anywhere disabled={coreStopped || text.trim() === ""} onClick={submit}>
+              Done
+            </SubmitButton>
           </div>
         )}
       </NoteEditor>
@@ -218,9 +219,10 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
                       Clear
                     </button>
                     {/* In the order of the list, which is the order on screen. */}
-                    <button className="primary" disabled={coreStopped} onClick={() => void control.start(project.id, checked.map(({ id }) => id))}>
+                    {/* While a note is open, the keys belong to its Done. They must never start a discussion by surprise. */}
+                    <SubmitButton anywhere shortcut={!openId} disabled={coreStopped} onClick={() => void control.start(project.id, checked.map(({ id }) => id))}>
                       Discuss selected
-                    </button>
+                    </SubmitButton>
                   </div>
                 )}
               </footer>

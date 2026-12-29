@@ -2,7 +2,8 @@ import { maxNoteLength, type Discussion } from "@octave/contracts";
 import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import "./session-notes.css";
 import { Icon } from "./controls.tsx";
-import { ariaKeys, label, noteKey, send } from "./shortcuts.ts";
+import { ariaKeys, label, noteKey } from "./shortcuts.ts";
+import { SubmitButton } from "./ui/submit-button.tsx";
 import { Popover } from "./ui/popover.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
 
@@ -121,7 +122,6 @@ function NoteEditor({ popover, opening, stopped, onClosed }: { popover: RefObjec
       className="note-editor"
       role="dialog"
       aria-label="Session note"
-      shortcuts={[{ ...send, editing: true, disabled: !canSave, run: () => void save(text) }]}
       onBeforeToggle={({ newState }) => { if (newState === "closed") keepText(); }}
       onToggle={({ newState }) => { if (newState === "closed") onClosed(); }}
     >
@@ -131,7 +131,7 @@ function NoteEditor({ popover, opening, stopped, onClosed }: { popover: RefObjec
       <footer>
         {saved && <button type="button" className="remove" disabled={stopped} onClick={() => void save("")}>Remove</button>}
         <button type="button" className="cancel" onClick={close}>Cancel</button>
-        <button type="button" className="save" aria-keyshortcuts={ariaKeys(send)} disabled={!canSave} onClick={() => void save(text)}>Save</button>
+        <SubmitButton type="button" className="save" disabled={!canSave} onClick={() => void save(text)}>Save</SubmitButton>
       </footer>
     </Popover>
   );

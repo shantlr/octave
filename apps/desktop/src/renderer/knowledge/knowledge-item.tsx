@@ -1,7 +1,7 @@
 import { maxKnowledgeLength, type KnowledgeEdit, type KnowledgeItem, type MemoryResults, type Project } from "@octave/contracts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Menu } from "../controls.tsx";
-import { isSendShortcut, sendKey } from "../shortcuts.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import type { Correction } from "./use-knowledge.ts";
 import { kindOf, scopeOf } from "./words.ts";
 
@@ -90,13 +90,9 @@ function CorrectionForm({ item, correction, actions: { projects, disabled, onCor
         value={correction.text}
         onChange={({ target }) => onCorrection({ ...correction, text: target.value })}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            onLeave();
-          }
-          if (!isSendShortcut(event)) return;
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
           event.preventDefault();
-          if (!event.repeat) void submit();
+          onLeave();
         }}
       />
       <small>{scopeOf(item, projects).reach}</small>
@@ -104,9 +100,7 @@ function CorrectionForm({ item, correction, actions: { projects, disabled, onCor
         <button type="button" className="quiet" onClick={onLeave}>
           Cancel
         </button>
-        <button className="primary" disabled={!canSave}>
-          Save <kbd>{sendKey}</kbd>
-        </button>
+        <SubmitButton disabled={!canSave}>Save</SubmitButton>
       </div>
     </form>
   );

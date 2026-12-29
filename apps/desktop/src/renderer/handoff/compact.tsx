@@ -1,5 +1,5 @@
 import type { WorkspaceData } from "../workspace-state.ts";
-import { send, ariaKeys } from "../shortcuts.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type Discussion } from "@octave/contracts";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
@@ -154,7 +154,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
   return <Dialog label="Handoff" className="compact-brief" isChanged={editing} onClose={() => {
     if (editing) cancel();
     else if (!pending && !starting) onClose();
-  }} pickers shortcuts={[{ ...send, editing: true, run: submit }]}>
+  }} pickers>
     <header>
       <strong>Handoff</strong>
       {repositoryName && <small title={"New worktree from " + repositoryName}><svg width="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="4" r="2"/><path d="M5 6v8M15 6c0 7-10 2-10 8"/></svg>{repositoryName}</small>}
@@ -193,9 +193,9 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
       {busy ? <><small>Drafting…</small><button className="quiet" disabled={drafting.isStarting || latest?.status === "stopping"} onClick={() => void drafting.stop()}>Stop</button></> : <>
         {canTellMockups && <small className="handoff-summary" role="status" aria-label="Goes to Implementation">{summaryOf(approved.length)}</small>}
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}
-        <button ref={submitButton} className="primary" aria-describedby={isBlockedByQuestions ? noticeId : undefined} aria-keyshortcuts={ariaKeys(send)} disabled={cannotSubmit} onClick={submit}>
-          {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : configure && !ready ? "Approve & configure" : canTellMockups && approved.length === 0 ? "Start with brief only" : ready ? "Start implementation" : "Approve & start"}<kbd aria-hidden>⌘↵</kbd>
-        </button>
+        <SubmitButton ref={submitButton} aria-describedby={isBlockedByQuestions ? noticeId : undefined} disabled={cannotSubmit} onClick={submit}>
+          {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : configure && !ready ? "Approve & configure" : canTellMockups && approved.length === 0 ? "Start with brief only" : ready ? "Start implementation" : "Approve & start"}
+        </SubmitButton>
       </>}
     </footer>
   </Dialog>;

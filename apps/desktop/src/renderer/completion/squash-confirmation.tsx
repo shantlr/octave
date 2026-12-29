@@ -2,6 +2,7 @@ import type { MergePreview } from "@octave/contracts";
 import { useEffect, useId, useState } from "react";
 import { Dialog } from "../controls.tsx";
 import { GenerationField } from "../ui/generation-field.tsx";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import type { Confirmation } from "./completion-rules.ts";
 import { useSquashMessage } from "./squash-message.ts";
 import { UncommittedEdits } from "./uncommitted-edits.tsx";
@@ -58,7 +59,7 @@ export function SquashConfirmation({ discussionId, name, preview, confirmation, 
         </div>
         <footer>
           <button type="button" className="outline" autoFocus onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={!canConfirm}><span>Squash into {name}</span></button>
+          <SubmitButton disabled={!canConfirm}><span>Squash into {name}</span></SubmitButton>
         </footer>
       </form>
     </Dialog>

@@ -3,6 +3,7 @@ import { briefDesigns, briefFileName, type BriefRevision } from "@octave/contrac
 import { StartedFrom } from "../implementation/started-from.tsx";
 import "../implementation/implementation.css";
 import { Select } from "../select.tsx";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import type { Designs } from "../studio/studio-state.ts";
 import { PreviewPage } from "../studio/preview.tsx";
 import { useApprovedMockup } from "../implementation/use-approved-mockup.ts";
@@ -51,9 +52,9 @@ export function ReadyPanel({ revisions, revision, workspace, designs, status, is
         <button className="outline" onClick={() => onCopy(markdown)}>
           Copy Markdown
         </button>
-        <button className="primary" onClick={() => onImplement(revision)}>
+        <SubmitButton onClick={() => onImplement(revision)}>
           Implement now
-        </button>
+        </SubmitButton>
       </footer>
     </>
   );

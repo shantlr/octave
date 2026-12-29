@@ -1,4 +1,5 @@
 import { Checkbox } from "../controls.tsx";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { matchesSearch, type IdeaSuggestion, type Project } from "@octave/contracts";
 import { useState } from "react";
@@ -16,6 +17,7 @@ interface SuggestionsProps {
 /** What messages of this project put off. Nothing is saved until someone chooses it. */
 export function Suggestions({ project, workspace, control, coreStopped, search }: SuggestionsProps) {
   const [status, setStatus] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
   const all = workspace.ideas.suggestions.filter(({ projectId, status }) => projectId === project.id && status !== "saved");
   /** Dismissed before this list opened. One that is dismissed now keeps its place, with an undo. */
   const [earlier, setEarlier] = useState(() => new Set(all.filter((suggestion) => suggestion.status === "dismissed").map(({ id }) => id)));
@@ -42,8 +44,11 @@ export function Suggestions({ project, workspace, control, coreStopped, search }
     }
   };
   const save = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
     const items = chosen.map(({ id }) => ({ suggestionId: id, ideaId: `idea-${crypto.randomUUID()}` }));
     if (await attempt(window.octave.ideas.saveSuggestions(project.id, items), `${items.length} ${items.length === 1 ? "idea" : "ideas"} saved to Inbox.`)) control.unchoose(items.map(({ suggestionId }) => suggestionId));
+    setIsSaving(false);
   };
 
   return (
@@ -82,9 +87,9 @@ export function Suggestions({ project, workspace, control, coreStopped, search }
       </div>
       <footer>
         <span role="status">{status || `${chosen.length} selected`}</span>
-        <button type="button" className="primary" disabled={coreStopped || chosen.length === 0} onClick={() => void save()}>
+        <SubmitButton type="button" anywhere disabled={coreStopped || isSaving || chosen.length === 0} onClick={() => void save()}>
           {chosen.length < 2 ? "Save idea" : `Save ${chosen.length} ideas`}
-        </button>
+        </SubmitButton>
       </footer>
     </section>
   );

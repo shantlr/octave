@@ -13,9 +13,8 @@ import { Markdown } from "../markdown.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import { formatAge } from "../quota-text.ts";
 import { RightPane } from "../right-pane.tsx";
-import { ariaKeys, isSendShortcut, send, sendKey } from "../shortcuts.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
-import { useShortcuts } from "../ui/keys.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import type { BriefControl } from "./use-brief.ts";
 import "./brief.css";
 
@@ -80,7 +79,6 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
   };
 
   const canHandOff = !brief.plan && text !== "" && !edit && !coreStopped;
-  useShortcuts("workspace", canHandOff ? [{ ...send, run: onHandoff }] : []);
 
   const state = isPast ? `As of ${new Date(shown.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`
     : isApproved ? `Ready ${lastRevision!.number} · Approved`
@@ -98,9 +96,9 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
         {!isPast && lastByAgent && <button type="button" className="quiet" aria-pressed={shown !== undefined} disabled={edit !== undefined} onClick={() => change(id, { updateId: shown ? undefined : lastByAgent.id })}>Changes</button>}
         {edit && <button type="button" className="quiet" disabled={saving} onClick={() => change(id, { edit: undefined })}>Cancel</button>}
         {!isPast && (
-          <button type="button" className="quiet" disabled={isLocked || (edit !== undefined && !edit.text.trim())} onClick={() => (edit ? void save() : change(id, { updateId: undefined, edit: { text, agentVersion: brief.agentVersion, problem: "" } }))}>
+          <SubmitButton type="button" className="quiet" shortcut={edit !== undefined} disabled={isLocked || (edit !== undefined && !edit.text.trim())} onClick={() => (edit ? void save() : change(id, { updateId: undefined, edit: { text, agentVersion: brief.agentVersion, problem: "" } }))}>
             {edit ? (saving ? "Saving…" : "Save") : "Edit"}
-          </button>
+          </SubmitButton>
         )}
         <button type="button" className="quiet" aria-label="Close brief" title="Close brief (Esc)" onClick={() => control.close(id)}><Icon name="close" /></button>
       </header>
@@ -116,11 +114,6 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
                 maxLength={maxBriefLength}
                 value={edit.text}
                 onChange={({ target }) => change(id, { edit: { ...edit, text: target.value } })}
-                onKeyDown={(event) => {
-                  if (!isSendShortcut(event)) return;
-                  event.preventDefault();
-                  if (!event.repeat && edit.text.trim()) void save();
-                }}
               />
             </>
           ) : text === "" ? (
@@ -155,9 +148,9 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
           {comments.length > 0 ? (
             <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
           ) : <span>{approved.length === 1 ? "1 design included" : approved.length > 1 && `${approved.length} designs included`}</span>}
-          <button type="button" className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!canHandOff} onClick={() => onHandoff()}>
-            Review handoff <kbd aria-hidden>{sendKey}</kbd>
-          </button>
+          <SubmitButton type="button" anywhere shortcut={!edit} disabled={!canHandOff} onClick={() => onHandoff()}>
+            Review handoff
+          </SubmitButton>
         </footer>
       )}
     </RightPane>

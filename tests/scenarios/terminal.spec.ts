@@ -138,7 +138,8 @@ test("shells open, close and go on while their terminal is hidden", async ({ lab
     await expect(question).toHaveCount(0);
     expect(isAlive(own)).toBe(true);
     await view.tab("Shell").getByRole("button", { name: "Close Shell" }).click();
-    await question.getByRole("button", { name: "Close shell" }).click();
+    await expect(question.getByRole("button", { name: "Keep it open" })).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+Enter");
     await expect(view.tabs).toHaveCount(0);
     await expectGone([own]);
     await expect(view.sign("Agent diagnostics")).toBeHidden();
@@ -255,7 +256,8 @@ test("commands are saved for a repository, and run beside the shell", async ({ l
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(view.editor.getByRole("alert")).toHaveText("Give the command a name.");
     await name.fill("Dev server");
-    await view.editor.getByRole("button", { name: "Save" }).click();
+    await expect(view.editor.getByRole("button", { name: "Save" })).toHaveAttribute("aria-keyshortcuts", /\+Enter$/);
+    await page.keyboard.press("ControlOrMeta+Enter");
     await expect(view.editor).toHaveCount(0);
   });
 
@@ -451,7 +453,8 @@ test("a port that is in use is asked about before anything stops or starts", asy
       await view.tab("Dev").getByRole("button", { name: "Stop Dev" }).click();
       await expect(view.tab("Dev").locator(".dot")).toHaveCount(0);
       await view.run("Dev");
-      await question.getByRole("button", { name: "Stop it and start" }).click();
+      await expect(question.getByRole("button", { name: "Use a free port" })).toBeFocused();
+      await page.keyboard.press("ControlOrMeta+Enter");
       await view.expectText(`Ready on http://localhost:${number}`);
       await expect(question).toHaveCount(0);
       await expect.poll(() => stranger.exitCode ?? stranger.signalCode).not.toBeNull();

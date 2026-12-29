@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Tile } from "./controls.tsx";
 import { ProjectOptions } from "./project-editor.tsx";
 import { RepositoriesField, type RepositoryChoice } from "./review/repositories-field.tsx";
+import { SubmitButton } from "./ui/submit-button.tsx";
 import type { WorkspaceData } from "./workspace-state.ts";
 import "./project-page.css";
 
@@ -100,9 +101,7 @@ export function NewProjectPage({ draft, visit, workspace, coreStopped, onChange,
               <button type="button" className="quiet" onClick={onCancel}>
                 Cancel
               </button>
-              <button className="primary" disabled={!project.name.trim()}>
-                Create project
-              </button>
+              <SubmitButton anywhere disabled={coreStopped || isSaving || !project.name.trim()}>Create project</SubmitButton>
             </footer>
           </fieldset>
         </form>

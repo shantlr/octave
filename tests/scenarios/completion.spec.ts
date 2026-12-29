@@ -106,6 +106,8 @@ async function openReview({ page }: Instance) {
   return page;
 }
 
+const submitKeys = process.platform === "darwin" ? "Meta+Enter" : "Control+Enter";
+
 test("resize the review, cancel, then commit and merge the first edits", async ({ lab, agents }) => {
   test.setTimeout(180_000);
   const root = createShop(lab);
@@ -133,7 +135,20 @@ test("resize the review, cancel, then commit and merge the first edits", async (
   await merge.click();
   const dialog = page.getByRole("dialog", { name: "Commit and merge" });
   await expect(dialog).toContainText("src/price.ts");
+  await expect(button(page, "Cancel")).toBeFocused();
+  await expect(button(dialog, "Commit and merge")).toHaveAttribute("aria-keyshortcuts", submitKeys);
+  await octave.screenshot("commit-and-merge");
   await button(page, "Cancel").click();
+  // The keys that are still down from before the dialog do not confirm it.
+  await page.keyboard.down("ControlOrMeta");
+  await page.keyboard.down("Enter");
+  await merge.click();
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.keyboard.up("ControlOrMeta");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
   expect(head(folder)).toBe(start);
   expect(head(root)).toBe(start);
   expect(git(folder, "diff", "--cached", "--name-only")).toBe("");
@@ -145,14 +160,14 @@ test("resize the review, cancel, then commit and merge the first edits", async (
   expect(git(folder, "show", ":src/price.ts")).toContain("price = 2");
   write(folder, { "src/price.ts": "export const price = 3;\n" });
   await merge.click();
-  await button(page, "Commit and merge").click();
+  await page.keyboard.press("ControlOrMeta+Enter");
   await expect(dialog).toBeVisible();
   expect(head(folder)).toBe(start);
   const consent = dialog.getByRole("checkbox", { name: /Use the working copies/ });
   await expect(consent).toBeFocused();
   await octave.screenshot("mixed-edits-required");
   await consent.check();
-  await button(page, "Commit and merge").click();
+  await page.keyboard.press("ControlOrMeta+Enter");
   await expect(completion(page)).toContainText("Merged into main");
   expect(git(root, "show", "HEAD:src/price.ts")).toContain("price = 3");
   await octave.quit();
@@ -549,7 +564,7 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await warning.getByRole("button", { name: "Close 2 sessions" }).click();
     await expect(warning.getByRole("alert")).toContainText("Work is still running.");
     expect(await closedCount()).toBe(before);
-    await warning.getByRole("button", { name: "Close 2 sessions" }).click();
+    await page.keyboard.press("ControlOrMeta+Enter");
     await expect(parent).toHaveCount(0);
     expect(await closedCount()).toBe(before + 2);
     const notice = page.getByRole("status").filter({ hasText: "Discussion closed." });
@@ -1362,6 +1377,8 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
     await octave.screenshot("squash-02-dialog");
     await message.fill("");
     await expect(confirm).toBeDisabled();
+    await message.press("ControlOrMeta+Enter");
+    await expect(dialog).toBeVisible();
     await message.fill("feat(review): count the lines");
     await button(dialog, "Cancel").click();
     await expect(dialog).toHaveCount(0);
@@ -1499,7 +1516,7 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
 
   await test.step("one commit on top of the destination, with the words on screen", async () => {
     await message.fill("feat(review): display changed lines\n\nPer file.");
-    await confirm.click();
+    await message.press("ControlOrMeta+Enter");
     await expect(completion(page)).toContainText(/Merged into main · \w{7}/);
     await expect(completion(page)).toContainText("The worktree was removed.");
     expect(parentsOf(root)).toEqual([moved]);

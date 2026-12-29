@@ -17,6 +17,7 @@ function SearchPane({ search }: { search: () => void }) {
 }
 ```
 
+- Use `SubmitButton` from `./submit-button.tsx` for the main button of a dialog, popover, form or pane. It owns Cmd+Enter, its hint, its `aria-keyshortcuts` and its disabled state, so nothing else there may bind that key. `shortcut={false}` hands the key to another button of the same place. `anywhere` is for the main action of a page or a pane. `within` names a smaller place, such as a question inside of the sidebar. The lint rule `octave/submit-button` rejects other primary buttons. One that submits nothing goes on the list in `tools/renderer-lint.js`.
 - Import `useShortcuts` from `./keys.ts`. A pane participates while focus is inside it. Unmounting releases its registrations.
 - Use `<Dialog shortcuts={[{ ...find, run: search }]} …>` or the same prop on `Popover`. Open overlays take precedence in native opening order. Each blocks unmatched keys unless it explicitly lists them in `allow={[find]}`. Leave Escape to the browser for ordinary dismissal and focus restoration.
 - Use `useShortcuts("interaction", dragging ? [{ key: "Escape", run: cancel }] : [])` for temporary actions. The newest active interaction precedes the focused workspace pane. Unmatched keys pass through to the next layer.

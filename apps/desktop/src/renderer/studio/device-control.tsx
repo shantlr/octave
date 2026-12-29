@@ -1,7 +1,7 @@
 import { isSamePhoneName, maxPhoneNameLength, maxPhoneSide, type PhoneSize } from "@octave/contracts";
 import { useRef, useState } from "react";
 import { Dialog, Icon, Menu } from "../controls.tsx";
-import { ariaKeys, isMac, send } from "../shortcuts.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
 import { deviceGroups, savedDevice, type Device } from "./devices.ts";
 import "./device.css";
@@ -119,7 +119,6 @@ function SizeDialog({ sizes, disabled, onClose, onSaved }: { sizes: readonly Pho
       isChanged={Object.values(words).some((text) => text !== "")}
       // While it is being saved, nobody could tell whether leaving still stops it.
       onClose={() => isSaving || onClose()}
-      shortcuts={[{ ...send, editing: true, run: () => form.current!.requestSubmit() }]}
       allow={[]}
     >
       <form ref={form} noValidate onSubmit={(event) => {
@@ -136,7 +135,7 @@ function SizeDialog({ sizes, disabled, onClose, onSaved }: { sizes: readonly Pho
         <p>Available in all projects.</p>
         <footer>
           <button type="button" className="outline" onClick={onClose} disabled={isSaving}>Cancel</button>
-          <button className="primary" disabled={isSaving || disabled} aria-keyshortcuts={ariaKeys(send)}>Add &amp; apply <kbd aria-hidden>{isMac ? "⌘" : "Ctrl+"}↵</kbd></button>
+          <SubmitButton disabled={isSaving || disabled}>Add &amp; apply</SubmitButton>
         </footer>
       </form>
     </Dialog>

@@ -48,7 +48,7 @@
 .idea-list-top .primary, .idea-actions .primary { padding-inline: 12px; background: #5844ba; }
 .idea-list .primary kbd { font: inherit; margin-left: 6px; opacity: .82; padding: 0; border: 0; background: none; }
 .idea-list-top .primary { height: 34px; gap: 5px; }
-.idea-list .idea-actions kbd { margin-left: 3px; }
+.idea-list .submit kbd { margin-left: 0; }
 .idea-actions .outline { height: 36px; padding-inline: 12px; color: #5342a5; font-weight: 600; }
 .idea-expand > small { align-self: flex-start; font-size: 12px; }
 .idea-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--sub); }

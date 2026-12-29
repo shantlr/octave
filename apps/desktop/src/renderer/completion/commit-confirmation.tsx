@@ -1,5 +1,6 @@
 import type { MergePreview } from "@octave/contracts";
 import { Dialog } from "../controls.tsx";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { UncommittedEdits } from "./uncommitted-edits.tsx";
 
 interface CommitConfirmationProps {
@@ -25,7 +26,7 @@ export function CommitConfirmation({ branch, name, uncommitted, removesCheckout,
         {uncommitted ? <UncommittedEdits branch={branch} uncommitted={uncommitted} removesCheckout={removesCheckout} /> : <p role="alert">The review changed. Cancel and check it again.</p>}
         <footer>
           <button type="button" className="quiet" autoFocus onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={disabled || !uncommitted}>Commit and merge</button>
+          <SubmitButton disabled={disabled || !uncommitted}>Commit and merge</SubmitButton>
         </footer>
       </form>
     </Dialog>

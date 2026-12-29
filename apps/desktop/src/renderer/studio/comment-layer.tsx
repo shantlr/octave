@@ -4,8 +4,9 @@ import { receiverOf, receiversOf, type ThreadChoice } from "../conversation/thre
 import { Icon } from "../controls.tsx";
 import { Select } from "../select.tsx";
 import "./comments.css";
-import { isSendShortcut, sendKey } from "../shortcuts.ts";
+import { isSendShortcut } from "../shortcuts.ts";
 import { useShortcuts } from "../ui/keys.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { besideBox, pinPlaces } from "./comment-layout.ts";
 import type { Box, Place } from "./inspector-messages.ts";
@@ -304,11 +305,6 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
         if (!isEmpty) onSave();
       }}
       onKeyDown={(event) => {
-        if (isSendShortcut(event)) {
-          event.preventDefault();
-          if (!event.repeat && !isEmpty && !isSaving) onSave();
-          return;
-        }
         // The list of threads closes first.
         if (event.defaultPrevented || isSaving || event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
@@ -360,9 +356,7 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
         <button type="button" className="quiet cancel" title="Throw away what is written (Esc)" disabled={isSaving} onClick={onCancel}>
           Cancel
         </button>
-        <button className="primary" disabled={isSaving || isEmpty}>
-          Send comment <kbd>{sendKey}</kbd>
-        </button>
+        <SubmitButton disabled={isSaving || isEmpty}>Send comment</SubmitButton>
       </footer>
     </form>
   );

@@ -1,5 +1,6 @@
 import { useWorkspaceFields } from "../workspace.ts";
 import { useShortcuts } from "../ui/keys.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion } from "@octave/contracts";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CommentLayer } from "./comment-layer.tsx";
@@ -218,9 +219,7 @@ function Paste({ discussionId, designs, base, control, disabled, pasted }: Scree
         <button type="button" className="quiet" onClick={() => control.leavePaste(discussionId)}>
           Cancel
         </button>
-        <button className="primary" disabled={disabled || html === undefined || isTooLong}>
-          Open preview
-        </button>
+        <SubmitButton disabled={disabled || html === undefined || isTooLong}>Open preview</SubmitButton>
       </footer>
     </form>
   );

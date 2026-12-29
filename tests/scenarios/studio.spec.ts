@@ -68,7 +68,7 @@ async function send(octave: Instance, steps: number) {
 async function paste(octave: Instance, html: string, place?: string | RegExp) {
   await studio(octave).getByRole("textbox", { name: "HTML" }).fill(html);
   if (place) await studio(octave).getByRole("radio", { name: place }).check();
-  await inStudio(octave, "Open preview").click();
+  await studio(octave).getByRole("textbox", { name: "HTML" }).press("ControlOrMeta+Enter");
 }
 
 const versions = (octave: Instance) => studio(octave).getByRole("navigation", { name: "Design versions" }).getByRole("button");
@@ -249,6 +249,9 @@ test("two discussions keep their own designs, panes and drafts, also beside a li
     await studio(octave).getByRole("textbox", { name: "HTML" }).fill("Just words");
     await expect(studio(octave).getByRole("status")).toHaveText("There are no HTML tags in this text.");
     await expect(inStudio(octave, "Open preview")).toBeDisabled();
+    await studio(octave).getByRole("textbox", { name: "HTML" }).press("ControlOrMeta+Enter");
+    await expect(studio(octave).getByRole("textbox", { name: "HTML" })).toHaveValue("Just words");
+    await octave.screenshot("studio-paste-shortcut");
     await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: false });
     await paste(octave, page("Diagnostics one"));
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Diagnostics one");

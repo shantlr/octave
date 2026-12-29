@@ -140,7 +140,7 @@ test("a discussion linked to another project stays one discussion", async ({ lab
   await expect(research).not.toBeChecked();
   await research.check();
   await octave.screenshot("09-links");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+Enter");
   await octave.deliver(6);
   await expect(rows(octave, "Reginald")).toHaveText(["New discussion", "Passenger types"]);
   await expect(rows(octave, "Octave")).toHaveText(["Agent diagnostics", "Passenger types"]);
@@ -344,12 +344,14 @@ test("a decision becomes a brief without the rest of the discussion", async ({ l
   await page.getByRole("button", { name: "Decisions & brief history" }).click();
   await page.getByRole("button", { name: "Add a decision" }).click();
   await page.getByRole("textbox", { name: "Decision", exact: true }).fill("Wrong");
-  await page.getByRole("button", { name: "Add decision" }).click();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await onlyDialog(octave, "Handoff");
   await page.getByRole("button", { name: "Edit decision: Wrong" }).click();
   await page.getByRole("textbox", { name: "Decision", exact: true }).fill("A missing passenger type means adult.");
   await page.getByRole("textbox", { name: "Why" }).fill("Saved bookings stay valid.");
   await octave.screenshot("14-decision");
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByRole("textbox", { name: "Why" }).press("ControlOrMeta+Enter");
+  await onlyDialog(octave, "Handoff");
   await page.getByRole("button", { name: "Add a decision" }).click();
   await page.getByRole("textbox", { name: "Decision", exact: true }).fill("Not meant");
   await page.getByRole("button", { name: "Add decision" }).click();
@@ -929,7 +931,8 @@ const give = (target: Locator, how: "paste" | "drop", name: string, size?: numbe
 /** Everything around the thumbnails stays inside the part of the row that shows. */
 async function expectUnclipped(list: Locator) {
   // A dialog that still opens is a little smaller.
-  await list.evaluate((element) => Promise.all(element.ownerDocument.getAnimations().filter((one: any) => one.effect?.getComputedTiming().iterations !== Infinity).map((one: any) => one.finished.catch(() => {}))));
+  // The fade of the sidebar follows its scroll position, so it never finishes.
+  await list.evaluate((element) => Promise.all(element.ownerDocument.getAnimations().filter((one: any) => one.timeline === element.ownerDocument.timeline && one.effect?.getComputedTiming().iterations !== Infinity).map((one: any) => one.finished.catch(() => {}))));
   const area = (await list.boundingBox())!;
   for (const image of await list.locator(".attachment-image").all()) {
     const { x, y, width, height } = (await image.boundingBox())!;
@@ -1568,6 +1571,7 @@ test("N and C in the menu of a session act on that session, only while the menu 
     await page.keyboard.press("c");
     await expect(confirmation).toContainText("Plan the search");
     await expect(confirmation.getByRole("checkbox", { name: /Rank the results/ })).toBeDisabled();
+    await expect(confirmation.locator("footer .primary")).toHaveAttribute("aria-keyshortcuts", /\+Enter$/);
     await octave.screenshot("session-menu-confirmation");
     await confirmation.getByRole("button", { name: "Cancel" }).click();
     await expect(confirmation).toHaveCount(0);
@@ -1604,13 +1608,13 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
   await expect(confirmation.getByRole("heading")).toHaveText("Close 150 selected sessions?");
   await expect(confirmation).toContainText("5 running child sessions will stay open.");
   await expect(everything).toBeChecked();
-  await expect(total).toHaveText("Close 145 sessions");
+  await expect(total).toHaveText(/^Close 145 sessions/);
   await expect(confirmation.getByRole("button", { name: "Cancel" })).toBeFocused();
   expect(await confirmation.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);
   await octave.screenshot("bulk-children-default");
 
   await everything.uncheck();
-  await expect(total).toHaveText("Close 50 sessions");
+  await expect(total).toHaveText(/^Close 50 sessions/);
   await octave.screenshot("bulk-children-cleared");
   await everything.check();
   await confirmation.getByRole("button", { name: "Review" }).click();
@@ -1620,13 +1624,13 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
   await expect(runningChild).not.toBeChecked();
   await octave.screenshot("bulk-children-review");
   await confirmation.getByRole("checkbox", { name: "Update 2 Open", exact: true }).uncheck();
-  await expect(total).toHaveText("Close 144 sessions");
+  await expect(total).toHaveText(/^Close 144 sessions/);
   await expect(confirmation).toContainText("Include 94 of 95 children");
   await expect(everything).toMatchAriaSnapshot('- checkbox "Include 94 of 95 children" [checked=mixed]');
   await octave.screenshot("bulk-children-excluded");
   await everything.press("Space");
   await expect(everything).toBeChecked();
-  await expect(total).toHaveText("Close 145 sessions");
+  await expect(total).toHaveText(/^Close 145 sessions/);
   await confirmation.getByRole("checkbox", { name: "Update 2 Open", exact: true }).uncheck();
   for (const [width, height] of [[1340, 840], [760, 480], [760, 420]] as const) {
     await page.setViewportSize({ width, height });
@@ -1641,7 +1645,7 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
   await page.setViewportSize({ width: 1340, height: 840 });
 
   await confirmation.getByRole("button", { name: "Hide" }).click();
-  await expect(total).toHaveText("Close 144 sessions");
+  await expect(total).toHaveText(/^Close 144 sessions/);
   // The parts stay below each other in the first frame of the fade.
   const parts = await confirmation.evaluateHandle((node: any) => {
     const tops = () => [...node.children].map(({ offsetTop }) => offsetTop);
@@ -1660,7 +1664,7 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
   await expect(page.locator(".close-selected")).toHaveText("Close 150 sessions");
 
   await page.locator(".close-selected").click();
-  await expect(total).toHaveText("Close 145 sessions");
+  await expect(total).toHaveText(/^Close 145 sessions/);
   await confirmation.getByRole("button", { name: "Review" }).click();
   await confirmation.getByRole("checkbox", { name: "Update 2 Open", exact: true }).uncheck();
   await total.click();
@@ -1686,7 +1690,7 @@ test("bulk close takes collapsed children along and never more than what was sel
     await select("Search");
     await select("Export");
     await page.locator(".close-selected").click();
-    await expect(total).toHaveText("Close 6 sessions");
+    await expect(total).toHaveText(/^Close 6 sessions/);
     await octave.screenshot("bulk-collapsed-before");
     await page.keyboard.press("ControlOrMeta+Enter");
     for (const title of ["Search", "Search one", "Search two", "Export", "Export one", "Export two"]) await expect(row(title)).toHaveCount(0);
@@ -1699,7 +1703,7 @@ test("bulk close takes collapsed children along and never more than what was sel
     await select("Reports one");
     await page.locator(".close-selected").click();
     await expect(confirmation.getByRole("checkbox", { name: "Include 2 child sessions" })).toBeChecked();
-    await expect(total).toHaveText("Close 4 sessions");
+    await expect(total).toHaveText(/^Close 4 sessions/);
     await total.click();
     await expect(row("Import")).toHaveCount(0);
     await expect(page.locator("dialog")).toHaveCount(0);
@@ -2138,6 +2142,7 @@ test.describe("New project page", () => {
         await name.fill(blank);
         await expect(create).toBeDisabled();
         await name.press("Enter");
+        await name.press("ControlOrMeta+Enter");
         await expect(form).toBeVisible();
       }
       expect(await projects.allTextContents()).toEqual(before);
@@ -2209,7 +2214,9 @@ test.describe("New project page", () => {
     await create.scrollIntoViewIfNeeded();
     expect(await page.locator(".project-page").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await octave.screenshot("new-project-narrow");
-    await create.click();
+    // Nothing on the page has the focus.
+    await form.getByRole("heading", { name: "General" }).click();
+    await page.keyboard.press("ControlOrMeta+Enter");
     await expect(projects.filter({ hasText: "Lighthouse" })).toHaveCount(1);
     const saved = await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace().then(({ projects: all, repositories }) => {
       const project = all.find((item) => item.name === "Lighthouse")!;

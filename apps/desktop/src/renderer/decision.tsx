@@ -1,21 +1,29 @@
 import { maxMessageLength, type DecisionRecord } from "@octave/contracts";
 import { useState } from "react";
 import { Dialog } from "./controls.tsx";
+import { SubmitButton } from "./ui/submit-button.tsx";
 
 export interface DecisionDraft {
   record: DecisionRecord;
   isNew: boolean;
 }
 
-export function DecisionDialog({ draft, problem, onSave, onClose }: { draft: DecisionDraft; problem: string; onSave: (decision: DecisionRecord) => void; onClose: () => void }) {
+export function DecisionDialog({ draft, problem, onSave, onClose }: { draft: DecisionDraft; problem: string; onSave: (decision: DecisionRecord) => Promise<void>; onClose: () => void }) {
   const [text, setText] = useState(draft.record.text);
   const [rationale, setRationale] = useState(draft.record.rationale);
+  const [isSaving, setIsSaving] = useState(false);
+  const save = async (decision: DecisionRecord) => {
+    if (isSaving) return;
+    setIsSaving(true);
+    await onSave(decision);
+    setIsSaving(false);
+  };
   return (
     <Dialog label="Decision" className="editor" isChanged={text !== draft.record.text || rationale !== draft.record.rationale} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (text.trim()) onSave({ ...draft.record, text, rationale, status: "active" });
+          if (text.trim()) void save({ ...draft.record, text, rationale, status: "active" });
         }}
       >
         <h2>{draft.isNew ? "Add a decision" : "Decision"}</h2>
@@ -31,13 +39,11 @@ export function DecisionDialog({ draft, problem, onSave, onClose }: { draft: Dec
         <footer>
           <span role="alert">{problem}</span>
           {!draft.isNew && (
-            <button type="button" className="quiet" onClick={() => onSave({ ...draft.record, status: "withdrawn" })}>
+            <button type="button" className="quiet" disabled={isSaving} onClick={() => void save({ ...draft.record, status: "withdrawn" })}>
               Withdraw
             </button>
           )}
-          <button className="primary" disabled={text.trim() === ""}>
-            {draft.isNew ? "Add decision" : "Save changes"}
-          </button>
+          <SubmitButton disabled={isSaving || text.trim() === ""}>{draft.isNew ? "Add decision" : "Save changes"}</SubmitButton>
         </footer>
       </form>
     </Dialog>

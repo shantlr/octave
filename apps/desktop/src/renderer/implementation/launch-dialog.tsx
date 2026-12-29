@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { AgentFields, describeAgent, explainNoAgents, problems } from "../agent-choice.tsx";
 import { ModelPicker } from "../model-picker.tsx";
 import { Dialog, Icon } from "../controls.tsx";
-import { isSendShortcut } from "../shortcuts.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import "./implementation.css";
 import { Permissions } from "./permissions.tsx";
 import { LaunchRepositoryFields, useLaunchRepository } from "./launch-repository.tsx";
@@ -108,7 +108,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
             <label className="field-label" htmlFor="launch-goal">
               Goal
             </label>
-            <textarea ref={goalField} {...attachments.events} id="launch-goal" rows={3} autoFocus readOnly={isStarting} maxLength={attachments.maxLength} placeholder="What should be different afterwards?" value={attachments.body} onChange={({ target }) => attachments.edit(target.value)} onKeyDown={(event) => isSendShortcut(event) && void start()} />
+            <textarea ref={goalField} {...attachments.events} id="launch-goal" rows={3} autoFocus readOnly={isStarting} maxLength={attachments.maxLength} placeholder="What should be different afterwards?" value={attachments.body} onChange={({ target }) => attachments.edit(target.value)} />
             {attachments.list}
             {attachments.controls}
             {attachments.error}
@@ -158,9 +158,9 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
           <button type="button" className="quiet" onClick={onClose}>
             Cancel
           </button>
-          <button className="primary" type={intent.type === "brief" ? "button" : "submit"} onClick={intent.type === "brief" ? start : undefined} disabled={!canStart}>
+          <SubmitButton type={intent.type === "brief" ? "button" : "submit"} onClick={intent.type === "brief" ? start : undefined} disabled={!canStart}>
             {isStarting ? "Starting…" : "Start"}
-          </button>
+          </SubmitButton>
         </footer>
       </form>
     </Dialog>

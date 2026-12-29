@@ -1,5 +1,5 @@
 import type { WorkspaceData } from "./workspace-state.ts";
-import { send, ariaKeys } from "./shortcuts.ts";
+import { SubmitButton } from "./ui/submit-button.tsx";
 import { briefFileName, briefSections, maxMessageLength, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Checkbox, Dialog, Icon } from "./controls.tsx";
@@ -159,10 +159,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
   />;
 
   return (
-    <Dialog label="Handoff" className="handoff" onClose={onClose} shortcuts={[{ ...send, editing: true, disabled: !!(busy || pending), run: () => {
-      if (shown === "ready" && revision) onImplement(revision);
-      if (shown === "preview") void approve();
-    } }]}>
+    <Dialog label="Handoff" className="handoff" onClose={onClose}>
       <div className="brief-side">
         <div className="brief-fields">
           <div className="brief-heading">
@@ -253,9 +250,9 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
               <button className="outline" onClick={() => copy(markdown)}>
                 Copy Markdown
               </button>
-              <button className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!canApprove} onClick={() => void approve()}>
-                {isApproved ? "Implement now" : "Approve & implement"} <kbd aria-hidden="true">⌘↵</kbd>
-              </button>
+              <SubmitButton disabled={!canApprove} onClick={() => void approve()}>
+                {isApproved ? "Implement now" : "Approve & implement"}
+              </SubmitButton>
             </footer>
           </>
         )}

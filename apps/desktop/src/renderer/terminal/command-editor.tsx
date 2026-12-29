@@ -1,7 +1,7 @@
 import { commandProblem, defaultVariable, type TerminalVariable } from "@octave/contracts/terminal";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import { Checkbox, Dialog, Icon } from "../controls.tsx";
-import { send, sendKey } from "../shortcuts.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { draftOf, formOf, previewOf, sameForm } from "./command-form.ts";
 import { CommandInput } from "./command-input.tsx";
 import { parseEnvLines, titleOf } from "./env-file.ts";
@@ -70,7 +70,7 @@ export function CommandEditor({ place, repositoryName, saved }: EditedCommand) {
   const variable = `$${form.variable.trim() || defaultVariable}`;
   const title = saved ? "Edit command" : "Add command";
   return (
-    <Dialog label={title} className="command-editor" isChanged={isChanged} onClose={closeEditor} shortcuts={[{ ...send, editing: true, run: save }]}>
+    <Dialog label={title} className="command-editor" isChanged={isChanged} onClose={closeEditor}>
       <h2>{title}</h2>
       <p className="lead">Saved for {repositoryName}, in all its discussions and implementations.</p>
       <CommandInput
@@ -160,9 +160,9 @@ export function CommandEditor({ place, repositoryName, saved }: EditedCommand) {
         <button type="button" className="quiet" onClick={discard}>
           Cancel
         </button>
-        <button type="button" className="primary" disabled={isBusy} onClick={save}>
-          Save <kbd>{sendKey}</kbd>
-        </button>
+        <SubmitButton type="button" disabled={isBusy} onClick={save}>
+          Save
+        </SubmitButton>
       </footer>
     </Dialog>
   );

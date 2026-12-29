@@ -4,11 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { Checkbox, Icon } from "../controls.tsx";
 import { DesignChoice } from "../handoff/design-choice.tsx";
-import { ariaKeys, send } from "../shortcuts.ts";
-import { useShortcuts } from "../ui/keys.ts";
 import { Markdown } from "../markdown.tsx";
 import { ResizeHandle } from "../resize-handle.tsx";
 import { designsOf } from "../studio/studio-state.ts";
+import { SubmitButton } from "../ui/submit-button.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
 import "./plan.css";
 
@@ -89,7 +88,6 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
     }
   }
 
-  useShortcuts("workspace", ready && !edit && !busy ? [{ ...send, run: () => void approve() }] : []);
   const layout = lanes(rows.map(row => row.node));
   return <div className="brief-plan">
     <aside ref={rail} aria-label="Dependency lanes" style={{ width: width.current }}>
@@ -110,7 +108,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
       <header>
         {!edit && before !== undefined && <button className="quiet" aria-pressed={marked === key} onClick={() => setMarked(marked === key ? undefined : key)}>Changes</button>}
         {edit && <button className="quiet" disabled={busy} onClick={() => setEdit(undefined)}>Cancel</button>}
-        {!run && <button className="quiet" disabled={busy} onClick={() => edit ? void save({ ...node, document: edit.text }) : setEdit({ text: node.document, base: node.document })}>{conflict ? "Replace latest" : edit ? "Save" : "Edit"}</button>}
+        {!run && <SubmitButton type="button" className="quiet" shortcut={!!edit} disabled={busy} onClick={() => edit ? void save({ ...node, document: edit.text }) : setEdit({ text: node.document, base: node.document })}>{conflict ? "Replace latest" : edit ? "Save" : "Edit"}</SubmitButton>}
         <button className="quiet" aria-label="Close brief" onClick={onClose}><Icon name="close"/></button>
       </header>
       <article key={node.id} className="brief-page">
@@ -139,7 +137,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
           </details>}
         </>}
       </article>
-      {!run && !edit && <footer><small>{pages.length} approved mockup{pages.length === 1 ? "" : "s"} included</small><button className="primary" aria-keyshortcuts={ariaKeys(send)} disabled={!ready || disabled || saving} aria-disabled={!ready || busy} onClick={() => void approve()}>Handoff</button></footer>}
+      {!run && !edit && <footer><small>{pages.length} approved mockup{pages.length === 1 ? "" : "s"} included</small><SubmitButton anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} onClick={() => void approve()}>Handoff</SubmitButton></footer>}
     </section>
   </div>;
 }

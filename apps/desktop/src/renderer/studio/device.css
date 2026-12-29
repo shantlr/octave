@@ -37,7 +37,7 @@
 .size-dialog p { margin-top: 14px; font-size: 12px; color: var(--sub); }
 .size-dialog p[role="alert"] { margin-top: 8px; }
 .studio .size-dialog footer { margin: 0; padding: 20px 0 0; border: 0; }
-.studio .size-dialog footer .primary { margin-left: 0; display: flex; align-items: center; gap: 8px; }
+.studio .size-dialog footer .primary { margin-left: 0; }
 
 /* The phone lies below the page, and the page never moves to another parent. That would load it again. */
 .preview.with-phone { background: radial-gradient(#dcdde4 0.7px, transparent 0.9px) center / 16px 16px, #fdfdfe; }

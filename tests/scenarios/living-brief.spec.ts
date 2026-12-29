@@ -434,6 +434,8 @@ test("dependency lanes keep the selected document beside the conversation and in
   const review = inPane(octave, /^Handoff$/);
   await inPane(octave, /Review suggestions/).click();
   await expect(review).toBeDisabled();
+  await octave.page.keyboard.press("ControlOrMeta+Enter");
+  await expect(octave.page.getByRole("dialog")).toHaveCount(0);
   await octave.screenshot("G1");
   const remoteEdit = (index: number) => octave.page.evaluate(async ([id, index]) => {
     const bridge = (globalThis as unknown as Window).octave;
@@ -445,7 +447,8 @@ test("dependency lanes keep the selected document beside the conversation and in
   const local = await editor(octave).inputValue() + "\n- Restore the original suggestion.";
   await editor(octave).fill(local);
   expect(await remoteEdit(4)).toBe("accepted");
-  await inPane(octave, "Save").click();
+  await octave.screenshot("G1-editing");
+  await editor(octave).press("ControlOrMeta+Enter");
   await expect(editor(octave)).toHaveCount(0);
   await inPane(octave, "Edit").click();
   await editor(octave).fill(local + "\n- Preserve the cursor position.");
@@ -487,7 +490,17 @@ test("dependency lanes keep the selected document beside the conversation and in
   await expect(inPane(octave, /Commit conventions/)).toHaveAttribute("aria-pressed", "true");
   expect(await pane(octave).boundingBox()).toEqual(before);
   await inPane(octave, /Squash merges/).click();
-  await review.click();
+  const approvals = (await workspace(octave)).briefWork.revisions.length;
+  await inPane(octave, "Edit").click();
+  await editor(octave).fill(await editor(octave).inputValue() + "\n- Keep the author.");
+  await octave.screenshot("A1-editing");
+  await editor(octave).press("ControlOrMeta+Enter");
+  await expect(editor(octave)).toHaveCount(0);
+  await expect(pane(octave)).toContainText("Keep the author.");
+  await expect(review).toBeEnabled();
+  await expect(dialog).toHaveCount(0);
+  expect((await workspace(octave)).briefWork.revisions).toHaveLength(approvals);
+  await octave.page.keyboard.press("ControlOrMeta+Enter");
   await expect(dialog).toContainText("Squash merges");
   await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.title).toBe("Squash merges");
 });

@@ -5,7 +5,7 @@ import { Icon } from "./controls.tsx";
 import { bringIntoView, placeCard, type ThreadAccess } from "./passage-layout.ts";
 import { topicOf } from "./conversation/question-topic.ts";
 import { findPassage, paint, paintedAt, readText, selectedPassage } from "./passages.ts";
-import { isSendShortcut, sendKey } from "./shortcuts.ts";
+import { SubmitButton } from "./ui/submit-button.tsx";
 
 /** Which comment a highlight on the page belongs to. */
 const painted = new Map<AbstractRange, PassageComment>();
@@ -316,11 +316,6 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
               setText(target.value);
               onText(target.value);
             }}
-            onKeyDown={(event) => {
-              if (!isSendShortcut(event)) return;
-              event.preventDefault();
-              if (!event.repeat && text.trim() !== "") onSave();
-            }}
             onCopy={(event) => {
               const { selectionStart, selectionEnd } = event.currentTarget;
               // Nothing is selected in the note, so the passage is what the person sees as selected.
@@ -339,9 +334,7 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
                 Save idea
               </button>
             )}
-            <button className="primary" disabled={isSaving || text.trim() === ""}>
-              {note.isNew ? "Add comment" : "Update comment"} <kbd>{sendKey}</kbd>
-            </button>
+            <SubmitButton disabled={isSaving || text.trim() === ""}>{note.isNew ? "Add comment" : "Update comment"}</SubmitButton>
           </footer>
         </>
       )}

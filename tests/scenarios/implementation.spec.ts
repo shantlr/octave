@@ -425,7 +425,8 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await launch.evaluate(el => { el.style.width = ""; el.style.maxHeight = ""; el.scrollTop = 0; });
     await expect(page.locator("#launch-setup")).toHaveCount(0);
     await octave.screenshot("02-implement-now");
-    await start(octave);
+    // From the setup command, and the second press finds it on its way.
+    for (let press = 0; press < 2; press += 1) await page.keyboard.press("ControlOrMeta+Enter");
   });
 
   const text = `Implement the approved brief “${title}” (Ready 1).`;
@@ -1144,6 +1145,16 @@ test("setup edits stay with their repository when switching in Quick fix", async
   await expect(input).toHaveValue("echo orchard");
   await choose(page, "Repository", "meadow");
   await expect(input).toHaveValue("echo meadow");
+  await input.press("ControlOrMeta+Enter");
+  await expect(dialog(octave, "Quick fix")).toBeVisible();
+  expect((await workspace(octave)).implementations).toHaveLength(0);
+  await page.getByRole("textbox", { name: "Goal" }).fill("Check the label");
+  await expect(button(octave, "Start")).toBeEnabled();
+  await octave.screenshot("quick-fix-shortcut");
+  await input.focus();
+  for (let press = 0; press < 2; press += 1) await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(dialog(octave, "Quick fix")).toHaveCount(0);
+  await expect.poll(async () => (await workspace(octave)).implementations.length).toBe(1);
   await octave.quit();
 });
 
@@ -2450,7 +2461,9 @@ test("running program details follow a changing child until both processes end",
   await expect(child).not.toContainText(pid);
   await expect(details.getByText(/Checked just now/)).toBeVisible();
   await octave.screenshot("program-refreshed");
-  await details.getByText("End both processes").click();
+  const end = details.getByRole("button", { name: "End both processes" });
+  await expect(end).toHaveAttribute("aria-keyshortcuts", process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+  await end.press("ControlOrMeta+Enter");
   await expect(details).toBeHidden();
   await expect(octave.page.getByRole("region", { name: "Running program warning" })).toBeHidden();
   await octave.quit();

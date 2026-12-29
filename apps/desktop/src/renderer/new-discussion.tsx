@@ -10,7 +10,8 @@ import { DiscussionProjects, modifier } from "./discussion-projects.tsx";
 import { InlineSetup, StartingBranch, explainRepository } from "./implementation/inline-setup.tsx";
 import { useLaunchRepository } from "./implementation/launch-repository.tsx";
 import { explainLaunch } from "./implementation/words.ts";
-import { ariaKeys, newDiscussion, send } from "./shortcuts.ts";
+import { ariaKeys, newDiscussion } from "./shortcuts.ts";
+import { SubmitButton } from "./ui/submit-button.tsx";
 import "./new-discussion.css";
 
 const switchMode = { key: "i", mod: true };
@@ -39,7 +40,6 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
   const clearSubmitted = useWorkspaceStore((state) => state.clearSubmitted);
   const prompt = submitted ?? draft.text;
   const input = useRef<HTMLTextAreaElement>(null);
-  const submit = useRef<HTMLButtonElement>(null);
   const { projects, catalog } = workspace;
   const project = projects.find(({ id }) => id === projectId);
   const preferred = project ? resolveAgent(workspace, project, { agent: null }) : null;
@@ -107,7 +107,6 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
       isChanged={!!prompt || choice !== undefined || projectId !== initialProjectId || repo.isChanged} pickers={!saving}
       shortcuts={[
         { ...newDiscussion, editing: true, disabled: saving, run: onClose },
-        { ...send, editing: true, disabled: saving, run: () => submit.current?.click() },
         { ...switchMode, editing: true, disabled: saving, run: () => edit(!implementation) },
         { key: "ArrowUp", mod: true, editing: true, disabled: saving, repeat: true, run: () => cycle(-1) },
         { key: "ArrowDown", mod: true, editing: true, disabled: saving, repeat: true, run: () => cycle(1) },
@@ -149,9 +148,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
               input.current?.focus();
             }} />
             {implementation && repo.repositories.length === 1 && <StartingBranch choice={repo} onChosen={() => input.current?.focus()} />}
-            <button ref={submit} className="primary" disabled={disabled} aria-keyshortcuts={ariaKeys(send)}>
-              {action}<kbd aria-hidden>{modifier}↵</kbd>
-            </button>
+            <SubmitButton disabled={disabled}>{action}</SubmitButton>
           </footer>
         </div>
       </form>

@@ -8,7 +8,8 @@ import { openBriefs } from "./brief/progress.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Checkbox, Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
-import { ariaKeys, closeKey, isMac, label, noteKey, send } from "./shortcuts.ts";
+import { ariaKeys, closeKey, label, noteKey } from "./shortcuts.ts";
+import { SubmitButton } from "./ui/submit-button.tsx";
 
 export async function closeSession(id: string, childIds: string[] = []) {
   try {
@@ -234,7 +235,6 @@ function CloseWarning(props: ChoiceProps & { selection: Selection }) {
     dismiss();
   }
   useShortcuts("interaction", [{ key: "Escape", editing: true, run: leave }]);
-  useShortcuts(section, [{ ...send, editing: true, run: confirm }]);
   return (
     <section ref={section} className="close-warning" role="group" aria-label={`Close ${selection.parent.title}`}>
       <h2>Close discussion?</h2>
@@ -250,7 +250,7 @@ function CloseWarning(props: ChoiceProps & { selection: Selection }) {
       {error && <p role="alert">{error}</p>}
       <footer>
         <button ref={cancel} onClick={leave}>Cancel</button>
-        <button className="primary" disabled={disabled} title={isRunning ? "Stop the agent first" : label(send)} aria-keyshortcuts={ariaKeys(send)} onClick={confirm}>{action}</button>
+        <SubmitButton within={section} disabled={disabled} title={isRunning ? "Stop the agent first" : undefined} onClick={confirm}>{action}</SubmitButton>
       </footer>
     </section>
   );
@@ -260,7 +260,7 @@ function CloseDialog(props: ChoiceProps) {
   const { selection, error, dismiss } = props;
   const { children, disabled, action, confirm } = useCloseChoices(props);
   return (
-    <Dialog label="Close discussion" className="session-close" onClose={dismiss} shortcuts={[{ ...send, editing: true, run: confirm }]}>
+    <Dialog label="Close discussion" className="session-close" onClose={dismiss}>
       <h2>{selection ? "Close discussion?" : "Session still open"}</h2>
       {selection && <>
         <p className="lead">{selection.parent.title}</p>
@@ -277,9 +277,7 @@ function CloseDialog(props: ChoiceProps) {
       {error && <p role="alert">{error}</p>}
       <footer>
         <button className="quiet" onClick={dismiss}>{selection ? "Cancel" : "OK"}</button>
-        {selection && <button className="primary" disabled={disabled} onClick={confirm}>
-          {action} <kbd>{isMac ? "⌘ ↵" : "Ctrl ↵"}</kbd>
-        </button>}
+        {selection && <SubmitButton disabled={disabled} onClick={confirm}>{action}</SubmitButton>}
       </footer>
     </Dialog>
   );

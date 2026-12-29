@@ -4,7 +4,7 @@ import { openBriefs } from "./brief/progress.ts";
 import { planBulkClose, type BulkClosePlan } from "./bulk-close.ts";
 import { Checkbox, Dialog } from "./controls.tsx";
 import { sessionStatus } from "./session-status.ts";
-import { ariaKeys, label, send } from "./shortcuts.ts";
+import { SubmitButton } from "./ui/submit-button.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
 
 const sessions = (count: number) => count === 1 ? "session" : "sessions";
@@ -36,7 +36,7 @@ export function BulkCloseDialog({ selected, stopped, onCancel, onConfirm }: {
   const running = plan.runningSessions.length + plan.runningChildren.length;
 
   return (
-    <Dialog label="Close selected sessions" className="session-close bulk-close" onClose={onCancel} shortcuts={[{ ...send, editing: true, run: confirm }]}>
+    <Dialog label="Close selected sessions" className="session-close bulk-close" onClose={onCancel}>
       <h2>Close {plan.selectedCount} selected {sessions(plan.selectedCount)}?</h2>
       {running > 0 && (
         <p>
@@ -81,7 +81,7 @@ export function BulkCloseDialog({ selected, stopped, onCancel, onConfirm }: {
       </>}
       <footer>
         <button className="quiet" ref={button => { if (button) button.autofocus = true; }} onClick={onCancel}>Cancel</button>
-        <button className="primary" disabled={disabled} title={label(send)} aria-keyshortcuts={ariaKeys(send)} onClick={confirm}>Close {total} {sessions(total)}</button>
+        <SubmitButton disabled={disabled} onClick={confirm}>Close {total} {sessions(total)}</SubmitButton>
       </footer>
     </Dialog>
   );

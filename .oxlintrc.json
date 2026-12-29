@@ -27,6 +27,7 @@
       "files": ["apps/desktop/src/renderer/**"],
       "rules": {
         "octave/no-native-checkbox": "error",
+        "octave/submit-button": "error",
         "no-restricted-imports": ["error", { "patterns": [
           { "group": ["electron", "electron/*", "node:*", "@octave/core", "@octave/core/*"], "message": "The window reaches Electron, Node and the core only through window.octave." }
         ] }]

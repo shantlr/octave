@@ -3,6 +3,7 @@ import { projectColors, type Discussion, type Project } from "@octave/contracts"
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Checkbox, Dialog, Tile } from "./controls.tsx";
+import { SubmitButton } from "./ui/submit-button.tsx";
 
 const palette = {
   Purple: projectColors[0], Plum: projectColors[3], Blue: projectColors[4], Teal: projectColors[1],
@@ -42,18 +43,22 @@ export function ProjectOptions({ project, workspace, onChange, children, creatin
   );
 }
 
-export function LinksDialog({ discussion, projects, problem, onSave, onClose }: { discussion: Discussion; projects: Project[]; problem: string; onSave: (projectIds: string[], researchProjectIds: string[]) => void; onClose: () => void }) {
+export function LinksDialog({ discussion, projects, problem, onSave, onClose }: { discussion: Discussion; projects: Project[]; problem: string; onSave: (projectIds: string[], researchProjectIds: string[]) => Promise<void>; onClose: () => void }) {
   const [linked, setLinked] = useState(discussion.linkedProjectIds);
   const original = discussion.researchProjectIds ?? [];
   const [research, setResearch] = useState(original);
   const isChanged = research.length !== original.length || research.some((id) => !original.includes(id)) || linked.length !== discussion.linkedProjectIds.length || linked.some((id) => !discussion.linkedProjectIds.includes(id));
+  const [isSaving, setIsSaving] = useState(false);
   const others = projects.filter(({ id }) => id !== discussion.homeProjectId);
   return (
     <Dialog label="Show in other projects" className="editor" isChanged={isChanged} onClose={onClose}>
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
-          onSave(linked, research);
+          if (isSaving) return;
+          setIsSaving(true);
+          await onSave(linked, research);
+          setIsSaving(false);
         }}
       >
         <h2>Show in other projects</h2>
@@ -84,9 +89,7 @@ export function LinksDialog({ discussion, projects, problem, onSave, onClose }: 
           <button type="button" className="quiet" onClick={onClose}>
             Cancel
           </button>
-          <button className="primary" disabled={others.length === 0}>
-            Save
-          </button>
+          <SubmitButton disabled={isSaving || others.length === 0}>Save</SubmitButton>
         </footer>
       </form>
     </Dialog>
