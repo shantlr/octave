@@ -1,10 +1,13 @@
 import type { UpdateComparison, UpdateState } from "@octave/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface UpdatesControl {
   state: UpdateState;
   /** Missing until Git has answered. */
   comparison: UpdateComparison | undefined;
+  isChecking: boolean;
+  /** The last check failed, so `comparison` is from one before it. */
+  hasCheckFailed: boolean;
   look: () => void;
   start: () => void;
 }
@@ -13,14 +16,28 @@ export interface UpdatesControl {
 export function useUpdates(canUpdate: boolean): UpdatesControl | undefined {
   const [state, setState] = useState<UpdateState>({ status: "idle" });
   const [comparison, setComparison] = useState<UpdateComparison>();
+  const [isChecking, setIsChecking] = useState(false);
+  const [hasCheckFailed, setHasCheckFailed] = useState(false);
+  /** Opening the page and coming back can both ask. Only the latest answer counts. */
+  const latest = useRef(0);
 
   const look = useCallback(() => {
+    const request = ++latest.current;
+    const finish = (hasFailed: boolean) => {
+      setIsChecking(false);
+      setHasCheckFailed(hasFailed);
+    };
+    setIsChecking(true);
     void window.octave.updates.look().then((overview) => {
+      if (request !== latest.current) return;
+      finish(!overview);
       if (!overview) return;
       // Looking again is not news. Only a new outcome may show its notice again.
       setState((current) => (JSON.stringify(current) === JSON.stringify(overview.state) ? current : overview.state));
       setComparison(overview.comparison);
-    }, () => {});
+    }, () => {
+      if (request === latest.current) finish(true);
+    });
   }, []);
 
   useEffect(() => {
@@ -42,5 +59,5 @@ export function useUpdates(canUpdate: boolean): UpdatesControl | undefined {
     void window.octave.updates.start().catch(() => setState({ status: "failed", message: "The rebuild could not start.", hasLog: false }));
   }, []);
 
-  return canUpdate ? { state, comparison, look, start } : undefined;
+  return canUpdate ? { state, comparison, isChecking, hasCheckFailed, look, start } : undefined;
 }

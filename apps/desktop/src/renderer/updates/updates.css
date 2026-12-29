@@ -8,7 +8,9 @@
 .update-icon svg { width: 23px; height: 23px; }
 .update-icon path { stroke-width: 1.17; }
 .update-status[data-failed] .update-icon { color: var(--warning); }
-.update-versions { margin: 17px 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 25px; color: var(--sub); }
+.update-versions { position: relative; margin: 17px 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 25px; color: var(--sub); }
+/* The line runs along the border below the status. */
+.update-versions.loading-line::before { top: -1px; }
 .update-versions div { display: flex; justify-content: space-between; }
 .update-versions dd { margin: 0; }
 .update-versions dd, .update-commits code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: inherit; color: var(--sub); }

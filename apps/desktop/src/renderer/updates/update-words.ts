@@ -22,11 +22,25 @@ export function updateHint(state: UpdateState, comparison: UpdateComparison | un
   return comparison?.relation === "ahead" && comparison.ahead > 0 ? `Update available · ${countCommits(comparison.ahead)}` : "Update available";
 }
 
-/** The headline of the page and the line below it. */
-export function describeUpdate(state: UpdateState, comparison: UpdateComparison | undefined): { title: string; detail: string } {
+interface Words {
+  title: string;
+  detail: string;
+}
+
+const checking = "Checking local main…";
+const checkFailed = "Local main could not be checked.";
+
+/** The headline of the page and the line below it. A check that runs or failed leaves the result of the one before in sight. */
+export function describeUpdate(state: UpdateState, comparison: UpdateComparison | undefined, { isChecking, hasCheckFailed }: { isChecking: boolean; hasCheckFailed: boolean }): Words {
   if (state.status === "running") return { title: phaseLabels[state.phase], detail: `Building from local main · ${shortRevision(state.revision)}` };
-  if (state.status === "failed") return { title: "Update failed", detail: state.message };
-  if (!comparison) return { title: "Checking local main…", detail: "Comparing it with the installed build." };
+  if (state.status === "failed") return { title: isChecking ? `Update failed · ${checking}` : "Update failed", detail: state.message };
+  if (!comparison) return hasCheckFailed && !isChecking ? { title: "Updates are unavailable", detail: checkFailed } : { title: checking, detail: "Comparing it with the installed build." };
+  const result = describeComparison(comparison);
+  if (!isChecking && !hasCheckFailed) return result;
+  return { title: `Last check · ${result.title}`, detail: isChecking ? checking : checkFailed };
+}
+
+function describeComparison(comparison: UpdateComparison): Words {
   if (comparison.main === null) return { title: "Updates are unavailable", detail: comparison.problem ?? "Local main could not be read." };
   if (comparison.relation === "same") return { title: "Octave is up to date", detail: "Installed build matches local main." };
   if (comparison.relation === "different") return { title: "Update available", detail: "Local main has a different history than the installed build." };

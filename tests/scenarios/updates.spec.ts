@@ -126,6 +126,89 @@ test("Settings compares the build with main, follows a rebuild, and the new app 
   await next.quit();
 });
 
+test("a slow check keeps the last result, runs the line of Review and leaves the rebuild alone", async ({ lab }) => {
+  test.skip(process.platform !== "darwin", "The app menu is only on macOS");
+  const demo = updateCheckout(join(lab.root, "sample-app"));
+  const octave = await lab.open("updates-checking", { updates: { checkout: demo.checkout, revision: demo.main.slice(0, 10) } });
+  const { page } = octave;
+  await octave.app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", async (event, input) => {
+      if (input.type !== "update.look") return original(event, input);
+      const isBroken = await new Promise(resolve => ipcMain.once("look", resolve));
+      if (isBroken) throw new Error("No answer");
+      return original(event, input);
+    });
+  });
+  const release = async (isBroken = false) => {
+    await expect.poll(() => octave.app.evaluate(({ ipcMain }) => ipcMain.listenerCount("look"))).toBeGreaterThan(0);
+    await octave.app.evaluate(({ ipcMain }, broken) => { while (ipcMain.listenerCount("look")) ipcMain.emit("look", broken); }, isBroken);
+  };
+  const comeBack = () => page.evaluate('void window.dispatchEvent(new Event("focus"))');
+  // Without the answer from the start, this is the first check.
+  await page.reload();
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Updates" }).click();
+  const status = dialog.getByRole("status").first();
+  const busy = dialog.locator('.update-versions.loading-line[aria-busy="true"]');
+  const rebuild = dialog.getByRole("button", { name: /Rebuild & Restart/ });
+  const line = () => busy.evaluate((node: any) => {
+    const { animationName, animationDuration, height, top, backgroundPositionX, backgroundImage } = node.ownerDocument.defaultView.getComputedStyle(node, "::before");
+    return { animationName, animationDuration, height, top, backgroundPositionX, backgroundImage };
+  });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(busy).toBeVisible();
+  await expect(status).toContainText("Checking local main…");
+  await octave.screenshot("update-first-check");
+  const place = await rebuild.boundingBox();
+  await release();
+  await expect(status).toContainText("Installed build matches local main.");
+  await expect(busy).toHaveCount(0);
+  expect(await rebuild.boundingBox()).toEqual(place);
+  await octave.screenshot("update-checked");
+
+  await comeBack();
+  await expect(busy).toBeVisible();
+  await expect(status).toHaveText("Last check · Octave is up to dateChecking local main…");
+  expect(await rebuild.boundingBox()).toEqual(place);
+  const start = await line();
+  expect(start).toMatchObject({ animationName: "review-loading", animationDuration: "1.5s", height: "2px", top: "-1px" });
+  expect(start.backgroundImage).toContain("rgb(121, 102, 212)");
+  await expect.poll(async () => (await line()).backgroundPositionX).not.toBe(start.backgroundPositionX);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await line()).toMatchObject({ animationName: "none", backgroundPositionX: "50%", height: "2px" });
+  await octave.screenshot("update-refresh");
+  await page.setViewportSize({ width: 760, height: 600 });
+  await octave.screenshot("update-refresh-narrow");
+  await page.setViewportSize({ width: 1340, height: 808 });
+  await release(true);
+  await expect(busy).toHaveCount(0);
+  await expect(status).toContainText("Local main could not be checked.");
+  expect(await rebuild.boundingBox()).toEqual(place);
+  await octave.screenshot("update-check-failed");
+
+  await comeBack();
+  await expect(busy).toBeVisible();
+  await rebuild.click();
+  await expect(status).toContainText("Preparing dependencies…");
+  await expect(busy).toHaveCount(0);
+  await comeBack();
+  await page.waitForTimeout(400);
+  await expect(busy).toHaveCount(0);
+  await expect(status).toContainText("Preparing dependencies…");
+  await octave.screenshot("update-rebuild-while-checking");
+  await release();
+  await expect(status).toContainText("Preparing dependencies…");
+  for (const step of ["building", "verifying", "restarting", "end"] as const) demo.go(step);
+  await expect(dialog.getByRole("button", { name: "Rebuilding…" })).toHaveCount(0);
+  await expect(busy).toBeVisible();
+  await release();
+  await expect(busy).toHaveCount(0);
+  await octave.quit();
+});
+
 test("a failed rebuild from the menu leaves Octave open, says why, and can be tried again", async ({ lab }) => {
   test.skip(process.platform !== "darwin", "The app menu is only on macOS");
   const demo = updateCheckout(join(lab.root, "sample-app"));

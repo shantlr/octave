@@ -1,11 +1,12 @@
 import { useShortcuts } from "../ui/keys.ts";
 import { maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
 import { ResizeHandle } from "../resize-handle.tsx";
 import { RightPane } from "../right-pane.tsx";
 import { Select } from "../select.tsx";
+import { useSlow } from "../use-slow.ts";
 import { FileTree } from "./file-tree.tsx";
 import { useNotes } from "./notes.tsx";
 import { OpenFile } from "./open-file.tsx";
@@ -84,14 +85,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   const comparedWith = !base ? "HEAD" : isTurn ? base.name : nameBase(base);
   const viewedCount = files.filter(({ change }) => change?.viewed === "yes").length;
   const changeCount = look?.changes?.files.length ?? 0;
-  const waiting = navigation.isWaiting || !navigation.isReady;
-  const [delayed, setDelayed] = useState(false);
-  useEffect(() => {
-    if (!waiting) return setDelayed(false);
-    const timer = window.setTimeout(() => setDelayed(true), 200);
-    return () => clearTimeout(timer);
-  }, [waiting]);
-  const loading = waiting && delayed;
+  const loading = useSlow(navigation.isWaiting || !navigation.isReady);
   const draftCount = review.comments.filter(({ isAdded }) => isAdded).length;
 
   const header = (
@@ -115,7 +109,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   if (!navigation.isReady) return (
     <div ref={root} className="review" aria-busy={loading}>
       {header}
-      {loading && <p className="first-loading" role="status">Loading review…</p>}
+      {loading && <p className="first-loading loading-line" role="status">Loading review…</p>}
     </div>
   );
 
@@ -163,7 +157,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
               {changes && !isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
             </span>
           </div>
-          <div className="workspace" aria-busy={loading}>
+          <div className={loading ? "workspace loading-line" : "workspace"} aria-busy={loading}>
             {/* Always there, so it can slide in and out, and it keeps its place and its closed folders. */}
             <div ref={treeSlot} className="tree-slot" data-open={navigation.isTreeOpen} style={{ "--tree-width": `${treeWidth.current}px` } as CSSProperties}>
               <div className="tree-pane">

@@ -343,6 +343,20 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
   border-radius: 0 0 4px 15px;
   mask-image: linear-gradient(transparent, black 76%);
 }
+/* Something below this edge is loading. The element needs a position. */
+.loading-line::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #7966d4, transparent) center / 35% 100% no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading-line::before { animation: review-loading 1.5s linear infinite; }
+}
+@keyframes review-loading { from { background-position: -55%; } to { background-position: 155%; } }
 .sending-cue::before {
   content: "";
   position: absolute;

@@ -20,19 +20,6 @@
 .review .views [aria-pressed="true"] { background: var(--paper); color: var(--accent); box-shadow: 0 1px 3px #20213920; }
 .review .progress { margin-left: auto; font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.review .first-loading::before, .review .workspace[aria-busy="true"]::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 4;
-  height: 2px;
-  pointer-events: none;
-  background: linear-gradient(90deg, transparent, #7966d4, transparent) center / 35% 100% no-repeat;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .review .first-loading::before, .review .workspace[aria-busy="true"]::before { animation: review-loading 1.5s linear infinite; }
-}
-@keyframes review-loading { from { background-position: -55%; } to { background-position: 155%; } }
 /* The line runs along the border below the header. */
 .review .first-loading::before { top: -1px; }
 .review .first-loading { position: relative; flex: 1; padding-top: 15vh; border-top: 1px solid var(--line); color: #63677f; font-size: 13px; text-align: center; }
