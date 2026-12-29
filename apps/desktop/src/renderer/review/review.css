@@ -20,7 +20,7 @@
 .review .views [aria-pressed="true"] { background: var(--paper); color: var(--accent); box-shadow: 0 1px 3px #20213920; }
 .review .progress { margin-left: auto; font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.review .workspace[aria-busy="true"]::before {
+.review .first-loading::before, .review .workspace[aria-busy="true"]::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
@@ -30,9 +30,12 @@
   background: linear-gradient(90deg, transparent, #7966d4, transparent) center / 35% 100% no-repeat;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .review .workspace[aria-busy="true"]::before { animation: review-loading 1.5s linear infinite; }
+  .review .first-loading::before, .review .workspace[aria-busy="true"]::before { animation: review-loading 1.5s linear infinite; }
 }
 @keyframes review-loading { from { background-position: -55%; } to { background-position: 155%; } }
+/* The line runs along the border below the header. */
+.review .first-loading::before { top: -1px; }
+.review .first-loading { position: relative; flex: 1; padding-top: 15vh; border-top: 1px solid var(--line); color: #63677f; font-size: 13px; text-align: center; }
 .review .review-loading { flex: 1; min-width: 0; }
 .review .review-loading strong { display: block; padding: 0 15px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 550; line-height: 38px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .review .review-loading p { color: #63677f; font: 13px/1.5 -apple-system, sans-serif; text-align: center; margin: 15vh auto; }

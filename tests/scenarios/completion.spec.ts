@@ -943,6 +943,169 @@ test("a late merge result cannot replace the working copy of the same file", asy
   await expect(page.getByTestId("code")).toContainText("price = 3");
 });
 
+/** Keeps the answers of these commands back until they are let go, and counts the ones that are kept. */
+async function holdAnswers({ app }: Instance) {
+  await app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    const gate = { held: [] as string[], failed: [] as string[], answered: [] as string[], waiting: [] as { type: string; go: () => void }[] };
+    Object.assign(globalThis, { gate });
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", async (event, input) => {
+      if (gate.failed.includes(input.type)) throw new Error("No answer");
+      const result = await original(event, input);
+      if (gate.held.includes(input.type)) await new Promise<void>((go) => gate.waiting.push({ type: input.type, go }));
+      gate.answered.push(input.type);
+      return result;
+    });
+  });
+  const set = (held: string[], failed: string[] = []) => app.evaluate((_, next) => {
+    const { gate } = globalThis as any;
+    Object.assign(gate, next, { answered: [] });
+    for (const answer of gate.waiting.filter(({ type }: { type: string }) => !next.held.includes(type))) answer.go();
+    gate.waiting = gate.waiting.filter(({ type }: { type: string }) => next.held.includes(type));
+  }, { held, failed });
+  const answered = (type: string) => app.evaluate((_, name) => (globalThis as any).gate.answered.filter((one: string) => one === name).length as number, type);
+  const waiting = (type: string) => app.evaluate((_, name) => (globalThis as any).gate.waiting.filter((one: { type: string }) => one.type === name).length as number, type);
+  return { set, answered, waiting };
+}
+
+/** Notes in every frame where the toolbar and the first line stand. */
+const watchPlaces = (page: Page) => page.evaluate(`(() => {
+  const places = { toolbar: [], line: [] };
+  window.places = places;
+  const look = () => {
+    if (window.places !== places) return;
+    for (const [name, selector] of [["toolbar", ".review .toolbar"], ["line", ".review .code .line"]]) {
+      const top = document.querySelector(selector)?.getBoundingClientRect().top;
+      if (top !== undefined && places[name].at(-1) !== top) places[name].push(top);
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+})()`);
+const placesOf = (page: Page) => page.evaluate("window.places") as Promise<{ toolbar: number[]; line: number[] }>;
+/** Between the rows above the diff. */
+const gapsOf = (page: Page) => page.locator(".review").evaluate((review) => {
+  const rows = [...review.children].map((row: any) => row.getBoundingClientRect()).filter(({ height }) => height > 0);
+  return rows.slice(1).map((row, index) => Math.round(row.top - rows[index].bottom));
+});
+
+test("the first diff waits for the merge controls, and then stays where it is", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const octave = await open(lab, agents, createShop(lab), "squash");
+  await openQuickFix(octave, "Current prices");
+  await button(octave.page, "Start").click();
+  const { folder } = await work(agents, "Current prices", (checkout) => {
+    commit(checkout, { "src/price.ts": "export const price = 2;\n" });
+    write(checkout, { "src/name.ts": "export const name = \"Store\";\n" });
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const page = await openReview(octave);
+  /** A slow look is followed by a long rest, which the focus ends. */
+  const lookAgain = () => page.evaluate("window.dispatchEvent(new Event('focus'))");
+  // The first look can still meet the agent, which lets go of the checkout a moment after its reply.
+  await expect(async () => {
+    await lookAgain();
+    await expect(button(page, "Direct local merge")).toBeEnabled({ timeout: 1000 });
+  }).toPass({ timeout: 40_000 });
+  await button(page, "Direct local merge").click();
+  await expect(button(page, "Squash and merge…")).toBeVisible();
+  const close = () => button(page, "Close review").click().then(() => expect(page.locator(".review")).toHaveCount(0));
+  await close();
+
+  const review = page.locator(".review");
+  const loading = page.getByRole("status").filter({ hasText: "Loading review…" });
+  const toolbar = review.locator(".toolbar");
+  const line = page.getByTestId("code").locator(".line").first();
+  const warning = button(page, "1 file with uncommitted changes");
+  const cleanup = page.getByRole("checkbox", { name: "Remove the worktree after a merge" });
+  const gate = await holdAnswers(octave);
+  /** The size of the approved mockup. */
+  const capture = async (name: string) => {
+    await page.locator(".review-pane").evaluate((pane) => Object.assign(pane.style, { width: "510px", minWidth: "0" }));
+    await octave.screenshot(name);
+  };
+  const expectStable = async () => {
+    // A later look changes nothing either.
+    const seen = await gate.answered("completion.look");
+    await lookAgain();
+    await expect.poll(() => gate.answered("completion.look")).toBeGreaterThan(seen);
+    const { toolbar: toolbars, line: lines } = await placesOf(page);
+    expect(toolbars).toHaveLength(1);
+    expect(lines).toHaveLength(1);
+    expect((await gapsOf(page)).every((gap) => gap === 0)).toBe(true);
+  };
+  const openHeld = async (held: string, other: string) => {
+    await gate.set([held]);
+    await watchPlaces(page);
+    await button(page, "Review").click();
+    await expect.poll(() => gate.answered(other)).toBeGreaterThan(0);
+    await expect.poll(() => gate.waiting(held)).toBeGreaterThan(0);
+    await expect(loading).toBeVisible();
+    await expect(review).toHaveAttribute("aria-busy", "true");
+    await expect(toolbar).toHaveCount(0);
+    // The progress line covers the border between the header and what is loading.
+    expect(await loading.evaluate((element) => { const line = element.ownerDocument.defaultView.getComputedStyle(element, "::before"); return [line.height, line.top, line.position]; })).toEqual(["2px", "-1px", "absolute"]);
+    expect(await gapsOf(page)).toEqual([0]);
+  };
+
+  await test.step("a slow merge preview, with edits that are not committed", async () => {
+    await openHeld("completion.look", "review.file");
+    await gate.set([]);
+    await expect(line).toBeVisible();
+    await expect(warning).toBeVisible();
+    await expect(cleanup).toBeVisible();
+    await expect(loading).toHaveCount(0);
+    await expectStable();
+    await capture("review-layout-02-uncommitted");
+  });
+
+  await test.step("later looks leave the diff alone, however slow they are", async () => {
+    await gate.set(["completion.look", "review.files"]);
+    await lookAgain();
+    await expect.poll(() => gate.waiting("completion.look")).toBe(1);
+    await expect.poll(() => gate.waiting("review.files")).toBe(1);
+    await page.waitForTimeout(400);
+    await expect(line).toBeVisible();
+    await expect(review.locator('[aria-busy="true"]')).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
+    await gate.set([]);
+    await close();
+  });
+
+  await test.step("a slow merge preview, with everything committed", async () => {
+    git(folder, "add", "--all");
+    git(folder, "commit", "--quiet", "--message", "Rename the shop");
+    await openHeld("completion.look", "review.file");
+    await capture("review-layout-01-loading");
+    await gate.set([]);
+    await expect(line).toBeVisible();
+    await expect(cleanup).toBeVisible();
+    await expect(warning).toHaveCount(0);
+    await expectStable();
+    await capture("review-layout-03-committed");
+    await close();
+  });
+
+  await test.step("a slow diff", async () => {
+    await openHeld("review.file", "completion.look");
+    await gate.set([]);
+    await expect(line).toBeVisible();
+    await expectStable();
+    await close();
+  });
+
+  await test.step("a merge preview that fails", async () => {
+    await gate.set([], ["completion.look"]);
+    await button(page, "Review").click();
+    await expect(line).toBeVisible();
+    await expect(completion(page)).toHaveCount(0);
+    await expect(loading).toHaveCount(0);
+    await capture("review-layout-04-preview-failed");
+  });
+  await octave.quit();
+});
+
 const draft = (message: string) => (_: string, claude: FakeClaude) => claude.callTool("octave", "draft_squash_message", { message });
 const parentsOf = (root: string) => git(root, "rev-list", "--parents", "-1", "HEAD").trim().split(" ").slice(1);
 const squashDialog = (page: Page) => page.getByRole("dialog", { name: "Squash and merge" });

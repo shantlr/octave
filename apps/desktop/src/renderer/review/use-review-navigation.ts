@@ -30,9 +30,8 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
 
   const repository = review.repositories.find(({ id }) => id === place.repositoryId);
   const repositoryId = repository?.id ?? null;
-  // Give the first read priority over the independent Git work for the merge preview.
-  const [previewReady, setPreviewReady] = useState(review.mergeStarted);
-  const completion = useCompletion(discussionId, review.isImplementation && !isStopped && previewReady);
+  const hasCompletion = review.isImplementation && !isStopped;
+  const completion = useCompletion(discussionId, hasCompletion);
   // The checkout of merged work can be gone. What its destination got is still there.
   const isStarted = completion.look ? completion.look.status === "started" : review.mergeStarted;
   const [chosenSource, setChosenSource] = useState<ReviewSource>("launch");
@@ -75,12 +74,10 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
   }, [code, openedPath, path]);
   const { shown, show } = useShownFile(code, path, openedPath === undefined ? look?.listingId : undefined);
 
-  useEffect(() => {
-    if (previewReady || !review.isImplementation) return;
-    if (shown || look?.problem || (look && !path) || !repository) return setPreviewReady(true);
-    const timer = window.setTimeout(() => setPreviewReady(true), 500);
-    return () => clearTimeout(timer);
-  }, [previewReady, review.isImplementation, shown, look, path, repository]);
+  const isWaiting = !!repository && !isStopped && !shown && (!look || (!!look.changes && path !== undefined));
+  // The rows above the diff come with the merge preview. Shown earlier, the diff would move down under the reader. Later looks never go back to this.
+  const [isReady, setIsReady] = useState(false);
+  if (!isReady && !isWaiting && (!hasCompletion || completion.hasAnswered)) setIsReady(true);
 
   const go = (next: Partial<Place>) => {
     const target = { ...place, path: path ?? null, ...next };
@@ -141,13 +138,14 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
     if (!isLoaded) return;
     const target = pathFor(wanted);
     if (path !== target) return void openFile(target);
-    if (shown?.path !== target) return;
+    // A note needs its lines on the screen.
+    if (shown?.path !== target || !isReady) return;
     if (narrow) setIsTreeOpen(false);
     // The original is not part of the current file, and a comment there would stand without its lines.
     if (wanted.side === "original" && place.view === "current") showView("unified");
     onHandled();
     void notes.start(wanted);
-  }, [wantedId, review, repositoryId, isLoaded, pathFor, path, shown, narrow, isTurn, isResult, isStarted]);
+  }, [wantedId, review, repositoryId, isLoaded, pathFor, path, shown, narrow, isTurn, isResult, isStarted, isReady]);
 
   const change = look?.changes?.files.find((file) => file.path === shown?.path);
   // An answer from before the file was read says nothing about it.
@@ -172,6 +170,7 @@ export function useReviewNavigation({ discussionId, review, isStopped, narrow, n
       } else if (value === source) onReport("");
       else void navigate({ source: value });
     },
+    isWaiting, isReady,
     look, lookNow, rootFolder, files, comments, path, openFile, shown, outdated, refresh, markViewed,
     stalePath: shown?.file && shown.file.version !== change?.version ? shown.path : undefined,
     view: place.view, showView,

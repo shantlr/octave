@@ -84,7 +84,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   const comparedWith = !base ? "HEAD" : isTurn ? base.name : nameBase(base);
   const viewedCount = files.filter(({ change }) => change?.viewed === "yes").length;
   const changeCount = look?.changes?.files.length ?? 0;
-  const waiting = !!repository && !isStopped && !shown && (!look || (!!changes && path !== undefined));
+  const waiting = navigation.isWaiting || !navigation.isReady;
   const [delayed, setDelayed] = useState(false);
   useEffect(() => {
     if (!waiting) return setDelayed(false);
@@ -94,23 +94,34 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   const loading = waiting && delayed;
   const draftCount = review.comments.filter(({ isAdded }) => isAdded).length;
 
+  const header = (
+    <header>
+      <div className="origin-discussion">
+        {review.discussion.isClosed && <small>Closed</small>}
+        <strong title={review.discussion.title}>{review.discussion.title}</strong>
+      </div>
+      {review.repositories.length > 0 && (
+        <Select
+          label="Repository"
+          compact={{ icon: <Icon name="repository" /> }}
+          value={repository?.id ?? ""}
+          options={review.repositories.map((option) => ({ value: option.id, label: nameRepository(option, review.repositories), description: option.path }))}
+          onChange={navigation.chooseRepository}
+        />
+      )}
+    </header>
+  );
+
+  if (!navigation.isReady) return (
+    <div ref={root} className="review" aria-busy={loading}>
+      {header}
+      {loading && <p className="first-loading" role="status">Loading review…</p>}
+    </div>
+  );
+
   return (
     <div ref={root} className="review">
-      <header>
-        <div className="origin-discussion">
-          {review.discussion.isClosed && <small>Closed</small>}
-          <strong title={review.discussion.title}>{review.discussion.title}</strong>
-        </div>
-        {review.repositories.length > 0 && (
-          <Select
-            label="Repository"
-            compact={{ icon: <Icon name="repository" /> }}
-            value={repository?.id ?? ""}
-            options={review.repositories.map((option) => ({ value: option.id, label: nameRepository(option, review.repositories), description: option.path }))}
-            onChange={navigation.chooseRepository}
-          />
-        )}
-      </header>
+      {header}
       {head && !preview && <span className="head">{changes?.branch ?? "no branch"} · {head}</span>}
       {preview && <CompletionBar discussionId={discussionId} head={head} preview={preview} source={source} disabled={isStopped} onSource={navigation.chooseSource} onReport={setReport} onChanged={completion.lookNow} />}
       <span className="report" role="status">

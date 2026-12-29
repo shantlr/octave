@@ -5,9 +5,11 @@ import { useRepeatedLook } from "../looking.ts";
 /** What can happen to the work of an implementation now, or what has happened to it. */
 export function useCompletion(discussionId: string, isWanted: boolean) {
   const [found, setFound] = useState<{ discussionId: string; look: CompletionLook }>();
+  const [answeredId, setAnsweredId] = useState<string>();
   const lookNow = useRepeatedLook(isWanted ? discussionId : null, async () => {
     const result = await window.octave.completion.look(discussionId).catch(() => undefined);
     return () => {
+      setAnsweredId(discussionId);
       // Without an answer, the last one stays. A merge compares everything again anyway.
       if (result?.status !== "found") return;
       setFound((last) => (last?.discussionId === discussionId && JSON.stringify(last.look) === JSON.stringify(result.look) ? last : { discussionId, look: result.look }));
@@ -26,5 +28,7 @@ export function useCompletion(discussionId: string, isWanted: boolean) {
       } else if (event.type === "implementation.changed" || event.type === "repositories.changed") lookNow();
     });
   }, [discussionId, isWanted, lookNow]);
-  return { look: isWanted && found?.discussionId === discussionId ? found.look : undefined, lookNow };
+  /** Also after a look that failed, so nobody waits for more than the first answer. */
+  const hasAnswered = answeredId === discussionId;
+  return { hasAnswered, look: isWanted && found?.discussionId === discussionId ? found.look : undefined, lookNow };
 }
