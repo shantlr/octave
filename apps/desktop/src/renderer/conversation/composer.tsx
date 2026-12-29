@@ -113,7 +113,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     const what = count === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
     if (live?.outage || hasEarlier) return `${what || "Goes"} into the queue`;
     if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
-    return live ? `${what || "Goes"} to ${workerName} while it works` : what;
+    return live ? "" : what;
   };
 
   return (

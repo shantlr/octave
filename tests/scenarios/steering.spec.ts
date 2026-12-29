@@ -90,7 +90,8 @@ test("two agents work at once, and each reads its own message in the middle of i
   claude.says("I am looking at the fares.");
   claude.usesTool("tool-1");
   await expect(octave.reply.last()).toHaveText("I am looking at the fares.");
-  await expect(hint(octave)).toContainText("Goes to Claude Code while it works");
+  await expect(stop(octave)).toBeVisible();
+  await expect(hint(octave)).toHaveText("");
 
   await test.step("Enter and Shift+Enter add lines, the shortcut sends", async () => {
     await octave.message.fill("Only trains.");
@@ -296,7 +297,7 @@ test("a message is delivered once, however often it is sent", async ({ lab, agen
   await prepare(octave);
   const { claude, first } = await startClaude(octave, agents, "Look at the page");
   claude.usesTool("tool-1");
-  await expect(hint(octave)).toContainText("while it works");
+  await expect(stop(octave)).toBeVisible();
 
   await test.step("the shortcut twice in one moment", async () => {
     await octave.message.fill("Once");
@@ -406,7 +407,9 @@ test("a crash of Octave during a steer keeps the message, its comment and the ne
   await first.message.press("ControlOrMeta+Enter");
   await expect(first.message).toHaveValue("Please answer");
   await edit.press("ControlOrMeta+Enter");
-  await expect(hint(first)).toContainText("Sends with 1 comment to Codex while it works");
+  await expect(button(first, "Send")).toBeEnabled();
+  await expect(hint(first)).toHaveText("");
+  await first.screenshot("comment-while-it-works");
   await first.message.press("ControlOrMeta+Enter");
   expect((await next.steered(1)).text).toContain("Which ones?");
   await expect(chips(first)).toHaveCount(0);
