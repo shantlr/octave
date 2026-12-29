@@ -17,6 +17,8 @@ interface Props {
   sessionButton: SessionButton;
   isSelected: (id: string) => boolean;
   actions: (discussion: Discussion) => ReactNode;
+  /** Goes below the row and its sessions. */
+  below: (discussion: Discussion) => ReactNode;
   children: (discussion: Discussion, collapsed?: boolean) => ReactNode;
 }
 
@@ -62,7 +64,7 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   }
 }
 
-export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, sessionButton, isSelected, children }: Props) {
+export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, sessionButton, isSelected, below, children }: Props) {
   const positions = new Map(order?.map((id, index) => [id, index]));
   // Only rank current members. New discussions precede the saved order.
   const ordered = discussions.toSorted((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
@@ -192,6 +194,7 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
                 </button>
               )}
             </SessionGroup>
+            {below(discussion)}
           </li>
         );
       })}

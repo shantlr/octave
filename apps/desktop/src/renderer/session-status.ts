@@ -1,5 +1,6 @@
 import type { WorkspaceData, WorkspaceState } from "./workspace-state.ts";
 import { describeStatus, isActiveImplementation } from "./implementation/words.ts";
+import { briefProgress } from "./brief/progress.ts";
 
 // All visible copies and the close dialog share one calculation per status change.
 function derive(state: WorkspaceState) {
@@ -11,12 +12,24 @@ function derive(state: WorkspaceState) {
   const statuses = new Map(open.map(({ id }) => [id, statusOf(id, state, implementations)]));
   const groups = Map.groupBy(implementations, work => work.planningDiscussionId);
   const summaries = new Map(Array.from(groups, ([id, work]) => [id, groupStatus(work, statuses, statuses.get(id ?? ""))]));
+  // Merged work can hide a brief that nobody started. Only open groups with a merge need the count.
+  const briefCounts = new Map<string, { merged: number; total: number }>();
+  const briefDrafts = new Map<string, string[]>();
+  for (const { id } of open) {
+    if (!workspace || !groups.get(id)?.some(work => work.completion?.status === "merged")) continue;
+    const briefs = briefProgress(workspace, id);
+    const drafts = briefs.filter(({ state }) => state === "Draft").map(({ title }) => title);
+    if (!drafts.length) continue;
+    briefDrafts.set(id, drafts);
+    briefCounts.set(id, { merged: briefs.filter(({ state }) => state === "Merged").length, total: briefs.length });
+    if (summaries.get(id) === "Merged") summaries.set(id, "Unfinished");
+  }
   // Later runs replace earlier ones. Only a session that shows as working names its agent.
   const agents = new Map(runs.filter(run => statuses.get(run.discussionId) === "Working").map(run => [run.discussionId, run.agent.backendId]));
   // A folded group stands for its brainstorm and all active work in it.
   const groupAgents = new Map(Array.from(groups, ([id, work]) => [id, sharedAgent([id, ...work.filter(isActiveImplementation).map(item => item.discussionId)], agents)]));
   const checks = new Map(runs.map(run => [run.discussionId, run.checks?.find(item => !item.ended)]));
-  return { workspace, runs, requests, unread, parents, active, statuses, summaries, agents, groupAgents, checks, busy: busySessions(state) };
+  return { workspace, runs, requests, unread, parents, active, statuses, summaries, agents, groupAgents, briefCounts, briefDrafts, checks, busy: busySessions(state) };
 }
 
 let cached: ReturnType<typeof derive> | undefined;

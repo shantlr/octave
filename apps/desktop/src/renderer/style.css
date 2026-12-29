@@ -122,6 +122,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .session-toggle svg path { stroke-width: 1.6; }
 .discussion small[data-status="Merged"] { color: #20735e; }
 .discussion small:is([data-status="Working"], [data-status="Open"]) { color: #696e84; }
+.discussion small[data-status="Unfinished"], .draft-brief small { font-size: 12px; color: #945607; }
 .discussion .working-text { position: absolute; right: 0; width: 1px; overflow: hidden; clip-path: inset(50%); }
 .discussion { anchor-scope: --agent-logo; }
 .discussion .agent-logo { flex: none; anchor-name: --agent-logo; }
@@ -177,8 +178,10 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .sessions[inert] { grid-template-rows: 0fr; opacity: 0; }
 .sessions > ul { min-width: 0; min-height: 0; overflow: clip; overflow-clip-margin: 5px; }
 .sessions .discussion { outline-offset: -2px; }
+.draft-brief { position: relative; display: flex; align-items: center; gap: 7px; height: 35px; padding: 0 8px 0 34px; font-size: 13px; color: var(--sub); }
+.draft-brief span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sessions[inert] .discussion { transform: translateY(-5px); }
-.sessions .discussion::before { content: ""; position: absolute; left: 18px; top: 0; width: 12px; height: 17px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; background: none; }
+.sessions :is(.discussion, .draft-brief)::before { content: ""; position: absolute; left: 18px; top: 0; width: 12px; height: 17px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; background: none; }
 @media (prefers-reduced-motion: no-preference) {
   .sessions { transition: grid-template-rows 190ms var(--ease-out), opacity 130ms ease; }
   .session-toggle svg, .sessions .discussion { transition: transform 190ms var(--ease-out); }
@@ -680,6 +683,21 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .session-close label small { color: #20735e; }
 .session-close label:has(:disabled) { color: var(--sub); cursor: default; }
 .session-close label:has(:disabled) small { color: var(--accent); }
+.close-warning { margin: 6px 0; padding: 14px; border: 1px solid #dfdfef; border-radius: 14px; overflow-wrap: anywhere; color: var(--ink); background: var(--paper); box-shadow: 0 8px 32px #21215114; }
+.close-warning h2 { margin-bottom: 10px; font-size: 17px; line-height: normal; }
+.close-warning p { margin: 8px 0 14px; font-size: 14px; line-height: 1.45; color: var(--sub); }
+.close-warning .history-hint { font-size: 12px; }
+.close-warning p[role="alert"] { font-size: 13px; color: var(--warning); }
+.close-warning label { display: flex; align-items: center; gap: 6px; margin: 10px 0; font-size: 13px; cursor: pointer; }
+.close-warning label > span:not(.round-checkbox) { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.close-warning label small { flex: none; font-size: 12px; color: var(--sub); }
+.close-warning label small[data-status="Merged"] { color: #20735e; }
+.close-warning label:has(:disabled) { color: var(--sub); cursor: default; }
+.close-warning footer { display: flex; justify-content: flex-end; gap: 6px; font-size: 13px; }
+.close-warning footer button { height: auto; padding: 8px 10px; font-weight: inherit; line-height: normal; }
+.close-warning footer button:not(.primary):hover { background: var(--bubble); }
+.close-notice button { padding: 4px 8px; color: var(--accent); }
+.close-notice button:hover:enabled { background: var(--bubble); }
 .session-note { color: var(--sub); font-size: 12px; margin-top: 12px; }
 .bulk-close { max-height: 92dvh; }
 .bulk-close[open] { display: flex; }

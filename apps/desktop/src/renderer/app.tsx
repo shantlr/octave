@@ -31,6 +31,7 @@ import { LinksDialog } from "./project-editor.tsx";
 import "./review/associations.css";
 import "./review/review.css";
 import { Settings, type SettingsPage } from "./settings.tsx";
+import { askBeforeClosing } from "./session-close.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import "./updates/updates.css";
 import { useUpdateNotice } from "./updates/use-update-notice.ts";
@@ -325,7 +326,9 @@ export function App() {
             onPlanning={openDiscussion}
             actions={{
               onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
-              onClose: () => void attempt(() => window.octave.closeDiscussion(discussion.id)),
+              onClose: () => {
+                if (!askBeforeClosing(discussion.id)) void attempt(() => window.octave.closeDiscussion(discussion.id));
+              },
               onLinks: () => setPanel({ type: "links" }),
               onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
               onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),

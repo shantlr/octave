@@ -70,7 +70,12 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
   const parents = useWorkspaceStore(useShallow(state => sessionStatus(state).parents));
   const open = new Set(discussions.map(item => item.id));
   const byPlan = Map.groupBy(parents, ([, parent]) => parent);
-  const close = useSessionClose(coreStopped);
+  const close = useSessionClose({ stopped: coreStopped, selectedId, onSelect, reveal: discussion => {
+    // Any row of it will do, as long as its project is unfolded.
+    const place = [target?.id, discussion.homeProjectId, ...discussion.linkedProjectIds].find(id => id && !collapsedProjects[id] && (id === discussion.homeProjectId || discussion.linkedProjectIds.includes(id)));
+    if (!place) setCollapsedProjects(previous => ({ ...previous, [discussion.homeProjectId]: false }));
+    return place ?? discussion.homeProjectId;
+  } });
   const notes = useSessionNotes(coreStopped);
   const selection = useSessionSelection(discussions, parents, coreStopped);
 
@@ -154,10 +159,11 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
                     actions={discussion => (
                       <>
                         <QuickAction session={discussion} stopped={coreStopped} />
-                        {close.actions(discussion, notes.menuItem(discussion))}
+                        {close.actions(discussion, project.id, notes.menuItem(discussion))}
                         {notes.preview(discussion)}
                       </>
                     )}
+                    below={discussion => close.warning(discussion, project.id)}
                     sessionButton={selection.button}
                     isSelected={selection.has}
                     parents={parents}
@@ -190,6 +196,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
         )}
         <div className="sidebar-foot">
           {selection.footer}
+          {close.notice}
           {instance.canUpdate && <UpdateNotice notice={updateNotice} onOpen={() => onSettings({ section: "updates" })} />}
           {workspace && <SubscriptionRow catalog={workspace.catalog} quotas={workspace.quotas} />}
         </div>
@@ -237,12 +244,15 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
   // Unfolded, each session shows its own reply. Folded, the summary includes it.
   const showSummary = !!summary && !(collapsed === false && isReplying(status)) && (!ownAttention || (collapsed === true && summary === "Question"));
   const label = showSummary && !check ? summary : status;
+  const count = useWorkspaceStore(useShallow(state => label === "Unfinished" ? sessionStatus(state).briefCounts.get(discussion.id) : undefined));
+  const merged = count && `${count.merged} of ${count.total} ${count.total === 1 ? "brief" : "briefs"} merged`;
   const agentId = useWorkspaceStore(state => {
     if (label !== "Working") return undefined;
     const { agents, groupAgents } = sessionStatus(state);
     return (showSummary && !check ? groupAgents : agents).get(discussion.id);
   });
-  const foldedStatus = collapsed === false && showSummary && !check;
+  // The sessions below say the rest, but only the count tells how much is left.
+  const foldedStatus = collapsed === false && showSummary && !check && !count;
   return (
     <>
       {ring && <ActivityRing status={status} selected={selected} />}
@@ -250,11 +260,11 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
       <span className="title" title={discussion.title}>{discussion.title}</span>
       <TerminalSign discussionIds={terminals} />
       {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
-        <small data-status={label} aria-hidden={foldedStatus}>
+        <small data-status={label} aria-hidden={foldedStatus} {...(merged && { role: "img", "aria-label": merged, title: merged })}>
           {label === "Working" && <><Icon name="working" /><span className="working-text">Working</span></>}
           {agentId && <WorkingAgent id={agentId} />}
           {label === "Merged" && <Icon name="merged" />}
-          {check ? <Elapsed check={check} /> : label !== "Working" && label}
+          {check ? <Elapsed check={check} /> : count ? `${count.merged}/${count.total}` : label !== "Working" && label}
         </small>
       )}
     </>

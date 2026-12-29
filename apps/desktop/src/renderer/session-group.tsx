@@ -3,6 +3,7 @@ import { useWorkspaceStore } from "./workspace.ts";
 import type { SessionButton } from "./session-selection.tsx";
 import type { Discussion } from "@octave/contracts";
 import { useId, useState, type ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { Icon } from "./controls.tsx";
 
 interface Props {
@@ -23,6 +24,7 @@ export function SessionGroup({ parent, actions, sessionButton, sessions, selecte
   const [toggle, setToggle] = useState<{ key: string; open: boolean }>();
   if (toggle && toggle.key !== key) setToggle(undefined);
   const open = toggle?.open ?? key.length > 0;
+  const drafts = useWorkspaceStore(useShallow(state => sessionStatus(state).briefDrafts.get(parent.id) ?? []));
   function selectParent() {
     if (!open && sessionStatus(useWorkspaceStore.getState()).summaries.get(parent.id) === "New") setToggle({ key, open: true });
     onSelect(parent.id);
@@ -41,13 +43,14 @@ export function SessionGroup({ parent, actions, sessionButton, sessions, selecte
       <div id={id} className="sessions" inert={!open}>
         <ul>
           {sessions.map((session, index) => (
-            <li className="session-row" key={session.id} data-group-end={open && index === sessions.length - 1 || undefined}>
+            <li className="session-row" key={session.id} data-group-end={open && !drafts.length && index === sessions.length - 1 || undefined}>
               <button className="discussion" aria-current={open && selectedId === session.id} {...sessionButton(session.id, () => onSelect(session.id))}>
                 {render(session)}
               </button>
               {actions(session)}
             </li>
           ))}
+          {drafts.map((title, index) => <li className="draft-brief" key={index}><span title={title}>{title}</span><small>Draft</small></li>)}
         </ul>
       </div>
     </>

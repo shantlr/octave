@@ -1,4 +1,6 @@
 import { useId, useState } from "react";
+import { OpenBriefs } from "./brief/open-briefs.tsx";
+import { openBriefs } from "./brief/progress.ts";
 import { planBulkClose, type BulkClosePlan } from "./bulk-close.ts";
 import { Checkbox, Dialog } from "./controls.tsx";
 import { sessionStatus } from "./session-status.ts";
@@ -28,6 +30,8 @@ export function BulkCloseDialog({ selected, stopped, onCancel, onConfirm }: {
   const confirm = () => {
     if (!disabled) onConfirm(plan);
   };
+  const { workspace } = status;
+  const unfinished = plan.families.flatMap(({ session }) => openBriefs(workspace, session.id));
   const isPartial = included.size > 0 && included.size < idle.length;
   const running = plan.runningSessions.length + plan.runningChildren.length;
 
@@ -40,6 +44,7 @@ export function BulkCloseDialog({ selected, stopped, onCancel, onConfirm }: {
           {plan.keepsFamilies && " Children of a running session stay open too."}
         </p>
       )}
+      <OpenBriefs titles={unfinished} />
       {idle.length > 0 && <>
         <div className="bulk-children">
           <label>

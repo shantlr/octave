@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { workspace, discussion } from "../sample-workspace.ts";
-import type { Implementation, PermissionRequest, Run, RunStatus } from "@octave/contracts";
+import { emptyBrief, type Implementation, type PermissionRequest, type Run, type RunStatus } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { sessionStatus } from "../../src/renderer/session-status.ts";
 import { initialState, reduce } from "../../src/renderer/workspace-state.ts";
@@ -65,4 +65,18 @@ test.each([
 test("a question of an implementation comes before a follow-up in its discussion", () => {
   const { summaries } = look([run("plan", "codex"), run("two", "codex")], [work("one", merged), work("two")], [{ discussionId: "two", status: "pending" } as PermissionRequest]);
   expect(summaries.get("plan")).toBe("Question");
+});
+
+test("merged work beside a brief that nobody started is unfinished, and activity comes first", () => {
+  const brief = { ...emptyBrief, goal: "Export the prices." };
+  const status = (runs: Run[], implementations: Implementation[]) => sessionStatus(reduce(initialState, { type: "loaded", workspace: { ...workspace, discussions: [discussion("plan"), discussion("one")], briefs: { plan: brief }, implementations, runs } }));
+  const fix = work("one", { ...merged, scope: { type: "goal", title: "", markdown: "" } });
+  const idle = status([], [fix]);
+  expect(idle.summaries.get("plan")).toBe("Unfinished");
+  expect(idle.briefCounts.get("plan")).toEqual({ merged: 0, total: 1 });
+  expect(idle.briefDrafts.get("plan")).toEqual(["plan"]);
+  expect(status([run("plan", "codex")], [fix]).summaries.get("plan")).toBe("Working");
+  const active = status([], [work("one")]);
+  expect(active.summaries.get("plan")).toBe("Open");
+  expect(active.briefCounts.size).toBe(0);
 });

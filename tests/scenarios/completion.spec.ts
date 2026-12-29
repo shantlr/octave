@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Locator, Page } from "@playwright/test";
-import { defaultDelivery, type AgentSelection, type Implementation, type MergeMethod, type OctaveBridge } from "@octave/contracts";
+import { defaultDelivery, emptyBrief, readDocument, renderBrief, type AgentSelection, type Implementation, type MergeMethod, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import { createRepository, git, write } from "../../packages/core/test/support/repository.ts";
@@ -401,6 +401,201 @@ test("a follow-up after the merge shows its agent at work, then the merge again"
     third.codex.fails(third.turnId, "other");
     await expect(parent).toContainText("Failed");
     await sidebar("failed");
+  });
+  await octave.quit();
+});
+
+test("an unfinished brief shows beside merged work, and closing its discussion asks first", async ({ lab, agents }) => {
+  test.setTimeout(240_000);
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root);
+  const { page } = octave;
+  const id = fixtureIds.diagnostics;
+  await page.evaluate(async (delivery) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.completion.saveDelivery((await bridge.getWorkspace()).repositories[0]!.id, delivery);
+  }, { mode: "local", targetRef: "refs/heads/main", removesCheckout: false, method: "merge" } as const);
+  const data = () => page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+  await page.evaluate(([id]) => (globalThis as unknown as Window).octave.renameDiscussion(id, "Coordinating briefs"), [id] as const);
+  const outcomes = [["dependencies", "Brief dependencies"], ["mockups", "Shared mockups"]].map(([key, title]) => ({ id: key!, title: title!, document: `Support ${title}.`, requires: [], mockups: [] }));
+  expect((await page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [id, { ...emptyBrief, plan: { branch: "main", outcomes } }] as const)).status).toBe("accepted");
+  const approve = async (index: number) => {
+    const { discussions, projects, decisions, briefs } = await data();
+    const node = outcomes[index]!;
+    const brief = readDocument({ ...emptyBrief, agentVersion: briefs[id]!.agentVersion, artifacts: [{ id: node.id, label: node.title, kind: "outcome", revision: null }] }, node.document)!;
+    const markdown = renderBrief({ discussion: discussions.find((item) => item.id === id)!, projects, decisions, brief });
+    expect(await page.evaluate(([id, revision, brief, markdown]) => (globalThis as unknown as Window).octave.briefs.approve(id, revision, brief, markdown), [id, node.id, brief, markdown] as const)).toEqual({ status: "accepted" });
+  };
+  const launch = async (index: number) => {
+    const { repositories } = await data();
+    expect((await page.evaluate((request) => (globalThis as unknown as Window).octave.implementations.launch(request),
+      { launchId: `launch-${index}`, source: { type: "brief" as const, revisionId: outcomes[index]!.id }, repositoryId: repositories[0]!.id, baseRef: "refs/heads/main", targetRef: "refs/heads/main", base: head(root), selection: claudeCode, setupCommand: null })).status).toBe("accepted");
+  };
+  const parent = octave.row("Octave", "Coordinating briefs");
+  const child = (title: string) => page.locator(".sessions .discussion").filter({ hasText: title });
+  const toggle = button(page, "Implementation sessions");
+  const count = parent.getByRole("img", { name: "1 of 2 briefs merged", exact: true });
+  const warning = page.getByRole("group", { name: "Close Coordinating briefs" });
+  const closedCount = async () => (await data()).discussions.filter(({ closedAt }) => closedAt !== null).length;
+  const more = parent.locator("..").locator(":scope > .session-more");
+  const askToClose = async () => {
+    await parent.hover();
+    await more.click();
+    await page.locator(".session-row .menu:popover-open").getByRole("button", { name: "Close", exact: true }).click();
+  };
+  const sidebar = async (name: string) => {
+    await page.mouse.move(700, 300);
+    await page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/unfinished-${name}.png`, animations: "disabled" });
+  };
+  const merge = async (title: string, file: string) => {
+    // The checkout has to be ready before the deadline of the stand-in starts.
+    await expect(child(title)).toContainText("Working");
+    await work(agents, (received) => received.includes(`Support ${title}.`), (checkout) => void commit(checkout, { [file]: "export const done = true;\n" }));
+    await child(title).click();
+    await expect(octave.reply.last()).toHaveText("Done.");
+    const { discussionId } = await implementationOf(octave);
+    // The review has its own tests, and looks at Git only now and then on a busy computer.
+    const token = () => page.evaluate(async (id) => {
+      const answer = await (globalThis as unknown as Window).octave.completion.look(id);
+      return answer.status === "found" && answer.look.status === "open" ? answer.look.preview.token : null;
+    }, discussionId);
+    await expect.poll(token).not.toBeNull();
+    expect(await page.evaluate(([id, token]) => (globalThis as unknown as Window).octave.completion.merge(id, `merge-${id}`, token, false), [discussionId, (await token())!] as const)).toMatchObject({ status: "merged" });
+    await parent.click();
+  };
+
+  // The width of the approved mockup.
+  await page.evaluate(() => (globalThis as unknown as Window).octave.saveSidebarWidth(310));
+  await page.reload();
+  await parent.click();
+  await approve(0);
+  await launch(0);
+  await expect(child("Brief dependencies")).toBeVisible();
+  await expect(count).toHaveCount(0);
+  await merge("Brief dependencies", "src/dependencies.ts");
+
+  await test.step("the count shows folded and unfolded, and an approval changes nothing", async () => {
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(count).toHaveText("1/2");
+    await expect(count).toHaveAttribute("title", "1 of 2 briefs merged");
+    await expect(parent).toHaveAccessibleName(/Coordinating briefs 1 of 2 briefs merged/);
+    await sidebar("folded");
+    await toggle.click();
+    await expect(page.locator(".draft-brief")).toHaveText("Shared mockupsDraft");
+    await expect(child("Brief dependencies")).toContainText("Merged");
+    await expect(count).toBeVisible();
+    await sidebar("unfolded");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await approve(1);
+    await expect(count).toHaveText("1/2");
+  });
+
+  const before = await closedCount();
+  await test.step("the warning names the open brief, and nothing closes before the choice", async () => {
+    await askToClose();
+    await expect(warning).toContainText("1 open brief");
+    await expect(warning).toContainText("“Shared mockups” hasn’t been handed off yet.");
+    await expect(warning.getByRole("checkbox", { name: /Also close Brief dependencies/ })).toBeChecked();
+    await expect(button(page, "Cancel")).toBeFocused();
+    await expect(warning.getByRole("button", { name: "Close 2 sessions" })).toBeInViewport({ ratio: 1 });
+    await sidebar("warning");
+    await page.screenshot({ path: "test-reports/screenshots/unfinished-window.png", animations: "disabled" });
+    await warning.getByRole("checkbox").uncheck();
+    await expect(warning.getByRole("button", { name: "Close discussion only" })).toBeVisible();
+    await button(page, "Cancel").click();
+    await expect(warning).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await askToClose();
+    await page.keyboard.press("Escape");
+    await expect(warning).toHaveCount(0);
+    expect(await closedCount()).toBe(before);
+  });
+
+  await test.step("the menu beside the title asks in the sidebar too, also when the project is folded", async () => {
+    await button(page, "Toggle Octave").click();
+    await button(page, "Discussion menu").click();
+    await button(page, "Close discussion").click();
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    await expect(button(page, "Cancel")).toBeFocused();
+    expect(await closedCount()).toBe(before);
+    await button(page, "Cancel").click();
+  });
+
+  await test.step("the bulk close names the open brief", async () => {
+    await parent.click({ modifiers: ["ControlOrMeta"] });
+    await page.locator(".close-selected").click();
+    const bulk = page.getByRole("dialog", { name: "Close selected sessions" });
+    await expect(bulk).toContainText("“Shared mockups” hasn’t been handed off yet.");
+    await expect.poll(() => bulk.evaluate((panel) => panel.getAnimations({ subtree: true }).length)).toBe(0);
+    await page.screenshot({ path: "test-reports/screenshots/unfinished-bulk.png", animations: "disabled" });
+    await bulk.getByRole("button", { name: "Cancel" }).click();
+    await expect(bulk).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("closing takes the checked sessions along, and Undo brings them back", async () => {
+    // A run can start between the question and the answer. Then nothing closes, and the warning says why.
+    await octave.app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers;
+      const original = handlers.get("octave:command");
+      handlers.set("octave:command", (event: unknown, input: { type: string }) => {
+        if (input.type !== "discussion.close") return original(event, input);
+        handlers.set("octave:command", original);
+        return { status: "rejected", reason: "run-active" };
+      });
+    });
+    await askToClose();
+    await warning.getByRole("button", { name: "Close 2 sessions" }).click();
+    await expect(warning.getByRole("alert")).toContainText("Work is still running.");
+    expect(await closedCount()).toBe(before);
+    await warning.getByRole("button", { name: "Close 2 sessions" }).click();
+    await expect(parent).toHaveCount(0);
+    expect(await closedCount()).toBe(before + 2);
+    const notice = page.getByRole("status").filter({ hasText: "Discussion closed." });
+    await expect(notice).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Close discussion" })).toHaveCount(0);
+    await sidebar("closed");
+    await notice.getByRole("button", { name: "Undo" }).click();
+    await expect(parent).toHaveAttribute("aria-current", "true");
+    await expect(count).toBeVisible();
+    await expect(toggle).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    expect(await closedCount()).toBe(before);
+  });
+
+  await test.step("without an open implementation, the discussion still asks", async () => {
+    const { discussionId } = await implementationOf(octave);
+    await page.evaluate((child) => (globalThis as unknown as Window).octave.closeDiscussion(child), discussionId);
+    await expect(toggle).toHaveCount(0);
+    await expect(count).toBeVisible();
+    await askToClose();
+    await expect(warning).toContainText("1 open brief");
+    await expect(warning.getByRole("checkbox")).toHaveCount(0);
+    await sidebar("no-sessions");
+    await warning.getByRole("button", { name: "Close discussion only" }).click();
+    await expect(parent).toHaveCount(0);
+    await page.evaluate((closed) => (globalThis as unknown as Window).octave.reopenDiscussion(closed), id);
+    await parent.click();
+  });
+
+  await test.step("a start ends the draft while the warning is open, and the last merge ends the count", async () => {
+    await askToClose();
+    await launch(1);
+    await expect(warning.locator(".open-briefs")).toHaveCount(0);
+    await expect(warning.getByRole("checkbox", { name: /Shared mockups/ })).not.toBeChecked();
+    await button(page, "Cancel").click();
+    await expect(count).toHaveCount(0);
+    await expect(child("Shared mockups")).toContainText("Working");
+    await askToClose();
+    const plain = page.getByRole("dialog", { name: "Close discussion" });
+    await expect(plain.getByRole("checkbox", { name: /Shared mockups/ })).toBeDisabled();
+    await plain.getByText("Cancel").click();
+    await expect(plain).toHaveCount(0);
+    await merge("Shared mockups", "src/mockups.ts");
+    await expect(parent.locator('small[data-status="Merged"]')).toBeVisible();
+    await expect(count).toHaveCount(0);
+    await sidebar("all-merged");
   });
   await octave.quit();
 });
