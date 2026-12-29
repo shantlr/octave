@@ -615,7 +615,21 @@ test("session approval is offered on eligible requests and recorded in history",
   core.close();
 });
 
-const lose = (agent: Connection, state: "lost" | "unsent" | "connected" = "lost") => agent.tell({ type: "connection", state });
+const lose = (agent: Connection, state: "lost" | "unsent" | "slow" | "connected" = "lost") => agent.tell({ type: "connection", state });
+test("what is written while a slow agent is asked again waits for the reply", () => {
+  const { core, submit, steer, workspace, draft } = start();
+  const agent = submit("one");
+  lose(agent, "slow");
+  expect(workspace().runs.at(-1)!.outage).toMatchObject({ state: "slow" });
+  draft("Then a");
+  expect(steer("a", "Then a")).toMatchObject({ status: "accepted", isQueued: true });
+  lose(agent, "connected");
+  expect(workspace().runs.at(-1)).not.toHaveProperty("outage");
+  agent.tell({ type: "failed", code: "billing-unclear", accountProblem: "account-no-status", isUnsent: true });
+  expect(workspace().runs.at(-1)).toMatchObject({ status: "failed", accountProblem: "account-no-status" });
+  core.close();
+});
+
 const queueTurn = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 test("what is written during an outage waits on disk, can be cancelled, and goes out in order across a restart", async () => {

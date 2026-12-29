@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { agent, methods, ndJsonStream, PROTOCOL_VERSION, type AgentContext, type QuotaPool, type SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import { agent, methods, ndJsonStream, PROTOCOL_VERSION, type RequestError, type AgentContext, type QuotaPool, type SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { AgentMessage, AgentRun } from "@octave/core";
 import type { Adapter } from "../src/adapter.ts";
 import { readRecording } from "../src/recording.ts";
@@ -31,6 +31,12 @@ const models = [
 export interface FakeBehavior {
   /** What the backend says about the account. Undefined stays silent. */
   identity?: string | undefined;
+  /** Milliseconds until it says so, after its answer. */
+  identityDelay?: number;
+  /** Says exactly this about the account, instead of `identity`. */
+  accountStatus?: { value: unknown };
+  /** Answers the question about the account with an error. */
+  refusesAccount?: RequestError;
   /** Runs for each message. The turn ends when it returns, unless it returns "open". */
   onPrompt?: (turn: FakeTurn) => Promise<unknown> | unknown;
   /** Runs for each later message, before the answer that says it was read. Sends nothing by itself. */
@@ -60,7 +66,7 @@ export interface FakeTurn {
 }
 
 /** An adapter inside the test, with the real protocol over real bytes, and no process. */
-export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, onMode, forcedModel, pools = [], onQuota, isStuck, carriesTools }: FakeBehavior = {}) {
+export function fakeAdapter({ identity, identityDelay, accountStatus, refusesAccount, onPrompt, onSteer, onCancel, onResume, onMode, forcedModel, pools = [], onQuota, isStuck, carriesTools }: FakeBehavior = {}) {
   const calls: { method: string; params: unknown }[] = [];
   const up = new TransformStream<Uint8Array, Uint8Array>();
   const down = new TransformStream<Uint8Array, Uint8Array>();
@@ -94,7 +100,10 @@ export function fakeAdapter({ identity, onPrompt, onSteer, onCancel, onResume, o
       return { protocolVersion: PROTOCOL_VERSION, info: { name: "fake", version: "1.2.3" }, ...(carriesTools && { capabilities: { session: { mcp: { acp: {} } } } }) };
     })
     .onRequest(methods.agent.auth.status, async ({ client }) => {
-      if (identity !== undefined) await client.notify("_auth/status_update", { authStatus: { kind: identity } });
+      if (refusesAccount) throw refusesAccount;
+      const tell = () => client.notify("_auth/status_update", { authStatus: accountStatus ? accountStatus.value : { kind: identity } });
+      if (identityDelay !== undefined) setTimeout(() => void tell().catch(() => {}), identityDelay);
+      else if (identity !== undefined || accountStatus) await tell();
       return { state: "authenticated" };
     })
     .onRequest(methods.agent.session.options, ({ params }) => (log("options", params), { configOptions: options() }))

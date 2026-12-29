@@ -8,7 +8,7 @@ import { GeneratedImages, useGeneratedImages } from "../file-preview.tsx";
 import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run, type RunOutage } from "@octave/contracts";
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import icon from "../../../../../docs/brand/octave-app-icon.svg";
-import { describeAgent, explainRejection, explainPause, failures } from "../agent-choice.tsx";
+import { describeAgent, explainRejection, explainFailure, explainPause } from "../agent-choice.tsx";
 import { Markdown } from "../markdown.tsx";
 import { ReplyDetails } from "../reply-details.tsx";
 import { MessageText } from "../review/message-text.tsx";
@@ -61,7 +61,7 @@ export function MessageThread({ discussionId: id, activity, thread, comments, ag
             <GeneratedImages paths={pictures.get(run.id)} />
             {!isLive(run.status) && entries.get(run.id)?.some(({ role }) => role === "agent") && footer(run.id)}
             {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
-            <RunState run={run} agentName={backendName(run)} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.prompt : undefined} agent={agent} coreStopped={coreStopped || blocked} />
+            <RunState run={run} hasWorked={!!entries.get(run.id)?.some(({ role }) => role === "agent") || !!run.activityCount} agentName={backendName(run)} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.prompt : undefined} agent={agent} coreStopped={coreStopped || blocked} />
           </article>
           {afterRun(run.id)}
         </Fragment>
@@ -137,6 +137,7 @@ function Working({ activity }: { activity: Run["activity"] }) {
 
 /** Octave keeps looking by itself, so there is nothing to press but Stop. */
 function Outage({ outage: { state, since }, agentName }: { outage: RunOutage; agentName: string }) {
+  if (state === "slow") return <p className="status working"><span className="working-label" role="status">{agentName} is slow to respond. Trying again…</span></p>;
   const time = new Date(since);
   const isToday = time.toDateString() === new Date().toDateString();
   const when = time.toLocaleString([], isToday ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
@@ -166,7 +167,7 @@ const outcomes = {
 };
 
 /** `text` is what to send again. Only the latest message has it. */
-function RunState({ run, isSettling, text, agent, agentName, coreStopped }: { run: Run; agentName: string; isSettling: boolean; text: string | undefined; agent: AgentDefault; coreStopped: boolean }) {
+function RunState({ run, hasWorked, isSettling, text, agent, agentName, coreStopped }: { run: Run; hasWorked: boolean; agentName: string; isSettling: boolean; text: string | undefined; agent: AgentDefault; coreStopped: boolean }) {
   // Kept across a lost answer, so a second click cannot start a second run.
   const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
   const [problem, setProblem] = useState("");
@@ -185,7 +186,7 @@ function RunState({ run, isSettling, text, agent, agentName, coreStopped }: { ru
 
   return (
     <p className={`status ${isProblem ? "interrupted" : ""}`}>
-      {problem || (run.status === "failed" ? failures[run.failure ?? "backend-error"] : run.pause ? explainPause(run.pause, agentName) : outcomes[run.status])}
+      {problem || (run.status === "failed" ? explainFailure(run, agentName, hasWorked) : run.pause ? explainPause(run.pause, agentName) : outcomes[run.status])}
       {!problem && run.pause && run.pause.actions.length > 0 && <Uncertain actions={run.pause.actions} />}
       {canRepeat && (
         <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose an agent below first"} onClick={() => agent && void repeat(agent)}>

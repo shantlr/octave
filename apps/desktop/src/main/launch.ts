@@ -1,7 +1,7 @@
 import { isScenarioName, profileKinds, type MemorySettings, type ProfileKind, type ScenarioName } from "@octave/contracts";
 
 /** `replay` plays recordings of real agents. `stand-in` runs the real adapters above agents that a test plays. Only `live` can use a subscription. */
-export type AgentAccess = { mode: "live" } | { mode: "replay"; recordings: string } | { mode: "stand-in"; bridge: string; home: string; sockets: Record<"claude-code" | "codex", string> };
+export type AgentAccess = { mode: "live" } | { mode: "replay"; recordings: string } | { mode: "stand-in"; bridge: string; home: string; sockets: Record<"claude-code" | "codex", string>; accountLimit?: number };
 
 /** What a launcher hands to one Octave process, as JSON in OCTAVE_LAUNCH. */
 export interface Launch {
@@ -89,11 +89,11 @@ export function parseLaunch(json: string | undefined): Launch {
 }
 
 function parseAgents(value: unknown, kind: ProfileKind): AgentAccess {
-  const { mode, recordings, bridge, home, sockets } = object(value);
+  const { mode, recordings, bridge, home, sockets, accountLimit } = object(value);
   if (mode === "replay" && typeof recordings === "string") return { mode, recordings };
   if (mode === "stand-in" && kind === "test" && typeof bridge === "string" && typeof home === "string") {
     const { "claude-code": claude, codex } = object(sockets);
-    if (typeof claude === "string" && typeof codex === "string") return { mode, bridge, home, sockets: { "claude-code": claude, codex } };
+    if (typeof claude === "string" && typeof codex === "string") return { mode, bridge, home, sockets: { "claude-code": claude, codex }, ...(typeof accountLimit === "number" && { accountLimit }) };
   }
   // Tests run often and without anyone watching.
   if (mode === "live" && kind === "development") return { mode };

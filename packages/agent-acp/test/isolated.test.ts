@@ -12,7 +12,7 @@ import { AcpConnector } from "../src/connector.ts";
 import { replayConnector } from "../src/demo.ts";
 import { isolated, providers, type Provider } from "../src/providers.ts";
 import { RoutedConnector } from "../src/routed.ts";
-import { connectClient } from "../src/session.ts";
+import { connectClient } from "../src/account.ts";
 import { fakeAdapter, run, textOf } from "./support.ts";
 
 let folder: string;

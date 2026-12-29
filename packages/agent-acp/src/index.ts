@@ -1,4 +1,4 @@
-export { AcpConnector, type AcpConnectorOptions, type SteerableConnection, type SteerableMessage, type SteerMessage } from "./connector.ts";
+export { AcpConnector, type AccountReport, type AcpConnectorOptions, type SteerableConnection, type SteerableMessage, type SteerMessage } from "./connector.ts";
 export { RoutedConnector } from "./routed.ts";
 export { type Adapter } from "./adapter.ts";
 export { hasProgram, isInstalled } from "./installed.ts";

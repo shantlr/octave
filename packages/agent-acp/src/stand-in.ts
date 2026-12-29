@@ -12,6 +12,8 @@ export interface StandIns {
   home: string;
   /** Where the test listens that plays the agent. */
   sockets: Record<BackendId, string>;
+  /** Milliseconds for the account status, so a test need not wait as long as a person. */
+  accountLimit?: number;
 }
 
 /** A test takes the provider of one agent away with this file, and gives it back by removing it. */

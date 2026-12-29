@@ -2,7 +2,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { type ClientContext, ContentBlock, IdleStateUpdate, methods, SessionUpdate, StateUpdate, type RequestPermissionRequest } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { Adapter } from "../../src/adapter.ts";
 import { isPlanUsedUp, type Provider } from "../../src/providers.ts";
-import { connectClient } from "../../src/session.ts";
+import { connectClient } from "../../src/account.ts";
 import { readUsage, TokenEstimate } from "../../src/usage.ts";
 
 /** What happened, in the order in which the client saw it. */

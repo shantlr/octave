@@ -403,6 +403,8 @@ export const migrations: readonly string[] = [
      CASE WHEN transport_role = 'user' AND (run_id GLOB 'run-peer-question-*' OR run_id GLOB 'run-peer-reply-*')
        THEN 'peer' ELSE transport_role END
    ) VIRTUAL;`,
+  `-- A fixed code. Why the account check before a message failed.
+   ALTER TABLE runs ADD COLUMN account_problem TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

@@ -19,6 +19,17 @@ export interface DiagnosticDetails {
   backendId?: string;
   /** From the start of the adapter until it could take a message. */
   startMs?: number;
+  /** What an account check was for: a run, the catalog or the quota. */
+  during?: string;
+  /** Which start of an agent for the same run. */
+  attempt?: number;
+  /** The steps of an account check, one after the other: until the adapter could be asked, until it answered, and until the account status. */
+  adapterMs?: number;
+  requestMs?: number;
+  statusMs?: number;
+  /** Whether the provider could be reached when the check failed, and how long that look took. */
+  reach?: "reached" | "unreachable";
+  reachMs?: number;
 }
 
 export type DiagnosticName =
@@ -103,6 +114,7 @@ export type DiagnosticName =
   | "runner.lost"
   | "runner.continued"
   | "adapter.checked"
+  | "account.check-failed"
   | "implementation.launched"
   | "implementation.changed"
   | "implementation.save-failed"
@@ -144,8 +156,8 @@ export function createDiagnostics(file: string, { profileId, launchId }: { profi
 
   return (name, details = {}) => {
     // Fields are picked one by one, because a caller's object can carry more than its type says, such as a path.
-    const { discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, blockedPermissions, instructionProfile, bytesWritten, backendId, startMs } = details;
-    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, blockedPermissions, instructionProfile, bytesWritten, backendId, startMs };
+    const { discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, blockedPermissions, instructionProfile, bytesWritten, backendId, startMs, during, attempt, adapterMs, requestMs, statusMs, reach, reachMs } = details;
+    const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, blockedPermissions, instructionProfile, bytesWritten, backendId, startMs, during, attempt, adapterMs, requestMs, statusMs, reach, reachMs };
     const line = `${JSON.stringify(event)}\n`;
     try {
       if (size + line.length > maxSize) {

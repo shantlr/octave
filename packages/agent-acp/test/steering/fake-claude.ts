@@ -41,6 +41,10 @@ export class FakeClaude {
   holdModeChange?: () => void;
   /** Without an account, as for someone who never used Claude Code. */
   isSignedIn = true;
+  /** Never says who is signed in. */
+  isSilent = false;
+  /** Works with a key, which costs extra. */
+  usesKey = false;
   weeklyUsage: number | undefined;
   weeklyReset: string | null = null;
   #total = 0;
@@ -53,6 +57,8 @@ export class FakeClaude {
   start(program: Program) {
     const { argv } = program;
     if (argv.includes("auth")) {
+      if (this.isSilent) return;
+      if (this.usesKey) return program.end(JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", apiKeySource: "ANTHROPIC_API_KEY", email: "someone@example.com" }));
       program.end(JSON.stringify(this.isSignedIn ? { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max" } : { loggedIn: false, authMethod: "none", apiProvider: "firstParty" }));
       return;
     }
@@ -101,7 +107,7 @@ export class FakeClaude {
           ...Object.fromEntries(Object.entries(applied).flatMap(([name, answer]) => (request[name] === undefined ? [] : [[answer, true]]))),
           commands: [],
           models: [{ value: "default", resolvedModel: model, displayName: "Default", description: "", supportsAutoMode: true }, { value: "haiku", resolvedModel: model, displayName: "Haiku", description: "", supportsAutoMode: true }],
-          account: this.isSignedIn ? { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" } : {},
+          account: this.isSilent || this.usesKey ? {} : this.isSignedIn ? { tokenSource: "claude.ai", subscriptionType: "Claude Max", apiProvider: "firstParty" } : {},
           output_style: "default",
           available_output_styles: ["default"],
         };

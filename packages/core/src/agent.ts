@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunUsage, UsageSource } from "@octave/contracts";
+import type { AccountProblem, BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunUsage, UsageSource } from "@octave/contracts";
 import { sampleDraft } from "./brief/sample.ts";
 import { sampleCatalog } from "./sample-catalog.ts";
 import type { SteerableConnection, SteerableMessage, SteerUpdate } from "./steering.ts";
@@ -28,14 +28,14 @@ export type AgentMessage =
   | { type: "permission"; canAllowSession?: boolean; sequence: number; requestId: string; title: string; detail: string; /** The tool that waits for it. */ activityId?: string }
   /** The agent no longer waits for this answer. */
   | { type: "request-expired"; sequence: number; requestId: string }
-  /** Whether the agent reaches its provider. `continues` when another program went on with the same work. */
+  /** Whether the agent reaches its provider and confirms its account. `continues` when another program went on with the same work. */
   | { type: "connection"; sequence: number; state: RunOutage["state"] | "connected"; continues?: true }
   | { type: "completed"; sequence: number }
   /** Final. The work ended early, and going on by itself is not safe. */
   | { type: "paused"; sequence: number; pause: RunPause }
   /** `isUnsent` when the prompt never left Octave. Without it, nobody knows. */
   | { type: "cancelled"; sequence: number; isUnsent?: true }
-  | { type: "failed"; sequence: number; code: RunFailure; isUnsent?: true }
+  | { type: "failed"; sequence: number; code: RunFailure; accountProblem?: AccountProblem; isUnsent?: true }
   | { type: "disconnected" };
 
 export interface AgentConnection {

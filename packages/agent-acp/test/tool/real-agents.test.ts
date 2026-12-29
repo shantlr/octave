@@ -8,7 +8,7 @@ import { startAdapter } from "../../src/adapter.ts";
 import type { BackendId } from "../../src/events.ts";
 import { agentCommand } from "../../src/launch.ts";
 import { offering, providers } from "../../src/providers.ts";
-import { connectClient } from "../../src/session.ts";
+import { connectClient } from "../../src/account.ts";
 import { ToolServer } from "../../src/tool-server.ts";
 import { startLocalModel } from "../mcp/local-model.ts";
 import { startLocalClaudeModel } from "./local-claude-model.ts";

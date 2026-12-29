@@ -46,7 +46,7 @@ function statusOf(discussionId: string, { runs, requests, unread }: WorkspaceSta
   const preparation = implementation && describeStatus(implementation);
   if (preparation) return preparation;
   const latest = runs.findLast((run) => run.discussionId === discussionId);
-  if (latest?.outage && latest.status !== "stopping") return "Offline";
+  if (latest?.outage && latest.outage.state !== "slow" && latest.status !== "stopping") return "Offline";
   if (latest?.status === "streaming" || latest?.status === "stopping") return "Working";
   if (latest?.status === "failed") return "Failed";
   if (unread.has(discussionId)) return "New";

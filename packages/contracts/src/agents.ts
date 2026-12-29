@@ -113,6 +113,14 @@ export const runFailures = [
 /** Fixed codes, so provider messages stay out of the database and the diagnostics. */
 export type RunFailure = (typeof runFailures)[number];
 
+/**
+ * Why an account check failed. Fixed codes, because everything that an agent says about an account is private.
+ * - `account-no-status`: the agent did not say in time who is signed in. The only one that can pass by itself.
+ * - `account-not-subscription`: a key, a gateway or another provider.
+ * - `account-empty`, `account-unknown-kind`: a status that says nothing, or something that Octave does not know.
+ */
+export type AccountProblem = "account-no-status" | "account-not-subscription" | "account-empty" | "account-unknown-kind" | "account-signed-out" | "account-request-failed";
+
 /** `streaming`, `waiting` and `stopping` are live. The others are final. */
 export type RunStatus = "streaming" | "waiting" | "stopping" | "completed" | "cancelled" | "failed" | "interrupted";
 
@@ -159,12 +167,13 @@ export interface BackgroundCheck {
 }
 
 /**
- * The agent has no connection to its provider. Octave keeps checking, and goes on by itself.
+ * Something holds the run up, and Octave goes on by itself. In the first two, the agent has no connection to its provider.
  * - `unsent`: the message has not left Octave, and waits here.
  * - `lost`: it broke while the agent worked.
+ * - `slow`: the agent did not confirm its account in time. Octave asks a new one, and gives up after a few times.
  */
 export interface RunOutage {
-  state: "unsent" | "lost";
+  state: "unsent" | "lost" | "slow";
   /** When Octave noticed, as an ISO date. */
   since: string;
 }
@@ -203,6 +212,8 @@ export interface Run {
   status: RunStatus;
   /** Only set for `failed`. */
   failure: RunFailure | null;
+  /** Only for a failure that came from the account check. */
+  accountProblem?: AccountProblem;
   /** The choice this run started with. Later changes to settings never touch it. */
   agent: AgentSelection;
   /** What the backend reported to use instead of its defaults or this choice. */

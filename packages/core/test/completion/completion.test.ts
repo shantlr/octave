@@ -175,7 +175,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   database.exec("ALTER TABLE discussions DROP COLUMN question_notes; ALTER TABLE discussions DROP COLUMN focus;");
   database.exec("DROP TABLE disabled_agents;");
   database.exec("DROP TABLE run_activity; ALTER TABLE runs DROP COLUMN activity_count;");
-  database.exec("ALTER TABLE runs DROP COLUMN outage; ALTER TABLE runs DROP COLUMN pause;");
+  database.exec("ALTER TABLE runs DROP COLUMN outage; ALTER TABLE runs DROP COLUMN pause; ALTER TABLE runs DROP COLUMN account_problem;");
   database.exec("DROP TABLE brief_pages; ALTER TABLE design_revisions DROP COLUMN flows; ALTER TABLE design_approvals DROP COLUMN ended;");
   database.exec("ALTER TABLE design_directions DROP COLUMN screen; ALTER TABLE design_directions DROP COLUMN orders; ALTER TABLE design_directions DROP COLUMN trial; ALTER TABLE design_directions DROP COLUMN membership;");
   database.exec("DROP TABLE prompt_drafts;");

@@ -35,6 +35,7 @@ import {
   type ResendSteerResult,
   type ResolveSteerResult,
   type Run,
+  type AccountProblem,
   type RunPause,
   type RunFailure,
   type RunUsage,
@@ -1358,7 +1359,7 @@ export class Core {
       return;
     }
     if (message.type === "failed") {
-      this.#finish(run, "failed", { failure: message.code, sequence: message.sequence });
+      this.#finish(run, "failed", { failure: message.code, sequence: message.sequence, ...(message.accountProblem && { accountProblem: message.accountProblem }) });
       return;
     }
 
@@ -1471,7 +1472,7 @@ export class Core {
   }
 
   /** The only way a run ends. Whatever is still open around it ends with it. */
-  #finish(run: Run, status: FinalStatus, { reason, failure, sequence, pause, isUnsent }: { pause?: RunPause; isUnsent?: true; reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
+  #finish(run: Run, status: FinalStatus, { reason, failure, accountProblem, sequence, pause, isUnsent }: { accountProblem?: AccountProblem; pause?: RunPause; isUnsent?: true; reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
     const link = this.#links.get(run.discussionId);
     this.#activity.delete(run.id);
     // Not the agent's own end, so nothing more is expected. Text that was on its way still counts, and so do verdicts.
@@ -1502,6 +1503,7 @@ export class Core {
       if (session) this.#store.setProviderSession(session.id, null);
       this.#store.setOutage(run.id, null);
       if (pause) this.#store.setPause(run.id, pause);
+      if (accountProblem) this.#store.setAccountProblem(run.id, accountProblem);
       const hold = status === "completed" || isUnsent ? null : status === "cancelled" ? "stopped" : "attention";
       return [
         ...changes, ...this.#expireRequests(run.id), this.#setRunStatus(run.id, status, failure),
@@ -1577,8 +1579,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, activityCount, quickReplies, checks, outage, pause } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, activityCount, quickReplies, checks, outage, pause, accountProblem } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblem && { accountProblem }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

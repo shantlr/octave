@@ -46,7 +46,7 @@ let page!: Page;
 
 const workspace = () => page.evaluate(() => (globalThis as unknown as Global).octave.getWorkspace());
 const card = (name: string) => page.getByRole("region", { name });
-const pending = () => page.getByRole("group", { name: "Message on its way" });
+const pending = () => page.getByRole("group", { name: /^Message (on its way|waiting for permission)$/ });
 const stop = () => page.getByRole("button", { name: "Stop", exact: true });
 const newest = async (backendId: string) => (await workspace()).runs.findLast(({ agent }) => agent.backendId === backendId);
 

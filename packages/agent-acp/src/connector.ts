@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentBackend, AgentCatalog, UnavailableReason } from "@octave/contracts";
 import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHandoff, type AgentMessage, type AgentRun, type SteerableConnection, type SteerableMessage, type SteerMessage } from "@octave/core";
+import type { AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
@@ -16,6 +17,14 @@ import { Session, type Limits, type QuotaReport, type SessionStats } from "./ses
 type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : never;
 
 export type { SteerableConnection, SteerableMessage, SteerMessage };
+
+/** One account check, and what it was for. */
+export interface AccountReport extends AccountCheck {
+  backendId: BackendId;
+  /** A message or another request to a model, a look at what the agent offers, or a look at its quota. */
+  during: "run" | "catalog" | "quota";
+  run?: AgentRun;
+}
 
 export interface AcpConnectorOptions {
   /** Each discussion gets a folder of its own in here. It starts empty, so there is no repository in reach by accident. */
@@ -37,6 +46,8 @@ export interface AcpConnectorOptions {
   onStats?: (run: AgentRun, stats: SessionStats) => void;
   /** Hears each new observation. An error in it is dropped, because quota information may never disturb a run. */
   onQuota?: (observation: QuotaObservation) => void;
+  /** Hears of each account check, also one that passed. For a run, before the message about its end. */
+  onAccount?: (report: AccountReport) => void;
   onChecked?: (backendId: BackendId, availability: AgentBackend["availability"], durationMs: number) => void;
 }
 
@@ -109,7 +120,8 @@ export class AcpConnector implements AgentConnector {
         let report: QuotaReport | "signed-out";
         try {
           const cwd = this.#folderFor("quota");
-          report = await fetchQuota(provider, this.#options.start(provider, cwd, undefined), cwd, signal);
+          const startedAt = performance.now();
+          report = await fetchQuota(provider, this.#options.start(provider, cwd, undefined), cwd, signal, { startedAt, onAccount: (check) => this.#options.onAccount?.({ ...check, backendId: id, during: "quota" }) });
         } catch {
           report = { type: "failed" };
         }
@@ -240,6 +252,8 @@ export class AcpConnector implements AgentConnector {
     }
     const research = role === "discussion" || role === "brainstorm" || role === "draft";
     const roots = research ? run.researchRoots : undefined;
+    // Preparing the program can take seconds by itself.
+    const startedAt = performance.now();
     const adapter = this.#options.start(research ? researching(provider, roots) : provider, cwd, run);
     const session = new Session({
       keepActivityDetails: !!run.workspace,
@@ -269,6 +283,8 @@ export class AcpConnector implements AgentConnector {
         if (event.type === "permission") openKeys.set(requestId(event.key), event.key);
         send(toMessage(event, requestId));
       },
+      startedAt,
+      onAccount: (check) => this.#options.onAccount?.({ ...check, backendId, during: "run", run }),
       onQuota: (report) => this.#observeQuota(provider, report),
     });
     this.#sessions.add(session);
@@ -331,7 +347,11 @@ export class AcpConnector implements AgentConnector {
     const startedAt = performance.now();
     let found: Awaited<ReturnType<typeof discover>>;
     try {
-      found = await discover(provider, this.#options.start(provider, cwd, undefined), cwd);
+      found = await discover(provider, this.#options.start(provider, cwd, undefined), cwd, {
+        accountLimit: this.#options.limits?.identity,
+        startedAt,
+        onAccount: (check) => this.#options.onAccount?.({ ...check, backendId, during: "catalog" }),
+      });
     } catch {
       found = { status: "unavailable", reason: "not-installed" };
     }
@@ -440,7 +460,7 @@ function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (k
     case "session":
       return { type: "session", providerSessionId: event.providerSessionId, effective: event.selection };
     case "ended":
-      return event.end.type === "failed" ? { type: "failed", code: event.end.reason, ...(event.end.isUnsent && { isUnsent: true }) } : event.end;
+      return event.end.type === "failed" ? { type: "failed", code: event.end.reason, ...(event.end.accountProblem && { accountProblem: event.end.accountProblem }), ...(event.end.isUnsent && { isUnsent: true }) } : event.end;
     default:
       return event;
   }

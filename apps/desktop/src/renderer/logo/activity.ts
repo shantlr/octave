@@ -7,7 +7,7 @@ function discussion(state: WorkspaceState) {
   const id = showsDiscussion(state) && !state.coreStopped ? visibleThread(state) : undefined;
   const run = id ? state.runs.findLast((item) => item.discussionId === id) : undefined;
   const waiting = run?.status === "waiting" || state.requests.some((item) => item.discussionId === id && item.status === "pending");
-  const status = waiting ? "waiting" : run?.outage ? "offline" : run?.status;
+  const status = waiting ? "waiting" : run?.outage && run.outage.state !== "slow" ? "offline" : run?.status;
   return { id, run, status, update: id && state.transcripts.get(id) };
 }
 

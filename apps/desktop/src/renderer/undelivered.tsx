@@ -64,7 +64,7 @@ export function QueuedMessages({ steers, ...props }: QueuedProps) {
 function Queued({ steer, live, agent, isBlocked, coreStopped, onEditing, onEdited }: Omit<QueuedProps, "steers"> & { steer: Steer }) {
   const { isBusy, problem, attempt, edit } = useDecision(steer, onEditing, onEdited);
   const isOff = coreStopped || isBusy;
-  const why = isBlocked ? "Waits for your decision about the message above" : steer.hold ? holds[steer.hold] : live?.outage ? "Queued. Sends when the connection is back and the reply is finished" : "Queued. Sends when the reply is finished";
+  const why = isBlocked ? "Waits for your decision about the message above" : steer.hold ? holds[steer.hold] : live?.outage && live.outage.state !== "slow" ? "Queued. Sends when the connection is back and the reply is finished" : "Queued. Sends when the reply is finished";
   return (
     <div className="pending-message" role="group" aria-label="Queued message">
       <MessageText text={steer.text} />

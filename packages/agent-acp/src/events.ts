@@ -1,4 +1,4 @@
-import type { BackgroundCheck, AgentSelection, RunFailure, RunOutage, RunUsage } from "@octave/contracts";
+import type { AccountProblem, BackgroundCheck, AgentSelection, RunFailure, RunOutage, RunUsage } from "@octave/contracts";
 import type { SteerUpdate, ToolEffect } from "@octave/core";
 
 export { backendIds, type BackendId } from "./backends.ts";
@@ -26,15 +26,19 @@ export type SessionEvent =
   | { type: "ended"; end: SessionEnd };
 
 /** `isUnsent` when it ended before the first message was sent. */
-export type SessionEnd = { type: "completed" } | { type: "cancelled"; isUnsent?: true } | { type: "failed"; reason: RunFailure; isUnsent?: true } | { type: "disconnected" };
+export type SessionEnd = { type: "completed" } | { type: "cancelled"; isUnsent?: true } | { type: "failed"; reason: RunFailure; accountProblem?: AccountProblem | undefined; isUnsent?: true } | { type: "disconnected" };
 
 /** Carries a code only. The backend's own text can quote private content. */
 export class SessionError extends Error {
   override name = "SessionError";
   readonly reason: RunFailure;
 
-  constructor(reason: RunFailure, cause?: unknown) {
+  /** Set when the account check refused. */
+  readonly accountProblem: AccountProblem | undefined;
+
+  constructor(reason: RunFailure, cause?: unknown, accountProblem?: AccountProblem) {
     super(reason, { cause });
     this.reason = reason;
+    this.accountProblem = accountProblem;
   }
 }

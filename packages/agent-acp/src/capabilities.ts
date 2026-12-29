@@ -1,9 +1,10 @@
 import type { AgentBackend, AgentOption, UnavailableReason } from "@octave/contracts";
 import { methods, type SessionConfigOption } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import { accountLimit, connectClient, type AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
 import { SessionError } from "./events.ts";
 import type { Provider } from "./providers.ts";
-import { connectClient, currentValue, listValues } from "./session.ts";
+import { currentValue, listValues } from "./session.ts";
 
 /** An empty list means that this backend has no such control. */
 export type Capabilities = Pick<AgentBackend, "models" | "thinkingLevels" | "defaults"> & { adapterVersion: string };
@@ -15,9 +16,18 @@ const reasons: UnavailableReason[] = ["not-installed", "signed-out", "billing-un
 /** With this, the adapters add to each model which thinking levels it has. Only used here, because it changes sessions in other ways too. */
 const withThinkingPerModel = { _meta: { jetbrains: { air: {} } } };
 
+export interface DiscoverOptions {
+  timeout?: number;
+  /** For the account status alone. */
+  accountLimit?: number | undefined;
+  startedAt?: number;
+  onAccount?: (check: AccountCheck) => void;
+}
+
 /** Asks what a backend offers. No session is stored and no message is sent, so this uses none of the subscription. */
-export async function discover(provider: Provider, adapter: Adapter, cwd: string, timeout = 30_000): Promise<Discovery> {
-  const { app, initialize, requireSubscription } = connectClient(withThinkingPerModel);
+export async function discover(provider: Provider, adapter: Adapter, cwd: string, { timeout = 40_000, accountLimit: limit = accountLimit, startedAt, onAccount }: DiscoverOptions = {}): Promise<Discovery> {
+  let isOver = false;
+  const { app, initialize, requireSubscription } = connectClient(withThinkingPerModel, { ...(startedAt !== undefined && { startedAt }), onAccount: (check) => isOver || onAccount?.(check) });
   const connection = app.connect(adapter.stream);
   const { agent } = connection;
   let timer: NodeJS.Timeout | undefined;
@@ -26,7 +36,7 @@ export async function discover(provider: Provider, adapter: Adapter, cwd: string
       const { info } = await initialize(agent);
       const [{ configOptions = [] }] = await Promise.all([
         agent.request(methods.agent.session.options, { cwd, ...(provider.sessionMeta && { _meta: provider.sessionMeta }) }),
-        requireSubscription(agent),
+        requireSubscription(agent, limit),
       ]);
       return { status: "available", capabilities: readCapabilities(provider, info.version, configOptions) };
     };
@@ -39,6 +49,7 @@ export async function discover(provider: Provider, adapter: Adapter, cwd: string
     const reason = error instanceof SessionError ? reasons.find((known) => known === error.reason) : (error as { code?: unknown }).code === -32000 ? "signed-out" : undefined;
     return { status: "unavailable", reason: reason ?? "start-failed" };
   } finally {
+    isOver = true;
     clearTimeout(timer);
     connection.close();
     await adapter.stop();

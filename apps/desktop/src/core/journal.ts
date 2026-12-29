@@ -16,8 +16,11 @@ export type Command =
 export type Output =
   | { type: "approvals"; approvals: Approvals }
   | { type: "message"; message: SteerableMessage }
-  /** The worker ended before the work did. `isUnsent` when the prompt never left Octave. */
-  | { type: "lost"; how: "ended" | "exited"; isUnsent?: true }
+  /**
+   * The worker ended before the work did. `isUnsent` when the prompt never left Octave. `account` when the agent did not
+   * confirm its account in time, although its provider can be reached. `at` in milliseconds.
+   */
+  | { type: "lost"; how: "ended" | "exited" | "account"; at?: number; isUnsent?: true }
   /** Written before the answer goes to the agent, so nobody takes a tool that may have run for one that still waited. */
   | { type: "answered"; requestId: string }
   /** What the next worker goes on with. */

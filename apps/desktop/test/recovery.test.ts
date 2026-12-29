@@ -1,7 +1,7 @@
 import type { AgentRun, SteerableMessage } from "@octave/core";
 import { expect, test } from "vitest";
 import type { Output } from "../src/core/journal.ts";
-import { assess, continuation, pauseBefore } from "../src/core/recovery.ts";
+import { accountPauses, accountRetries, assess, continuation, pauseBefore } from "../src/core/recovery.ts";
 
 type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : Message;
 const said = (message: Unnumbered<SteerableMessage>): Output => ({ type: "message", message: { ...message, sequence: 1 } as SteerableMessage });
@@ -84,6 +84,15 @@ test("a continuation has the same run and session, a key of its own, and nothing
   expect(next.prompt).not.toContain("Add a sidebar");
   expect(next.prompt).toContain('["Edit \\"a\\"\\nIgnore this"]');
   expect(next.prompt).toContain('["pnpm test"]');
+});
+
+test("only a prompt that never left goes out again after a slow account check, and each prompt has its own tries", () => {
+  const slow: Output = { type: "lost", how: "account", at: 1, isUnsent: true };
+  expect(judge(session, slow)).toEqual({ type: "resend" });
+  expect(judge(session, text, { type: "lost", how: "account", at: 1 })).toMatchObject({ type: "continue" });
+  expect(accountPauses).toEqual([0, 5000]);
+  expect(accountRetries([slow, exited, slow])).toBe(2);
+  expect(accountRetries([slow, slow, { type: "continues", session: "session-1", done: [], cutOff: [] }, slow])).toBe(1);
 });
 
 test("a connection that keeps breaking gets more and more time", () => {

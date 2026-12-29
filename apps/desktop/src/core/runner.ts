@@ -4,9 +4,9 @@ import { setTimeout as wait } from "node:timers/promises";
 import { OwnedProcesses, ScriptedAgent, scenarios, type AgentRun, type AgentTool, type SteerableMessage } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { BackendId } from "@octave/agent-acp";
-import { createAgents, reachOf } from "./agents.ts";
+import { createAgents, reachOf, recordAccountFailure } from "./agents.ts";
 import { acquireLease, alive, Journal, leaseHeld, type Output } from "./journal.ts";
-import { assess, continuation, maxExits, pauseBefore, steadyTime, type Verdict } from "./recovery.ts";
+import { accountPauses, accountRetries, assess, continuation, maxExits, pauseBefore, steadyTime, type Verdict } from "./recovery.ts";
 
 const [, script, role, file] = process.argv;
 if (!file || !script || !existsSync(file)) process.exit(1);
@@ -89,11 +89,13 @@ async function recover(owned: OwnedProcesses | undefined) {
   const recovery = journal.recovery()!;
   const isStopped = await hasStopped(recovery.provider, owned);
   const outputs = journal.outputs(recovery.mark);
-  const lost = outputs.some((output) => output.type === "lost" && output.how === "ended");
-  const isOutage = lost || !(await isReached());
+  const lost = outputs.findLast((output) => output.type === "lost");
+  // Has its own limit and pauses, so it does not count with the others.
+  const slowAt = lost?.how === "account" ? lost.at : undefined;
+  const isOutage = slowAt === undefined && (lost?.how === "ended" || !(await isReached()));
   let verdict: Verdict = isStopped ? assess({ outputs, all: journal.outputs(), session: run.session.providerSessionId }) : { type: "pause", reason: "not-stopped", actions: [] };
   const goesOn = verdict.type === "continue" || verdict.type === "resend";
-  const exits = recovery.exits + (isOutage ? 0 : 1);
+  const exits = recovery.exits + (isOutage || slowAt !== undefined ? 0 : 1);
   if (goesOn && exits > maxExits) verdict = { type: "pause", reason: "restart-limit", actions: [] };
 
   db.exec("BEGIN IMMEDIATE");
@@ -112,7 +114,7 @@ async function recover(owned: OwnedProcesses | undefined) {
     db.exec("COMMIT");
     db.exec("BEGIN IMMEDIATE");
     returnQueued(recovery.taken, journal.sequence());
-    if (verdict.type !== "finished") journal.tell({ type: "cancelled" });
+    if (verdict.type !== "finished") journal.tell({ type: "cancelled", ...(verdict.type === "resend" && recovery.round === 0 && { isUnsent: true as const }) });
     db.exec("UPDATE state SET done=1; COMMIT");
     return;
   }
@@ -126,10 +128,10 @@ async function recover(owned: OwnedProcesses | undefined) {
   }
   const brief = Date.now() - recovery.started < steadyTime ? recovery.brief : 0;
   if (verdict.type === "continue") journal.send("output", { type: "continues", session: verdict.session, done: verdict.done, cutOff: verdict.cutOff });
-  journal.setRecovery({ round: recovery.round + (verdict.type === "continue" ? 1 : 0), exits, brief: brief + 1, base: attempts, mark: journal.lastOutput() });
-  db.prepare("UPDATE state SET dispatched=0, retry=?").run(Date.now() + pauseBefore(brief));
+  journal.setRecovery({ round: recovery.round + (verdict.type === "continue" ? 1 : 0), exits, brief: slowAt === undefined ? brief + 1 : brief, base: attempts, mark: journal.lastOutput() });
+  db.prepare("UPDATE state SET dispatched=0, retry=?").run(slowAt === undefined ? Date.now() + pauseBefore(brief) : slowAt + accountPauses[accountRetries(journal.outputs()) - 1]!);
   db.exec("COMMIT");
-  record("runner.continued", { ...ids, reason: isOutage ? "outage" : "exited", eventCount: recovery.round + 1 });
+  record("runner.continued", { ...ids, reason: slowAt !== undefined ? "account" : isOutage ? "outage" : "exited", eventCount: recovery.round + 1 });
 }
 
 /** A command that starts and loses its agent between two looks is not noticed. */
@@ -224,15 +226,24 @@ function bind(tool: AgentTool) {
 }
 
 async function execute() {
+  const attempt = Number(process.argv[4]);
+  /** After a failed account check: whether the provider could be reached at that moment. */
+  let look: Promise<boolean> | undefined;
+  let isConfirmed = false;
+  /** What the person wrote before the agent confirmed its account, with its number in the journal. Another agent can still get it. */
+  let held: { id: number; submissionId: string; text: string }[] = [];
   const sample = new ScriptedAgent({ script: scenarios[settings.scenario].script });
-  const { connector, acp } = createAgents(sample, settings, record, quota => journal.send("output", { type: "quota", quota }));
+  const { connector, acp } = createAgents(sample, settings, record, quota => journal.send("output", { type: "quota", quota }), report => {
+    if (report.problem) look = recordAccountFailure(record, reach, report, attempt);
+    else confirmed();
+  });
   if (approvals) acp?.restoreApprovals(run.discussionId, approvals.scope, approvals.commands);
   if (run.tool) bind(run.tool);
   run.historyTools?.forEach(bind);
   if (run.coordinationTool) bind(run.coordinationTool);
   if (run.studioTool) bind(run.studioTool);
   // Neither provider guarantees idempotent prompt delivery. Never replay beyond this point.
-  if (!db.prepare("UPDATE state SET dispatched=1, runner=? WHERE attempts=? AND dispatched=0 AND cancelled=0 AND closed=0 AND done=0").run(process.pid, Number(process.argv[4])).changes) return;
+  if (!db.prepare("UPDATE state SET dispatched=1, runner=? WHERE attempts=? AND dispatched=0 AND cancelled=0 AND closed=0 AND done=0").run(process.pid, attempt).changes) return;
   const recovery = journal.recovery();
   const round = recovery?.round ?? 0;
   let work: AgentRun = run;
@@ -252,9 +263,15 @@ async function execute() {
   let sequence = journal.sequence();
   /** Messages that wait until it is clear whether the end before them came from a lost connection. */
   let waiting: SteerableMessage[] | undefined;
-  const lose = (message: SteerableMessage) => {
+  const confirmed = () => {
+    isConfirmed = true;
+    const connected = journal.outputs().findLast(output => output.type === "message" && output.message.type === "connection");
+    if (connected?.type === "message" && connected.message.type === "connection" && connected.message.state === "slow") forward({ type: "connection", sequence: 0, state: "connected" });
+  };
+  const lose = (message: SteerableMessage, isSlow = false) => {
+    if (isSlow) forward({ type: "connection", sequence: 0, state: "slow" });
     isLost = true;
-    journal.send("output", { type: "lost", how: message.type === "failed" && message.code === "connection-lost" ? "ended" : "exited", ...("isUnsent" in message && message.isUnsent && { isUnsent: true }) });
+    journal.send("output", { type: "lost", at: Date.now(), how: isSlow ? "account" : message.type === "failed" && message.code === "connection-lost" ? "ended" : "exited", ...("isUnsent" in message && message.isUnsent && { isUnsent: true }) });
     record("runner.lost", { ...ids, reason: message.type === "failed" ? message.code : message.type });
   };
   const flush = () => {
@@ -274,14 +291,19 @@ async function execute() {
       // Without a connection, an agent can also fail to start or to show who is signed in.
       if (message.type === "failed" && ["backend-error", "signed-out", "billing-unclear", "start-failed", "start-timeout", "no-progress"].includes(message.code)) {
         waiting = [message];
-        void isReached().then(reached => {
+        // The only refusal that can pass by itself, and only a prompt that never left may go out again.
+        const isSlow = message.accountProblem === "account-no-status" && message.isUnsent === true;
+        void (look ?? isReached()).then(reached => {
           if (!waiting) return;
-          if (!reached) {
-            const [end, ...rest] = waiting;
-            waiting = undefined;
-            lose(end!);
-            rest.forEach(forward);
-          } else flush();
+          if (isSlow && journal.state().cancelled) {
+            waiting[0] = { type: "cancelled", sequence: 0, ...(round === 0 && { isUnsent: true as const }) };
+            return flush();
+          }
+          if (reached && !(isSlow && accountRetries(journal.outputs()) < accountPauses.length)) return flush();
+          const [end, ...rest] = waiting;
+          waiting = undefined;
+          lose(end!, reached);
+          rest.forEach(forward);
         });
         return;
       }
@@ -294,7 +316,7 @@ async function execute() {
     const message = ("sequence" in original ? { ...original, sequence: ++sequence } : original) as SteerableMessage;
     if (message.type === "permission" || message.type === "request-expired") message.requestId += suffix;
     if (message.type === "usage" && round > 0) message.usage = { ...message.usage, leftOut: "earlier-answers" };
-    if (message.type === "connection" && recovery) journal.setRecovery({ offline: message.state === "connected" ? 0 : 1 });
+    if (message.type === "connection" && recovery) journal.setRecovery({ offline: message.state === "lost" ? 1 : 0 });
     if (["completed", "failed", "cancelled", "disconnected"].includes(message.type)) {
       terminal = true;
       const saved = acp?.approvals(run.discussionId);
@@ -307,6 +329,8 @@ async function execute() {
   let stopping = 0;
   const connection = connector.connectSteerable!(work, receive);
   if (recovery) journal.setRecovery({ provider: connection.processId ?? 0 });
+  /** Up to where another worker need not read again. */
+  const taken = () => held[0] ? held[0].id - 1 : cursor;
   let changingMode = false;
   for (;;) {
     const state = journal.state();
@@ -316,17 +340,27 @@ async function execute() {
       connection.cancel();
     }
     if (stopping && Date.now() - stopping > 5000) break;
+    if (isConfirmed && held.length) {
+      const messages = held;
+      held = [];
+      // Noted first, as below.
+      if (recovery) journal.setRecovery({ taken: cursor });
+      for (const { submissionId, text } of messages) connection.steer(submissionId, text);
+    }
     // Keep checking Stop and owner loss even if the provider never answers a mode change.
     if (!stopping && !changingMode) for (const { id, body } of journal.read("commands", cursor)) {
       cursor = id;
+      if (body.type === "steer" && !isConfirmed) held.push({ id, submissionId: body.id, text: body.text });
       // Noted first. A command that may have reached the agent never goes to another one.
-      if (recovery) journal.setRecovery({ taken: id });
+      if (recovery) journal.setRecovery({ taken: taken() });
       if (body.type === "answer") {
         if (!body.id.endsWith(suffix)) continue;
         if (recovery && body.decision !== "deny") journal.send("output", { type: "answered", requestId: body.id });
         connection.answer(body.id.slice(0, body.id.length - suffix.length), body.decision);
       }
-      else if (body.type === "steer") connection.steer(body.id, body.text);
+      else if (body.type === "steer") {
+        if (isConfirmed) connection.steer(body.id, body.text);
+      }
       else {
         changingMode = true;
         void Promise.resolve(connection.setAutoPermissions?.(body.auto)).catch(() => false).then(applied => {
@@ -345,8 +379,10 @@ async function execute() {
   // The supervisor decides how it goes on.
   if (isLost) return;
   db.exec("BEGIN IMMEDIATE");
-  returnQueued(cursor, sequence);
+  returnQueued(taken(), sequence);
   db.exec("UPDATE state SET done=1; COMMIT");
+  // Nobody waits for it any more, but the log should have it.
+  await look;
 }
 
 if (role === "supervise") await supervise(file, script);

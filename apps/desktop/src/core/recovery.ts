@@ -120,6 +120,15 @@ export function continuation(run: AgentRun, { session, done, cutOff }: Extract<V
   };
 }
 
+/** Before each new agent, after one that did not confirm its account in time. There is no other try after these. */
+export const accountPauses = [0, 5000];
+
+/** How many agents did not confirm their account since the prompt that is due now. */
+export function accountRetries(all: Output[]) {
+  const since = all.findLastIndex(({ type }) => type === "continues");
+  return all.slice(since + 1).filter((output) => output.type === "lost" && output.how === "account").length;
+}
+
 const seconds = [0, 5, 15, 60, 300, 900];
 
 /** A connection that keeps breaking gets more and more time, but is never given up. */

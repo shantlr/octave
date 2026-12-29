@@ -1,4 +1,4 @@
-import { configurableAgents, offeredAgents, thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ResendSteerResult, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult, type UnavailableReason } from "@octave/contracts";
+import { configurableAgents, offeredAgents, thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ResendSteerResult, type Run, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult, type UnavailableReason } from "@octave/contracts";
 import { useEffect } from "react";
 import { Select } from "./select.tsx";
 
@@ -83,6 +83,12 @@ export const failures: Record<RunFailure, string> = {
   "workspace-unavailable": "The checkout could not be used, so nothing was sent.",
   "connection-lost": "The agent lost its connection.",
 };
+
+/** `hasWorked` when the agent got the message earlier in the same run, before the connection broke. */
+export function explainFailure({ failure, accountProblem }: Pick<Run, "failure" | "accountProblem">, name: string, hasWorked: boolean) {
+  if (accountProblem === "account-no-status") return `${name} did not confirm your account in time. ${hasWorked ? "The work stopped there." : "Nothing was sent."}`;
+  return failures[failure ?? "backend-error"];
+}
 
 const nameOf = (options: { id: string; name: string }[], id: string) => options.find((option) => option.id === id)?.name ?? id;
 

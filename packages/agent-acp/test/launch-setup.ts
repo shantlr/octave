@@ -10,7 +10,7 @@ import { installedAdapter, startAdapter, type AdapterCommand } from "../src/adap
 import { promptBlocks, systemPrompt } from "../src/instructions.ts";
 import { agentCommand } from "../src/launch.ts";
 import { drafting, providers, researching } from "../src/providers.ts";
-import { connectClient } from "../src/session.ts";
+import { connectClient } from "../src/account.ts";
 import { startLocalModel } from "./mcp/local-model.ts";
 
 // The real Codex, with a home of its own. Nobody is signed in there, and the model is a program on this computer.

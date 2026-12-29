@@ -1,10 +1,11 @@
 import { setTimeout as wait } from "node:timers/promises";
 import {
-  BackgroundWork, client, type ClientConnection, IdleStateUpdate, methods, PROTOCOL_VERSION, SessionConfigOption, SessionUpdate, StateUpdate,
+  BackgroundWork, type ClientConnection, IdleStateUpdate, methods, SessionConfigOption, SessionUpdate, StateUpdate,
   type ClientContext, type McpServerAcpDeclaration, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import type { Decision, ModelUsage, RunFailure } from "@octave/contracts";
+import type { AccountProblem, Decision, ModelUsage, RunFailure } from "@octave/contracts";
 import type { AgentTool } from "@octave/core";
+import { accountLimit, connectClient, signInCode, type AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
 import { promptBlocks, squashTool, systemPrompt, type SessionRole } from "./instructions.ts";
@@ -41,7 +42,7 @@ export interface Limits {
   tokens?: number;
 }
 
-export const defaultLimits: Limits = { start: 60_000, progress: 10 * 60_000, backgroundProgress: 30 * 60_000, identity: 10_000, quiet: 20_000, recheck: 15_000, cancel: 4000, settle: 10_000 };
+export const defaultLimits: Limits = { start: 70_000, progress: 10 * 60_000, backgroundProgress: 30 * 60_000, identity: accountLimit, quiet: 20_000, recheck: 15_000, cancel: 4000, settle: 10_000 };
 
 export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { type: "failed" };
 
@@ -68,6 +69,10 @@ export interface SessionOptions {
   /** Whether the provider can be reached. Without it, silence has its limit whatever the reason, as for a request in the background. */
   reach?: () => Promise<boolean>;
   onEvent: (event: SessionEvent) => void;
+  /** When the start of the adapter began, on the clock of `performance`. */
+  startedAt?: number;
+  /** Hears how the account check went, before its result takes effect. */
+  onAccount?: (check: AccountCheck) => void;
   /** Each quota answer and update. No event, because it is about the account and not the run. May not throw, because the usage limit is checked after it. */
   onQuota?: (report: QuotaReport) => void;
 }
@@ -82,33 +87,9 @@ export interface SessionStats {
   instructionProfile?: string;
 }
 
-const clientInfo = { name: "octave", version: "0.0.0" };
 /** Both adapters name a new session with one more model call, unless it already has a title. */
 const sessionTitle = "Octave discussion";
-const codes = { signIn: -32000, quota: -32003, invalidParams: -32602 };
-
-type Identity = { kind?: unknown } | undefined;
-
-export function connectClient(capabilities: { _meta?: Record<string, unknown> } = {}) {
-  let identity: Identity;
-  const known = Promise.withResolvers<void>();
-  const app = client(clientInfo).onNotification("_auth/status_update", (params) => params as { authStatus?: Identity }, ({ params }) => {
-    identity = params.authStatus;
-    known.resolve();
-  });
-  return {
-    app,
-    initialize: (agent: ClientContext) => agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, info: clientInfo, capabilities }),
-    /** Refuses everything that is not clearly a subscription. Asked again right before a message is sent. */
-    async requireSubscription(agent: ClientContext, timeout = defaultLimits.identity) {
-      // The answer itself does not tell a key from a subscription. Asking makes the adapter look, and the notification does.
-      await agent.request(methods.agent.auth.status, {});
-      await Promise.race([known.promise, new Promise((resolve) => setTimeout(resolve, timeout).unref())]);
-      if (identity?.kind === "none") throw new SessionError("signed-out");
-      if (identity?.kind !== "account") throw new SessionError("billing-unclear");
-    },
-  };
-}
+const codes = { signIn: signInCode, quota: -32003, invalidParams: -32602 };
 
 /** A timer that is this late was held up by a computer that slept. */
 const sleepMargin = 5000;
@@ -253,8 +234,12 @@ export class Session {
       if (isAskingQuota) this.#options.onQuota?.({ type: "failed" });
       this.#fail("start-timeout");
     }, this.#limits.start);
+    const { app, initialize, requireSubscription, refusedSignIn } = connectClient({}, {
+      ...(this.#options.startedAt !== undefined && { startedAt: this.#options.startedAt }),
+      // Closing the connection also breaks the question off. That says nothing about the account.
+      onAccount: (check) => this.#isOver || this.#options.onAccount?.(check),
+    });
     try {
-      const { app, initialize, requireSubscription } = connectClient();
       const tools = this.#options.tools?.length ? new ToolServer(...this.#options.tools) : undefined;
       if (tools) app.onRequest(methods.client.mcp.message, tools.handleRequest);
       connection = app
@@ -303,16 +288,17 @@ export class Session {
       this.#deliver();
       await this.ended;
     } catch (error) {
-      if (error instanceof SessionError) this.#fail(error.reason);
+      // A stop also refuses a first message that the agent did not read yet, and can come during the account check.
+      if (this.#stopRequest) return this.#finish(this.#stopRequest);
+      if (error instanceof SessionError) this.#fail(error.reason, error.accountProblem);
       else {
-        // A stop also refuses a first message that the agent did not read yet.
-        if (this.#stopRequest) return this.#finish(this.#stopRequest);
         // A lost program also breaks the open request. Its exit says so more precisely.
         const isLost = await Promise.race([adapter.exited.then(() => true), wait(200).then(() => false)]);
         if (isLost) await lost;
         const { code, message } = error as { code?: unknown; message?: unknown };
         if (this.#prompt && isAgentGone(this.#options.provider.backendId, code, message)) return this.#finish({ type: "disconnected" });
-        this.#fail(this.#prompt ? this.#failureOf(code, message) : code === codes.signIn ? "signed-out" : code === codes.quota ? "usage-limit" : "start-failed");
+        if (!this.#prompt && code === codes.signIn) return this.#fail("signed-out", refusedSignIn(error).accountProblem);
+        this.#fail(this.#prompt ? this.#failureOf(code, message) : code === codes.quota ? "usage-limit" : "start-failed");
       }
     } finally {
       clearTimeout(startTimer);
@@ -676,8 +662,8 @@ export class Session {
     if (!this.#turn && this.#lastEnd && this.#steering.pending.length === 0) this.#finish(this.#lastEnd);
   }
 
-  #fail(reason: RunFailure) {
-    this.#finish({ type: "failed", reason });
+  #fail(reason: RunFailure, accountProblem?: AccountProblem) {
+    this.#finish({ type: "failed", reason, ...(accountProblem && { accountProblem }) });
   }
 
   #finish(how: SessionEnd) {

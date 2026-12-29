@@ -54,7 +54,7 @@ test("recent sessions, title hits and run details stay tied to matching runs", (
   const failed = app.submit("Check the queue", { agent: "codex" });
   failed.tell({ type: "activity", activityId: "x", tool: "Read", title: "Read queue", status: "running" });
   failed.tell({ type: "permission", requestId: "p", title: "Open", detail: "Read queue" });
-  failed.tell({ type: "failed", code: "start-timeout" });
+  failed.tell({ type: "failed", code: "billing-unclear", accountProblem: "account-no-status", isUnsent: true });
   const next = app.turn("Try again").connection;
   const foreign = app.turn("Try again", undefined, { discussionId: "roses" }).connection;
   const live = app.submit("Investigate", { discussionId: "redesign", agent: "codex" });
@@ -68,7 +68,7 @@ test("recent sessions, title hits and run details stay tied to matching runs", (
   expect(call("search_sessions").matches).toMatchObject([{ session: "sidebar", runId: next.run.runId }]);
   const runId = failed.run.runId;
   expect(call("search_sessions", { query: "private talk", agent: "codex", runStatus: "failed", from: "2000-01-01", sort: "duration" }).matches)
-    .toMatchObject([{ runId, failure: "start-timeout", durationMs: expect.any(Number), href: "#session-sidebar" }]);
+    .toMatchObject([{ runId, failure: "billing-unclear", durationMs: expect.any(Number), href: "#session-sidebar" }]);
   expect(call("search_sessions", { query: "queue", agent: "claude-code" }).matches).toEqual([]);
   expect(call("search_sessions", { until: "2000-01-01" }).matches).toEqual([]);
   expect(call("inspect_run", { runIds: [runId, next.run.runId, foreign.run.runId, "missing"] }))
@@ -77,7 +77,7 @@ test("recent sessions, title hits and run details stay tied to matching runs", (
   expect(detail("tools").items).toMatchObject([{ title: "Read queue" }]);
   expect(detail("permissions").items[0]).toMatchObject({ event: "pending" });
   expect(detail("timeline").items.at(-1)).toMatchObject({ kind: "finish" });
-  expect(detail("errors").failure).toBe("start-timeout");
+  expect(detail("errors")).toMatchObject({ failure: "billing-unclear", cause: "account-no-status" });
   expect(detail("usage")).toEqual({ unavailable: true });
   expect(detail("context").items).toHaveLength(1);
   for (const section of ["runs", "brief", "design", "reviews", "outcomes", "handoff"]) {

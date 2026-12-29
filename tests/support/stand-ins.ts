@@ -16,6 +16,9 @@ export class StandInAgents {
   readonly codexes: FakeCodex[] = [];
   /** Agents without an account. The adapters bring their own copy along, so this is all that they notice of a missing agent. */
   readonly signedOut = new Set<BackendId>();
+  /** Agents whose next programs never say who is signed in, or work with a key. Can be changed at any time. */
+  readonly silent = new Set<BackendId>();
+  readonly withKey = new Set<BackendId>();
   readonly #folder: string;
   readonly #closers: (() => Promise<void>)[] = [];
   /** Hears of each new agent, to let it play by itself. */
@@ -71,7 +74,10 @@ export class StandInAgents {
   }
 
   #add<Played extends FakeClaude | FakeCodex>(list: Played[], agent: Played) {
-    agent.isSignedIn = !this.signedOut.has(agent instanceof FakeClaude ? "claude-code" : "codex");
+    const backendId = agent instanceof FakeClaude ? "claude-code" : "codex";
+    agent.isSignedIn = !this.signedOut.has(backendId);
+    agent.isSilent = this.silent.has(backendId);
+    agent.usesKey = this.withKey.has(backendId);
     list.push(agent);
     this.onAgent?.(agent);
     return agent;

@@ -107,7 +107,7 @@ export function inspect(db: DatabaseSync, current: string, ids: string[], sectio
           return usage ? JSON.parse(String(usage)) : unavailable;
         }
         case "errors":
-          return db.prepare("SELECT failure,pause,outage,background_checks FROM runs WHERE id=?").get(id);
+          return db.prepare("SELECT failure,account_problem AS cause,pause,outage,background_checks FROM runs WHERE id=?").get(id);
         default: throw new Error();
       }
     };
