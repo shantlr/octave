@@ -608,7 +608,7 @@ export class Store {
 
   imageCandidates(id: string, runId?: string) {
     return this.#all(`SELECT id, text FROM entries WHERE discussion_id = ? AND role = 'agent'
-      AND (? IS NULL OR run_id = ?) AND instr(text, '.') > 0`, id, runId ?? null, runId ?? null) as Pick<Entry, "id" | "text">[];
+      AND (? IS NULL OR run_id = ?) AND (instr(text, '.') > 0 OR instr(text, '![') > 0)`, id, runId ?? null, runId ?? null) as Pick<Entry, "id" | "text">[];
   }
 
   addEntry(entry: Entry) {

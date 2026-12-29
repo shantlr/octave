@@ -20,6 +20,7 @@ export class Agent implements AgentConnector {
   /** Finishes what is still open. */
   readonly open: (() => void)[] = [];
   waits = false;
+  says = "Done.";
   onCatalogChange() {}
   restoreCatalog() {}
   refreshCatalog() {}
@@ -28,7 +29,7 @@ export class Agent implements AgentConnector {
     let sequence = 0;
     const finish = () => {
       receive({ type: "session", providerSessionId: `provider-${run.runId}`, effective: null, sequence: ++sequence } as AgentMessage);
-      receive({ type: "text", text: "Done.", sequence: ++sequence } as AgentMessage);
+      receive({ type: "text", text: this.says, sequence: ++sequence } as AgentMessage);
       receive({ type: "completed", sequence: ++sequence } as AgentMessage);
     };
     if (this.waits) this.open.push(finish);

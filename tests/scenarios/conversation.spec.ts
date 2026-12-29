@@ -551,15 +551,46 @@ test("a session citation opens its closed discussion", async ({ lab }) => {
   await octave.screenshot("session-opened");
 });
 
+test("external images load by themselves and outlive their files", async ({ lab }) => {
+  const folder = join(lab.settings("external-loads").profile.root, "tmp");
+  const early = join(folder, "early.png");
+  const late = join(folder, "late.png");
+  const reply = `Here is the first draft:\n\n![Early](${encodeURI(early)})\n\nThe second one follows:\n\n![Late](${encodeURI(late)})\n\n${"The drafts share one layout and differ only in color. ".repeat(100)}`;
+  const octave = await openReplay(lab, "external-loads", reply);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(early, picture(160, [71, 145, 126]));
+  await ask(octave, "Show me the drafts");
+  await expect(octave.reply.getByRole("button", { name: "Enlarge early.png" })).toBeVisible();
+  // The agent names this one before it creates it.
+  await expect(octave.reply.getByText("Late (image unavailable)")).toBeVisible();
+  await expect(stop(octave)).toBeVisible();
+  writeFileSync(late, picture(120, [123, 51, 176]));
+  await expect(stop(octave)).toBeHidden({ timeout: 30_000 });
+  await expect(octave.reply.getByRole("button", { name: "Enlarge late.png" })).toBeVisible();
+  await expect(octave.page.getByText("Load and keep image")).toHaveCount(0);
+  await thread(octave).evaluate((element) => { element.scrollTop = 0; });
+  await octave.screenshot("external-loaded");
+  await octave.quit();
+
+  rmSync(early);
+  rmSync(late);
+  const again = await lab.open("external-loads");
+  await again.row("Octave", "Agent diagnostics").click();
+  await expect(again.page.getByRole("button", { name: "Enlarge early.png" }).locator("img")).toHaveJSProperty("naturalWidth", 160);
+  await expect(again.page.getByRole("button", { name: "Enlarge late.png" }).locator("img")).toHaveJSProperty("naturalWidth", 120);
+  await thread(again).evaluate((element) => { element.scrollTop = 0; });
+  await again.screenshot("external-after-restart");
+});
+
 test("external image references explain temporary cleanup and retry into the discussion", async ({ lab }) => {
   const path = join(lab.settings("external").profile.root, "tmp", "draft image.png");
   const octave = await openReplay(lab, "external", `![Draft](${encodeURI(path)})`);
   await ask(octave, "Show me the draft");
   const pane = octave.page.getByRole("complementary", { name: "File preview" });
-  const load = octave.reply.getByRole("button", { name: /Load and keep image/ });
-  await expect(load).toContainText(path);
-  await octave.screenshot("external-reference");
-  await load.click();
+  const missing = octave.reply.getByRole("button", { name: "Draft (image unavailable)" });
+  await expect(missing).toHaveAttribute("title", path);
+  await octave.screenshot("external-unavailable");
+  await missing.click();
   await expect(pane.locator("code")).toHaveText(path);
   await expect(pane).toContainText("removed automatically");
   await octave.screenshot("temporary-image");

@@ -169,7 +169,7 @@ export type ReviewCommand =
   | { type: "code-comment.save"; comment: CodeComment; recoveryId?: string }
   | { type: "code-comment.remove"; discussionId: string; commentId: string };
 
-/** Only an explicit open or retry may read outside the discussion. */
+/** `inline` and `open` use the saved image when there is one. `retry` reads the file again and replaces it. */
 export type ImageRequest = "inline" | "open" | "retry";
 
 export type ReviewReadCommand =
@@ -197,7 +197,7 @@ export interface ReviewResults {
   "review.resize": null;
   "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent"> | { status: "recovered" };
   "code-comment.remove": Accepted<"unknown-discussion">;
-  "review.preview": FileContent | { type: "ambiguous" } | { type: "external" } | { type: "temporary-missing" };
+  "review.preview": FileContent | { type: "ambiguous" } | { type: "temporary-missing" };
   "review.generated": { path: string; runId: string | null }[];
   "review.files": { status: "loaded"; listingId?: string; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | "unknown-turn" | RepositoryProblem };
   /** `not-changed`: it is like the original, or not there at all. */

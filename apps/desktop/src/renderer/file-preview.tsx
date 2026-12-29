@@ -11,6 +11,8 @@ import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
 
 export const ImageEntry = createContext<string | undefined>(undefined);
+/** Whether the reply can still create the images that it mentions. */
+export const IsGrowing = createContext(false);
 const Files = createContext<{ discussionId: string; open: (target: string, image?: ImageTarget) => void } | null>(null);
 export function MessageColumn({ discussionId, open, children }: { discussionId: string; open: (target: string, image?: ImageTarget) => void; children: ReactNode }) {
   return <Files value={{ discussionId, open }}><div className="column">{children}</div></Files>;
@@ -71,11 +73,20 @@ export function FileLink({ target, children, image = false }: { target: string; 
 function Thumbnail({ discussionId, path, children }: { discussionId: string; path: string; children: ReactNode }) {
   const files = useContext(Files)!;
   const entryId = useContext(ImageEntry);
-  const content = useFile(discussionId, path, entryId, "inline");
+  const isGrowing = useContext(IsGrowing);
+  const [mayAppear, setMayAppear] = useState(isGrowing);
+  const [attempt, setAttempt] = useState(0);
+  const content = useFile(discussionId, path, entryId, "inline", attempt);
+  // An agent can name an image before it creates it. The end of the reply is the time to look once more.
+  useEffect(() => {
+    if (isGrowing || !mayAppear || !content) return;
+    setMayAppear(false);
+    if (content.type !== "image") setAttempt(1);
+  }, [isGrowing, mayAppear, content]);
   if (!content) return <span title="Loading image…">{children}</span>;
   const fallback = (
     <button className="file-link" title={path} onClick={() => files.open(path, { entryId })}>
-      {content.type === "external" ? <>Load and keep image · {path}</> : <>{children} <small>(image unavailable)</small></>}
+      {children} <small>(image unavailable)</small>
     </button>
   );
   return content.type === "image" ? <Picture path={path} image={content} fallback={fallback} /> : fallback;
@@ -169,7 +180,7 @@ function FileBody({ discussionId, path, line, image }: { image: ImageTarget | un
     );
     return content.type === "image" ? <Picture path={path} image={content} fallback={failure} /> : failure;
   }
-  if (content.type === "ambiguous" || content.type === "external" || content.type === "temporary-missing") return <p>{imageProblem(content)}</p>;
+  if (content.type === "ambiguous" || content.type === "temporary-missing") return <p>{imageProblem(content)}</p>;
   if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion."}</p>;
   const lines = content.text.split("\n");
   if (!(line > 0 && line <= lines.length)) return <pre>{content.text || "Empty file"}</pre>;

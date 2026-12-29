@@ -1,7 +1,8 @@
 import { tmpdir } from "node:os";
+import { imageReferences } from "./image-references.ts";
 import { isSvg, localImage } from "./local-image.ts";
 import { generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
-import { isRepositoryPath, type ImageRequest, pathPattern, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
+import { isRepositoryPath, type ImageRequest, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
 import type { Store } from "../store.ts";
 import { inspectRepository, RepositoryError } from "./git.ts";
@@ -87,20 +88,14 @@ export class Review {
     return saved;
   }
 
+  /** Saves the images of replies that were not saved yet. With `runId`, only those of that run. */
   async preserve(id: string, runId?: string) {
     for (const entry of this.#store.imageCandidates(id, runId)) {
-      const paths = new Set<string>();
-      const prose = entry.text.replace(/\]\(\s*(?:<([^>]+)>|([^\s)]+))[^)\n]*\)/g, (_, quoted, plain) => {
-        paths.add(quoted ?? plain);
-        return " ";
-      });
-      for (const match of prose.matchAll(pathPattern)) paths.add(match[0]);
-      for (const target of paths) {
+      for (const path of imageReferences(entry.text)) {
         if (this.#stop.signal.aborted) return;
         try {
-          const path = decodeURIComponent(target.replace(/^sandbox:(?=\/)|^file:\/\/(?=\/)/, "")).replace(/(?:#L|:)\d+(?:C\d+|:\d+|[-–]L?\d+)?$/i, "");
-          if (/\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/i.test(path) && !/^[\w+.-]+:/.test(path)) await this.#preview(id, path, entry.id);
-        } catch { /* Missing or malformed links must not prevent later images being saved. */ }
+          await this.#preview(id, path, entry.id, "inline");
+        } catch { /* An image that cannot be read must not prevent later ones being saved. */ }
       }
     }
     if (!this.#stop.signal.aborted) await this.#generated(id);
@@ -119,8 +114,7 @@ export class Review {
         return { type: "unavailable", reason: "special-file" };
       }
       if (!absolute) return content;
-      // A reply alone cannot authorize reading or retaining a private image.
-      if (image === "inline") return { type: "external" };
+      // Outside the project, only the content decides. Anything but an image stays unread by the window.
       content = await localImage(path);
       if (content.type === "absent" && (path.startsWith(tmpdir() + "/") || /^\/(?:private\/)?(?:tmp|var\/tmp|var\/folders)\//.test(path))) {
         return { type: "temporary-missing" };

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { sampleSelection } from "../../src/sample-catalog.ts";
 import { git, write } from "../support/repository.ts";
 import { commitAndHead, eventually, head, mergeAndDie } from "./fixture.ts";
 import { cleaned, close, folder, known, merge, open, parentsOf, prepared } from "./setup.ts";
@@ -37,6 +38,22 @@ test("a preserved screenshot survives cleanup", async () => {
   expect(existsSync(checkout)).toBe(false);
   await close(octave);
   expect(await open().core.review.read(preview)).toEqual(image);
+});
+
+test("an image that was not saved yet is saved before its checkout is removed", async () => {
+  const { octave, checkout, discussionId } = await prepared({ change: { ".gitignore": "evidence/\n" } });
+  const path = "evidence/panel.png";
+  octave.agent.says = `![Panel](${path})`;
+  octave.handle({ type: "message.submit", discussionId, submissionId: "panel", text: "Show it", selection: sampleSelection });
+  const entry = () => octave.workspace().entries.find(({ text, role }) => role === "agent" && text.includes(path));
+  await eventually(() => octave.workspace().runs.every((run) => run.discussionId !== discussionId || run.status === "completed") && entry() !== undefined, "the reply");
+  // Created after the reply ended, and nobody looks at it.
+  await new Promise((done) => setTimeout(done, 100));
+  write(checkout, { [path]: Buffer.from("GIF89a-test") });
+  expect(await merge(octave, discussionId, { removesCheckout: true })).toMatchObject({ status: "merged" });
+  await cleaned(octave, discussionId);
+  expect(existsSync(checkout)).toBe(false);
+  expect(await octave.core.review.read({ type: "review.preview", discussionId, entryId: entry()!.id, path, image: "inline" })).toMatchObject({ type: "image" });
 });
 
 test("removes the checkout with everything that Git ignores, without another question", async () => {

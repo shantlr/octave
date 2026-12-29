@@ -336,15 +336,8 @@ export class Core {
         isIdle,
         failed: () => options.record("cleanup.failed"),
       });
-      void this.#backfill();
-    }
-  }
-
-  async #backfill() {
-    try { this.#store.images.prune(); } catch { /* No image folder yet. */ }
-    for (const { id } of this.#store.storageDiscussions()) {
-      if (this.#isClosed) return;
-      await this.review.preserve(id).catch(() => this.#options.record("images.backfill-failed", { discussionId: id }));
+      // Only removes. Images of earlier discussions are read and saved when their discussion is opened.
+      try { this.#store.images.prune(); } catch { /* No image folder yet. */ }
     }
   }
 
@@ -1511,7 +1504,8 @@ export class Core {
         ...this.#steers.hold(run.discussionId, (steer) => (steer.hold === "refused" ? steer.hold : hold)),
       ];
     });
-    if (!this.#isClosed && this.#options.projectsFolder) {
+    // A run that the last quit or crash cut off ends during the start, which reads no images.
+    if (!this.#isClosed && this.#options.projectsFolder && reason !== "app-stopped") {
       void this.review.preserve(run.discussionId, run.id).catch(() => this.#options.record("images.capture-failed", { discussionId: run.discussionId }));
     }
     this.#unprovenSessions.delete(run.id);

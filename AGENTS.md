@@ -28,7 +28,7 @@ Run relevant unit and integration tests for logic changes. For UI changes, run t
 
 For every UI change, capture screenshots of the affected states during the Electron tests using a disposable profile and sample data. Inspect the screenshots and show them in the final response alongside the test results. Label each state so the person can quickly compare them.
 
-Show each screenshot as a Markdown image, such as `![Model list open](test-reports/screenshots/model-list.png)`. A link or a folder path is not enough. Octave only shows images from inside the checkout, so copy them to `test-reports/screenshots/` first, which Git ignores. Images in `/tmp` appear as unavailable.
+Show each screenshot as a Markdown image, such as `![Model list open](test-reports/screenshots/model-list.png)`. A link or a folder path is not enough. Save them in `test-reports/screenshots/`, which Git ignores.
 
 For a UI check, run the affected Playwright scenarios in Electron. For example, `pnpm check --scenario workspace --grep "fades both ways"` checks motion and reduced motion. A request to inspect rendering, layout or animation can finish there. Use simulated agents for UI states. Screenshots disable animations, so verify motion during the transition.
 

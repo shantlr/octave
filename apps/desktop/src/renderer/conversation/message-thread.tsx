@@ -4,7 +4,7 @@ import { FinishedThreads } from "./finished-threads.tsx";
 import { entryOf, useEntryOrder, useRequests } from "./selectors.ts";
 import { Check } from "./check.tsx";
 import type { useThreadScroll } from "./use-thread-scroll.ts";
-import { GeneratedImages, useGeneratedImages } from "../file-preview.tsx";
+import { GeneratedImages, IsGrowing, useGeneratedImages } from "../file-preview.tsx";
 import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run, type RunOutage } from "@octave/contracts";
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import icon from "../../../../../docs/brand/octave-app-icon.svg";
@@ -107,7 +107,7 @@ const EntryView = memo(function EntryView({ entryId, run, isLast, onHold, commen
         {isFinished && isLast && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}
         {isLast && !!run.activityCount && <TurnActivity runId={run.id} count={run.activityCount} onHold={onHold} />}
       </div>
-      <Markdown text={entry.text} entryId={entry.id} comments={comments} />
+      <IsGrowing value={!isFinished}><Markdown text={entry.text} entryId={entry.id} comments={comments} /></IsGrowing>
     </div>
   );
 });

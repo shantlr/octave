@@ -57,7 +57,6 @@ export type DiagnosticName =
   | "handoff.refused"
   | "handoff.renewed"
   | "discussion.archive-failed"
-  | "images.backfill-failed"
   | "images.capture-failed"
   | "studio.scan-failed"
   | "brief.file-failed"
