@@ -766,6 +766,9 @@ test("two agents implement in one repository at the same time, and a double clic
   const root = createApp(lab);
   const before = original(root);
   const octave = await open(lab, agents, "two", root);
+  const planning = octave.page.locator(".discussion-list > li").filter({ hasText: "Agent diagnostics" }).locator("> .session-row");
+  const titleLeft = (await planning.locator(".title").boundingBox())!.x;
+  await expect(planning.locator(".discussion-marker")).toBeVisible();
 
   await openQuickFix(octave, "Add a currency");
   await dialog(octave, "Quick fix").locator('input[type="file"]').setInputFiles({ name: "example.txt", mimeType: "text/plain", buffer: Buffer.from("EUR") });
@@ -777,6 +780,9 @@ test("two agents implement in one repository at the same time, and a double clic
   const claude = await agents.claude(goal);
   const one = await claude.message(1);
   expect((await workspace(octave)).implementations).toHaveLength(1);
+  await expect(planning.locator(".session-toggle")).toBeVisible();
+  await expect(planning.locator(".discussion-marker")).toHaveCount(0);
+  expect((await planning.locator(".title").boundingBox())!.x).toBe(titleLeft);
   await test.step("the goal names its file, and no path", async () => {
     await button(octave, "Read").click();
     const scope = octave.page.getByRole("complementary", { name: "Goal" });

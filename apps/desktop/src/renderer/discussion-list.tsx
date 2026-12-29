@@ -27,6 +27,8 @@ interface Press {
   start: number;
   moving: boolean;
   rows: RowDrag;
+  /** Rows with a gap below them, which the outline of a selection does not cross. */
+  apart: ReadonlySet<string>;
 }
 
 /** Held rows follow the pointer at once and glide only toward each other. */
@@ -37,9 +39,12 @@ function rowStyle(id: string, { moving, rows }: Press) {
   return { translate: `0 ${gather}px`, transform: `translateY(${rows.top - rows.home}px)` };
 }
 
-function joins(id: string, { moving, rows: { held } }: Press) {
-  if (!moving || !held.includes(id)) return undefined;
-  return [id !== held[0] && "above", id !== held.at(-1) && "below"].filter(Boolean).join(" ") || undefined;
+function joins(id: string, { moving, rows: { held }, apart }: Press) {
+  const index = held.indexOf(id);
+  if (!moving || index < 0) return undefined;
+  const above = index > 0 && !apart.has(held[index - 1]!);
+  const below = index < held.length - 1 && !apart.has(id);
+  return [above && "above", below && "below"].filter(Boolean).join(" ") || undefined;
 }
 
 function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
@@ -162,12 +167,14 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
                     suppressClick.current = false;
                     if (!movable) return;
                     const items = Array.from(list.current!.children);
-                    const measured = startDrag(ids, items.map(item => item.getBoundingClientRect().height), discussion.id, heldWith(discussion.id));
+                    // The gap below an open group travels with it.
+                    const gaps = items.map(item => parseFloat(getComputedStyle(item).marginBottom));
+                    const measured = startDrag(ids, items.map((item, index) => item.getBoundingClientRect().height + gaps[index]!), discussion.id, heldWith(discussion.id));
                     for (const id of measured.held) {
                       for (const animation of items[ids.indexOf(id)]!.getAnimations()) animation.cancel();
                     }
                     event.currentTarget.setPointerCapture(event.pointerId);
-                    setDrag({ pointer: event.pointerId, start: event.clientY, moving: false, rows: measured });
+                    setDrag({ pointer: event.pointerId, start: event.clientY, moving: false, rows: measured, apart: new Set(ids.filter((_, index) => gaps[index]! > 0)) });
                   }}
                   onPointerMove={(event) => {
                     if (!drag || drag.pointer !== event.pointerId) return;

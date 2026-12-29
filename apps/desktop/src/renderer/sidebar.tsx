@@ -257,6 +257,7 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
     <>
       {ring && <ActivityRing status={status} selected={selected} />}
       {implementation && <Icon name="implementation" />}
+      {!implementation && collapsed === undefined && <span className="discussion-marker"><Icon name="discussion" /></span>}
       <span className="title" title={discussion.title}>{discussion.title}</span>
       <TerminalSign discussionIds={terminals} />
       {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (

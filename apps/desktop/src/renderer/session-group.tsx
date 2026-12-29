@@ -42,8 +42,8 @@ export function SessionGroup({ parent, actions, sessionButton, sessions, selecte
       </div>
       <div id={id} className="sessions" inert={!open}>
         <ul>
-          {sessions.map((session, index) => (
-            <li className="session-row" key={session.id} data-group-end={open && !drafts.length && index === sessions.length - 1 || undefined}>
+          {sessions.map(session => (
+            <li className="session-row" key={session.id}>
               <button className="discussion" aria-current={open && selectedId === session.id} {...sessionButton(session.id, () => onSelect(session.id))}>
                 {render(session)}
               </button>

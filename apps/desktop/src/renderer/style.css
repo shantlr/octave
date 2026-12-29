@@ -94,13 +94,11 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .project-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; height: 35px; padding: 0 7px 0 0; font-size: 14px; font-weight: 620; }
 .project-link span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: white; background: var(--tile); }
-.discussion-list { position: relative; overflow-anchor: none; }
+.discussion-list { --group-gap: 6px; position: relative; overflow-anchor: none; }
+/* The gap belongs to the open group and moves with it. At the end of the list there is no next session, so the list takes it back. */
+.discussion-list > li:has(> .sessions:not([inert])) { margin-bottom: var(--group-gap); }
+.discussion-list:has(> :nth-last-child(1 of :not(.insertion)) > .sessions:not([inert])) { margin-bottom: calc(-1 * var(--group-gap)); }
 .discussion-list .discussion { user-select: none; touch-action: pan-x; }
-.discussion[aria-keyshortcuts]:hover::after {
-  content: ""; position: absolute; left: 1px; width: 8px; height: 12px;
-  background: radial-gradient(circle, currentColor 1px, transparent 1.3px) 0 0 / 4px 4px;
-  opacity: .65;
-}
 .discussion-list[data-moving] .discussion { cursor: grabbing; }
 .discussion-list[data-moving] .held { position: relative; z-index: 1; border-radius: 8px; background: var(--paper); box-shadow: 0 5px 9px -3px #20213938; }
 .discussion-list[data-moving] .held :is(.session-row, .discussion):not([aria-pressed="true"], :has(> [aria-pressed="true"])) { background-color: var(--paper); }
@@ -111,10 +109,11 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion { width: 100%; height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 34px; position: relative; font-size: 13px; line-height: normal; color: var(--sub); text-align: left; }
 .discussion:hover { background: var(--bubble); }
 .discussion[aria-current="true"] { background: #e7e7fd; color: var(--accent); }
-.discussion[aria-current="true"]::before { content: ""; position: absolute; left: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .discussion > svg { flex: none; color: var(--accent); }
-.discussion-list > li > .session-row > .discussion > svg { position: absolute; left: 11px; }
-.discussion-list > li > .session-row > .discussion:has(> svg)::before { content: none; }
+/* Speech bubble, diamond and expand arrow share one column. */
+.discussion-list > li > .session-row > .discussion > :is(svg, .discussion-marker) { position: absolute; left: 12.5px; }
+.discussion-marker { display: grid; opacity: .7; }
+.discussion:is([aria-current="true"], [aria-pressed="true"]) > .discussion-marker { opacity: 1; }
 .discussion .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discussion small { display: flex; align-items: center; gap: 5px; flex: none; max-width: 85px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--accent); }
 .discussion .link { color: var(--sub); }
@@ -168,7 +167,6 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   42% { opacity: .85; }
 }
 .session-parent { position: relative; }
-.session-parent .discussion::before { display: none; }
 .session-parent small[aria-hidden="true"] { opacity: 0; max-width: 0; margin-left: -7px; padding: 0; }
 .session-toggle { position: absolute; z-index: 1; inset: 0 auto 0 6px; margin: auto; width: 26px; height: 28px; padding: 0; border-radius: 6px; display: grid; place-items: center; color: var(--sub); }
 .session-parent:has([aria-current="true"]) .session-toggle { color: var(--accent); }
@@ -182,8 +180,9 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .draft-brief { position: relative; display: flex; align-items: center; gap: 7px; height: 35px; padding: 0 8px 0 34px; font-size: 13px; color: var(--sub); }
 .draft-brief span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sessions[inert] .discussion { transform: translateY(-5px); }
-.sessions :is(.discussion, .draft-brief)::before { content: ""; position: absolute; left: 18px; top: 0; width: 12px; height: 17px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; background: none; }
+.sessions :is(.discussion, .draft-brief)::before { content: ""; position: absolute; left: 18px; top: 0; width: 12px; height: 17px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; }
 @media (prefers-reduced-motion: no-preference) {
+  .discussion-list, .discussion-list > li { transition: margin-bottom 190ms var(--ease-out); }
   .sessions { transition: grid-template-rows 190ms var(--ease-out), opacity 130ms ease; }
   .session-toggle svg, .sessions .discussion { transition: transform 190ms var(--ease-out); }
   .session-parent small { transition: opacity 130ms ease, max-width 190ms ease, margin-left 190ms ease; }
@@ -727,6 +726,7 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .check pre { margin: 4px 0; padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--side); border-radius: 6px; font-size: 12px; }
 
 /* Join visible neighbors within a project, including expanded implementations.
+   An open group ends in a gap, so the outline closes on both sides of it.
    During a drag only the rows in hand touch each other, wherever they stand in the list. */
 .discussion-list {
   .session-row:has(+ .session-row > [aria-pressed="true"]),

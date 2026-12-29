@@ -1913,7 +1913,10 @@ test("selected sessions move together", async ({ lab }) => {
     await page.waitForTimeout(250);
     const boxes = [];
     for (const title of group) boxes.push((await item(title).boundingBox())!);
-    for (const [index, box] of boxes.slice(1).entries()) expect(box.y).toBeCloseTo(boxes[index]!.y + boxes[index]!.height, 0);
+    for (const [index, box] of boxes.slice(1).entries()) {
+      const gap = group[index] === "Bravo" ? 6 : 0;
+      expect(box.y).toBeCloseTo(boxes[index]!.y + boxes[index]!.height + gap, 0);
+    }
     await octave.screenshot("group-drag-bottom");
     await page.mouse.up();
     await expect(roots).toHaveText([...without(group), ...group]);
@@ -1958,6 +1961,166 @@ test("selected sessions move together", async ({ lab }) => {
     await expect(rows(again, "OES")).toHaveText(other);
     await again.quit();
   });
+});
+
+test("discussions without sessions read as sessions of their own below an open group", async ({ lab }) => {
+  const { octave, page, row } = await openFamilies(lab, [
+    { title: "Search", children: [{ title: "Search one" }] },
+    { title: "Export", children: [] },
+    { title: "Reports", children: [{ title: "Reports one" }] },
+    { title: "Import", children: [] },
+    { title: "Spelling", children: [] },
+  ]);
+  const list = page.getByRole("region", { name: "Octave", exact: true }).locator(".discussion-list");
+  const roots = list.locator("> li > .session-row .title");
+  const item = (title: string) => list.locator("> li").filter({ has: page.locator(":scope > .session-row").getByText(title, { exact: true }) });
+  const toggle = (title: string) => item(title).locator(".session-toggle");
+  const marker = (title: string) => row(title).locator(".discussion-marker");
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  const gapBelow = async (title: string) => {
+    const titles = await roots.allTextContents();
+    const [own, next] = [await box(item(title)), await box(item(titles[titles.indexOf(title) + 1]!))];
+    return Math.round((next.y - own.y - own.height) * 10) / 10 + 0;
+  };
+  const select = (title: string) => row(title).click({ modifiers: ["ControlOrMeta"] });
+  const edges = (title: string) => row(title).locator("..").evaluate((node: any) => {
+    const outline = node.ownerDocument.defaultView.getComputedStyle(node, "::after");
+    return [outline.borderTopWidth, outline.borderBottomWidth].map((width: string) => width !== "0px");
+  });
+  async function order(titles: string[]) {
+    // Each title goes to the end in turn, which leaves them all in this order.
+    for (const title of titles) {
+      for (let step = 0; step < 8; step += 1) await row(title).press("Alt+ArrowDown");
+    }
+    expect((await roots.allTextContents()).slice(-titles.length)).toEqual(titles);
+  }
+  await order(["Search", "Export", "Reports", "Import", "Spelling"]);
+
+  await test.step("the marker stands where the arrow does", async () => {
+    await expect(marker("Export")).toHaveCount(1);
+    await expect(toggle("Export")).toHaveCount(0);
+    await expect(marker("Search")).toHaveCount(0);
+    await expect(marker("Search one")).toHaveCount(0);
+    const [bubble, arrow] = [await box(marker("Export")), await box(toggle("Search"))];
+    expect(bubble.width).toBe(13);
+    expect(bubble.x + bubble.width / 2).toBeCloseTo(arrow.x + arrow.width / 2, 1);
+    expect((await box(row("Export").locator(".title"))).x).toBe((await box(row("Search").locator(".title"))).x);
+    await row("Export").hover();
+    await octave.screenshot("hierarchy-hovered");
+    await row("Export").click();
+    const look = () => marker("Export").evaluate((node: any) => {
+      const view = node.ownerDocument.defaultView;
+      const { color, opacity } = view.getComputedStyle(node);
+      return { color, opacity, dot: view.getComputedStyle(node.parentElement, "::before").content };
+    });
+    await expect.poll(look).toEqual({ color: "rgb(89, 69, 182)", opacity: "1", dot: "none" });
+    await octave.screenshot("hierarchy-selected");
+  });
+
+  await test.step("only an open group has a gap, and only before another session", async () => {
+    await expect.poll(() => gapBelow("Search")).toBe(6);
+    expect(await gapBelow("Export")).toBe(0);
+    await toggle("Search").click();
+    await expect.poll(() => gapBelow("Search")).toBe(0);
+    await octave.screenshot("hierarchy-collapsed");
+    await toggle("Search").click();
+    await expect.poll(() => gapBelow("Search")).toBe(6);
+    // At the end of a project there is no next session.
+    const fold = page.getByRole("region", { name: "Octave", exact: true }).locator(".project-fold");
+    const spaceAtEnd = async () => {
+      const [all, last] = [await box(fold), await box(item((await roots.allTextContents()).at(-1)!))];
+      return Math.round((all.y + all.height - last.y - last.height) * 10) / 10 + 0;
+    };
+    expect(await spaceAtEnd()).toBe(0);
+    await order(["Reports"]);
+    await expect.poll(spaceAtEnd).toBe(0);
+    await octave.screenshot("hierarchy-open-group-last");
+    await order(["Import", "Spelling"]);
+  });
+
+  await test.step("a selection closes its outline on both sides of the gap", async () => {
+    for (const title of ["Search", "Export"]) await select(title);
+    expect(await edges("Search")).toEqual([true, false]);
+    expect(await edges("Search one")).toEqual([false, true]);
+    expect(await edges("Export")).toEqual([true, true]);
+    await octave.screenshot("hierarchy-selection");
+    await toggle("Search").click();
+    expect(await edges("Search")).toEqual([true, false]);
+    expect(await edges("Export")).toEqual([false, true]);
+    await octave.screenshot("hierarchy-selection-collapsed");
+    await toggle("Search").click();
+    await expect.poll(() => gapBelow("Search")).toBe(6);
+  });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  /** Holds a row with its top at the given place, then drops it and compares where everything stands. */
+  async function dragTo(title: string, top: number, name: string) {
+    await row(title).hover();
+    const from = await box(row(title));
+    const [x, y] = [from.x + from.width / 2, from.y + from.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + top - from.y, { steps: 6 });
+    await expect(page.locator(".discussion-list[data-moving]")).toHaveCount(1);
+    const places = async () => {
+      const titles = await roots.allTextContents();
+      return Object.fromEntries(await Promise.all(titles.map(async other => [other, Math.round((await box(item(other))).y)] as const)));
+    };
+    const held = await places();
+    const line = Math.round((await box(list.locator(".insertion"))).y);
+    await octave.screenshot(name);
+    const outline = [await edges("Search one"), await edges("Export")];
+    await page.mouse.up();
+    await expect(page.locator(".discussion-list[data-moving]")).toHaveCount(0);
+    return { held, line, outline, dropped: await places() };
+  }
+
+  await test.step("a selection keeps its gap in hand and lands with it", async () => {
+    const { held, line, outline, dropped } = await dragTo("Search", (await box(item("Import"))).y - 111 + 2, "hierarchy-drag-selection");
+    expect(outline).toEqual([[false, true], [true, true]]);
+    expect((await roots.allTextContents()).slice(-5)).toEqual(["Reports", "Search", "Export", "Import", "Spelling"]);
+    expect(dropped["Search"]).toBe(line);
+    expect(held["Export"]! - held["Search"]!).toBe(76);
+    expect(dropped["Export"]! - dropped["Search"]!).toBe(76);
+    for (const title of ["Reports", "Import", "Spelling"]) expect(dropped[title]).toBe(held[title]);
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("a row dragged past open groups lands on the line, and the others stay", async () => {
+    for (const [index, target] of ["Search", "Reports"].entries()) {
+      const { held, line, dropped } = await dragTo("Spelling", (await box(item(target))).y + 2, `hierarchy-drag-past-${index + 1}`);
+      const titles = await roots.allTextContents();
+      expect(titles[titles.indexOf("Spelling") + 1]).toBe(target);
+      expect(dropped["Spelling"]).toBe(line);
+      for (const title of titles.filter(title => title !== "Spelling")) expect(dropped[title]).toBe(held[title]);
+    }
+  });
+
+  await test.step("an open group lands at the end and comes back", async () => {
+    const last = await box(item((await roots.allTextContents()).at(-1)!));
+    const down = await dragTo("Search", last.y + last.height - 70, "hierarchy-drag-group-last");
+    expect((await roots.allTextContents()).at(-1)).toBe("Search");
+    expect(down.dropped["Search"]).toBe(down.line);
+    for (const title of ["Reports", "Export", "Import", "Spelling"]) expect(down.dropped[title]).toBe(down.held[title]);
+    const up = await dragTo("Search", (await box(item("Export"))).y + 2, "hierarchy-drag-group-back");
+    expect(up.dropped["Search"]).toBe(up.line);
+    for (const title of ["Reports", "Export", "Import", "Spelling"]) expect(up.dropped[title]).toBe(up.held[title]);
+  });
+
+  await test.step("an implementation on its own keeps its diamond, in the same column", async () => {
+    await page.evaluate(async () => {
+      const { octave } = globalThis as unknown as { octave: OctaveBridge };
+      const { discussions } = await octave.getWorkspace();
+      await octave.closeDiscussion(discussions.find(({ title }) => title === "Reports")!.id);
+    });
+    await expect(row("Reports")).toHaveCount(0);
+    const diamond = item("Reports one").locator("> .session-row > .discussion > svg");
+    await expect(diamond).toBeVisible();
+    await expect(marker("Reports one")).toHaveCount(0);
+    expect((await box(diamond)).x).toBe((await box(marker("Import"))).x);
+    await octave.screenshot("hierarchy-standalone");
+  });
+  await octave.quit();
 });
 
 test("project pages and independent folding keep linked discussions and Ideas separate", async ({ lab }) => {

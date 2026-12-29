@@ -497,6 +497,12 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await sidebar("folded");
     await toggle.click();
     await expect(page.locator(".draft-brief")).toHaveText("Shared mockupsDraft");
+    // The draft belongs to the open group, so the gap comes after it.
+    const group = page.locator(".discussion-list > li").filter({ has: page.locator(".draft-brief") });
+    await expect.poll(async () => {
+      const [draft, next] = [(await page.locator(".draft-brief").boundingBox())!, (await group.locator("xpath=following-sibling::li[1]").boundingBox())!];
+      return next.y - draft.y - draft.height;
+    }).toBeCloseTo(6, 1);
     await expect(child("Brief dependencies")).toContainText("Merged");
     await expect(count).toBeVisible();
     await sidebar("unfolded");
