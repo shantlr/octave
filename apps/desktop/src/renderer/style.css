@@ -62,8 +62,18 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .projects > section:not(:hover) .project-heading:not(:has(:focus-visible)) > .quiet:not([aria-current], :has(+ :popover-open)),
   .reply:not(:hover) > .byline > .quiet:not(:focus-visible, :has(+ :popover-open)) { opacity: 0; }
 }
-.project-list { position: relative; flex: 1; min-height: 0; }
-.projects { height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 5px; }
+.project-list { position: relative; flex: 1; min-height: 0; margin-bottom: -12px; }
+.projects {
+  height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 10px;
+  scroll-padding-bottom: 20px;
+  /* The timeline is inactive when everything fits. Keep the mask until the last scroll position. */
+  animation: project-edge auto step-end both;
+  animation-timeline: scroll(self block);
+}
+@keyframes project-edge {
+  from { mask-image: linear-gradient(black calc(100% - 20px), transparent); }
+  to { mask-image: none; }
+}
 :is(.project-ideas, .projects-heading > .quiet)[aria-current] { color: var(--accent); background: var(--selected); }
 .project-heading { display: flex; align-items: center; margin-top: 6px; border-radius: 8px; }
 .projects > section:first-child .project-heading { margin-top: 13px; }

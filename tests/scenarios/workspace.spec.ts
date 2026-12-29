@@ -1749,6 +1749,27 @@ test("a brainstorm is selected, counted and deselected with its implementation s
   await octave.quit();
 });
 
+test("the sidebar fades to the divider only while more discussions remain below", async ({ lab }) => {
+  const families = Array.from({ length: 20 }, (_, index) => ({ title: `Discussion ${index + 1}`, children: [] }));
+  const { octave, page } = await openFamilies(lab, families);
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  const projects = page.locator(".projects");
+  const divider = page.locator(".instance");
+  const before = (await divider.boundingBox())!;
+  const list = (await projects.boundingBox())!;
+  expect(list.y + list.height).toBeCloseTo(before.y);
+  const fade = /linear-gradient.*20px/;
+  await expect(projects).toHaveCSS("mask-image", fade);
+  await projects.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await expect(projects).toHaveCSS("mask-image", "none");
+  expect(await divider.boundingBox()).toEqual(before);
+  await projects.evaluate(node => { node.scrollTop = 0; });
+  await expect(projects).toHaveCSS("mask-image", fade);
+  await page.getByRole("button", { name: "Toggle Octave", exact: true }).click();
+  await expect(projects).toHaveCSS("mask-image", "none");
+  await octave.quit();
+});
+
 test("dropping a session down the scrolled sidebar preserves neighbor motion", async ({ lab }) => {
   const families = Array.from({ length: 20 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
   const { octave, page, row } = await openFamilies(lab, families);
