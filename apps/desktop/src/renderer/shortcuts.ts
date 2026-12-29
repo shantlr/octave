@@ -14,7 +14,7 @@ export const send = { key: "Enter", mod: true };
 const modShift = (key: string) => ({ key, mod: true, shift: true });
 export const pickerKeys = ["M", "L"].map(modShift);
 /** The buttons in the header of a conversation. Goal takes the place of Brief. */
-export const paneKeys = { brief: modShift("B"), goal: modShift("G"), memory: modShift("K"), review: modShift("D"), terminal: modShift("T"), handoff: modShift("H") };
+export const paneKeys = { brief: modShift("B"), studio: modShift("S"), goal: modShift("G"), memory: modShift("K"), review: modShift("D"), terminal: modShift("T"), handoff: modShift("H") };
 /** Reaches the button of a picker when its shortcut is pressed. A picker that prevents the default does something else than open or close its list. */
 export const pickerPressed = "octave:picker-pressed";
 

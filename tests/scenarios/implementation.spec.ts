@@ -1093,6 +1093,9 @@ test("each header button shows its shortcut, which opens and closes the same pan
   await expect(octave.reply.last()).toHaveText("The price is fixed.");
 
   const pane = page.locator(".right-pane > aside");
+  await expect(button(octave, "Studio")).toHaveCount(0);
+  await page.getByTestId("thread").press("ControlOrMeta+Shift+s");
+  await expect(pane).toHaveCount(0);
   const buttons = [["Goal", "g", "Goal"], ["Memory", "k", "Knowledge"], ["Review", "d", "Review code"], ["Terminal", "t", "Terminal"]] as const;
   const resize = async (width: number, height: number) => {
     await octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);

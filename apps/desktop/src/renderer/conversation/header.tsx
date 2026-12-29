@@ -110,7 +110,7 @@ export function Header({ discussion, implementation, studio, panes, isWorking, c
           data-scope={!!implementation || undefined}
           onToggle={implementation ? onScope : () => panes.toggle(discussion.id, "brief")}
         />
-        {!implementation && <PaneButton name="Studio" icon="studio" isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}
+        {!implementation && <PaneButton name="Studio" editing icon="studio" shortcut={paneKeys.studio} isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}
         <PaneButton name="Memory" editing={!implementation} icon="knowledge" description={knowledgeDescription} shortcut={paneKeys.memory} isOpen={panes.isOpen(discussion.id, "knowledge")} onToggle={() => panes.toggle(discussion.id, "knowledge")} />
         <TerminalButton discussion={discussion} panes={panes} editing={!implementation} />
         {implementation && implementation.branch !== null && <PaneButton name="Review" icon="code" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={() => panes.toggle(discussion.id, "review")} />}

@@ -247,7 +247,10 @@ test("discussion header keeps actions beside the title as Studio resizes", async
   await page.getByTestId("thread").focus();
   await page.keyboard.press("ControlOrMeta+Shift+d");
   await expect(pane(octave)).toHaveCount(0);
-  for (const [key, name] of [["b", "Brief"], ["k", "Memory"]] as const) {
+  const mac = process.platform === "darwin";
+  await expect(action("Studio").locator("kbd")).toHaveText(mac ? "⇧⌘S" : "Ctrl+Shift+S");
+  await expect(action("Studio")).toHaveAttribute("aria-keyshortcuts", mac ? "Meta+Shift+S" : "Control+Shift+S");
+  for (const [key, name] of [["b", "Brief"], ["s", "Studio"], ["k", "Memory"]] as const) {
     await octave.message.press(`ControlOrMeta+Shift+${key}`);
     await expect(action(name)).toHaveAttribute("aria-pressed", "true");
     await paneSettled(page);
@@ -331,6 +334,11 @@ test("Discussion uses Ctrl+Shift on Windows and ignores a disabled Handoff", asy
   await expect(handoff).toHaveAttribute("aria-keyshortcuts", "Control+Shift+H");
   await octave.message.press("Control+Shift+b");
   await expect(pane(octave)).toHaveAccessibleName("Brief");
+  const studio = button("Studio")(octave);
+  await expect(studio.locator("kbd")).toHaveText("Ctrl+Shift+S");
+  await expect(studio).toHaveAttribute("aria-keyshortcuts", "Control+Shift+S");
+  await octave.message.press("Control+Shift+s");
+  await expect(pane(octave)).toHaveAccessibleName("Design Studio");
   await octave.message.press("Control+Shift+k");
   await expect(pane(octave)).toHaveAccessibleName("Knowledge");
   await expect(button("Brief")(octave)).toHaveAttribute("aria-pressed", "false");
