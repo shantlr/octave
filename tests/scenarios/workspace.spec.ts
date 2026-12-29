@@ -2008,16 +2008,26 @@ for (const focused of [true, false]) {
     const row = octave.row("Octave", "Passenger types");
     const ring = row.locator("[data-activity]");
     const allRings = page.locator("[data-activity]");
-    type RingAnimation = { pause(): void; currentTime: number; effect: { getTiming(): { duration: number } } };
+    type RingAnimation = { pause(): void; currentTime: number; effect: { getTiming(): { duration: number; delay: number } } };
     async function check(status: string) {
       await expect(row).toContainText(status);
       await expect(allRings).toHaveCount(1);
-      const durations = await ring.evaluate(element => element.getAnimations().map((animation: RingAnimation) => {
-        animation.pause();
-        animation.currentTime = 120;
-        return animation.effect.getTiming().duration;
-      }));
-      expect(durations).toEqual(focused ? [820] : []);
+      const { timings, opacity } = await ring.evaluate(element => {
+        const animations: RingAnimation[] = element.getAnimations();
+        const timings = animations.map(animation => {
+          animation.pause();
+          const { delay, duration } = animation.effect.getTiming();
+          return [Math.round(delay), Math.round(duration)];
+        });
+        // Sample the start, each peak and the midpoint of each pause.
+        const opacity = [0, 470, 1155, 1660, 2345, 2850].map(time => {
+          for (const animation of animations) animation.currentTime = time;
+          return Math.round(Number((globalThis as any).getComputedStyle(element).opacity) * 100);
+        });
+        return { timings, opacity };
+      });
+      expect(timings).toEqual(focused ? [0, 1190, 2380].flatMap(delay => [[delay, 1120], [delay, 1120]]) : []);
+      expect(opacity).toEqual(focused ? [0, 85, 0, 85, 0, 85] : [0, 0, 0, 0, 0, 0]);
       if (focused && process.env["OCTAVE_SCREENSHOTS"]) {
         await page.locator(".sidebar").screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], status + ".png") });
       }
@@ -2037,7 +2047,7 @@ for (const focused of [true, false]) {
     await octave.deliver(3);
     await check("New");
     if (focused) {
-      await ring.evaluate(element => element.getAnimations()[0].finish());
+      await ring.evaluate(element => { for (const animation of element.getAnimations()) animation.finish(); });
       await expect(ring).toHaveCSS("opacity", "0");
       await expect(row).toContainText("New");
     }
