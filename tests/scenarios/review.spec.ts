@@ -640,6 +640,9 @@ test("a note opens and closes its space between the lines, and keeps its words i
   await expect(editor(page)).toHaveValue("Typed just now");
   await editor(page).press("Escape");
   await expect(editor(page)).toHaveCount(0);
+  await expect(codePane(page)).toBeVisible();
+  await octave.message.press("Escape");
+  await expect(octave.page.locator(".right-pane")).toHaveCount(0);
   await octave.quit();
 });
 

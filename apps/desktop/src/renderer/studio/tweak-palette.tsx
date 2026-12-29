@@ -71,7 +71,7 @@ function Palette({ revision, label, control, disabled }: Omit<PaletteProps, "fra
   const groups = useRef<HTMLDivElement>(null);
   const grab = useRef<{ x: number; y: number }>(undefined);
   const groupsId = useId();
-  useShortcuts(palette, [{ key: "Escape", run: () => control.setHidden(true) }]);
+  useShortcuts(palette, [{ key: "Escape", editing: true, run: () => control.setHidden(true) }]);
 
   /** The place that the person chose stays, so the palette returns to it when there is room again. */
   const put = () => {

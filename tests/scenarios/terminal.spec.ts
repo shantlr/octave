@@ -201,7 +201,14 @@ test("T and O are shortcuts only outside of fields and the terminal", async ({ h
   await expect(host.pane).toBeVisible();
   await expect(host.apps).toBeHidden();
   await expect(host.button).toHaveAttribute("title", "Hide terminal (T)");
+  await page.keyboard.press("Escape");
+  await expect(host.pane).toBeVisible();
 
+  await host.message.press("Escape");
+  await expect(host.pane).toBeHidden();
+  await host.leaveFields();
+  await page.keyboard.press("t");
+  await host.expectText("$");
   await host.leaveFields();
   await page.keyboard.press("t");
   await expect(host.pane).toBeHidden();

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { channels } from "@octave/contracts";
 import { app, BrowserWindow } from "electron";
 import type { Launch } from "./launch.ts";
 import { mockupPage } from "./mockup-pages.ts";
@@ -36,6 +37,12 @@ export function createWindow(launch: Launch, onLoadFailed: () => void, { address
   // The only frames inside the page are previews of mockups. A link in one must not take it anywhere.
   window.webContents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame && !mockupPage(event.url)) event.preventDefault();
+  });
+  // A mockup without scripts cannot report the key itself, and its closed sandbox hides it from the page around it.
+  window.webContents.on("before-input-event", (_event, { type, key, isAutoRepeat, isComposing, shift, control, alt, meta }) => {
+    if (type !== "keyDown" || key !== "Escape" || isAutoRepeat || isComposing || shift || control || alt || meta) return;
+    const frame = window.webContents.focusedFrame;
+    if (frame?.parent && !mockupPage(frame.url)) window.webContents.send(channels.pageEscape);
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 

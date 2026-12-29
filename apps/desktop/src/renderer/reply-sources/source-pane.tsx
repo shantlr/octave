@@ -5,7 +5,6 @@ import { Icon } from "../controls.tsx";
 import { Rendered } from "../markdown.tsx";
 import type { DiscussionPanes, ReplySource } from "../panes.ts";
 import { RightPane } from "../right-pane.tsx";
-import { useShortcuts } from "../ui/keys.ts";
 import { focusChip, sourcePaneId } from "./reply-sources.tsx";
 
 const widths = { min: 280, max: 560 };
@@ -29,10 +28,11 @@ export function SourcePane({ discussionId, source, isLeaving, knowledge, panes }
 
   const close = () => {
     if (isLeaving) return;
+    // Someone who writes a message goes on writing.
+    const hadFocus = document.activeElement?.closest(".right-pane");
     panes.close(discussionId);
-    focusChip(source);
+    if (hadFocus) focusChip(source);
   };
-  useShortcuts("workspace", [{ key: "Escape", editing: true, run: close }]);
 
   const isKnowledge = name === "knowledge";
   return (

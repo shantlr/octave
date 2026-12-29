@@ -29,7 +29,9 @@ function SendingCue({ agentName }: { agentName: string }) {
         onClick={() => setExpanded(!expanded)}
         onBlur={() => setExpanded(false)}
         onKeyDown={event => {
-          if (event.key === "Escape") setExpanded(false);
+          if (event.key !== "Escape" || !expanded) return;
+          event.preventDefault();
+          setExpanded(false);
         }}
       />
       <span role="tooltip">{label}</span>

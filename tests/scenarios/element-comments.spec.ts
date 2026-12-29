@@ -5,7 +5,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { delayNextComment } from "../support/comment-save.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
-import { paneSettled } from "../support/right-pane.ts";
+import { openPane, paneSettled } from "../support/right-pane.ts";
 import { choose, field as select } from "../support/select.ts";
 
 type Window = { octave: OctaveBridge };
@@ -699,7 +699,22 @@ test("one comment can select several elements or draw, and Escape discards even 
   await expect(surface(octave)).toHaveCSS("cursor", "default");
   await keyboard.press("Escape");
   await expect(surface(octave)).toHaveCount(0);
+  await expect(openPane(octave.page)).toHaveCount(1);
   await inStudio(octave, "Comment").click();
+  await test.step("a drag goes before a selection of sessions", async () => {
+    await octave.row("OES", "Passenger types").click({ modifiers: ["ControlOrMeta"] });
+    const selected = octave.page.locator('.sidebar [aria-pressed="true"]');
+    await expect(selected).not.toHaveCount(0);
+    await drag();
+    await keyboard.press("Escape");
+    await expect(strokes).toHaveCount(0);
+    await mouse.up();
+    await expect(card(octave)).toHaveCount(0);
+    await expect(selected).not.toHaveCount(0);
+    await keyboard.press("Escape");
+    await expect(selected).toHaveCount(0);
+    await expect(surface(octave)).toBeVisible();
+  });
   await drag();
   await mouse.up();
   await expect(field(octave)).toHaveValue("");

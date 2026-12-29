@@ -69,12 +69,15 @@ function layers(target: Element) {
 const editing = "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=combobox], [role=listbox]";
 const navigation = /^(Enter| |Tab|Arrow\w+|Home|End|PageUp|PageDown)$/;
 
+/** The programs in a terminal and the page in a frame need their keys. A key on the frame itself was passed on for its page. */
+export const belongsElsewhere = (target: Element) => target.closest(".terminal-screen") !== null || (document.activeElement instanceof HTMLIFrameElement && target !== document.activeElement);
+
 // Let local control navigation and native editing take precedence.
 window.addEventListener("keydown", event => {
   const press = readPress(event, isMac);
   if (!press) return;
   const target = event.target instanceof Element ? event.target : document.activeElement ?? document.body;
-  if (target.closest(".terminal-screen") || document.activeElement instanceof HTMLIFrameElement) return;
+  if (belongsElsewhere(target)) return;
   if (!press.mod && navigation.test(event.key) && target.closest("button, a, [role=option], [role=slider], [role=separator]")) return;
   const stack = layers(target);
   const result = resolve(stack, { ...press, editing: !!target.closest(editing) });

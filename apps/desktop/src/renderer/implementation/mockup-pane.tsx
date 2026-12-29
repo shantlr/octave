@@ -3,8 +3,6 @@ import { Icon } from "../controls.tsx";
 import type { DiscussionPanes, ReadyBrief } from "../panes.ts";
 import { RightPane } from "../right-pane.tsx";
 import { PreviewPage } from "../studio/preview.tsx";
-import { useFrameEscape } from "../studio/use-frame-escape.ts";
-import { useShortcuts } from "../ui/keys.ts";
 import { useApprovedMockup } from "./use-approved-mockup.ts";
 import "./approved-brief.css";
 
@@ -14,17 +12,14 @@ const widths = { min: 280, max: 1600 };
 export function MockupPane({ discussionId, brief: { revisionId, number, designId }, isLeaving, panes }: { discussionId: string; brief: ReadyBrief; isLeaving: boolean; panes: DiscussionPanes }) {
   const mockup = useApprovedMockup(revisionId, designId);
   const pageId = designId ? revisionId + "/" + designId : revisionId;
-  const pane = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const close = () => panes.close(discussionId);
   useEffect(() => {
     if (!isLeaving) closeButton.current!.focus();
   }, [isLeaving]);
-  useShortcuts("workspace", [{ key: "Escape", editing: true, run: close }]);
-  useFrameEscape(pane, close);
   const title = mockup?.title ?? "Mockup";
   return (
-    <RightPane ref={pane} className="mockup-pane" label="Approved mockup" resizeLabel="Resize mockup" initialWidth={panes.mockupWidth ?? Math.round(Math.min(window.innerWidth * 0.44, 660))} limits={widths} onWidth={async (next) => panes.setMockupWidth(next)} onClose={close}>
+    <RightPane className="mockup-pane" label="Approved mockup" resizeLabel="Resize mockup" initialWidth={panes.mockupWidth ?? Math.round(Math.min(window.innerWidth * 0.44, 660))} limits={widths} onWidth={async (next) => panes.setMockupWidth(next)} onClose={close}>
       <header>
         <h2 title={title}>{title}</h2>
         <small>Mockup · Ready {number}</small>

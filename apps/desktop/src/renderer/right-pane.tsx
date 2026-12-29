@@ -1,5 +1,9 @@
 import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type RefObject } from "react";
 import { ResizeHandle } from "./resize-handle.tsx";
+import { isMac } from "./shortcuts.ts";
+import { useFrameEscape } from "./studio/use-frame-escape.ts";
+import { belongsElsewhere } from "./ui/keys.ts";
+import { readPress } from "./ui/resolve.ts";
 import "./right-pane.css";
 
 /** The conversation stays wide enough to read and write in. The styles keep to the same numbers. */
@@ -20,9 +24,7 @@ interface PaneMotion {
 export const PaneMotion = createContext<PaneMotion>({ isStill: false, isLeaving: false, onGone: () => {} });
 
 /** Whether it lies over the conversation. Only the styles decide that. */
-export const isOver = (pane: Element) => getComputedStyle(pane.closest(".right-pane")!).position === "absolute";
-
-const editing = "input, textarea, select, [contenteditable]:not([contenteditable=false])";
+const isOver = (pane: Element) => getComputedStyle(pane.closest(".right-pane")!).position === "absolute";
 
 interface RightPaneProps extends Omit<ComponentProps<"aside">, "ref"> {
   ref?: RefObject<HTMLElement | null>;
@@ -37,6 +39,7 @@ interface RightPaneProps extends Omit<ComponentProps<"aside">, "ref"> {
 /**
  * Every pane beside a conversation. It stands beside it while there is room, and lies over it otherwise.
  * The sidebar never moves for it, and the message field stays free.
+ * Escape closes it from anywhere in the window, so what someone writes in it has to outlive it.
  */
 export function RightPane({ ref, label, resizeLabel, initialWidth, limits, onWidth, onClose, children, ...rest }: RightPaneProps) {
   const { isStill, isLeaving, onGone } = useContext(PaneMotion);
@@ -62,18 +65,27 @@ export function RightPane({ ref, label, resizeLabel, initialWidth, limits, onWid
   }, [isLeaving, opener]);
 
   // On the window, after the shortcuts: whatever else wants Escape goes first.
-  const closeOver = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.repeat || event.isComposing || isLeaving) return;
-    const target = event.target as Element;
-    if (!frame.current!.contains(target) || target.matches(editing) || document.querySelector("dialog[open], :popover-open") || !isOver(frame.current!)) return;
+  const escape = useEffectEvent((event: KeyboardEvent) => {
+    const press = readPress(event, isMac);
+    if (press?.key !== "Escape" || press.mod || press.shift || press.repeat || isLeaving) return;
+    // The browser closes dialogs and popovers itself, after this event.
+    if (belongsElsewhere(event.target instanceof Element ? event.target : document.body) || document.querySelector("dialog[open], :popover-open")) return;
     event.preventDefault();
     onClose();
   });
   useEffect(() => {
-    const listener = (event: KeyboardEvent) => closeOver(event);
+    const listener = (event: KeyboardEvent) => escape(event);
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, []);
+  // A key like any other from here on, so whatever else wants it still goes first.
+  useFrameEscape(frame, (page) => {
+    if (page.closest("dialog, [popover]")) return;
+    // The pointer can open one while the page keeps the focus, and then the browser does not close it.
+    const popover = document.querySelector<HTMLElement>(":popover-open");
+    if (popover) popover.hidePopover();
+    else page.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
 
   return (
     <div ref={frame} className="right-pane" data-still={isStill || undefined} data-leaving={isLeaving || undefined} inert={isLeaving} style={{ "--width": `${width.current}px` } as CSSProperties}>

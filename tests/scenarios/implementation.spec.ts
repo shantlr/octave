@@ -1877,11 +1877,12 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
     await octave.screenshot("pane-shortcuts-brief");
     await page.keyboard.press("ControlOrMeta+Shift+b");
     await expect(pane).toBeVisible();
-    // It stays beside a message that is being written, also on Escape.
     await octave.message.fill("While reading");
     await octave.message.press("Escape");
-    await expect(button(octave, "Brief")).toHaveAttribute("aria-pressed", "true");
+    await expect(pane).toHaveCount(0);
+    await expect(octave.message).toHaveValue("While reading");
     await octave.message.fill("");
+    await button(octave, "Brief").click();
     await button(octave, "Close approved brief").press("Escape");
     await expect(pane).toHaveCount(0);
     await button(octave, "Brief").click();

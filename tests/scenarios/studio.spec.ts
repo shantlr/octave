@@ -6,7 +6,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
-import { paneSettled } from "../support/right-pane.ts";
+import { openPane, paneSettled } from "../support/right-pane.ts";
 import { approvedState, branch as branchCard, cards, openCard } from "../support/studio.ts";
 
 type Window = { octave: OctaveBridge };
@@ -915,20 +915,37 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   await resize(octave, 1440, 900);
   await expect.poll(isOver).toBe(false);
   await expect(field).toHaveValue("Kept");
-  // Beside the discussion, Escape in the page is no reason to close it.
-  await field.focus();
-  await window.keyboard.press("Escape");
-  await expect(field).toBeFocused();
+  await test.step("a dialog of the page closes first", async () => {
+    await clickInFrame(field);
+    await field.evaluate((element: any) => {
+      const dialog = element.ownerDocument.createElement("dialog");
+      element.after(dialog);
+      dialog.showModal();
+    });
+    const dialog = preview(octave, "A1").locator("dialog[open]");
+    await expect(dialog).toHaveCount(1);
+    await window.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(openPane(window)).toHaveCount(1);
+    await window.keyboard.press("Escape");
+    await expect(studio(octave)).toHaveCount(0);
+  });
+  await rows.nth(1).click();
+  await expect(field).toBeVisible();
   await resize(octave, 760, 600);
   await expect.poll(isOver).toBe(true);
-  await field.focus();
+  await clickInFrame(field);
   await expect(field).toBeFocused();
   await window.keyboard.press("Escape");
   await expect(studio(octave)).toHaveCount(0);
-  await rows.first().click();
-  await inStudio(octave, "Close Design Studio").press("Escape");
-  await expect(studio(octave)).toHaveCount(0);
-  await expect(rows.first()).toBeFocused();
+  for (const width of [1440, 760]) {
+    await resize(octave, width, 700);
+    await rows.first().click();
+    await expect.poll(isOver).toBe(width === 760);
+    await inStudio(octave, "Close Design Studio").press("Escape");
+    await expect(studio(octave)).toHaveCount(0);
+    await expect(rows.first()).toBeFocused();
+  }
   await rows.last().click();
   await expect.poll(isOver).toBe(true);
   // The message field stays free, so nobody has to close the Studio to write about what it shows.
@@ -1033,4 +1050,44 @@ test("quick replies stay visible with comments and send them with the reply", as
   await expect(sent).toContainText("Shorten this");
   await octave.finishLatest(answerSteps);
   await octave.screenshot("quick-comment-sent");
+});
+
+/** A key as the system sends it. The one of the test driver goes past the main process. */
+const pressEscape = (octave: Instance) => octave.app.evaluate(({ BrowserWindow }) => {
+  const { webContents } = BrowserWindow.getAllWindows()[0]!;
+  for (const type of ["keyDown", "keyUp"] as const) webContents.sendInputEvent({ type, keyCode: "Escape" });
+});
+
+test("Escape in a mockup without scripts closes the Studio, after a selection of sessions", async ({ lab }) => {
+  const octave = await lab.open("static-escape");
+  const window = octave.page;
+  await openDiagnostics(octave);
+  await window.evaluate(async ([id, html]) => {
+    await (globalThis as unknown as Window).octave.designs.add({ revisionId: "static", discussionId: id!, title: "Static", html: html!, source: { kind: "paste" }, place: { type: "separate" } });
+  }, [fixtureIds.diagnostics, page("Static", "<input>")]);
+  await octave.message.fill("Not sent yet");
+  for (const width of [1440, 760]) await test.step(`at ${width}`, async () => {
+    await resize(octave, width, 700);
+    await toggle(octave).click();
+    await paneSettled(window);
+    await expect(window.locator(".preview iframe")).toHaveAttribute("sandbox", "");
+    const focusPage = () => expect(async () => {
+      await preview(octave, "A1").locator("input").click();
+      await expect(window.locator(".preview iframe")).toBeFocused({ timeout: 200 });
+    }).toPass();
+    await octave.row("OES", "Passenger types").click({ modifiers: ["ControlOrMeta"] });
+    const selected = window.locator('.sidebar [aria-pressed="true"]');
+    await expect(selected).not.toHaveCount(0);
+    await focusPage();
+    await pressEscape(octave);
+    await expect(selected).toHaveCount(0);
+    await expect(openPane(window)).toHaveCount(1);
+    await focusPage();
+    await octave.screenshot(`static-escape-before-${width}`);
+    await pressEscape(octave);
+    await expect(studio(octave)).toHaveCount(0);
+    await expect(octave.message).toHaveValue("Not sent yet");
+    await octave.screenshot(`static-escape-after-${width}`);
+  });
+  await octave.quit();
 });

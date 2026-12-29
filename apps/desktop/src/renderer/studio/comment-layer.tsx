@@ -104,6 +104,8 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
     { key: "c", run: () => toggle(!isOn) },
     ...(isOn ? [{ key: "Escape", run: cancel }] : []),
   ]);
+  // A stroke goes before everything else that Escape could end.
+  useShortcuts("interaction", gesture.ink ? [{ key: "Escape", editing: true, run: cancel }] : []);
 
   // Only when the person starts or closes a note. A discussion that opens in this state leaves the focus where it is.
   const before = useRef({ isOn, noteId: note?.comment.id });

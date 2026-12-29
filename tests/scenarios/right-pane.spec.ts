@@ -4,7 +4,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { createApp } from "../support/review-demo.ts";
-import { paneSettled } from "../support/right-pane.ts";
+import { openPane, paneSettled } from "../support/right-pane.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
 /** Every pane beside a discussion behaves the same. A new one belongs in `panes`. */
@@ -141,20 +141,20 @@ test("every pane slides alone, stands beside the discussion or over it, and leav
     expect(back.pane.filter((left) => left !== -1)).toHaveLength(1);
   });
 
-  await test.step("closed with the keyboard, the focus goes back to what opened it, and Escape closes only what lies over", async () => {
+  await test.step("closed with the keyboard, the focus goes back to what opened it, beside the discussion and over it", async () => {
     await button("Close Design Studio")(octave).click();
     await expect(pane(octave)).toHaveCount(0);
     const knowledge = button("Memory")(octave);
-    await knowledge.focus();
-    await page.keyboard.press("Enter");
-    await button("Close Knowledge")(octave).focus();
-    await page.keyboard.press("Escape");
-    await expect(pane(octave)).toHaveCount(1);
-    await resize(octave, 1000, 700);
-    await expect.poll(() => page.evaluate<string>("getComputedStyle(document.querySelector('.right-pane')).position")).toBe("absolute");
-    await page.keyboard.press("Escape");
-    await expect(pane(octave)).toHaveCount(0);
-    await expect(knowledge).toBeFocused();
+    for (const [width, position] of [[1340, "static"], [1000, "absolute"]] as const) {
+      await resize(octave, width, 700);
+      await knowledge.focus();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => page.evaluate<string>("getComputedStyle(document.querySelector('.right-pane')).position")).toBe(position);
+      await button("Close Knowledge")(octave).focus();
+      await page.keyboard.press("Escape");
+      await expect(pane(octave)).toHaveCount(0);
+      await expect(knowledge).toBeFocused();
+    }
   });
 
   await test.step("the divider works over the discussion as well, and someone can write beneath it", async () => {
@@ -167,6 +167,54 @@ test("every pane slides alone, stands beside the discussion or over it, and leav
     await page.keyboard.type("Still room to write");
     await expect(octave.message).toHaveValue("Still room to write");
     await octave.screenshot("pane-over-writing");
+  });
+  await octave.quit();
+});
+
+test("Escape closes every pane, after whatever is open in front of it", async ({ lab, agents }) => {
+  const octave = await lab.open("panes-escape", { agents: agents.access, scenario: "project-knowledge" });
+  const { page } = octave;
+  await prepare(octave, agents, createApp(join(lab.root, "app")));
+  for (const width of [1728, 760]) await test.step(`Escape closes every pane from the message and from the conversation at ${width}`, async () => {
+    await resize(octave, width, 700);
+    await expect.poll(() => page.evaluate<number>("innerWidth")).toBe(width);
+    await octave.message.fill("Not sent yet");
+    for (const [name, open] of panes) {
+      for (const place of [octave.message, page.getByTestId("thread")]) {
+        await open(octave).click();
+        await paneSettled(page);
+        await expect(pane(octave)).toHaveAccessibleName(name);
+        await place.focus();
+        if (name === "Design Studio") await octave.screenshot(`escape-before-${width}`);
+        await page.keyboard.press("Escape");
+        await expect(pane(octave)).toHaveCount(0);
+        await expect(place).toBeFocused();
+        await expect(octave.message).toHaveValue("Not sent yet");
+      }
+    }
+    await octave.screenshot(`escape-after-${width}`);
+    await octave.message.press("Escape");
+    await expect(octave.message).toBeFocused();
+    await expect(octave.message).toHaveValue("Not sent yet");
+    await octave.message.fill("");
+  });
+
+  await test.step("a menu and a selection of sessions take the first Escape", async () => {
+    await resize(octave, 1340, 840);
+    await button("Memory")(octave).click();
+    await button("Discussion menu")(octave).click();
+    await expect(page.locator(":popover-open")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(":popover-open")).toHaveCount(0);
+    await expect(openPane(page)).toHaveCount(1);
+    await octave.row("OES", "Passenger types").click({ modifiers: ["ControlOrMeta"] });
+    const selected = page.locator('.sidebar [aria-pressed="true"]');
+    await expect(selected).not.toHaveCount(0);
+    await octave.message.press("Escape");
+    await expect(selected).toHaveCount(0);
+    await expect(openPane(page)).toHaveCount(1);
+    await octave.message.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
   });
   await octave.quit();
 });

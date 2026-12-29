@@ -178,6 +178,10 @@ test("a person mixes alternatives and sliders in a palette that stays out of the
     expect(await css(octave, "h1", "fontSize")).toBe("34px");
     await octave.screenshot("tweaks-5-hidden");
     await inStudio(octave, "Tweak design").click();
+    await slider(octave, "Header, Title size").press("Escape");
+    await expect(palette(octave)).toHaveCount(0);
+    await expect(octave.page.locator(".right-pane:not([data-leaving])")).toHaveCount(1);
+    await inStudio(octave, "Tweak design").click();
   });
 
   await test.step("on the screen of a phone, the edits stay and the palette still floats over the whole preview", async () => {

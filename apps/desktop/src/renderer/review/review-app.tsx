@@ -43,7 +43,7 @@ export function ReviewPane(props: PaneProps) {
 
   return (
     <RightPane ref={pane} className="review-pane" label="Review code" resizeLabel="Resize review" initialWidth={props.initialWidth} limits={{ min: 360, max: 4096 }} onWidth={async (next) => props.onWidth(next)} onClose={props.onClose}>
-      <button className="quiet close-review" aria-label="Close review" title="Close review" onClick={props.onClose}><Icon name="close" /></button>
+      <button className="quiet close-review" aria-label="Close review" title="Close review (Esc)" onClick={props.onClose}><Icon name="close" /></button>
       {review && narrow !== undefined ? (
         <Review {...props} review={review} reload={reload} isStopped={isStopped} narrow={narrow} />
       ) : isStopped ? <Message title="Octave stopped working">Quit and start Octave again. Your work is saved.</Message> : null}

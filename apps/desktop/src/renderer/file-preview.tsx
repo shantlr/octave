@@ -1,7 +1,6 @@
 import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "./workspace.ts";
 import { entriesOf } from "./conversation/selectors.ts";
-import { useShortcuts } from "./ui/keys.ts";
 import type { ImageTarget } from "./panes.ts";
 import { maxImageBytes, type ImageRequest, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -146,7 +145,6 @@ export function GeneratedImages({ paths, unassigned = false }: { paths: string[]
 
 export function FilePane({ discussionId, target, image, onClose }: { image: ImageTarget | undefined; discussionId: string; target: string; onClose: () => void }) {
   const path = target.replace(location, "");
-  useShortcuts("workspace", [{ key: "Escape", editing: true, run: onClose }]);
   return (
     <RightPane className="reference-pane" label="File preview" resizeLabel="Resize file preview" initialWidth={Math.round(window.innerWidth * 0.46)} limits={{ min: 280, max: 4096 }} onWidth={async () => {}} onClose={onClose}>
       <header><strong title={path}><bdi>{path}</bdi></strong><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>

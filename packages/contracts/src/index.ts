@@ -357,6 +357,8 @@ export interface NotificationSettings {
 export interface OctaveBridge {
   notifications(settings?: NotificationSettings): Promise<NotificationSettings | null>;
   onNotification(listener: (discussionId: string) => void): () => void;
+  /** Escape in a mockup without scripts. */
+  onPageEscape(listener: () => void): () => void;
   getInstance(): Promise<InstanceSummary>;
   storage(): Promise<StorageUsage>;
   cleanUpStorage(): Promise<CleanupReport>;
@@ -426,6 +428,7 @@ export interface OctaveBridge {
 export const channels = {
   notifications: "octave:notifications",
   notificationClicked: "octave:notification-clicked",
+  pageEscape: "octave:page-escape",
   command: "octave:command",
   workspaceEvent: "octave:workspace-event",
   coreStopped: "octave:core-stopped",

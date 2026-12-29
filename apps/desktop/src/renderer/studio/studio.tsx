@@ -4,7 +4,7 @@ import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, ty
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CommentLayer } from "./comment-layer.tsx";
 import { Icon, Menu } from "../controls.tsx";
-import { isOver, RightPane } from "../right-pane.tsx";
+import { RightPane } from "../right-pane.tsx";
 import { DeviceControl } from "./device-control.tsx";
 import { AsideButton } from "./aside-button.tsx";
 import { Canvas } from "./canvas.tsx";
@@ -13,7 +13,6 @@ import { Preview } from "./preview.tsx";
 import { CanvasButton, CloseButton, type ScreenProps } from "./studio-parts.tsx";
 import { designsOf, lookAt } from "./studio-state.ts";
 import { TweakPalette } from "./tweak-palette.tsx";
-import { useFrameEscape } from "./use-frame-escape.ts";
 import type { StudioControl } from "./use-studio.ts";
 import { VersionTabs } from "./version-tabs.tsx";
 import { WidthControl } from "./width-control.tsx";
@@ -28,12 +27,6 @@ interface StudioProps {
 export function Studio({ discussion: { id, title }, control, coreStopped }: StudioProps) {
   const workspace = useWorkspaceFields(({ designs, designComments }) => ({ designs, designComments }));
   const pane = useRef<HTMLElement>(null);
-  useFrameEscape(pane, () => {
-    // The pointer can open one while the page keeps the focus.
-    const popover = pane.current!.querySelector<HTMLElement>(":popover-open");
-    if (popover) popover.hidePopover();
-    else if (isOver(pane.current!) && !document.querySelector("dialog[open]")) control.close(id);
-  });
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const invalid = workspace.designs.invalidStudioPaths?.[id];
   const view = control.view(id);

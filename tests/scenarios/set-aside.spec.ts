@@ -4,7 +4,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { studioFolder } from "../support/flow-pages.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
-import { paneSettled } from "../support/right-pane.ts";
+import { openPane, paneSettled } from "../support/right-pane.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 import { openCard } from "../support/studio.ts";
 import { separatePages, variantPages } from "../support/variant-pages.ts";
@@ -151,7 +151,7 @@ test("neighboring set-aside versions share one place that the pointer opens", as
     await expect(popup(octave)).toBeVisible();
     await keyboard.press("Escape");
     await expect(popup(octave)).toHaveCount(0);
-    await expect(studio(octave)).toBeVisible();
+    await expect(openPane(octave.page)).toHaveCount(1);
   });
 
   await test.step("it fades both ways, and not at all with reduced motion", async () => {

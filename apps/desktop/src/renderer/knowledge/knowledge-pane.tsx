@@ -40,7 +40,7 @@ export function KnowledgePane({ discussion, agent, memoryVersion, control, coreS
     <RightPane className="knowledge" label="Knowledge" resizeLabel="Resize Knowledge" initialWidth={control.paneWidth ?? paneWidths.initial} limits={paneWidths} onWidth={control.savePaneWidth} onClose={() => control.toggle(id)}>
       <header>
         <h2>Knowledge</h2>
-        <button type="button" className="quiet" aria-label="Close Knowledge" title="Close" onClick={() => control.toggle(id)}>
+        <button type="button" className="quiet" aria-label="Close Knowledge" title="Close (Esc)" onClick={() => control.toggle(id)}>
           <Icon name="close" />
         </button>
       </header>

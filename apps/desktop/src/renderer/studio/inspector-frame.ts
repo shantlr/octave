@@ -19,8 +19,8 @@ window.addEventListener("message", ({ source, data }: MessageEvent<{ octaveStudi
 });
 window.addEventListener("keydown", (event) => {
   const { key, metaKey, ctrlKey, altKey, shiftKey, repeat, isComposing, defaultPrevented, target } = event;
-  // Escape in a sandboxed page cannot bubble to the Studio overlay.
-  if (key === "Escape" && !repeat && !isComposing) outside.postMessage("studio-escape", "*");
+  // Escape in a sandboxed page cannot bubble to the window around it. Something open in the page closes first.
+  if (key === "Escape" && !repeat && !isComposing && !defaultPrevented && !document.querySelector(':modal, :popover-open:not([popover="manual"])')) outside.postMessage("studio-escape", "*");
   // A page that has a use for the key itself keeps it.
   if (key.toLowerCase() !== "c" || metaKey || ctrlKey || altKey || shiftKey || repeat || isComposing || defaultPrevented) return;
   if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]")) return;

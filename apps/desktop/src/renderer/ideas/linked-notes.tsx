@@ -28,7 +28,7 @@ export function LinkedNotes({ discussion, control, coreStopped, onOpenIdea }: Li
     <RightPane className="linked-notes" label="Linked ideas" resizeLabel="Resize linked idea" initialWidth={control.paneWidth ?? ideas.paneWidth} limits={ideaPaneWidths} onWidth={control.savePaneWidth} onClose={() => control.togglePane(discussion.id)}>
       <header>
         <h2>{notes.length === 1 ? "Linked idea" : "Linked ideas"}</h2>
-        <button type="button" className="quiet" aria-label="Close linked ideas" title="Close" onClick={() => control.togglePane(discussion.id)}>
+        <button type="button" className="quiet" aria-label="Close linked ideas" title="Close (Esc)" onClick={() => control.togglePane(discussion.id)}>
           <Icon name="close" />
         </button>
       </header>

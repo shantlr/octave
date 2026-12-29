@@ -3,7 +3,6 @@ import { AttachmentList } from "../attachment-list.tsx";
 import { Icon } from "../controls.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import { RightPane } from "../right-pane.tsx";
-import { useShortcuts } from "../ui/keys.ts";
 import { useWorkspaceStore } from "../workspace.ts";
 import { BriefInFull, CopyButton } from "./approved-brief.tsx";
 import { scopeName } from "./words.ts";
@@ -14,8 +13,6 @@ const widths = { min: 320, max: 1100 };
 export function ScopePane({ discussionId, panes }: { discussionId: string; panes: DiscussionPanes }) {
   const implementation = useWorkspaceStore((state) => state.workspace?.implementations.find((work) => work.discussionId === discussionId));
   const close = () => panes.close(discussionId);
-  // Not while someone writes: the pane is there to be read beside the message.
-  useShortcuts("workspace", [{ key: "Escape", run: close }]);
   if (!implementation) return null;
   const { scope } = implementation;
   const name = scopeName(implementation);

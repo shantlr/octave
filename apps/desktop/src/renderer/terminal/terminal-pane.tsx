@@ -57,7 +57,7 @@ export function TerminalPane({ discussionId, initialWidth = terminalWidths.initi
       <header>
         <h2>Terminal</h2>
         <small title={result?.status === "open" ? result.branch : undefined}>{result?.status === "open" && result.branch}</small>
-        <button type="button" className="quiet" aria-label="Hide terminal" title="Hide terminal (T outside the terminal)" onClick={onHide}>
+        <button type="button" className="quiet" aria-label="Hide terminal" title="Hide terminal (T or Esc outside the terminal)" onClick={onHide}>
           <Icon name="close" />
         </button>
       </header>

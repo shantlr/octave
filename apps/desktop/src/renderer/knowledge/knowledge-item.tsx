@@ -90,7 +90,10 @@ function CorrectionForm({ item, correction, actions: { projects, disabled, onCor
         value={correction.text}
         onChange={({ target }) => onCorrection({ ...correction, text: target.value })}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && !event.nativeEvent.isComposing) onLeave();
+          if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onLeave();
+          }
           if (!isSendShortcut(event)) return;
           event.preventDefault();
           if (!event.repeat) void submit();

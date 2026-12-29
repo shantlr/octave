@@ -60,6 +60,7 @@ test("concurrent streams, typing and status changes", async () => {
   });
   vi.stubGlobal("octave", {
     onNotification: vi.fn(),
+    onPageEscape: () => vi.fn(),
     onCoreStopped: vi.fn(),
     onOpenSettings: vi.fn(),
     onWorkspaceEvent: (listener: typeof emit) => {

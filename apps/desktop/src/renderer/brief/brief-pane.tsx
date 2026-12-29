@@ -97,7 +97,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
             {edit ? (saving ? "Saving…" : "Save") : "Edit"}
           </button>
         )}
-        <button type="button" className="quiet" aria-label="Close brief" title="Close brief" onClick={() => control.close(id)}><Icon name="close" /></button>
+        <button type="button" className="quiet" aria-label="Close brief" title="Close brief (Esc)" onClick={() => control.close(id)}><Icon name="close" /></button>
       </header>
       <div className="brief-page" ref={page} role="region" aria-label="Brief text" tabIndex={0} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <div className="brief-column">

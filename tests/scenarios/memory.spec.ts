@@ -163,6 +163,8 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
     await expect(pane(octave).getByRole("textbox", { name: "Correction" })).toHaveCount(1);
     await expect(entry(octave, /^History is less prominent/).first().getByRole("textbox")).toBeFocused();
     await octave.page.keyboard.press("Escape");
+    await expect(pane(octave).getByRole("textbox", { name: "Correction" })).toHaveCount(0);
+    await expect(octave.page.locator(".right-pane:not([data-leaving])")).toHaveCount(1);
   });
   await octave.quit();
 });
