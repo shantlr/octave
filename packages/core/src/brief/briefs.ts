@@ -1,3 +1,5 @@
+import { preparePlan } from "./planning.ts";
+import { parsePlan, designFlows, planRows, type Plan } from "@octave/contracts";
 import { mergeBrief } from "./merge.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -77,11 +79,31 @@ export class Briefs {
     return this.#live.size > 0;
   }
 
+  savePlan(id: string, plan: Plan, version: number, runId: string | null) {
+    try {
+      plan = parsePlan(plan);
+    } catch {
+      return false;
+    }
+    this.syncFile(id);
+    const saved = this.#briefs.find(id) ?? emptyBrief;
+    if (version !== saved.agentVersion || !preparePlan(this.#options.store, id, plan)) return false;
+    const brief = { ...saved, plan, agentVersion: version + 1 };
+    this.#options.change(() => {
+      this.#briefs.save(id, brief);
+      const text = (value: Brief) => value.plan?.outcomes.map(n => n.title + "\n" + n.document).join("\n\n") ?? documentText(value);
+      return [{ type: "brief.changed", update: this.#addUpdate(id, runId, runId ? "agent" : "user", text(saved), text(brief)), brief }];
+    });
+    return true;
+  }
+
   handle(command: BriefCommand): BriefResults[BriefCommand["type"]] {
     const { store } = this.#options;
     switch (command.type) {
       case "brief.save":
         if (!store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        if (command.brief.plan) return this.savePlan(command.discussionId, command.brief.plan, command.brief.agentVersion, null) ? { status: "accepted" } : { status: "rejected", reason: "out-of-date" };
+        if (this.#briefs.find(command.discussionId)?.plan) return { status: "rejected", reason: "out-of-date" };
         if (!this.#mayKeepDesign(command.discussionId, command.brief)) return { status: "rejected", reason: "unknown-design" };
         if (this.#isOutOfDate(command.discussionId, command.brief)) return { status: "rejected", reason: "out-of-date" };
         this.#options.change(() => this.#save(command.discussionId, command.brief));
@@ -280,6 +302,7 @@ export class Briefs {
 
   /** A design that was lost after it joined must not hold up the words around it. Only an approval needs it. */
   #mayKeepDesign(discussionId: string, brief: Brief) {
+    if (brief.plan || this.#briefs.find(discussionId)?.plan) return false;
     if (this.#hasOwnDesign(discussionId, brief)) return true;
     const saved = this.#briefs.find(discussionId)?.artifacts.filter(({ kind }) => kind === "design") ?? [];
     return saved.length > 0 && isDeepStrictEqual(saved, brief.artifacts.filter(({ kind }) => kind === "design"));
@@ -488,6 +511,15 @@ export class Briefs {
     if (brief.goal.trim() === "") return { status: "rejected", reason: "goal-missing" };
     if (!this.#hasOwnDesign(discussionId, brief) || briefDesigns(brief).some(page => !store.designs.isApproved(page.revision!))) return { status: "rejected", reason: "unknown-design" };
     if (this.#isOutOfDate(discussionId, brief)) return { status: "rejected", reason: "out-of-date" };
+    const plan = this.#briefs.find(discussionId)?.plan;
+    const outcome = brief.artifacts.find(ref => ref.kind === "outcome");
+    if (plan || outcome) {
+      const row = plan && planRows(plan, discussionId, this.#briefs.snapshot().revisions, store.implementations.snapshot()).find(r => r.node.id === outcome?.id);
+      const linked = designFlows(store.designs.snapshot(), discussionId).approved.filter(page => row?.node.mockups.includes(page.directionId));
+      if (!isDeepStrictEqual(linked.map(page => page.id), briefDesigns(brief).map(ref => ref.revision))) return { status: "rejected", reason: "out-of-date" };
+      if (!row || row.blocked || row.run || row.node.title !== outcome?.label || documentText(readDocument(emptyBrief, row.node.document)!) !== documentText(brief) ||
+          briefDesigns(brief).some(page => !row.node.mockups.includes(page.id))) return { status: "rejected", reason: "out-of-date" };
+    }
     const { decisions } = store.handoffRecords(discussionId);
     // The user approves what is on screen. A window that is behind would approve something else.
     if (renderBrief({ discussion, projects: store.projects(), decisions, brief }) !== markdown) return { status: "rejected", reason: "out-of-date" };
@@ -496,17 +528,18 @@ export class Briefs {
         id: revisionId,
         discussionId,
         number: this.#briefs.nextNumber(discussionId),
-        title: discussion.title,
+        title: outcome?.label ?? discussion.title,
         markdown,
         evidence: currentEvidence(brief),
         decisions: includedDecisions({ discussion, decisions, brief }).map(({ id, sourceEntryId }) => ({ decisionId: id, sourceEntryId })),
         artifacts: brief.artifacts.map(ref => {
+          if (plan && ref.kind === "outcome") return { ...ref, revision: "version-" + (plan.history?.[ref.id]?.version ?? brief.agentVersion) };
           const page = ref.kind === "design" && store.designs.find(ref.revision!);
           return page && page.studio ? { ...ref, digest: page.studio.digest, title: page.title } : ref;
         }),
         approvedAt: new Date().toISOString(),
       };
-      const saved = this.#save(discussionId, brief);
+      const saved = plan ? [] : this.#save(discussionId, brief);
       // Studio can replace a page in place without changing its revision ID.
       const pages = briefDesigns(brief).map(d => this.#options.designs.find(d.revision!)!);
       const singleStatic = pages.length === 1 && !pages[0]!.studio;

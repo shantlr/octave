@@ -44,7 +44,7 @@ export class ToolServer {
         return { result: { resultType: "complete", ...uncached, tools: this.#tools.map(
           ({ name, title, description, inputSchema, readOnly }) => ({
             name, title, description, inputSchema,
-            annotations: { readOnlyHint: readOnly ?? false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+            annotations: { readOnlyHint: readOnly ?? false, destructiveHint: false, idempotentHint: name !== "implementation_peers", openWorldHint: false },
           }),
         ) } };
       case "tools/call": {

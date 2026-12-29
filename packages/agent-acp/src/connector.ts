@@ -175,7 +175,7 @@ export class AcpConnector implements AgentConnector {
   }
 
   connectDraft(run: AgentRun, onMessage: (message: AgentMessage) => void) {
-    if (run.workspace || run.session.providerSessionId || run.tool || run.historyTools || run.studioTool || run.handoff) throw new Error("A draft requires a fresh read-only session");
+    if (run.workspace || run.session.providerSessionId || run.tool || run.historyTools || run.coordinationTool || run.studioTool || run.handoff) throw new Error("A draft requires a fresh read-only session");
     return this.#temporary(run, onMessage, drafting(providerOf(run)));
   }
 
@@ -259,7 +259,7 @@ export class AcpConnector implements AgentConnector {
       ...(limits && { limits }),
       ...(this.#options.reach && !draft && !provider.isIsolated && { reach: () => this.#options.reach!(backendId) }),
       // An isolated request is offered no tool at all.
-      ...(!provider.isIsolated && { tools: [...(run.tool ? [run.tool] : []), ...(run.historyTools ?? []), ...(run.studioTool ? [run.studioTool] : [])] }),
+      ...(!provider.isIsolated && { tools: [...(run.tool ? [run.tool] : []), ...(run.historyTools ?? []), ...(run.coordinationTool ? [run.coordinationTool] : []), ...(run.studioTool ? [run.studioTool] : [])] }),
       onEvent: (event) => {
         if (event.type === "text" && !event.startsMessage) return batch.add(event.text);
         if (event.type === "ended" && event.end.type === "failed" && event.end.reason === "signed-out") this.#forgetQuota(backendId);

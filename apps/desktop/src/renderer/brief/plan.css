@@ -1,0 +1,44 @@
+dialog.plan-dialog { padding: 0; background: var(--side); }
+.plan-dialog > .close { display: none; }
+.brief-plan { display: flex; width: 100%; height: 100%; min-height: 0; color: var(--ink); background: var(--side); font-size: 14px; line-height: 1.5; }
+.brief-plan > aside { flex: none; overflow: auto; max-width: 46%; padding: 0 6px; border-right: 1px solid var(--line); }
+.brief-plan header, .brief-plan footer { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 6px; flex: none; font-weight: 600; }
+.brief-plan aside button { position: relative; display: flex; align-items: center; height: 68px; width: 100%; padding: 0 5px 0 44px; text-align: left; font-size: 12px; font-weight: 550; background: transparent; border: 0; border-radius: 8px; color: var(--ink); }
+.brief-plan aside button:hover, .brief-plan aside button[aria-pressed=true] { background: var(--selected); color: var(--accent); }
+.brief-plan aside svg { position: absolute; left: 3px; top: 0; height: 100%; width: 42px; fill: currentColor; }
+.brief-plan aside path { fill: none; stroke: #a29bc9; stroke-width: 1.8; }
+.brief-plan aside button span { overflow: hidden; max-height: 100%; overflow-wrap: anywhere; }
+.brief-plan small { font-size: 11px; color: var(--sub); font-weight: 500; }
+.brief-plan aside button small { display: table; background: #e8eaf3; padding: 1px 8px; border-radius: 18px; margin-top: 3px; text-transform: capitalize; }
+.brief-plan aside div > small { display: block; border-top: 1px solid var(--line); padding: 12px 6px 0; }
+.brief-plan .plan-divider { position: relative; inset: auto; width: 10px; margin: 0 -5px; flex: none; cursor: col-resize; }
+.brief-plan > section { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.brief-plan section header, .brief-plan footer { justify-content: flex-end; font-size: 12px; }
+.brief-plan footer small { margin-right: auto; }
+.brief-plan h1 { font-size: 22px; line-height: 1.25; margin: 8px 0 20px; }
+.brief-plan .markdown h2 { font-size: 14px; margin: 24px 0 8px; }
+.brief-plan .brief-page { overflow-wrap: anywhere; padding: 22px; }
+.brief-plan textarea { width: 100%; height: 100%; resize: none; font: inherit; }
+.brief-plan label { display: block; }
+.brief-plan details { margin-top: 16px; }
+.plan-dialog .brief-plan aside button { font-size: 14px; padding-left: 52px; }
+dialog.plan-dialog { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; margin: 0; border-radius: 0; }
+.brief-plan section header strong { margin-right: auto; font-size: 14px; }
+.brief-plan .plan-divider { background: transparent; }
+.brief-plan .plan-divider::after { background: linear-gradient(#b9b9cf 0 0) center / 3px 36px no-repeat; }
+.brief-plan aside circle { fill: #918bab; }
+.brief-plan aside [aria-pressed=true] circle { fill: var(--accent); }
+.brief-plan aside [data-state=merged] circle { fill: #23996f; }
+.brief-plan aside [data-state=started] circle { fill: #5084d3; }
+.brief-plan aside [data-state=merged] small { background: #d6f3eb; color: #196f58; }
+.brief-plan aside [data-state=started] small { background: #e0ebfe; color: #3763a6; }
+.brief-plan .markdown h2 { color: inherit; }
+.brief-plan aside button[aria-pressed=true] { color: var(--accent); }
+.plan-dialog .brief-plan .brief-page { padding: 24px 32px; }
+.brief-plan button.brief-design { width: 100%; margin-top: 24px; padding: 14px 0; border-top: 1px solid var(--line); background: transparent; font-size: 13px; text-align: left; }
+.brief-plan .brief-design .thumbnail { width: 60px; height: 40px; }
+.brief-plan .brief-design::after { content: "✓ Approved"; margin-left: auto; font-size: 11px; color: var(--sub); }
+.brief-plan header [aria-pressed=true] { color: var(--accent); background: var(--selected); }
+.plan-dialog .brief-plan .added:not(li), .plan-dialog .brief-plan li.added > * { color: #226044; background: #e8f7ef; border-radius: 4px; }
+.brief-plan [role=alert] { padding: 12px; margin-bottom: 12px; background: var(--side); border-radius: 8px; }
+.plan-dialog .brief-plan del { color: #984149; background: #fff0ee; border-radius: 4px; }

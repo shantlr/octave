@@ -32,8 +32,15 @@ export class TurnStore {
     this.#run(`UPDATE implementation_turns SET start_tree = ? WHERE run_id = ? AND state = 'working'`, tree, runId);
   }
 
-  finish(runId: string, tree: string, { files, added, removed }: LineCounts & { files: number }) {
-    this.#run(`UPDATE implementation_turns SET state = 'finished', end_tree = ?, files = ?, added = ?, removed = ? WHERE run_id = ? AND state = 'working'`, tree, files, added, removed, runId);
+  finish(runId: string, tree: string, { files, added, removed, paths }: LineCounts & { files: number; paths?: string[] }) {
+    this.#run(`UPDATE implementation_turns SET state = 'finished', end_tree = ?, files = ?, added = ?, removed = ?, changed_paths = ? WHERE run_id = ? AND state = 'working'`, tree, files, added, removed, JSON.stringify(paths ?? []), runId);
+  }
+
+  /** Only the matching work IDs leave the index. */
+  matchingFiles(query: string) {
+    const rows = this.#database.prepare(`SELECT DISTINCT implementation_id AS id FROM implementation_turns
+      WHERE state = 'finished' AND instr(lower(changed_paths), lower(?)) > 0`).all(query);
+    return new Set(rows.map(row => row["id"]));
   }
 
   giveUp(runId: string) {

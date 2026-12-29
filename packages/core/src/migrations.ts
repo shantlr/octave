@@ -396,6 +396,13 @@ export const migrations: readonly string[] = [
    ) STRICT;`,
   setAsideMigration,
   squashMigration,
+  `ALTER TABLE implementation_turns ADD COLUMN changed_paths TEXT;`,
+  // Keep the original request/reply distinction while exposing who authored each request.
+  `ALTER TABLE entries RENAME COLUMN role TO transport_role;
+   ALTER TABLE entries ADD COLUMN role TEXT GENERATED ALWAYS AS (
+     CASE WHEN transport_role = 'user' AND (run_id GLOB 'run-peer-question-*' OR run_id GLOB 'run-peer-reply-*')
+       THEN 'peer' ELSE transport_role END
+   ) VIRTUAL;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

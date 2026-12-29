@@ -609,11 +609,11 @@ export class Store {
 
   addEntry(entry: Entry) {
     this.#run(
-      `INSERT INTO entries (id, discussion_id, run_id, role, text) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO entries (id, discussion_id, run_id, transport_role, text) VALUES (?, ?, ?, ?, ?)`,
       entry.id,
       entry.discussionId,
       entry.runId,
-      entry.role,
+      entry.role === "peer" ? "user" : entry.role,
       entry.text,
     );
   }

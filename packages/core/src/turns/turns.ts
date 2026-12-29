@@ -220,7 +220,7 @@ export class Turns {
       await this.#host.captured({ runId, implementationId, checkout: path, tree });
       const folder = this.#folderOf(turn);
       const [files, lines] = await Promise.all([compareTrees(folder, startTree, tree), countLines(folder, startTree, tree)]);
-      return () => store.turns.finish(runId, tree, { files: files.length, ...lines });
+      return () => store.turns.finish(runId, tree, { files: files.length, paths: files.flatMap(file => file.oldPath ? [file.oldPath, file.path] : [file.path]), ...lines });
     });
   }
 

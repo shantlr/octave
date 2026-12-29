@@ -99,7 +99,7 @@ const titles = (actions: Of<"activity">[]) => actions.slice(-maxActions).map(({ 
 
 /** Asks for the rest of the work, in the session that began it. Titles are quoted as JSON, so none can pass for an instruction. */
 export function continuation(run: AgentRun, { session, done, cutOff }: Extract<Verdict, { type: "continue" }>, round: number): AgentRun {
-  const { tool, historyTools, studioTool, connectionId, runId, discussionId, submissionId, origin, selection, brainstormFolder, researchRoots, homeRootCount, workspace } = run;
+  const { tool, historyTools, coordinationTool, studioTool, connectionId, runId, discussionId, submissionId, origin, selection, brainstormFolder, researchRoots, homeRootCount, workspace } = run;
   const prompt = [
     "[Octave context] Your last turn ended early because the connection was lost. The person did not write this message.",
     "Continue with what is left of their last request, from where you stopped. Do not start over and do not repeat your text.",
@@ -111,7 +111,7 @@ export function continuation(run: AgentRun, { session, done, cutOff }: Extract<V
   return {
     ...(connectionId !== undefined && { connectionId }), runId, discussionId, origin, selection,
     ...(brainstormFolder !== undefined && { brainstormFolder }), ...(researchRoots && { researchRoots }), ...(homeRootCount !== undefined && { homeRootCount }),
-    ...(workspace && { workspace }), ...(tool && { tool }), ...(historyTools && { historyTools }), ...(studioTool && { studioTool }),
+    ...(workspace && { workspace }), ...(tool && { tool }), ...(historyTools && { historyTools }), ...(coordinationTool && { coordinationTool }), ...(studioTool && { studioTool }),
     // The adapters send a message with a known key only once.
     submissionId: `${submissionId}-continued-${round}`,
     session: { id: run.session.id, providerSessionId: session },

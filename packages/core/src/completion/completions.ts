@@ -172,10 +172,18 @@ export class Completions {
     return "found" in branches && branches.found.some((branch) => branch.ref === ref && branch.canReceive);
   }
 
-  async #chooseTarget({ id, repositoryPath }: StoredImplementation, targetRef: string): Promise<CompletionResults["completion.choose-target"]> {
+  #plannedTarget({ planningDiscussionId, scope }: StoredImplementation) {
+    if (!planningDiscussionId || scope.type !== "brief") return undefined;
+    const plan = this.#host.store.briefs.find(planningDiscussionId)?.plan;
+    return plan && "refs/heads/" + plan.branch;
+  }
+
+  async #chooseTarget(implementation: StoredImplementation, targetRef: string): Promise<CompletionResults["completion.choose-target"]> {
+    const { id, repositoryPath } = implementation;
     if (!(await this.#canReceive(repositoryPath, targetRef))) return { status: "rejected", reason: "unknown-branch" };
     this.#requireOpen();
-    if (this.#current(id)) return notApplicable;
+    const planned = this.#plannedTarget(implementation);
+    if (this.#current(id) || (planned && planned !== targetRef)) return notApplicable;
     this.#change(id, () => this.#host.store.implementations.update(id, { targetRef }));
     return { status: "accepted" };
   }
@@ -200,7 +208,8 @@ export class Completions {
     const { id, discussionId, baseRef, repositoryId } = implementation;
     const { binding, head } = inspection;
     const { commonDir } = binding.repository;
-    const targetRef = implementation.targetRef ?? baseRef;
+    const planned = this.#plannedTarget(implementation);
+    const targetRef = planned ?? implementation.targetRef ?? baseRef;
     const targetName = branchNameOf(targetRef);
     const delivery = store.completions.delivery(repositoryId);
     const { method } = delivery ?? defaultDelivery;
@@ -212,7 +221,7 @@ export class Completions {
       branch: binding.branch,
       source: head,
       target: { ref: targetRef, commit: target ?? null, isSuggested: implementation.targetRef === null },
-      branches,
+      branches: planned ? branches.filter(ref => ref === planned) : branches,
       delivery,
       method,
       result: null,
@@ -438,6 +447,8 @@ export class Completions {
         this.#requireOpen();
         // Nothing can come between this look and the next save. From there on, the discussion takes no message.
         if (isBusy(discussionId) || implementations.isBusy(discussionId)) return stale;
+        const planned = this.#plannedTarget(implementation);
+        if (planned && planned !== targetRef) return stale;
         const intent: MergeIntent = { id: operationId, implementationId: id, kind, sourceRef: `refs/heads/${preview.branch}`, source, targetRef, target, result, tree };
         this.#change(id, () => {
           store.completions.add(intent, removesCheckout ? "pending" : "none");

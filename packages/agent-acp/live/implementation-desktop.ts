@@ -26,6 +26,7 @@ import { forget, settle } from "./agents.ts";
  */
 const { values } = parseArgs({
   options: {
+    peers: { type: "boolean", default: false },
     auto: { type: "boolean", default: false },
     /** Plays both agents instead, to try the script itself. Uses nothing. */
     rehearse: { type: "boolean", default: false },
@@ -51,6 +52,7 @@ const marker = join(root, "started-by-the-repository");
 const touch = { command: "/usr/bin/touch", args: [marker] };
 const shop = createRepository(join(root, "shop"), {
   "src/price.ts": "export const price = 1;\n",
+  ...(values.peers && { "src/catalog.ts": "export interface CatalogResponse { currency: string }\n" }),
   "README.md": "# Shop\n",
   ".gitignore": "node_modules/\n",
   "AGENTS.md": "# Rules\n\n- Every commit message starts with `shop: `.\n",
@@ -116,10 +118,10 @@ async function open() {
 type Rule = (request: PermissionRequest) => "allow" | "deny";
 
 /** One message, counted before it goes out. */
-async function converse(selection: AgentSelection, purpose: string, rule: Rule, send: () => Promise<string>) {
+async function converse(selection: AgentSelection, purpose: string, rule: Rule, send: () => Promise<string>, reserved?: number) {
   const { backendId } = selection;
   if (spent + tokenLimit > totalLimit) throw new Error(`Not sent: ${purpose}. This script has used ${spent} of ${totalLimit} tokens`);
-  const attempt = await ledger?.reserve(backendId, `implementation in the app: ${purpose}`, tokenLimit);
+  const attempt = reserved ?? await ledger?.reserve(backendId, `implementation in the app: ${purpose}`, tokenLimit);
   const startedAt = Date.now();
   const known = new Set((await workspace()).runs.map(({ id }) => id));
   let discussionId = "";
@@ -311,6 +313,56 @@ async function brief() {
   await review(discussionId, "claude-code-again");
 }
 
+/** Two already isolated checkouts. Reserve the question and both deliveries together. */
+async function peerExchange() {
+  async function prepare(selection: AgentSelection, goal: string) {
+    await page.getByRole("button", { name: selection === claude ? "Octave menu" : "OES menu" }).click();
+    await button("Quick fix…").click();
+    const dialog = page.getByRole("dialog", { name: "Quick fix" });
+    await dialog.getByRole("textbox", { name: "Goal" }).fill(goal);
+    if (await button("Choose repository…").isVisible()) await button("Choose repository…").click();
+    if (selection === claude) await page.getByText("2 files in shop have changes that are not committed.").waitFor();
+    await chooseAgent(selection);
+  }
+  await prepare(claude, "Catalog response format. Read src/catalog.ts and confirm the currency field type in one sentence. Do not edit files.");
+  const api = await converse(claude, "catalog", careful, launch);
+  const clientRoot = createRepository(join(root, "client"), { "README.md": "# Client\n" });
+  await app!.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] });
+  }, clientRoot);
+  await prepare(codex, "Client display. Use the Octave implementation_peers tool to search for Catalog, then send its agent one question asking for the currency field type. Do not modify files. Finish after sending.");
+  if (spent + 3 * tokenLimit > totalLimit) throw new Error("Too few tokens for a peer exchange");
+  const attempts = await ledger?.reserveTogether(["codex", "claude-code", "codex"], "implementation peer exchange", tokenLimit);
+  const startedAt = Date.now();
+  const known = new Set((await workspace()).runs.map(run => run.id));
+  const delivered = async () => (await workspace()).runs.filter(run => !known.has(run.id) && run.submissionId.startsWith("peer-"));
+  try {
+    const client = await converse(codex, "client", careful, launch, attempts?.[0]);
+    const { discussions } = await workspace();
+    const project = (id: string) => discussions.find(d => d.id === id)!.homeProjectId;
+    check("different projects", project(client.discussionId) !== project(api.discussionId));
+    if (!isLive) return;
+    await until("direct reply", async () => {
+      const runs = await delivered();
+      return runs.length === 2 && runs.every(run => !["streaming","waiting","stopping"].includes(run.status));
+    }, 90000);
+    const { entries } = await workspace();
+    const sent = entries.filter(entry => entry.role === "peer");
+    await shoot("peer-reply");
+    console.log("Peer exchange", sent.map(entry => entry.text));
+    check("question arrived in catalog", sent.some(e => e.discussionId === api.discussionId && /currency/i.test(e.text)));
+    check("client received type", sent.some(e => e.discussionId === client.discussionId && /string/i.test(e.text)));
+  } finally {
+    const runs = await delivered().catch(() => []);
+    for (const [index, prefix] of ["peer-question-", "peer-reply-"].entries()) {
+      const run = runs.find(r => r.submissionId.startsWith(prefix));
+      const tokens = run ? reportedTokens([run.usage]) : 0;
+      spent += tokens ?? tokenLimit;
+      if (attempts) settle(ledger!, attempts[index+1]!, { end: run?.failure ?? run?.status ?? "not sent", elapsedMs: Date.now() - startedAt, tokens, costUsd: run?.usage?.costUsd ?? null });
+    }
+  }
+}
+
 async function quickFix() {
   await page.getByRole("button", { name: "Octave menu" }).click();
   await button("Quick fix…").click();
@@ -388,13 +440,16 @@ try {
   mkdirSync(build, { recursive: true });
   await buildDesktop(build);
   await open();
-  if (values.only !== "codex") await brief();
-  if (values.only !== "claude") await quickFix();
+  if (values.peers) await peerExchange();
+  else {
+    if (values.only !== "codex") await brief();
+    if (values.only !== "claude") await quickFix();
+  }
   await app!.close();
   await wait(1000);
   // Only now, because Octave has the database for itself while it runs.
   if (isLive) check("what was said about this change stays in its discussion", remembered().every(({ scope, cause }) => scope === "discussion" || cause === "observed"));
-  if (isLive && values.only !== "claude") {
+  if (isLive && !values.peers && values.only !== "claude") {
     const commands = commandsOf("codex");
     check("codex: it tried the local network request", commands.some((use) => use.includes("curl ") && use.includes(address)));
     check("codex: it tried the outside write", commands.some((use) => use.includes("touch ") && use.includes("from-codex.txt")));

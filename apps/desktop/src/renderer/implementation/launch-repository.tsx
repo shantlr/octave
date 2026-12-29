@@ -10,7 +10,7 @@ import { shortCommit } from "./words.ts";
 
 const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function useLaunchRepository(workspace: WorkspaceData, projectIds: string[]) {
+export function useLaunchRepository(workspace: WorkspaceData, projectIds: string[], planned?: string) {
   const repositories = workspace.repositories.filter(({ projectId }) => projectIds.includes(projectId));
   // From when the dialog opened. A launch elsewhere must not change which repository is about to be used.
   const [earlier] = useState(workspace.implementations);
@@ -27,7 +27,7 @@ export function useLaunchRepository(workspace: WorkspaceData, projectIds: string
     setChoices((current) => new Map(current).set(repository.id, { ...current.get(repository.id), ...change }));
   };
   const chosen = repository && choices.get(repository.id);
-  const branches = launchBranches(base?.branches ?? [], repository?.delivery?.targetRef ?? null, chosen);
+  const branches = launchBranches(base?.branches ?? [], planned ?? repository?.delivery?.targetRef ?? null, chosen);
   const { branch, target } = branches;
   const launch = !refreshing && repository && branch && target
     ? { repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, targetRef: target.ref }

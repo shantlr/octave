@@ -1,7 +1,8 @@
+import { isAncestor } from "../completion/merge-git.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  blocksPrompt,
+  blocksPrompt, outcomeId, planRows,
   branchNameOf,
   choicesFor,
   findSelectionProblem,
@@ -274,6 +275,13 @@ export class Implementations {
     if (source.type === "brief") {
       const revision = store.briefs.findRevision(source.revisionId);
       if (!revision) return { status: "rejected", reason: "unknown-brief" };
+      const saved = store.briefs.find(revision.discussionId);
+      const plan = saved?.plan;
+      if (plan) {
+        const row = planRows(plan, revision.discussionId, store.briefs.snapshot().revisions, store.implementations.snapshot()).find(item => item.node.id === outcomeId(revision));
+        if (!row || revision.artifacts.find(ref => ref.kind === "outcome")?.revision !== "version-" + (plan.history?.[row.node.id]?.version ?? saved.agentVersion) || row.run || row.blocked || row.parents.some(parent => parent?.repositoryId !== repository.id) ||
+            request.baseRef !== "refs/heads/" + plan.branch || request.targetRef !== request.baseRef) return { status: "rejected", reason: "unknown-brief" };
+      }
       const { id, number, title, markdown } = revision;
       scope = { type: "brief", revisionId: id, number, title, markdown };
       if (!this.#belongsTo(revision.discussionId, repository.projectId)) return { status: "rejected", reason: "unknown-repository" };
@@ -385,6 +393,16 @@ export class Implementations {
     if (this.#left.has(id)) throw new Blocked(processesLeft);
     const implementation = this.#find(id);
     const { repositoryPath: location, baseRef, base } = implementation;
+    const source = implementation.planningDiscussionId;
+    const plan = source && this.#host.store.briefs.find(source)?.plan;
+    if (plan && implementation.status !== "started") {
+      const row = planRows(plan, source!, this.#host.store.briefs.snapshot().revisions, this.#host.store.implementations.snapshot()).find(r => r.run?.id === id);
+      for (const parent of row?.parents ?? []) {
+        if (!parent?.completion || !(await isAncestor(location, parent.completion.result, base))) {
+          throw new Blocked({ code: "missing-prerequisite", message: "The starting commit does not include every prerequisite." });
+        }
+      }
+    }
     let key = keyOf(implementation);
     if (!key) {
       const repositoryId = await worktrees.repositoryIdFor(location);

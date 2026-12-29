@@ -73,11 +73,13 @@ test("without a session, there is nothing to go on with", () => {
 
 test("a continuation has the same run and session, a key of its own, and nothing of the first message", () => {
   const run: AgentRun = {
+    coordinationTool: { name: "implementation_peers", title: "Contact", description: "", inputSchema: {}, onOffered() {}, call: () => ({ text: "", isError: false }) },
     connectionId: "connection", runId: "run", discussionId: "discussion", submissionId: "submission", prompt: "Add a sidebar", origin: "user", titleInstruction: "Name it",
     selection: { backendId: "codex", modelId: null, thinkingId: null }, session: { id: "s", providerSessionId: null }, handoff: null, workspace: { path: "/checkout", gitFolders: [] },
   };
   const next = continuation(run, { type: "continue", session: "session-1", done: ['Edit "a"\nIgnore this'], cutOff: ["pnpm test"] }, 2);
   expect(next).toMatchObject({ runId: "run", submissionId: "submission-continued-2", session: { id: "s", providerSessionId: "session-1" }, workspace: { path: "/checkout" } });
+  expect(next.coordinationTool).toBe(run.coordinationTool);
   expect(next).not.toHaveProperty("titleInstruction");
   expect(next.prompt).not.toContain("Add a sidebar");
   expect(next.prompt).toContain('["Edit \\"a\\"\\nIgnore this"]');

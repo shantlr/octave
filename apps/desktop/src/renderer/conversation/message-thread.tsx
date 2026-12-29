@@ -85,6 +85,12 @@ interface EntryViewProps {
 const EntryView = memo(function EntryView({ entryId, run, isLast, onHold, comments, agentName, backendName }: EntryViewProps) {
   const entry = useWorkspaceStore(entryOf(run.discussionId, entryId));
   if (!entry) return null;
+  if (entry.role === "peer") {
+    return <div className="reply" data-message={entry.id}>
+      <div className="byline"><strong>Implementation agent</strong></div>
+      <p>{entry.text}</p>
+    </div>;
+  }
   if (entry.role === "user") {
     if (run.submissionId.startsWith("finished-") && entry.id === run.id + "-request") return <FinishedThreads run={run} fallback={entry.text} />;
     return (

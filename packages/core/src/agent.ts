@@ -120,6 +120,7 @@ export interface AgentRun {
   tool?: AgentTool;
   /** Further tools besides `tool`: for the history, and for the message of a squash. */
   historyTools?: AgentTool[];
+  coordinationTool?: AgentTool;
   /** Only for a discussion with a Studio. */
   studioTool?: AgentTool;
   /** The most tokens that an isolated request may use, as far as the adapter can estimate them. */

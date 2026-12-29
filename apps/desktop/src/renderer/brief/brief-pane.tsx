@@ -1,3 +1,4 @@
+import { BriefPlan } from "./plan.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
 import { useEntryIds } from "../conversation/selectors.ts";
 import { documentText, includedDecisions, maxBriefLength, type Brief, type BriefResults, type BriefUpdate, type DesignRevision, type Discussion } from "@octave/contracts";
@@ -84,6 +85,10 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
   const state = isPast ? `As of ${new Date(shown.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`
     : isApproved ? `Ready ${lastRevision!.number} · Approved`
     : `Draft${lastRevision ? `, changed since Ready ${lastRevision.number}` : ""}`;
+
+  if (brief.plan) return <RightPane className="brief-pane" label="Brief" resizeLabel="Resize brief" initialWidth={panes.briefWidth ?? Math.round(window.innerWidth * 0.53)} limits={widths} onWidth={async next => panes.setBriefWidth(next)} onClose={() => control.close(id)}>
+    <BriefPlan discussion={discussion} plan={brief.plan} disabled={coreStopped} onClose={() => control.close(id)} onHandoff={onHandoff}/>
+  </RightPane>;
 
   return (
     <RightPane className="brief-pane" label="Brief" resizeLabel="Resize brief" initialWidth={panes.briefWidth ?? Math.max(widths.min, Math.round(window.innerWidth * 0.4))} limits={widths} onWidth={async (next) => panes.setBriefWidth(next)} onClose={() => control.close(id)}>

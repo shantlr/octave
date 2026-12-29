@@ -20,7 +20,7 @@ import { forget, settle } from "./agents.ts";
  * `--answers` only has the agent record three open questions, and sends queued answers to two of them in one message.
  * Short messages in three discussions and a focused thread for each agent. `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
  */
-const { values } = parseArgs({ options: { only: { type: "string" }, answers: { type: "boolean", default: false }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { coordination: { type: "boolean" }, only: { type: "string" }, answers: { type: "boolean", default: false }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 250_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -107,6 +107,10 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
     const run = (await newest())!;
     check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
     const state = await workspace();
+    if (values.coordination) {
+      const activity = await page.evaluate(id => (globalThis as unknown as Global).octave.listActivity(id), run.id);
+      console.log("     Actions", activity.map(item => [item.title, item.status]));
+    }
     const reply = state.entries.filter(({ runId, role }) => runId === run.id && role === "agent").map((entry) => entry.text).join("\n");
     console.log(`     | ${reply.trim().slice(0, 600).replaceAll("\n", "\n     | ")}`);
     const owner = state.discussions.find(d => d.id === discussionId)?.focus?.mainId ?? discussionId;
@@ -147,6 +151,30 @@ async function runAnswers(who: string, selection: AgentSelection) {
   check("the third question stays open", answered.brief.openQuestions.includes(questions[2]));
 }
 
+async function coordinate(who: string, selection: AgentSelection) {
+  console.log(`--- ${who}: an explicit request`);
+  const explicit = await startDiscussion(selection);
+  const direct = await explicit.send("an explicit request", "Start the brief. No mockups or repository research. Add a Copy button to the details page of a trip. It copies the booking code, and its label says Copied for two seconds. Nothing else changes.", "Add a Copy button.\n\n## Acceptance checks\n- [ ] It copies the booking code\n");
+  const firstDraft = direct.brief.plan?.outcomes[0]?.document ?? direct.text;
+  show(firstDraft);
+  check("the first reply saved the copy feature", direct.hasUpdate && /copy/i.test(firstDraft));
+
+  await explicit.send("a separate deliverable", "Still planning only, without mockups or research. Also let people export every trip to CSV from the list. This ships independently of copying a booking code. Include testing and code review in the export work.");
+  if (values.rehearse) {
+    await page.evaluate(async id => {
+      const bridge = (globalThis as unknown as Global).octave;
+      const brief = (await bridge.getWorkspace()).briefs[id]!;
+      const outcomes = ["Copy booking code", "Export CSV"].map((title, index) => ({ id: "feature-" + index, title, document: index ? title + " with tests and code review" : title, mockups: [], requires: [] }));
+      await bridge.saveBrief(id, { ...brief, plan: { branch: "main", outcomes } });
+    }, explicit.id());
+  }
+  const coordinated = await workspace();
+  const outcomes = coordinated.briefs[explicit.id()]?.plan?.outcomes ?? [];
+  console.log("     Saved outcomes", outcomes);
+  check("two deliverables with technical steps kept inside", outcomes.length === 2 && outcomes.every(node => !node.requires.length) && outcomes.some(node => /csv/i.test(node.title + node.document) && /test/i.test(node.document) && /review/i.test(node.document)) && outcomes.some(node => /copy|copies/i.test(node.title + node.document)));
+  check("drafting starts no implementation", !coordinated.implementations.some(item => item.planningDiscussionId === explicit.id()));
+}
+
 async function run(who: string, selection: AgentSelection) {
   console.log(`--- ${who}: a vague start, the words that override, edits and comments`);
   const long = await startDiscussion(selection);
@@ -178,7 +206,7 @@ async function run(who: string, selection: AgentSelection) {
   check("the edit of the person stays", second.text.includes("violet border"));
   check("what was approved stays", JSON.stringify((await workspace()).briefWork.revisions) === frozen);
 
-  await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Brief", exact: true }).click();
+  await page.locator(".conversation > header").getByRole("button", { name: "Brief", exact: true }).click();
   const line = await page.locator(".brief-pane .checks > li", { hasText: "violet" }).evaluate((item) => {
     const { getSelection, document, MouseEvent } = globalThis as any;
     getSelection().selectAllChildren(item);
@@ -226,7 +254,7 @@ try {
   await buildDesktop(build);
   for (const [who, selection] of chosen) {
     await open();
-    await (values.answers ? runAnswers : run)(who, selection);
+    await (values.coordination ? coordinate : values.answers ? runAnswers : run)(who, selection);
     await app!.close().catch(() => {});
   }
   // The runner of a reply ends a moment after the window.

@@ -38,7 +38,9 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const [submitted, setSubmitted] = useState<string>();
   const isStarting = submitted !== undefined;
   const goal = submitted ?? draft.text;
-  const choice = useLaunchRepository(workspace, intent.projectIds);
+  const plan = intent.type === "brief" && workspace.briefs[intent.revision.discussionId]?.plan;
+  const planned = plan ? "refs/heads/" + plan.branch : undefined;
+  const choice = useLaunchRepository(workspace, intent.projectIds, planned);
   const { repositories, repository, base, branch, target, launch } = choice;
   const project = workspace.projects.find(({ id }) => id === repository?.projectId);
   const [permissions, setPermissions] = useState<{ projectId: string; auto: boolean } | undefined>(initialPermissions);
@@ -50,7 +52,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const [problem, setProblem] = useState("");
   const goalField = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments(goalField, place, goal, maxGoalLength, draft.edit, disabled || isStarting);
-  const canStart = !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
+  const canStart = (!planned || (branch?.ref === planned && target?.ref === planned)) && !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
   const earlier = intent.type === "brief" ? workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === intent.revision.id) : [];
 
   const start = async () => {
@@ -73,6 +75,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
     if (choice.refreshing) return "Checking branches…";
     if (choice.missingRef !== null) return `The local branch ${branchNameOf(choice.missingRef)} is no longer available. Choose where to start.`;
     if (base && !branch) return "Choose a branch to start from.";
+    if (planned && branch && (branch.ref !== planned || target?.ref !== planned)) return "Start and merge into " + branchNameOf(planned) + " for this brief.";
     if (base && !target) return "Choose a branch to merge into.";
     if (!selection || agentProblem) {
       const noAgents = explainNoAgents(workspace.catalog);

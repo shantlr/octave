@@ -103,7 +103,7 @@ export interface Entry {
   id: string;
   discussionId: string;
   runId: string;
-  role: "user" | "agent";
+  role: "user" | "agent" | "peer";
   text: string;
 }
 
@@ -745,3 +745,4 @@ export function parseCommand(value: unknown): Command {
   }
 }
 export * from "./design-flows.ts";
+export * from "./plan.ts";

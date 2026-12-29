@@ -410,3 +410,82 @@ test("a handoff without a goal does not blame its open questions", async ({ lab 
   await octave.screenshot("question-notice-other-blocker");
   await octave.quit();
 });
+
+test("dependency lanes keep the selected document beside the conversation and in Handoff", async ({ lab }) => {
+  const octave = await lab.open("living-brief");
+  await resize(octave, 1440, 900);
+  await octave.row("Octave", "Agent diagnostics").click();
+  const direction = await octave.page.evaluate(async discussionId => {
+    const bridge = (globalThis as unknown as Window).octave;
+    await bridge.designs.add({ revisionId: "merge", discussionId, title: "Merge dialog", html: "<h1>Review message</h1><button>Merge</button>", source: { kind: "paste" }, place: { type: "separate" } });
+    await bridge.designs.approve("approval-merge", "merge");
+    return (await bridge.getWorkspace()).designs.revisions.find(page => page.id === "merge")!.directionId;
+  }, fixtureIds.diagnostics);
+  const names = ["Squash merges", "Message editor", "AI suggestions", "Review suggestions", "Commit conventions"];
+  const outcomes = names.map((title, i) => ({
+    id: "feature-" + i, title, mockups: [1,3].includes(i) ? [direction] : [],
+    document: (i === 3 ? "Show the suggested message in the editor so people can review it before merging.\n\n## Open questions\n- Should people be able to undo a restore?" : "Support " + title) + "\n\n## Acceptance checks\n- Keep edits when the dialog reopens.\n- Show a preview before merging.",
+    requires: [[], [0], [0], [1,2], []][i]!.map(j => "feature-" + j),
+  }));
+  const result = await octave.page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [fixtureIds.diagnostics, { ...emptyBrief, plan: { branch: "main", outcomes } }] as const);
+  expect(result.status).toBe("accepted");
+  await toggle(octave).click();
+  await paneSettled(octave.page);
+  const review = inPane(octave, /Review handoff/);
+  await inPane(octave, /Review suggestions/).click();
+  await expect(review).toBeDisabled();
+  await octave.screenshot("G1");
+  const remoteEdit = (index: number) => octave.page.evaluate(async ([id, index]) => {
+    const bridge = (globalThis as unknown as Window).octave;
+    const brief = (await bridge.getWorkspace()).briefs[id]!;
+    brief.plan!.outcomes[index]!.document += "\n- Verify the original message remains available.";
+    return (await bridge.saveBrief(id, brief)).status;
+  }, [fixtureIds.diagnostics, index] as const);
+  await inPane(octave, "Edit").click();
+  const local = await editor(octave).inputValue() + "\n- Restore the original suggestion.";
+  await editor(octave).fill(local);
+  expect(await remoteEdit(4)).toBe("accepted");
+  await inPane(octave, "Save").click();
+  await expect(editor(octave)).toHaveCount(0);
+  await inPane(octave, "Edit").click();
+  await editor(octave).fill(local + "\n- Preserve the cursor position.");
+  expect(await remoteEdit(3)).toBe("accepted");
+  await expect(pane(octave).getByRole("alert")).toContainText("Verify the original message");
+  await expect(editor(octave)).toHaveValue(/Preserve the cursor/);
+  await octave.screenshot("G1-conflict");
+  await inPane(octave, "Replace latest").click();
+  await inPane(octave, "Changes").click();
+  await expect(pane(octave).locator(".added").first()).toBeVisible();
+  await octave.screenshot("G1-changes");
+  await pane(octave).locator("summary").filter({ hasText: "Linked mockups" }).click();
+  await pane(octave).getByRole("checkbox").uncheck();
+  await expect(pane(octave)).toContainText("0 approved mockups");
+  await inPane(octave, /Message editor/).click();
+  await expect(pane(octave)).toContainText("1 approved mockup");
+  await inPane(octave, /Review suggestions/).click();
+  await pane(octave).locator("summary").filter({ hasText: "Linked mockups" }).click();
+  await pane(octave).getByRole("checkbox").check();
+  await expect(pane(octave)).toContainText("1 approved mockup");
+  const divider = octave.page.getByRole("separator", { name: "Resize dependency lanes" });
+  const before = await pane(octave).boundingBox();
+  const box = (await divider.boundingBox())!;
+  await octave.page.mouse.move(box.x + 5, box.y + 100);
+  await octave.page.mouse.down();
+  await octave.page.mouse.move(box.x + 55, box.y + 100);
+  await octave.page.mouse.up();
+  await expect.poll(async () => (await divider.boundingBox())!.x).toBeGreaterThan(box.x + 30);
+  expect(await pane(octave).boundingBox()).toEqual(before);
+  await inPane(octave, /Commit conventions/).click();
+  await review.click();
+  const dialog = octave.page.getByRole("dialog", { name: "Handoff" });
+  await expect(dialog.getByRole("heading", { name: "Commit conventions" })).toBeVisible();
+  await dialog.getByRole("button", { name: /Review suggestions/ }).click();
+  await dialog.getByRole("button", { name: "Changes", exact: true }).click();
+  await expect(dialog.locator(".added").first()).toBeVisible();
+  await octave.screenshot("E2-changes");
+  await dialog.getByRole("button", { name: "Changes", exact: true }).click();
+  await octave.screenshot("E2");
+  await dialog.getByRole("button", { name: /Squash merges/ }).click();
+  await dialog.getByRole("button", { name: "Handoff", exact: true }).click();
+  await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.title).toBe("Squash merges");
+});

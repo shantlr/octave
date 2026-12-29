@@ -58,7 +58,8 @@ export function describeOmitted({ sources, omitted }: DraftInput) {
 
 export const isShortened = ({ sources, omitted }: DraftInput) => omitted.messages > 0 || sources.some(({ omittedCharacters }) => omittedCharacters > 0);
 
-export function describeSource(kind: BriefReference["kind"], role: "user" | "agent" | null | undefined) {
+export function describeSource(kind: BriefReference["kind"], role: "user" | "agent" | "peer" | null | undefined) {
+  if (role === "peer") return "Another implementation wrote";
   if (kind === "message") return role === "user" ? "You wrote" : role === "agent" ? "The agent wrote" : "Message";
   return kind === "decision" ? "Decision" : "Note";
 }

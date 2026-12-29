@@ -1,3 +1,4 @@
+import { parsePlan, type Plan } from "./plan.ts";
 import type { AgentSelection, RunFailure, RunUsage, SelectionProblem } from "./agents.ts";
 import { maxExportLength, parseMarkup, type DesignDocument, type DesignRevision } from "./designs.ts";
 import type { CommandReader } from "./ideas.ts";
@@ -44,6 +45,7 @@ export const withDesign = ({ artifacts }: Pick<Brief, "artifacts">, design: Arti
 
 /** The parts of a handoff that the user writes. Decisions join by their own status, except the excluded ones. */
 export interface Brief {
+  plan?: Plan;
   goal: string;
   openQuestions: string;
   acceptanceChecks: string;
@@ -67,7 +69,7 @@ export interface DraftSource extends BriefReference {
   /** How the agent refers to it, such as `m3`. */
   label: string;
   /** Who wrote a message. `null` for decisions and notes. */
-  role: "user" | "agent" | null;
+  role: "user" | "agent" | "peer" | null;
   text: string;
   /** How much is missing at the beginning of `text`. */
   omittedCharacters: number;
@@ -272,11 +274,11 @@ export function renderBrief({ discussion, projects, decisions, brief }: BriefSou
     ["Acceptance checks", list(brief.acceptanceChecks, "- [ ] ")],
     ["Ruled out", list(brief.ruledOut, "- ")],
     ["Parked for later", list(brief.parked, "- ")],
-    ["Artifacts", brief.artifacts.map(artifactLine).join("\n")],
+    ["Artifacts", brief.artifacts.filter(a => a.kind !== "outcome").map(artifactLine).join("\n")],
   ] as const;
 
   return [
-    `# ${discussion.title}`,
+    `# ${brief.artifacts.find(a => a.kind === "outcome")?.label ?? discussion.title}`,
     `Project: ${name(discussion.homeProjectId)}${linked.length > 0 ? `. Also concerns: ${linked.join(", ")}` : ""}`,
     ...sections.filter(([, text]) => text !== "").map(([title, text]) => `## ${title}\n\n${text}`),
   ].join("\n\n") + "\n";
@@ -397,9 +399,10 @@ function parseReference(value: unknown, read: CommandReader): BriefReference {
 }
 
 function parseBrief(value: unknown, read: CommandReader): Brief {
-  const input = read.object(value, ...Object.keys(emptyBrief));
+  const input = read.object(value, "plan", ...Object.keys(emptyBrief));
   const text = (section: BriefSection) => read.text(input[section], section);
   return {
+    ...(input["plan"] !== undefined && { plan: parsePlan(input["plan"]) }),
     goal: text("goal"),
     openQuestions: text("openQuestions"),
     acceptanceChecks: text("acceptanceChecks"),

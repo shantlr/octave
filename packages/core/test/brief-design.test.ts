@@ -245,3 +245,24 @@ test("approval follows screen identity across revisions, manual regrouping and r
   expect(again.handle({ type: "brief.mockup", revisionId: "frozen", designId: "new" })).toMatchObject({ status: "rejected" });
   again.core.close();
 });
+
+test("Handoff checks shared links against the selected outcome and keeps previous pages frozen", () => {
+  const app = start();
+  app.add("shared");
+  app.approveDesign("shared");
+  const shared = app.reference("shared");
+  const outcomes = ["invoice", "receipt"].map(id => ({ id, title: id, document: "Goal", mockups: [shared.id], requires: [] }));
+  const plan = { branch: "main", outcomes };
+  const save = () => app.save({ ...(app.brief() ?? emptyBrief), plan });
+  expect(save().status).toBe("accepted");
+  const freeze = (id: string, ...pages: ArtifactReference[]) => app.freeze("ready-" + id, {
+    ...withArtifacts({ id, label: id, kind: "outcome", revision: null }, ...pages), agentVersion: app.brief()!.agentVersion,
+  });
+  expect(freeze("invoice").status).toBe("rejected");
+  expect(freeze("invoice", shared).status).toBe("accepted");
+  outcomes[0]!.mockups = [];
+  expect(save().status).toBe("accepted");
+  expect(freeze("receipt", shared).status).toBe("accepted");
+  for (const id of ["invoice","receipt"]) expect(app.bundle("ready-" + id)).toMatchObject({ status: "loaded", bundle: { design: { id: "shared" } } });
+  app.core.close();
+});
