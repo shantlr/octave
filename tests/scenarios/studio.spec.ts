@@ -25,7 +25,7 @@ const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis a
 const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
 const studio = (octave: Instance) => octave.page.getByRole("complementary", { name: "Design Studio" });
 const inStudio = (octave: Instance, name: string | RegExp) => studio(octave).getByRole("button", { name, exact: true });
-const toggle = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" });
+const toggle = (octave: Instance) => octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true });
 const preview = (octave: Instance, label: string) => octave.page.frameLocator(`iframe[title="Preview of ${label}"]`);
 /** Chromium sends the pointer to the page around a new frame until it knows where the frame is, even when the frame is ready. */
 async function clickInFrame(target: Locator) {

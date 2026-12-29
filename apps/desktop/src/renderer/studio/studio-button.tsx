@@ -6,11 +6,9 @@ import type { StudioControl } from "./use-studio.ts";
 interface StudioButtonProps {
   discussion: Discussion;
   control: StudioControl;
-  message: RefObject<HTMLTextAreaElement | null>;
 }
 
-/** Stands beside the button for linked ideas, because only one of the two panes is open. */
-export function StudioButton({ discussion, control, message }: StudioButtonProps) {
+export function useStudioCursor({ discussion, control, message }: StudioButtonProps & { message: RefObject<HTMLTextAreaElement | null> }) {
   const { cursor, clearCursor } = control;
   useLayoutEffect(() => {
     if (cursor?.discussionId !== discussion.id || !message.current) return;
@@ -20,7 +18,9 @@ export function StudioButton({ discussion, control, message }: StudioButtonProps
     message.current.scrollTop = 0;
     clearCursor();
   }, [cursor, clearCursor, discussion.id, message]);
+}
 
+export function StudioButton({ discussion, control }: StudioButtonProps) {
   return (
     <button type="button" className="quiet" aria-label="Design Studio" title="Design Studio" aria-pressed={control.isOpen(discussion.id)} onClick={() => control.toggle(discussion.id)}>
       <Icon name="studio" /> <span>Design Studio</span>

@@ -1,3 +1,4 @@
+import { openDiscussionReview } from "../support/discussion-review.ts";
 import { chmodSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
@@ -40,7 +41,7 @@ async function addRepositories(octave: Instance, project: string, ...paths: stri
 
 const reviewButton = (octave: Instance) => octave.page.getByRole("button", { name: "Review code" });
 
-async function openReview(octave: Instance, open = () => reviewButton(octave).click()) {
+async function openReview(octave: Instance, open = () => openDiscussionReview(octave.page)) {
   await open();
   const { page } = octave;
   await page.locator(".review").waitFor();
@@ -538,7 +539,7 @@ test("two projects keep their repositories, reviews and feedback apart", async (
   await expect(diagnostics.getByRole("combobox", { name: "Repository" })).toHaveText("app");
   await octave.row("OES", "Passenger types").click();
   // This one is at home in OES and also shown in Octave, so it reaches both.
-  const checkout = await openReview(octave);
+  const checkout = await openReview(octave, () => openDiscussionReview(octave.page, fixtureIds.checkout));
   await checkout.getByRole("combobox", { name: "Repository" }).click();
   await expect(checkout.getByRole("option")).toHaveText(["two/app · OES", "one/app · Octave"]);
   await checkout.getByRole("option", { name: "two/app · OES" }).click();
@@ -558,8 +559,8 @@ test("two projects keep their repositories, reviews and feedback apart", async (
     expect(await diagnostics.evaluate(([discussion, id]) => (globalThis as unknown as Window).octave.review.getFiles(discussion!, id!), [fixtureIds.diagnostics, foreign])).toEqual({ status: "rejected", reason: "unknown-repository" });
   });
 
-  await test.step("a second click closes the pane", async () => {
-    await reviewButton(octave).click();
+  await test.step("the close button closes the pane", async () => {
+    await octave.page.getByRole("button", { name: "Close review" }).click();
     await expect(octave.page.locator(".review-pane")).toHaveCount(0);
     expect(octave.app.windows()).toHaveLength(1);
   });
@@ -905,18 +906,17 @@ test("a narrow window has everything within reach", async ({ lab }) => {
   await editor(page).press("Escape");
 
   const knowledge = page.getByRole("complementary", { name: "Knowledge" });
-  // The pane lies over the buttons of the header, so it closes before another one opens from there.
   await page.getByRole("button", { name: "Close review" }).click();
-  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("button", { name: "Memory", exact: true }).click();
   await expect(knowledge).toBeVisible();
   await expect(page.locator(".review-pane")).toHaveCount(0);
   await page.getByRole("button", { name: "Close Knowledge" }).click();
-  await reviewButton(octave).click();
+  await openDiscussionReview(page);
   await expect(page.locator(".file-heading")).toContainText("src/lib/expiry.ts");
 
   // The Design Studio over the discussion in a small window.
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(800, 480));
-  await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   const studio = octave.page.getByRole("complementary", { name: "Design Studio" });
   await expect(studio).toBeVisible();
   await screenshot(octave.page, "18-over-discussion-studio");

@@ -290,7 +290,7 @@ test("a pasted page without scripts takes comments and still runs nothing", asyn
     },
     [fixtureIds.diagnostics, page.replace("<h1>", `<img src="data:," onerror="parent.reached = 1"><h1>`)],
   );
-  await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   await expect(octave.page.locator(".preview iframe")).toHaveAttribute("sandbox", "");
   await inStudio(octave, "Comment").click();
   await expect(octave.page.locator(".preview iframe")).toHaveAttribute("sandbox", "allow-same-origin");
@@ -394,7 +394,7 @@ test("comment mode keeps the preview and the version tabs in place, and its butt
   await octave.row("Octave", "Agent diagnostics").click();
   await add("first", clean);
   await add("clean", clean, "first");
-  await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   await expect(preview(octave, "A2").locator("h1")).toBeVisible();
   await paneSettled(octave.page);
 

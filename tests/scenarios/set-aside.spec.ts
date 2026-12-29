@@ -43,7 +43,7 @@ function write(octave: Instance, pages: { path: string; html: string; title: str
   }
 }
 
-const openStudio = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+const openStudio = (octave: Instance) => octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
 
 /** Pages of the sample agent on the canvas. */
 async function withPages(octave: Instance, pages: Parameters<typeof write>[1]) {

@@ -59,7 +59,7 @@ test("the Knowledge pane follows a quick fix from its commit to a merge and its 
 
   await test.step("another discussion knows that it is not merged, and only Git can change that", async () => {
     await octave.row("Octave", "Agent diagnostics").click();
-    await button(octave, "Knowledge").click();
+    await button(octave, "Memory").click();
     await octave.message.fill("Which currency do we have?");
     await expect(status(octave)).toContainText("it has commits that main does not have, so Octave knows of no merge.");
     await expect(status(octave)).toContainText("On record · Octave");

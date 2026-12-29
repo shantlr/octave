@@ -27,7 +27,7 @@ async function openDiagnostics(octave: Instance) {
   await expect(octave.page.getByRole("heading", { name: "Agent diagnostics", level: 1 })).toBeVisible();
 }
 
-const openStudio = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+const openStudio = (octave: Instance) => octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
 
 /** The pages of a reply, on a canvas of this width. */
 async function openFlows(lab: Lab, profile: string, paneWidth: number, windowWidth = 1800) {

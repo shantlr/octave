@@ -1,3 +1,4 @@
+import { openDiscussionReview } from "../support/discussion-review.ts";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { OctaveBridge } from "@octave/contracts";
@@ -68,7 +69,7 @@ test("all four dividers keep their name, limits, reach, keys and widths", async 
   await openReview(octave, createApp(join(lab.root, "app")));
   const diagnostics = () => octave.row("Octave", "Agent diagnostics").click();
   const review = async () => {
-    await page.getByRole("button", { name: "Review code" }).click();
+    await openDiscussionReview(page);
     await paneSettled(page);
     await expect(handle(page, "Resize files")).toBeVisible();
   };
@@ -169,7 +170,7 @@ test("the discussion keeps its place while a divider moves", async ({ lab }) => 
   const octave = await lab.open("dividers-place", { scenario: "long-history" });
   const { page } = octave;
   await octave.row("OES", "Passenger types").click();
-  await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   await paneSettled(page);
   const thread = page.getByTestId("thread");
   await expect(thread.locator("article")).not.toHaveCount(0);
@@ -228,7 +229,7 @@ test("the preview in the Studio keeps its size until the divider is released", a
     const { designs } = (globalThis as unknown as Window).octave;
     await designs.add({ revisionId: "design-sample", discussionId, title: "Sample", html: "<html><body style='background:#e8e8fd'><h1>Sample page</h1><p>Some words that wrap in a narrow pane, and stay on one line in a wide one.</p></body></html>", source: { kind: "paste" }, place: { type: "separate" } });
   }, fixtureIds.diagnostics);
-  await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   await paneSettled(page);
   const frame = page.locator('iframe[title="Preview of A1"]');
   const area = page.locator(".studio .preview");

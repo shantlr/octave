@@ -70,7 +70,7 @@ async function throughClaude(octave: Instance, agents: StandInAgents, text: stri
 test("the pane shows what the agent gets, and a correction, an exclusion and a switch hold in the real payload", async ({ lab, agents }) => {
   const octave = await lab.open("recall", { agents: agents.access, scenario });
   await prepare(octave);
-  await button(octave, "Knowledge").click();
+  await button(octave, "Memory").click();
   await octave.message.fill("Redesign the sidebar with History and the order of bookings");
 
   let shown = { before: "", after: "" };
@@ -171,7 +171,7 @@ test("looking at knowledge uses no agent, in any project, and a source leads to 
   const octave = await lab.open("free", { scenario });
   const before = await octave.controlAgent({ type: "stats" });
   const runs = (await workspace(octave)).runs.length;
-  await button(octave, "Knowledge").click();
+  await button(octave, "Memory").click();
   await octave.message.fill("Which passenger type is missing?");
   await expect(entry(octave, /^A missing passenger type/)).toBeVisible();
   await expect(pane(octave)).toContainText("The agent is working.");
@@ -182,7 +182,7 @@ test("looking at knowledge uses no agent, in any project, and a source leads to 
 
   await octave.row("Octave", "Agent diagnostics").click();
   await expect(pane(octave)).toHaveCount(0);
-  await button(octave, "Knowledge").click();
+  await button(octave, "Memory").click();
   // Nothing is written yet, so only what holds everywhere goes along.
   await expect(entry(octave, /^Cmd\+Enter submits/)).toBeVisible();
   await expect(entry(octave, /^Keep History/)).toHaveCount(0);
@@ -202,7 +202,7 @@ test("looking at knowledge uses no agent, in any project, and a source leads to 
 test("a small window and long text leave the composer free", async ({ lab }) => {
   const octave = await lab.open("small", { scenario });
   await octave.row("Octave", "Agent diagnostics").click();
-  await button(octave, "Knowledge").click();
+  await button(octave, "Memory").click();
   await octave.message.fill("History as an example, with long words");
   await act(octave, /^Keep History/, "Correct for Octave…");
   await pane(octave).getByRole("textbox", { name: "Correction" }).fill(`https://example.com/${"x".repeat(300)} ${"Long words. ".repeat(40)}`);
@@ -243,7 +243,7 @@ test("a small window and long text leave the composer free", async ({ lab }) => 
 test("a decision is knowledge at once, and a correction changes both", async ({ lab }) => {
   const octave = await lab.open("real");
   await octave.row("Octave", "Agent diagnostics").click();
-  await button(octave, "Knowledge").click();
+  await button(octave, "Memory").click();
   await octave.page.evaluate((discussionId) => (globalThis as unknown as Window).octave.saveDecision({ id: "own", discussionId, sourceEntryId: null, text: "Exports are plain text", rationale: "", status: "active" }), fixtureIds.diagnostics);
   await expect(entry(octave, /^Exports are plain text/)).toBeVisible();
   await act(octave, /^Exports are plain text/, /^Correct for/);
@@ -259,7 +259,7 @@ test("a decision is knowledge at once, and a correction changes both", async ({ 
 test("a solved problem leaves the open ones, and a choice that nobody can follow is not settled", async ({ lab, agents }) => {
   const octave = await lab.open("solved", { agents: agents.access });
   await prepare(octave);
-  await button(octave, "Knowledge").click();
+  await button(octave, "Memory").click();
   let turns = 0;
   const say = async (text: string, item: Record<string, unknown>) => {
     await send(octave, text);
@@ -308,7 +308,7 @@ test("agents report without any choice, the preview shows that too, and what is 
   let octave = await lab.open("settings", { agents: agents.access });
   expect(await saved(octave)).toEqual({ isCapturing: true, backgroundTokens: 0 });
   await prepare(octave);
-  await button(octave, "Knowledge").click();
+  await button(octave, "Memory").click();
   const rule = "The header is always green";
   await octave.message.fill(rule);
   await pane(octave).getByText(/^Exact text/).click();

@@ -5,7 +5,7 @@ import { useThreadScroll } from "./use-thread-scroll.ts";
 import { MessageColumn } from "../file-preview.tsx";
 import { isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { BriefButton, BriefNotice } from "../brief/brief-notice.tsx";
+import { BriefNotice } from "../brief/brief-notice.tsx";
 import type { BriefControl } from "../brief/use-brief.ts";
 import { CommentChips, useCommenting } from "../comments.tsx";
 import { commentsOf } from "../draft-message.ts";
@@ -20,7 +20,7 @@ import type { KnowledgeByReply } from "../reply-sources/use-reply-knowledge.ts";
 import { Approvals } from "../studio/approvals.tsx";
 import { DesignCommentChips } from "../studio/comment-chips.tsx";
 import { ReplyDesigns } from "../studio/reply-designs.tsx";
-import { StudioButton } from "../studio/studio-button.tsx";
+import { StudioButton, useStudioCursor } from "../studio/studio-button.tsx";
 import { designsOf } from "../studio/studio-state.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
 import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
@@ -73,6 +73,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   const comments = useMemo(() => commentsOf(workspace.comments, ids, id), [workspace.comments, ids, id]);
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
   const { message } = brief;
+  useStudioCursor({ discussion: main, control: studio, message });
   const designComments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   const designs = useMemo(() => designsOf(workspace.designs, main.id), [workspace.designs, main.id]);
   const selected = studio.selected(designs, main.id);
@@ -93,14 +94,14 @@ export function Conversation({ discussion, main = discussion, onThread, project,
 
   const actionRow = (end?: ReactNode) => (
     <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea} end={end}>
-      {!implementation && <BriefButton discussionId={main.id} control={brief} />}
-      <StudioButton discussion={main} control={studio} message={message} />
+      {implementation && <StudioButton discussion={main} control={studio} />}
     </ConversationTools>
   );
 
   return (
     <main className="conversation">
       <Header
+        studio={studio}
         discussion={main}
         implementation={implementation}
         panes={panes}

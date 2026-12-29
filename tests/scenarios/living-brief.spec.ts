@@ -9,7 +9,7 @@ type Window = { octave: OctaveBridge };
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
 const pane = (octave: Instance) => octave.page.getByRole("complementary", { name: "Brief", exact: true });
 const inPane = (octave: Instance, name: string | RegExp) => pane(octave).getByRole("button", { name, exact: true });
-const toggle = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Brief", exact: true });
+const toggle = (octave: Instance) => octave.page.locator(".conversation > header").getByRole("button", { name: "Brief", exact: true });
 const text = (octave: Instance) => pane(octave).locator("[data-brief]");
 const note = (octave: Instance) => pane(octave).getByRole("textbox", { name: "Comment", exact: true });
 const chips = (octave: Instance) => octave.page.getByRole("list", { name: "Comments in this draft" }).getByRole("listitem");

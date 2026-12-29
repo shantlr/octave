@@ -27,8 +27,6 @@ export function useBrief(panes: DiscussionPanes) {
     setNoteProblem,
     change,
     view: (discussionId: string) => views[discussionId] ?? nothing,
-    isOpen: (discussionId: string) => panes.isOpen(discussionId, "brief"),
-    toggle: (discussionId: string) => panes.toggle(discussionId, "brief"),
     close: panes.close,
     /** With the marks of one change, or without any. */
     open(discussionId: string, updateId?: string) {

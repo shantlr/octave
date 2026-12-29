@@ -13,7 +13,7 @@ const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis a
 const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
 const studio = (octave: Instance) => octave.page.getByRole("complementary", { name: "Design Studio" });
 const inStudio = (octave: Instance, name: string | RegExp) => studio(octave).getByRole("button", { name, exact: true });
-const toggle = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" });
+const toggle = (octave: Instance) => octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true });
 const preview = (octave: Instance, label: string) => octave.page.frameLocator(`iframe[title="Preview of ${label}"]`);
 const canvas = (octave: Instance) => studio(octave).getByRole("group", { name: "Canvas" });
 /** In the flow. The history has a card of its own for each design. */

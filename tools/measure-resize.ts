@@ -1,4 +1,6 @@
 /** Drags each resize handle in a hidden Octave and says what the frames cost. See docs/resize-performance.md. */
+import { fixtureIds } from "../packages/core/src/scenarios.ts";
+import { openDiscussionReview } from "../tests/support/discussion-review.ts";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, loadavg, release, tmpdir } from "node:os";
@@ -27,7 +29,6 @@ const settled = async (page: Page) => {
   while (await page.evaluate("document.getAnimations().some(({ playState }) => playState === 'running')")) await page.waitForTimeout(50);
   await page.waitForTimeout(400);
 };
-const beside = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 
 /** In this order in one window. Each opens what it needs and leaves it open for the next. */
 const cases = [
@@ -39,7 +40,7 @@ const cases = [
     distance: 140,
     grows: "left",
     open: async (page: Page) => {
-      await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+      await page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
       await page.frameLocator('iframe[title^="Preview of"]').getByRole("heading", { name: "Card 1", exact: true }).waitFor();
     },
   },
@@ -50,7 +51,7 @@ const cases = [
     distance: -300,
     grows: "left",
     open: async (page: Page) => {
-      await beside(page, "Review code").click();
+      await openDiscussionReview(page, fixtureIds.checkout);
       await page.getByRole("navigation", { name: "Changed files" }).getByRole("button", { name: new RegExp(`^${fixture.largeFile}`) }).click();
       await page.locator(".code [data-row='50']").waitFor();
     },

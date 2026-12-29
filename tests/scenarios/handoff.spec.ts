@@ -53,7 +53,7 @@ async function leaveHandoff(octave: Instance) {
 
 /** Through the Studio, as a person does it. */
 async function approveNew(octave: Instance, label: string, html: string) {
-  if ((await studio(octave).count()) === 0) await octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  if ((await studio(octave).count()) === 0) await octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   const start = studio(octave).getByRole("button", { name: "Paste HTML", exact: true });
   if ((await start.count()) > 0) await start.click();
   else {

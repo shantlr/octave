@@ -292,7 +292,7 @@ test("a named size is applied at once and stays for every project", async ({ lab
       await (globalThis as unknown as Window).octave.designs.savePaneWidth(620);
       await (globalThis as unknown as Window).octave.designs.add({ revisionId: "form", discussionId: discussionId!, title: "Form", html: "<h1>Form</h1>", source: { kind: "paste" }, place: { type: "separate" } });
     }, [(await again.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace())).discussions.find(({ title }) => title === "Passenger types")!.id]);
-    await again.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+    await again.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
     await paneSettled(again.page);
     const wide = inStudio(again, "Phone");
     if (await wide.isVisible()) await wide.click();

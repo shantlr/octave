@@ -139,7 +139,7 @@ test("a failed rebuild from the menu leaves Octave open, says why, and can be tr
   await octave.screenshot("update-sidebar-failed");
 
   await test.step("a pane in a small window leaves the notice in sight", async () => {
-    await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+    await page.getByRole("button", { name: "Memory", exact: true }).click();
     await page.setViewportSize({ width: 900, height: 700 });
     await expect(notice).toBeInViewport({ ratio: 1 });
     await octave.screenshot("update-sidebar-small");

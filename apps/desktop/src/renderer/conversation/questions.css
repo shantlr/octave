@@ -19,12 +19,12 @@
 .question-toggle:has(+ :popover-open)::after { margin-top: 3px; }
 .question-toggle:has(+ :popover-open)::after, .question-panel details[open] summary::after { transform: rotate(225deg); }
 /* The count needs room beside the labels of the other buttons. `.conversation` is the container. */
-@container (width < 640px) { .pane-switcher:has(~ .question-toggle):has(~ span, > :nth-child(3)) span { display: none; } }
+@container (width < 640px) { .pane-switcher:has(~ .question-toggle):has(~ span) span { display: none; } }
 @container (width < 500px) { .pane-switcher:has(~ .question-toggle) span { display: none; } }
 @container (width < 540px) { .idea-tools > span ~ .question-toggle > span { display: none; } }
 @container (width < 480px) { .idea-tools:has(> span ~ .question-toggle) > .quiet:first-child span { display: none; } }
 @container (width < 400px) {
-  .question-toggle span span, .pane-switcher:has(> :nth-child(3)) ~ .question-toggle > span { display: none; }
+  .question-toggle span span { display: none; }
 }
 .popover.question-panel {
   /* A click in the queue opens it too, also when no question is left to count. */

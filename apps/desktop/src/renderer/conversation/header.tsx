@@ -4,7 +4,7 @@ import { maxTitleLength, type Discussion, type Implementation } from "@octave/co
 import { useState } from "react";
 import { Icon, Menu } from "../controls.tsx";
 import type { DiscussionPanes } from "../panes.ts";
-import { ReviewButton } from "../review/draft-comments.tsx";
+import type { StudioControl } from "../studio/use-studio.ts";
 import { paneKeys } from "../shortcuts.ts";
 import { PaneButton } from "./pane-button.tsx";
 
@@ -25,15 +25,16 @@ interface HeaderProps {
   discussion: Discussion;
   implementation: Implementation | undefined;
   panes: DiscussionPanes;
+  studio: StudioControl;
   isWorking: boolean;
   coreStopped: boolean;
   selectProblem: (state: WorkspaceState) => string;
   actions: HeaderActions;
 }
 
-export function Header({ discussion, implementation, panes, isWorking, coreStopped, selectProblem, actions }: HeaderProps) {
+export function Header({ discussion, implementation, studio, panes, isWorking, coreStopped, selectProblem, actions }: HeaderProps) {
   const problem = useWorkspaceStore(selectProblem);
-  const workspace = useWorkspaceFields(({ projects, repositories }) => ({ projects, repositories }));
+  const workspace = useWorkspaceFields(({ projects }) => ({ projects }));
   const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onHandoff } = actions;
   const [title, setTitle] = useState<string>();
   const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
@@ -43,19 +44,8 @@ export function Header({ discussion, implementation, panes, isWorking, coreStopp
   };
 
   const isGoal = implementation?.scope.type === "goal";
-  const review = (
-    <ReviewButton
-      discussion={discussion}
-      repositories={workspace.repositories}
-      implementation={implementation}
-      disabled={coreStopped}
-      isOpen={panes.isOpen(discussion.id, "review")}
-      onOpen={() => panes.toggle(discussion.id, "review")}
-    />
-  );
-
   return (
-    <header>
+    <header className={implementation ? "implementation-header" : "discussion-header"}>
       <div className="title-line">
         <span className="home">{projectName(discussion.homeProjectId)}</span>
         <span aria-hidden>/</span>
@@ -109,31 +99,24 @@ export function Header({ discussion, implementation, panes, isWorking, coreStopp
         </span>
       </div>
       {implementation && <div className="workspace-actions" />}
-      {implementation ? (
-        <div className="pane-buttons">
-          <PaneButton
-            name={isGoal ? "Goal" : "Brief"}
-            shortcut={isGoal ? paneKeys.goal : paneKeys.brief}
-            isOpen={panes.isOpen(discussion.id, "scope")}
-            data-scope
-            onToggle={onScope}
-          />
-          <PaneButton name="Memory" description={knowledgeDescription} shortcut={paneKeys.memory} isOpen={panes.isOpen(discussion.id, "knowledge")} onToggle={() => panes.toggle(discussion.id, "knowledge")} />
-          {review}
-        </div>
-      ) : (
-        <>
-          <button className="outline header-action knowledge-button" aria-label="Knowledge" aria-pressed={panes.isOpen(discussion.id, "knowledge")} aria-description={knowledgeDescription} onClick={() => panes.toggle(discussion.id, "knowledge")}>
-            <Icon name="knowledge" />
-            <span>Knowledge</span>
-          </button>
-          {review}
-          <button className="primary header-action" aria-label="Handoff" disabled={coreStopped} onClick={onHandoff}>
-            <Icon name="arrow" />
-            <span>Handoff</span>
-          </button>
-        </>
-      )}
+      <div className="pane-buttons">
+        <PaneButton
+          name={isGoal ? "Goal" : "Brief"}
+          shortcut={isGoal ? paneKeys.goal : paneKeys.brief}
+          icon="brief"
+          editing={!implementation}
+          isOpen={panes.isOpen(discussion.id, implementation ? "scope" : "brief")}
+          data-scope={!!implementation || undefined}
+          onToggle={implementation ? onScope : () => panes.toggle(discussion.id, "brief")}
+        />
+        {!implementation && <PaneButton name="Studio" icon="studio" isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}
+        <PaneButton name="Memory" editing={!implementation} icon="knowledge" description={knowledgeDescription} shortcut={paneKeys.memory} isOpen={panes.isOpen(discussion.id, "knowledge")} onToggle={() => panes.toggle(discussion.id, "knowledge")} />
+        {implementation ? (
+          implementation.branch !== null && <PaneButton name="Review" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={() => panes.toggle(discussion.id, "review")} />
+        ) : (
+          <PaneButton name="Handoff" editing icon="arrow" shortcut={paneKeys.handoff} disabled={coreStopped} onToggle={onHandoff} />
+        )}
+      </div>
     </header>
   );
 }

@@ -83,10 +83,9 @@ const follow = (button: Locator) => button.evaluate(async (element: any): Promis
 const button = (name: string | RegExp) => ({ page }: Instance) => page.getByRole("button", { name, exact: true });
 /** A new pane belongs here. */
 const panes: [name: string, open: (octave: Instance) => Locator, close: string][] = [
-  ["Knowledge", button("Knowledge"), "Close Knowledge"],
+  ["Knowledge", button("Memory"), "Close Knowledge"],
   ["Brief", button("Brief"), "Close brief"],
-  ["Design Studio", button("Design Studio"), "Close Design Studio"],
-  ["Review code", button("Review code"), "Close review"],
+  ["Design Studio", button("Studio"), "Close Design Studio"],
   ["Linked ideas", button("Linked idea"), "Close linked ideas"],
   ["File preview", ({ reply }) => reply.last().getByRole("button", { name: "the card" }), "Close file preview"],
   ["Project knowledge", ({ page }) => page.locator(".reply-sources button").last(), "Close source details"],
@@ -133,7 +132,7 @@ test("every pane slides alone, stands beside the discussion or over it, and leav
     await resize(octave, 1340, 840);
     await button("Brief")(octave).click();
     await paneSettled(page);
-    const swap = await follow(button("Design Studio")(octave));
+    const swap = await follow(button("Studio")(octave));
     await expect(pane(octave)).toHaveAccessibleName("Design Studio");
     expect(swap.pane.length).toBeLessThanOrEqual(2);
     await octave.row("OES", "Passenger types").click();
@@ -145,7 +144,7 @@ test("every pane slides alone, stands beside the discussion or over it, and leav
   await test.step("closed with the keyboard, the focus goes back to what opened it, and Escape closes only what lies over", async () => {
     await button("Close Design Studio")(octave).click();
     await expect(pane(octave)).toHaveCount(0);
-    const knowledge = button("Knowledge")(octave);
+    const knowledge = button("Memory")(octave);
     await knowledge.focus();
     await page.keyboard.press("Enter");
     await button("Close Knowledge")(octave).focus();
@@ -159,7 +158,7 @@ test("every pane slides alone, stands beside the discussion or over it, and leav
   });
 
   await test.step("the divider works over the discussion as well, and someone can write beneath it", async () => {
-    await button("Knowledge")(octave).click();
+    await button("Memory")(octave).click();
     await paneSettled(page);
     const before = (await pane(octave).boundingBox())!.width;
     await page.getByRole("separator", { name: "Resize Knowledge" }).press("ArrowLeft");
@@ -172,7 +171,7 @@ test("every pane slides alone, stands beside the discussion or over it, and leav
   await octave.quit();
 });
 
-test("discussion header keeps actions beside the title as review resizes", async ({ lab }) => {
+test("discussion header keeps actions beside the title as Studio resizes", async ({ lab }) => {
   const octave = await lab.open("header");
   const { page } = octave;
   await resize(octave, 1560, 800);
@@ -193,10 +192,28 @@ test("discussion header keeps actions beside the title as review resizes", async
   const action = (name: string) => header.getByRole("button", { name, exact: true });
   const title = header.locator("strong");
   const clipped = () => title.evaluate((node) => node.scrollWidth > node.clientWidth);
+  await expect(page.locator(".idea-tools").getByRole("button", { name: /Brief|Studio/ })).toHaveCount(0);
   await expect(action("1 suggestion")).toHaveCount(0);
-  await action("Review code").click();
+  await expect(header.getByRole("button", { name: /Review|Ideas/ })).toHaveCount(0);
+  await page.getByTestId("thread").focus();
+  await page.keyboard.press("ControlOrMeta+Shift+d");
+  await expect(pane(octave)).toHaveCount(0);
+  for (const [key, name] of [["b", "Brief"], ["k", "Memory"]] as const) {
+    await octave.message.press(`ControlOrMeta+Shift+${key}`);
+    await expect(action(name)).toHaveAttribute("aria-pressed", "true");
+    await paneSettled(page);
+    await octave.screenshot(`discussion-${key}`);
+    await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+    await expect(action(name)).toHaveAttribute("aria-pressed", "false");
+    await expect(pane(octave)).toHaveCount(0);
+  }
+  await page.keyboard.press("ControlOrMeta+Shift+h");
+  await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
+  await octave.screenshot("discussion-handoff");
+  await page.keyboard.press("Escape");
+  await action("Studio").click();
   await paneSettled(page);
-  const divider = page.getByRole("separator", { name: "Resize review" });
+  const divider = page.getByRole("separator", { name: "Resize Design Studio" });
   const drag = async (width: number) => {
     const box = (await header.boundingBox())!;
     await divider.hover();
@@ -208,21 +225,22 @@ test("discussion header keeps actions beside the title as review resizes", async
   await drag(670);
   expect(await clipped()).toBe(false);
   const tooltip = (control: Locator) => control.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node, "::after").content);
-  const actions = ["Knowledge", "Review code", "Handoff"];
-  await expect(header.locator(".header-action")).toHaveText(actions);
+  const actions = ["Brief", "Studio", "Memory", "Handoff"];
+  await expect(header.locator(".pane-button span")).toHaveText(actions);
   for (const name of actions) {
     const control = action(name);
     await expect(control.locator("svg")).toBeVisible();
     await control.hover();
-    expect(await tooltip(control)).toBe(JSON.stringify(name));
+    expect(await tooltip(control)).toBe(JSON.stringify([name, ...await control.locator("kbd").allTextContents()].join(" ")));
   }
-  await octave.screenshot("header-compact");
+  await octave.screenshot("header-tooltip");
   await page.mouse.move(0, 0);
-  await action("Knowledge").press("Tab");
-  await expect(action("Review code")).toBeFocused();
-  await action("Review code").press("Tab");
+  await octave.screenshot("header-compact");
+  await action("Studio").press("Tab");
+  await expect(action("Memory")).toBeFocused();
+  await action("Memory").press("Tab");
   await expect(action("Handoff")).toBeFocused();
-  expect(await tooltip(action("Handoff"))).toBe(JSON.stringify("Handoff"));
+  expect(await tooltip(action("Handoff"))).toBe(JSON.stringify("Handoff " + await action("Handoff").locator("kbd").textContent()));
   await drag(850);
   await expect(action("Handoff").locator("span")).toBeVisible();
   await button("Discussion menu")(octave).click();
@@ -243,9 +261,35 @@ test("discussion header keeps actions beside the title as review resizes", async
   expect(await clipped()).toBe(true);
   expect(await header.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await octave.screenshot("header-narrow");
-  await button("Close review")(octave).click();
+  await button("Close Design Studio")(octave).click();
   await expect(action("Handoff").locator("span")).toBeVisible();
-  await expect(header.locator(".header-action")).toHaveText(actions);
+  await expect(header.locator(".pane-button span")).toHaveText(actions);
+  await expect(pane(octave)).toHaveCount(0);
+  await page.mouse.move(0, 0);
   await octave.screenshot("header-wide");
+  await octave.quit();
+});
+
+test("Discussion uses Ctrl+Shift on Windows and ignores a disabled Handoff", async ({ lab }) => {
+  const octave = await lab.open("discussion-keys");
+  const { page } = octave;
+  await page.addInitScript("Object.defineProperty(navigator, 'platform', { get: () => 'Win32' })");
+  await page.reload();
+  await octave.row("Octave", "Agent diagnostics").click();
+  const handoff = button("Handoff")(octave);
+  await expect(handoff.locator("kbd")).toHaveText("Ctrl+Shift+H");
+  await expect(handoff).toHaveAttribute("aria-keyshortcuts", "Control+Shift+H");
+  await octave.message.press("Control+Shift+b");
+  await expect(pane(octave)).toHaveAccessibleName("Brief");
+  await octave.message.press("Control+Shift+k");
+  await expect(pane(octave)).toHaveAccessibleName("Knowledge");
+  await expect(button("Brief")(octave)).toHaveAttribute("aria-pressed", "false");
+  await octave.message.press("Control+Shift+h");
+  await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await octave.app.evaluate(({ app }) => void process.kill(app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid, "SIGKILL"));
+  await expect(handoff).toBeDisabled();
+  await page.getByTestId("thread").press("Control+Shift+h");
+  await expect(page.getByRole("dialog", { name: "Handoff" })).toHaveCount(0);
   await octave.quit();
 });

@@ -814,7 +814,7 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
   await field(octave, "Goal").fill("Choose how the planner works.");
   await field(octave, "Open questions").fill("Should reminders repeat?\nWhat happens when a template changes?\nWho chooses the icon?");
   await page.keyboard.press("Escape");
-  await button(octave, "Design Studio").click();
+  await button(octave, "Studio").click();
   await button(octave, "Ask for three directions").click();
   await octave.message.press("ControlOrMeta+Enter");
   await expect(page.locator(".bubble")).toHaveCount(1);
@@ -833,9 +833,9 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
   await test.step("the count stands in the action row, and its list lies over the conversation", async () => {
     const composer = await box(page.locator(".composer"));
     const count = await box(tray);
-    const brief = await box(button(octave, "Brief"));
+    const save = await box(button(octave, "Save idea"));
     expect(count.x + count.width).toBeCloseTo(composer.x + composer.width, 0);
-    expect(count.y + count.height / 2).toBeCloseTo(brief.y + brief.height / 2, 0);
+    expect(count.y + count.height / 2).toBeCloseTo(save.y + save.height / 2, 0);
     expect(composer.y - count.y - count.height).toBeLessThan(6);
     await page.screenshot({ path: "test-reports/screenshots/questions-collapsed.png", animations: "disabled" });
     const before = await places();
@@ -858,8 +858,8 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
     await resize(1060, 700);
     // The window takes its new size in more than one step.
     const clear = () => expect(async () => {
-      const [studio, count, composer] = [await box(button(octave, "Design Studio")), await box(tray), await box(page.locator(".composer"))];
-      expect(count.x).toBeGreaterThanOrEqual(studio.x + studio.width);
+      const [save, count, composer] = [await box(button(octave, "Save idea")), await box(tray), await box(page.locator(".composer"))];
+      expect(count.x).toBeGreaterThanOrEqual(save.x + save.width);
       expect(count.x + count.width).toBeCloseTo(composer.x + composer.width, 0);
     }).toPass({ timeout: 3000 });
     await expect.poll(async () => (await box(page.locator(".conversation"))).width).toBe(320);
