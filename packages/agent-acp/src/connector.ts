@@ -228,7 +228,7 @@ export class AcpConnector implements AgentConnector {
     prepare(run.prompt);
     this.stats.prompts += 1;
     const { promise: ended, resolve: reportEnd } = Promise.withResolvers<void>();
-    const scopeFor = (mode: string) => JSON.stringify([run.session.id, backendId, mode, cwd, run.workspace?.gitFolders]);
+    const scopeFor = (mode: string) => JSON.stringify([run.discussionId, run.session.id, backendId, mode, cwd, run.workspace?.gitFolders]);
     const scope = scopeFor(provider.mode);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
     const role = draft ? "draft" : provider.isIsolated || this.#options.source === "replay" ? undefined : run.workspace ? "implementation" : run.brainstormFolder ? "brainstorm" : "discussion";
@@ -286,12 +286,11 @@ export class AcpConnector implements AgentConnector {
       },
       ...(run.workspace && {
         setAutoPermissions: async (auto: boolean) => {
+          // Claude reads sandbox settings at launch. A mode update alone cannot install them.
+          if (this.#options.source === "live" && backendId === "claude-code" && !auto && run.workspace?.autoPermissions) return false;
           const mode = writingMode(provider, auto);
           if (!await session.setPermissionMode(mode)) return false;
-          if (approvals) {
-            approvals.commands.clear();
-            approvals.scope = scopeFor(mode);
-          }
+          if (approvals) approvals.scope = scopeFor(mode);
           return true;
         },
       }),

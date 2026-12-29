@@ -30,14 +30,14 @@ export function Permissions({ project, disabled, active, draft, onDraft }: Permi
         value={(active?.autoPermissions ?? draft ?? project.autoPermissions) ? "auto" : "ask"}
         disabled={active?.permissionChange === "pending" || disabled || saving}
         options={[
-          { value: "ask", label: "Ask", description: "You review permission requests for this project." },
+          { value: "ask", label: "Standard", description: "Allow routine inspection. Review sensitive requests." },
           { value: "auto", label: "Auto", description: "The agent can approve actions without asking you. Also used for future runs across this project." },
         ]}
         onChange={(value) => void change(value)}
       />
       {active?.permissionChange === "next-run" && active.autoPermissions !== !!project.autoPermissions && (
         <small role="status">
-          {project.autoPermissions ? "Auto" : "Ask"} applies next run.{" "}
+          {project.autoPermissions ? "Auto" : "Standard"} applies next run.{" "}
           <button type="button" className="quiet" disabled={disabled || saving} onClick={() => void change(active.autoPermissions ? "auto" : "ask")}>Undo</button>
         </small>
       )}

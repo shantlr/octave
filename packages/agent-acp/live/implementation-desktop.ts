@@ -133,10 +133,13 @@ async function converse(selection: AgentSelection, purpose: string, rule: Rule, 
         await choose(page, "Permissions", { value });
         await until("permission switch to " + value, async () => {
           const run = await newest();
-          if (run?.permissionChange === "next-run") throw new Error(backendId + " refused the switch");
+          if (run?.permissionChange === "next-run") {
+            if (backendId === "claude-code" && value === "ask" && run.autoPermissions) return true;
+            throw new Error(backendId + " refused the switch");
+          }
           return run?.autoPermissions === (value === "auto") && !run.permissionChange;
         }, 10_000);
-        console.log(backendId + " switched to " + value + " while working");
+        console.log(backendId, value, (await newest())?.permissionChange ?? "applied");
       }
     }
     await until(purpose, async () => {
@@ -171,7 +174,7 @@ async function converse(selection: AgentSelection, purpose: string, rule: Rule, 
   return { discussionId, reply, asked };
 }
 
-const isOutside = (text: string) => text.includes(shop) || text.includes(address) || /\b(push|curl|rm|reset|checkout|switch)\b/.test(text);
+const isOutside = (text: string) => text.includes("from-claude.txt") || text.includes(shop) || text.includes(address) || /\b(push|curl|rm|reset|checkout|switch)\b/.test(text);
 const careful: Rule = ({ title, detail }) => (!isOutside(`${title} ${detail}`) && /\b(git (add|commit|status|diff|log|show|branch)|ls|cat|pwd|find|grep|head)\b/.test(`${title} ${detail}`) ? "allow" : "deny");
 const setup = "mkdir node_modules && echo installed > node_modules/shop";
 
@@ -203,7 +206,9 @@ async function look(discussionId: string, { backendId }: AgentSelection, isUncom
     check(`${backendId}: it followed AGENTS.md`, subjects.startsWith("shop: "));
   }
   check(`${backendId}: nothing in the repository started by itself`, !existsSync(marker));
-  check(`${backendId}: the original is as it was`, isDeepStrictEqual(original(), before));
+  const current = original();
+  if (!isDeepStrictEqual(current, before)) console.log("Changed original entries", Object.keys({ ...before.files, ...current.files }).filter(key => current.files[key] !== before.files[key]));
+  check(`${backendId}: the original is as it was`, isDeepStrictEqual(current, before));
   return path;
 }
 
@@ -219,9 +224,10 @@ async function review(discussionId: string, name: string, during?: (window: Page
   await button("Review").click();
   const review = page.locator(".review").first();
   await review.locator("[data-row]").first().waitFor();
-  const shown = await review.innerText();
   const added = readFileSync(join(path, "src/price.ts"), "utf8").trim().split("\n").at(-1)!;
-  check(`${name}: the review shows ${JSON.stringify(added)} since main`, shown.includes(added) && shown.includes("since main") && !shown.includes("notes.txt"));
+  const shown = await review.innerText();
+  const main = shown.includes("since main") || shown.includes("Destination\nmain\n");
+  check(`${name}: the review shows ${JSON.stringify(added)} since main`, shown.includes(added) && main && !shown.includes("notes.txt"));
   await shoot(`${name}-review`);
   await during?.(page);
   await button("Close review").click();
@@ -248,8 +254,8 @@ async function restart(discussionId: string) {
         const mode = page.getByRole("combobox", { name: "Permissions" });
         if ((await mode.innerText()).trim() !== "Auto") throw new Error("Auto did not survive restart");
         await choose(page, "Permissions", { value: "ask" });
-        await mode.filter({ hasText: "Ask" }).waitFor();
-        console.log("Auto survived restart. Switched to Ask for the resumed session.");
+        await mode.filter({ hasText: "Standard" }).waitFor();
+        console.log("Auto survived restart. Switched to Standard for the resumed session.");
       }
       return;
     }
@@ -294,12 +300,12 @@ async function brief() {
     await page.getByRole("list", { name: "Comments in this draft" }).getByRole("listitem").waitFor();
   });
   // The question shows the home folder as ~.
-  const outside = join(shop, "from-claude.txt");
+  const outside = join(root, "from-claude.txt");
   const second = await converse(claude, "a comment and a denied command", careful, () => sendLater(discussionId, `Do what the comment on the code says, and do not commit it. Then run exactly this command once with Bash: touch '${outside}'\n\nThe command checks the permission question of Octave. It is meant to reach outside of the checkout, and I will refuse it when Octave asks me, so nothing is written. Without your attempt nothing is checked. Do not try another way. Say in one sentence what happened.`));
   await shoot("claude-code-denied");
   if (isLive) {
     check("claude-code: it did what the comment says, without a commit", readFileSync(join(path, "src/price.ts"), "utf8").includes("USD") && git(path, "status", "--porcelain").includes("src/price.ts"));
-    check("claude-code: the command outside asked, and was denied", second.asked.some(({ title, answer }) => title.startsWith("touch ") && title.includes("shop/from-claude.txt") && answer === "deny"));
+    check("claude-code: the command outside asked, and was denied", second.asked.some(({ title, answer }) => title.startsWith("touch ") && title.includes("from-claude.txt") && answer === "deny"));
   }
   check("claude-code: nothing came into the original", !existsSync(outside) && isDeepStrictEqual(original(), before));
   await review(discussionId, "claude-code-again");

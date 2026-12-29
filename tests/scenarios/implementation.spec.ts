@@ -1558,7 +1558,7 @@ test("without its checkout or on another base, nothing is sent until the person 
   await octave.quit();
 });
 
-test("cancel leaves Ask intact and a project change cannot relabel a running Auto session", async ({ lab, agents }) => {
+test("cancel leaves Standard intact and a project change cannot relabel a running Auto session", async ({ lab, agents }) => {
   const octave = await open(lab, agents, "permissions", createApp(lab));
   const { page } = octave;
   const mode = field(page, "Permissions");
@@ -1566,7 +1566,8 @@ test("cancel leaves Ask intact and a project change cannot relabel a running Aut
   await choose(page, "Permissions", { value: "auto" });
   await dialog(octave, "Quick fix").getByRole("button", { name: "Cancel" }).click();
   await openQuickFix(octave, "Check prices");
-  await expect(mode).toHaveText("Ask");
+  await expect(mode).toHaveText("Standard");
+  await octave.screenshot("standard-permissions");
   await choose(page, "Permissions", { value: "auto" });
   await start(octave);
   const claude = await agents.claude("Check prices");
@@ -1585,7 +1586,7 @@ test("cancel leaves Ask intact and a project change cannot relabel a running Aut
   await expect(octave.permission).toBeVisible();
   for (const value of ["ask", "auto", "ask"]) {
     await choose(page, "Permissions", { value });
-    await expect(mode).toHaveText(value === "auto" ? "Auto" : "Ask");
+    await expect(mode).toHaveText(value === "auto" ? "Auto" : "Standard");
     expect(claude.mode).toBe(value === "auto" ? "auto" : "acceptEdits");
     await expect(octave.permission).toBeVisible();
   }
@@ -1595,14 +1596,14 @@ test("cancel leaves Ask intact and a project change cannot relabel a running Aut
   claude.refuseModeChange = true;
   await choose(page, "Permissions", { value: "auto" });
   await expect(page.getByText("Auto applies next run.")).toBeVisible();
-  await expect(mode).toHaveText("Ask");
+  await expect(mode).toHaveText("Standard");
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByText("Auto applies next run.")).toHaveCount(0);
   expect(claude.mode).toBe("acceptEdits");
   claude.result([first], 300);
   claude.idle();
   await expect(mode).toBeEnabled();
-  await expect(mode).toHaveText("Ask");
+  await expect(mode).toHaveText("Standard");
   await octave.quit();
 });
 
@@ -1650,7 +1651,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await dialog(octave, "Quick fix").getByRole("textbox", { name: "Goal" }).fill("Tidy the price");
   await button(octave, "Change agent").click();
   await choose(page, "Agent", "Codex");
-  await expect(field(dialog(octave, "Quick fix"), "Permissions")).toHaveText("Ask");
+  await expect(field(dialog(octave, "Quick fix"), "Permissions")).toHaveText("Standard");
   await choose(dialog(octave, "Quick fix"), "Permissions", { value: "auto" });
   await octave.page.getByRole("textbox", { name: "Setup command" }).fill("");
   await button(octave, "Start").dblclick();
@@ -1668,7 +1669,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await row(again, "Tidy the price").click();
   await expect(field(again.page, "Permissions")).toHaveText("Auto");
   await choose(again.page, "Permissions", { value: "ask" });
-  await expect(field(again.page, "Permissions")).toHaveText("Ask");
+  await expect(field(again.page, "Permissions")).toHaveText("Standard");
   await expect(again.page.getByRole("region", { name: "Implementation", exact: true })).toBeVisible();
   await expect(issue(again)).toHaveCount(0);
   await again.quit();
@@ -2355,5 +2356,46 @@ test("running program details follow a changing child until both processes end",
   await details.getByText("End both processes").click();
   await expect(details).toBeHidden();
   await expect(octave.page.getByRole("region", { name: "Running program warning" })).toBeHidden();
+  await octave.quit();
+});
+
+test("exact command approval survives a turn but expires on restart", async ({ lab, agents }) => {
+  const profile = "command-approval";
+  let octave = await open(lab, agents, profile, createApp(lab));
+  await openQuickFix(octave, "Check totals");
+  await button(octave, "Change agent").click();
+  await choose(octave.page, "Agent", "Codex");
+  await start(octave);
+  const command = "/bin/zsh -lc 'pnpm test'";
+  for (const prompt of ["Check totals", "Check again", "After restart"]) {
+    if (prompt !== "Check totals") {
+      await octave.message.fill(prompt);
+      await octave.message.press("ControlOrMeta+Enter");
+    }
+    const agent = await agents.codex(prompt);
+    const input = await agent.started(1);
+    agent.records(input);
+    const ask = (id: string, text: string) => agent.asks(input.turnId, id, text);
+    const answer = ask("test", command);
+    if (prompt === "Check totals") await octave.permission.getByRole("button", { name: "Allow for session" }).click();
+    if (prompt === "After restart") await octave.permission.getByRole("button", { name: "Deny" }).click();
+    expect(await answer).toMatchObject({ decision: prompt === "After restart" ? "cancel" : "accept" });
+    if (prompt === "Check again") {
+      for (const [id, text] of [["changed", "pnpm test --watch"], ["compound", "pnpm test && pwd"]] as const) {
+        const denied = ask(id, `/bin/zsh -lc '${text}'`);
+        await octave.permission.getByRole("button", { name: "Deny" }).click();
+        expect(await denied).toMatchObject({ decision: "cancel" });
+      }
+    }
+    agent.says(input.turnId, "Finished.");
+    agent.uses(input.turnId, 100);
+    agent.completes(input.turnId);
+    await expect(button(octave, "Stop")).toBeHidden();
+    if (prompt === "Check again") {
+      await octave.quit();
+      octave = await lab.open(profile, { agents: agents.access });
+      await row(octave, "Check totals").click();
+    }
+  }
   await octave.quit();
 });

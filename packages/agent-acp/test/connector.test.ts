@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, renameSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -483,7 +483,7 @@ test("only the same command and directory in a resumed session inherit approval"
   let cwd = root;
   let command = "pnpm test";
   const outcomes: unknown[] = [];
-  const connector = new AcpConnector({
+  const create = () => new AcpConnector({
     folder,
     start: () => fakeAdapter({
       ...subscription,
@@ -499,10 +499,11 @@ test("only the same command and directory in a resumed session inherit approval"
       },
     }).adapter,
   });
-  const turn = async (id: string, providerSessionId: string | null) => {
+  let connector = create();
+  const turn = async (id: string, providerSessionId: string | null, discussionId = "discussion-1") => {
     const prompts: boolean[] = [];
     const messages: AgentMessage[] = [];
-    const connection = connector.connect(run({ session: { id, providerSessionId }, workspace: { path: root, gitFolders: [] } }), (message) => {
+    const connection = connector.connect(run({ discussionId, session: { id, providerSessionId }, workspace: { path: root, gitFolders: [] } }), (message) => {
       messages.push(message);
       if (message.type === "permission") {
         prompts.push(!!message.canAllowSession);
@@ -517,7 +518,21 @@ test("only the same command and directory in a resumed session inherit approval"
   };
   expect(await turn("a", null)).toEqual([true]);
   expect(await turn("a", "session-1")).toEqual([]);
+  const saved = connector.approvals("discussion-1")!;
+  await connector.closeAll();
+  connector = create();
+  connector.restoreApprovals("other", saved.scope, saved.commands);
+  expect(await turn("a", "session-1", "other")).toEqual([true]);
+  expect(await turn("a", "session-1")).toEqual([true]);
+  connector.restoreApprovals("discussion-1", saved.scope, saved.commands);
+  expect(await turn("a", "session-1")).toEqual([]);
+  command = "pnpm test --watch";
+  expect(await turn("a", "session-1")).toEqual([true]);
+  command = "pnpm test";
   cwd = join(root, "other");
+  mkdirSync(cwd);
+  expect(await turn("a", "session-1")).toEqual([true]);
+  renameSync(cwd, join(root, "previous"));
   mkdirSync(cwd);
   expect(await turn("a", "session-1")).toEqual([true]);
   expect(await turn("b", null)).toEqual([true]);
@@ -547,6 +562,22 @@ function askTest(client: FakeTurn["client"], cwd: string, sessionId = "session-1
     options: [{ optionId: "once", name: "Once", kind: "allow_once" }],
   });
 }
+
+test("a decision made across a permission mode change cannot authorize a retry", async () => {
+  const { connection, seen, ended, messages } = connect({
+    ...subscription,
+    onPrompt: async ({ client }) => {
+      await askTest(client, folder);
+      await askTest(client, folder);
+    },
+  }, { workspace: { path: folder, gitFolders: [] } });
+  await seen("permission");
+  expect(await connection.setAutoPermissions!(true)).toBe(true);
+  connection.answer("run-1-permission-1", "allow-session");
+  await vi.waitFor(() => expect(messages.filter(m => m.type === "permission")).toHaveLength(2));
+  connection.answer("run-1-permission-2", "deny");
+  await ended();
+});
 
 test("a remembered answer while idle keeps the turn open for the resumed reply", async () => {
   const { connection, seen, ended, messages } = connect({

@@ -39,7 +39,14 @@ test.each([["claude-code", "auto"], ["codex", "agent"]] as const)("%s delegates 
   const selection = { backendId, modelId: "small", thinkingId: null };
   const ask = await start({ workspace, selection });
   const auto = await start({ workspace: { ...workspace, autoPermissions: true }, selection });
-  expect(auto.provider).toEqual({ ...ask.provider, mode });
+  if (backendId === "codex") expect(auto.provider).toEqual({ ...ask.provider, mode });
+  else {
+    expect(auto.session._meta).toMatchObject({ claudeCode: { options: { settingSources: [], strictMcpConfig: true } } });
+    expect(ask.session._meta).toMatchObject({ claudeCode: { options: {
+      sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: workspace.gitFolders } },
+      settings: { permissions: { ask: ["Bash"] } },
+    } } });
+  }
   expect(auto.session.configOptions).toContainEqual({ configId: "mode", type: "id", value: mode });
 });
 
@@ -80,7 +87,7 @@ test("the owner of a checkout hears when the agent is really gone", async () => 
   await vi.waitFor(() => expect(isGone).toBe(true));
 });
 
-test.each([true, false])("startup waits for Ask before sending the prompt (confirmed: %s)", async (confirmed) => {
+test.each([true, false])("startup waits for Standard before sending the prompt (confirmed: %s)", async (confirmed) => {
   const gate = Promise.withResolvers<boolean>();
   const fake = fakeAdapter({ identity: "account", onMode: () => gate.promise });
   const connector = new AcpConnector({ folder, start: () => fake.adapter });

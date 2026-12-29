@@ -140,6 +140,7 @@ export class Session {
   #answers = 0;
   readonly #earlierUsage: ModelUsage[] = [];
   #lastEnd: SessionEnd | undefined;
+  #approvalGeneration = 0;
   #startupMode: { value: string; resolve: (applied: boolean) => void } | undefined;
   #sessionId: string | undefined;
   readonly #children = new Set<string>();
@@ -170,7 +171,11 @@ export class Session {
       sessionId, configId, type: "id", value,
     });
     const mode = configOptions.find((option) => option.configId === configId);
-    return currentValue(mode) === value;
+    if (currentValue(mode) !== value) return false;
+    // A session decision still on screen belongs to the previous mode.
+    this.#approvalGeneration++;
+    this.#options.approvedCommands?.clear();
+    return true;
   }
 
   constructor(options: SessionOptions) {
@@ -467,6 +472,7 @@ export class Session {
       return { outcome: { outcome: "cancelled" as const } };
     }
 
+    const generation = this.#approvalGeneration;
     const policy = await this.#permissions.policy(request, parent, allow?.optionId);
     if (withdrawn.aborted || this.#stopRequest || this.#isOver || turn !== this.#turn || (!parent && !this.#children.has(request.sessionId))) {
       return { outcome: { outcome: "cancelled" as const } };
@@ -485,7 +491,7 @@ export class Session {
     if (command && approvedCommands?.has(command.key)) decision = "allow";
     else {
       clearTimeout(this.#progressTimer);
-      decision = await this.#permissions.prompt(request, withdrawn, command);
+      decision = await this.#permissions.prompt(request, withdrawn, command, policy.sensitive);
     }
     turn.requestClosed();
     this.#sawProgress();
@@ -493,7 +499,7 @@ export class Session {
     setTimeout(() => this.#deliver(), 0);
     // Never select an adapter's persistent rule, even when remembering a command locally.
     const remember = decision === "allow-session" && !withdrawn.aborted && !this.#stopRequest && !this.#isOver && command;
-    if (remember) approvedCommands?.add(remember.key);
+    if (remember && generation === this.#approvalGeneration) approvedCommands?.add(remember.key);
     const option = decision === "allow" || remember ? allow : decision === "deny" ? deny : undefined;
     return { outcome: option ? { outcome: "selected" as const, optionId: option.optionId } : { outcome: "cancelled" as const } };
   }

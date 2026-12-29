@@ -35,7 +35,7 @@ export function Settings({ catalog, pins, agent, disabled, choose, auto, permiss
       showDescriptions
       disabled={disabled}
       value={auto ? "auto" : "ask"}
-      options={[{ value: "ask", label: "Ask" }, { value: "auto", label: "Auto", description: "Allow actions without asking across this project" }]}
+      options={[{ value: "ask", label: "Standard" }, { value: "auto", label: "Auto", description: "Allow actions without asking across this project" }]}
       onChange={(value) => permissions(value === "auto")}
     />
   </section>;

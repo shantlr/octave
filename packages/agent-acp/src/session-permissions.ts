@@ -1,3 +1,4 @@
+import { standardCommand } from "./standard.ts";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { RequestPermissionSubject, type RequestPermissionRequest } from "@agentclientprotocol/sdk/experimental/v2/unstable";
@@ -9,7 +10,7 @@ import type { SessionOptions } from "./session.ts";
 import { shortenPaths } from "./updates.ts";
 
 type Command = ReturnType<typeof repeatableCommand>;
-type Policy = { allow: string } | { deny: true } | { command: Command };
+type Policy = { allow: string } | { deny: true } | { command: Command; sensitive?: string };
 type Emit = (event: Extract<SessionEvent, { type: "permission" | "permission-expired" }>) => void;
 type Options = Pick<SessionOptions, "role" | "researchRoots" | "provider" | "cwd" | "approvedCommands">;
 
@@ -31,7 +32,13 @@ export class SessionPermissions {
 
   async policy(request: RequestPermissionRequest, parent: boolean, allowOnce: string | undefined): Promise<Policy> {
     const { role, provider, researchRoots, approvedCommands, cwd } = this.#options;
-    // Read-only sessions must never offer a command outside the sandbox, even on resume.
+    if (parent && allowOnce !== undefined && (role === "brainstorm" || role === "implementation")) {
+      const operation = standardCommand(request, provider.backendId, cwd, researchRoots);
+      if (operation === "routine") return { allow: allowOnce };
+      if (operation && "sensitive" in operation) return { command: undefined, sensitive: operation.sensitive };
+      if (operation && "projectPath" in operation && role === "brainstorm" &&
+          await attachedPath(operation.projectPath, operation.projectPath, researchRoots)) return { allow: allowOnce };
+    }
     if (role === "brainstorm" || role === "discussion" || role === "draft") {
       const { subject } = request;
       const tool = provider.backendId === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
@@ -45,7 +52,7 @@ export class SessionPermissions {
     return { command: parent && allowOnce !== undefined && approvedCommands ? repeatableCommand(request, provider.backendId, cwd) : undefined };
   }
 
-  prompt(request: RequestPermissionRequest, withdrawn: AbortSignal, command: Command) {
+  prompt(request: RequestPermissionRequest, withdrawn: AbortSignal, command: Command, sensitive?: string) {
     const key = String(++this.#nextKey);
     return new Promise<Decision | undefined>((resolve) => {
       const expire = () => this.#expire(key);
@@ -57,7 +64,7 @@ export class SessionPermissions {
       const { title, detail } = describe(request);
       const description = command
         ? { title: command.text, detail: [shortenPaths(detail, this.#options.cwd), command.directory].filter(Boolean).join("\n"), canAllowSession: true }
-        : { title: shortenPaths(title, this.#options.cwd), detail: shortenPaths(detail, this.#options.cwd) };
+        : { title: sensitive ?? shortenPaths(title, this.#options.cwd), detail: shortenPaths(detail, this.#options.cwd) };
       const { subject } = request;
       const activityId = subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall.toolCallId : undefined;
       this.#emit({ type: "permission", key, ...description, ...(activityId !== undefined && { activityId }) });
@@ -123,15 +130,25 @@ async function sharedRead(name: string | null | undefined, input: unknown, roots
     const file = realpathSync.native(target);
     const info = statSync(file);
     if (!info.isFile() && !(search && info.isDirectory())) return false;
-    for (const root of roots) {
-      const path = relative(root, file);
-      if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) continue;
-      if (await validRepository(root) && realpathSync.native(target) === file) return true;
-    }
-    return false;
+    return await attachedPath(target, file, roots);
   } catch {
     return false;
   }
+}
+
+async function attachedPath(target: string, file: string, roots: string[] = []) {
+  for (const root of roots) {
+    const path = relative(root, file);
+    if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) continue;
+    if (await validRepository(root)) {
+      try {
+        return realpathSync.native(target) === file;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
 }
 
 // Display titles can omit arguments. Only the structured input can authorize a retry.
@@ -145,12 +162,11 @@ function repeatableCommand({ subject, sessionId, title }: RequestPermissionReque
   } else if (RequestPermissionSubject.isToolCall(subject)) {
     const { kind, name, rawInput } = subject.toolCall;
     if (kind !== "execute" || !rawInput || typeof rawInput !== "object" || !("command" in rawInput)) return;
-    const codex = backend === "codex";
-    if (codex ? title !== "Run command?" : name !== "Bash") return;
-    const fields = codex ? ["command", "cwd"] : ["command", "description"];
-    if (Object.keys(rawInput).some((key) => !fields.includes(key))) return;
+    // Claude Bash omits its current directory, which can change during the session.
+    if (backend !== "codex" || (name != null && name !== "exec_command") || title !== "Run command?" || !("cwd" in rawInput)) return;
+    if (Object.keys(rawInput).some(key => key !== "command" && key !== "cwd")) return;
     text = rawInput.command;
-    directory = "cwd" in rawInput ? rawInput.cwd : codex ? undefined : cwd;
+    directory = rawInput.cwd;
   }
   if (typeof text !== "string" || typeof directory !== "string" || !isAbsolute(directory) || directory.includes("\0")) return;
   // Recognize simple development invocations only. Keep the wrapper and every argument in the key.
@@ -163,8 +179,14 @@ function repeatableCommand({ subject, sessionId, title }: RequestPermissionReque
     const root = realpathSync.native(cwd);
     const target = realpathSync.native(directory);
     const path = relative(root, target);
-    if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path) || !statSync(target).isDirectory()) return;
-    return { text, directory, key: JSON.stringify([sessionId, subject.type, text, directory, root, target]) };
+    if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) return;
+    // A replacement checkout or directory can have exactly the same canonical path.
+    const workspace = statSync(root, { bigint: true });
+    const working = target === root ? workspace : statSync(target, { bigint: true });
+    if (!working.isDirectory()) return;
+    const key = JSON.stringify([sessionId, subject.type, text, directory, root, target,
+      String(workspace.dev), String(workspace.ino), String(working.dev), String(working.ino)]);
+    return { text, directory, key };
   } catch {
     // When the directory cannot be verified, only offer a one-time decision.
     return;

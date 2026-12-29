@@ -327,18 +327,21 @@ test("closing gives every open message a verdict, and nothing else", async () =>
   expect(told()).toEqual(["asks", "C returned", "B uncertain", "D returned"]);
 });
 
-test("Claude Bash retries use one-time answers without creating a provider rule", async () => {
+test("Claude Bash without a verified cwd requires a new answer on every retry", async () => {
   const { agent, connection, messages, told, until } = await working();
   const bash = { name: "Bash", input: { command: "pnpm install --frozen-lockfile --ignore-scripts" } };
   agent.toolEnds("tool-1");
   agent.usesTool("tool-2", bash);
   const first = agent.asks("tool-2", bash);
   await until("asks");
-  expect(messages.find(({ type }) => type === "permission")).toMatchObject({ canAllowSession: true, title: bash.input.command });
-  connection.answer(keyOf(messages), "allow-session");
+  expect(messages.find(({ type }) => type === "permission")).not.toHaveProperty("canAllowSession");
+  connection.answer(keyOf(messages), "allow");
   expect(await first).toMatchObject({ behavior: "allow" });
   agent.toolEnds("tool-2");
   agent.usesTool("tool-3", bash);
-  expect(await agent.asks("tool-3", bash)).toMatchObject({ behavior: "allow" });
-  expect(told()).toEqual(["asks"]);
+  const retry = agent.asks("tool-3", bash);
+  await expect.poll(told).toEqual(["asks", "asks"]);
+  connection.answer(keyOf(messages), "deny");
+  expect(await retry).toMatchObject({ behavior: "deny" });
+  expect(told()).toEqual(["asks", "asks"]);
 });

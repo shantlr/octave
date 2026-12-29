@@ -1,3 +1,4 @@
+import { listeners, processes, sensitive } from "./diagnostics.ts";
 import type { QuotaPool } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { BackendId } from "./backends.ts";
 
@@ -39,6 +40,21 @@ const researchOptions = {
     researcher: { description: "Investigate a factual question without changing anything.", prompt: "Read only. Report evidence and uncertainties to the parent. Never publish or modify anything.", tools: readingTools },
   },
 };
+
+// Sandbox exclusions only make process data visible. Force even normally silent Bash
+// calls through the one-time decision in SessionPermissions before they can execute.
+function restrictedShell(gitFolders: string[] = []) {
+  const protectedPaths = gitFolders.filter(folder => folder.endsWith("/.git/objects"))
+    .map(folder => folder.slice(0, -"/.git/objects".length) + "/.claude");
+  return {
+    sandbox: {
+      enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
+      excludedCommands: [...processes, listeners, ...sensitive],
+      filesystem: { allowWrite: gitFolders, denyWrite: protectedPaths },
+    },
+    settings: { permissions: { ask: ["Bash"], blockWritesOutsideWorkingDirectories: true } },
+  };
+}
 
 const claudeCode: Provider = {
   backendId: "claude-code",
@@ -98,7 +114,7 @@ export function writing(provider: Provider, { path, gitFolders, autoPermissions 
     return {
       ...provider,
       mode: writingMode(provider, autoPermissions),
-      sessionMeta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [...readingTools, "Edit", "Write", "Bash"] } } },
+      sessionMeta: { claudeCode: { options: { ...(!autoPermissions && restrictedShell(gitFolders)), settingSources: [], strictMcpConfig: true, tools: [...readingTools, "Edit", "Write", "Bash"] } } },
     };
   }
   const config = JSON.parse(provider.env["CODEX_CONFIG"]!) as Record<string, unknown>;
@@ -115,7 +131,7 @@ export function writing(provider: Provider, { path, gitFolders, autoPermissions 
 /** Never grant write access to additional research directories. Claude edits are checked by Session. */
 export function brainstorming(provider: Provider, path: string): Provider {
   if (provider.backendId === "claude-code") {
-    return { ...provider, sessionMeta: { claudeCode: { options: { ...researchOptions, tools: [...researchTools, "Write", "Edit"] } } } };
+    return { ...provider, sessionMeta: { claudeCode: { options: { ...researchOptions, ...restrictedShell(), tools: [...researchTools, "Write", "Edit", "Bash"] } } } };
   }
   const sandbox = writing(provider, { path, gitFolders: [] });
   const config = JSON.parse(sandbox.env["CODEX_CONFIG"]!);
