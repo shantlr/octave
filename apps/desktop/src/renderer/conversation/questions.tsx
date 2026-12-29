@@ -1,11 +1,12 @@
-import { briefLines, isLive, maxMessageLength, resolveAgent, type Discussion, type PassageComment } from "@octave/contracts";
-import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { isLive, maxMessageLength, resolveAgent, type Discussion, type PassageComment } from "@octave/contracts";
+import { Fragment, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useWorkspaceStore } from "../workspace.ts";
-import { parkQuestion } from "../handoff/document.ts";
+import { parkInPlan, parkQuestion } from "../handoff/document.ts";
 import { isSendShortcut } from "../shortcuts.ts";
 import { sendDraft } from "../submissions.ts";
 import { Popover } from "../ui/popover.tsx";
+import { questionGroups, type QuestionGroup } from "./question-groups.ts";
 import { topicOf } from "./question-topic.ts";
 import { openThreads } from "./threads.ts";
 import "./questions.css";
@@ -55,6 +56,14 @@ export function ThreadTabs({ main, active, select }: Props) {
   </nav>;
 }
 
+/** One question in the list. The same question can be open in two briefs. */
+interface Row {
+  key: string;
+  question: string;
+  /** The brief where the question is open. Undefined for a queued answer whose question is not open any more. */
+  group: QuestionGroup | undefined;
+}
+
 /** Words that are in no queue yet. They outlive the editor, the list and the discussion on screen. */
 const drafts = new Map<string, string>();
 
@@ -62,17 +71,27 @@ const drafts = new Map<string, string>();
 export function OpenQuestions({ ref, main, active, select, message, review, children }: OpenQuestionsProps) {
   const threads = useThreads(main);
   const brief = useWorkspaceStore(s => s.workspace!.briefs[main.id]);
-  const questions = [...new Set(briefLines(brief?.openQuestions ?? ""))];
+  const revisions = useWorkspaceStore(s => s.workspace!.briefWork.revisions);
+  const implementations = useWorkspaceStore(s => s.workspace!.implementations);
+  const groups = useMemo(() => questionGroups({ discussionId: main.id, brief, revisions, implementations }), [main.id, brief, revisions, implementations]);
+  const questions = groups.flatMap(group => group.questions);
   const comments = useWorkspaceStore(s => s.workspace!.comments);
   const queued = comments.filter(({ isQuestion, discussionId }) => isQuestion && (discussionId === main.id || threads.some(({ id }) => id === discussionId)));
-  const parked = briefLines(brief?.parked ?? "");
+  const parked = groups.flatMap(group => group.parked);
+  const hasBands = groups.length > 1;
+  const rowFor = (question: string, group?: QuestionGroup): Row => ({ key: hasBands ? JSON.stringify([group?.briefId, question]) : question, question, group });
+  const asking = groups.filter(group => group.questions.length > 0).map(group => ({ id: group.briefId, title: group.title, rows: group.questions.map(question => rowFor(question, group)) }));
   /** A queued answer keeps its row when the question is parked or settled, so it can still be read, changed or removed. */
-  const rows = [...new Set([...questions, ...queued.map(({ quote }) => quote)])];
+  const left = [...new Set(queued.map(({ quote }) => quote))].filter(quote => !questions.includes(quote)).map(quote => rowFor(quote));
+  // No brief asks what is left, so with several briefs it has a band of its own.
+  const sections = !hasBands ? [{ id: undefined, title: "", rows: [...asking.flatMap(section => section.rows), ...left] }]
+    : left.length ? [...asking, { id: undefined, title: "No longer open", rows: left }] : asking;
+  const rows = sections.flatMap(section => section.rows);
   const latest = useWorkspaceStore(s => s.runs.findLast(r => r.discussionId === active.id));
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
   /** Without an ID, the comment is a new one. */
-  const [editing, edit] = useState<{ question: string; commentId: string | undefined }>();
+  const [editing, edit] = useState<{ row: string; commentId: string | undefined }>();
   const [pending, wait] = useState(false);
   /** It stays where it was reported, so opening or closing the list never moves the composer. */
   const [problem, report] = useState<{ place: "list" | "row"; text: string }>();
@@ -81,7 +100,7 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
   const settled = focus && latest?.status === "completed" && (!questions.includes(focus.question) || latest.quickReplies?.includes("Finish thread"));
 
   const keyOf = (question: string) => JSON.stringify([main.id, question]);
-  const rowOf = (question: string) => [...list.current?.querySelectorAll("details") ?? []].find(row => row.dataset.question === question);
+  const elementOf = (key: string) => [...list.current?.querySelectorAll("details") ?? []].find(row => row.dataset.row === key);
 
   async function attempt(work: () => Promise<void>, failure = "Couldn’t complete that action. Check whether the thread is busy and try again.") {
     if (pending) return;
@@ -126,8 +145,12 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
     await send({ ...main, id }, question);
   }
 
-  async function park(question: string) {
+  async function park(question: string, briefId: string | undefined) {
     if (!brief) return;
+    if (briefId !== undefined) {
+      if (!brief.plan || !await parkInPlan(main.id, { ...brief, plan: brief.plan }, briefId, question)) throw Error();
+      return;
+    }
     const next = await parkQuestion(main.id, brief, question);
     if (!next) throw Error();
     useWorkspaceStore.getState().dispatch({ type: "brief", discussionId: main.id, brief: next });
@@ -139,13 +162,13 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
     go(main.id);
   }
 
-  async function queue(question: string, target: Discussion, comment: PassageComment | undefined, text: string) {
+  async function queue({ key, question }: Row, target: Discussion, comment: PassageComment | undefined, text: string) {
     const next = comment ? { ...comment, text } : { id: `comment-${crypto.randomUUID()}`, discussionId: target.id, entryId: null, isQuestion: true as const, start: 0, end: question.length, quote: question, place: 1, places: 1, text };
     if ((await window.octave.saveComment(next)).status !== "accepted") throw Error();
     drafts.delete(keyOf(question));
-    edit(current => current?.question === question ? undefined : current);
+    edit(current => current?.row === key ? undefined : current);
     // The list stays for the next answer, and the keyboard stays in it.
-    const row = rowOf(question);
+    const row = elementOf(key);
     if (!row) return;
     row.open = false;
     if (list.current?.matches(":popover-open")) row.querySelector("summary")?.focus();
@@ -156,15 +179,16 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
     drafts.delete(keyOf(question));
   }
 
-  function openEditor(question: string, comment?: PassageComment) {
-    edit({ question, commentId: comment?.id });
+  function openEditor(row: Row, comment?: PassageComment) {
+    edit({ row: row.key, commentId: comment?.id });
   }
 
   useImperativeHandle(ref, () => ({
     open(comment) {
-      const row = rowOf(comment.quote);
+      const target = rows.find(({ question }) => question === comment.quote);
+      const row = target && elementOf(target.key);
       if (!row) return;
-      flushSync(() => openEditor(comment.quote, comment));
+      flushSync(() => openEditor(target, comment));
       // Before the list shows, so the row does not expand first. Until then its content is hidden, and takes no focus.
       row.open = true;
       list.current!.showPopover();
@@ -182,6 +206,38 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
   const inRow = problem?.place === "row" || (problem && !rows.length);
   const alert = <div role="alert">{problem?.text}</div>;
   const nameOf = (discussion: Discussion) => discussion.id === main.id ? "Main" : discussion.title;
+  function renderRow(row: Row) {
+    const { key, question, group } = row;
+    const isOpen = group !== undefined;
+    const thread = threads.find(d => d.focus?.question === question);
+    const target = thread ?? main;
+    const notes = main.questionNotes?.filter(note => note.question === question) ?? [];
+    const own = queued.filter(({ quote }) => quote === question);
+    const last = own.at(-1);
+    const edited = editing?.row === key ? own.find(({ id }) => id === editing.commentId) : undefined;
+    // An answer that was sent meanwhile has nothing left to edit.
+    const isEditing = editing?.row === key && (editing.commentId === undefined || edited !== undefined);
+    const home = last && [main, ...threads].find(({ id }) => id === last.discussionId)!;
+    const state = !isOpen ? (parked.includes(question) ? "Parked for later" : "No longer open") : thread ? "Thread open" : "Not started";
+    return <details key={key} name="open-question" data-row={key}>
+      <summary><div>{question}<small className={thread && "active"}>{thread?.title ?? topicOf(question)} · {state}{notes.length > 0 && ` · ${notes.length} saved`}{home && <> · <span className="question-badge">Queued in {nameOf(home)}</span></>}</small></div></summary>
+      {notes.map(({ text }, i) => <div className="question-note" key={i}><small>You · Saved on question</small>{text}</div>)}
+      {isEditing ? <CommentEditor key={edited?.id} id={keyOf(question)} saved={edited?.text ?? ""} pending={pending} action={edited ? "Update comment" : `Queue in ${nameOf(target)}`}
+        cancel={() => edit(undefined)} submit={text => void attempt(() => queue(row, target, edited, text), "Your comment was not queued. Try again.")} /> : <>
+        {own.map(({ id, text }) => <div className="question-note" key={id}>{text}</div>)}
+        <div className="focus-actions" role="group" aria-label="Question actions">
+          {(isOpen || last) && <button onClick={() => openEditor(row, last)}>{last ? "Edit comment" : "Comment"}</button>}
+          {last && <button disabled={pending} onClick={() => void attempt(() => remove(question, last), "The comment was not removed. Try again.")}>Remove</button>}
+          {isOpen && <>
+            <button disabled={pending} onClick={() => thread ? go(thread.id) : void attempt(() => start(question))}>{thread ? "Resume thread" : "Start thread"}</button>
+            {!thread && <button disabled={pending} onClick={() => void attempt(() => send(main, question))}>Discuss in Main</button>}
+            {!group.isLocked && <button disabled={pending} onClick={() => void attempt(() => park(question, group.briefId))}>Park for later</button>}
+          </>}
+        </div>
+      </>}
+    </details>;
+  }
+
   const count = rows.length > 0 && <>
     {questions.length > 0 && <button type="button" className="question-toggle" popoverTarget={listId} aria-label={questions.length + (questions.length === 1 ? " open question" : " open questions")}>
       {questions.length}<span>&nbsp;open<span>&nbsp;question{questions.length === 1 ? "" : "s"}</span></span>
@@ -193,36 +249,12 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
       edit(undefined);
     }}>
       {problem?.place === "list" && alert}
-      {rows.map(question => {
-        const isOpen = questions.includes(question);
-        const thread = threads.find(d => d.focus?.question === question);
-        const target = thread ?? main;
-        const notes = main.questionNotes?.filter(note => note.question === question) ?? [];
-        const own = queued.filter(({ quote }) => quote === question);
-        const last = own.at(-1);
-        const edited = editing?.question === question ? own.find(({ id }) => id === editing.commentId) : undefined;
-        // An answer that was sent meanwhile has nothing left to edit.
-        const isEditing = editing?.question === question && (editing.commentId === undefined || edited !== undefined);
-        const home = last && [main, ...threads].find(({ id }) => id === last.discussionId)!;
-        const state = !isOpen ? (parked.includes(question) ? "Parked for later" : "No longer open") : thread ? "Thread open" : "Not started";
-        return <details key={question} name="open-question" data-question={question}>
-          <summary><div>{question}<small className={thread && "active"}>{thread?.title ?? topicOf(question)} · {state}{notes.length > 0 && ` · ${notes.length} saved`}{home && <> · <span className="question-badge">Queued in {nameOf(home)}</span></>}</small></div></summary>
-          {notes.map(({ text }, i) => <div className="question-note" key={i}><small>You · Saved on question</small>{text}</div>)}
-          {isEditing ? <CommentEditor key={edited?.id} id={keyOf(question)} saved={edited?.text ?? ""} pending={pending} action={edited ? "Update comment" : `Queue in ${nameOf(target)}`}
-            cancel={() => edit(undefined)} submit={text => void attempt(() => queue(question, target, edited, text), "Your comment was not queued. Try again.")} /> : <>
-            {own.map(({ id, text }) => <div className="question-note" key={id}>{text}</div>)}
-            <div className="focus-actions" role="group" aria-label="Question actions">
-              {(isOpen || last) && <button onClick={() => openEditor(question, last)}>{last ? "Edit comment" : "Comment"}</button>}
-              {last && <button disabled={pending} onClick={() => void attempt(() => remove(question, last), "The comment was not removed. Try again.")}>Remove</button>}
-              {isOpen && <>
-                <button disabled={pending} onClick={() => thread ? go(thread.id) : void attempt(() => start(question))}>{thread ? "Resume thread" : "Start thread"}</button>
-                {!thread && <button disabled={pending} onClick={() => void attempt(() => send(main, question))}>Discuss in Main</button>}
-                <button disabled={pending} onClick={() => void attempt(() => park(question))}>Park for later</button>
-              </>}
-            </div>
-          </>}
-        </details>;
-      })}
+      {sections.map(({ id, title, rows }) => hasBands
+        ? <section key={id ?? ""} className="question-group" aria-label={title}>
+          <h3><span>{title}</span><small>{rows.length}</small></h3>
+          {rows.map(renderRow)}
+        </section>
+        : <Fragment key="">{rows.map(renderRow)}</Fragment>)}
       <footer>
         <span role="status">{queued.length > 0 && `${queued.length} queued`}</span>
         <button onClick={() => { list.current?.hidePopover(); review?.(); }}>Review for Handoff</button>

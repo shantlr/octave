@@ -1,5 +1,12 @@
 import type { Outcome } from "@octave/contracts";
 
+/** Briefs that depend on each other first, and then the independent ones. */
+export function inPaneOrder<Row extends { node: Outcome }>(rows: Row[]) {
+  const required = new Set(rows.flatMap(({ node }) => node.requires));
+  const isIndependent = ({ node }: Row) => !node.requires.length && !required.has(node.id);
+  return rows.toSorted((a, b) => Number(isIndependent(a)) - Number(isIndependent(b)));
+}
+
 /** Reserve a column until the child row, so a line passing another node never implies an edge to it. */
 export function lanes(nodes: Outcome[]) {
   const edges = nodes.flatMap(({ id }, start) => nodes.flatMap(({ requires }, end) => requires.includes(id) ? [{ start, end, column: 0 }] : []));

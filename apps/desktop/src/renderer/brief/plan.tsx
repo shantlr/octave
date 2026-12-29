@@ -1,4 +1,4 @@
-import { lanes } from "./lanes.ts";
+import { inPaneOrder, lanes } from "./lanes.ts";
 import { designReference, emptyBrief, planRows, readDocument, renderBrief, type BriefRevision, type Discussion, type Outcome, type Plan } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -27,10 +27,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onHandoff, onIm
   const { id } = discussion;
   const { designs, briefs, briefWork, implementations, projects, decisions } = useWorkspaceFields(({ designs, briefs, briefWork, implementations, projects, decisions }) => ({ designs, briefs, briefWork, implementations, projects, decisions }));
   const saved = briefs[id]!;
-  const rows = planRows(plan, id, briefWork.revisions, implementations);
-  const required = new Set(plan.outcomes.flatMap(item => item.requires));
-  const separate = (item: Outcome) => !item.requires.length && !required.has(item.id);
-  rows.sort((a,b) => Number(separate(a.node)) - Number(separate(b.node)));
+  const rows = inPaneOrder(planRows(plan, id, briefWork.revisions, implementations));
   const selected = selection(state => state[id]);
   const { node, run, blocked, status } = rows.find(row => row.node.id === selected) ?? rows[0]!;
   useEffect(() => {

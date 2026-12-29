@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { emptyBrief, renderBrief, type AgentSelection, type Brief, type BriefDraft, type CoreCommand, type WorkspaceEvent } from "@octave/contracts";
+import { emptyBrief, parkInDocument, renderBrief, type AgentSelection, type Brief, type BriefDraft, type CoreCommand, type WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ScriptedAgent, type AgentMessage, type Step } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
@@ -249,4 +249,30 @@ test("a ready brief never changes, whatever happens to its draft and decisions",
   const database = new DatabaseSync(join(folder, "octave.db"));
   expect(() => database.exec("UPDATE brief_revisions SET markdown = 'x'")).toThrow();
   database.close();
+});
+
+test("the agent splits a brief with questions, a parked question stays in its own brief, and both survive a restart", () => {
+  const first = start();
+  const original = { ...emptyBrief, goal: "Retry and check less.", openQuestions: "How many retries?\nHow long to reuse a check?" };
+  expect(first.handle({ type: "brief.save", discussionId: diagnostics, brief: original })).toEqual({ status: "accepted" });
+  const brief = () => first.workspace().briefs[diagnostics]!;
+  const outcomes = [
+    { id: "retry", title: "Retry", requires: [], mockups: [], document: "Retry.\n\n## Open questions\n- How many retries?\n\n## Acceptance checks\n- [ ] Retries once" },
+    { id: "checks", title: "Checks", requires: [], mockups: [], document: "Check less.\n\n## Open questions\n- How long to reuse a check?" },
+  ];
+  const save = (next: Brief) => first.handle({ type: "brief.save", discussionId: diagnostics, brief: next });
+  expect(save({ ...brief(), plan: { branch: "main", outcomes } })).toEqual({ status: "accepted" });
+  const split = brief();
+
+  // Without the plan, it would be the save of a window that does not know about the split.
+  const { plan: _, ...single } = split;
+  expect(save({ ...single, openQuestions: "" })).toEqual({ status: "rejected", reason: "out-of-date" });
+
+  const parked = split.plan!.outcomes.map((outcome) => outcome.id === "retry" ? { ...outcome, document: parkInDocument(outcome.document, "How many retries?") } : outcome);
+  expect(save({ ...split, plan: { ...split.plan!, outcomes: parked } })).toEqual({ status: "accepted" });
+  // The windows get the new text with the event, so their count follows.
+  expect(first.events.at(-1)).toMatchObject({ type: "brief.changed", brief: { plan: { outcomes: [{ document: "Retry.\n\n## Acceptance checks\n- [ ] Retries once\n\n## Parked for later\n- How many retries?" }, { document: outcomes[1]!.document }] } } });
+  expect(save({ ...split, plan: split.plan! })).toEqual({ status: "rejected", reason: "out-of-date" });
+  first.core.close();
+  expect(start().workspace().briefs[diagnostics]!.plan!.outcomes.map(({ document }) => document)).toEqual([parked[0]!.document, outcomes[1]!.document]);
 });

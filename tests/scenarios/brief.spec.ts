@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { briefSections, type OctaveBridge } from "@octave/contracts";
+import { briefSections, emptyBrief, type Brief, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
@@ -22,6 +22,7 @@ const test = base.extend<{ agents: StandInAgents }>({
 });
 
 type Window = { octave: OctaveBridge };
+type Box = { x: number; y: number; width: number; height: number };
 const { diagnostics } = fixtureIds;
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
 const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
@@ -1098,5 +1099,135 @@ test("answers to several open questions go out in one message, each from the thr
     await expect(page.locator(".bubble").last()).toHaveText(`Question: ${questions[2]}\n\nThe author.`);
     expect((await workspace(octave)).comments.map(({ text }) => text)).toEqual(["Or daily."]);
     await octave.finishLatest(4);
+  });
+});
+
+test("with several briefs, the open questions are those of each brief under its title", async ({ lab }) => {
+  let octave = await lab.open("brief-questions");
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900));
+  await openDiagnostics(octave);
+  const save = (brief: Brief) => octave.page.evaluate(([id, next]) => (globalThis as unknown as Window).octave.saveBrief(id, next), [diagnostics, brief] as const);
+  const saved = async () => (await workspace(octave)).briefs[diagnostics]!;
+  const titles = ["Retry the account check automatically", "Fewer background agent checks", "Clearer wording for errors"];
+  const questions = [["How many retries before Octave shows the error?", "What wording should people see while it retries?", "Should the cause appear in the run details?"], ["How long can an agent check be reused?"], []];
+  const documentOf = (open: string[]) => `A goal.\n\n${open.length ? `## Open questions\n${open.map((question) => `- ${question}`).join("\n")}\n\n` : ""}## Acceptance checks\n- [ ] It works.`;
+  const splitInto = async (open: string[][]) => save({ ...await saved(), plan: { branch: "main", outcomes: open.map((own, i) => ({ id: `brief-${i}`, title: titles[i]!, document: documentOf(own), requires: [], mockups: [] })) } });
+  const documents = async () => (await saved()).plan!.outcomes.map(({ document }) => document);
+  const count = () => octave.page.locator(".question-toggle");
+  const list = () => octave.page.getByRole("dialog", { name: "Open questions" });
+  const section = (index: number) => list().getByRole("region", { name: titles[index]! });
+  const row = (question: string) => list().locator("details").filter({ hasText: question });
+  const inRow = (question: string, name: string) => row(question).getByRole("button", { name, exact: true });
+  const shot = async (name: string) => {
+    await expect.poll(() => list().evaluate((panel) => panel.getAnimations({ subtree: true }).length)).toBe(0);
+    await octave.page.screenshot({ path: `test-reports/screenshots/${name}.png`, animations: "disabled" });
+  };
+
+  await test.step("one brief has no bands, and the split leaves its old questions behind", async () => {
+    await save({ ...emptyBrief, goal: "Both.", openQuestions: questions.flat().join("\n") });
+    await octave.page.reload();
+    await openDiagnostics(octave);
+    await count().click({ timeout: 5000 });
+    await expect(count()).toHaveAccessibleName("4 open questions");
+    await expect(list().locator("details")).toHaveCount(4);
+    await expect(list().getByRole("heading")).toHaveCount(0);
+    await shot("brief-questions-single");
+    await octave.page.keyboard.press("Escape");
+    expect((await splitInto([[], []])).status).toBe("accepted");
+    await expect(count()).toHaveCount(0);
+    expect((await saved()).openQuestions).toContain(questions[0]![0]);
+    await octave.page.screenshot({ path: "test-reports/screenshots/brief-questions-none.png", animations: "disabled" });
+  });
+
+  await test.step("new questions of all briefs show at once, below one band per brief", async () => {
+    await splitInto(questions);
+    await expect(count()).toHaveAccessibleName("4 open questions");
+    await button(octave, "Brief").click();
+    await count().click();
+    await expect(list().getByRole("heading")).toHaveText([`${titles[0]}3`, `${titles[1]}1`]);
+    await expect(section(0).locator("details")).toHaveCount(3);
+    await expect(section(1).locator("details")).toHaveCount(1);
+    await expect(section(1)).toContainText(questions[1]![0]!);
+    await shot("brief-questions-bands");
+    const [panel, band, first, second] = await Promise.all([list(), section(0).getByRole("heading"), section(0), section(1)].map(async (part) => (await part.boundingBox())!)) as [Box, Box, Box, Box];
+    // Edge to edge, inside of the border.
+    expect(band.x - panel.x).toBeCloseTo(1, 0);
+    expect(panel.width - band.width).toBeCloseTo(2, 0);
+    expect(second.y).toBeCloseTo(first.y + first.height, 0);
+  });
+
+  await test.step("the band stays at the top while its questions scroll, until the next one takes its place", async () => {
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 700));
+    await row(questions[0]![0]!).locator("summary").click();
+    await inRow(questions[0]![0]!, "Comment").click();
+    const top = (index: number) => section(index).getByRole("heading").evaluate((band: any) => Math.round(band.getBoundingClientRect().top - band.closest(".question-panel").getBoundingClientRect().top));
+    await expect.poll(() => list().evaluate((panel: any) => panel.scrollHeight - panel.clientHeight)).toBeGreaterThan(80);
+    await list().evaluate((panel: any) => panel.scrollTo(0, 70));
+    expect(await top(0)).toBe(1);
+    await expect(section(0).getByRole("heading")).toBeInViewport({ ratio: 1 });
+    await shot("brief-questions-scrolled");
+    await octave.page.keyboard.press("Escape");
+    await row(questions[0]![0]!).locator("summary").click();
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900));
+  });
+
+  await test.step("a queued comment and a parked question stay with their brief", async () => {
+    const [question, other] = [questions[0]![2]!, questions[1]![0]!];
+    await row(question).locator("summary").click();
+    await inRow(question, "Comment").click();
+    await field(octave, "Comment").fill("Yes, in the details.");
+    await button(octave, "Queue in Main").click();
+    await expect(row(question)).toContainText("Queued in Main");
+    await row(other).locator("summary").click();
+    await shot("brief-questions-queued");
+    const before = await documents();
+    await inRow(other, "Park for later").click();
+    await expect(count()).toHaveAccessibleName("3 open questions");
+    await expect(section(1)).toHaveCount(0);
+    expect(await documents()).toEqual([before[0], `A goal.\n\n## Acceptance checks\n- [ ] It works.\n\n## Parked for later\n- ${other}`, before[2]]);
+    await expect(list().getByRole("alert")).toHaveCount(0);
+    await shot("brief-questions-parked");
+  });
+
+  await test.step("an answer whose question is parked keeps a row of its own", async () => {
+    const question = questions[0]![2]!;
+    await row(question).locator("summary").click();
+    await inRow(question, "Park for later").click();
+    const left = list().getByRole("region", { name: "No longer open" });
+    await expect(left).toContainText("Parked for later · Queued in Main");
+    await expect(count()).toHaveAccessibleName("2 open questions");
+    await shot("brief-questions-left");
+    await left.locator("summary").click();
+    await left.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(left).toHaveCount(0);
+  });
+
+  await test.step("a thread starts from a question, and offers to finish once its brief has settled it", async () => {
+    const question = questions[0]![0]!;
+    await row(question).locator("summary").click();
+    await inRow(question, "Start thread").click();
+    await expect(octave.page.locator(".focus-tabs button")).toHaveCount(2);
+    await octave.finishLatest(4);
+    await expect(octave.page.getByTestId("thread").getByTestId("reply-text").last()).toContainText("nothing left this computer");
+    await expect(button(octave, "Finish thread")).toHaveCount(0);
+    const brief = await saved();
+    const outcomes = brief.plan!.outcomes.map((outcome, i) => i ? outcome : { ...outcome, document: documentOf([questions[0]![1]!]) });
+    expect((await save({ ...brief, plan: { ...brief.plan!, outcomes } })).status).toBe("accepted");
+    await expect(button(octave, "Finish thread")).toBeVisible();
+    await expect(count()).toHaveAccessibleName("1 open question");
+    await octave.page.screenshot({ path: "test-reports/screenshots/brief-questions-thread.png", animations: "disabled" });
+    await button(octave, "Finish thread").click();
+    await expect(octave.page.locator(".thread-digest")).toContainText("Finished");
+  });
+
+  await test.step("everything holds after a restart", async () => {
+    const before = await documents();
+    await octave.app.close();
+    octave = await lab.open("brief-questions");
+    await openDiagnostics(octave);
+    await expect(count()).toHaveAccessibleName("1 open question");
+    expect(await documents()).toEqual(before);
+    await count().click();
+    await expect(list().getByRole("heading")).toHaveText([`${titles[0]}1`]);
   });
 });
