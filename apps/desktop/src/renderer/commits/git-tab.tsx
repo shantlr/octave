@@ -1,3 +1,4 @@
+import { Checkbox } from "../controls.tsx";
 import { commitDetailsWidths, type Commit, type CommitBranch, type ProjectRepository } from "@octave/contracts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -108,7 +109,7 @@ function Repository({ projectId, repositoryId, hidesRemotes, onHideRemotes, tool
       {toolbar && createPortal(
         <>
           <div className="commit-tools">
-            <label className="hide-remotes"><input type="checkbox" checked={hidesRemotes} onChange={(event) => hideRemotes(event.target.checked)} />Hide remotes</label>
+            <label className="hide-remotes"><Checkbox checked={hidesRemotes} onChange={(event) => hideRemotes(event.target.checked)} />Hide remotes</label>
             <BranchFilter branches={branches} value={ref} onChange={filter} />
             <button type="button" className="fetch" disabled={isFetching || !history?.hasRemote} title={history && !history.hasRemote ? "This repository has no remote" : lastFetch ?? "Fetching remote updates"} onClick={fetch}>{isFetching && history?.hasRemote !== false ? "Fetching…" : "Fetch"}</button>
           </div>

@@ -1,6 +1,6 @@
 import { recordMerge, resolveConflict, explainResolution } from "./conflicts.ts";
 import { branchNameOf, type CompletionResults, type MergePreview } from "@octave/contracts";
-import { Icon } from "../controls.tsx";
+import { Checkbox, Icon } from "../controls.tsx";
 import { useId, useRef, useState } from "react";
 import { CommitConfirmation } from "./commit-confirmation.tsx";
 import { SquashConfirmation } from "./squash-confirmation.tsx";
@@ -74,7 +74,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
 
   const cleanup = showCleanup && (
     <label className="cleanup" title="The discussion is kept.">
-      <input type="checkbox" checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish(box.checked)} /> Remove the worktree after a merge
+      <Checkbox checked={removesCheckout} disabled={isOff} onChange={({ target: box }) => setWish(box.checked)} /> Remove the worktree after a merge
     </label>
   );
 

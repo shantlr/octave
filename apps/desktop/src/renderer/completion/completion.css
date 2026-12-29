@@ -55,7 +55,6 @@
 .completion .blocked small { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .completion .blocked small code { min-width: 0; overflow: hidden; text-overflow: ellipsis; user-select: all; }
 .completion .cleanup { margin-left: auto; display: flex; align-items: center; gap: 7px; color: var(--sub); font-size: 12px; }
-.completion input[type="checkbox"], .delivery input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .completion .loss { color: var(--warning); }
 
 .outcome { flex: none; width: min(810px, 100% - 48px); margin: 0 auto 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-size: 13px; }

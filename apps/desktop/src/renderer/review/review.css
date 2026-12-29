@@ -75,9 +75,9 @@
 .review .file-row .file[aria-current="true"] > svg { color: inherit; }
 .review .tree .round-checkbox { position: absolute; z-index: 1; inset: 0 auto 0 var(--indent); width: 25px; padding: 0; justify-content: center; opacity: 0; transition: none; }
 .review .file-row:is(:hover, :focus-within) .round-checkbox,
-.review .round-checkbox[aria-checked="true"] { opacity: 1; }
+.review .round-checkbox:has(:checked) { opacity: 1; }
 .review .file-row:is(:hover, :focus-within) .round-checkbox + .file > svg,
-.review .round-checkbox[aria-checked="true"] + .file > svg { visibility: hidden; }
+.review .round-checkbox:has(:checked) + .file > svg { visibility: hidden; }
 @media (hover: none) {
   .review .tree > ul { --row: 32px; }
   .review .tree .round-checkbox { opacity: 1; }

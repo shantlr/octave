@@ -1,3 +1,4 @@
+import { Checkbox } from "../controls.tsx";
 import { branchNameOf, type MergeMethod, type RepositoryDelivery } from "@octave/contracts";
 import { useState } from "react";
 import { useBase } from "../implementation/use-base.ts";
@@ -30,7 +31,7 @@ export function DeliveryFields({ repositoryId, name, delivery, onChange }: { rep
         />
         {isMissing && <p role="alert">The local branch {branchNameOf(targetRef)} is unavailable as a destination. Choose another one.</p>}
         <label>
-          <input type="checkbox" checked={removesCheckout} onChange={({ target }) => onChange({ ...delivery, removesCheckout: target.checked })} /> Remove the worktree after a merge
+          <Checkbox checked={removesCheckout} onChange={({ target }) => onChange({ ...delivery, removesCheckout: target.checked })} /> Remove the worktree after a merge
         </label>
         <p>
           {mode === "manual" ? "You merge by hand, for example with a pull request. Octave changes nothing in the branch." : `Octave merges into this branch on your computer when you say so. It never pushes. ${method === "squash" ? "The branch gets one commit, with a message that you review first." : "The branch gets every commit of the implementation."}`} New implementations start from this branch. The ones that have started keep their destination.

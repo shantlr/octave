@@ -25,6 +25,7 @@ const paths = {
   phone: "M4.7 1.3h6.6q.7 0 .7.7v12q0 .7-.7.7H4.7Q4 14.7 4 14V2q0-.7.7-.7M7.3 12.4h1.4",
   mockup: "M3.5 2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 2v12",
   file: "M9 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V6L9 1.5ZM9 2v4h4",
+  minus: "M3 8h10",
   check: "m3.5 8.5 3 3 6-7",
   changes: "M4 1.5h8A1.5 1.5 0 0 1 13.5 3v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13V3A1.5 1.5 0 0 1 4 1.5M6.5 5.5h3M8 4v3M6.5 10.5h3",
   send: "M8 13V3M3.5 7.5 8 3l4.5 4.5",
@@ -57,19 +58,17 @@ export function Icon({ name }: { name: keyof typeof paths }) {
   );
 }
 
-interface CheckboxProps {
-  label: string;
-  checked: boolean;
-  onChange: () => void;
-  disabled?: boolean;
-  title?: string;
+interface CheckboxProps extends Pick<React.ComponentProps<"input">, "checked" | "onChange" | "disabled" | "required" | "title"> {
+  label?: string;
+  indeterminate?: boolean;
 }
 
-export function Checkbox({ label, checked, onChange, disabled, title }: CheckboxProps) {
+export function Checkbox({ label, indeterminate = false, ...props }: CheckboxProps) {
   return (
-    <button type="button" className="round-checkbox" role="checkbox" aria-label={label} aria-checked={checked} disabled={disabled} title={title} onClick={onChange}>
-      <span><Icon name="check" /></span>
-    </button>
+    <span className="round-checkbox">
+      <input type="checkbox" aria-label={label} {...props} ref={box => { if (box) box.indeterminate = indeterminate; }} />
+      <Icon name={indeterminate ? "minus" : "check"} />
+    </span>
   );
 }
 

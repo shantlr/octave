@@ -279,7 +279,7 @@ test("notes start a discussion once, stay after it closes, and start a new one a
   await test.step("several notes go into one new discussion, also with two clicks", async () => {
     const voice = page.getByRole("checkbox", { name: "Select Voice commands" });
     await voice.focus();
-    await expect(voice).toHaveCSS("opacity", "1");
+    await expect(voice.locator("..")).toHaveCSS("opacity", "1");
     await voice.press("Space");
     await expect(voice).toBeChecked();
     await expect(note(octave)).toHaveValue("Phone approvals\n\nOnly when an agent is blocked.");

@@ -1,3 +1,4 @@
+import { Checkbox } from "../controls.tsx";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { matchesSearch, type IdeaSuggestion, type Project } from "@octave/contracts";
 import { useState } from "react";
@@ -106,7 +107,7 @@ function Row({ suggestion, isChosen, disabled, workspace, onChoose, onDismiss, o
   return (
     <li className="suggestion" aria-label={text}>
       <label>
-        <input type="checkbox" checked={isChosen} disabled={disabled} onChange={onChoose} />
+        <Checkbox checked={isChosen} disabled={disabled} onChange={onChoose} />
         <span>{text}</span>
       </label>
       <button type="button" className="quiet" aria-label={`Dismiss ${text}`} disabled={disabled} onClick={onDismiss}>

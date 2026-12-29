@@ -1,3 +1,4 @@
+import { Checkbox } from "../controls.tsx";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { ideaTitle, type Discussion } from "@octave/contracts";
 import { notesAround } from "../ideas/ideas-state.ts";
@@ -14,7 +15,7 @@ export function DraftNotes({ discussion, workspace, includedNoteIds, onInclude }
       </legend>
       {notes.map(({ id, text }) => (
         <label key={id}>
-          <input type="checkbox" checked={includedNoteIds.includes(id)} onChange={({ target }) => onInclude(target.checked ? [...includedNoteIds, id] : includedNoteIds.filter((other) => other !== id))} />
+          <Checkbox checked={includedNoteIds.includes(id)} onChange={({ target }) => onInclude(target.checked ? [...includedNoteIds, id] : includedNoteIds.filter((other) => other !== id))} />
           <span>{ideaTitle(text)}</span>
         </label>
       ))}

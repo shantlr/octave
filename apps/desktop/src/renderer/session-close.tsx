@@ -2,7 +2,7 @@ import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import type { Discussion } from "@octave/contracts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
+import { Checkbox, Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
 import { ariaKeys, closeKey, isMac, label, noteKey, send } from "./shortcuts.ts";
 
 export async function closeSession(id: string, childIds: string[] = []) {
@@ -121,7 +121,7 @@ function CloseDialog({ selection, setSelection, stopped, error, dismiss, close }
         <h3>Also close</h3>
         {selection.children.map(child => (
           <label key={child.id}>
-            <input type="checkbox" disabled={busy.has(child.id)} checked={selected.includes(child.id)} onChange={event => {
+            <Checkbox disabled={busy.has(child.id)} checked={selected.includes(child.id)} onChange={event => {
               const checked = new Set(selection.checked);
               if (event.target.checked) checked.add(child.id);
               else checked.delete(child.id);

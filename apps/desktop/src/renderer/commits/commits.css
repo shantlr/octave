@@ -10,7 +10,6 @@
 
 .commit-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px 9px; font-size: 13px; }
 .hide-remotes { display: inline-flex; align-items: center; gap: 6px; padding: 6px 3px; white-space: nowrap; color: #53566e; cursor: pointer; }
-.hide-remotes input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .branch-trigger, .fetch { height: 33px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #dedfeb; background: var(--paper); color: #32324a; }
 .branch-trigger { max-width: min(210px, 46vw); }
 .branch-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

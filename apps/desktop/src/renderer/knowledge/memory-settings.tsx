@@ -1,3 +1,4 @@
+import { Checkbox } from "../controls.tsx";
 import type { WorkspaceData } from "../workspace-state.ts";
 import type { BackgroundRequest, BackgroundSkip, MemorySettings, MemoryUsage } from "@octave/contracts";
 import { useEffect, useState } from "react";
@@ -64,7 +65,7 @@ export function MemorySettingsPage({ workspace, memoryVersion, disabled }: { wor
       <h2>Memory</h2>
       <p className="lead">For all projects. What Octave knows already stays and goes along with messages, whatever you choose here.</p>
       <label className="notification-option">
-        <input type="checkbox" disabled={disabled} checked={isCapturing} onChange={({ target }) => void save({ isCapturing: target.checked })} />
+        <Checkbox disabled={disabled} checked={isCapturing} onChange={({ target }) => void save({ isCapturing: target.checked })} />
         <span>
           Remember what I settle
           <small>While an agent replies, it can report decisions and preferences from your messages. Messages you send while this is off are never read later.</small>

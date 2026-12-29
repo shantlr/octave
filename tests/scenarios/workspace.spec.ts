@@ -1613,13 +1613,20 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
   await octave.screenshot("bulk-children-cleared");
   await everything.check();
   await confirmation.getByRole("button", { name: "Review" }).click();
-  await expect(confirmation.getByRole("checkbox", { name: "Verify 1 Working" })).toBeDisabled();
+  const runningChild = confirmation.getByRole("checkbox", { name: "Verify 1 Working" });
+  await expect(runningChild).toBeDisabled();
+  await confirmation.getByText("Verify 1", { exact: true }).click({ force: true });
+  await expect(runningChild).not.toBeChecked();
   await octave.screenshot("bulk-children-review");
   await confirmation.getByRole("checkbox", { name: "Update 2 Open", exact: true }).uncheck();
   await expect(total).toHaveText("Close 144 sessions");
   await expect(confirmation).toContainText("Include 94 of 95 children");
-  expect(await everything.evaluate(box => box.indeterminate)).toBe(true);
+  await expect(everything).toMatchAriaSnapshot('- checkbox "Include 94 of 95 children" [checked=mixed]');
   await octave.screenshot("bulk-children-excluded");
+  await everything.press("Space");
+  await expect(everything).toBeChecked();
+  await expect(total).toHaveText("Close 145 sessions");
+  await confirmation.getByRole("checkbox", { name: "Update 2 Open", exact: true }).uncheck();
   for (const [width, height] of [[1340, 840], [760, 480], [760, 420]] as const) {
     await page.setViewportSize({ width, height });
     await confirmation.getByRole("checkbox", { name: "Update 50 Open" }).scrollIntoViewIfNeeded();

@@ -2,7 +2,7 @@ import type { WorkspaceData } from "./workspace-state.ts";
 import { send, ariaKeys } from "./shortcuts.ts";
 import { briefFileName, briefSections, maxMessageLength, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
-import { Dialog, Icon } from "./controls.tsx";
+import { Checkbox, Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
 import { CompactHandoff } from "./handoff/compact.tsx";
 import { currentHandoff } from "./handoff/current.ts";
@@ -267,7 +267,7 @@ function DecisionRow({ decision, isIncluded, onInclude, onEdit }: { decision: De
   return (
     <div className="decision-row">
       <label>
-        <input type="checkbox" checked={isIncluded} onChange={({ target }) => onInclude(target.checked)} />
+        <Checkbox checked={isIncluded} onChange={({ target }) => onInclude(target.checked)} />
         <span>{decision.text}</span>
       </label>
       <button className="quiet" aria-label={`Edit decision: ${decision.text}`} onClick={onEdit}>

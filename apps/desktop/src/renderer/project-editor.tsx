@@ -2,7 +2,7 @@ import type { WorkspaceData } from "./workspace-state.ts";
 import { maxTitleLength, projectColors, type Discussion, type Project } from "@octave/contracts";
 import { useState } from "react";
 import { AgentFields, describeAgent } from "./agent-choice.tsx";
-import { Dialog, Tile } from "./controls.tsx";
+import { Checkbox, Dialog, Tile } from "./controls.tsx";
 import { RepositoriesField, type RepositoryChoice } from "./review/repositories-field.tsx";
 
 const palette = {
@@ -115,7 +115,7 @@ export function LinksDialog({ discussion, projects, problem, onSave, onClose }: 
           {others.map((project) => (
             <div key={project.id} role="group" aria-label={project.name}>
               <label>
-                <input type="checkbox" checked={linked.includes(project.id)} onChange={({ target }) => {
+                <Checkbox checked={linked.includes(project.id)} onChange={({ target }) => {
                   setLinked(target.checked ? [...linked, project.id] : linked.filter((id) => id !== project.id));
                   if (!target.checked) setResearch(research.filter((id) => id !== project.id));
                 }} />
@@ -124,7 +124,7 @@ export function LinksDialog({ discussion, projects, problem, onSave, onClose }: 
               </label>
               {linked.includes(project.id) && (
                 <label className="research-access">
-                  <input type="checkbox" checked={research.includes(project.id)} onChange={({ target }) => setResearch(target.checked ? [...research, project.id] : research.filter((id) => id !== project.id))} />
+                  <Checkbox checked={research.includes(project.id)} onChange={({ target }) => setResearch(target.checked ? [...research, project.id] : research.filter((id) => id !== project.id))} />
                   Allow repository research
                 </label>
               )}

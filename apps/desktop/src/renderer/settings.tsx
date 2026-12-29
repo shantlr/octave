@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { resolveAgent, type NotificationSettings, type AgentDefault, type Discussion, type Project } from "@octave/contracts";
 import { describeAgent } from "./agent-choice.tsx";
 import { AgentSettingsPage } from "./agent-settings.tsx";
-import { Dialog, Icon, Tile } from "./controls.tsx";
+import { Checkbox, Dialog, Icon, Tile } from "./controls.tsx";
 import { MemorySettingsPage } from "./knowledge/memory-settings.tsx";
 import { StorageSettingsPage } from "./storage-settings.tsx";
 import { isUpdateAvailable, shortRevision } from "./updates/update-words.ts";
@@ -103,11 +103,11 @@ function Notifications() {
       {settings && (
         <>
           <label className="notification-option">
-            <input type="checkbox" disabled={saving} checked={settings.completed} onChange={(event) => void change({ ...settings, completed: event.target.checked })} />
+            <Checkbox disabled={saving} checked={settings.completed} onChange={(event) => void change({ ...settings, completed: event.target.checked })} />
             <span>Work completed<small>An agent finishes a reply or drafts a brief.</small></span>
           </label>
           <label className="notification-option">
-            <input type="checkbox" disabled={saving} checked={settings.attention} onChange={(event) => void change({ ...settings, attention: event.target.checked })} />
+            <Checkbox disabled={saving} checked={settings.attention} onChange={(event) => void change({ ...settings, attention: event.target.checked })} />
             <span>Needs attention<small>An agent asks for permission, work fails, or setup needs a decision.</small></span>
           </label>
         </>

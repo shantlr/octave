@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { planBulkClose, type BulkClosePlan } from "./bulk-close.ts";
-import { Dialog } from "./controls.tsx";
+import { Checkbox, Dialog } from "./controls.tsx";
 import { sessionStatus } from "./session-status.ts";
 import { ariaKeys, label, send } from "./shortcuts.ts";
 import { useWorkspaceStore } from "./workspace.ts";
@@ -43,9 +43,8 @@ export function BulkCloseDialog({ selected, stopped, onCancel, onConfirm }: {
       {idle.length > 0 && <>
         <div className="bulk-children">
           <label>
-            <input
-              type="checkbox"
-              ref={box => { if (box) box.indeterminate = isPartial; }}
+            <Checkbox
+              indeterminate={isPartial}
               checked={included.size === idle.length}
               onChange={event => setChecked(new Set(event.target.checked ? idle.map(({ id }) => id) : []))}
             />
@@ -61,7 +60,7 @@ export function BulkCloseDialog({ selected, stopped, onCancel, onConfirm }: {
               <h3>{session.title}</h3>
               {children.map(({ id, title }) => (
                 <label key={id}>
-                  <input type="checkbox" disabled={busy.has(id)} checked={included.has(id)} onChange={event => {
+                  <Checkbox disabled={busy.has(id)} checked={included.has(id)} onChange={event => {
                     const next = new Set(checked);
                     if (event.target.checked) next.add(id);
                     else next.delete(id);
