@@ -24,6 +24,9 @@ const branch = (page: Page, name: string) => page.getByRole("button", { name: `B
 const fetchButton = (page: Page) => page.locator(".fetch");
 const details = (page: Page) => page.getByRole("complementary", { name: "Commit details" });
 
+const listEnd = (page: Page) => page.locator(".history-end");
+const scrollTo = (page: Page, place: number | "end") => page.locator(".commit-list").evaluate((list, top) => list.scrollTo(0, top === "end" ? list.scrollHeight : top), place);
+
 async function expectFullWidth(page: Page) {
   const [list, whole] = [(await page.locator(".commit-list").boundingBox())!, (await page.locator(".project-page").boundingBox())!];
   expect([list.x, list.width]).toEqual([whole.x, whole.width]);
@@ -286,10 +289,193 @@ test("a long history comes in steps, and a commit with many branches still names
   // Only the list scrolls.
   const scrolls = (selector: string) => page.locator(selector).evaluate((element) => element.scrollHeight > element.clientHeight);
   expect([await scrolls(".commit-list"), await scrolls(".project-page")]).toEqual([true, false]);
-  await page.getByRole("button", { name: "Show older commits" }).click();
+  await scrollTo(page, "end");
   await expect(subjects(page)).toHaveCount(count);
-  await expect(page.getByRole("button", { name: "Show older commits" })).toHaveCount(0);
+  await expect(listEnd(page)).toHaveText("Beginning of history");
   await expectNothingClipped(page);
+  await octave.quit();
+});
+
+test("scrolling near the end loads older commits once, in place, and never for another branch or repository", async ({ lab }) => {
+  const root = join(lab.root, "orchard-archive");
+  const other = join(lab.root, "orchard-ledger");
+  const count = 1000;
+  for (const [path, name] of [[root, "step"], [other, "entry"]] as const) {
+    git(lab.root, "init", "--quiet", "--initial-branch=main", path);
+    const commits = Array.from({ length: count }, (_, index) => ({ id: `${name}-${index}`, parents: index ? [`${name}-${index - 1}`] : [], age: (count - index) * 60 }));
+    writeHistory(path, commits, { "refs/heads/main": `${name}-${count - 1}`, "refs/heads/old": `${name}-499` });
+  }
+  const octave = await lab.open("git-scroll");
+  const { page } = octave;
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1194, 760));
+  await addRepositories(octave, root, other);
+  // Notes every question for commits. It can hold their answers, or let them fail.
+  await octave.app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...input: unknown[]) => Promise<unknown>> })._invokeHandlers;
+    const original = handlers.get("octave:command")!;
+    const control = { limits: [] as number[], fails: false, gate: Promise.resolve(), release: () => {} };
+    Object.assign(globalThis, { control });
+    handlers.set("octave:command", async (...input) => {
+      const command = input[1] as { type: string; limit: number };
+      if (command.type !== "commits.list") return original(...input);
+      control.limits.push(command.limit);
+      const { fails } = control;
+      await control.gate;
+      return fails ? { status: "rejected", reason: "failed" } : original(...input);
+    });
+  });
+  type Control = { limits: number[]; fails: boolean; gate: Promise<void>; release(): void };
+  const hold = () => octave.app.evaluate(() => {
+    const { control } = globalThis as unknown as { control: Control };
+    control.limits = [];
+    control.gate = new Promise((resolve) => { control.release = resolve; });
+  });
+  const release = () => octave.app.evaluate(() => (globalThis as unknown as { control: Control }).control.release());
+  const setFails = (fails: boolean) => octave.app.evaluate((_, value) => { (globalThis as unknown as { control: Control }).control.fails = value; }, fails);
+  const limits = () => octave.app.evaluate(() => (globalThis as unknown as { control: Control }).control.limits);
+  const top = () => page.locator(".commit-list").evaluate((list) => list.scrollTop);
+  /** Two frames later, a position near the end has been noticed. */
+  const settle = () => page.evaluate(() => new Promise<void>((resolve) => { const frame = (globalThis as unknown as { requestAnimationFrame(next: () => void): void }).requestAnimationFrame; frame(() => frame(() => resolve())); }));
+  const chooseBranch = async (name: string) => {
+    await page.getByRole("button", { name: "Choose branch" }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+
+  await page.getByRole("button", { name: "Octave", exact: true }).click();
+  await tab(page, "Git").click();
+  await expect(subjects(page)).toHaveCount(300);
+  await expect(fetchButton(page)).toHaveText("Fetch");
+  await expect(listEnd(page)).toHaveText("");
+
+  await test.step("rapid scrolling asks once, and the view and the selected commit stay", async () => {
+    await hold();
+    await scrollTo(page, 5000);
+    await settle();
+    expect(await limits()).toEqual([]);
+    await scrollTo(page, "end");
+    await expect(listEnd(page)).toHaveText("Loading older commits…");
+    for (let turn = 0; turn < 6; turn += 1) {
+      await scrollTo(page, turn % 2 ? "end" : 4000);
+      await settle();
+    }
+    await row(page, "step-702").locator(".subject").click();
+    await expect(details(page).getByRole("heading", { level: 3 })).toHaveText("step-702");
+    await octave.screenshot("git-15-loading-older");
+    const [before, place] = [await top(), (await row(page, "step-702").boundingBox())!];
+    expect(await limits()).toEqual([600]);
+    await release();
+    await expect(subjects(page)).toHaveCount(600);
+    await settle();
+    expect(await top()).toBe(before);
+    expect(await row(page, "step-702").boundingBox()).toEqual(place);
+    await expect(row(page, "step-702")).toHaveAttribute("data-selected", "true");
+    await expect(details(page).getByRole("heading", { level: 3 })).toHaveText("step-702");
+    await expect(listEnd(page)).toHaveText("");
+    expect(await limits()).toEqual([600]);
+    await octave.screenshot("git-16-older-loaded");
+  });
+
+  await test.step("a failed step waits for the next time that the end comes near", async () => {
+    await hold();
+    await release();
+    await setFails(true);
+    await scrollTo(page, "end");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await settle();
+    expect(await limits()).toEqual([900]);
+    await expect(subjects(page)).toHaveCount(600);
+    await setFails(false);
+    await scrollTo(page, 4000);
+    await settle();
+    await scrollTo(page, "end");
+    await expect(subjects(page)).toHaveCount(900);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(await limits()).toEqual([900, 900]);
+  });
+
+  await test.step("nothing is asked beyond the first commit", async () => {
+    await scrollTo(page, "end");
+    await expect(subjects(page)).toHaveCount(count);
+    await expect(listEnd(page)).toHaveText("Beginning of history");
+    await hold();
+    await release();
+    await scrollTo(page, 0);
+    await settle();
+    await scrollTo(page, "end");
+    await settle();
+    expect(await limits()).toEqual([]);
+    await octave.screenshot("git-17-beginning");
+  });
+
+  await test.step("Fetch works beside it, and keeps what was loaded", async () => {
+    await expect(fetchButton(page)).toBeDisabled();
+    git(root, "remote", "add", "origin", other);
+    await tab(page, "History").click();
+    await tab(page, "Git").click();
+    await expect(fetchButton(page)).toHaveText("Fetch");
+    await expect(fetchButton(page)).toBeEnabled();
+    await page.getByRole("checkbox", { name: "Hide remotes" }).check();
+    await expect(subjects(page).first()).toHaveText("step-999");
+    await scrollTo(page, "end");
+    await expect(subjects(page)).toHaveCount(600);
+    await row(page, "step-650").locator(".subject").click();
+    const place = await top();
+    writeHistory(other, [{ id: "entry-new", age: 1 }], { "refs/heads/extra": "entry-new" });
+    await fetchButton(page).click();
+    await expect.poll(() => git(root, "for-each-ref", "refs/remotes/origin/extra")).not.toBe("");
+    await expect(fetchButton(page)).toHaveText("Fetch");
+    await settle();
+    expect(await top()).toBe(place);
+    await expect(subjects(page)).toHaveCount(600);
+    await expect(row(page, "step-650")).toHaveAttribute("data-selected", "true");
+    await page.getByRole("button", { name: "Close details" }).click();
+  });
+
+  await test.step("a late answer never reaches another branch", async () => {
+    await hold();
+    await scrollTo(page, "end");
+    await expect(listEnd(page)).toHaveText("Loading older commits…");
+    await chooseBranch("old");
+    await expect.poll(limits).toEqual([900, 300]);
+    await expect(listEnd(page)).toHaveText("");
+    await scrollTo(page, 0);
+    await settle();
+    await scrollTo(page, "end");
+    await settle();
+    expect(await limits()).toEqual([900, 300]);
+    await release();
+    await expect(subjects(page).first()).toHaveText("step-499");
+    await expect(subjects(page)).toHaveCount(300);
+    expect(await top()).toBe(0);
+    await scrollTo(page, "end");
+    await expect(subjects(page)).toHaveCount(500);
+    await expect(listEnd(page)).toHaveText("Beginning of history");
+  });
+
+  await test.step("a late answer never reaches another repository", async () => {
+    await chooseBranch("All branches");
+    await expect(subjects(page).first()).toHaveText("step-999");
+    await expect(subjects(page)).toHaveCount(300);
+    await hold();
+    await scrollTo(page, "end");
+    await expect(listEnd(page)).toHaveText("Loading older commits…");
+    await page.getByRole("radiogroup", { name: "Repository" }).getByText("orchard-ledger", { exact: true }).click();
+    await expect(subjects(page)).toHaveCount(0);
+    await release();
+    await expect(subjects(page)).toHaveCount(300);
+    expect((await subjects(page).allTextContents()).every((text) => text.startsWith("entry-"))).toBe(true);
+    expect(await top()).toBe(0);
+  });
+
+  await test.step("a small window keeps the end centered below the list", async () => {
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(760, 700));
+    await hold();
+    await scrollTo(page, "end");
+    await expect(listEnd(page)).toHaveText("Loading older commits…");
+    await octave.screenshot("git-18-narrow-loading");
+    await release();
+    await expect(subjects(page)).toHaveCount(600);
+  });
   await octave.quit();
 });
 

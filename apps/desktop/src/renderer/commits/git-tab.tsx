@@ -1,6 +1,6 @@
 import { Checkbox } from "../controls.tsx";
 import { commitDetailsWidths, type Commit, type CommitBranch, type ProjectRepository } from "@octave/contracts";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ResizeHandle } from "../resize-handle.tsx";
 import { repositoryProblems } from "../review/review-text.ts";
@@ -51,6 +51,8 @@ export function GitTab({ projectId, repositories, toolbar, ...size }: GitTabProp
   );
 }
 
+/** How many pixels below the visible commits the end of the list begins to count as near. */
+const nearEnd = 160;
 const noBranches: CommitBranch[] = [];
 
 interface RepositoryProps extends DetailsSize {
@@ -62,12 +64,13 @@ interface RepositoryProps extends DetailsSize {
 }
 
 function Repository({ projectId, repositoryId, hidesRemotes, onHideRemotes, toolbar, ...size }: RepositoryProps) {
-  const { history, shownRef, loadedAt, problem, ref, isFetching, fetchFailed, choose, loadMore, fetch } = useCommits(projectId, repositoryId, hidesRemotes);
+  const { history, shownRef, loadedAt, problem, ref, isFetching, fetchFailed, isLoadingMore, choose, loadMore, fetch } = useCommits(projectId, repositoryId, hidesRemotes);
   const [selected, setSelected] = useState<string>();
   const [trace, setTrace] = useState<string | null>(null);
   const now = useNow(loadedAt);
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLParagraphElement>(null);
   const all = history?.branches ?? noBranches;
   const branches = useMemo(() => all.filter(({ isRemote }) => !isRemote || !hidesRemotes), [all, hidesRemotes]);
   // The details stay open until they are closed. When their commit leaves the list, they show the first one.
@@ -83,6 +86,17 @@ function Repository({ projectId, repositoryId, hidesRemotes, onHideRemotes, tool
   useLayoutEffect(() => {
     list.current?.scrollTo(0, 0);
   }, [shownRef]);
+
+  const loadNext = useEffectEvent(loadMore);
+  // Watching anew after each answer also notices an end that is still near. After a failure, only scrolling back to it asks again.
+  useEffect(() => {
+    if (!history?.hasMore || !end.current) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.at(-1)!.isIntersecting) loadNext();
+    }, { root: list.current, rootMargin: `0px 0px ${nearEnd}px` });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [history]);
 
   const close = () => {
     const row = list.current?.querySelector<HTMLElement>("[data-selected] .subject");
@@ -139,7 +153,7 @@ function Repository({ projectId, repositoryId, hidesRemotes, onHideRemotes, tool
                 </>
               )}
             />
-            {history.hasMore && <button type="button" className="older-commits" onClick={loadMore}>Show older commits</button>}
+            <p className="history-end" role="status" ref={end}>{isLoadingMore ? "Loading older commits…" : history.hasMore ? "" : "Beginning of history"}</p>
           </div>
           {commit && <DetailsPane box={box} projectId={projectId} repositoryId={repositoryId} commit={commit} now={now} onClose={close} {...size} />}
         </div>

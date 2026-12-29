@@ -50,8 +50,8 @@
 .commit-box code { font-size: 12px; color: var(--sub); }
 .commit-box aside code { display: block; line-height: 1.85; }
 .commit-list { min-width: 0; min-height: 0; overflow: auto; padding-top: 10px; }
-.older-commits { display: block; margin: 10px auto; padding: 6px 12px; font-size: 13px; font-weight: 550; color: var(--accent); }
-.older-commits:hover { background: var(--bubble); }
+/* Its height never changes, so its text moves no commit. It stays in view when a wide graph scrolls sideways. */
+.history-end { position: sticky; left: 0; display: grid; place-items: center; height: 42px; margin: 0; font-size: 12px; color: var(--sub); }
 
 .commit-graph { --start: var(--inset); position: relative; min-width: calc(var(--start) + var(--gutter) + 300px); }
 .commit-graph ol { margin: 0; padding: 0; list-style: none; }

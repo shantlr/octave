@@ -1,4 +1,4 @@
-import { commitPage, type CommitHistory, type CommitQuery, type CommitsResults } from "@octave/contracts";
+import { commitPage, maxCommits, type CommitHistory, type CommitQuery, type CommitsResults } from "@octave/contracts";
 import { useEffect, useState } from "react";
 
 type Problem = Exclude<Extract<CommitsResults["commits.list"], { status: "rejected" }>["reason"], "unknown-branch">;
@@ -6,6 +6,8 @@ type Problem = Exclude<Extract<CommitsResults["commits.list"], { status: "reject
 interface Loaded {
   /** The branch that this history was asked for, which can still be the one before. */
   shownRef: string | null;
+  /** How many commits this answer could have. */
+  limit: number;
   history: CommitHistory;
   loadedAt: number;
 }
@@ -30,7 +32,7 @@ export function useCommits(projectId: string, repositoryId: string, hidesRemotes
     void window.octave.commits.list(projectId, repositoryId, query).catch(() => ({ status: "rejected", reason: "failed" }) as const).then((result) => {
       if (!isCurrent) return;
       if (result.status === "loaded") {
-        setLoaded({ shownRef: ref, history: result.history, loadedAt: Date.now() });
+        setLoaded({ shownRef: ref, limit, history: result.history, loadedAt: Date.now() });
         setProblem(undefined);
       } else if (result.reason === "unknown-branch") setRef(null);
       else setProblem(result.reason);
@@ -56,8 +58,23 @@ export function useCommits(projectId: string, repositoryId: string, hidesRemotes
     };
   }, [projectId, repositoryId, fetchCount]);
 
+  // While another branch loads, the list on screen belongs to the one before.
+  const isLatest = loaded !== undefined && loaded.shownRef === ref;
+
+  /** One step beyond the commits on screen, so asking again before the answer changes nothing. */
+  const loadMore = () => {
+    if (!isLatest || !loaded.history.hasMore || loaded.limit >= maxCommits) return;
+    setLimit(Math.min(loaded.limit + commitPage, maxCommits));
+    if (!problem) return;
+    setProblem(undefined);
+    setVersion((previous) => previous + 1);
+  };
+
   return {
-    ...loaded,
+    shownRef: loaded?.shownRef,
+    history: loaded?.history,
+    loadedAt: loaded?.loadedAt,
+    isLoadingMore: isLatest && limit > loaded.limit && !problem,
     problem,
     ref,
     isFetching,
@@ -67,7 +84,7 @@ export function useCommits(projectId: string, repositoryId: string, hidesRemotes
       setRef(next);
       setLimit(commitPage);
     },
-    loadMore: () => setLimit((previous) => previous + commitPage),
+    loadMore,
     fetch: () => setFetchCount((previous) => previous + 1),
   };
 }

@@ -86,7 +86,8 @@ export interface CommitsBridge {
 
 /** How many commits one step loads. */
 export const commitPage = 300;
-const maxCommits = 100_000;
+/** The most that one question can ask for. */
+export const maxCommits = 100_000;
 const maxRefLength = 1000;
 
 const commands: readonly string[] = ["commits.list", "commits.files", "commits.fetch"] satisfies CommitsCommand["type"][];
