@@ -55,7 +55,10 @@ export class DiscussionTitle {
     return reply;
   }
 
-  finish() {
-    return this.#pending.trimStart().startsWith(marker) ? "" : this.#pending;
+  finishMessage() {
+    const tail = this.#pending.trimStart().startsWith(marker) ? "" : this.#pending;
+    this.#pending = "";
+    this.#state = "header";
+    return tail;
   }
 }
