@@ -45,7 +45,7 @@ function write(octave: Instance, pages: { path: string; html: string; title: str
 
 const openStudio = (octave: Instance) => octave.page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
 
-/** Three pages of the sample agent on the canvas. */
+/** Pages of the sample agent on the canvas. */
 async function withPages(octave: Instance, pages: Parameters<typeof write>[1]) {
   await resize(octave, 1600, 900);
   await octave.row("Octave", "Agent diagnostics").click();
@@ -54,7 +54,7 @@ async function withPages(octave: Instance, pages: Parameters<typeof write>[1]) {
   await octave.message.press("ControlOrMeta+Enter");
   await expect.poll(() => octave.page.evaluate((id) => (globalThis as unknown as Window).octave.getWorkspace().then(({ runs }) => runs.some((run) => run.discussionId === id && run.status === "streaming")), fixtureIds.diagnostics)).toBe(true);
   await octave.finishLatest(4);
-  await expect.poll(async () => (await designs(octave)).revisions.length).toBe(3);
+  await expect.poll(async () => (await designs(octave)).revisions.length).toBe(pages.length);
   await openStudio(octave);
   await paneSettled(octave.page);
 }
@@ -65,6 +65,41 @@ async function fitAll(octave: Instance) {
   await expect.poll(() => studio(octave).locator(".canvas-tree").evaluate((tree) => tree.getAnimations().length)).toBe(0);
   await octave.page.waitForTimeout(250);
 }
+
+test("set-aside tabs stay struck through in place until brought back", async ({ lab }) => {
+  const octave = await lab.open("aside-tabs");
+  await withPages(octave, [
+    ...separatePages,
+    { ...separatePages[0]!, path: "a-wide/v2", parent: "a-wide/v1", title: "Wide second" },
+    { ...separatePages[0]!, path: "a-wide/v3", parent: "a-wide/v2", title: "Wide third" },
+    { ...separatePages[1]!, path: "d-list/v1", title: "List" },
+  ]);
+  await fitAll(octave);
+  await inStudio(octave, "Set aside B1").click();
+  await inStudio(octave, "Set aside C1").click();
+  await openCard(octave, "D1");
+  const tabs = studio(octave).getByRole("navigation", { name: "Design versions" }).getByRole("button");
+  const order = ["A1", "A2", "A3", "B1", "C1", "D1"];
+  await expect(tabs).toHaveText(order);
+  await expect(tab(octave, "D1")).toHaveAttribute("aria-current", "true");
+  const selectedColor = await tab(octave, "D1").evaluate((button) => (globalThis as any).getComputedStyle(button).color as string);
+  const b = tab(octave, "B1, set aside");
+  const c = tab(octave, "C1, set aside");
+  await expect(b).toHaveCSS("text-decoration-line", "line-through");
+  await expect(c).toHaveCSS("text-decoration-line", "line-through");
+  await octave.screenshot("tabs-d1");
+
+  await b.click();
+  await expect(b).toHaveAttribute("aria-current", "true");
+  await expect(b).toHaveCSS("text-decoration-line", "line-through");
+  await expect(b).toHaveCSS("color", selectedColor);
+  await octave.screenshot("tabs-b1");
+  await inStudio(octave, "Bring back B1").click();
+  await expect(tab(octave, "B1")).toHaveCSS("text-decoration-line", "none");
+  await expect(c).toHaveCSS("text-decoration-line", "line-through");
+  await expect(tabs).toHaveText(order);
+  await octave.screenshot("tabs-restored");
+});
 
 test("a person sets variants aside and brings them back from cards, previews and the full preview", async ({ lab }) => {
   const octave = await lab.open("aside");

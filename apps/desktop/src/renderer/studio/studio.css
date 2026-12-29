@@ -85,7 +85,8 @@
 .studio .studio-facts + .versions { padding-top: 0; }
 .versions .viewports { min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .versions .viewports button { flex: none; height: 28px; padding: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; outline-offset: -2px; }
-.studio .versions .viewports [data-aside] { color: hsl(230 8% 55%); font-weight: 450; }
+.versions .viewports [data-aside] { text-decoration: line-through 2px; }
+.versions .viewports [data-aside][aria-current="false"] { color: #71748b; }
 .versions .viewports button:has(svg) { display: flex; align-items: center; gap: 5px; }
 .versions svg { width: 13px; height: 13px; margin-left: -3px; color: var(--accent); }
 .studio-notice { flex: none; padding: 0 14px 12px; font-size: 12px; color: var(--sub); }
