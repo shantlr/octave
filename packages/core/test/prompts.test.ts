@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -24,7 +25,7 @@ const places: PromptPlace[] = [octave, oes].flatMap((projectId): PromptPlace[] =
 
 function start() {
   const scenario = scenarios["busy-workspace"];
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario, agent: new ScriptedAgent({ script: scenario.script }), record: () => {}, onEvent: () => {} });
+  const core = new Core({ databasePath: databasePath(folder), scenario, agent: new ScriptedAgent({ script: scenario.script }), record: () => {}, onEvent: () => {} });
   return {
     core,
     save: (place: PromptPlace, text: string) => core.handle({ type: "prompt.save", place, text }),

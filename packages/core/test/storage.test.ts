@@ -8,6 +8,7 @@ import { openBrainstorm } from "../src/designs/workspace.ts";
 import { Review } from "../src/review/review.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { Store } from "../src/store.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string, projects: string, workspace: string, archive: string, store: Store, archives: Archives;
 const day = 86400000;
@@ -17,7 +18,7 @@ const discussion = () => store.findDiscussion("d")!;
 beforeEach(() => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), "storage-")));
   projects = join(folder, "projects");
-  store = new Store(join(folder, "test.db"));
+  store = new Store(databasePath(folder, "test.db"));
   store.addProject({ id: "p", name: "Sample", color: "#000", agentOverride: null }, 0);
   for (const id of ["d", "other"]) store.addDiscussion({ id, homeProjectId: "p", title: "Test", isTitleProvisional: false, linkedProjectIds: [], closedAt: null, agent: null });
   store.addRun({ id: "r", discussionId: "d", submissionId: "s", status: "completed", failure: null, agent: sampleSelection, effectiveAgent: null, usage: null }, { connectionId: "c", sessionId: null, origin: "user" });
@@ -45,7 +46,7 @@ test("backfill keeps distinct replies and deduplicates original bytes across res
   const later = await read("later");
   rmSync(workspace, { recursive: true });
   store.close();
-  store = new Store(join(folder, "test.db"));
+  store = new Store(databasePath(folder, "test.db"));
   expect(await review().read({ type: "review.preview", discussionId: "d", entryId: "m", path: "icon.svg" })).toEqual({ type: "text", text: "<svg/>" });
   expect(await read("m")).toMatchObject({ type: "image", data: original.toString("base64") });
   expect(await read("later")).toEqual(later);
@@ -120,7 +121,7 @@ test("external images require a click, use their actual format and survive sourc
     expect(image).toMatchObject({ type: "image", mediaType: "image/png", data: bytes.toString("base64") });
     rmSync(path);
     store.close();
-    store = new Store(join(folder, "test.db"));
+    store = new Store(databasePath(folder, "test.db"));
     expect(await review().read({ ...request, image: "inline" })).toEqual(image);
     expect(await review().read({ ...request, entryId: "another", image: "inline" })).toEqual({ type: "external" });
   }

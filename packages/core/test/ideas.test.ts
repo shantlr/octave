@@ -11,6 +11,7 @@ import { migrations } from "../src/migrations.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import { Store } from "../src/store.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -24,7 +25,7 @@ const missing: AgentSelection = { backendId: "sample-missing", modelId: null, th
 function start() {
   const events: WorkspaceEvent[] = [];
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
+  const core = new Core({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
   return {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AcpConnector } from "../src/connector.ts";
 import { readRecording, sanitize, type Frame } from "../src/recording.ts";
 import { replay, type ReplayOptions } from "../src/replay.ts";
-import { recording, run, textOf, typesOf } from "./support.ts";
+import { recording, messageLog, run, textOf, typesOf } from "./support.ts";
 
 const { submission: _, ...withoutSubmission } = scenarios["busy-workspace"];
 let folder: string;
@@ -21,24 +21,23 @@ const names = readdirSync(folderOfRecordings).map((name) => name.replace(".jsonl
 /** The others only hold the lists of models, without a message. */
 const conversations = names.filter((name) => !name.endsWith("-options"));
 const choice = { "claude-code": { modelId: "haiku", thinkingId: null }, codex: { modelId: "gpt-6-luna", thinkingId: "low" } };
-const isFinal = ({ type }: AgentMessage) => ["completed", "cancelled", "failed", "disconnected"].includes(type);
 
 async function play(name: string, options: ReplayOptions = {}) {
   const recorded = recording(name);
   const backendId = recorded.manifest.backendId as keyof typeof choice;
   const mismatches: string[] = [];
-  const messages: AgentMessage[] = [];
+  const { messages, receive, waitFor } = messageLog<AgentMessage>();
   const connector = new AcpConnector({ folder, source: "replay", batchTime: 1, start: (_, cwd) => replay(recorded, cwd, { onMismatch: (reason) => mismatches.push(reason), ...options }) });
   const isResumed = name.endsWith("-2");
   const stops = recorded.manifest.scenario === "cancel";
   const connection = connector.connect(run({ selection: { backendId, ...choice[backendId] }, session: { id: "row", providerSessionId: isResumed ? "session-1" : null } }), (message) => {
-    messages.push(message);
+    receive(message);
     if (message.type === "permission") connection.answer(message.requestId, recorded.manifest.scenario === "allow" ? "allow" : "deny");
     if (stops && textOf(messages).length > 200) connection.cancel();
   });
-  await vi.waitFor(() => expect(messages.some(isFinal)).toBe(true), 5000);
+  const end = await waitFor(5000, "completed", "failed", "cancelled", "disconnected");
   connection.close();
-  return { messages, mismatches, end: messages.find(isFinal)!, scenario: recorded.manifest.scenario };
+  return { messages, mismatches, end, scenario: recorded.manifest.scenario };
 }
 
 const ends: Record<string, string> = { cancel: "cancelled", lose: "disconnected" };

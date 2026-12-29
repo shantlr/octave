@@ -1,6 +1,7 @@
 import { renameSync } from "node:fs";
 import { join } from "node:path";
-import { test as base, _electron, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { test as base } from "../support/electron-test.ts";
 import { buildOpenInHost } from "../../apps/desktop/test/open-in-host/build.ts";
 import { hostVariable, type HostLaunch } from "../../apps/desktop/test/open-in-host/launch.ts";
 import { createHostWorld } from "../../apps/desktop/test/open-in-host/world.ts";

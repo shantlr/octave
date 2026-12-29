@@ -7,6 +7,7 @@ import type { AgentMessage, AgentRun } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -23,7 +24,7 @@ function start() {
   const connected: { run: AgentRun; send: (message: AgentMessage) => void }[] = [];
   const recorded: string[] = [];
   const core = new Core({
-    databasePath: join(folder, "octave.db"),
+    databasePath: databasePath(folder),
     scenario: scenarios["busy-workspace"],
     record: (name) => recorded.push(name),
     onEvent: () => {},

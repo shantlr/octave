@@ -13,6 +13,8 @@ import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import { Store } from "../src/store.ts";
 import { createRepository, write } from "./support/repository.ts";
+import { databasePath } from "./support/database.ts";
+import { repositoryCopies } from "./support/repository-copies.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -25,7 +27,7 @@ const { diagnostics, checkout, octave: octaveProject, oes } = fixtureIds;
 function start() {
   const events: WorkspaceEvent[] = [];
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
-  const core = new Core({ projectsFolder: join(folder, "projects"), databasePath: join(folder, "octave.db"), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
+  const core = new Core({ projectsFolder: join(folder, "projects"), databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const review = (discussionId: string = diagnostics) => {
     const result = handle({ type: "review.get", discussionId });
@@ -40,7 +42,8 @@ function start() {
   return { core, agent, events, handle, review, add, files, workspace: () => handle({ type: "workspace.get" }) };
 }
 
-const app = () => createRepository(join(folder, "app"), { "a.ts": "a\n" });
+const copyApp = repositoryCopies(root => createRepository(root, { "a.ts": "a\n" }));
+const app = () => copyApp(join(folder, "app"));
 const comment = (repositoryId: string, more: Partial<CodeComment> = {}): CodeComment => ({ id: "c1", discussionId: diagnostics, repositoryId, repositoryName: "app", path: "a.ts", side: "current", start: 1, end: 2, excerpt: "b\nc", revision: { head: null, version: "v1" }, text: "Why?", isAdded: true, ...more });
 
 test("a project has any number of checkouts, and only folders that a person picked", async () => {

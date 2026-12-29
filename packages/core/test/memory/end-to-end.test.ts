@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import type { WorkspaceEvent } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { ScriptedAgent, type Step } from "../../src/agent.ts";
@@ -6,6 +5,7 @@ import { Core } from "../../src/core.ts";
 import { runIdFor } from "../../src/ids.ts";
 import { sampleSelection } from "../../src/sample-catalog.ts";
 import { claim, type Connection, folder, refsIn, scenario, start } from "./support.ts";
+import { databasePath } from "../support/database.ts";
 
 const rule = "History belongs below the main navigation";
 const report = (quote: string): Step => ({ type: "tool", input: (read) => ({ items: [claim(refsIn(read.at(-1)!)[0]!, quote, { topic: "History" })] }) });
@@ -15,7 +15,7 @@ test("a scripted agent reports, Octave restarts, and another discussion of the p
   const events: WorkspaceEvent[] = [];
   const open = () => {
     const agent = new ScriptedAgent({ script: () => [...script], usesTool: true });
-    return { agent, core: new Core({ databasePath: join(folder, "octave.db"), scenario, agent, record: () => {}, onEvent: (event) => events.push(event) }) };
+    return { agent, core: new Core({ databasePath: databasePath(folder), scenario, agent, record: () => {}, onEvent: (event) => events.push(event) }) };
   };
   const { agent, core } = open();
   core.handle({ type: "message.submit", discussionId: "sidebar", submissionId: "one", text: `${rule}.`, selection: sampleSelection });
@@ -35,7 +35,7 @@ test("a scripted agent reports, Octave restarts, and another discussion of the p
 
 test("a message to the working agent is reported under its own reference", () => {
   const agent = new ScriptedAgent({ script: () => [{ type: "text", text: "Working. " }, report("Keep the order stable"), { type: "completed" }], usesTool: true });
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario, agent, record: () => {}, onEvent: () => {} });
+  const core = new Core({ databasePath: databasePath(folder), scenario, agent, record: () => {}, onEvent: () => {} });
   core.handle({ type: "message.submit", discussionId: "sidebar", submissionId: "one", text: "Plan the sidebar", selection: sampleSelection });
   agent.deliver(runIdFor("one"));
   core.handle({ type: "message.steer", discussionId: "sidebar", runId: runIdFor("one"), submissionId: "two", text: "Keep the order stable", draft: { text: "Keep the order stable", commentIds: [] } });

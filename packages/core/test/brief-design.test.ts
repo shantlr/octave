@@ -9,6 +9,7 @@ import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
+import { databasePath } from "./support/database.ts";
 
 const { diagnostics, checkout } = fixtureIds;
 let folder: string;
@@ -19,7 +20,7 @@ afterEach(() => rmSync(folder, { recursive: true }));
 
 function start() {
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: () => {} });
+  const core = new Core({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: () => {} });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const markdown = (brief: Brief) => {
     const { discussions, projects, decisions } = handle({ type: "workspace.get" });

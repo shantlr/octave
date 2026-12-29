@@ -5,6 +5,37 @@ import type { AgentMessage, AgentRun } from "@octave/core";
 import type { Adapter } from "../src/adapter.ts";
 import { readRecording } from "../src/recording.ts";
 
+// Keep assertion deadlines on real time when a test pauses the session clock.
+const { setTimeout: startDeadline, clearTimeout: cancelDeadline } = globalThis;
+
+/** Resolve on delivery, including messages received before the test started waiting. */
+export function messageLog<Message extends { type: string }>() {
+  const messages: Message[] = [];
+  const pending = new Set<(message: Message) => void>();
+  function receive(message: Message) {
+    messages.push(message);
+    for (const notify of pending) notify(message);
+  }
+  function waitFor(timeout: number, ...types: Message["type"][]) {
+    const found = messages.find(message => types.includes(message.type));
+    if (found) return Promise.resolve(found);
+    return new Promise<Message>((resolve, reject) => {
+      const notify = (message: Message) => {
+        if (!types.includes(message.type)) return;
+        pending.delete(notify);
+        cancelDeadline(timer);
+        resolve(message);
+      };
+      const timer = startDeadline(() => {
+        pending.delete(notify);
+        reject(new Error(`No message of type ${types.join(" or ")} within ${timeout}ms`));
+      }, timeout);
+      pending.add(notify);
+    });
+  }
+  return { messages, receive, waitFor };
+}
+
 export const recording = (name: string) => readRecording(readFileSync(join(import.meta.dirname, "..", "recordings", `${name}.jsonl`), "utf8"));
 
 export const run = (change: Partial<AgentRun> = {}): AgentRun => ({

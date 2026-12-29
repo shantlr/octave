@@ -12,6 +12,7 @@ import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import { Store } from "../src/store.ts";
 import { claim, refsIn, start as startMemory } from "./memory/support.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -35,7 +36,7 @@ function open(core: Core) {
     remove: (discussionId: string = diagnostics) => handle({ type: "design-comment.remove", discussionId, commentId: "m1" }),
   };
 }
-const start = () => open(new Core({ databasePath: join(folder, "octave.db"), scenario: scenarios["busy-workspace"], agent: new ScriptedAgent({ script: scenarios["busy-workspace"].script }), record: () => {}, onEvent: () => {} }));
+const start = () => open(new Core({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent: new ScriptedAgent({ script: scenarios["busy-workspace"].script }), record: () => {}, onEvent: () => {} }));
 
 function addTo(app: ReturnType<typeof startMemory>, text: string, snippet = target.snippet) {
   app.handle({ type: "design.add", revisionId: "page", discussionId: "sidebar", title: "Cash", html: "<div></div>", source: { kind: "paste" }, place: { type: "separate" } });

@@ -7,6 +7,7 @@ import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { scenarios } from "../src/scenarios.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -20,7 +21,7 @@ const detailed: AgentSelection = { backendId: "sample", modelId: "sample-detaile
 function start() {
   const events: WorkspaceEvent[] = [];
   const agent = new ScriptedAgent({ script: scenarios.empty.script });
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario: scenarios.empty, agent, record: () => {}, onEvent: (event) => events.push(event) });
+  const core = new Core({ databasePath: databasePath(folder), scenario: scenarios.empty, agent, record: () => {}, onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
   return {

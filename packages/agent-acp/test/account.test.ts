@@ -6,7 +6,7 @@ import type { SteerableMessage } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AcpConnector, type AccountReport } from "../src/connector.ts";
 import { defaultLimits, type Limits } from "../src/session.ts";
-import { fakeAdapter, run, type FakeBehavior } from "./support.ts";
+import { fakeAdapter, messageLog, run, type FakeBehavior } from "./support.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -18,11 +18,11 @@ afterEach(() => {
 
 function connect(behavior: FakeBehavior, limits: Partial<Limits> = {}) {
   const fake = fakeAdapter(behavior);
-  const messages: SteerableMessage[] = [];
+  const { receive, waitFor } = messageLog<SteerableMessage>();
   const reports: AccountReport[] = [];
   const connector = new AcpConnector({ folder, start: () => fake.adapter, limits, onAccount: (report) => reports.push(report) });
-  const connection = connector.connectSteerable(run(), (message) => messages.push(message));
-  const ended = () => vi.waitFor(() => messages.find(({ type }) => ["completed", "failed", "cancelled"].includes(type)) ?? expect.fail("not over"), 3000);
+  const connection = connector.connectSteerable(run(), receive);
+  const ended = () => waitFor(3000, "completed", "failed", "cancelled");
   return { ...fake, connector, connection, reports, ended };
 }
 

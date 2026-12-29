@@ -1,5 +1,7 @@
 export interface TestRun {
   id: string;
+  startedAt: number;
+  workers: number;
   /** Disposable folder of this run. Everything a test writes is below it. */
   root: string;
   /** This run's own build of the app. */

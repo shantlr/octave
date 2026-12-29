@@ -10,7 +10,7 @@ import { AcpConnector, describeHandoff, type SteerableMessage } from "../src/con
 import { RoutedConnector } from "../src/routed.ts";
 import { workspaceEdit } from "../src/session-permissions.ts";
 import type { Limits } from "../src/session.ts";
-import { fakeAdapter, run, textOf, typesOf, type FakeBehavior, type FakeTurn } from "./support.ts";
+import { fakeAdapter, messageLog, run, textOf, typesOf, type FakeBehavior, type FakeTurn } from "./support.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -19,16 +19,15 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 const subscription = { identity: "account" };
-const final = ["completed", "cancelled", "failed", "disconnected"];
 
 function connect(behavior: FakeBehavior, change: Partial<AgentRun> = {}, limits: Partial<Limits> = {}) {
   const fake = fakeAdapter(behavior);
-  const messages: AgentMessage[] = [];
+  const { messages, receive, waitFor } = messageLog<AgentMessage>();
   const stats = vi.fn();
   const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5, limits, onStats: stats });
-  const connection = connector.connect(run(change), (message) => messages.push(message));
-  const seen = (type: AgentMessage["type"]) => vi.waitFor(() => messages.find((message) => message.type === type) ?? expect.fail(`no ${type}`));
-  const ended = () => vi.waitFor(() => messages.find(({ type }) => final.includes(type)) ?? expect.fail("not over"), 3000);
+  const connection = connector.connect(run(change), receive);
+  const seen = (type: AgentMessage["type"]) => waitFor(1000, type);
+  const ended = () => waitFor(3000, "completed", "failed", "cancelled", "disconnected");
   return { ...fake, connector, connection, messages, seen, ended, stats };
 }
 
@@ -828,6 +827,12 @@ test.each([0, 1])("Claude's idle and terminal exit wait for the background repor
 });
 
 const minute = 60_000;
+
+test("a missing agent message times out even when the session clock is paused", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const log = messageLog<AgentMessage>();
+  await expect(log.waitFor(10, "completed")).rejects.toThrow("No message of type completed");
+}, 1000);
 
 async function silentClaude(...ids: string[]) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });

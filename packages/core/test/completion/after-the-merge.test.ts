@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { git, write } from "../support/repository.ts";
-import { commit, eventually, head, mergeAndDie } from "./fixture.ts";
+import { commitAndHead, eventually, head, mergeAndDie } from "./fixture.ts";
 import { cleaned, close, folder, known, merge, open, parentsOf, prepared } from "./setup.ts";
 
 test("removes the checkout after the merge and keeps the branch, the history and the comparison", async () => {
@@ -89,7 +89,7 @@ test("a program, new edits and new commits each stop the cleanup, and trying aga
   write(checkout, { "late.txt": "1\n" });
   await retry();
   expect(issue()).toBe("untracked-files");
-  const late = commit(checkout, {});
+  const late = commitAndHead(checkout, {});
   await retry();
   expect(issue()).toBe("branch-advanced");
   git(checkout, "reset", "--quiet", "--hard", merged);
@@ -105,7 +105,7 @@ test("a program, new edits and new commits each stop the cleanup, and trying aga
 
 test.each(["recorded", "moved", "settled"] as const)("killed after “%s”, the next start finds out what happened and does not merge again", async (killAt) => {
   const { octave, root, checkout, discussionId, source, start } = await prepared();
-  const target = commit(root, { "other.txt": "1\n" });
+  const target = commitAndHead(root, { "other.txt": "1\n" });
   const { token } = await octave.preview(discussionId);
   await close(octave);
   const command = { type: "completion.merge", discussionId, operationId: "killed", token: token!, removesCheckout: true } as const;
@@ -145,7 +145,7 @@ test("an outcome that Git cannot explain waits for the person", async () => {
   await eventually(() => again.found(discussionId).completion?.status === "uncertain", "the look at Git");
   expect(again.found(discussionId).completion!.issue!.code).toBe("files-uncertain");
   expect(await merge(again, discussionId, { token: "any" })).toEqual({ status: "rejected", reason: "already-started" });
-  const moved = commit(root, { "price.txt": "10\n", "other.txt": "1\n" });
+  const moved = commitAndHead(root, { "price.txt": "10\n", "other.txt": "1\n" });
   await again.complete({ type: "completion.check", discussionId });
   expect(again.found(discussionId).completion!.issue!.code).toBe("target-moved");
   await again.complete({ type: "completion.discard", discussionId });

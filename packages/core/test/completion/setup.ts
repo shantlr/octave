@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect } from "vitest";
 import type { RepositoryDelivery } from "@octave/contracts";
 import type { CompletionStep } from "../../src/completion/completions.ts";
 import { createRepository, git } from "../support/repository.ts";
-import { addRepository, commit, eventually, head, launch, newFolder, openCore, projectId, remove, type Octave } from "./fixture.ts";
+import { addRepository, commitAndHead, eventually, head, launch, newFolder, openCore, projectId, remove, type Octave } from "./fixture.ts";
 import { repositoryCopies } from "../support/repository-copies.ts";
 
 const copyRepository = repositoryCopies((root) => {
@@ -51,7 +51,7 @@ export async function prepared({ delivery = direct, afterStep, change = { "price
   const [repositoryId] = await addRepository(octave, root);
   if (delivery) expect(await octave.complete({ type: "delivery.save", repositoryId: repositoryId!, delivery })).toEqual({ status: "accepted" });
   const work = await launch(octave, repositoryId!);
-  const source = change ? commit(work.checkout, change) : head(work.checkout);
+  const source = change ? commitAndHead(work.checkout, change) : head(work.checkout);
   return { octave, root, repositoryId: repositoryId!, source, start: head(root), ...work };
 }
 export let operations = 0;

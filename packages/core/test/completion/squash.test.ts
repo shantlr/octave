@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { squashMigration } from "../../src/completion/migration.ts";
 import { migrate, migrations } from "../../src/migrations.ts";
 import { createRepository, git, write } from "../support/repository.ts";
-import { addRepository, commit, eventually, head, launch, mergeAndDie, stateOf } from "./fixture.ts";
+import { addRepository, commit, commitAndHead, eventually, head, launch, mergeAndDie, stateOf } from "./fixture.ts";
 import { cleaned, close, direct, folder, known, merge, open, parentsOf, prepared } from "./setup.ts";
 
 const squash = { ...direct, method: "squash" } as const;
@@ -15,7 +15,7 @@ const messageOf = (root: string, ref: string) => git(root, "log", "-1", "--forma
 test("several commits become one on top of the destination, although a fast-forward was possible", async () => {
   const { octave, root, checkout, discussionId, start } = await prepared({ delivery: squash });
   commit(checkout, { "other.txt": "1\n" });
-  const source = commit(checkout, { "price.txt": "12\n" });
+  const source = commitAndHead(checkout, { "price.txt": "12\n" });
   const preview = await octave.preview(discussionId);
   expect(preview).toMatchObject({ method: "squash", blocked: null, result: { kind: "squash", commits: 3, files: 2, advanced: 0 } });
   expect(await merge(octave, discussionId, { token: preview.token!, message })).toEqual({ status: "merged", duplicate: false });
@@ -30,7 +30,7 @@ test("several commits become one on top of the destination, although a fast-forw
 test("later commits of the destination stay, and the files are those of a regular merge", async () => {
   const { octave, root, checkout, discussionId } = await prepared({ delivery: squash });
   commit(checkout, { "src/new.txt": "new\n" });
-  const target = commit(root, { "other.txt": "theirs\n" });
+  const target = commitAndHead(root, { "other.txt": "theirs\n" });
   const expected = git(root, "merge-tree", "--write-tree", target, head(checkout)).trim();
   expect((await octave.preview(discussionId)).result).toEqual({ kind: "squash", commits: 2, files: 2, advanced: 1 });
   expect(await merge(octave, discussionId, { message })).toMatchObject({ status: "merged" });
@@ -52,7 +52,7 @@ test("a conflict and a missing message change nothing", async () => {
 
   rmSync(join(checkout, "notes.txt"));
   const { token } = await octave.preview(discussionId);
-  const target = commit(root, { "price.txt": "20\n" });
+  const target = commitAndHead(root, { "price.txt": "20\n" });
   expect((await octave.preview(discussionId)).blocked?.code).toBe("conflicts");
   expect(await merge(octave, discussionId, { token: token!, message })).toMatchObject({ status: "rejected", reason: "stale", conflict: {} });
   expect(head(root, "main")).toBe(target);

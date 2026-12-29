@@ -11,6 +11,7 @@ import { runIdFor } from "../src/ids.ts";
 import { migrate, migrations } from "../src/migrations.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
+import { databasePath } from "./support/database.ts";
 
 const { diagnostics, octave: project } = fixtureIds;
 let folder: string;
@@ -26,7 +27,7 @@ function start(resume?: () => AgentRun) {
   const records: string[] = [];
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
   if (resume) Object.assign(agent, { resume: (connectionId: string) => (resume().connectionId === connectionId ? resume() : undefined) });
-  const core = new Core({ databasePath: join(folder, "octave.db"), projectsFolder: join(folder, "projects"), scenario: scenarios["busy-workspace"], agent, record: (name) => records.push(name), onEvent: (event) => events.push(event) });
+  const core = new Core({ databasePath: databasePath(folder), projectsFolder: join(folder, "projects"), scenario: scenarios["busy-workspace"], agent, record: (name) => records.push(name), onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
   const brief = () => workspace().briefs[diagnostics] ?? emptyBrief;

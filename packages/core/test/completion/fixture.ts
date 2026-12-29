@@ -9,6 +9,7 @@ import { Core } from "../../src/core.ts";
 import { sampleCatalog, sampleSelection } from "../../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../../src/scenarios.ts";
 import { git, write } from "../support/repository.ts";
+import { databasePath } from "../support/database.ts";
 
 export const projectId = fixtureIds.octave;
 
@@ -41,7 +42,7 @@ export function openCore(folder: string, afterStep?: (step: CompletionStep) => v
   const released = new Set<string>();
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
   const core = new Core({
-    databasePath: join(folder, "octave.db"),
+    databasePath: databasePath(folder),
     implementationFolder: join(folder, "implementations"),
     projectsFolder: join(folder, "projects"),
     scenario, agent, onEvent: () => {},
@@ -110,6 +111,10 @@ export function commit(folder: string, files: Record<string, string>, message = 
   write(folder, files);
   git(folder, "add", "--all");
   git(folder, "commit", "--quiet", "--message", message);
+}
+
+export function commitAndHead(folder: string, files: Record<string, string>, message = "Change") {
+  commit(folder, files, message);
   return head(folder);
 }
 export const head = (folder: string, ref = "HEAD") => git(folder, "rev-parse", ref).trim();

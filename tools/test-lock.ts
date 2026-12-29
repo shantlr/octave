@@ -1,4 +1,5 @@
 import { mkdirSync, readdirSync, unlinkSync } from "node:fs";
+import { availableParallelism, totalmem } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
@@ -35,9 +36,30 @@ function inQueue<T>(folder: string, work: () => T) {
   }
 }
 
-export async function acquireTestLock(kind: "unit" | "e2e", folder = developmentFolder()) {
-  const start = performance.now();
-  const queue = join(folder, "test-queue");
+// An Electron scenario can launch multiple apps, each with its own renderer.
+export function electronCapacity(cpus = availableParallelism(), bytes = totalmem()) {
+  return Math.max(1, Math.min(Math.floor(cpus / 3), Math.floor(bytes / (4 * 1024 ** 3))));
+}
+
+export function electronWorkers(requested?: string, capacity = electronCapacity()) {
+  if (requested !== undefined && !/^[1-9]\d*$/.test(requested)) throw new Error("--workers needs a positive integer");
+  return Math.min(6, capacity, Number(requested ?? 6));
+}
+
+export function acquireElectronSlot(folder = developmentFolder(), capacity = electronCapacity()) {
+  // Keep this queue independent. A full suite may already be waiting for
+  // the parent Electron run to finish and must never block its workers.
+  const queue = join(folder, "electron-slots");
+  return acquireQueued(queue, () => {
+    for (let i = 0; i < capacity; i++) {
+      const release = tryLock(join(queue, `slot-${i}.db`), "unit");
+      if (release) return release;
+    }
+    return undefined;
+  });
+}
+
+async function acquireQueued(queue: string, attempt: () => (() => void) | undefined, onWait?: () => void) {
   mkdirSync(queue, { recursive: true, mode: 0o700 });
   const tickets = () => readdirSync(queue).filter((name) => /^\d+$/.test(name)).map(Number).sort((a, b) => a - b);
   const { number, close } = inQueue(queue, () => {
@@ -52,7 +74,7 @@ export async function acquireTestLock(kind: "unit" | "e2e", folder = development
   // pass a writer. Once admitted, readers can still run together.
   function admit() {
     for (const ticket of tickets()) {
-      if (ticket === number) return tryTestLock(kind, folder);
+      if (ticket === number) return attempt();
       const path = join(queue, String(ticket));
       const stale = tryLock(path, "unit");
       if (!stale) return undefined;
@@ -65,7 +87,7 @@ export async function acquireTestLock(kind: "unit" | "e2e", folder = development
   let release: (() => void) | undefined;
   try {
     release = inQueue(queue, admit);
-    if (!release) console.error("Waiting for another Octave test run to finish…");
+    if (!release) onWait?.();
     while (!release) {
       await wait(100);
       release = inQueue(queue, admit);
@@ -80,6 +102,16 @@ export async function acquireTestLock(kind: "unit" | "e2e", folder = development
     close();
     throw error;
   }
+  return release;
+}
+
+export async function acquireTestLock(kind: "unit" | "e2e", folder = developmentFolder()) {
+  const start = performance.now();
+  const release = await acquireQueued(
+    join(folder, "test-queue"),
+    () => tryTestLock(kind, folder),
+    () => console.error("Waiting for another Octave test run to finish…"),
+  );
   const began = performance.now();
   console.error(`[tests] ${kind} queued ${Math.round(began - start)} ms`);
   return () => {

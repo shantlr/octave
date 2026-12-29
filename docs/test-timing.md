@@ -4,6 +4,20 @@ Full Vitest suites and Electron jobs take numbered tickets in the shared develop
 
 The runner logs milliseconds waiting for admission and milliseconds holding the run lock. For Electron the latter includes the build. Vitest acquires the lock in global setup. The check command also reports elapsed time including startup, queueing and teardown. Fast and focused Vitest runs skip the queue. Live checks still use their own ledger.
 
+## Electron capacity across checkouts
+
+Each running scenario takes one slot in the shared development folder, including scenarios that open several windows. The pool allows one slot per three available CPU cores and one per 4 GiB of installed memory, using the smaller count rounded down with a minimum of one. These are sizing heuristics. For example, an 18-core Mac with 32 GiB gets six slots and an eight-core Mac with 8 GiB gets two. Each Playwright run still starts at most six workers.
+
+The slot queue is separate from the run queue so a waiting full suite cannot block scenarios belonging to an admitted run. Slot waits count toward the Electron run time but leave the scenario timeout intact. Each scenario holds its slot through cleanup. SQLite releases it if the worker exits. Only checkouts with this change participate in the pool.
+
+## Comparing Electron worker counts
+
+Run `pnpm test:e2e --scenario smoke --scenario failure-report --workers 3` and repeat with `--workers 6`. Reverse the order on the next pair. The requested count can only lower the device and per-run limits. Playwright prints the actual worker count.
+
+The summary counts each passing scenario once, even after a retry. Elapsed time starts before admission and ends when Playwright finishes, including the build and any retries within that invocation. Compare passes per minute with the separate run queue time and longest individual slot wait. Slot waits overlap, so adding them would double count time.
+
+Timeouts count attempts Playwright marks as timed out. An assertion deadline can instead produce a failed assertion. Playwright retries are off by default. When investigating a failure and rerunning manually, measure from the first command to the last passing result and count each verified scenario once across runs. The reporter cannot link separate commands.
+
 ## Single checkout
 
 On an 18-core Mac, run twice before and after with the same worker limits (nine Vitest and six Playwright, with only two scenarios selected).

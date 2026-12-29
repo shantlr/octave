@@ -12,6 +12,7 @@ import { fixtureIds, scenarios } from "../../src/scenarios.ts";
 import type { SteerableConnection, SteerableMessage } from "../../src/steering.ts";
 import { createRepository } from "./repository.ts";
 import { repositoryCopies } from "./repository-copies.ts";
+import { databasePath } from "./database.ts";
 
 const copyRepository = repositoryCopies((root) => createRepository(root, { "price.txt": "10\n", "src/keep.txt": "keep\n" }));
 
@@ -120,7 +121,7 @@ export function start(crew = new Crew(), memory: MemoryOptions = {}) {
   const events: WorkspaceEvent[] = [];
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
   const records: { name: string; reason: string | undefined }[] = [];
-  const core = new Core({ databasePath: join(folder, "octave.db"), implementationFolder: join(folder, "implementations"), scenario, agent: crew, memory, record: (name, details) => records.push({ name, reason: details?.reason }), onEvent: (event) => events.push(event) });
+  const core = new Core({ databasePath: databasePath(folder), implementationFolder: join(folder, "implementations"), scenario, agent: crew, memory, record: (name, details) => records.push({ name, reason: details?.reason }), onEvent: (event) => events.push(event) });
   cores.push(core);
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });

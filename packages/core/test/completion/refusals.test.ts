@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { sampleSelection } from "../../src/sample-catalog.ts";
 import { createRepository, git, write } from "../support/repository.ts";
-import { commit, eventually, head, stateOf } from "./fixture.ts";
+import { commit, commitAndHead, eventually, head, stateOf } from "./fixture.ts";
 import { blockOf, folder, merge, prepared } from "./setup.ts";
 
 test.each([
@@ -39,7 +39,7 @@ test("does not overwrite an ignored file of the person", async () => {
 
 test("shows a conflict without leaving one behind, and asks the agent directly without changing the draft", async () => {
   const { octave, root, checkout, discussionId } = await prepared();
-  const target = commit(root, { "price.txt": "20\n" });
+  const target = commitAndHead(root, { "price.txt": "20\n" });
   const before = [stateOf(root), stateOf(checkout)];
   expect(await octave.preview(discussionId)).toMatchObject({ token: null, result: null, blocked: { code: "conflicts", files: ["price.txt"], count: 1 } });
   expect([stateOf(root), stateOf(checkout)]).toEqual(before);
@@ -59,7 +59,7 @@ test("shows a conflict without leaving one behind, and asks the agent directly w
 
   expect(() => git(checkout, "merge", "main")).toThrow();
   expect(await blockOf(octave, discussionId)).toBe("checkout-busy");
-  const source = commit(checkout, { "price.txt": "21\n" });
+  const source = commitAndHead(checkout, { "price.txt": "21\n" });
   expect(await merge(octave, discussionId)).toMatchObject({ status: "merged" });
   expect(head(root, "main")).toBe(source);
 });
@@ -90,7 +90,7 @@ test("names every other reason", async () => {
   expect(await blockOf(octave, discussionId)).toBe("no-commits");
   write(checkout, { "new.txt": "1\n" });
   expect(await octave.preview(discussionId)).toMatchObject({ blocked: { code: "uncommitted", files: ["new.txt"] }, uncommitted: { count: 1 } });
-  const tip = commit(checkout, { "price.txt": "11\n" });
+  const tip = commitAndHead(checkout, { "price.txt": "11\n" });
 
   git(root, "switch", "--quiet", "--create", "aside");
   git(root, "branch", "--delete", "main");

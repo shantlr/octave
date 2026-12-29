@@ -9,6 +9,7 @@ import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
+import { databasePath } from "./support/database.ts";
 
 const { checkout, diagnostics, checkoutSubmission } = fixtureIds;
 const run = runIdFor(checkoutSubmission);
@@ -23,7 +24,7 @@ function start({ cancelTimeout }: { cancelTimeout?: number } = {}) {
   const records: { name: string; fields: object | undefined }[] = [];
   const scenario = scenarios["busy-workspace"];
   const agent = new ScriptedAgent({ script: scenario.script });
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario, agent, record: (name, fields) => records.push({ name, fields }), onEvent: (event) => events.push(event), ...(cancelTimeout !== undefined && { cancelTimeout }) });
+  const core = new Core({ databasePath: databasePath(folder), scenario, agent, record: (name, fields) => records.push({ name, fields }), onEvent: (event) => events.push(event), ...(cancelTimeout !== undefined && { cancelTimeout }) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
   const deliver = (id: string, steps: number) => {

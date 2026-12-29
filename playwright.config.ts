@@ -7,7 +7,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
-  workers: 6,
+  workers: testRun().workers,
   forbidOnly: true,
-  reporter: "list",
+  reporter: [["list"], ["./tests/support/timing.ts"]],
 });

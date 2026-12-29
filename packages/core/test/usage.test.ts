@@ -10,6 +10,7 @@ import { migrations } from "../src/migrations.ts";
 import { bundledRates } from "../src/pricing/litellm.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import { Store } from "../src/store.ts";
+import { databasePath } from "./support/database.ts";
 
 const { submission: _, ...scenario } = scenarios["busy-workspace"];
 const day = 86_400_000;
@@ -47,7 +48,7 @@ function open({ source = "live", downloadPrices }: { source?: UsageSource; downl
     refreshCatalog() {},
     connect: (_, onMessage) => ((send = onMessage), { source, answer() {}, cancel() {}, close() {} }),
   };
-  const core = new Core({ databasePath: path, scenario, agent, record: (name) => names.push(name), onEvent: () => {}, ...(downloadPrices && { downloadPrices }) });
+  const core = new Core({ databasePath: databasePath(folder), scenario, agent, record: (name) => names.push(name), onEvent: () => {}, ...(downloadPrices && { downloadPrices }) });
   const submit = (submissionId: string, discussionId: string = fixtureIds.checkout) => {
     const result = core.handle({ type: "message.submit", discussionId, submissionId, text: "Hello", selection: { backendId: "claude-code", modelId: null, thinkingId: null } });
     if (result.status !== "accepted") throw new Error(result.reason);

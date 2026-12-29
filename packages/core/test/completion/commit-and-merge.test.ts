@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { git, write } from "../support/repository.ts";
-import { commit, eventually, head } from "./fixture.ts";
+import { commit, commitAndHead, eventually, head } from "./fixture.ts";
 import { blockOf, merge, parentsOf, prepared } from "./setup.ts";
 
 test("an explicitly empty email is preserved on both the edits and the merge commit", async () => {
@@ -74,7 +74,7 @@ test("commit and merge protects a staged edit undone in the working copy", async
 
 test("an uncommitted resolution can clear a conflict between existing commits", async () => {
   const { octave, root, checkout, discussionId, branch } = await prepared();
-  const target = commit(root, { "price.txt": "20\n" });
+  const target = commitAndHead(root, { "price.txt": "20\n" });
   expect(await blockOf(octave, discussionId)).toBe("conflicts");
   write(checkout, { "price.txt": "20\n", "other.txt": "keep this too\n" });
   const token = (await octave.preview(discussionId)).uncommitted!.commitToken!;
@@ -87,7 +87,7 @@ test("an uncommitted resolution can clear a conflict between existing commits", 
 
 test("a conflict after committing keeps the new commit and leaves the destination alone", async () => {
   const { octave, root, checkout, discussionId, branch } = await prepared({ change: null });
-  const target = commit(root, { "price.txt": "20\n" });
+  const target = commitAndHead(root, { "price.txt": "20\n" });
   write(checkout, { "price.txt": "21\n" });
   const token = (await octave.preview(discussionId)).uncommitted!.commitToken!;
   expect(await merge(octave, discussionId, { token })).toMatchObject({ reason: "not-merged", conflict: { ref: "refs/heads/main", version: expect.any(String) } });

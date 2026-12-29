@@ -8,6 +8,7 @@ import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -18,7 +19,7 @@ afterEach(() => rmSync(folder, { recursive: true }));
 function start(scenario: ScenarioName = "empty") {
   const events: WorkspaceEvent[] = [];
   const agent = new ScriptedAgent({ script: scenarios[scenario].script });
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario: scenarios[scenario], agent, record: () => {}, onEvent: (event) => events.push(event) });
+  const core = new Core({ databasePath: databasePath(folder), scenario: scenarios[scenario], agent, record: () => {}, onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   return {
     core,

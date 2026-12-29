@@ -9,6 +9,7 @@ import { runIdFor } from "../src/ids.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import type { SteerableMessage, SteerMessage } from "../src/steering.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -69,7 +70,7 @@ function start({ cancelTimeout }: { cancelTimeout?: number } = {}) {
   const events: WorkspaceEvent[] = [];
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
   const core = new Core({
-    databasePath: join(folder, "octave.db"),
+    databasePath: databasePath(folder),
     scenario,
     record: () => {},
     onEvent: (event) => events.push(event),
@@ -545,7 +546,7 @@ test("a verdict counts once, also when it comes twice or for nobody", () => {
 test("a connection that takes no messages says so, and keeps the draft", () => {
   let send: (message: AgentMessage) => void = () => {};
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario, record: () => {}, onEvent: () => {}, agent: { catalog, onCatalogChange() {}, restoreCatalog() {}, refreshCatalog() {}, connect: (__, onMessage) => ((send = onMessage), { answer() {}, cancel() {}, close() {} }) } });
+  const core = new Core({ databasePath: databasePath(folder), scenario, record: () => {}, onEvent: () => {}, agent: { catalog, onCatalogChange() {}, restoreCatalog() {}, refreshCatalog() {}, connect: (__, onMessage) => ((send = onMessage), { answer() {}, cancel() {}, close() {} }) } });
   core.handle({ type: "message.submit", discussionId: diagnostics, submissionId: "one", text: "One", selection: choice("codex") });
   expect(core.handle({ type: "message.steer", discussionId: diagnostics, runId: "run-one", submissionId: "a", text: "A", draft: { text: "A", commentIds: [] } })).toEqual({ status: "rejected", reason: "not-supported" });
   send({ type: "completed", sequence: 1 });
@@ -556,7 +557,7 @@ test("a connection that takes no messages says so, and keeps the draft", () => {
 test("the scripted agent reads a message before its next words, and returns it at a stop", () => {
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario, agent, record: () => {}, onEvent: () => {} });
+  const core = new Core({ databasePath: databasePath(folder), scenario, agent, record: () => {}, onEvent: () => {} });
   core.handle({ type: "message.submit", discussionId: diagnostics, submissionId: "one", text: "One", selection: sampleSelection });
   const steer = (submissionId: string) => core.handle({ type: "message.steer", discussionId: diagnostics, runId: "run-one", submissionId, text: submissionId, draft: { text: submissionId, commentIds: [] } });
   agent.deliver("run-one");

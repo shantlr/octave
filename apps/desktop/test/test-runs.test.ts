@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { checkPlan } from "../../../tools/check.ts";
-import { acquireTestLock, tryTestLock } from "../../../tools/test-lock.ts";
+import { acquireElectronSlot, acquireTestLock, electronCapacity, electronWorkers, tryTestLock } from "../../../tools/test-lock.ts";
 import { runKind } from "../../../tools/unit-tests.ts";
 
 test("full and integration runs need process inspection and exclusive access", () => {
@@ -18,6 +18,65 @@ test("full and integration runs need process inspection and exclusive access", (
     expect(runKind(["run", ...args])).toBe("focused");
   }
   expect(runKind(["watch"])).toBe("focused");
+});
+
+test("a benchmark can lower the worker limit without exceeding device or suite capacity", () => {
+  expect(electronWorkers(undefined, 9)).toBe(6);
+  expect(electronWorkers("3", 6)).toBe(3);
+  expect(electronWorkers("6", 2)).toBe(2);
+  for (const invalid of ["0", "-1", "2.5", "all"]) expect(() => electronWorkers(invalid)).toThrow("--workers");
+});
+
+test("Electron capacity respects both CPU and memory with room for at least one test", () => {
+  const gib = 1024 ** 3;
+  expect(electronCapacity(18, 128 * gib)).toBe(6);
+  expect(electronCapacity(18, 8 * gib)).toBe(2);
+  expect(electronCapacity(2, 2 * gib)).toBe(1);
+});
+
+test("Electron scenarios share slots across runs even with a full suite queued", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "octave-runs-"));
+  const run = await acquireTestLock("e2e", folder);
+  const full = acquireTestLock("unit", folder);
+  try {
+    let active = 0;
+    let peak = 0;
+    await Promise.all(Array.from({ length: 5 }, async () => {
+      const release = await acquireElectronSlot(folder, 2);
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      release();
+    }));
+    expect(peak).toBe(2);
+  } finally {
+    run();
+    (await full)();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("a killed Electron worker frees its slot for another process", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "octave-runs-"));
+  const module = new URL("../../../tools/test-lock.ts", import.meta.url);
+  const child = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { acquireElectronSlot } from "${module.href}";
+    const release = await acquireElectronSlot(process.argv[1], 1);
+    process.on("message", () => release());
+    process.send("ready");
+  `, folder], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  const exited = once(child, "exit");
+  try {
+    expect((await Promise.race([once(child, "message"), exited]))[0]).toBe("ready");
+    const next = acquireElectronSlot(folder, 1);
+    child.kill("SIGKILL");
+    await exited;
+    (await next)();
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await exited;
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("Electron runs share access until the last one finishes", () => {

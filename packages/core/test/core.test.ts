@@ -9,6 +9,7 @@ import { createDiagnostics, type DiagnosticDetails } from "../src/diagnostics.ts
 import { runIdFor } from "../src/ids.ts";
 import { sampleCatalog, sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
+import { databasePath } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -26,7 +27,7 @@ function start({ scenario = "busy-workspace" as ScenarioName, stepDelay, connect
   const diagnostics: ({ name: string } & DiagnosticDetails)[] = [];
   const agent = new ScriptedAgent({ script: scenarios[scenario].script, ...(stepDelay !== undefined && { stepDelay }) });
   const core = new Core({
-    databasePath: join(folder, "octave.db"),
+    databasePath: databasePath(folder),
     scenario: scenarios[scenario],
     agent: connector ?? agent,
     record: (name, details) => diagnostics.push({ name, ...details }),

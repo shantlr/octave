@@ -10,6 +10,7 @@ import { runIdFor } from "../../src/ids.ts";
 import type { MemoryOptions } from "../../src/memory/capture/capture.ts";
 import type { MemoryEdit, MemoryItem } from "../../src/memory/contract.ts";
 import type { SteerableMessage } from "../../src/steering.ts";
+import { databasePath } from "../support/database.ts";
 
 const backend = (id: string) => ({ id, name: id, kind: "live" as const, availability: { status: "available" as const }, models: [], thinkingLevels: [], defaults: { modelId: null, thinkingId: null } });
 const catalog: AgentCatalog = { backends: [backend("claude-code"), backend("codex")] };
@@ -103,7 +104,7 @@ export function start({ memory = {}, offersTool = true, isOffered = true, hasFol
     return connection;
   };
   const core = new Core({
-    databasePath: join(folder, "octave.db"),
+    databasePath: databasePath(folder),
     ...(hasFolder && { projectsFolder: join(folder, "projects") }),
     scenario,
     record: (name, details) => records.push({ name, ...details }),

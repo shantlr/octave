@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { testRunVariable, type TestRun } from "../tests/support/test-run.ts";
-import { acquireTestLock } from "./test-lock.ts";
+import { acquireTestLock, electronWorkers } from "./test-lock.ts";
 import { buildDesktop } from "./build.ts";
 import { desktopRoot, electronPath, fail, newId, repositoryRoot } from "./launch.ts";
 
+const startedAt = Date.now();
 const { values } = parseArgs({
-  options: { scenario: { type: "string", multiple: true }, grep: { type: "string" }, repeat: { type: "string", default: "1" }, headed: { type: "boolean", default: false } },
+  options: { scenario: { type: "string", multiple: true }, grep: { type: "string" }, repeat: { type: "string", default: "1" }, headed: { type: "boolean", default: false }, workers: { type: "string" } },
 });
+const workers = electronWorkers(values.workers);
 const folder = join(repositoryRoot, "tests", "scenarios");
 const scenarios = [...new Set(values.scenario)];
 const available = readdirSync(folder).filter((file) => file.endsWith(".spec.ts")).map((file) => file.slice(0, -8));
@@ -23,6 +25,8 @@ const release = await acquireTestLock("e2e");
 const id = newId();
 const run: TestRun = {
   id,
+  startedAt,
+  workers,
   root: realpathSync(mkdtempSync(join(tmpdir(), "octave-test-"))),
   build: join(desktopRoot, "out", "test", id),
   reports: join(repositoryRoot, "test-reports", id),

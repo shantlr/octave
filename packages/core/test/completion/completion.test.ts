@@ -6,7 +6,7 @@ import { completionMigration } from "../../src/completion/migration.ts";
 import { migrations } from "../../src/migrations.ts";
 import { Store } from "../../src/store.ts";
 import { createRepository, git } from "../support/repository.ts";
-import { addRepository, commit, eventually, head, launch, projectId, stateOf } from "./fixture.ts";
+import { addRepository, commit, commitAndHead, eventually, head, launch, projectId, stateOf } from "./fixture.ts";
 import { blockOf, close, folder, known, merge, open, parentsOf, prepared } from "./setup.ts";
 
 test("a clean fast-forward moves the branch, the index and the files of the person together", async () => {
@@ -27,7 +27,7 @@ test("a clean fast-forward moves the branch, the index and the files of the pers
 test("two other commits stay, and the merge has both parents and the files that were shown", async () => {
   const { octave, root, discussionId, source } = await prepared();
   commit(root, { "other.txt": "one\n" });
-  const target = commit(root, { "third.txt": "two\n" });
+  const target = commitAndHead(root, { "third.txt": "two\n" });
   const preview = await octave.preview(discussionId);
   expect(preview.result).toEqual({ kind: "merge", commits: 1, files: 1, advanced: 2 });
   const files = await octave.complete({ type: "completion.files", discussionId });
@@ -56,7 +56,7 @@ test("a branch that nobody has checked out moves alone, and develop is a destina
   expect(await octave.complete({ type: "delivery.save", repositoryId: app!, delivery: { mode: "local", targetRef: "refs/heads/nowhere", removesCheckout: true, method: "merge" } })).toEqual({ status: "rejected", reason: "unknown-branch" });
 
   const { discussionId, checkout } = await launch(octave, app!, { baseRef: "refs/heads/develop", targetRef: "refs/heads/develop" });
-  const source = commit(checkout, { "price.txt": "11\n" });
+  const source = commitAndHead(checkout, { "price.txt": "11\n" });
   const before = stateOf(root);
   expect(await merge(octave, discussionId)).toMatchObject({ status: "merged" });
   expect(head(root, "develop")).toBe(source);
@@ -93,7 +93,7 @@ test("refuses an approval when either side changed after the look", async () => 
   const before = stateOf(root);
   expect(await merge(octave, discussionId, { token: first.token! })).toEqual({ status: "rejected", reason: "stale" });
   expect(stateOf(root)).toEqual(before);
-  const target = commit(root, { "other.txt": "1\n" });
+  const target = commitAndHead(root, { "other.txt": "1\n" });
   expect(await merge(octave, discussionId, { token: second.token! })).toEqual({ status: "rejected", reason: "stale" });
   expect(head(root, "main")).toBe(target);
   expect(octave.found(discussionId).completion).toBeNull();
@@ -137,7 +137,7 @@ test("the memory knows a merge right away, also of a commit that no look has see
 test("two implementations for one branch: the second one has to be looked at again", async () => {
   const { octave, root, repositoryId, discussionId } = await prepared();
   const other = await launch(octave, repositoryId);
-  const second = commit(other.checkout, { "other.txt": "1\n" });
+  const second = commitAndHead(other.checkout, { "other.txt": "1\n" });
   const [one, two] = [(await octave.preview(discussionId)).token!, (await octave.preview(other.discussionId)).token!];
   const answers = await Promise.all([merge(octave, discussionId, { token: one }), merge(octave, other.discussionId, { token: two })]);
   expect(answers.map(({ status }) => status).sort()).toEqual(["merged", "rejected"]);
