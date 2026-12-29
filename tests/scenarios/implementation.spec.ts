@@ -1251,8 +1251,10 @@ test("a failed setup waits for the person, and the agent starts only after that"
     const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
     await resize(720, 480);
     for (const name of ["Goal", "Memory", "Review"]) await expect(button(octave, name)).toBeInViewport({ ratio: 1 });
-    await button(octave, "Continue without setup").scrollIntoViewIfNeeded();
-    await expect(button(octave, "Continue without setup")).toBeInViewport({ ratio: 1 });
+    const proceed = button(octave, "Continue without setup");
+    // Nearest-edge scrolling can leave a fraction of a pixel clipped.
+    await proceed.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await expect(proceed).toBeInViewport({ ratio: 1 });
     await octave.screenshot("17-small-window");
     await resize(1340, 808);
   });

@@ -33,7 +33,8 @@ function createWorktrees(lab: Lab) {
   const files = git(repositoryRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0").filter((file) => file !== "" && existsSync(join(repositoryRoot, file)));
   for (const file of files) {
     mkdirSync(dirname(join(repository, file)), { recursive: true });
-    cpSync(join(repositoryRoot, file), join(repository, file));
+    // Node requires recursive mode for directory links. Keep relative targets inside the fixture.
+    cpSync(join(repositoryRoot, file), join(repository, file), { recursive: true, verbatimSymlinks: true });
   }
   git(repository, "init", "--quiet");
   git(repository, "add", "--all");

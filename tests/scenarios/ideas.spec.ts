@@ -310,7 +310,7 @@ test("notes start a discussion once, stay after it closes, and start a new one a
     // The actions of the header stay at its right edge.
     const header = (await page.locator(".conversation > header").boundingBox())!;
     const handoff = (await button(octave, "Handoff").boundingBox())!;
-    expect(header.x + header.width - handoff.x - handoff.width).toBe(20);
+    expect(header.x + header.width - handoff.x - handoff.width).toBe(header.width <= 760 ? 12 : 20);
     await octave.screenshot("55-linked-note");
     // The width is still there after the pane was closed.
     const { width } = (await pane.boundingBox())!;

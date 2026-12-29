@@ -74,6 +74,12 @@ async function open(lab: Lab, agents: StandInAgents, repository?: string, method
   return octave;
 }
 
+// Allow worktree preparation to finish before starting the stand-in's message deadline.
+async function startImplementation(page: Instance["page"]) {
+  await button(page, "Start").click();
+  await expect(button(page, "Stop")).toBeVisible({ timeout: 30_000 });
+}
+
 /** Plays the agent for one message. */
 async function work(agents: StandInAgents, end: Parameters<StandInAgents["claude"]>[0], edit: (folder: string, claude: FakeClaude) => void | Promise<unknown>) {
   const claude = await agents.claude(end);
@@ -106,7 +112,7 @@ test("resize the review, cancel, then commit and merge the first edits", async (
   const start = head(root);
   const octave = await open(lab, agents, root);
   await openQuickFix(octave, "Raise the price");
-  await button(octave.page, "Start").click();
+  await startImplementation(octave.page);
   const { folder } = await work(agents, "Raise the price", (checkout) => write(checkout, { "src/price.ts": "export const price = 2;\n" }));
   await expect(octave.reply.last()).toHaveText("Done.");
   const page = await openReview(octave);
@@ -195,7 +201,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await expect(field(page, "Start from")).toContainText("develop · ");
     await expect(field(page, "Merge into")).toHaveText("develop");
     await octave.screenshot("02-launch");
-    await button(page, "Start").click();
+    await startImplementation(page);
   });
   const { folder } = await work(agents, "Add a currency", (checkout) => void commit(checkout, { "src/currency.ts": "export const currency = \"EUR\";\n" }));
   await expect(octave.reply.last()).toHaveText("Done.");
@@ -331,7 +337,7 @@ test("a follow-up after the merge shows its agent at work, then the merge again"
   await button(page, "Discussion menu").click();
   await button(page, "Quick fix…").click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Add a currency");
-  await button(page, "Start").click();
+  await startImplementation(page);
   await work(agents, "Add a currency", (checkout) => void commit(checkout, { "src/currency.ts": "export const currency = \"EUR\";\n" }));
   await expect(octave.reply.last()).toHaveText("Done.");
   await openReview(octave);
@@ -405,7 +411,7 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
   let octave = await open(lab, agents, root);
   await openQuickFix(octave, "Raise the price");
   await expect(field(octave.page, "Merge into")).toHaveText("main");
-  await button(octave.page, "Start").click();
+  await startImplementation(octave.page);
   const { folder } = await work(agents, "Raise the price", (checkout) => {
     commit(checkout, { "src/price.ts": "export const price = 2;\n" });
     write(checkout, { ".env": "secret\n", "node_modules/a.js": "", "test-reports/a.txt": "" });
@@ -502,7 +508,7 @@ test("a merged branch goes after its time, which each project can choose, and co
   const root = createShop(lab);
   let octave = await open(lab, agents, root);
   await openQuickFix(octave, "Raise the price");
-  await button(octave.page, "Start").click();
+  await startImplementation(octave.page);
   const { folder } = await work(agents, "Raise the price", (checkout) => void commit(checkout, { "src/price.ts": "export const price = 2;\n" }));
   await expect(octave.reply.last()).toHaveText("Done.");
   const branch = (await implementationOf(octave)).branch!;
@@ -649,7 +655,7 @@ test("ask about an unfinished Git operation without enabling merge", async ({ la
   const root = createShop(lab);
   const octave = await open(lab, agents, root);
   await openQuickFix(octave, "Raise the price");
-  await button(octave.page, "Start").click();
+  await startImplementation(octave.page);
   const { folder } = await work(agents, "Raise the price", (checkout) => {
     commit(checkout, { "src/price.ts": "export const price = 2;\n" });
     commit(root, { "src/price.ts": "export const price = 3;\n" });
@@ -681,7 +687,7 @@ test("a sidebar conflict can be sent to the original agent while drafting elsewh
   const root = createShop(lab);
   const octave = await open(lab, agents, root);
   await openQuickFix(octave, "Raise the price");
-  await button(octave.page, "Start").click();
+  await startImplementation(octave.page);
   const { folder } = await work(agents, "Raise the price", checkout => write(checkout, { "src/price.ts": "export const price = 2;\n" }));
   await expect(octave.reply.last()).toHaveText("Done.");
   const target = commit(root, { "src/price.ts": "export const price = 9;\n" });
@@ -742,7 +748,7 @@ test("a sidebar conflict can be sent to the original agent while drafting elsewh
 test("62 uncommitted files fit in one row and disclose their details", async ({ lab, agents }) => {
   const octave = await open(lab, agents, createShop(lab));
   await openQuickFix(octave, "Add examples");
-  await button(octave.page, "Start").click();
+  await startImplementation(octave.page);
   const files = Object.fromEntries(Array.from({ length: 62 }, (_, index) => [`examples/sample-${String(index).padStart(2, "0")}.ts`, "export {};\n"]));
   await work(agents, "Add examples", (folder) => write(folder, files));
   await expect(octave.reply.last()).toHaveText("Done.");
@@ -816,7 +822,7 @@ test("each turn keeps its own changes in the review, until the merge", async ({ 
 
   await test.step("the summary under the reply opens the review at its turn", async () => {
     await openQuickFix(octave, "Raise the price");
-    await button(page, "Start").click();
+    await startImplementation(page);
     await work(agents, "Raise the price", (folder) => write(folder, { "src/price.ts": "export const price = 2;\n", "src/search.ts": "export const search = true;\nexport const limit = 5;\n" }));
     await expect(summaries).toHaveText(["2 files changed +3 −1"]);
     await summaries.click();
@@ -871,6 +877,8 @@ test("each turn keeps its own changes in the review, until the merge", async ({ 
   });
 
   await test.step("switching turns changes the tree and the diff, and all changes come back", async () => {
+    // The completion row above the picker updates independently after the review resumes.
+    await expect(completion(page)).toContainText("4 files have changes that are not committed");
     await choose(page, "Changes to review", "Turn 1 · Raise the price");
     await expect(files).toHaveText([/^price/, /^search/]);
     await expect(diff).toContainText("price = 2;");
@@ -917,7 +925,7 @@ test("each turn keeps its own changes in the review, until the merge", async ({ 
 test("a late merge result cannot replace the working copy of the same file", async ({ lab, agents }) => {
   const octave = await open(lab, agents, createShop(lab));
   await openQuickFix(octave, "Update price");
-  await button(octave.page, "Start").click();
+  await startImplementation(octave.page);
   const { folder } = await work(agents, "Update price", (checkout) => {
     commit(checkout, { "src/price.ts": "export const price = 2;\n" });
   });
@@ -1117,7 +1125,7 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
   const octave = await open(lab, agents, root, "squash");
   const { page } = octave;
   await openQuickFix(octave, "Review line counts");
-  await button(page, "Start").click();
+  await startImplementation(page);
   const { folder } = await work(agents, "Review line counts", async (checkout, claude) => {
     commit(checkout, { "src/price.ts": "export const price = 2;\n" }, "Try it");
     commit(checkout, { "src/count.ts": "export const count = 1;\n" }, "Again");
@@ -1266,7 +1274,7 @@ test("each repository keeps its own merge method, and edits without a commit joi
   const { page } = octave;
   await octave.row("Octave", "Agent diagnostics").click();
   await openQuickFix(octave, "Raise the price");
-  await button(page, "Start").click();
+  await startImplementation(page);
   const { folder } = await work(agents, "Raise the price", async (checkout, claude) => {
     write(checkout, { "src/price.ts": "export const price = 2;\n" });
     await draft("Raise the price")(checkout, claude);
