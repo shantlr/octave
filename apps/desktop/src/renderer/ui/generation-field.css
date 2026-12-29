@@ -1,0 +1,19 @@
+.generation-field { --radius: 9px; position: relative; }
+.generation-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Lies on the border of the field. It leaves the layout only after its fade, and a new start during the fade turns it around. */
+.generation { position: absolute; inset: 0; display: none; opacity: 0; pointer-events: none; transition: opacity 350ms ease-in-out, display 350ms allow-discrete; }
+.generation[data-active="true"] { display: block; opacity: 1; transition: opacity 500ms ease-out, display 500ms allow-discrete; }
+.generation::before { content: ""; position: absolute; inset: 1px; border-radius: calc(var(--radius) - 1px); background: var(--paper); }
+.generation canvas { position: absolute; inset: 1px; width: calc(100% - 2px); height: calc(100% - 2px); border-radius: calc(var(--radius) - 1px); opacity: 0.3; background: linear-gradient(120deg, #faf9ff, #f6f5ff 55%, #fcfbff); mask: linear-gradient(90deg, black 35%, transparent 65%) 0 0 / 320% 100% no-repeat; transition: mask-position 500ms cubic-bezier(.22,.65,.36,1); }
+.generation svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0.35; }
+.generation rect { x: 0.5px; y: 0.5px; width: calc(100% - 1px); height: calc(100% - 1px); rx: calc(var(--radius) - 0.5px); fill: none; stroke: #7966d4; stroke-width: 2px; stroke-linecap: round; stroke-dashoffset: var(--half); animation: generation-orbit 3600ms linear infinite; }
+@keyframes generation-orbit { from { stroke-dashoffset: calc(var(--half) + 1000px); } }
+@starting-style {
+  .generation[data-active="true"] { opacity: 0; }
+  .generation[data-active="true"] canvas { mask-position: 100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .generation, .generation[data-active="true"], .generation canvas { transition: none; }
+  .generation rect { animation: none; }
+}

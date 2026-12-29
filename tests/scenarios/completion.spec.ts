@@ -1177,32 +1177,112 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
     expect(agents.claudes).toHaveLength(known);
   });
 
+  const generation = dialog.locator(".generation");
+  const boxes = () => dialog.evaluate((element) => [element, ...element.querySelectorAll("textarea, footer")].map((part) => { const { x, y, width, height } = part.getBoundingClientRect(); return [x, y, width, height]; }));
+  /** Every frame until the animation has fully come or gone. */
+  const watchFade = async (isComing: boolean) => {
+    const frames = await generation.evaluateHandle((element, coming) => {
+      type Styled = { display: string; opacity: string };
+      const { getComputedStyle, requestAnimationFrame } = globalThis as unknown as { getComputedStyle(of: unknown): Styled; requestAnimationFrame(run: () => void): void };
+      const root = element.closest("dialog")!;
+      const seen: { opacity: number; dialog: string }[] = [];
+      const done = new Promise<typeof seen>((resolve) => {
+        const look = () => {
+          const { display, opacity } = getComputedStyle(element);
+          const { x, y, width, height } = root.getBoundingClientRect();
+          seen.push({ opacity: display === "none" ? 0 : Number(opacity), dialog: [x, y, width, height].join() });
+          if (coming ? seen.at(-1)!.opacity === 1 : seen.at(-1)!.opacity === 0 && seen.some((frame) => frame.opacity > 0)) resolve(seen);
+          else requestAnimationFrame(look);
+        };
+        look();
+      });
+      return { done };
+    }, isComing);
+    return () => frames.evaluate(({ done }) => done);
+  };
+  const expectFade = (frames: { opacity: number; dialog: string }[], isSoft: boolean) => {
+    expect(new Set(frames.map((frame) => frame.dialog)).size).toBe(1);
+    expect(frames.some(({ opacity }) => opacity > 0 && opacity < 1)).toBe(isSoft);
+  };
+  const pattern = () => dialog.locator("canvas").evaluate((canvas) => (canvas as unknown as { toDataURL(): string }).toDataURL());
+
   await test.step("another draft comes from a request of its own, and a failed one keeps the words", async () => {
-    const answer = async (index: number, text: string) => {
+    const answer = async (index: number, text: string, isSoft: boolean, during?: () => Promise<void>) => {
+      await page.emulateMedia({ reducedMotion: isSoft ? "no-preference" : "reduce" });
+      const [before] = await boxes();
+      const coming = await watchFade(true);
+      await button(dialog, "Regenerate").click();
       const requests = () => agents.claudes.filter(({ received }) => received[0]?.text.includes("<approved-scope>"));
       await expect.poll(() => requests().length).toBe(index);
       const claude = requests().at(-1)!;
       const [request] = claude.received;
       claude.takes(request!);
       claude.init();
-      await expect(message).toHaveValue("Drafting message…");
+      await expect(dialog.getByRole("status")).toHaveText("Drafting message…");
+      await expect(button(dialog, "Drafting…")).toBeDisabled();
       await expect(message).toBeDisabled();
       await expect(confirm).toBeDisabled();
-      if (index === 1) await octave.screenshot("squash-03-drafting");
+      expectFade(await coming(), isSoft);
+      expect((await boxes())[0]).toEqual(before);
+      await octave.screenshot(`squash-03-drafting-${index}`);
+      await during?.();
+      const going = await watchFade(false);
       claude.says(text);
       claude.result([request!], 100);
       claude.idle();
+      expectFade(await going(), isSoft);
+      await expect(dialog.getByRole("status")).toHaveText("");
+      await expect(button(dialog, "Regenerate")).toBeEnabled();
       return request!.text;
     };
-    await button(dialog, "Regenerate").click();
-    await answer(1, "I cannot do that.");
+    const failed = (await dialog.boundingBox())!;
+    await answer(1, "I cannot do that.", true, async () => {
+      const first = await pattern();
+      await expect.poll(pattern).not.toBe(first);
+      // The same pattern in a field with one line.
+      const area = dialog.locator(".message-draft");
+      await area.evaluate((element) => Object.assign((element as unknown as { style: object }).style, { minHeight: "0", height: "40px" }));
+      await expect(message).toHaveCSS("height", "38px");
+      await expect.poll(() => dialog.locator("canvas").evaluate((canvas) => (canvas as unknown as { clientHeight: number }).clientHeight)).toBe(36);
+      await octave.screenshot("squash-03-drafting-line");
+      await area.evaluate((element) => element.removeAttribute("style"));
+    });
     await expect(dialog.getByRole("alert")).toContainText("The message was not drafted.");
     await expect(message).toHaveValue("feat(review): count the lines");
+    // The error takes its room from the field.
+    expect(await dialog.boundingBox()).toEqual(failed);
     await octave.screenshot("squash-04-failed");
-    await button(dialog, "Regenerate").click();
-    expect(await answer(2, '{"message":"feat(review): display changed lines per file"}')).toContain("Use Conventional Commits.");
+    const prompt = await answer(2, '{"message":"feat(review): display changed lines per file"}', false, async () => {
+      const still = await pattern();
+      await page.waitForTimeout(200);
+      expect(await pattern()).toBe(still);
+      await expect(dialog.locator(".generation rect").first()).toHaveCSS("animation-name", "none");
+    });
+    expect(prompt).toContain("Use Conventional Commits.");
+    // A dialog that is opened during the request has no words yet, as with a first draft.
+    await answer(3, '{"message":"feat(review): display changed lines per file"}', true, async () => {
+      await button(dialog, "Cancel").click();
+      await expect(dialog).toHaveCount(0);
+      await opener.click();
+      await expect(dialog.getByRole("status")).toHaveText("Drafting message…");
+      await expect(message).toHaveValue("");
+      await expect(generation).toHaveCSS("opacity", "1");
+      await octave.screenshot("squash-03-drafting-first");
+    });
+    await page.emulateMedia({ reducedMotion: null });
     await expect(message).toHaveValue("feat(review): display changed lines per file");
     await expect(dialog.getByRole("alert")).toHaveCount(0);
+  });
+
+  await test.step("the field can still be made higher", async () => {
+    const area = dialog.locator(".message-draft");
+    const { x, y, width, height } = (await area.boundingBox())!;
+    await page.mouse.move(x + width - 4, y + height - 4);
+    await page.mouse.down();
+    await page.mouse.move(x + width - 4, y + height + 36, { steps: 4 });
+    await page.mouse.up();
+    expect((await message.boundingBox())!.height).toBeGreaterThan(110);
+    await area.evaluate((element) => element.removeAttribute("style"));
   });
 
   await test.step("it fits the smallest window", async () => {

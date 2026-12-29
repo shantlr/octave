@@ -1,6 +1,7 @@
 import type { MergePreview } from "@octave/contracts";
 import { useEffect, useId, useState } from "react";
 import { Dialog } from "../controls.tsx";
+import { GenerationField } from "../ui/generation-field.tsx";
 import type { Confirmation } from "./completion-rules.ts";
 import { useSquashMessage } from "./squash-message.ts";
 import { UncommittedEdits } from "./uncommitted-edits.tsx";
@@ -32,6 +33,7 @@ export function SquashConfirmation({ discussionId, name, preview, confirmation, 
     const timer = setTimeout(() => setIsSlow(true), noticeDelay);
     return () => clearTimeout(timer);
   }, [isDrafting]);
+  const isShownDrafting = isDrafting && isSlow;
   const canConfirm = isCurrent && !disabled && !isDrafting && text.trim() !== "";
   const { uncommitted } = preview;
 
@@ -46,10 +48,14 @@ export function SquashConfirmation({ discussionId, name, preview, confirmation, 
         {isCurrent && uncommitted && <UncommittedEdits branch={preview.branch} uncommitted={uncommitted} removesCheckout={confirmation.removesCheckout} />}
         <div className="message-head">
           <label htmlFor={field}>Commit message</label>
-          <button type="button" disabled={isDrafting || disabled || !isCurrent} onClick={redraft}><span aria-hidden>↻</span> Regenerate</button>
+          <button type="button" disabled={isDrafting || disabled || !isCurrent} onClick={redraft}>{isShownDrafting ? "Drafting…" : <><span aria-hidden>↻</span> Regenerate</>}</button>
         </div>
-        <textarea id={field} rows={4} value={isDrafting && isSlow ? "Drafting message…" : text} disabled={isDrafting} aria-busy={isDrafting} onChange={({ target }) => edit(target.value)} />
-        {(problem || !isCurrent) && <p role="alert">{isCurrent ? problem : "The review changed. Cancel and check it again."}</p>}
+        <div className="message-draft">
+          <GenerationField isGenerating={isShownDrafting} label="Drafting message…" hasBorderLight>
+            <textarea id={field} value={text} disabled={isDrafting} aria-busy={isDrafting} onChange={({ target }) => edit(target.value)} />
+          </GenerationField>
+          {(problem || !isCurrent) && <p role="alert">{isCurrent ? problem : "The review changed. Cancel and check it again."}</p>}
+        </div>
         <footer>
           <button type="button" className="outline" autoFocus onClick={onClose}>Cancel</button>
           <button className="primary" disabled={!canConfirm}><span>Squash into {name}</span></button>
