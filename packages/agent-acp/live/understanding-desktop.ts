@@ -166,10 +166,11 @@ async function studioTweaks(who: string, selection: AgentSelection) {
   // Every control has to do something that can be seen.
   let idle = 0;
   for (const part of first.tweaks) {
-    for (const { name, variable } of part.sliders) {
+    for (const { name, variable, scale, value, max } of part.sliders) {
       const before = await looks();
-      const input = group(part.name).getByRole("slider", { name: `${part.name}, ${name}`, exact: true });
-      await input.press("End");
+      const label = { name: `${part.name}, ${name}`, exact: true };
+      if (scale) await group(part.name).getByRole("group", label).locator('button[aria-pressed="false"]').last().click();
+      else await group(part.name).getByRole("slider", label).press(value === max ? "Home" : "End");
       await wait(400);
       if ((await looks()) === before) idle += 1, console.log(`     no effect: ${variable}`);
     }
@@ -185,7 +186,7 @@ async function studioTweaks(who: string, selection: AgentSelection) {
   const committed = first.tweaks.find(({ sliders }) => sliders.length > 0) ?? first.tweaks[0]!;
   const rethought = first.tweaks.find((part) => part !== committed)!;
   const after = await send("a commit", () => page.getByRole("button", { name: `Commit ${committed.name} and send`, exact: true }).click(), sample(30, ["pill", "dot"]));
-  const { settings } = (await workspace()).designs.commits!.find(({ part }) => part === committed.id)!;
+  const { settings } = (await workspace()).designs.commits!.find(({ revisionId, part }) => revisionId === first.id && part === committed.id)!;
   const kept = after.revisions[0]!.tweaks?.find(({ id }) => id === committed.id);
   console.log(`     committed ${JSON.stringify(settings)}, now in design.json ${JSON.stringify(kept && [kept.selected, kept.sliders.map(({ variable, value }) => `${variable}=${value}`)])}`);
   check("the settled values are the new start values, in place", after.revisions.length === 1 && kept !== undefined && kept.selected === settings.alternative && kept.sliders.every(({ variable, value }) => settings.sliders[variable] === value));

@@ -37,7 +37,7 @@ async function finishAll(octave: Instance) {
   expect(await works()).toBe(false);
 }
 
-async function openPage(lab: Lab, name: string) {
+async function openPage(lab: Lab, name: string, initial: unknown = tweakParts, initialPage = tweakPage) {
   const octave = await lab.open(name);
   await resize(octave, 1500, 900);
   await octave.row("Octave", "Agent diagnostics").click();
@@ -47,7 +47,7 @@ async function openPage(lab: Lab, name: string) {
     writeFileSync(join(folder, "index.html"), html);
     writeFileSync(join(folder, "design.json"), JSON.stringify({ title: "Projects", tweaks }));
   };
-  write();
+  write(initial, initialPage);
   await send(octave, "Make a list of projects");
   await octave.page.locator(".reply-designs button").first().click();
   await expect(palette(octave)).toBeVisible();
@@ -309,4 +309,39 @@ test("a commit that does not arrive says so in its part, and can be sent again",
   await inPalette(octave, "Commit Names and send").click();
   await expect(part(octave, "Names")).toContainText("Medium · 17 px font size");
   expect((await messages(octave)).filter((text) => text.includes("Commit “Names”"))).toHaveLength(1);
+});
+
+test("individual resets and looking through the palette keep the other edits private", async ({ lab }) => {
+  const rows = { ...tweakParts[1]!, sliders: [...tweakParts[1]!.sliders, { name: "Radius", variable: "--corner", scale: [4, 8, 12, 16, 24], value: 12, unit: "px" }] };
+  const { octave } = await openPage(lab, "sizes", [rows, ...tweakParts.slice(2)], tweakPage.replace("border-radius: 12px", "border-radius: var(--corner, 12px)"));
+  const before = await messages(octave);
+  const panel = palette(octave);
+  const sizes = panel.locator(".tweak-scale button");
+  await expect(sizes).toHaveText(["4 px", "8 px", "12 px", "16 px", "24 px"]);
+  await inPalette(octave, "Cards").click();
+  await sizes.first().click();
+  await expect.poll(() => css(octave, ".row", "borderTopLeftRadius")).toBe("4px");
+  await sizes.last().press("Space");
+  await expect.poll(() => css(octave, ".row", "borderTopLeftRadius")).toBe("24px");
+  await inPalette(octave, "Reset Rows, Padding").click();
+  await expect.poll(() => css(octave, ".row", "paddingTop")).toBe("15px");
+  await expect(sizes.last()).toHaveAttribute("aria-pressed", "true");
+  await slider(octave, "Rows, Padding").fill("20");
+  await inPalette(octave, "Reset Rows alternative").click();
+  await expect(inPalette(octave, "Roomy")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => css(octave, ".row", "paddingTop")).toBe("20px");
+  await octave.page.screenshot({ path: "test-reports/screenshots/tweaks-sizes.png" });
+  await octave.page.mouse.move(1, 1);
+  await expect(panel).toHaveCSS("transition-delay", "0.3s");
+  await expect(panel).toHaveCSS("opacity", "0.08");
+  await octave.page.screenshot({ path: "test-reports/screenshots/tweaks-faded.png" });
+  await panel.hover();
+  await expect(panel).toHaveCSS("opacity", "1");
+  await octave.page.mouse.move(1, 1);
+  await expect(panel).toHaveCSS("opacity", "0.08");
+  await octave.page.keyboard.press("Tab");
+  await expect(panel).toHaveCSS("opacity", "1");
+  await inPalette(octave, "Reset Rows, Radius").click();
+  await expect(sizes.nth(2)).toHaveAttribute("aria-pressed", "true");
+  expect(await messages(octave)).toEqual(before);
 });

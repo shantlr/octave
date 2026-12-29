@@ -152,6 +152,14 @@ function Palette({ revision, label, control, disabled }: Omit<PaletteProps, "fra
   );
 }
 
+function Reset({ name, disabled, reset }: { name: string; disabled: boolean; reset: () => void }) {
+  return (
+    <button type="button" className="tweak-reset" title={`Reset ${name}`} aria-label={`Reset ${name}`} disabled={disabled} onClick={reset}>
+      ↺
+    </button>
+  );
+}
+
 function Part({ view, revision, label, control, disabled }: Omit<PaletteProps, "frame"> & { view: TweakView }) {
   const { part, settings, isCommitted, isRethought, sending, problem } = view;
   const isOff = disabled || sending !== undefined;
@@ -192,33 +200,56 @@ function Part({ view, revision, label, control, disabled }: Omit<PaletteProps, "
           {/* Next to the button that was clicked, because the end of a part can be out of sight. */}
           {problem && <p role="alert">{problem}</p>}
           {part.alternatives.length > 0 && (
-            <div className="tweak-alternatives" role="group" aria-label={`${part.name} alternatives`} data-count={Math.min(3, part.alternatives.length)}>
-              {part.alternatives.map(({ id, name }) => (
-                <button key={id} type="button" title={name} aria-pressed={settings.alternative === id} disabled={isOff} onClick={() => control.set(revision, part, (now) => chooseAlternative(part, now, id))}>
-                  {name}
-                </button>
-              ))}
+            <div className="tweak-options">
+              <div className="tweak-alternatives" role="group" aria-label={`${part.name} alternatives`} data-count={Math.min(3, part.alternatives.length)}>
+                {part.alternatives.map(({ id, name }) => (
+                  <button key={id} type="button" title={name} aria-pressed={settings.alternative === id} disabled={isOff} onClick={() => control.set(revision, part, (now) => chooseAlternative(part, now, id))}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <Reset name={`${part.name} alternative`} disabled={isOff || settings.alternative === part.selected} reset={() => control.set(revision, part, (now) => ({ ...now, alternative: part.selected }))} />
             </div>
           )}
           {part.sliders.map((slider) => {
-            const { name, variable, min, max, step } = slider;
+            const { name, variable, min, max, step, scale } = slider;
             const value = settings.sliders[variable]!;
+            const setValue = (amount: number) => control.set(revision, part, (now) => ({ ...now, sliders: { ...now.sliders, [variable]: amount } }));
+            const label = `${part.name}, ${name}`;
+            const reset = <Reset name={label} disabled={isOff || value === slider.value} reset={() => setValue(slider.value)} />;
+            if (scale) return (
+              <div key={variable} role="group" aria-label={label}>
+                <div className="tweak-slider">
+                  <span title={name}>{name}</span>
+                  <output>{describeValue(slider, value)}</output>
+                  {reset}
+                </div>
+                <div className="tweak-alternatives tweak-scale">
+                  {scale.map((size) => (
+                    <button key={size} type="button" aria-pressed={value === size} disabled={isOff} onClick={() => setValue(size)}>
+                      {describeValue(slider, size)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
             return (
-              <label key={variable} className="tweak-slider">
+              <div key={variable} className="tweak-slider">
                 <span title={name}>{name}</span>
                 <input
                   type="range"
-                  aria-label={`${part.name}, ${name}`}
+                  aria-label={label}
                   aria-valuetext={describeValue(slider, value)}
                   min={min}
                   max={max}
                   step={step}
                   value={value}
                   disabled={isOff}
-                  onChange={({ target }) => control.set(revision, part, (now) => ({ ...now, sliders: { ...now.sliders, [variable]: target.valueAsNumber } }))}
+                  onChange={({ target }) => setValue(target.valueAsNumber)}
                 />
                 <output>{describeValue(slider, value)}</output>
-              </label>
+                {reset}
+              </div>
             );
           })}
         </>

@@ -76,3 +76,16 @@ test("a submitted message can settle one part", () => {
     expect(() => parseCommand(command(wrong))).toThrow(InvalidCommandError);
   }
 });
+
+test("project sizes constrain presets and stale drafts and keep units in the page and feedback", () => {
+  const size = { variable: "--size", scale: [4, 8, 12, 16, 24], unit: "px", value: 8 };
+  const parse = (scale: unknown, preset = 12) => parseTweaks([{ id: "card", sliders: [{ ...size, scale }], alternatives: [{ id: "large", set: { "--size": preset } }] }]);
+  for (const invalid of [[], [8, 8, 12], [12, 8], [4, 12], [8, "10", 12]]) expect(parse(invalid)).toBeUndefined();
+  expect(parse(size.scale, 10)).toBeUndefined();
+  const part = parse(size.scale)![0]!;
+  const settings = chooseAlternative(part, startSettings(part), "large");
+  expect(pageTweaks([{ part, settings }]).variables["--size"]).toBe("12px");
+  expect(renderTweak("commit", part, settings)).toContain("Size: 12px");
+  expect(fitSettings(parse([6, 8, 16], 16)![0]!, settings).sliders["--size"]).toBe(8);
+  expect(parseTweaks([{ id: "card", sliders: [{ variable: "--opacity", min: 0, max: 1, value: 0.5 }] }])![0]!.sliders[0]!.step).toBe(0.01);
+});

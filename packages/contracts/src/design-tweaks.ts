@@ -14,6 +14,7 @@ export interface TweakSlider {
   min: number;
   max: number;
   step: number;
+  scale?: number[];
   unit: string;
   value: number;
 }
@@ -72,10 +73,17 @@ function readAll<Item>(value: unknown, limit: number, read: (item: Record<string
   return items.every((item) => item !== undefined) ? (items as Item[]) : undefined;
 }
 
-function readSlider({ name: givenName, variable, min, max, step = 1, unit = "", value }: Record<string, unknown>): TweakSlider | undefined {
+function readSlider({ name: givenName, variable, min, max, step, scale, unit = "", value }: Record<string, unknown>): TweakSlider | undefined {
   const name = readName(givenName, variable);
   if (!name || typeof variable !== "string" || !variablePattern.test(variable) || typeof unit !== "string" || !units.includes(unit)) return undefined;
-  if (!isNumber(min) || !isNumber(max) || !isNumber(step) || !isNumber(value) || min >= max || step <= 0 || value < min || value > max) return undefined;
+  if (!isNumber(value)) return undefined;
+  if (scale !== undefined) {
+    if (!Array.isArray(scale) || scale.length < 2 || scale.length > 32 || !scale.every(isNumber)) return undefined;
+    if (!scale.includes(value) || scale.some((size, index) => index > 0 && size <= scale[index - 1]!)) return undefined;
+    return { name, variable, min: scale[0]!, max: scale.at(-1)!, step: 1, unit, value, scale };
+  }
+  if (step === undefined) step = ["em", "rem", "fr", "s"].includes(unit) || (unit === "" && isNumber(min) && isNumber(max) && max - min <= 1) ? 0.01 : 1;
+  if (!isNumber(min) || !isNumber(max) || !isNumber(step) || min >= max || step <= 0 || value < min || value > max) return undefined;
   return { name, variable, min, max, step, unit, value };
 }
 
@@ -89,7 +97,7 @@ function readAlternative({ id, name: givenName, set = {} }: Record<string, unkno
     const slider = sliders.find((item) => item.variable === variable);
     // It moves the slider, so it has to be a value that the slider can have. The unit belongs to the slider.
     const next = slider && typeof value === "string" ? Number(value.trim().replace(/[a-z%]+$/i, "") || NaN) : value;
-    if (!variablePattern.test(variable) || (slider && (!isNumber(next) || next < slider.min || next > slider.max))) return undefined;
+    if (!variablePattern.test(variable) || (slider && (!isNumber(next) || next < slider.min || next > slider.max || (slider.scale && !slider.scale.includes(next))))) return undefined;
     if (!isNumber(next) && (typeof next !== "string" || next.length > tweakLimits.value)) return undefined;
     read[variable] = next;
   }
@@ -126,7 +134,10 @@ export function fitSettings(part: TweakPart, settings: TweakSettings | undefined
   const { alternative, sliders } = settings;
   return {
     alternative: part.alternatives.some(({ id }) => id === alternative) ? alternative : start.alternative,
-    sliders: Object.fromEntries(part.sliders.map(({ variable, min, max, value }) => [variable, Math.min(max, Math.max(min, sliders[variable] ?? value))])),
+    sliders: Object.fromEntries(part.sliders.map(({ variable, min, max, value, scale }) => {
+      const current = sliders[variable] ?? value;
+      return [variable, scale && !scale.includes(current) ? value : Math.min(max, Math.max(min, current))];
+    })),
   };
 }
 

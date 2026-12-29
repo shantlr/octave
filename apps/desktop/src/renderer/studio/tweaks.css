@@ -1,5 +1,11 @@
 /* Over the page and over the layer for comments. The script keeps the same gap from every edge. */
 .tweaks { position: absolute; z-index: 3; width: min(292px, calc(100% - 12px)); max-height: min(398px, calc(100% - 12px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: #fffffffa; backdrop-filter: blur(16px); box-shadow: 0 6px 24px #2320431c, 0 1px 5px #23204312; font-size: 12px; line-height: normal; }
+.tweaks:has(.tweak-parts:not([hidden])):not(:hover, :active, :has(:focus-visible)) {
+  opacity: 0.08;
+  transition: opacity 180ms ease-out 300ms;
+  @starting-style { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { transition-duration: 0s; }
+}
 .tweaks > header { flex: none; display: flex; align-items: center; gap: 1px; height: 40px; padding: 0 10px; background: #f8f8fb; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .tweaks > header:active { cursor: grabbing; }
 .tweaks > header strong { flex: 1; font-size: 12px; font-weight: 700; }
@@ -30,10 +36,15 @@
 .tweak-alternatives[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tweak-alternatives button { height: 22px; padding: 0 4px; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
 .tweak-alternatives [aria-pressed="true"] { color: var(--accent); background: var(--paper); box-shadow: 0 1px 4px #23204324; }
+.tweak-options { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.tweak-options .tweak-alternatives { flex: 1; min-width: 0; margin: 0; }
+.tweak-scale { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); margin-top: 2px; }
+.tweak-reset { flex: none; width: 22px; height: 22px; padding: 0; font-size: 16px; color: var(--sub); }
+.tweak-reset:hover:enabled { color: var(--accent); background: #f0edff; }
 .tweak-slider { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
 .tweak-slider span { flex: none; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tweak-slider input { flex: 1; min-width: 40px; margin: 0; accent-color: var(--accent); }
-.tweak-slider output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.tweak-slider output { margin-left: auto; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 .preview .tweak-part p { margin: 5px 0 0; font-size: 12px; color: var(--sub); }
 .preview .tweak-part [role="alert"] { color: var(--warning); }
 .tweaks-show { position: absolute; z-index: 3; bottom: 10px; left: 50%; transform: translateX(-50%); box-shadow: 0 3px 12px #24204826; }
