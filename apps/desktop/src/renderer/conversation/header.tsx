@@ -17,7 +17,6 @@ export interface HeaderActions {
   onDrop: (implementation: Implementation) => void;
   onQuickFix: () => void;
   onScope: () => void;
-  onIdeas: () => void;
   onRecords: () => void;
   onHandoff: () => void;
 }
@@ -35,7 +34,7 @@ interface HeaderProps {
 export function Header({ discussion, implementation, panes, isWorking, coreStopped, selectProblem, actions }: HeaderProps) {
   const problem = useWorkspaceStore(selectProblem);
   const workspace = useWorkspaceFields(({ projects, repositories }) => ({ projects, repositories }));
-  const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onIdeas, onHandoff } = actions;
+  const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onHandoff } = actions;
   const [title, setTitle] = useState<string>();
   const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
   const finish = () => {
@@ -124,10 +123,6 @@ export function Header({ discussion, implementation, panes, isWorking, coreStopp
         </div>
       ) : (
         <>
-          <button className="outline header-action" aria-label="Ideas" onClick={onIdeas}>
-            <Icon name="idea" />
-            <span>Ideas</span>
-          </button>
           <button className="outline header-action knowledge-button" aria-label="Knowledge" aria-pressed={panes.isOpen(discussion.id, "knowledge")} aria-description={knowledgeDescription} onClick={() => panes.toggle(discussion.id, "knowledge")}>
             <Icon name="knowledge" />
             <span>Knowledge</span>

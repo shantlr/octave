@@ -354,7 +354,6 @@ export function App() {
               onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
               onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
               onScope: () => panes.toggle(discussion.id, "scope"),
-              onIdeas: () => openIdeas(project.id),
               onRecords: () => setPanel({ type: "records" }),
               onHandoff: () => setPanel({ type: "handoff" }),
             }}

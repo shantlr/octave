@@ -208,7 +208,9 @@ test("discussion header keeps actions beside the title as review resizes", async
   await drag(670);
   expect(await clipped()).toBe(false);
   const tooltip = (control: Locator) => control.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node, "::after").content);
-  for (const name of ["Ideas", "Knowledge", "Review code", "Handoff"]) {
+  const actions = ["Knowledge", "Review code", "Handoff"];
+  await expect(header.locator(".header-action")).toHaveText(actions);
+  for (const name of actions) {
     const control = action(name);
     await expect(control.locator("svg")).toBeVisible();
     await control.hover();
@@ -216,6 +218,8 @@ test("discussion header keeps actions beside the title as review resizes", async
   }
   await octave.screenshot("header-compact");
   await page.mouse.move(0, 0);
+  await action("Knowledge").press("Tab");
+  await expect(action("Review code")).toBeFocused();
   await action("Review code").press("Tab");
   await expect(action("Handoff")).toBeFocused();
   expect(await tooltip(action("Handoff"))).toBe(JSON.stringify("Handoff"));
@@ -241,6 +245,7 @@ test("discussion header keeps actions beside the title as review resizes", async
   await octave.screenshot("header-narrow");
   await button("Close review")(octave).click();
   await expect(action("Handoff").locator("span")).toBeVisible();
+  await expect(header.locator(".header-action")).toHaveText(actions);
   await octave.screenshot("header-wide");
   await octave.quit();
 });

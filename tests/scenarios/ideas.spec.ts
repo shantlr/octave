@@ -27,7 +27,8 @@ const marked = (octave: Instance) => octave.page.evaluate(() => [...((globalThis
 const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
 
 async function openIdeas(octave: Instance) {
-  await octave.page.locator("main > header").getByRole("button", { name: "Ideas", exact: true }).click();
+  const project = await octave.page.locator(".conversation > header .home").textContent();
+  await button(octave, `${project} ideas`).click();
   await expect(notes(octave)).toBeVisible();
 }
 
@@ -160,7 +161,7 @@ test("a passage and a tangent become notes, the draft stays, and both lead back"
     await closeDiscussion(octave);
     await octave.row("OES", "Passenger types").click();
     await octave.page.getByRole("region", { name: "OES" }).getByRole("button", { name: "OES menu" }).click();
-    await page.getByRole("button", { name: "Ideas", exact: true }).last().click();
+    await page.getByRole("button", { name: "Ideas", exact: true }).click();
     // OES has none of the notes of Octave.
     await expect(rows(octave)).toHaveCount(0);
     await button(octave, "Back to chat").click();
