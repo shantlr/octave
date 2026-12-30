@@ -295,11 +295,11 @@ export function App() {
           }}
           onReopen={id => void ideas.show(id)}
         />
-      ) : detail && ideasProject ? (
+      ) : detail && ideasAt && ideasProject ? (
         <IdeasView
           key={ideasProject.id}
           project={ideasProject}
-          ideaId={ideasAt?.ideaId}
+          place={ideasAt}
           workspace={detail}
           control={ideas}
           coreStopped={coreStopped}

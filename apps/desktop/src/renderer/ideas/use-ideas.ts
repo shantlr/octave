@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { sendDraft } from "../submissions.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import type { WorkspaceState } from "../workspace-state.ts";
+import type { PageView } from "./page-view.ts";
 import { ensureSaved } from "./written-notes.ts";
 
 /** A passage to go to. The conversation takes it once. */
@@ -49,6 +50,8 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
   const [unsent, setUnsent] = useState<ReadonlySet<string>>(new Set());
   const [paneWidth, setPaneWidth] = useState<number>();
   const isStarting = useRef(false);
+  /** By project, until the window closes. Nothing on screen depends on it while a page is open. */
+  const views = useRef(new Map<string, PageView>());
 
   const flip = (change: typeof setChecked) => (id: string) => change((current) => (current.has(id) ? without(current, [id]) : new Set(current).add(id)));
 
@@ -86,6 +89,8 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
   };
 
   return {
+    viewOf: (projectId: string) => views.current.get(projectId),
+    keepView: (view: PageView) => void views.current.set(view.place.projectId, view),
     checked,
     toggle: flip(setChecked),
     clearChecked: () => setChecked(new Set()),

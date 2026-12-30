@@ -75,11 +75,11 @@ export function Suggestions({ project, workspace, control, coreStopped, search }
         </ul>
         {!rows.some(item => item.status === "pending") && <p>{search.trim() ? "No matching suggestions." : "Nothing to review."}</p>}
         {dismissed.length > 0 && (
-          <details>
+          <details data-fold="earlier">
             <summary>Dismissed earlier · {dismissed.length}</summary>
             <ul aria-label="Dismissed earlier">
               {dismissed.map(({ id, text }) => (
-                <Dismissed key={id} text={text} disabled={coreStopped} onRestore={() => void restore(id)} />
+                <Dismissed key={id} row={`earlier-${id}`} text={text} disabled={coreStopped} onRestore={() => void restore(id)} />
               ))}
             </ul>
           </details>
@@ -107,10 +107,10 @@ interface RowProps {
 }
 
 function Row({ suggestion, isChosen, disabled, workspace, onChoose, onDismiss, onRestore, onGoTo }: RowProps) {
-  const { text, sources, status } = suggestion;
-  if (status === "dismissed") return <Dismissed text={text} disabled={disabled} onRestore={onRestore} />;
+  const { id, text, sources, status } = suggestion;
+  if (status === "dismissed") return <Dismissed row={id} text={text} disabled={disabled} onRestore={onRestore} />;
   return (
-    <li className="suggestion" aria-label={text}>
+    <li className="suggestion" data-row={id} aria-label={text}>
       <label>
         <Checkbox checked={isChosen} disabled={disabled} onChange={onChoose} />
         <span>{text}</span>
@@ -118,7 +118,7 @@ function Row({ suggestion, isChosen, disabled, workspace, onChoose, onDismiss, o
       <button type="button" className="quiet" aria-label={`Dismiss ${text}`} disabled={disabled} onClick={onDismiss}>
         Dismiss
       </button>
-      <details>
+      <details data-fold={id}>
         <summary>
           Where this was said · {sources.length} {sources.length === 1 ? "passage" : "passages"}
         </summary>
@@ -128,9 +128,9 @@ function Row({ suggestion, isChosen, disabled, workspace, onChoose, onDismiss, o
   );
 }
 
-function Dismissed({ text, disabled, onRestore }: { text: string; disabled: boolean; onRestore: () => void }) {
+function Dismissed({ row, text, disabled, onRestore }: { row: string; text: string; disabled: boolean; onRestore: () => void }) {
   return (
-    <li className="suggestion dismissed">
+    <li className="suggestion dismissed" data-row={row}>
       <span>{text}</span>
       <button type="button" className="quiet" aria-label={`Undo dismissing ${text}`} disabled={disabled} onClick={onRestore}>
         Undo

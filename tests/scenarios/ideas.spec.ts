@@ -529,7 +529,8 @@ test("without an agent the notes wait as a draft, also after a restart", async (
     await octave.controlAgent({ type: "set-available", backendId: "sample", isAvailable: true });
     await octave.page.evaluate(() => (globalThis as unknown as Window).octave.saveDefaultAgent(null));
     await openIdeas(octave);
-    await rows(octave).first().getByRole("button").click();
+    // It is still open from before.
+    await expect(note(octave)).toHaveValue("Voice commands");
     await button(octave, "Start discussion").click();
     await expect(octave.message).toHaveValue(text);
     await expect(octave.page.getByText("Choose a model to send")).toBeVisible();
@@ -950,7 +951,9 @@ test("project headings open independent Ideas inboxes", async ({ lab }) => {
   await page.locator(".ideas h1").hover();
   await expect(first).toHaveCSS("opacity", "1");
   await expect(page.locator(".ideas .home")).toHaveText("Octave");
-  await expect(page.getByRole("searchbox")).toHaveValue("");
+  await expect(page.getByRole("searchbox")).toHaveValue("composer");
+  await expect(rows(octave)).toHaveCount(1);
+  await page.getByRole("searchbox").fill("");
   await expect(rows(octave)).toHaveCount(3);
   await expect(notes(octave)).not.toContainText("Share a trail");
   await octave.screenshot("ideas-inbox");
@@ -969,5 +972,212 @@ test("project headings open independent Ideas inboxes", async ({ lab }) => {
   await expect(note(octave)).toHaveCount(0);
   await rows(octave).first().getByRole("button").click();
   await expect(page.locator(".idea-page")).toHaveCSS("animation-name", "none");
+  await octave.quit();
+});
+
+test("the Ideas page comes back as it was left", async ({ lab }) => {
+  const octave = await lab.open("return");
+  const { page } = octave;
+  const body = page.locator(".ideas-body");
+  const search = page.getByRole("searchbox", { name: "Search ideas" });
+  const row = (name: string) => rows(octave).filter({ hasText: name });
+  const scrollTop = () => body.evaluate((element) => element.scrollTop);
+  const scrollTo = (top: number) => body.evaluate((element, to) => element.scrollTo(0, to), top);
+  /** From the top of the visible part. */
+  const placeOf = async (name: string) => (await row(name).boundingBox())!.y - (await body.boundingBox())!.y;
+  /** Like another window would, so the page does not take part. */
+  const save = (id: string, text: string) => page.evaluate(([id, text]) => (globalThis as unknown as Window).octave.ideas.save(id!, "project-octave", text!, null), [id, text]);
+  const remove = (id: string) => page.evaluate((id) => (globalThis as unknown as Window).octave.ideas.remove(id), id);
+  const leave = () => button(octave, "Back to chat").click();
+  const name = (index: number) => `Garden bed ${String(index).padStart(2, "0")}`;
+
+  await openDiagnostics(octave);
+  for (let index = 1; index <= 40; index++) await save(`bed-${index}`, `${name(index)}\nWhat grows here`);
+  await save("other", "Something else");
+  await openIdeas(octave);
+  await expect(rows(octave)).toHaveCount(41);
+
+  await test.step("filter, search, open note and position return, also with the note far away", async () => {
+    await search.fill("garden");
+    await expect(rows(octave)).toHaveCount(40);
+    await row(name(38)).getByRole("button").click();
+    await expect(note(octave)).toBeFocused();
+    for (const top of [1200, 90]) {
+      await scrollTo(top);
+      await octave.screenshot(`ideas-left-${top}`);
+      await leave();
+      // Every frame from the first one on, because a jump would be gone a moment later.
+      const frames = page.evaluate(`new Promise(resolve => {
+        const seen = [];
+        const look = () => {
+          const body = document.querySelector(".ideas-body");
+          if (body) seen.push([body.scrollTop, getComputedStyle(document.querySelector(".idea-page")).opacity]);
+          if (seen.length < 5) requestAnimationFrame(look); else resolve(seen);
+        };
+        look();
+      })`);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await openIdeas(octave);
+      expect(await frames).toEqual(Array(5).fill([top, "1"]));
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(search).toHaveValue("garden");
+      await expect(rows(octave)).toHaveCount(40);
+      await expect(note(octave)).toHaveValue(`${name(38)}\nWhat grows here`);
+      // Keys must not go into a note that nobody sees.
+      if (top === 90) await expect(note(octave)).toBeFocused();
+      else await expect(note(octave)).not.toBeFocused();
+      await octave.screenshot(`ideas-returned-${top}`);
+    }
+    // A note below the visible part.
+    await row(name(5)).getByRole("button").click();
+    await scrollTo(200);
+    await octave.row("Octave", "Agent diagnostics").click();
+    await openIdeas(octave);
+    expect(await scrollTop()).toBe(200);
+    await expect(note(octave)).toHaveValue(`${name(5)}\nWhat grows here`);
+  });
+
+  await test.step("each project has its own view", async () => {
+    await button(octave, "OES ideas").click();
+    await expect(search).toHaveValue("");
+    await expect(rows(octave)).toHaveCount(0);
+    await button(octave, /^Explored/).click();
+    await button(octave, "Octave ideas").click();
+    await expect(search).toHaveValue("garden");
+    expect(await scrollTop()).toBe(200);
+    await button(octave, "OES ideas").click();
+    await expect(button(octave, /^Explored/)).toHaveAttribute("aria-pressed", "true");
+    await button(octave, "Octave ideas").click();
+  });
+
+  await test.step("the same notes stay in view when others come and go", async () => {
+    await scrollTo(1000);
+    const [first, second] = await Promise.all([20, 19].map((index) => placeOf(name(index))));
+    await leave();
+    for (const id of ["a", "b", "c"]) await save(`new-${id}`, `New garden ${id}`);
+    await openIdeas(octave);
+    expect(Math.abs(await placeOf(name(20)) - first!)).toBeLessThan(1);
+    expect(Math.abs(await placeOf(name(19)) - second!)).toBeLessThan(1);
+    const edge = (await body.boundingBox())!.y;
+    const top = await rows(octave).evaluateAll((items, edge) => items.findIndex((item) => item.getBoundingClientRect().bottom > edge), edge);
+    const names = await rows(octave).locator("b").allTextContents();
+    await leave();
+    await remove(`bed-${Number(names[top]!.slice(-2))}`);
+    await openIdeas(octave);
+    const place = await placeOf(names[top + 1]!);
+    expect(place).toBeGreaterThanOrEqual(-1);
+    expect(place).toBeLessThan(60);
+    await scrollTo(0);
+    await leave();
+    await save("newest", "Newest garden");
+    await openIdeas(octave);
+    expect(await scrollTop()).toBe(0);
+    await expect(rows(octave).first()).toContainText("Newest garden");
+  });
+
+  await test.step("a deleted open note leaves nothing open", async () => {
+    await expect(note(octave)).toHaveCount(1);
+    await leave();
+    await remove("bed-5");
+    await openIdeas(octave);
+    await expect(rows(octave).first()).toBeVisible();
+    await expect(note(octave)).toHaveCount(0);
+    await expect(page.locator(".idea-draft")).toHaveCount(0);
+  });
+
+  await test.step("a new idea returns only with words, and starts at the top", async () => {
+    await scrollTo(700);
+    await button(octave, "New idea").click();
+    expect(await scrollTop()).toBe(0);
+    await leave();
+    await openIdeas(octave);
+    await expect(note(octave)).toHaveCount(0);
+    await write(octave, "Compost");
+    await leave();
+    await openIdeas(octave);
+    await expect(note(octave)).toHaveValue("Compost");
+    await scrollTo(700);
+    await button(octave, /^Inbox/).click();
+    expect(await scrollTop()).toBe(0);
+  });
+
+  await test.step("words that were not saved return as well", async () => {
+    await failNotes(octave, true);
+    await button(octave, "New idea").click();
+    await page.keyboard.insertText("Offline thought");
+    await expect(page.getByText("Not saved.", { exact: false })).toBeVisible();
+    await leave();
+    await openIdeas(octave);
+    await expect(note(octave)).toHaveValue("Offline thought");
+    await failNotes(octave, false);
+    await button(octave, "Try again").click();
+    await expect(noteState(octave)).toHaveText("Saved");
+  });
+
+  await test.step("a note opened from a discussion is shown in spite of the search", async () => {
+    await button(octave, /^Inbox/).click();
+    await row(name(1)).getByRole("button").click();
+    await button(octave, "Start discussion").click();
+    await expect(bubbles(octave)).toHaveCount(1);
+    await openIdeas(octave);
+    await search.fill("compost");
+    await leave();
+    await button(octave, /Linked idea/).click();
+    await button(octave, "Open in Ideas").click();
+    await expect(search).toHaveValue("");
+    await expect(note(octave)).toHaveValue(`${name(1)}\nWhat grows here`);
+    await expect(note(octave)).toBeInViewport();
+    // Asked for once. The page is left with something else, also for the New project page, which returns to the same visit.
+    await search.fill("compost");
+    await button(octave, "New project").click();
+    await button(octave, "Cancel").click();
+    await expect(search).toHaveValue("compost");
+    await expect(note(octave)).toHaveCount(0);
+  });
+
+  await test.step("a shorter list shows its end", async () => {
+    await search.fill("");
+    await scrollTo(100_000);
+    await leave();
+    for (let index = 1; index <= 25; index++) await remove(`bed-${index}`);
+    await openIdeas(octave);
+    expect(await body.evaluate((element) => Math.round(element.scrollHeight - element.scrollTop - element.clientHeight))).toBe(0);
+    await expect(rows(octave).last()).toBeInViewport();
+    await octave.screenshot("ideas-shorter");
+  });
+  await octave.quit();
+
+  const again = await lab.open("return");
+  await openIdeas(again);
+  await expect(button(again, /^Inbox/)).toHaveAttribute("aria-pressed", "true");
+  await expect(again.page.getByRole("searchbox", { name: "Search ideas" })).toHaveValue("");
+  await expect(note(again)).toHaveCount(0);
+  expect(await again.page.locator(".ideas-body").evaluate((element) => element.scrollTop)).toBe(0);
+  await again.quit();
+});
+
+test("suggestions come back where they were, with their passages open", async ({ lab }) => {
+  const octave = await lab.open("return-suggestions");
+  const { page } = octave;
+  const body = page.locator(".ideas-body");
+  await openDiagnostics(octave);
+  for (let part = 0; part < 4; part++) {
+    await send(octave, Array.from({ length: 5 }, (_, index) => `Maybe support garden tool ${part * 5 + index + 1} later.`).join("\n"));
+  }
+  await openIdeas(octave);
+  await button(octave, /suggestions$/).click();
+  const items = suggestions(octave).getByRole("list", { name: "To review" }).getByRole("listitem");
+  const count = await items.count();
+  expect(count).toBeGreaterThan(9);
+  await items.nth(1).getByText(/Where this was said/).click();
+  await expect(items.nth(1).locator("blockquote")).toBeVisible();
+  await body.evaluate((element) => element.scrollTo(0, 260));
+  await octave.screenshot("ideas-suggestions-left");
+  await button(octave, "Back to chat").click();
+  await openIdeas(octave);
+  await expect(button(octave, /suggestions$/)).toHaveAttribute("aria-pressed", "true");
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(260);
+  await expect(items.nth(1).locator("details")).toHaveAttribute("open", "");
+  await octave.screenshot("ideas-suggestions-returned");
   await octave.quit();
 });

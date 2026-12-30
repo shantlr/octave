@@ -1,23 +1,23 @@
 import type { WorkspaceData } from "../workspace-state.ts";
 import { ideaTitle, matchesSearch, type Idea, type Project } from "@octave/contracts";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
 import { ariaKeys, label } from "../shortcuts.ts";
 import { useShortcuts } from "../ui/keys.ts";
 import { SubmitButton } from "../ui/submit-button.tsx";
-import { notesOf, pendingOf } from "./ideas-state.ts";
+import { notesOf, pendingOf, type IdeasPlace } from "./ideas-state.ts";
 import { DiscussionLink, Sources } from "./links.tsx";
 import { Suggestions } from "./suggestions.tsx";
 import { NoteEditor } from "./note-editor.tsx";
+import { firstView, newId, readPosition, restorePosition, type IdeasTab } from "./page-view.ts";
 import { useWrittenNote } from "./written-notes.ts";
 import type { IdeasControl } from "./use-ideas.ts";
 
 const newIdea = { key: "n", mod: true, shift: true };
-const newId = () => `idea-${crypto.randomUUID()}`;
 
 interface IdeasViewProps {
   project: Project;
-  ideaId: string | undefined;
+  place: IdeasPlace;
   workspace: WorkspaceData;
   control: IdeasControl;
   coreStopped: boolean;
@@ -26,16 +26,19 @@ interface IdeasViewProps {
   onBack: (() => void) | undefined;
 }
 
-/** The notes of one project. Give it the project's ID as its key. */
-export function IdeasView({ project, ideaId, workspace, control, coreStopped, problem, onBack }: IdeasViewProps) {
-  const [search, setSearch] = useState("");
+/** The notes of one project, as someone left them. Give it the project's ID as its key. */
+export function IdeasView({ project, place, workspace, control, coreStopped, problem, onBack }: IdeasViewProps) {
+  const [first] = useState(() => firstView(place, control.viewOf(project.id), workspace.ideas));
+  const [search, setSearch] = useState(first.search);
   const [removed, setRemoved] = useState<Idea>();
   const [failure, setFailure] = useState("");
   const notes = notesOf(workspace.ideas, project.id);
-  const [draftId, setDraftId] = useState(newId);
-  const [openId, setOpen] = useState(() => ideaId ?? (notes.length ? undefined : draftId));
+  const [draftId, setDraftId] = useState(first.draftId);
+  const [chosenId, setOpen] = useState(first.openId);
+  // Only a new idea can be open without being in the list. Any other was deleted.
+  const openId = chosenId === draftId || notes.some(({ id }) => id === chosenId) ? chosenId : undefined;
   const draft = useWrittenNote(draftId);
-  const [tab, setTab] = useState<"inbox" | "suggestions" | "explored">("inbox");
+  const [tab, setTab] = useState<IdeasTab>(first.tab);
   const [savedId, setSavedId] = useState<string>();
   const savedRow = useRef<HTMLButtonElement>(null);
   useShortcuts("workspace", [{ ...newIdea, editing: true, disabled: coreStopped, run: create }]);
@@ -56,12 +59,36 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
   const note = notes.find(({ id }) => id === openId);
   const pending = pendingOf(workspace.ideas, project.id);
 
+  /** The note that was open before. It only gets the keyboard where it can be seen, and the page stays where it was. */
+  const returnedId = useRef(first.position && openId);
+  useLayoutEffect(() => {
+    if (!first.position) return;
+    const page = body.current!;
+    restorePosition(page, first.position);
+    // It was open all along, so it does not open again before someone's eyes.
+    for (const animation of page.querySelector(".idea-page")?.getAnimations() ?? []) animation.finish();
+    const field = page.querySelector(".idea-page textarea");
+    if (!field) return;
+    const [area, box] = [page.getBoundingClientRect(), field.getBoundingClientRect()];
+    if (box.bottom > area.top && box.top < area.bottom) focusEditor();
+  }, [first]);
   // A link or Undo may open an older note below the fold.
   useLayoutEffect(() => {
-    if (openId) body.current?.querySelector(".idea-row:has(.idea-page)")?.scrollIntoView({ block: "nearest" });
+    if (openId === returnedId.current) return;
+    returnedId.current = undefined;
+    if (!openId) return;
+    focusEditor();
+    body.current?.querySelector(".idea-row:has(.idea-page)")?.scrollIntoView({ block: "nearest" });
   }, [openId]);
+  const keep = useEffectEvent(() => control.keepView({ place, tab, search, openId, draftId, position: readPosition(body.current!) }));
+  // The list is still on screen when this cleanup runs.
+  useLayoutEffect(() => () => keep(), []);
 
-  function browse(next: typeof tab, id?: string) {
+  function focusEditor() {
+    body.current?.querySelector<HTMLTextAreaElement>(".idea-page textarea")?.focus({ preventScroll: true });
+  }
+
+  function browse(next: IdeasTab, id?: string) {
     setSavedId(undefined);
     setTab(next);
     setSearch("");
@@ -74,7 +101,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
     const id = isUsed ? newId() : draftId;
     setDraftId(id);
     browse("inbox", id);
-    if (openId === id) body.current?.querySelector<HTMLTextAreaElement>(".idea-page textarea")?.focus({ preventScroll: true });
+    if (openId === id) focusEditor();
   }
   const remove = async (gone: Idea) => {
     const result = await window.octave.ideas.remove(gone.id).catch(() => undefined);
@@ -94,7 +121,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
 
   const editor = openId && (
     <section key="editor" className="idea-page" aria-label="Note">
-      <NoteEditor key={openId} ideaId={openId} projectId={project.id} idea={note} isNew={openId === draftId} label="Note" placeholder="What do you want to come back to?" autoFocus disabled={coreStopped} onSubmit={() => {
+      <NoteEditor key={openId} ideaId={openId} projectId={project.id} idea={note} isNew={openId === draftId} label="Note" placeholder="What do you want to come back to?" disabled={coreStopped} onSubmit={() => {
         setOpen(undefined);
         setSavedId(openId);
       }}>
@@ -166,7 +193,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
               <ul>
                 {(openId && !note ? [undefined, ...found] : found).map(item => {
                   if (!item) return (
-                    <li key={openId} className="idea-draft">
+                    <li key={openId} className="idea-draft" data-row={openId}>
                       <button className="idea-expand" aria-expanded onClick={() => setOpen(undefined)}>
                         <Icon name="disclosure" small />
                         <span>
@@ -182,7 +209,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
                   const preview = item.text.trim().replace(/^[^\n]*/, "").trim();
                   const date = new Date(item.createdAt);
                   return (
-                    <li key={item.id} className="idea-row">
+                    <li key={item.id} className="idea-row" data-row={item.id}>
                       <div className="idea-summary">
                         <Checkbox label={`Select ${ideaTitle(item.text)}`} checked={control.checked.has(item.id)} onChange={() => control.toggle(item.id)} />
                         <button className="idea-expand" ref={savedId === item.id ? savedRow : undefined} aria-expanded={expanded} onClick={() => {

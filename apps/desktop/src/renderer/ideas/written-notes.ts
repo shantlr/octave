@@ -35,6 +35,8 @@ const subscribe = (listener: () => void) => {
 
 export const useWrittenNote = (ideaId: string | undefined) => useSyncExternalStore(subscribe, () => (ideaId === undefined ? undefined : written.get(ideaId)));
 
+export const writtenNote = (ideaId: string) => written.get(ideaId);
+
 /** True for words that have no good answer yet. */
 export function hasUnsavedWords(ideaId: string) {
   const note = written.get(ideaId);
