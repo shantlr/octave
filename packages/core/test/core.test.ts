@@ -454,6 +454,22 @@ test("replay restores a pending private title and the answer after progress", ()
   core.close();
 });
 
+test("a restart takes up a running agent that accepts tools", () => {
+  const first = titleConversation();
+  const { run, send } = first.submit("Plants");
+  send({ type: "text", sequence: 1, text: "Checking." });
+  first.core.close();
+
+  let deliver!: typeof send;
+  const connector = manual((receive) => (deliver = receive));
+  connector.offersTool = () => true;
+  connector.resume = id => id === run.connectionId ? run : undefined;
+  const { core, workspace } = start({ connector });
+  deliver({ type: "completed", sequence: 2 });
+  expect(workspace().runs.find(({ id }) => id === run.runId)?.status).toBe("completed");
+  core.close();
+});
+
 test("a title example inside a message stays visible and doesn't trigger another request", () => {
   const { core, title, submit, reply } = titleConversation();
   const { send } = submit("Plants");

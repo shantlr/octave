@@ -1206,7 +1206,8 @@ export class Core {
     const link = this.#links.get(request.discussionId)!;
     const offered = this.#memory.offer(request, link);
     if (agent.offersTool?.(request.selection.backendId)) {
-      const squash = experimentOf(this.#implementations.find(request.discussionId))?.started === false ? undefined : this.#squashMessages.toolFor(link);
+      // From the store, because a run is taken up again before the implementations exist.
+      const squash = experimentOf(this.#store.implementations.findByDiscussion(request.discussionId))?.started === false ? undefined : this.#squashMessages.toolFor(link);
       offered.historyTools = [...this.#store.historyTools(request.discussionId, () => link.state === "open"), ...(squash ? [squash] : [])];
       const available = () => link.state === "open" && !link.isStopped && !this.#isClosed;
       const self = this.#store.implementations.snapshot().find(i => i.discussionId === request.discussionId);
