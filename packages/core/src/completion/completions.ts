@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   branchNameOf,
   defaultDelivery,
+  destinationOf,
   resolveAgent,
   type AgentCatalog,
   type AgentSelection,
@@ -175,7 +176,7 @@ export class Completions {
   #plannedTarget({ planningDiscussionId, scope }: StoredImplementation) {
     if (!planningDiscussionId || scope.type !== "brief") return undefined;
     const plan = this.#host.store.briefs.find(planningDiscussionId)?.plan;
-    return plan && "refs/heads/" + plan.branch;
+    return plan && destinationOf(plan, this.#host.store.features.find(planningDiscussionId));
   }
 
   async #chooseTarget(implementation: StoredImplementation, targetRef: string): Promise<CompletionResults["completion.choose-target"]> {

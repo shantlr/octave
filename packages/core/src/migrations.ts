@@ -1,6 +1,7 @@
 import { historyMigration } from "./session-history.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cleanupMigration } from "./cleanup/migration.ts";
+import { featureBranchesMigration } from "./features/migration.ts";
 import { turnsMigration } from "./turns/migration.ts";
 import { completionMigration, squashMigration } from "./completion/migration.ts";
 import { designCommentsMigration } from "./designs/comment-store.ts";
@@ -406,6 +407,7 @@ export const migrations: readonly string[] = [
   `-- A fixed code. Why the account check before a message failed.
    ALTER TABLE runs ADD COLUMN account_problem TEXT;`,
   `ALTER TABLE projects ADD COLUMN setup_command TEXT;`,
+  featureBranchesMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

@@ -8,20 +8,45 @@ export interface Outcome {
   requires: string[];
   mockups: string[];
 }
+/** Where a plan without a shared branch starts and merges, and where a shared branch ends up. */
+export const mainRef = "refs/heads/main";
+
 export interface Plan {
+  /** The planned destination. Other than main, it is a branch that all briefs share. */
   branch: string;
+  /** Set when the person saved the branch. Without it, the name is only a suggestion of the agent. `new`: the first Handoff creates it. */
+  destination?: { kind: "new" | "existing"; repositoryId: string };
   outcomes: Outcome[];
   /** Maintained by core and never taken from an incoming plan. */
   history?: Record<string, { version: number; before?: string; originalRevision?: string }>;
 }
 
 /** The one rule for when work gets a brief of its own. Every place that instructs an agent about it uses these words. */
-export const splittingRule = `How to split work into briefs: decide it yourself and never ask how to split. One brief is the default. Related changes stay together in it, and so do several simple changes, even when they are independent of each other or could ship separately. Only a substantial feature that is separate from the rest gets a brief of its own, automatically. Coding, testing and review steps stay in the brief of their feature. When the person wants everything together or in one go, put it into one brief in the same reply. Never answer that with a shared branch and several Handoffs. Briefs that were not launched can be merged into one at any time, also when they are approved.`;
+export const splittingRule = `How to split work into briefs: decide it yourself and never ask how to split. One brief is the default. Related changes stay together in it, and so do several simple changes, even when they are independent of each other or could ship separately. Only a substantial feature that is separate from the rest gets a brief of its own, automatically. When the person wants parts of a feature handed off separately, each part gets a brief of its own too, and a part that needs another one requires it. Coding, testing and review steps stay in the brief of their feature. When the person wants everything together or in one go, put it into one brief in the same reply. Never answer that with a shared branch and several Handoffs. Briefs that were not launched can be merged into one at any time, also when they are approved.`;
+
+/** The one rule for the branch of a plan, for every place that instructs an agent about it. */
+export const branchRule = `How to set the branch of a plan: when several briefs build one feature together, above all when one requires another, suggest a short shared branch name for it yourself, such as feature/message-editor, and name it in your reply. The person can edit or replace it in the Brief pane before the first Handoff. Nothing is created in Git until then. Use main for a single brief and for briefs that have nothing to do with each other. A shared branch is never the answer to a wish for everything together or in one go: that is one brief on main. When the person names a branch, use that one.`;
+
+/** The rules of Git for the name of a local branch, without the ones that only matter for other refs. */
+export function isBranchName(name: unknown): name is string {
+  return typeof name === "string" && name.length <= 200 && name !== "HEAD" && !name.startsWith("-") && !/[\u0000-\u0020\u007f~^:?*[\\]|\.\.|@\{/.test(name)
+    && name.split("/").every(part => part !== "" && !part.startsWith(".") && !part.endsWith(".") && !part.endsWith(".lock"));
+}
+
+/** Git cannot keep `feature` beside `feature/editor`, and most computers here do not tell upper and lower case apart. */
+export function findTakenBranch(name: string, existing: readonly string[]) {
+  const wanted = name.toLowerCase();
+  return existing.find(other => {
+    const taken = other.toLowerCase();
+    return taken === wanted || taken.startsWith(wanted + "/") || wanted.startsWith(taken + "/");
+  });
+}
 
 /** Validate the whole replacement before publishing any edge. */
 export function parsePlan(value: unknown): Plan {
-  const { branch, outcomes } = value as Plan;
-  if (typeof branch !== "string" || !/^[\w/-]{1,120}$/.test(branch) || !Array.isArray(outcomes) || !outcomes.length || outcomes.length > 100) throw Error("Invalid branch or outcomes");
+  const { branch, outcomes, destination } = value as Plan;
+  if (destination !== undefined && (!["new", "existing"].includes(destination?.kind) || typeof destination.repositoryId !== "string" || !destination.repositoryId || destination.repositoryId.length > 200)) throw Error("Invalid destination");
+  if (!isBranchName(branch) || !Array.isArray(outcomes) || !outcomes.length || outcomes.length > 100) throw Error("Invalid branch or outcomes");
   const ids = new Set<string>();
   const list = (items: string[]) => Array.isArray(items) && items.every(id => typeof id === "string" && id.length <= 256) && new Set(items).size === items.length;
   const nodes = outcomes.map(({ id, title, document, requires, mockups }) => {
@@ -46,7 +71,7 @@ export function parsePlan(value: unknown): Plan {
     visited.add(next.id);
     ids.delete(next.id);
   }
-  return { branch, outcomes: ordered };
+  return { branch, ...(destination && { destination: { kind: destination.kind, repositoryId: destination.repositoryId } }), outcomes: ordered };
 }
 
 export function outcomeId(revision: BriefRevision) {
@@ -61,8 +86,21 @@ export function planRows(plan: Plan, discussionId: string, revisions: BriefRevis
   });
   return runs.map(({ node, run }) => {
     const parents = node.requires.map(id => runs.find(row => row.node.id === id)?.run);
-    const blocked = parents.some(parent => parent?.completion?.status !== "merged" || parent.completion.targetRef !== "refs/heads/" + plan.branch);
+    // A shared branch keeps its commits when it goes into main, so later work can start there too.
+    const waitingFor = node.requires.filter((_, index) => {
+      const merge = parents[index]?.completion;
+      return merge?.status !== "merged" || ![mainRef, "refs/heads/" + plan.branch].includes(merge.targetRef);
+    });
+    const blocked = waitingFor.length > 0;
     const status = run?.completion?.status ?? (run ? run.status : blocked ? "Waiting" : "Draft");
-    return { node, run, blocked, status, parents };
+    return { node, run, blocked, waitingFor, status, parents };
   });
+}
+
+/** How far the briefs of a plan are. The shared branch can go into main while some have not started, but not while one is under way. */
+export function planProgress(rows: ReturnType<typeof planRows>) {
+  const merged = rows.filter(({ run }) => run?.completion?.status === "merged");
+  const drafts = rows.filter(({ run }) => !run);
+  const underway = rows.filter((row) => !merged.includes(row) && !drafts.includes(row));
+  return { merged, drafts, underway, canMerge: merged.length > 0 && underway.length === 0 };
 }

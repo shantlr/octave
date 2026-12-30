@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { CompletionCommand, CompletionResults, CoreCommand, LaunchRequest, MergePreview } from "@octave/contracts";
 import type { AgentConnector, AgentMessage, AgentRun } from "../../src/agent.ts";
 import type { CompletionStep } from "../../src/completion/completions.ts";
+import type { FeatureStep } from "../../src/features/features.ts";
 import { Core } from "../../src/core.ts";
 import { sampleCatalog, sampleSelection } from "../../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../../src/scenarios.ts";
@@ -38,7 +39,7 @@ export class Agent implements AgentConnector {
   }
 }
 
-export function openCore(folder: string, afterStep?: (step: CompletionStep) => void | Promise<void>) {
+export function openCore(folder: string, afterStep?: (step: CompletionStep) => void | Promise<void>, afterFeatureStep?: (step: FeatureStep) => void | Promise<void>) {
   const agent = new Agent();
   const released = new Set<string>();
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
@@ -48,6 +49,7 @@ export function openCore(folder: string, afterStep?: (step: CompletionStep) => v
     projectsFolder: join(folder, "projects"),
     scenario, agent, onEvent: () => {},
     ...(afterStep && { afterCompletionStep: afterStep }),
+    ...(afterFeatureStep && { afterFeatureStep }),
     record(name, details) {
       if (name === "workspace.released" && details?.implementationId) released.add(details.implementationId);
     },

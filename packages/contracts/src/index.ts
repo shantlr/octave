@@ -33,6 +33,7 @@ import { parseCommitsCommand, type CommitsBridge, type CommitsCommand, type Comm
 import type { DesignComment } from "./design-comments.ts";
 import { parseCompletionCommand, type CompletionBridge, type CompletionCommand, type CompletionResults } from "./completion.ts";
 import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignCommentChange, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot, type PhoneSize, type PhoneSizesChange } from "./designs.ts";
+import { parseFeatureCommand, type FeatureBranch, type FeatureBridge, type FeatureCommand, type FeatureEvent, type FeatureResults } from "./feature.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import { parseSetup, parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
@@ -157,6 +158,8 @@ export interface WorkspaceSnapshot {
   repositories: ProjectRepository[];
   /** Oldest first. */
   implementations: Implementation[];
+  /** The shared branches that exist, one for each plan that has one. */
+  features: FeatureBranch[];
   /** What the replies of implementations changed, oldest first. */
   turns: ImplementationTurn[];
   /** Messages to working agents that are not part of a discussion, oldest first. */
@@ -207,6 +210,7 @@ export type WorkspaceChange =
   | ReviewChange
   | MemoryChange
   | CleanupChange
+  | FeatureEvent
   | ImplementationEvent;
 
 export type WorkspaceEvent = WorkspaceChange & { sequence: number };
@@ -300,9 +304,9 @@ export const maxImageBytes = 10 * 1024 * 1024;
 export type StorageCommand = { type: "storage.inspect" } | { type: "storage.cleanup" };
 export type StorageUsage = { discussions: number; archives: number; database: number; eligible: number; /** Merged branches that a cleanup would delete now. */ branches: number };
 export type CleanupReport = StorageUsage & { deletedBranches: number };
-export type Command = StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type Command = StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
-export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, UpdateResults {
+export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults {
   "storage.inspect": StorageUsage;
   "storage.cleanup": CleanupReport;
   "cleanup.save": ChangeResult;
@@ -414,6 +418,7 @@ export interface OctaveBridge {
   /** The stored copy as a picture. Any other file gives no content. */
   loadAttachment(id: string, name: string): Promise<FileContent>;
   completion: CompletionBridge;
+  features: FeatureBridge;
   updates: UpdatesBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
@@ -745,9 +750,10 @@ export function parseCommand(value: unknown): Command {
     }
     default: {
       const read = reader();
-      return parseBriefCommand(input, read, parseSelection) ?? parsePromptCommand(input, read) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseCommitsCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? parseCleanupCommand(input, read) ?? refuse("Unknown command");
+      return parseBriefCommand(input, read, parseSelection) ?? parsePromptCommand(input, read) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseCommitsCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? parseFeatureCommand(input, read) ?? parseCleanupCommand(input, read) ?? refuse("Unknown command");
     }
   }
 }
 export * from "./design-flows.ts";
 export * from "./plan.ts";
+export * from "./feature.ts";

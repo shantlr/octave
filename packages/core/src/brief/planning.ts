@@ -1,4 +1,4 @@
-import { documentText, emptyBrief, outcomeId, parsePlan, planRows, readDocument, splittingRule, type Plan } from "@octave/contracts";
+import { branchNameOf, branchRule, documentText, emptyBrief, mainRef, outcomeId, parsePlan, planRows, readDocument, splittingRule, type FeatureBranch, type Plan } from "@octave/contracts";
 import type { AgentTool } from "../agent.ts";
 import type { Store } from "../store.ts";
 
@@ -19,9 +19,17 @@ export function planningContext(store: Store, id: string, notCarriedOver?: Retur
   return JSON.stringify({
     version: saved?.agentVersion ?? 0,
     plan: saved?.plan ? { branch: saved.plan.branch, outcomes: saved.plan.outcomes } : null,
+    branchState: saved?.plan && describeBranch(saved.plan, store.features.find(id)),
     original: saved?.plan ? undefined : documentText(saved ?? emptyBrief),
     history, mockups, notCarriedOver,
   });
+}
+
+function describeBranch({ branch, destination }: Plan, feature: FeatureBranch | undefined) {
+  if (feature?.merge?.status === "merged") return `${branch} was merged into main. Later Handoffs start from main and merge into main. Keep this branch name in the plan.`;
+  if (feature) return `${branch} exists and is shared by all briefs. Its name is fixed.`;
+  if (branch === branchNameOf(mainRef)) return "Every brief starts from main and merges into main.";
+  return destination ? `The person saved ${branch}. The first Handoff ${destination.kind === "new" ? "creates it from main" : "uses this existing branch"}.` : `${branch} is your suggestion. The person confirms or edits it before the first Handoff.`;
 }
 
 /** What a merge can lose without anyone noticing. A question can also be settled and a mockup given up, so this only points at them. */
@@ -34,9 +42,16 @@ function leftBehind(before: Plan | undefined, { outcomes }: Plan) {
 }
 
 /** The client supplies draft contents. Only core can associate them with launched work. Returns why the plan cannot be saved, for the agent. */
-export function preparePlan(store: Store, id: string, plan: Plan): string | null {
+export function preparePlan(store: Store, id: string, plan: Plan, byPerson = false): string | null {
   const saved = store.briefs.find(id) ?? emptyBrief;
   const old = saved.plan;
+  const feature = store.features.find(id);
+  if (feature && feature.ref !== "refs/heads/" + plan.branch) return `The shared branch ${branchNameOf(feature.ref)} is in use since the first Handoff, so the branch has to stay ${branchNameOf(feature.ref)}.`;
+  // Only the person settles the branch. What the agent sends is a suggestion, which leaves a saved choice for the same branch alone.
+  if (!byPerson || feature) {
+    delete plan.destination;
+    if (old?.destination && old.branch === plan.branch) plan.destination = old.destination;
+  }
   const directions = new Set(store.designs.snapshot().directions.filter(d => d.discussionId === id).map(d => d.id));
   for (const node of plan.outcomes) {
     const unknown = node.mockups.filter(link => !directions.has(link));
@@ -86,7 +101,7 @@ export function preparePlan(store: Store, id: string, plan: Plan): string | null
 export function planningTool(store: Store, id: string, save: (plan: Plan, version: number) => string | null, available: () => boolean): AgentTool {
   return {
     name: "coordinate_briefs", title: "Coordinate briefs",
-    description: "Read with no arguments. A null plan means you can create one now. An empty original means no draft exists yet. Create the first draft yourself in brief/brief.md, or submit version and plan here to create it. " + splittingRule + " Replace the whole plan with stable IDs and current version. Include the original brief too. To merge briefs that were not launched, submit the plan once with one brief in their place and leave the others out. Carry over their content, open questions and mockup links. If the result has notCarriedOver, it lists open questions and mockups of removed briefs that no brief has now. Add them in another update unless the person settled or dropped them. A brief is launched when history lists an implementation for it that is not dropped. For a launched brief use its exact outcome ID from history and keep the original destination. Update dependencies and affected drafts whenever they change. Use brief.md headings for each document. Link Studio direction IDs under mockups. Preserve user links. Leave launched outcomes unchanged. Use main unless the person explicitly asked for a shared feature branch. Never starts work.",
+    description: "Read with no arguments. A null plan means you can create one now. An empty original means no draft exists yet. Create the first draft yourself in brief/brief.md, or submit version and plan here to create it. " + splittingRule + " Replace the whole plan with stable IDs and current version. Include the original brief too. To merge briefs that were not launched, submit the plan once with one brief in their place and leave the others out. Carry over their content, open questions and mockup links. If the result has notCarriedOver, it lists open questions and mockups of removed briefs that no brief has now. Add them in another update unless the person settled or dropped them. A brief is launched when history lists an implementation for it that is not dropped. For a launched brief use its exact outcome ID from history and keep the original destination. Update dependencies and affected drafts whenever they change. Use brief.md headings for each document. Link Studio direction IDs under mockups. Preserve user links. Leave launched outcomes unchanged. " + branchRule + " Never starts work.",
     inputSchema: { type: "object", properties: { version: { type: "integer" }, plan: { type: "object", properties: { branch: { type: "string" }, outcomes: { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, document: { type: "string" }, requires: { type: "array", items: { type: "string" } }, mockups: { type: "array", items: { type: "string" } } }, required: ["id","title","document","requires","mockups"], additionalProperties: false } } }, required: ["branch","outcomes"], additionalProperties: false } }, additionalProperties: false },
     onOffered() {},
     call(input) {

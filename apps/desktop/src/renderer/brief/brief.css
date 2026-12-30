@@ -20,6 +20,9 @@
 .brief-pane .markdown .checks { padding: 0; list-style: none; }
 .brief-pane .markdown .checks > li { position: relative; padding-left: 20px; }
 .brief-pane .markdown .checks > li::before { content: ""; position: absolute; left: 1px; top: 10px; width: 10px; height: 10px; border: 1.5px solid #acafc5; border-radius: 3px; }
+/* `- [ ]` brings a box of its own. Only a ticked one says more than the square. */
+.brief-pane .markdown .checks input:not(:checked) { display: none; }
+.brief-pane .markdown .checks > li:has(> input:checked, > p > input:checked)::before { content: none; }
 /* Only as wide as its words, and next to the marker of an item. */
 .brief-pane .added:not(li), .brief-pane li.added > p { width: fit-content; }
 .brief-pane .added:not(li), .brief-pane li.added > * { color: #226044; background: #e8f7ef; border-radius: 4px; }

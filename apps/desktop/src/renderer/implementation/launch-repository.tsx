@@ -1,17 +1,17 @@
 import type { WorkspaceData } from "../workspace-state.ts";
-import type { ProjectRepository } from "@octave/contracts";
+import { branchNameOf, type ProjectRepository } from "@octave/contracts";
 import { useRef, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { repositoryProblems } from "../review/review-text.ts";
 import { Select } from "../select.tsx";
-import { launchBranches, type BranchChoices } from "./launch-branches.ts";
+import { launchBranches, sharedStart, type BranchChoices, type PlannedBranch } from "./launch-branches.ts";
 import { useBase } from "./use-base.ts";
 import { shortCommit } from "./words.ts";
 
 const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function useLaunchRepository(workspace: WorkspaceData, projectIds: string[], planned?: string) {
-  const repositories = workspace.repositories.filter(({ projectId }) => projectIds.includes(projectId));
+export function useLaunchRepository(workspace: WorkspaceData, projectIds: string[], planned?: PlannedBranch) {
+  const repositories = workspace.repositories.filter(({ id, projectId }) => projectIds.includes(projectId) && (!planned?.repositoryId || id === planned.repositoryId));
   // From when the dialog opened. A launch elsewhere must not change which repository is about to be used.
   const [earlier] = useState(workspace.implementations);
   const [chosenIds, setChosenIds] = useState(() => new Map<string, string>());
@@ -19,7 +19,7 @@ export function useLaunchRepository(workspace: WorkspaceData, projectIds: string
   const chosenId = chosenIds.get(scope) ?? earlier.findLast(({ repositoryId }) => repositories.some(({ id }) => id === repositoryId))?.repositoryId;
   const setChosenId = (id: string) => setChosenIds((current) => new Map(current).set(scope, id));
   const repository = repositories.length === 1 ? repositories[0] : repositories.find(({ id }) => id === chosenId);
-  const { look, refreshing } = useBase(repository?.id);
+  const { look, refreshing, lookAgain } = useBase(repository?.id);
   const base = look?.status === "found" ? look.base : undefined;
   const [choices, setChoices] = useState(() => new Map<string, BranchChoices>());
   const choose = (change: BranchChoices) => {
@@ -27,16 +27,18 @@ export function useLaunchRepository(workspace: WorkspaceData, projectIds: string
     setChoices((current) => new Map(current).set(repository.id, { ...current.get(repository.id), ...change }));
   };
   const chosen = repository && choices.get(repository.id);
-  const branches = launchBranches(base?.branches ?? [], planned ?? repository?.delivery?.targetRef ?? null, chosen);
+  const branches = launchBranches(base?.branches ?? [], planned?.ref ?? repository?.delivery?.targetRef ?? null, chosen);
   const { branch, target } = branches;
-  const launch = !refreshing && repository && branch && target
-    ? { repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, targetRef: target.ref }
+  const shared = planned?.isShared && base ? sharedStart(planned, base.branches) : undefined;
+  const launch = refreshing || !repository ? undefined
+    : planned?.isShared ? shared && "launch" in shared ? { repositoryId: repository.id, ...shared.launch } : undefined
+    : branch && target ? { repositoryId: repository.id, baseRef: branch.ref, base: branch.commit, targetRef: target.ref }
     : undefined;
-  return { repositories, repository, look, base, ...branches, refreshing, launch, hasChosenStart: chosen?.start !== undefined, isChanged: chosenIds.size > 0 || choices.size > 0, setChosenId, choose };
+  return { repositories, repository, look, base, planned, shared, lookAgain, ...branches, refreshing, launch, hasChosenStart: chosen?.start !== undefined, isChanged: chosenIds.size > 0 || choices.size > 0, setChosenId, choose };
 }
 
 export function LaunchRepositoryFields({ choice, projectId, brief = false }: { brief?: boolean; choice: ReturnType<typeof useLaunchRepository>; projectId: string }) {
-  const { repositories, repository, look, base, branch, targets, target, setChosenId, choose } = choice;
+  const { repositories, repository, look, base, planned, shared, branch, targets, target, setChosenId, choose } = choice;
   return (
     <>
       {repositories.length === 0 ? (
@@ -58,7 +60,19 @@ export function LaunchRepositoryFields({ choice, projectId, brief = false }: { b
       ) : (
         <Select label="Repository" value={repository?.id ?? ""} options={[...(repository ? [] : [{ value: "", label: "Choose…", disabled: true }]), ...repositories.map((option) => ({ value: option.id, label: nameOf(option, repositories), description: option.path }))]} onChange={setChosenId} />
       )}
-      {repository && (
+      {repository && planned?.isShared && (
+        <div>
+          <div className="field">
+            <span>Shared branch</span>
+            <span className="fixed">{branchNameOf(planned.ref)}</span>
+          </div>
+          <div className="launch-base">
+            {look?.status === "rejected" && <p role="alert">{repositoryProblems[look.reason]}</p>}
+            {shared && "base" in shared && <p title={shared.base.subject}>{planned.isNew ? "This Handoff creates it from main" : "Starts here and merges back into it"} · {shortCommit(shared.base.commit)}</p>}
+          </div>
+        </div>
+      )}
+      {repository && !planned?.isShared && (
         <div>
           {base && (
             <Select
@@ -82,7 +96,7 @@ export function LaunchRepositoryFields({ choice, projectId, brief = false }: { b
           </div>
         </div>
       )}
-      {repository && base && base.branches.length > 0 && (
+      {repository && !planned?.isShared && base && base.branches.length > 0 && (
         <Select
           label="Merge into"
           value={target?.ref ?? ""}
@@ -90,7 +104,7 @@ export function LaunchRepositoryFields({ choice, projectId, brief = false }: { b
           onChange={(ref) => choose({ destination: ref })}
         />
       )}
-      {brief && repository && base && branch && <p className="launch-note">{describeEdits(base.editedFiles, repository.name)}</p>}
+      {brief && repository && base && (branch || planned?.isShared) && <p className="launch-note">{describeEdits(base.editedFiles, repository.name)}</p>}
     </>
   );
 }
@@ -125,7 +139,7 @@ export function useAddRepository(projectId: string, onAdded?: () => void) {
 
 export const noRepository = "The project has none yet. The one you choose is added to it.";
 
-function AddRepository({ projectId }: { projectId: string }) {
+export function AddRepository({ projectId }: { projectId: string }) {
   const { add, problem } = useAddRepository(projectId);
   return (
     <div>

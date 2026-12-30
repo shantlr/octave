@@ -1,0 +1,54 @@
+import { describe, expect, test } from "vitest";
+import { findTakenBranch, isBranchName, parsePlan, planProgress, planRows, type BriefRevision, type Implementation, type Plan } from "../src/index.ts";
+
+const outcome = (id: string, requires: string[] = []) => ({ id, title: id, document: `Build ${id}.`, requires, mockups: [] });
+const outcomes = [outcome("editor"), outcome("suggestions"), outcome("review", ["editor", "suggestions"])];
+const plan: Plan = { branch: "feature/editor", outcomes };
+const approved = outcomes.map(({ id }) => ({ id: `approved-${id}`, discussionId: "d", artifacts: [{ id, kind: "outcome", label: id, revision: null }] }) as unknown as BriefRevision);
+const run = (id: string, more: object = {}) => ({ isDropped: false, status: "started", completion: null, scope: { type: "brief", revisionId: `approved-${id}` }, ...more }) as unknown as Implementation;
+const merged = (id: string, targetRef = "refs/heads/feature/editor", status = "merged") => run(id, { completion: { status, targetRef } });
+const rows = (...runs: Implementation[]) => planRows(plan, "d", approved, runs);
+
+test("only names that Git accepts can be planned", () => {
+  for (const name of ["feature/editor", "main", "fix-1", "a/b/c", "größe"]) expect(isBranchName(name), name).toBe(true);
+  for (const name of ["", " ", "a b", "/a", "a/", "a//b", "-a", ".a", "a/.b", "a.", "a..b", "a.lock", "a.lock/b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a@{1}", "HEAD", "a\n", 3, undefined]) expect(isBranchName(name), String(name)).toBe(false);
+});
+
+test("a name is taken when Git cannot keep both branches", () => {
+  const existing = ["main", "feature/editor", "release"];
+  expect(findTakenBranch("feature/composer", existing)).toBeUndefined();
+  expect(findTakenBranch("feature/editor", existing)).toBe("feature/editor");
+  expect(findTakenBranch("Feature/Editor", existing)).toBe("feature/editor");
+  expect(findTakenBranch("feature", existing)).toBe("feature/editor");
+  expect(findTakenBranch("release/two", existing)).toBe("release");
+});
+
+test("a plan keeps the destination that the person chose, and refuses a broken one", () => {
+  const destination = { kind: "new" as const, repositoryId: "repository" };
+  expect(parsePlan({ ...plan, destination })).toEqual({ ...plan, destination });
+  expect(parsePlan(plan)).not.toHaveProperty("destination");
+  for (const broken of [null, {}, { kind: "other", repositoryId: "repository" }, { kind: "new", repositoryId: "" }]) expect(() => parsePlan({ ...plan, destination: broken })).toThrow("Invalid destination");
+});
+
+describe("the progress of a shared branch", () => {
+  const waiting = (...runs: Implementation[]) => rows(...runs).find(({ node }) => node.id === "review")!.waitingFor;
+
+  test("a brief waits until everything that it needs is on the branch or in main", () => {
+    expect(waiting()).toEqual(["editor", "suggestions"]);
+    expect(waiting(merged("editor"), run("suggestions"))).toEqual(["suggestions"]);
+    expect(waiting(merged("editor"), merged("suggestions", "refs/heads/main"))).toEqual([]);
+    expect(waiting(merged("editor"), merged("suggestions", "refs/heads/other"))).toEqual(["suggestions"]);
+  });
+
+  test("drafts do not hold up the final merge, and work under way does", () => {
+    const canMerge = (...runs: Implementation[]) => planProgress(rows(...runs)).canMerge;
+    expect(canMerge()).toBe(false);
+    expect(canMerge(run("editor"))).toBe(false);
+    expect(canMerge(merged("editor"))).toBe(true);
+    expect(canMerge(merged("editor"), run("suggestions"))).toBe(false);
+    expect(canMerge(merged("editor"), merged("suggestions", undefined, "failed"))).toBe(false);
+    expect(canMerge(merged("editor"), merged("suggestions"))).toBe(true);
+    expect(canMerge(merged("editor"), run("suggestions", { isDropped: true }))).toBe(true);
+    expect(planProgress(rows(merged("editor"), merged("suggestions"))).drafts.map(({ node }) => node.id)).toEqual(["review"]);
+  });
+});

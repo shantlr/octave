@@ -151,6 +151,9 @@ const bridge: OctaveBridge = {
     askCheck: (discussionId, submissionId, version) => send({ type: "completion.ask-check", discussionId, submissionId, version }),
     askResolution: (discussionId, submissionId, version) => send({ type: "completion.ask-resolution", discussionId, submissionId, version }),
   },
+  features: {
+    merge: (discussionId, drafts) => send({ type: "feature.merge", discussionId, drafts }),
+  },
   updates: {
     look: () => send({ type: "update.look" }),
     start: () => send({ type: "update.start" }),

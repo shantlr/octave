@@ -1,4 +1,4 @@
-import type { BaseBranch, ImplementationResults } from "@octave/contracts";
+import { branchNameOf, destinationOf, findTakenBranch, mainRef, type BaseBranch, type FeatureBranch, type ImplementationResults, type LaunchRequest, type Plan } from "@octave/contracts";
 
 export interface BranchChoices {
   start?: string;
@@ -13,6 +13,32 @@ export function launchBranches(branches: BaseBranch[], configuredRef: string | n
   const wanted = choices.destination ?? configuredRef ?? branch?.ref;
   const target = targets.find(({ ref }) => ref === wanted);
   return { branch, targets, target, missingRef: branches.length > 0 && !branch ? start : null };
+}
+
+/** Where a planned brief starts and merges. Nobody chooses that at a launch. */
+export interface PlannedBranch {
+  ref: string;
+  /** Other than main. */
+  isShared: boolean;
+  /** The first Handoff makes it from main. */
+  isNew: boolean;
+  /** The only one that has the shared branch. */
+  repositoryId: string | undefined;
+}
+
+export function plannedBranch(plan: Plan, feature: FeatureBranch | undefined): PlannedBranch {
+  const ref = destinationOf(plan, feature);
+  const isShared = ref !== mainRef;
+  return { ref, isShared, isNew: isShared && !feature && plan.destination?.kind === "new", repositoryId: isShared ? feature?.repositoryId ?? plan.destination?.repositoryId : undefined };
+}
+
+/** The start of a brief on a shared branch, or why it cannot start there. */
+export function sharedStart({ ref, isNew }: PlannedBranch, branches: BaseBranch[]): { base: BaseBranch; launch: Pick<LaunchRequest, "baseRef" | "base" | "targetRef"> } | { problem: string } {
+  const name = branchNameOf(ref);
+  if (isNew && findTakenBranch(name, branches.map((branch) => branch.name)) !== undefined) return { problem: `${name} already exists. Use it or enter another name under Plan destination.` };
+  const base = branches.find((branch) => branch.ref === (isNew ? mainRef : ref) && (isNew || branch.canReceive));
+  if (!base) return { problem: `The local branch ${isNew ? "main" : name} is not available.` };
+  return { base, launch: { baseRef: ref, base: base.commit, targetRef: ref } };
 }
 
 export type Look = ImplementationResults["implementation.look"];

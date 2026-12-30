@@ -10,6 +10,8 @@ function isCheckbox(attribute) {
 /** Primary buttons that submit nothing, by file. Each entry is a part of the button's source. */
 export const submitsNothing = {
   "app.tsx": ["Create your first project", "Show projects"],
+  "brief/destination.tsx": ["change({ kind: value })"],
+  "brief/feature-merge.tsx": ["setIsAsking(true)"],
   "completion/completion-bar.tsx": ["Squash and merge…", "Merge<span>into {name}</span>"],
   "completion/outcome.tsx": ["Check again", "Retry cleanup"],
   "conversation/message-thread.tsx": ["Allow once", "Allow for session"],

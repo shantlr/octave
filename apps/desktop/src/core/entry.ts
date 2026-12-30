@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { isCommitsCommand, isCompletionCommand, isImplementationRead, isReviewRead } from "@octave/contracts";
+import { isCommitsCommand, isCompletionCommand, isFeatureCommand, isImplementationRead, isReviewRead } from "@octave/contracts";
 import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { supervise } from "./local-runs.ts";
@@ -99,9 +99,9 @@ function answer(id: number, command: CoreQuestion) {
     );
     return;
   }
-  if (!isReviewRead(command) && !isImplementationRead(command) && !isCompletionCommand(command) && !isCommitsCommand(command)) return respond(id, () => getRunning().core.handle(command));
+  if (!isReviewRead(command) && !isImplementationRead(command) && !isCompletionCommand(command) && !isFeatureCommand(command) && command.type !== "implementation.launch" && !isCommitsCommand(command)) return respond(id, () => getRunning().core.handle(command));
   // Asks Git, and must not hold up anything else.
-  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCommitsCommand(command) ? getRunning().core.commits.handle(command) : isCompletionCommand(command) ? getRunning().core.complete(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(
+  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCommitsCommand(command) ? getRunning().core.commits.handle(command) : isCompletionCommand(command) ? getRunning().core.complete(command) : isFeatureCommand(command) ? getRunning().core.mergeFeature(command) : command.type === "implementation.launch" ? getRunning().core.launch(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(
     (result) => send({ type: "result", id, result }),
     (error: unknown) => send({ type: "error", id, message: error instanceof Error ? error.message : "Unknown error" }),
   );

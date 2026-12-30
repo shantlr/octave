@@ -168,9 +168,15 @@ export interface RunningProcess {
 export interface SetupSuggestion { command: string; script: string | null }
 export type ImplementationReadCommand = { type: "implementation.suggestions"; repositoryId: string } | { type: "implementation.processes"; implementationId: string } | { type: "implementation.look"; repositoryId: string };
 
+/**
+ * Why a brief cannot start from the branch that it shares with others. `branch-unsaved`: nobody has confirmed the suggested name.
+ * `branch-taken`: a branch with this name exists, and stays as it is. `main-moved`: main is not where it was on screen.
+ */
+export type SharedBranchProblem = "branch-unsaved" | "branch-taken" | "branch-missing" | "branch-failed" | "main-missing" | "main-moved" | "feature-merging";
+
 export type LaunchResult =
   | { status: "accepted"; discussionId: string; duplicate: boolean }
-  | { status: "rejected"; reason: "unknown-brief" | "unknown-discussion" | "unknown-repository" | "launch-conflict" | "storage-unavailable" | SelectionProblem };
+  | { status: "rejected"; reason: "unknown-brief" | "unknown-discussion" | "unknown-repository" | "launch-conflict" | "storage-unavailable" | SharedBranchProblem | SelectionProblem };
 
 export interface ImplementationResults {
   "implementation.launch": LaunchResult;

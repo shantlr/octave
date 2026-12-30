@@ -1,5 +1,6 @@
 import { preparePlan } from "./planning.ts";
 import { parsePlan, designFlows, planRows, type Plan } from "@octave/contracts";
+import { adoptFeature } from "../features/features.ts";
 import { mergeBrief } from "./merge.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -89,13 +90,13 @@ export class Briefs {
     this.syncFile(id);
     const saved = this.#briefs.find(id) ?? emptyBrief;
     if (version !== saved.agentVersion) return `The version ${version} is outdated. The current version is ${saved.agentVersion}. Read again and apply your change to the current plan.`;
-    const problem = preparePlan(this.#options.store, id, plan);
+    const problem = preparePlan(this.#options.store, id, plan, runId === null);
     if (problem !== null) return problem;
     const brief = { ...saved, plan, agentVersion: version + 1 };
     this.#options.change(() => {
       this.#briefs.save(id, brief);
       const text = (value: Brief) => value.plan?.outcomes.map(n => n.title + "\n" + n.document).join("\n\n") ?? documentText(value);
-      return [{ type: "brief.changed", update: this.#addUpdate(id, runId, runId ? "agent" : "user", text(saved), text(brief)), brief }];
+      return [{ type: "brief.changed", update: this.#addUpdate(id, runId, runId ? "agent" : "user", text(saved), text(brief)), brief }, ...adoptFeature(this.#options.store, id)];
     });
     return null;
   }

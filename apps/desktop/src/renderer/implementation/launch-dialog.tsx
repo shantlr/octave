@@ -10,6 +10,7 @@ import { SubmitButton } from "../ui/submit-button.tsx";
 import "./implementation.css";
 import { Permissions } from "./permissions.tsx";
 import { LaunchRepositoryFields, useLaunchRepository } from "./launch-repository.tsx";
+import { plannedBranch } from "./launch-branches.ts";
 import { StartedFrom } from "./started-from.tsx";
 import { explainLaunch } from "./words.ts";
 
@@ -40,7 +41,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const isStarting = submitted !== undefined;
   const goal = submitted ?? draft.text;
   const plan = intent.type === "brief" && workspace.briefs[intent.revision.discussionId]?.plan;
-  const planned = plan ? "refs/heads/" + plan.branch : undefined;
+  const planned = plan ? plannedBranch(plan, workspace.features.find(({ id }) => intent.type === "brief" && id === intent.revision.discussionId)) : undefined;
   const choice = useLaunchRepository(workspace, intent.projectIds, planned);
   const { repositories, repository, base, branch, target, launch } = choice;
   const project = workspace.projects.find(({ id }) => id === repository?.projectId);
@@ -56,7 +57,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const [problem, setProblem] = useState("");
   const goalField = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments(goalField, place, goal, maxGoalLength, draft.edit, disabled || isStarting);
-  const canStart = (!planned || (branch?.ref === planned && target?.ref === planned)) && !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
+  const canStart = (!planned || planned.isShared || (branch?.ref === planned.ref && target?.ref === planned.ref)) && !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
   const earlier = intent.type === "brief" ? workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === intent.revision.id) : [];
 
   const start = async () => {
@@ -69,6 +70,8 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
       return onLaunched(result.discussionId);
     }
     setProblem(explainLaunch(result));
+    // What is on screen is no longer where a launch would start.
+    if (result?.status === "rejected" && planned?.isShared) choice.lookAgain();
     setSubmitted(undefined);
   };
 
@@ -77,10 +80,12 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
     if (intent.type === "goal" && draft.problem) return draft.problem;
     if (repositories.length > 0 && !repository) return "Choose a repository.";
     if (choice.refreshing) return "Checking branches…";
-    if (choice.missingRef !== null) return `The local branch ${branchNameOf(choice.missingRef)} is no longer available. Choose where to start.`;
-    if (base && !branch) return "Choose a branch to start from.";
-    if (planned && branch && (branch.ref !== planned || target?.ref !== planned)) return "Start and merge into " + branchNameOf(planned) + " for this brief.";
-    if (base && !target) return "Choose a branch to merge into.";
+    if (planned?.isShared && choice.repository) {
+      if (choice.shared && "problem" in choice.shared) return choice.shared.problem;
+    } else if (choice.missingRef !== null) return `The local branch ${branchNameOf(choice.missingRef)} is no longer available. Choose where to start.`;
+    else if (base && !branch) return "Choose a branch to start from.";
+    else if (planned && branch && (branch.ref !== planned.ref || target?.ref !== planned.ref)) return "Start and merge into " + branchNameOf(planned.ref) + " for this brief.";
+    else if (base && !target) return "Choose a branch to merge into.";
     if (!selection || agentProblem) {
       const noAgents = explainNoAgents(workspace.catalog);
       if (noAgents) return noAgents;

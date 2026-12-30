@@ -115,6 +115,13 @@ const refusals: Partial<Record<Extract<LaunchResult, { status: "rejected" }>["re
   "unknown-brief": "This brief is not there any more.",
   "unknown-discussion": "This discussion is not there any more.",
   "unknown-repository": "This repository does not belong to the project any more. Choose another one.",
+  "branch-unsaved": "Nobody has saved the shared branch yet. Choose it under Plan destination.",
+  "branch-taken": "A branch with the planned name exists by now, and was left as it is. Use it or enter another name under Plan destination.",
+  "branch-missing": "The shared branch is not there. Choose another one under Plan destination.",
+  "branch-failed": "Git could not create the shared branch. Look at the repository, or try another name under Plan destination.",
+  "main-missing": "This repository has no local branch main to create the shared branch from.",
+  "main-moved": "main has moved since this opened, so nothing was created. Look at the start again.",
+  "feature-merging": "The shared branch is on its way into main. Try again in a moment.",
   "launch-conflict": "This was started already. You find it in the project.",
   "storage-unavailable": "Octave cannot use its folder for checkouts. Look at the free space of the disk, then start Octave again.",
 };

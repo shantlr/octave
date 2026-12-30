@@ -9,6 +9,7 @@ import { StartupError } from "./errors.ts";
 import { IdeaStore } from "./ideas/store.ts";
 import { CleanupStore } from "./cleanup/store.ts";
 import { CompletionStore } from "./completion/store.ts";
+import { FeatureStore } from "./features/store.ts";
 import { ImplementationStore } from "./implementations/store.ts";
 import { MemoryStore } from "./memory/capture/store.ts";
 import { LifecycleStore } from "./memory/lifecycle/store.ts";
@@ -74,6 +75,7 @@ export class Store {
   readonly designComments: DesignCommentStore;
   readonly review: ReviewStore;
   readonly implementations: ImplementationStore;
+  readonly features: FeatureStore;
   readonly turns: TurnStore;
   readonly memory: MemoryStore;
   readonly lifecycle: LifecycleStore;
@@ -108,6 +110,7 @@ export class Store {
     this.completions = new CompletionStore(this.#database);
     this.review = new ReviewStore(this.#database, this.completions);
     this.implementations = new ImplementationStore(this.#database, this.completions);
+    this.features = new FeatureStore(this.#database);
     this.turns = new TurnStore(this.#database);
     this.memory = new MemoryStore(this.#database);
     this.lifecycle = new LifecycleStore(this.memory);
@@ -779,6 +782,7 @@ export class Store {
       designComments: this.designComments.drafts(),
       repositories: this.review.repositories(),
       implementations: this.implementations.snapshot(),
+      features: this.features.snapshot(),
       turns: this.turns.all(),
       steers: (this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as SteerRow[]).map(readSteer),
       quotas: this.quotas(),

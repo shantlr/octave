@@ -88,6 +88,8 @@ test("the skill and the reminder of each message split work by the same rule", (
     expect(words.split(splittingRule)).toHaveLength(2);
     expect(words).not.toMatch(/independently deliverable|independent deliverables/);
   }
+  // Codex defers the tool. Without this, it only wrote that it had saved several briefs.
+  expect(reminder).toContain("The tool can be deferred");
 });
 
 test("both agents are reminded of the message for a squash, only where they can save one", async () => {

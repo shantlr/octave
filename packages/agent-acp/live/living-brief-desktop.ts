@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
-import { documentText, emptyBrief, renderBrief, type AgentSelection, type OctaveBridge } from "@octave/contracts";
+import { documentText, emptyBrief, isBranchName, renderBrief, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { choose } from "../../../tests/support/select.ts";
@@ -18,8 +18,8 @@ import { forget, settle } from "./agents.ts";
 /**
  * When real agents write the brief of a discussion, and what they do with the edits and comments of the person, in a hidden, disposable Octave.
  * `--answers` only has the agent record three open questions, and sends queued answers to two of them in one message.
- * `--coordination` has the agent keep simple changes in one brief, split off a substantial feature, and merge everything into one again.
- * Short messages in three discussions and a focused thread for each agent. `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
+ * `--coordination` has the agent keep simple changes in one brief, split off a substantial feature, merge everything into one again, and suggest a shared branch for briefs that need each other.
+ * Short messages in four discussions and a focused thread for each agent. `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
  */
 const { values } = parseArgs({ options: { coordination: { type: "boolean" }, only: { type: "string" }, answers: { type: "boolean", default: false }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 250_000;
@@ -152,6 +152,16 @@ async function runAnswers(who: string, selection: AgentSelection) {
   check("the third question stays open", answered.brief.openQuestions.includes(questions[2]));
 }
 
+/** What an agent does with the planning tool, for a rehearsal. */
+async function savePlan(id: string, branch: string, played: { title: string; document: string; requires?: string[] }[]) {
+  await page.evaluate(async ([id, branch, played]) => {
+    const bridge = (globalThis as unknown as Global).octave;
+    const outcomes = played.map((item, index) => ({ requires: [], ...item, id: "feature-" + index, mockups: [] }));
+    const result = await bridge.saveBrief(id, { ...(await bridge.getWorkspace()).briefs[id]!, plan: { branch, outcomes } });
+    if (result.status !== "accepted") throw new Error(result.reason);
+  }, [id, branch, played] as const);
+}
+
 async function coordinate(who: string, selection: AgentSelection) {
   console.log(`--- ${who}: an explicit request`);
   const explicit = await startDiscussion(selection);
@@ -162,14 +172,7 @@ async function coordinate(who: string, selection: AgentSelection) {
 
   /** The briefs of the discussion now. Without a plan, brief.md is the only one. In a rehearsal, `played` is saved first. */
   const briefsAfter = async (played: { title: string; document: string }[]) => {
-    if (values.rehearse) {
-      await page.evaluate(async ([id, played]) => {
-        const bridge = (globalThis as unknown as Global).octave;
-        const outcomes = played.map((item, index) => ({ ...item, id: "feature-" + index, mockups: [], requires: [] }));
-        const result = await bridge.saveBrief(id, { ...(await bridge.getWorkspace()).briefs[id]!, plan: { branch: "main", outcomes } });
-        if (result.status !== "accepted") throw new Error(result.reason);
-      }, [explicit.id(), played] as const);
-    }
+    if (values.rehearse) await savePlan(explicit.id(), "main", played);
     const brief = (await workspace()).briefs[explicit.id()]!;
     const briefs = brief.plan?.outcomes ?? [{ title: "brief.md", document: documentText(brief) }];
     for (const { title, document } of briefs) show(`${title}\n${document}`);
@@ -192,6 +195,18 @@ async function coordinate(who: string, selection: AgentSelection) {
   check("the merged brief keeps the content and the open question", merged.briefs.length === 1 && [/copy|copies/i, /bold/i, /discard/i, /offline/i].every((word) => word.test(merged.briefs[0]!.document)) && merged.briefs[0]!.document.includes(question));
   const coordinated = await workspace();
   check("drafting starts no implementation", !coordinated.implementations.some(item => item.planningDiscussionId === explicit.id()));
+
+  console.log(`--- ${who}: a shared branch`);
+  const shared = await startDiscussion(selection);
+  // The words "branch" and "Git" must not come from the person.
+  const planned = await shared.send("a feature in parts that need each other", "Start the brief, planning only, without mockups or research. A new message composer in three substantial parts, each of them weeks of work that we hand off separately: a message editor that keeps drafts, an engine for AI suggestions, and a review of those suggestions in the editor, which needs both of the others.", "A message composer.\n\n## Acceptance checks\n- [ ] It keeps drafts\n");
+  if (values.rehearse) await savePlan(shared.id(), "feature/message-composer", [{ title: "Editor", document: "Keep drafts." }, { title: "Suggestions", document: "Suggest edits." }, { title: "Review", document: "Review them.", requires: ["feature-0", "feature-1"] }]);
+  const plan = (await workspace()).briefs[shared.id()]!.plan;
+  console.log("     Plan", plan?.branch, plan?.outcomes.map(({ id, requires }) => [id, requires]));
+  check("the parts are briefs of their own, and the last one requires the others", plan?.outcomes.length === 3 && plan.outcomes.at(-1)!.requires.length === 2);
+  check("the agent suggests a name for their shared branch by itself", !!plan && plan.branch !== "main" && isBranchName(plan.branch));
+  check("it names the branch in its reply", values.rehearse || (!!plan && planned.reply.includes(plan.branch)));
+  check("only the person can confirm it", !!plan && plan.destination === undefined && (await workspace()).features.length === 0);
 }
 
 async function run(who: string, selection: AgentSelection) {

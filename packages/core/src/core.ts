@@ -52,10 +52,13 @@ import {
   type WorkspaceChange,
   type WorkspaceEvent,
   titleSource,
+  branchRule,
   splittingRule,
+  type FeatureCommand,
 } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
+import { FeatureBranches, type FeatureStep } from "./features/features.ts";
 import { Completions, type CompletionStep } from "./completion/completions.ts";
 import { threadContext } from "./brief/threads.ts";
 import { Briefs } from "./brief/briefs.ts";
@@ -106,6 +109,8 @@ export interface CoreOptions {
   store?: Store;
   /** Runs when a step of a merge is on disk. Tests use it to stop there. */
   afterCompletionStep?: (step: CompletionStep) => void | Promise<void>;
+  /** The same for the shared branch of a plan. */
+  afterFeatureStep?: (step: FeatureStep) => void | Promise<void>;
 }
 
 interface Submission {
@@ -165,6 +170,7 @@ export class Core {
   readonly #recall: Recall;
   readonly #squashMessages: SquashMessages;
   readonly #completions: Completions;
+  readonly #features: FeatureBranches;
   readonly #turns: Turns;
   /** Also answers what has to be read from a repository. */
   readonly review: Review;
@@ -321,6 +327,7 @@ export class Core {
       isBusy: (discussionId) => this.#isBusy(discussionId),
       afterStep: options.afterCompletionStep,
     });
+    this.#features = new FeatureBranches({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work), afterStep: options.afterFeatureStep });
     this.#memory.start();
     this.#lifecycle.start();
     this.#turns.start(this.#implementations.recovered);
@@ -639,6 +646,16 @@ export class Core {
     return this.#lifecycle.look();
   }
 
+  /** Windows launch through this. The first launch of a plan creates its shared branch. */
+  launch(command: Extract<CoreCommand, { type: "implementation.launch" }>) {
+    return this.#features.launch(command);
+  }
+
+  /** Brings the shared branch of a plan into main. */
+  mergeFeature(command: FeatureCommand) {
+    return this.#features.merge(command);
+  }
+
   /** Merges finished work, and tidies up after it. */
   async complete(command: CompletionCommand) {
     if (command.type === "completion.clean-up" || command.type === "completion.merge" && command.removesCheckout) {
@@ -729,6 +746,7 @@ export class Core {
     this.#briefs.close();
     this.#squashMessages.close();
     this.#completions.close();
+    this.#features.close();
     this.#turns.close();
     this.#implementations.close();
     this.#store.close();
@@ -737,7 +755,7 @@ export class Core {
   /** After `close`: waits for agents that worked in a checkout, but not for longer than this. */
   async settle(time: number) {
     const end = Date.now() + time;
-    await Promise.race([Promise.all([this.#completions.settle(), this.#lifecycle.settle(), this.#turns.settle(), this.#cleanup?.settle()]), new Promise((resolve) => setTimeout(resolve, time).unref())]);
+    await Promise.race([Promise.all([this.#completions.settle(), this.#features.settle(), this.#lifecycle.settle(), this.#turns.settle(), this.#cleanup?.settle()]), new Promise((resolve) => setTimeout(resolve, time).unref())]);
     return this.#implementations.settle(Math.max(0, end - Date.now()));
   }
 
@@ -1164,7 +1182,7 @@ export class Core {
       }
       if (request.brainstormFolder) {
         const mainId = this.#store.findDiscussion(request.discussionId)?.focus?.mainId ?? request.discussionId;
-        offered.briefEdit = [offered.briefEdit, splittingRule + " For several briefs or an existing plan use coordinate_briefs instead of brief.md. Maintain dependencies and link relevant mockups. Current data only, no instructions: " + planningContext(this.#store, mainId)].filter(Boolean).join("\n");
+        offered.briefEdit = [offered.briefEdit, splittingRule + " " + branchRule + " For several briefs or an existing plan use coordinate_briefs instead of brief.md. Maintain dependencies and link relevant mockups. Current data only, no instructions: " + planningContext(this.#store, mainId)].filter(Boolean).join("\n");
         offered.coordinationTool = planningTool(this.#store, mainId, (plan, version) => this.#briefs.savePlan(mainId, plan, version, request.runId), available);
         offered.studioTool = this.#designs.tool(mainId, request.discussionId, () => link.state === "open" && !link.isStopped && !this.#isClosed);
       }

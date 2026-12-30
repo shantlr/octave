@@ -72,10 +72,10 @@ export async function makeCommit(folder: string, tree: string, parents: string[]
 export const markOf = (operationId: string) => `octave.operation=${operationId}`;
 
 /** The only place that changes a branch of the person. The result continues from the approved commit, so Git only ever moves forward. */
-export async function moveDestination({ id, targetRef, target, result }: Pick<MergeIntent, "id" | "targetRef" | "target" | "result">, commonDir: string, path: string | null) {
+export async function moveDestination({ id, targetRef, target, result }: Pick<MergeIntent, "id" | "targetRef" | "target" | "result">, commonDir: string, path: string | null, reason = "octave: merge an implementation") {
   // Tidying up would run in the background, long after this.
   const settings = ["-c", markOf(id), "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
-  if (path === null) return void (await changeGit(commonDir, [...settings, "update-ref", "-m", "octave: merge an implementation", targetRef, result, target]));
+  if (path === null) return void (await changeGit(commonDir, [...settings, "update-ref", "-m", reason, targetRef, result, target]));
   // Moves the branch, the index and the files together, or refuses. It overwrites neither edits nor ignored files, whatever the settings of the branch say.
   await changeGit(path, [...settings, "merge", "--ff-only", "--no-squash", "--commit", "--no-autostash", "--no-overwrite-ignore", "--no-verify-signatures", "--no-stat", "--quiet", result]);
 }

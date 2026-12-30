@@ -4,7 +4,8 @@ import { baseRequests, type Look } from "./launch-branches.ts";
 /** Keep the last result visible during a refresh. Only the latest completed lookup can authorize a launch. */
 export function useBase(repositoryId: string | undefined) {
   // Returning to A after visiting B starts a new lookup, even if B never answered.
-  const visit = useMemo(() => ({ repositoryId }), [repositoryId]);
+  const [attempt, setAttempt] = useState(0);
+  const visit = useMemo(() => ({ repositoryId }), [repositoryId, attempt]);
   const [answer, setAnswer] = useState<{ visit: typeof visit; look: Look; refreshing: boolean }>();
   useEffect(() => {
     const { repositoryId } = visit;
@@ -22,5 +23,5 @@ export function useBase(repositoryId: string | undefined) {
     };
   }, [visit]);
   const current = answer?.visit === visit ? answer : undefined;
-  return { look: current?.look, refreshing: repositoryId !== undefined && (!current || current.refreshing) };
+  return { look: current?.look, refreshing: repositoryId !== undefined && (!current || current.refreshing), lookAgain: () => setAttempt((count) => count + 1) };
 }

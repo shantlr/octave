@@ -82,6 +82,16 @@ Core captures the checkout as a Git tree before the agent of an implementation s
 - A merge by Octave or closing the discussion releases all turns of that implementation, in the same transaction. Their refs are deleted right after that, or at the next start. A merge by hand is not noticed, so there the turns stay until the discussion is closed.
 - A capture that fails is recorded as `turn.capture-failed`. The agent works on, and its reply says that the changes could not be captured.
 
+## The shared branch of a plan
+
+The plan holds what is intended: the name of the branch, and whether the person confirmed it. Saving it changes nothing in Git. `feature_branches` holds what happened: the branch, and the last attempt to bring it into `main`.
+
+- The first Handoff creates the branch from `main`, inside of the launch. A cancelled dialog or a refused launch leaves none. A branch that has the name already is never moved. The person can choose it instead.
+- Until the final merge, each brief starts from the shared branch and merges into it. After it, the remaining briefs start from `main`.
+- The final merge always keeps the commits, with a fast-forward or a merge commit, whatever the repository uses for a single implementation. After a squash, `main` would not contain the commits that later briefs build on.
+- It needs one merged brief and no implementation that is still open. Drafts do not block it, but the person confirms them by name, and a draft that came in the meantime asks again.
+- A merge that Git refuses stays pending with its reason. The commit is recorded before `main` moves, so after a crash the next start can tell whether it did.
+
 ## Background cleanup
 
 Half a minute after the start and then every six hours, Core compresses closed discussions and deletes merged branches, as long as no agent works. The Storage settings choose how long each of the two waits, and a project can override both. "Clean up now" does the same at once, with the same waiting times.

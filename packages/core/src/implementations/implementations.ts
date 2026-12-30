@@ -3,7 +3,7 @@ import { isAncestor } from "../completion/merge-git.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  blocksPrompt, outcomeId, planRows,
+  blocksPrompt, destinationOf, mainRef, outcomeId, planRows,
   branchNameOf,
   choicesFor,
   findSelectionProblem,
@@ -18,7 +18,9 @@ import {
   type ImplementationReadCommand,
   type ImplementationResults,
   type ImplementationScope,
+  type LaunchRequest,
   type LaunchResult,
+  type ProjectRepository,
   type SubmitResult,
   type WorkspaceChange,
 } from "@octave/contracts";
@@ -42,6 +44,8 @@ export type ImplementationWorkspace =
   | { status: "ready"; implementationId: string; binding: WorktreeBinding }
   | { status: "unavailable"; reason: "not-an-implementation" | "not-prepared" }
   | { status: "unavailable"; reason: "blocked"; code: string; message: string };
+
+type LaunchCommand = Extract<ImplementationCommand, { type: "implementation.launch" }>;
 
 interface Host {
   runner?: (discussionId: string) => Promise<void> | undefined;
@@ -264,8 +268,14 @@ export class Implementations {
 
   // Launching
 
-  #launch({ type: _, prompt, ...request }: Extract<ImplementationCommand, { type: "implementation.launch" }>): LaunchResult {
-    const { store, record, change, catalog } = this.#host;
+  /** What a launch would answer without starting anything. Undefined when it can go on, once its shared branch is there. */
+  refuseLaunch({ type: _, prompt: __, ...request }: LaunchCommand): LaunchResult | undefined {
+    const examined = this.#examineLaunch(request);
+    return "status" in examined ? examined : undefined;
+  }
+
+  #examineLaunch(request: LaunchRequest): LaunchResult | { repository: ProjectRepository; scope: ImplementationScope } {
+    const { store, catalog } = this.#host;
     const known = store.implementations.findByLaunch(request.launchId);
     if (known) return JSON.stringify(known.request) === JSON.stringify(request) ? { status: "accepted", discussionId: known.discussionId, duplicate: true } : { status: "rejected", reason: "launch-conflict" };
     if (!this.#worktrees) return { status: "rejected", reason: "storage-unavailable" };
@@ -280,9 +290,14 @@ export class Implementations {
       const saved = store.briefs.find(revision.discussionId);
       const plan = saved?.plan;
       if (plan) {
+        const feature = store.features.find(revision.discussionId);
+        const destination = destinationOf(plan, feature);
+        // Another repository has another branch of this name.
+        if (feature && destination === feature.ref && feature.repositoryId !== repository.id) return { status: "rejected", reason: "unknown-repository" };
+        if (feature?.merge?.status === "merging") return { status: "rejected", reason: "feature-merging" };
         const row = planRows(plan, revision.discussionId, store.briefs.snapshot().revisions, store.implementations.snapshot()).find(item => item.node.id === outcomeId(revision));
         if (!row || revision.artifacts.find(ref => ref.kind === "outcome")?.revision !== "version-" + (plan.history?.[row.node.id]?.version ?? saved.agentVersion) || row.run || row.blocked || row.parents.some(parent => parent?.repositoryId !== repository.id) ||
-            request.baseRef !== "refs/heads/" + plan.branch || request.targetRef !== request.baseRef) return { status: "rejected", reason: "unknown-brief" };
+            request.baseRef !== destination || request.targetRef !== request.baseRef) return { status: "rejected", reason: "unknown-brief" };
       }
       const { id, number, title, markdown } = revision;
       scope = { type: "brief", revisionId: id, number, title, markdown };
@@ -294,8 +309,18 @@ export class Implementations {
     }
     const problem = findSelectionProblem(catalog(), selection);
     if (problem) return { status: "rejected", reason: problem };
+    return { repository, scope };
+  }
 
+  #launch({ type: _, prompt, ...request }: LaunchCommand): LaunchResult {
+    const { store, record, change } = this.#host;
+    const examined = this.#examineLaunch(request);
+    if ("status" in examined) return examined;
+    const { repository, scope } = examined;
+    const { source, selection } = request;
     const planningDiscussionId = source.type === "brief" ? store.briefs.findRevision(source.revisionId)!.discussionId : source.discussionId;
+    const plan = source.type === "brief" && store.briefs.find(planningDiscussionId!)?.plan;
+    if (plan && destinationOf(plan, undefined) !== mainRef && !store.features.find(planningDiscussionId!)) return { status: "rejected", reason: "branch-missing" };
     const id = `${slug(scope.title)}-${randomUUID().slice(0, 8)}`;
     const discussion: Discussion = { id: `discussion-${randomUUID()}`, title: scope.title, isTitleProvisional: false, homeProjectId: repository.projectId, linkedProjectIds: [], closedAt: null, agent: selection };
     change(() => {
