@@ -14,6 +14,7 @@ import { NewDiscussionDialog } from "./new-discussion.tsx";
 import { Conversation } from "./conversation/conversation.tsx";
 import { DialogPresence } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
+import { useEditorLooks } from "./editors/editors.ts";
 import { Handoff } from "./handoff.tsx";
 import "./ideas/ideas.css";
 import { IdeasView } from "./ideas/ideas-view.tsx";
@@ -81,6 +82,8 @@ export function App() {
   useEffect(() => {
     void window.octave.getInstance().then(setInstance);
   }, []);
+
+  useEditorLooks();
 
   // The window appears only after its first complete screen has been drawn. An error is a screen as well, but nobody can work there.
   const shows = !isReady ? undefined : workspace && !coreStopped ? "workspace" : "error";
@@ -336,6 +339,7 @@ export function App() {
               onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
               onExperiment: experiment => setPanel({ type: "launch", intent: { type: "goal", experiment, discussionId: discussion.id, projectIds: [project.id, ...discussion.linkedProjectIds] } }),
               onScope: () => panes.toggle(discussion.id, "scope"),
+              onEditor: () => setPanel({ type: "settings", page: { section: "projects" } }),
               onRecords: () => setPanel({ type: "records" }),
               onHandoff: () => useWorkspaceStore.getState().workspace?.briefs[discussion.id]?.plan ? brief.open(discussion.id) : setPanel({ type: "handoff" }),
             }}

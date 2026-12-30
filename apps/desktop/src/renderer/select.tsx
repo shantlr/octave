@@ -35,6 +35,8 @@ interface SelectProps {
   showDescriptions?: boolean;
   value: string;
   disabled?: boolean;
+  /** Also reports the option that is there already. For a default, which only becomes a choice when the person takes it. */
+  reportsSame?: boolean;
   onChange: (value: string) => void;
 }
 
@@ -44,7 +46,7 @@ const pageSize = 10;
  * A labelled field that offers one choice from a list, after the "select-only combobox" pattern of the ARIA practices.
  * Focus never leaves the button. `aria-activedescendant` tells assistive technology which option the keys are on.
  */
-export function Select({ hint: description, label, options: entries, compact, showDescriptions, value, disabled = false, onChange }: SelectProps) {
+export function Select({ hint: description, label, options: entries, compact, showDescriptions, value, disabled = false, reportsSame = false, onChange }: SelectProps) {
   const id = useId();
   // The keys move through all options in the order on screen, whatever group they are in.
   const options = entries.flatMap((entry) => ("options" in entry ? entry.options.map((option) => (entry.disabled ? { ...option, disabled: true } : option)) : entry));
@@ -74,7 +76,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
   const choose = (option: SelectOption | undefined) => {
     if (option?.disabled) return;
     close();
-    if (option && option.value !== value) onChange(option.value);
+    if (option && (reportsSame || option.value !== value)) onChange(option.value);
   };
 
   const move = (steps: number) => {

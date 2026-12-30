@@ -118,7 +118,7 @@ export interface CoreOptions {
   afterFeatureStep?: (step: FeatureStep) => void | Promise<void>;
 }
 
-import { experimentOf, type ExperimentRequest } from "@octave/contracts";
+import { experimentOf, type ExperimentRequest, type RepositoryPlaceAnswer, type RepositoryPlaceQuestion } from "@octave/contracts";
 import { toView } from "./implementations/store.ts";
 
 interface Submission {
@@ -747,6 +747,12 @@ export class Core {
   /** For the terminals of the main process. A window can never ask this. */
   terminalPlace(question: TerminalPlaceQuestion): Promise<TerminalPlaceAnswer> {
     return findTerminalPlace({ store: this.#store, implementations: this.#implementations }, question);
+  }
+
+  /** The person's own folder, also without a discussion. For the main process, and never for a window. */
+  repositoryPlace({ projectId, repositoryId }: RepositoryPlaceQuestion): RepositoryPlaceAnswer {
+    const found = this.#store.review.repositories(projectId).find(({ id }) => id === repositoryId);
+    return found ? { name: found.name, path: found.path } : null;
   }
 
   readImplementation<C extends ImplementationReadCommand>(command: C): Promise<ImplementationResults[C["type"]]>;

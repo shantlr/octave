@@ -24,8 +24,6 @@ export function createTerminalBridge(ipcRenderer: IpcRenderer): TerminalBridge {
     saveCommand: (place, commandId, draft) => send({ type: "terminal.save-command", ...place, commandId, draft }),
     deleteCommand: (place, commandId) => send({ type: "terminal.delete-command", ...place, commandId }),
     getScripts: (place) => send({ type: "terminal.scripts", ...place }),
-    listDestinations: () => send({ type: "open-in.list" }),
-    openIn: (discussionId, destination) => send({ type: "open-in.launch", discussionId, destination }),
     onEvent: (listener) => {
       // The Electron event object stays here. It would give the page access to the sender.
       const receive = (_event: unknown, value: TerminalEvent) => listener(value);

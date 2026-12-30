@@ -3,6 +3,7 @@ import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
 import { maxTitleLength, type Discussion, type Implementation } from "@octave/contracts";
 import { useState, type RefObject } from "react";
 import { Icon, Menu } from "../controls.tsx";
+import { OpenWorktree } from "../editors/open-worktree.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
 import { paneKeys } from "../shortcuts.ts";
@@ -21,6 +22,7 @@ export interface HeaderActions {
   onScope: () => void;
   onRecords: () => void;
   onHandoff: () => void;
+  onEditor: () => void;
 }
 
 interface HeaderProps {
@@ -113,7 +115,7 @@ export function Header({ message, discussion, implementation, studio, panes, isW
           {problem || (discussion.linkedProjectIds.length > 0 && `Also in ${discussion.linkedProjectIds.map(projectName).join(", ")}`)}
         </span>
       </div>
-      {implementation && <div className="workspace-actions" />}
+      {implementation && <OpenWorktree implementation={implementation} stopped={coreStopped} onEditor={actions.onEditor} />}
       <div className="pane-buttons">
         {implementation && brief}
         {!implementation && <PaneButton name="Studio" editing icon="studio" shortcut={paneKeys.studio} isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}

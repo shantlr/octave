@@ -14,6 +14,7 @@ const paths = {
   pen: "M3 10 11.5 1.5l3 3L6 13l-4 1zM10 3l3 3",
   code: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5",
   paperclip: "M13.5 7.2 8 12.7a3.4 3.4 0 0 1-4.8-4.8l5.6-5.6a2.3 2.3 0 0 1 3.2 3.2l-5.6 5.6a1.1 1.1 0 0 1-1.6-1.6l5.1-5.1",
+  leave: "M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 7.5 8.5",
   plus: "M8 3v10M3 8h10",
   more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
   close: "m4 4 8 8M12 4l-8 8",
@@ -85,7 +86,7 @@ export function Tile({ name, color }: Pick<Project, "name" | "color">) {
  * Opens under its button. The browser closes it on Escape, on a click elsewhere and when another one opens.
  * Each of the `shortcuts` clicks the item with the same `aria-keyshortcuts`, while the focus is in the menu.
  */
-export function Menu({ label, description, className, icon, shortcuts = [], children }: { label: string; description?: string; className?: string; icon: ReactNode; shortcuts?: readonly Shortcut[]; children: ReactNode }) {
+export function Menu({ label, description, className, icon, shortcuts = [], onOpen, children }: { label: string; description?: string; className?: string; icon: ReactNode; shortcuts?: readonly Shortcut[]; onOpen?: () => void; children: ReactNode }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   // Keys of the popover itself would also work while the focus is elsewhere.
@@ -100,7 +101,9 @@ export function Menu({ label, description, className, icon, shortcuts = [], chil
       </button>
       <Popover id={id} ref={menu} className="popover menu" onClick={() => menu.current?.hidePopover()} onToggle={({ newState, currentTarget }) => {
         // A long menu would open where it was scrolled to the last time.
-        if (newState === "open") currentTarget.scrollTop = 0;
+        if (newState !== "open") return;
+        currentTarget.scrollTop = 0;
+        onOpen?.();
       }}>
         <div ref={items}>{children}</div>
       </Popover>

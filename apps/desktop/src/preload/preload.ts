@@ -164,6 +164,11 @@ const bridge: OctaveBridge = {
     openLog: () => send({ type: "update.open-log" }),
     onChange: (listener) => listen<UpdateState>(channels.updateChanged, listener),
   },
+  editors: {
+    look: () => send({ type: "editor.look" }),
+    choose: (editorId) => send({ type: "editor.choose", editorId }),
+    open: (target, editorId) => send({ type: "editor.open", editorId, target }),
+  },
   saveAttachment: (name, bytes) => send({ type: "attachment.save", name, bytes }),
   sessionFile: (file, action) => send({ type: "session.file", file, action }),
   loadAttachment: (attachmentId, name) => send({ type: "attachment.load", attachmentId, name }),

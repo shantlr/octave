@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { type NotificationSettings, type AgentDefault, type Discussion, type Project } from "@octave/contracts";
 import { AgentSettingsPage } from "./agent-settings.tsx";
 import { Checkbox, Dialog, Icon, Tile } from "./controls.tsx";
+import { EditorSetting } from "./editors/editor-setting.tsx";
 import { MemorySettingsPage } from "./knowledge/memory-settings.tsx";
 import { StorageSettingsPage } from "./storage-settings.tsx";
 import { isUpdateAvailable, shortRevision } from "./updates/update-words.ts";
@@ -116,6 +117,7 @@ function ProjectList({ workspace, onProject, onNewProject }: SettingsProps) {
   return (
     <>
       <h2>Projects</h2>
+      <EditorSetting />
       <button className="outline" onClick={onNewProject}>
         <Icon name="plus" /> New project
       </button>

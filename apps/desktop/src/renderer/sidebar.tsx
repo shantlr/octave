@@ -12,6 +12,8 @@ import { UpdateNotice } from "./updates/update-notice.tsx";
 import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
 import { useSessionNotes } from "./session-notes.tsx";
+import { lookForEditors } from "./editors/editors.ts";
+import { FolderProblem, OpenRepositoryItems, useFolderOpener } from "./editors/open-folder.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
 import { ariaKeys, label, newDiscussion, openIdeasKey, settingsKey } from "./shortcuts.ts";
 import { OctaveLogo } from "./logo/octave-logo.tsx";
@@ -44,8 +46,8 @@ interface SidebarProps {
 export function Sidebar({ initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
   const workspace = useWorkspaceStore(useShallow(({ workspace }) => {
     if (!workspace) return undefined;
-    const { projects, discussions, sidebarOrders, catalog, quotas } = workspace;
-    return { projects, discussions, sidebarOrders, catalog, quotas };
+    const { projects, discussions, repositories, sidebarOrders, catalog, quotas } = workspace;
+    return { projects, discussions, repositories, sidebarOrders, catalog, quotas };
   }));
   const width = useRef(initialWidth);
   const nav = useRef<HTMLElement>(null);
@@ -82,6 +84,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
     return place ?? discussion.homeProjectId;
   } });
   const notes = useSessionNotes(coreStopped);
+  const folders = useFolderOpener();
   const selection = useSessionSelection(discussions, parents, coreStopped);
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
@@ -145,7 +148,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
                   <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={page === "ideas" && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
                     <Icon name="idea" />
                   </button>
-                  <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />}>
+                  <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />} onOpen={() => void lookForEditors()}>
                     <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
                       New discussion
                     </button>
@@ -157,8 +160,12 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
                     <button onClick={() => onProject(project.id)}>
                       Project settings
                     </button>
+                    <OpenRepositoryItems repositories={workspace?.repositories.filter(({ projectId }) => projectId === project.id) ?? []} stopped={coreStopped} onOpen={folders.open} />
                   </Menu>
                 </div>
+                {folders.problem?.target.type === "repository" && folders.problem.target.projectId === project.id && (
+                  <FolderProblem problem={folders.problem} opener={folders} onEditor={() => onSettings({ section: "projects" })} onProject={() => onProject(project.id)} />
+                )}
                 <div className="project-fold" inert={!!collapsedProjects[project.id]}>
                   <DiscussionList
                     actions={discussion => (

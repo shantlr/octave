@@ -14,6 +14,7 @@ export * from "./design-comments.ts";
 export * from "./design-request.ts";
 export * from "./design-tweaks.ts";
 export * from "./designs.ts";
+export * from "./editors.ts";
 export * from "./fenced-html.ts";
 export * from "./ideas.ts";
 export * from "./implementations.ts";
@@ -42,6 +43,7 @@ import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCo
 import { parsePromptCommand, type LoadDraftResult, type PromptBridge, type PromptCommand, type PromptResults } from "./prompts.ts";
 import type { AgentQuota } from "./quota.ts";
 import { parseReviewCommand, type CodeComment, type FileContent, type ImplementationTurn, type ProjectRepository, type ReviewBridge, type ReviewChange, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ChooseRepositoryCommand } from "./review.ts";
+import { parseEditorCommand, type EditorCommand, type EditorResults, type EditorsBridge } from "./editors.ts";
 import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerChoice, SteerResult } from "./steering.ts";
 import type { UpdateCommand, UpdateResults, UpdatesBridge } from "./updates.ts";
 import type { ReplyUsage } from "./usage.ts";
@@ -319,9 +321,9 @@ type FileAction = { type: "session.file"; action: "download" | "video"; file: Se
 /** What the first complete screen of a window is. */
 export type WindowContent = "workspace" | "error";
 
-export type Command = FileAction | StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type Command = FileAction | StorageCommand | UpdateCommand | EditorCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
-export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults {
+export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults, EditorResults {
   "storage.inspect": StorageUsage;
   "storage.cleanup": CleanupReport;
   "cleanup.save": ChangeResult;
@@ -441,6 +443,7 @@ export interface OctaveBridge {
   completion: CompletionBridge;
   features: FeatureBridge;
   updates: UpdatesBridge;
+  editors: EditorsBridge;
   copyText(text: string): Promise<null>;
   /** Hands a web or mail address to the system. Only for an address the user has seen and chosen. */
   openLink(address: string): Promise<CommandResults["link.open"]>;
@@ -790,7 +793,7 @@ export function parseCommand(value: unknown): Command {
     }
     default: {
       const read = reader();
-      return parseBriefCommand(input, read, parseSelection) ?? parsePromptCommand(input, read) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseCommitsCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? parseFeatureCommand(input, read) ?? parseCleanupCommand(input, read) ?? refuse("Unknown command");
+      return parseBriefCommand(input, read, parseSelection) ?? parsePromptCommand(input, read) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseCommitsCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? parseFeatureCommand(input, read) ?? parseCleanupCommand(input, read) ?? parseEditorCommand(input, read) ?? refuse("Unknown command");
     }
   }
 }

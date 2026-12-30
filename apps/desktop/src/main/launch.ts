@@ -29,6 +29,8 @@ export interface Launch {
   startupPatience?: number;
   /** Only for tests: a shell without the settings of whoever runs them. */
   terminalShell?: { file: string; args: string[] };
+  /** Only for tests: where editors are looked for, and what starts them instead of the system. Without it, a test has no editor. */
+  editors?: { folders: string[]; opener: string };
 }
 
 /** Where the installed app came from, and so where its next build comes from. */
@@ -57,7 +59,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates, terminalShell, startupPatience } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates, terminalShell, editors, startupPatience } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -79,6 +81,7 @@ export function parseLaunch(json: string | undefined): Launch {
     ...(memory !== undefined && { memory: parseMemory(memory) }),
     ...(updates !== undefined && { updates: parseUpdates(updates, kind as ProfileKind) }),
     ...(terminalShell !== undefined && { terminalShell: parseShell(terminalShell, kind as ProfileKind) }),
+    ...(editors !== undefined && { editors: parseEditors(editors, kind as ProfileKind) }),
     profile: { id, root, kind: kind as ProfileKind },
     launchId,
     branch,
@@ -114,6 +117,12 @@ function parseShell(value: unknown, kind: ProfileKind) {
   const { file, args } = object(value);
   if (kind !== "test" || typeof file !== "string" || !Array.isArray(args) || !args.every((arg) => typeof arg === "string")) throw new LaunchError("The shell setting is not valid");
   return { file, args };
+}
+
+function parseEditors(value: unknown, kind: ProfileKind) {
+  const { folders, opener } = object(value);
+  if (kind !== "test" || typeof opener !== "string" || !Array.isArray(folders) || !folders.every((folder) => typeof folder === "string")) throw new LaunchError("The editor setting is not valid");
+  return { folders, opener };
 }
 
 function parseMemory(value: unknown): Partial<MemorySettings> {

@@ -15,6 +15,7 @@ import type { AgentControl } from "../core/protocol.ts";
 import { sessionFile, videoResponse } from "./session-files.ts";
 import { CoreProcess } from "./core-process.ts";
 import { mockupResource, readMockupResource } from "./mockup-pages.ts";
+import { Editors } from "./editors.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch, type UpdateSource } from "./launch.ts";
 import { macMenu, rebuildItem } from "./menu.ts";
@@ -125,6 +126,19 @@ function run(launch: Launch, paths: ProfilePaths) {
   });
   const guard = new CheckoutGuard(terminals, !isQuiet);
   registerTerminalIpc({ ipcMain, terminals, isTrusted: (event) => isTrustedSender(event, window, pageAddress(launch)) });
+
+  const askCore = () => {
+    if (!core) throw new Error("The core has not started");
+    return core;
+  };
+  const editors = new Editors({
+    file: join(paths.data, "editor.json"),
+    findRepository: async (projectId, repositoryId) => askCore().handle({ type: "repository.place", projectId, repositoryId }),
+    findWorktree: async (discussionId, repositoryId) => askCore().handle({ type: "terminal.place", discussionId, repositoryId }),
+    record: (reason) => record("open-in", { reason }),
+    // A test must never open an app of whoever runs it.
+    ...(profile.kind === "test" && (launch.editors ?? { folders: [] })),
+  });
 
   const openWindow = () => {
     if (window) return focusWindow(window, launch);
@@ -396,6 +410,9 @@ function run(launch: Launch, paths: ProfilePaths) {
         () => ({ status: "failed" as const }),
       );
     }
+    if (command.type === "editor.look") return editors.look();
+    if (command.type === "editor.choose") return editors.choose(command.editorId);
+    if (command.type === "editor.open") return editors.open(command.target, command.editorId);
     if (command.type === "update.look") return updates ? updates.look() : null;
     if (command.type === "update.start") return rebuild();
     if (command.type === "update.open-log") return shell.openPath(join(paths.logs, "update.log")).then((problem) => ({ status: problem ? ("failed" as const) : ("opened" as const) }));

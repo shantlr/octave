@@ -7,7 +7,6 @@ import { Worktrees } from "../../../../packages/core/src/worktrees/index.ts";
 import { freshFixture } from "../../../../packages/core/test/worktrees/copies.ts";
 import type { CommandDraft, TerminalEvent, TerminalPlace, TerminalPlaceAnswer, TerminalSpace } from "@octave/contracts/terminal";
 import { Terminals, type TerminalRecord } from "../../src/main/terminal/terminals.ts";
-import type { ImplementationWorkspace } from "../../src/main/terminal/workspace.ts";
 
 const undo: (() => unknown)[] = [];
 afterEach(async () => {
@@ -30,21 +29,16 @@ export async function createWorld(...implementations: string[]) {
   const keyOf = (discussionId: string) => ({ repositoryId: "repo-1", implementationId: discussionId });
   const bindings = await Promise.all(implementations.map((id) => worktrees.prepare({ ...fixture.request, implementationId: id })));
 
-  const resolveImplementation = async (discussionId: string): Promise<ImplementationWorkspace> => {
-    if (!implementations.includes(discussionId)) return { status: "unavailable", code: "no-implementation", message: "This discussion has no implementation." };
-    const { state, binding, issue } = await worktrees.inspect(keyOf(discussionId));
-    return state === "ready" ? { status: "ready", binding } : { status: "unavailable", code: issue?.code ?? state, message: issue?.message ?? "Not ready." };
-  };
   const resolve = async ({ discussionId }: TerminalPlace): Promise<TerminalPlaceAnswer> => {
     const place = { title: `Discussion ${discussionId}`, repository: { name: "shop", path: fixture.repository } };
     if (discussionId === "unknown") return { status: "unavailable", code: "unknown", message: "There is no such discussion." };
     if (!implementations.includes(discussionId)) return { status: "ready", ...place, checkout: null };
-    const workspace = await resolveImplementation(discussionId);
-    if (workspace.status === "unavailable") return { ...workspace, ...place };
-    const { path, branch, repository } = workspace.binding;
+    const { state, binding, issue } = await worktrees.inspect(keyOf(discussionId));
+    if (state !== "ready") return { status: "unavailable", code: issue?.code ?? state, message: issue?.message ?? "Not ready.", ...place };
+    const { path, branch, repository } = binding;
     return { status: "ready", ...place, checkout: { path, branch, commonDir: repository.commonDir } };
   };
-  return { ...fixture, worktrees, bindings, keyOf, resolveImplementation, resolve };
+  return { ...fixture, worktrees, bindings, keyOf, resolve };
 }
 
 export const placeOf = (discussionId: string, repositoryId = "repo-1"): TerminalPlace => ({ discussionId, repositoryId });

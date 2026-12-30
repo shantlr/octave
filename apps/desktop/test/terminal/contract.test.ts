@@ -9,11 +9,10 @@ test("a page cannot add a path or a program to a command", () => {
   const draft = { name: "Dev", command: "pnpm dev", port: { number: 5173, passes: true, variable: "PORT", mode: "free", busy: "ask" }, env: [{ name: "A", value: "b" }] };
   const save = { type: "terminal.save-command", discussionId: "one", repositoryId: "repo", commandId: null, draft };
   expect(parseTerminalCommand({ ...save, draft: { ...draft, folder: "/", env: [{ name: "A", value: "b", more: 1 }] } })).toEqual(save);
-  expect(parseTerminalCommand({ type: "open-in.launch", discussionId: "one", destination: "finder", app: "/evil.app" })).toEqual({ type: "open-in.launch", discussionId: "one", destination: "finder" });
 });
 
 test("commands that are not valid are refused without their content", () => {
-  const wrong = [null, "text", {}, { type: "terminal.run" }, { type: "open-in.launch", discussionId: "one", destination: "/bin/sh" }, { type: "terminal.resize", viewId: "view", cols: 0, rows: 24 }, { type: "terminal.resize", viewId: "view", cols: 1.5, rows: 24 }, { type: "terminal.input", viewId: "view", data: "secret".repeat(maxInput) }, { type: "terminal.stop", tabId: "" }, { type: "terminal.order", discussionId: "one", repositoryId: "repo", tabIds: [1] }, { type: "terminal.restart", tabId: "tab", answer: { type: "kill" } }];
+  const wrong = [null, "text", {}, { type: "terminal.run" }, { type: "terminal.resize", viewId: "view", cols: 0, rows: 24 }, { type: "terminal.resize", viewId: "view", cols: 1.5, rows: 24 }, { type: "terminal.input", viewId: "view", data: "secret".repeat(maxInput) }, { type: "terminal.stop", tabId: "" }, { type: "terminal.order", discussionId: "one", repositoryId: "repo", tabIds: [1] }, { type: "terminal.restart", tabId: "tab", answer: { type: "kill" } }];
   for (const input of wrong) expect(() => parseTerminalCommand(input)).toThrow(InvalidTerminalCommandError);
   expect(() => parseTerminalCommand({ type: "terminal.input", viewId: "view", data: ["secret"] })).toThrow(/^The data of the terminal command is not valid$/);
 });

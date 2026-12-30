@@ -30,7 +30,7 @@ import { branchOf, isCheckoutOf, isFolder } from "./workspace.ts";
 
 /** Only fixed words and numbers. Nothing that a shell prints or a person types. */
 export interface TerminalRecord {
-  operation: "terminal.start" | "terminal.stop" | "terminal.end" | "open-in";
+  operation: "terminal.start" | "terminal.stop" | "terminal.end";
   outcome: "done" | "refused" | "failed";
   reason?: string;
 }

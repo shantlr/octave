@@ -3,16 +3,6 @@ import { dirname, join, resolve } from "node:path";
 // By its path, because core does not export the worktrees yet. A type leaves nothing in the build.
 import type { WorktreeBinding } from "../../../../../packages/core/src/worktrees/index.ts";
 
-export type { WorktreeBinding };
-
-export type ImplementationWorkspace =
-  | { status: "ready"; binding: WorktreeBinding }
-  /** `code` can be logged. `message` tells the person what to do. */
-  | { status: "unavailable"; code: string; message: string; implementationId?: string };
-
-/** Belongs to the host. Only it knows which implementation a discussion has, and it checks the checkout on every call. */
-export type ResolveImplementationWorkspace = (discussionId: string) => Promise<ImplementationWorkspace>;
-
 /** Changes when the folder is replaced, also by a copy at the same place. Undefined when no real folder is there. */
 export function folderIdentity(path: string): string | undefined {
   try {

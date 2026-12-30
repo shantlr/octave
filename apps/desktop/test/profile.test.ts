@@ -84,6 +84,8 @@ test("a launch needs complete and valid settings", () => {
   for (const memory of [{}, { isCapturing: false, backgroundTokens: 100_000 }]) expect(parseLaunch(JSON.stringify({ ...valid, memory }))).toEqual({ ...valid, memory });
   const terminalShell = { file: "/bin/bash", args: ["-i"] };
   expect(parseLaunch(JSON.stringify({ ...valid, terminalShell }))).toEqual({ ...valid, terminalShell });
+  const editors = { folders: ["/tmp/apps"], opener: "/tmp/open" };
+  expect(parseLaunch(JSON.stringify({ ...valid, editors }))).toEqual({ ...valid, editors });
   expect(parseLaunch(JSON.stringify({ ...valid, startupPatience: 500 }))).toEqual({ ...valid, startupPatience: 500 });
   const invalid = [
     undefined,
@@ -99,6 +101,8 @@ test("a launch needs complete and valid settings", () => {
       { ...valid, memory: { isCapturing: "all" } },
       { ...valid, terminalShell: "/bin/bash" },
       { ...valid, profile: { ...valid.profile, kind: "development" }, terminalShell },
+      { ...valid, editors: { folders: "/tmp/apps", opener: "/tmp/open" } },
+      { ...valid, profile: { ...valid.profile, kind: "development" }, editors },
       { ...valid, startupPatience: 0 },
       { ...valid, profile: { ...valid.profile, kind: "development" }, startupPatience: 500 },
       { ...valid, rendererUrl: "http://127.0.0.1:1234/" },

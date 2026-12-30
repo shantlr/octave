@@ -138,6 +138,7 @@ function answer(id: number, command: CoreQuestion) {
     );
     return;
   }
+  if (command.type === "repository.place") return respond(id, () => getRunning().core.repositoryPlace(command));
   if (!isReviewRead(command) && !isImplementationRead(command) && !isCompletionCommand(command) && !isFeatureCommand(command) && command.type !== "implementation.launch" && !isCommitsCommand(command)) return respond(id, () => getRunning().core.handle(command));
   // Asks Git, and must not hold up anything else.
   new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCommitsCommand(command) ? getRunning().core.commits.handle(command) : isCompletionCommand(command) ? getRunning().core.complete(command) : isFeatureCommand(command) ? getRunning().core.mergeFeature(command) : command.type === "implementation.launch" ? getRunning().core.launch(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(

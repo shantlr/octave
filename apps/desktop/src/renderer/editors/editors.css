@@ -1,0 +1,44 @@
+.editor-setting {
+  margin: 16px 0 24px; border: 1px solid var(--line); border-radius: 11px;
+  .field { grid-template-columns: minmax(0, 1fr) auto; gap: 20px; padding: 16px; }
+  .field small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--sub); }
+  .field > .select { width: 190px; }
+  > [role="alert"] { padding: 0 16px 14px; font-size: 12px; color: var(--warning); }
+}
+
+/* Long lists of repositories scroll. The least height keeps the menu of a project with one repository whole. */
+.menu:has(.open-group) { min-width: 210px; max-width: min(340px, 100vw - 24px); max-height: max(250px, 60vh); overflow-y: auto; }
+.open-group {
+  margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line);
+  .group-title { padding: 6px 10px 3px; font-size: 11px; font-weight: 600; color: var(--sub); }
+  button:has(small) { height: auto; min-height: 34px; padding-block: 6px; overflow-wrap: anywhere; }
+  small { display: block; font-size: 11px; line-height: 1.3; color: var(--sub); }
+  button[aria-disabled="true"] { opacity: .45; cursor: default; }
+  button[aria-disabled="true"]:hover:not(:focus-visible) { background: none; }
+}
+
+.folder-problem, .popover.worktree-problem {
+  border: 1px solid #f0d9c6; background: #fff8f1; color: var(--warning); overflow-wrap: anywhere;
+  > div { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+  button { padding: 0; border-radius: 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+}
+.folder-problem {
+  margin: 4px 0 6px; padding: 9px 11px; border-radius: 9px; font-size: 12px;
+  > div { gap: 4px 12px; margin-top: 5px; }
+}
+.popover.worktree-problem { width: 300px; margin: 6px 0; padding: 12px 14px; position-area: bottom span-right; position-try-fallbacks: flip-inline; font-size: 13px; white-space: normal; }
+
+.worktree-action { flex: none; display: flex; align-items: center; gap: inherit; }
+.worktree-action > .rule { width: 1px; height: 20px; background: var(--line); }
+.outline.header-action.open-code {
+  gap: 7px; border-color: transparent; color: var(--sub);
+  > svg { display: block; width: 14px; height: 14px; }
+  /* The tooltip with the reason keeps its full strength. */
+  &[aria-disabled="true"] { background: none; cursor: default; }
+  &[aria-disabled="true"] > * { opacity: .45; }
+}
+/* It would show from behind the message. */
+.worktree-action:has(> .worktree-problem:popover-open) > .open-code::after { display: none; }
+@container (max-width: 900px) {
+  .outline.header-action.open-code > span { display: none; }
+}

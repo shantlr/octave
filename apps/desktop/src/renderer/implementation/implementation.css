@@ -85,7 +85,3 @@
 .implementation-issue [role="alert"] { color: var(--warning); }
 /* The thread can be long, so this stands above the message field instead of inside. */
 .message-area > :is(.implementation-issue, .preparation) { flex: none; width: min(810px, 100% - 48px); margin: 0 auto 10px; }
-
-
-.workspace-actions { flex: none; display: flex; align-items: center; gap: 8px; }
-.workspace-actions:empty { display: none; }

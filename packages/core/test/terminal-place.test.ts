@@ -32,3 +32,13 @@ test("a repository of another project and a closed discussion get no terminal", 
   expect(octave.handle({ type: "discussion.close", discussionId: diagnostics })).toMatchObject({ status: "accepted" });
   expect(await ask(octave, diagnostics, repositoryId)).toMatchObject({ status: "unavailable", code: "closed" });
 });
+
+test("the folder of a repository is known without a discussion, and only in its own project", async () => {
+  const { octave, request } = await prepared();
+  const { repositoryId } = request();
+  const { projectId, path, name } = octave.handle({ type: "workspace.get" }).repositories.find(({ id }) => id === repositoryId)!;
+  const place = (project: string, repository: string) => octave.core.repositoryPlace({ type: "repository.place", projectId: project, repositoryId: repository });
+  expect(place(projectId, repositoryId)).toEqual({ name, path });
+  expect(place("other", repositoryId)).toBeNull();
+  expect(place(projectId, "other")).toBeNull();
+});

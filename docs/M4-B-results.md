@@ -124,4 +124,4 @@ Found in the code review of this change, all in the new code:
 - Octave looks every two seconds for programs that an agent starts. One that leaves its group and whose agent ends within that time can be missed.
 - A reply without any progress for ten minutes is stopped, as before. A long build in one command can reach that.
 - A brief can name an approved design (M3-D), but the agent gets only its name and IDs, not the page.
-- "Open in" of M4-C is in the code, but not connected to the app yet. The [terminal](terminal.md) is.
+- "Open in" of M4-C and the terminal came later. See [Open in an editor](open-in.md) and [Terminal](terminal.md).

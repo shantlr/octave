@@ -52,7 +52,6 @@ An app with a window of its own that was opened from a shell, such as an editor 
 - Prompt icons need a Nerd Font that is installed.
 - Tried on macOS only.
 - `pnpm update:app` refuses to run in a terminal of Octave, because it would end together with the app that it replaces. Use Rebuild & Restart.
-- "Open in…" from [M4-C](M4-C-results.md) has no place in the window yet. It runs in `apps/desktop/test/open-in-host`.
 
 ## Check it
 

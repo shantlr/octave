@@ -1,19 +1,16 @@
 import type { IpcMain, IpcMainInvokeEvent, WebContents } from "electron";
 import { parseTerminalCommand, terminalChannels, type TerminalCommand, type TerminalEvent, type TerminalResults } from "@octave/contracts/terminal";
-import type { ExternalApps } from "./external-apps.ts";
 import type { Terminals } from "./terminals.ts";
 
 interface TerminalIpcOptions {
   ipcMain: IpcMain;
   terminals: Terminals;
-  /** Without it, checkouts open in no other app. */
-  apps?: ExternalApps;
   /** Only the window of the workspace. A shell can do everything that the person can. */
   isTrusted: (event: IpcMainInvokeEvent) => boolean;
 }
 
 /** Connects a page to the terminals. A channel of its own keeps what is typed and printed out of the workspace events. */
-export function registerTerminalIpc({ ipcMain, terminals, apps, isTrusted }: TerminalIpcOptions) {
+export function registerTerminalIpc({ ipcMain, terminals, isTrusted }: TerminalIpcOptions) {
   const known = new WeakSet<WebContents>();
   const viewerFor = (page: WebContents) => ({
     owner: page,
@@ -84,10 +81,6 @@ export function registerTerminalIpc({ ipcMain, terminals, apps, isTrusted }: Ter
         return terminals.deleteCommand(command, command.commandId).then(() => null);
       case "terminal.scripts":
         return terminals.getScripts(command);
-      case "open-in.list":
-        return apps?.list() ?? [];
-      case "open-in.launch":
-        return apps?.open(command.discussionId, command.destination) ?? { status: "failed", message: "Octave cannot open other apps here." };
     }
   };
 

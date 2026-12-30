@@ -74,6 +74,7 @@ test("concurrent streams, typing and status changes", async () => {
     getDraft: async (id: string) => ({ status: "loaded", text: disk.get(id) ?? "" }),
     saveDraft,
     memory: { getReplies: async () => [] },
+    editors: { look: async () => null },
   });
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   let duration = 0;

@@ -131,6 +131,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
 - [Engineering principles and review checklist](engineering-principles.md)
 - [Code quality audit and refactoring history](code-quality-audit.md)
 - [Projects and discussions](domain.md)
+- [Open in an editor](open-in.md)
 - [Agent testing strategy](agent-testing.md)
 - [First working discussion](core.md)
 - [Original Grid preview](previews/grid-brand.png) and [local interactive study](studio.html)

@@ -1,6 +1,6 @@
 # M4-C results
 
-> The terminal is part of Octave now, with several shells and saved commands. See [Terminal](terminal.md) for how it works today. This page keeps what M4-C found. Its test host shows only "Open in…" by now, in `apps/desktop/test/open-in-host`, with the scenario `open-in`.
+> The terminal is part of Octave now, with several shells and saved commands. See [Terminal](terminal.md) for how it works today. This page keeps what M4-C found. Its "Open in…" became [Open in an editor](open-in.md), without Finder and Terminal, and its test host is gone.
 
 Each implementation can have a terminal in its own checkout, and its checkout can be opened in Finder, Terminal or an installed editor. The module runs in a test host with real checkouts of M4-A. Octave itself does not show it yet, because M4-B owns the implementations and the wiring.
 

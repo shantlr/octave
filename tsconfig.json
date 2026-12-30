@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "include": ["packages/*/src", "packages/*/test", "packages/*/live", "apps/desktop/src", "apps/desktop/test", "tools", "tests", "*.config.ts"],
-  "exclude": ["apps/desktop/src/renderer", "apps/desktop/test/renderer", "apps/desktop/test/open-in-host/page"]
+  "exclude": ["apps/desktop/src/renderer", "apps/desktop/test/renderer"]
 }

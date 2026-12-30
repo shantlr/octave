@@ -1,4 +1,4 @@
-import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImplementationReadCommand, InspectCommand, MemorySettings, ReviewReadCommand, ScenarioName, StorageCommand, WorkspaceEvent } from "@octave/contracts";
+import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImplementationReadCommand, InspectCommand, MemorySettings, RepositoryPlaceAnswer, RepositoryPlaceQuestion, ReviewReadCommand, ScenarioName, StorageCommand, WorkspaceEvent } from "@octave/contracts";
 import type { TerminalPlaceAnswer, TerminalPlaceQuestion } from "@octave/contracts/terminal";
 import type { StartupErrorCode, StartupStage, Step } from "@octave/core";
 import type { AgentAccess } from "../main/launch.ts";
@@ -36,10 +36,11 @@ export interface AgentStats {
 }
 
 /** Everything the main process can ask the core. */
-export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | FeatureCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion | { type: "session.source"; discussionId: string; path: string; entryId?: string };
+export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | FeatureCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion | RepositoryPlaceQuestion | { type: "session.source"; discussionId: string; path: string; entryId?: string };
 export interface CoreAnswers extends CommandResults {
   "session.source": { path: string; identity: string } | { data: string; original: string } | { error: string };
   "terminal.place": TerminalPlaceAnswer;
+  "repository.place": RepositoryPlaceAnswer;
 }
 
 export type StudioResponse = string | { type: string; data: Uint8Array<ArrayBuffer> } | null;

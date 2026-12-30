@@ -1,15 +1,8 @@
-/** The terminals of discussions and implementations, and opening a checkout in another app. The page never names a path or a program to start. */
+/** The terminals of discussions and implementations. The page never names a path or a program to start. */
 
 export const terminalChannels = { command: "octave:terminal", event: "octave:terminal-event" } as const;
 
 export const terminalWidths = { min: 300, max: 1100, initial: 500 };
-
-export const destinationIds = ["finder", "terminal-app", "vscode", "cursor", "windsurf", "zed", "sublime-text", "intellij-idea", "webstorm", "android-studio", "xcode"] as const;
-export type DestinationId = (typeof destinationIds)[number];
-export interface Destination {
-  id: DestinationId;
-  name: string;
-}
 
 export interface TerminalSize {
   cols: number;
@@ -139,11 +132,7 @@ export type TerminalCommand =
   | ({ type: "terminal.saved-command"; commandId: string } & TerminalPlace)
   | ({ type: "terminal.save-command"; commandId: string | null; draft: CommandDraft } & TerminalPlace)
   | ({ type: "terminal.delete-command"; commandId: string } & TerminalPlace)
-  | ({ type: "terminal.scripts" } & TerminalPlace)
-  | { type: "open-in.list" }
-  | { type: "open-in.launch"; discussionId: string; destination: DestinationId };
-
-export type LaunchResult = { status: "opened" } | { status: "unavailable" | "not-installed" | "failed"; message: string };
+  | ({ type: "terminal.scripts" } & TerminalPlace);
 
 export interface TerminalResults {
   "terminal.state": TerminalSpace[];
@@ -165,8 +154,6 @@ export interface TerminalResults {
   "terminal.save-command": SaveCommandResult;
   "terminal.delete-command": null;
   "terminal.scripts": ScriptSuggestions;
-  "open-in.list": Destination[];
-  "open-in.launch": LaunchResult;
 }
 
 /** `screen` replaces everything that the view has drawn. */
@@ -192,8 +179,6 @@ export interface TerminalBridge {
   saveCommand: (place: TerminalPlace, commandId: string | null, draft: CommandDraft) => Promise<SaveCommandResult>;
   deleteCommand: (place: TerminalPlace, commandId: string) => Promise<null>;
   getScripts: (place: TerminalPlace) => Promise<ScriptSuggestions>;
-  listDestinations: () => Promise<Destination[]>;
-  openIn: (discussionId: string, destination: DestinationId) => Promise<LaunchResult>;
   onEvent: (listener: (event: TerminalEvent) => void) => () => void;
 }
 
@@ -305,7 +290,6 @@ export function parseTerminalCommand(input: unknown): TerminalCommand {
   const type = fields["type"] as TerminalCommand["type"];
   switch (type) {
     case "terminal.state":
-    case "open-in.list":
       return { type };
     case "terminal.folder":
     case "terminal.commands":
@@ -340,11 +324,6 @@ export function parseTerminalCommand(input: unknown): TerminalCommand {
       return { type, commandId: id("commandId"), ...place() };
     case "terminal.save-command":
       return { type, commandId: fields["commandId"] === null ? null : id("commandId"), draft: draft(), ...place() };
-    case "open-in.launch": {
-      const destination = destinationIds.find((known) => known === fields["destination"]);
-      if (!destination) throw invalid("destination");
-      return { type, discussionId: id("discussionId"), destination };
-    }
     default:
       throw invalid("type");
   }
