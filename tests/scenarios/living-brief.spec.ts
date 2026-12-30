@@ -104,6 +104,7 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await expect(inPane(octave, /Review handoff/)).toHaveCount(0);
     await expect(pane(octave)).toContainText("Add a goal");
     // The agent can still draft one in Handoff.
+    await expect(inPane(octave, /Draft handoff/)).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await inPane(octave, /Draft handoff/).click();
     await expect(octave.page.getByRole("dialog", { name: "Handoff" }).getByRole("button", { name: /^Generate handoff/ })).toBeVisible();
     await octave.page.keyboard.press("Escape");
@@ -337,6 +338,21 @@ test("Handoff opens from the brief, and the brief is there again afterwards", as
     await expect(page.locator("dialog")).toHaveCount(0);
     await expect(pane(octave)).toContainText("Ready for handoff");
     await octave.screenshot("handoff-1-pane");
+  });
+
+  await test.step("Review handoff stands out, also under the pointer and with the keyboard", async () => {
+    await expect(review).toHaveCSS("background-color", "rgb(89, 69, 182)");
+    await expect(review).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(review.locator("kbd")).toHaveCSS("background-color", "rgba(255, 255, 255, 0.14)");
+    await review.hover();
+    await expect(review).toHaveCSS("background-color", "rgb(70, 53, 156)");
+    await octave.screenshot("handoff-1-hover");
+    await page.mouse.move(400, 300);
+    await pane(octave).getByRole("region", { name: "Brief text" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(review).toBeFocused();
+    await expect(review).toHaveCSS("outline", "rgb(89, 69, 182) solid 2px");
+    await octave.screenshot("handoff-1-focus");
   });
 
   await test.step("the message field keeps the key for its own message", async () => {
@@ -598,6 +614,9 @@ test("dependency lanes keep the selected document beside the conversation and in
   await toggle(octave).click();
   await paneSettled(octave.page);
   const review = inPane(octave, /^Review handoff$/);
+  await expect(review).toBeEnabled();
+  await expect(review).toHaveCSS("background-color", "rgb(89, 69, 182)");
+  await octave.screenshot("G1-ready");
   await inPane(octave, /Review suggestions/).click();
   await expect(review).toBeDisabled();
   await octave.page.keyboard.press("ControlOrMeta+Enter");

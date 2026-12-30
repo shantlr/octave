@@ -154,7 +154,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
         {comments.length > 0 ? (
           <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
         ) : <span>{progress}</span>}
-        <SubmitButton type="button" className="outline" anywhere shortcut={!edit} disabled={edit !== undefined || coreStopped} onClick={() => {
+        <SubmitButton type="button" className={isEmpty && !edit ? "outline" : "primary review-handoff"} anywhere shortcut={!edit} disabled={edit !== undefined || coreStopped} onClick={() => {
           // The person comes back to the text that they may have changed there.
           change(id, { updateId: undefined });
           onHandoff();
