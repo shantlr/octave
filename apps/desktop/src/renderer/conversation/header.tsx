@@ -1,7 +1,7 @@
 import type { WorkspaceState } from "../workspace-state.ts";
 import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
 import { maxTitleLength, type Discussion, type Implementation } from "@octave/contracts";
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { Icon, Menu } from "../controls.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
@@ -23,6 +23,7 @@ export interface HeaderActions {
 }
 
 interface HeaderProps {
+  message: RefObject<HTMLTextAreaElement | null>;
   discussion: Discussion;
   implementation: Implementation | undefined;
   panes: DiscussionPanes;
@@ -33,7 +34,7 @@ interface HeaderProps {
   actions: HeaderActions;
 }
 
-export function Header({ discussion, implementation, studio, panes, isWorking, coreStopped, selectProblem, actions }: HeaderProps) {
+export function Header({ message, discussion, implementation, studio, panes, isWorking, coreStopped, selectProblem, actions }: HeaderProps) {
   const problem = useWorkspaceStore(selectProblem);
   const workspace = useWorkspaceFields(({ projects }) => ({ projects }));
   const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope, onHandoff } = actions;
@@ -113,7 +114,7 @@ export function Header({ discussion, implementation, studio, panes, isWorking, c
         {!implementation && <PaneButton name="Studio" editing icon="studio" shortcut={paneKeys.studio} isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}
         <PaneButton name="Memory" editing={!implementation} icon="knowledge" description={knowledgeDescription} shortcut={paneKeys.memory} isOpen={panes.isOpen(discussion.id, "knowledge")} onToggle={() => panes.toggle(discussion.id, "knowledge")} />
         <TerminalButton discussion={discussion} panes={panes} editing={!implementation} />
-        {implementation && implementation.branch !== null && <PaneButton name="Review" icon="code" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={() => panes.toggle(discussion.id, "review")} />}
+        {implementation && implementation.branch !== null && <PaneButton name="Review" editingIn={message} icon="code" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={(source) => panes.toggle(discussion.id, "review", source)} />}
         {!implementation && <PaneButton name="Handoff" editing icon="arrow" shortcut={paneKeys.handoff} disabled={coreStopped} onToggle={onHandoff} />}
       </div>
     </header>

@@ -1268,12 +1268,14 @@ test("each header button shows its shortcut, which opens and closes the same pan
   });
 
   await test.step("typing, menus and dialogs keep their keys", async () => {
-    const nothing = async () => {
-      for (const [, key] of buttons) await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+    const nothing = async (except?: string) => {
+      for (const [, key] of buttons) {
+        if (key !== except) await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
+      }
       await expect(page.locator(".right-pane")).toHaveCount(0);
     };
     await octave.message.fill("Half a thought");
-    await nothing();
+    await nothing("d");
     await expect(octave.message).toHaveValue("Half a thought");
     await octave.message.fill("");
     await button(octave, "Discussion menu").click();

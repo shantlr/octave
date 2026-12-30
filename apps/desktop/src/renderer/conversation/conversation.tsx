@@ -101,6 +101,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   return (
     <main className="conversation">
       <Header
+        message={message}
         studio={studio}
         discussion={main}
         implementation={implementation}

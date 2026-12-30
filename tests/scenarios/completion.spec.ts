@@ -108,6 +108,64 @@ async function openReview({ page }: Instance) {
 
 const submitKeys = process.platform === "darwin" ? "Meta+Enter" : "Control+Enter";
 
+const reviewKeys = "ControlOrMeta+Shift+D";
+
+async function reopenReview(octave: Instance) {
+  const { page, message } = octave;
+  const pane = page.locator(".review-pane");
+  await page.keyboard.press(reviewKeys);
+  await expect(pane).toHaveCount(0);
+  await message.focus();
+  await page.keyboard.press(reviewKeys);
+  await expect(pane).toBeFocused();
+}
+
+async function trackReviewKeys(page: Page) {
+  await page.evaluate(`window.presses = [];
+    document.addEventListener("octave:picker-pressed", () => presses.push("picker"), true);
+    document.addEventListener("click", ({ target, detail }) => {
+      const button = target.closest("[data-shortcut]");
+      if (button && !detail) presses.push(button.dataset.shortcut);
+    }, true)`);
+  return () => page.evaluate<string[]>("presses.splice(0)");
+}
+
+test("keyboard Review takes focus while loading and when empty, without taking it back", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, createShop(lab));
+  const { page, message } = octave;
+  await openQuickFix(octave, "Check the price");
+  await startImplementation(page);
+  await work(agents, "Check the price", () => {});
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const gate = await holdAnswers(octave);
+  await gate.set(["review.files"]);
+  const pane = page.locator(".review-pane");
+  const empty = pane.getByText("No changes", { exact: true });
+  await message.fill("Keep this draft");
+  await expect(message).toBeFocused();
+  await page.keyboard.press(reviewKeys);
+  await expect(pane).toBeFocused({ timeout: 5000 });
+  await expect.poll(() => gate.waiting("review.files")).toBeGreaterThan(0);
+  await expect(pane.getByText("Loading review…")).toBeVisible();
+  await octave.screenshot("review-keyboard-loading");
+  const presses = await trackReviewKeys(page);
+  await page.keyboard.press("ControlOrMeta+Shift+C");
+  await page.keyboard.press("ControlOrMeta+Shift+M");
+  expect(await presses()).toEqual([]);
+  await expect(pane).toBeFocused();
+  await message.focus();
+  await gate.set([]);
+  await expect(empty).toBeVisible();
+  await expect(message).toBeFocused();
+  await page.keyboard.press(reviewKeys);
+  await expect(pane).toHaveCount(0);
+  await page.keyboard.press(reviewKeys);
+  await expect(empty).toBeVisible();
+  await expect(pane).toBeFocused();
+  await expect(message).toHaveValue("Keep this draft");
+  await octave.screenshot("review-keyboard-empty");
+});
+
 test("resize the review, cancel, then commit and merge the first edits", async ({ lab, agents }) => {
   test.setTimeout(180_000);
   const root = createShop(lab);
@@ -135,7 +193,11 @@ test("resize the review, cancel, then commit and merge the first edits", async (
   await expect(merge).toBeEnabled();
   // The button that was clicked is gone, and the review still has the focus.
   await expect(pane).toBeFocused();
+  await reopenReview(octave);
+  await expect(merge).toBeEnabled();
+  const presses = await trackReviewKeys(page);
   await page.keyboard.press("ControlOrMeta+Shift+M");
+  expect(await presses()).toEqual(["M"]);
   const dialog = page.getByRole("dialog", { name: "Commit and merge" });
   await expect(dialog).toContainText("src/price.ts");
   await expect(button(page, "Cancel")).toBeFocused();
@@ -1289,9 +1351,7 @@ test("conflicts stay on one row beside the agent button, and their paths open be
 test("the keys of the review press its buttons, once and only there", async ({ lab, agents }) => {
   test.setTimeout(120_000);
   const { root, folder, pages, octave, page, pane, notice, row, toggle, ask, merge, resize, capture, expectFits } = await openConflict(lab, agents);
-  // Counts what the keys press.
-  await page.evaluate(`window.presses = []; document.addEventListener("click", ({ target, detail }) => { const button = target.closest("[data-shortcut]"); if (button && !detail) presses.push(button.dataset.shortcut); }, true)`);
-  const presses = () => page.evaluate<string[]>("presses.splice(0)");
+  const presses = await trackReviewKeys(page);
   const askKeys = "ControlOrMeta+Shift+C";
   const mergeKeys = "ControlOrMeta+Shift+M";
   const dialog = squashDialog(page);
@@ -1314,7 +1374,9 @@ test("the keys of the review press its buttons, once and only there", async ({ l
   });
 
   await test.step("one press asks the agent once, and the review keeps the focus", async () => {
-    await toggle.focus();
+    await reopenReview(octave);
+    await expect(ask).toBeEnabled();
+    await octave.screenshot("review-keyboard-conflict");
     const requests = () => agents.claudes.flatMap(({ received }) => received).filter(({ text }) => text.includes("Do not push or switch branches."));
     await page.keyboard.down("ControlOrMeta");
     await page.keyboard.down("Shift");

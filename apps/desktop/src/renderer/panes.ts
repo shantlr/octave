@@ -20,6 +20,7 @@ type OpenPane = Pane & {
   isLeaving?: true;
   /** It took the place of another one. */
   isSwitch?: true;
+  fromShortcut?: boolean;
 };
 
 /** One pane per discussion, remembered until the window reloads. */
@@ -44,14 +45,14 @@ export function useDiscussionPanes() {
     active: (discussionId: string) => open[discussionId],
     isOpen: (discussionId: string, type: TogglePane) => shown(discussionId)?.type === type,
     show,
-    toggle(discussionId: string, type: TogglePane) {
+    toggle(discussionId: string, type: TogglePane, source?: "shortcut" | "button") {
       if (type === "review") {
         setJump(undefined);
         if (shown(discussionId)?.type !== "review") setTurn(discussionId, undefined);
       }
       setOpen((current) => {
         const before = current[discussionId];
-        return { ...current, [discussionId]: before?.type === type && !before.isLeaving ? { ...before, isLeaving: true } : opened(before, { type }) };
+        return { ...current, [discussionId]: before?.type === type && !before.isLeaving ? { ...before, isLeaving: true } : { ...opened(before, { type }), fromShortcut: source === "shortcut" } };
       });
     },
     close: (discussionId: string) => setOpen((current) => {

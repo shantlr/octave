@@ -18,6 +18,7 @@ import { reviewKeys } from "../shortcuts.ts";
 import { useWorkspaceStore } from "../workspace.ts";
 
 interface PaneProps {
+  focusOnOpen: boolean;
   initialWidth: number;
   onWidth: (width: number) => void;
   discussionId: string;
@@ -31,6 +32,9 @@ interface PaneProps {
 export function ReviewPane(props: PaneProps) {
   const { review, reload, isStopped } = useReviewState(props.discussionId);
   const pane = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (props.focusOnOpen) pane.current?.focus({ preventScroll: true });
+  }, [props.focusOnOpen]);
   const [narrow, setNarrow] = useState<boolean>();
   useLayoutEffect(() => {
     const element = pane.current!;
