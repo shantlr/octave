@@ -1,47 +1,79 @@
 import { dirname, join } from "node:path";
 import { isCommitsCommand, isCompletionCommand, isFeatureCommand, isImplementationRead, isReviewRead } from "@octave/contracts";
-import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios } from "@octave/core";
+import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios, type StartupStage } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
-import { supervise } from "./local-runs.ts";
+import { supervise, sweepJournals } from "./local-runs.ts";
 import { createAgents } from "./agents.ts";
-import { cleanAttachments } from "./attachments.ts";
+import { cleanAttachments, listAttachments } from "./attachments.ts";
 import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, ToCore } from "./protocol.ts";
 
 const port = process.parentPort;
 const send = (message: FromCore) => port.postMessage(message);
 
-let running: { quotaChecks: AbortController; core: Core; record: ReturnType<typeof createDiagnostics>; agent: ScriptedAgent; agents: ReturnType<typeof createAgents>; allowAgentControl: boolean } | undefined;
+let running: { startBackground: () => void; quotaChecks: AbortController; core: Core; record: ReturnType<typeof createDiagnostics>; agent: ScriptedAgent; agents: ReturnType<typeof createAgents>; allowAgentControl: boolean } | undefined;
 
 port.on("message", ({ data }) => {
   const message = data as ToCore;
   if (message.type === "start") void start(message.settings);
   else if (message.type === "stop") stop();
+  else if (message.type === "background") running?.startBackground();
   else if (message.type === "command") answer(message.id, message.command);
   else if (message.type === "studio") respond(message.id, () => getRunning().core.studioPreview(message.revisionId, message.digest, message.path));
   else respond(message.id, () => control(message.control));
 });
 
 async function start(settings: CoreSettings) {
-  const record = createDiagnostics(settings.logPath, settings);
+  let record: ReturnType<typeof createDiagnostics> = () => {};
+  let step = 0;
+  let current: { stage: StartupStage; startedAt: number } | undefined;
+  const onProgress = (stage: StartupStage | undefined) => {
+    if (current?.stage !== stage) {
+      const now = performance.now();
+      if (current) record("startup.stage", { reason: current.stage, durationMs: Math.round(now - current.startedAt) });
+      current = stage && { stage, startedAt: now };
+    }
+    if (stage) send({ type: "progress", stage, step: ++step });
+  };
   try {
+    record = createDiagnostics(settings.logPath, settings);
+    const data = dirname(settings.databasePath);
     const scenario = scenarios[settings.scenario];
     const agent = new ScriptedAgent({ script: scenario.script, ...(settings.stepDelay !== undefined && { stepDelay: settings.stepDelay }) });
     const agents = createAgents(agent, settings, record, { onQuota: (quota) => core.observeQuota(quota) });
     const prompts = supervise(agents.connector, settings, agents, join(import.meta.dirname, "runner.js"));
+    let attachments: string[] = [];
+    try {
+      attachments = listAttachments(data);
+    } catch {
+      // Then nothing of it is cleaned up this time.
+    }
     const stats = agents.stats;
     agents.stats = () => {
       const current = stats();
       return { ...current, prompts: current.prompts + prompts() };
     };
-    const core: Core = new Core({ databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
-    try {
-      cleanAttachments(dirname(settings.databasePath), () => core.referencedAttachments());
-    } catch {
-      // A file that cannot be cleaned up can wait until the next start.
-    }
+    const core: Core = Core.open({ onProgress, databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
+    core.recover();
+    onProgress(undefined);
     const quotaChecks = new AbortController();
-    agents.startQuotas(core.quotas, quotaChecks.signal);
-    running = { quotaChecks, core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
+    /** What nobody waits for. Each part can fail on its own, and then waits for the next start. */
+    let isInBackground = false;
+    const startBackground = () => {
+      if (isInBackground) return;
+      isInBackground = true;
+      const attempt = (name: string, work: () => void) => {
+        try {
+          work();
+        } catch {
+          record("startup.background-failed", { reason: name });
+        }
+      };
+      core.startBackground();
+      attempt("quotas", () => agents.startQuotas(core.quotas, quotaChecks.signal));
+      attempt("attachments", () => cleanAttachments(data, attachments.splice(0), () => core.referencedAttachments()));
+      attempt("journals", () => sweepJournals(settings.databasePath));
+    };
+    running = { startBackground, quotaChecks, core, record, agent, agents, allowAgentControl: settings.allowAgentControl };
     record("core.ready");
     send({ type: "ready" });
   } catch (error) {

@@ -158,12 +158,12 @@ test("the end of a reply saves its external images, and only real ones", async (
 test("starting reads no images of earlier discussions, also of a run that the last end cut off", async () => {
   const scenario = scenarios["busy-workspace"];
   const files = { databasePath: join(folder, "octave.db"), projectsFolder: projects };
-  const start = (record: (name: string) => void = () => {}) => new Core({ ...files, scenario, agent: new ScriptedAgent({ script: scenario.script }), record, onEvent: () => {} });
+  const start = (record: (name: string) => void = () => {}) => Core.start({ ...files, scenario, agent: new ScriptedAgent({ script: scenario.script }), record, onEvent: () => {} });
   start().close();
   const path = join(folder, "earlier.png");
   writeFileSync(path, bytes);
   const saved = new Store(files.databasePath);
-  const live = saved.liveRuns()[0]!;
+  const live = saved.liveRunRefs()[0]!;
   const { discussionId } = live;
   saved.addEntry({ id: "cut-off", discussionId, runId: live.id, role: "agent", text: `![Draft](<${path}>)` });
   saved.close();
@@ -193,7 +193,7 @@ test("a finished run saves an external image although nobody looks at it", async
     catalog: sampleCatalog, onCatalogChange() {}, restoreCatalog() {}, refreshCatalog() {},
     connect: (_, onMessage) => (send = onMessage, { answer() {}, cancel() {}, close() {} }),
   };
-  const core = new Core({ databasePath, projectsFolder: projects, scenario, agent, record: () => {}, onEvent: () => {} });
+  const core = Core.start({ databasePath, projectsFolder: projects, scenario, agent, record: () => {}, onEvent: () => {} });
   const discussionId = fixtureIds.diagnostics;
   core.handle({ type: "message.submit", discussionId, submissionId: "image", text: "Show me", selection: sampleSelection });
   send({ sequence: 1, type: "text", text: `![Draft](<${path}>)` });
@@ -202,7 +202,7 @@ test("a finished run saves an external image although nobody looks at it", async
   await vi.waitFor(() => expect(readdirSync(join(folder, "transcript-images"))).toHaveLength(1));
   core.close();
   rmSync(path);
-  const again = new Core({ databasePath, projectsFolder: projects, scenario, agent, record: () => {}, onEvent: () => {} });
+  const again = Core.start({ databasePath, projectsFolder: projects, scenario, agent, record: () => {}, onEvent: () => {} });
   try {
     expect(await again.review.read({ type: "review.preview", discussionId, entryId: entry.id, path, image: "inline" })).toMatchObject({ type: "image", data: bytes.toString("base64") });
   } finally {

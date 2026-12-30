@@ -421,12 +421,13 @@ export function transaction<Result>(database: DatabaseSync, work: () => Result):
     database.exec("COMMIT");
     return result;
   } catch (error) {
-    database.exec("ROLLBACK");
+    // SQLite can have taken it back already, and the reason counts more than that.
+    if (database.isTransaction) database.exec("ROLLBACK");
     throw error;
   }
 }
 
-export function migrate(database: DatabaseSync, list: readonly string[] = migrations) {
+export function migrate(database: DatabaseSync, list: readonly string[] = migrations, onStep: () => void = () => {}) {
   let { user_version: current } = database.prepare("PRAGMA user_version").get() as { user_version: number };
   if (current > list.length) throw new StartupError("database-newer-than-app");
 
@@ -469,6 +470,7 @@ export function migrate(database: DatabaseSync, list: readonly string[] = migrat
     } catch (error) {
       throw new StartupError("migration-failed", error);
     }
+    onStep();
   });
   database.exec("PRAGMA foreign_keys = ON");
 }

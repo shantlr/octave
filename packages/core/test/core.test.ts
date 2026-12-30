@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ScenarioName, WorkspaceEvent } from "@octave/contracts";
@@ -26,7 +26,7 @@ function start({ scenario = "busy-workspace" as ScenarioName, stepDelay, connect
   const events: WorkspaceEvent[] = [];
   const diagnostics: ({ name: string } & DiagnosticDetails)[] = [];
   const agent = new ScriptedAgent({ script: scenarios[scenario].script, ...(stepDelay !== undefined && { stepDelay }) });
-  const core = new Core({
+  const core = Core.start({
     databasePath: databasePath(folder),
     scenario: scenarios[scenario],
     agent: connector ?? agent,
@@ -224,6 +224,23 @@ test("diagnostics stay below their limit and pick only known fields", () => {
   expect(statSync(file).size).toBeLessThanOrEqual(1000);
   expect(statSync(`${file}.1`).size).toBeLessThanOrEqual(1000);
   expect(JSON.parse(readFileSync(file, "utf8").trim().split("\n").at(-1)!)).toEqual({ at: expect.any(String), name: "agent.text", profileId: "a", launchId: "l", sequence: 99 });
+});
+
+test("logs that cannot be looked at, made, written or put aside stop nobody", () => {
+  const settings = { profileId: "a", launchId: "l" };
+  // A file where the folder should be: neither a look nor a new file works.
+  writeFileSync(join(folder, "file"), "");
+  // A folder in place of the log: a look works, writing does not.
+  mkdirSync(join(folder, "taken.jsonl"));
+  // A folder in place of the older log: it cannot be put aside.
+  mkdirSync(join(folder, "full.jsonl.1", "inside"), { recursive: true });
+  for (const name of ["file/core.jsonl", "missing/core.jsonl", "taken.jsonl", "full.jsonl"]) {
+    const record = createDiagnostics(join(folder, name), settings, 300);
+    expect(() => {
+      for (let sequence = 0; sequence < 10; sequence += 1) record("agent.text", { sequence });
+    }, name).not.toThrow();
+  }
+  expect(statSync(join(folder, "full.jsonl")).size).toBeLessThanOrEqual(300);
 });
 
 const { checkout, diagnostics: diagnosticsId } = fixtureIds;

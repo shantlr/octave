@@ -86,12 +86,27 @@ export class Completions {
   readonly #shown = new Map<string, { source: string; target: string; tree: string }>();
   /** Two commits always give the same result, and a window asks again and again. */
   readonly #combined = new Map<string, Combined>();
-  readonly #recovered: Promise<void>;
+  /** Unfinished work of the last start, by implementation. */
+  readonly #recoveries = new Map<string, { repositoryId: string; work: Promise<void> }>();
+  readonly #begun = Promise.withResolvers<void>();
   #isClosed = false;
 
   constructor(host: Host) {
     this.#host = host;
-    this.#recovered = this.#track(this.#recover());
+  }
+
+  /** Once after the start. Each merge waits for its own checkout. */
+  recover() {
+    const { store } = this.#host;
+    const repositories = new Map(store.implementations.all().map(({ id, repositoryId }) => [id, repositoryId]));
+    for (const stored of store.completions.unfinished()) {
+      const { implementationId } = stored;
+      const repositoryId = repositories.get(implementationId);
+      // Its record cannot be read, so its discussion is closed to all work.
+      if (repositoryId === undefined) continue;
+      this.#recoveries.set(implementationId, { repositoryId, work: this.#track(this.#recoverOne(stored)) });
+    }
+    this.#begun.resolve();
   }
 
   /** Every answer takes a moment, because Git is asked. */
@@ -140,6 +155,7 @@ export class Completions {
 
   close() {
     this.#isClosed = true;
+    this.#begun.resolve();
   }
 
   /** After `close`: Git is not stopped in the middle. */
@@ -410,7 +426,9 @@ export class Completions {
   async #mergeOnce(implementation: StoredImplementation, { operationId, token, removesCheckout, message }: Extract<CompletionCommand, { type: "completion.merge" }>): Promise<CompletionResults["completion.merge"]> {
     const { store, isBusy, implementations } = this.#host;
     const { id, discussionId, scope } = implementation;
-    await this.#recovered;
+    await this.#begun.promise;
+    // One that was cut off can still be changing the same repository.
+    await Promise.all([implementations.recovered(id), ...[...this.#recoveries.values()].filter(({ repositoryId }) => repositoryId === implementation.repositoryId).map(({ work }) => work)]);
     const access = this.#accessTo(implementation);
     if (!access) return { status: "rejected", reason: "unknown-implementation" };
     const stale = { status: "rejected", reason: "stale" } as const;
@@ -658,17 +676,15 @@ export class Completions {
 
   // Starting again
 
-  async #recover() {
-    await this.#host.implementations.recovered;
-    if (this.#isClosed) return;
-    for (const stored of this.#host.store.completions.unfinished()) {
-      try {
-        if (stored.status === "merging") await this.#reconcile(stored);
-        else await this.#cleanUp(stored.implementationId);
-      } catch (error) {
-        if (error instanceof Closed || this.#isClosed) return;
-        this.#host.record("completion.settled", { implementationId: stored.implementationId, reason: "unexpected" });
-      }
+  async #recoverOne(stored: StoredCompletion) {
+    try {
+      await this.#host.implementations.recovered(stored.implementationId);
+      if (this.#isClosed) return;
+      if (stored.status === "merging") await this.#reconcile(stored);
+      else await this.#cleanUp(stored.implementationId);
+    } catch (error) {
+      if (error instanceof Closed || this.#isClosed) return;
+      this.#host.record("completion.settled", { implementationId: stored.implementationId, reason: "unexpected" });
     }
   }
 

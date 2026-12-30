@@ -26,6 +26,7 @@ import {
 } from "@octave/contracts";
 import type { AgentConnection } from "../agent.ts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
+import { Slots } from "../slots.ts";
 import type { Store } from "../store.ts";
 import { WorktreeError, Worktrees, type ImplementationKey, type Resolution, type WorktreeBinding, type WorktreeInspection, type WorktreeWriter } from "../worktrees/index.ts";
 import { commitOfBranch, listBranches } from "./branches.ts";
@@ -64,6 +65,9 @@ interface Host {
 /** An agent that Octave ended a moment ago can take this long. */
 const settleTime = 15_000;
 const endTime = 2000;
+/** After the start: how many checkouts are looked at together, and how long one of them counts. */
+const looksAtOnce = 4;
+const lookPatience = 5000;
 const lookPause = 3000;
 /** After something could not be saved, as on a full disk. */
 const savePause = 2000;
@@ -94,8 +98,9 @@ export class Implementations {
   readonly #releasing = new Map<string, Promise<void>>();
   /** By implementation: programs that outlived their agent. The checkout stays taken until they are gone. */
   readonly #left = new Map<string, OwnedProcesses>();
-  /** Every checkout was looked at after the start. */
-  readonly recovered: Promise<void>;
+  /** By implementation: the look at its checkout after the start. A slow one only holds up its own agent. */
+  readonly #looks = new Map<string, Promise<void>>();
+  readonly #begun = Promise.withResolvers<void>();
   #isClosed = false;
 
   constructor(host: Host) {
@@ -112,8 +117,19 @@ export class Implementations {
         host.record("worktree.failed", { reason: this.#storageIssue.code });
       }
     }
+  }
+
+  /** Once after the start, when the agents that are still at work are connected again, because a checkout with one is left alone. */
+  recover() {
     this.#settleInterrupted();
-    this.recovered = this.#worktrees ? this.#recoverAll(this.#worktrees).catch((error: unknown) => void (error instanceof Closed || host.record("worktree.failed", { reason: "unexpected" }))) : Promise.resolve();
+    if (this.#worktrees) this.#recoverAll(this.#worktrees);
+    this.#begun.resolve();
+  }
+
+  /** Resolves when this checkout was looked at after the start. Until then, nobody may work in it. */
+  async recovered(id: string) {
+    await this.#begun.promise;
+    await this.#looks.get(id);
   }
 
   handle(command: Exclude<ImplementationCommand, { type: "implementation.drop" | "implementation.experiment" }>): ImplementationResults["implementation.launch" | "implementation.decide"] {
@@ -195,7 +211,7 @@ export class Implementations {
 
   /** Resolves when the last agent has left the checkout, or when that is not going to happen by itself. */
   async free(id: string) {
-    await this.recovered;
+    await this.recovered(id);
     await this.#releasing.get(id);
   }
 
@@ -221,7 +237,7 @@ export class Implementations {
       this.#setIssue(id, issue);
       return new Blocked(issue);
     };
-    await this.recovered;
+    await this.recovered(id);
     // The last agent of this discussion can be of another provider, and still be ending.
     await this.#releasing.get(id);
     this.#requireOpen();
@@ -252,6 +268,7 @@ export class Implementations {
   /** Nothing new starts, and running setups end. Agents are closed by the core before. */
   close() {
     this.#isClosed = true;
+    this.#begun.resolve();
     for (const setup of this.#setups.values()) setup.stop();
   }
 
@@ -397,7 +414,7 @@ export class Implementations {
     const needsSetup = resolution === "recreate" && setup.state === "done";
     const hasStarted = status === "started" && !needsSetup;
     if (!hasStarted) this.#save(id, { status: "preparing", issue: null, ...(needsSetup && { setupState: "waiting", setupExitCode: null, setupOutput: "" }) });
-    await this.recovered;
+    await this.recovered(id);
     const binding = await this.#checkOut(id, resolution, () => needsSetup && this.#save(id, { setupState: "done", setupExitCode: setup.exitCode, setupOutput: setup.output }));
     if (!hasStarted && !(await this.#setUp(id, binding))) return;
     if (!hasStarted || resolution === "recreate") {
@@ -610,24 +627,32 @@ export class Implementations {
     }
   }
 
-  async #recoverAll(worktrees: Worktrees) {
-    const { store } = this.#host;
-    const attached = new Map(store.implementations.all().map(item => [item.id, this.#host.runner?.(item.discussionId)]));
-    const byId = new Map((await worktrees.recoverAll()).map((inspection) => [inspection.binding.implementationId, inspection]));
-    this.#requireOpen();
-    for (const implementation of store.implementations.all()) {
-      const inspection = byId.get(implementation.id);
-      if (inspection) this.#waitFor(implementation.id, this.#settleWriter(worktrees, implementation, inspection, attached.get(implementation.id)));
+  #recoverAll(worktrees: Worktrees) {
+    const { store, record } = this.#host;
+    const implementations = new Map(store.implementations.all().map((implementation) => [implementation.id, implementation]));
+    const slots = new Slots(looksAtOnce, lookPatience);
+    for (const key of worktrees.keys()) {
+      const id = key.implementationId;
+      const implementation = implementations.get(id);
+      const attached = implementation && this.#host.runner?.(implementation.discussionId);
+      if (attached) {
+        // It has the checkout, so there is nothing to find out before it ends.
+        this.#waitFor(id, attached.then(() => {
+          this.#requireOpen();
+          return worktrees.recover(key);
+        }).then((inspection) => this.#settleWriter(worktrees, implementation, inspection)));
+        continue;
+      }
+      this.#looks.set(id, slots.run(async () => {
+        if (this.#isClosed) return;
+        const inspection = await worktrees.recoverOne(key);
+        if (implementation && !this.#isClosed) this.#waitFor(id, this.#settleWriter(worktrees, implementation, inspection));
+      }).catch(() => record("worktree.failed", { implementationId: id, reason: "unexpected" })));
     }
   }
 
   /** The agent of an Octave that has just ended needs a moment. Others do not wait for it. */
-  async #settleWriter(worktrees: Worktrees, { id, status }: StoredImplementation, inspection: WorktreeInspection, attached?: Promise<void>) {
-    if (attached) {
-      await attached;
-      this.#requireOpen();
-      inspection = await worktrees.recover({ repositoryId: inspection.binding.repository.id, implementationId: id });
-    }
+  async #settleWriter(worktrees: Worktrees, { id, status }: StoredImplementation, inspection: WorktreeInspection) {
     const end = Date.now() + settleTime;
     while (inspection.state === "ready" && inspection.writer === "unconfirmed" && Date.now() < end) {
       await sleep(500, undefined, { ref: false });

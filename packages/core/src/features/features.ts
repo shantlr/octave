@@ -19,6 +19,7 @@ import { bringsLargeFiles } from "../completion/tree-changes.ts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
 import type { Implementations } from "../implementations/implementations.ts";
 import type { StoredImplementation } from "../implementations/store.ts";
+import type { StoredFeature } from "./store.ts";
 import type { Store } from "../store.ts";
 import { changeGit, commitOf } from "../worktrees/git.ts";
 import { WorktreeError } from "../worktrees/index.ts";
@@ -58,7 +59,9 @@ const underway = "implementations-open";
 /** The branch that the briefs of a plan share: its creation at the first Handoff, and its final merge into main. Both only when the person said so. */
 export class FeatureBranches {
   readonly #host: Host;
-  readonly #recovered: Promise<void>;
+  /** Unfinished work of the last start. */
+  #recoveries: { repositoryId: string; work: Promise<void> }[] = [];
+  readonly #begun = Promise.withResolvers<void>();
   readonly #work = new Set<Promise<unknown>>();
   /** By discussion. The second of two Handoffs finds the branch that the first one created. */
   readonly #launches = new Map<string, Promise<unknown>>();
@@ -68,13 +71,26 @@ export class FeatureBranches {
 
   constructor(host: Host) {
     this.#host = host;
+  }
+
+  /** Once after the start. */
+  recover() {
+    const { store } = this.#host;
     // From before shared branches had records of their own.
-    for (const id of Object.keys(host.store.briefs.briefs())) adoptFeature(host.store, id);
-    this.#recovered = this.#track(this.#recover());
+    for (const id of Object.keys(store.briefs.briefs())) adoptFeature(store, id);
+    this.#recoveries = store.features.unfinished().map((feature) => ({ repositoryId: feature.repositoryId, work: this.#track(this.#recoverOne(feature)) }));
+    this.#begun.resolve();
+  }
+
+  /** One that was cut off can still be changing the same repository. Others wait for nothing. */
+  async #recovered(repositoryId: string | undefined) {
+    await this.#begun.promise;
+    await Promise.all(this.#recoveries.filter((recovery) => recovery.repositoryId === repositoryId).map(({ work }) => work));
   }
 
   close() {
     this.#isClosed = true;
+    this.#begun.resolve();
   }
 
   /** After `close`: Git is not stopped in the middle. */
@@ -102,7 +118,7 @@ export class FeatureBranches {
 
   async #launchBrief(id: string, command: LaunchCommand): Promise<LaunchResult> {
     const { store, implementations } = this.#host;
-    await this.#recovered;
+    await this.#recovered(command.repositoryId);
     const plan = store.briefs.find(id)?.plan;
     const start = () => implementations.handle(command) as LaunchResult;
     if (!plan || plan.branch === branchNameOf(mainRef) || store.features.find(id)) return start();
@@ -184,7 +200,7 @@ export class FeatureBranches {
 
   async #mergeOnce({ discussionId: id, drafts }: FeatureCommand): Promise<MergeResult> {
     const { store, implementations } = this.#host;
-    await this.#recovered;
+    await this.#recovered(store.features.find(id)?.repositoryId);
     const feature = store.features.find(id);
     if (!feature || !store.briefs.find(id)?.plan) return { status: "rejected", reason: "unknown-feature" };
     if (feature.merge?.status === "merged") return { status: "merged" };
@@ -293,28 +309,26 @@ export class FeatureBranches {
 
   // Starting again
 
-  async #recover() {
+  async #recoverOne({ id, repositoryId, ref, isOpen, operationId, result }: StoredFeature) {
     const { store } = this.#host;
-    for (const { id, repositoryId, ref, isOpen, operationId, result } of store.features.unfinished()) {
-      const path = store.review.findRepository(repositoryId)?.path;
-      try {
-        if (!isOpen) {
-          // Octave looked that nobody had this name before it wrote this down, so a branch that is there is its own.
-          const isThere = path !== undefined && (await commitOf(path, ref)) !== undefined;
-          this.#requireOpen();
-          if (isThere) this.#change(id, () => store.features.open(id));
-          else store.features.remove(id);
-          continue;
-        }
-        const end = Date.now() + gitWait;
-        while ((await isInArguments(markOf(operationId!))) && Date.now() < end) await sleep(100);
-        const hasArrived = path !== undefined && (await this.#hasArrived(path, result!));
-        this.#end(id, hasArrived ? null : { code: "interrupted", message: "Octave ended during the merge, and main did not get the change. Try again." });
-      } catch (error) {
-        if (error instanceof Closed || this.#isClosed) return;
-        // Trying again looks at Git first, and finds a merge that did happen.
-        if (isOpen) this.#end(id, { code: "unreadable", message: "Octave ended during the merge and cannot read the repository now. Bring it back, then try again." });
+    const path = store.review.findRepository(repositoryId)?.path;
+    try {
+      if (!isOpen) {
+        // Octave looked that nobody had this name before it wrote this down, so a branch that is there is its own.
+        const isThere = path !== undefined && (await commitOf(path, ref)) !== undefined;
+        this.#requireOpen();
+        if (isThere) this.#change(id, () => store.features.open(id));
+        else store.features.remove(id);
+        return;
       }
+      const end = Date.now() + gitWait;
+      while ((await isInArguments(markOf(operationId!))) && Date.now() < end) await sleep(100);
+      const hasArrived = path !== undefined && (await this.#hasArrived(path, result!));
+      this.#end(id, hasArrived ? null : { code: "interrupted", message: "Octave ended during the merge, and main did not get the change. Try again." });
+    } catch (error) {
+      if (error instanceof Closed || this.#isClosed) return;
+      // Trying again looks at Git first, and finds a merge that did happen.
+      if (isOpen) this.#end(id, { code: "unreadable", message: "Octave ended during the merge and cannot read the repository now. Bring it back, then try again." });
     }
   }
 

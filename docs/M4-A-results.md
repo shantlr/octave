@@ -37,7 +37,7 @@ Import from `packages/core/src/worktrees/index.ts`.
 | `prepare({ repositoryId, implementationId, location, baseRef })` | Returns the binding. The same request always returns the same one |
 | `inspect(key)` | Says `ready`, `unfinished`, `blocked` or `removed`, with the reason. Changes nothing |
 | `recover(key, resolution?)` | Finishes what was recorded, releases a writer of a crashed Octave when no program is left inside, then inspects. A resolution is a decision of the person |
-| `recoverAll()` | The same for every record, at the start of the app. One failure does not stop the others |
+| `keys()`, `recoverOne(key)` | The same for one record at a time, at the start of the app. A slow or broken one does not stop the others |
 | `openWriter(key)` | The gate before an agent runs. Checks the checkout and allows one writer. Returns `release()` and `gitFolders`, which an agent in a sandbox must be able to write |
 | `cleanup(key)` | Removes the checkout with its ignored files, only when the person asked |
 | `close()` | Refuses while a writer is open |
@@ -71,7 +71,7 @@ A key is `{ repositoryId, implementationId }`. The binding has the repository ID
 
 ## After a crash
 
-    Octave starts again ─► recoverAll() ─► is a program still inside the checkout?
+    Octave starts again ─► recoverOne() ─► is a program still inside the checkout?
                                              ├─ no ───────► ready, the next agent may start
                                              └─ yes, or
                                                 unknown ──► writer-unconfirmed, until it ends or the person decides
@@ -164,7 +164,7 @@ The finished messages used 33,504 and 38,811 tokens. A killed agent cannot repor
 ## For the integration
 
 1. Export it from `packages/core/package.json` or `index.ts`, and choose a root in the profile folder. Each profile needs its own.
-2. Call `recoverAll()` at the start and show what is blocked.
+2. Call `recoverOne()` for each of `keys()` at the start and show what is blocked.
 3. Call `openWriter` before an agent starts, and `release` only after the agent and everything it started have ended. Start the agent with the checkout as its current folder, because recovery looks for it there.
 4. Octave starts both agents so that they can only read. An implementation needs `acceptEdits` with `Edit`, `Write` and `Bash` for Claude Code, and `workspace-write` with `gitFolders` for Codex. The settings in `packages/agent-acp/live/worktrees.ts` are an example.
 5. Do not trust "done". Codex may end normally although its commit failed, so check the branch.

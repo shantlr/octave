@@ -121,7 +121,7 @@ export function start(crew = new Crew(), memory: MemoryOptions = {}) {
   const events: WorkspaceEvent[] = [];
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
   const records: { name: string; reason: string | undefined }[] = [];
-  const core = new Core({ databasePath: databasePath(folder), implementationFolder: join(folder, "implementations"), scenario, agent: crew, memory, record: (name, details) => records.push({ name, reason: details?.reason }), onEvent: (event) => events.push(event) });
+  const core = Core.start({ databasePath: databasePath(folder), implementationFolder: join(folder, "implementations"), scenario, agent: crew, memory, record: (name, details) => records.push({ name, reason: details?.reason }), onEvent: (event) => events.push(event) });
   cores.push(core);
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });

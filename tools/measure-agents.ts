@@ -38,7 +38,7 @@ async function measure(name: string, repeatUpdates: boolean) {
   const model = { id: modelId, name: modelId, thinkingLevels: thinkingId ? [{ id: thinkingId, name: thinkingId }] : [] };
   const catalog: AgentCatalog = { ...agent.catalog, backends: agent.catalog.backends.map((backend) => ({ ...backend, availability: { status: "available" }, models: [model] })) };
   agent.restoreCatalog(catalog);
-  const open = () => new Core({ databasePath, scenario, agent, record: (name, details) => {
+  const open = () => Core.start({ databasePath, scenario, agent, record: (name, details) => {
     if (/^run\.(completed|cancelled|interrupted|failed)$/.test(name)) messages = details?.eventCount ?? 0;
   }, onEvent: () => {} });
   const seed = open();

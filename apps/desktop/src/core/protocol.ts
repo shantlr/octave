@@ -1,6 +1,6 @@
 import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImplementationReadCommand, InspectCommand, MemorySettings, ReviewReadCommand, ScenarioName, StorageCommand, WorkspaceEvent } from "@octave/contracts";
 import type { TerminalPlaceAnswer, TerminalPlaceQuestion } from "@octave/contracts/terminal";
-import type { StartupErrorCode, Step } from "@octave/core";
+import type { StartupErrorCode, StartupStage, Step } from "@octave/core";
 import type { AgentAccess } from "../main/launch.ts";
 
 /** Private messages between the Electron main process and the core process. */
@@ -49,9 +49,14 @@ export type ToCore =
   | { type: "start"; settings: CoreSettings }
   | { type: "command"; id: number; command: CoreQuestion }
   | { type: "agent-control"; id: number; control: AgentControl }
+  /** The first window shows a usable workspace, so work that nobody waits for may begin. */
+  | { type: "background" }
   | { type: "stop" };
 
 export type FromCore =
+  /** Before `ready`. `step` grows with every piece of work that is done, over all stages. */
+  | { type: "progress"; stage: StartupStage; step: number }
+  /** Takes commands. Whether a person can work is only known when a window says so. */
   | { type: "ready" }
   | { type: "failed"; code: StartupErrorCode | "unexpected" }
   | { type: "result"; id: number; result: CoreAnswers[CoreQuestion["type"]] | AgentStats | StudioResponse }

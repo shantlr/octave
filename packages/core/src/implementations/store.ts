@@ -125,8 +125,22 @@ export class ImplementationStore {
     return this.#read(`${select} WHERE i.launch_id = ?`, launchId)[0];
   }
 
+  /** Without those that cannot be read. Their discussions say so, and nothing starts there. */
   all() {
-    return this.#read(`${select} ORDER BY i.rowid`);
+    const ids = this.#database.prepare(`SELECT id FROM implementations ORDER BY rowid`).all() as { id: string }[];
+    try {
+      return this.#read(`${select} ORDER BY i.rowid`);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return ids.flatMap(({ id }) => {
+        try {
+          return this.find(id) ?? [];
+        } catch (problem) {
+          if (!(problem instanceof SyntaxError)) throw problem;
+          return [];
+        }
+      });
+    }
   }
 
   snapshot(): Implementation[] {

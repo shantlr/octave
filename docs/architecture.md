@@ -44,9 +44,23 @@ Both agents can launch a real desktop build, inspect it, change their branch and
 
 The desktop ships the core, supervisor and runner together. The core owns workspace data. For user conversations and implementations, each live ACP connection has a dedicated runner and supervisor. Scripted samples, recordings, catalog checks, draft requests and background memory work stay in the core.
 
-**Restart and update.** Quit leaves supervised agents running. The desktop still warns about work that ends with the core. The runner records output in a profile-private SQLite database under `data/runners`. The next core opens the original connection by UUID and checks the profile path, provider access mode and journal protocol (`user_version` 1). An unknown protocol fails startup without taking over that run. Use the compatible build to finish the session. Messages after the committed sequence enter the workspace in order. Permission answers are keyed by request. Tools that need the core can time out while it is closed.
+**Restart and update.** Quit leaves supervised agents running. The desktop still warns about work that ends with the core. The runner records output in a profile-private SQLite database under `data/runners`. The next core opens the original connection by UUID and checks the profile path, provider access mode and journal protocol (`user_version` 1). An unknown protocol, another profile or a failed connection affects only that run. Octave never takes it over. See Startup below. Messages after the committed sequence enter the workspace in order. Permission answers are keyed by request. Tools that need the core can time out while it is closed.
 
 **Rebuild from the app.** The installed app knows its checkout from its `package.json`. Rebuild & Restart starts `pnpm update:app` there as a detached process, because it has to outlive the app that it replaces. Both sides meet in `data/update.json`, which holds the phase, process ID and commit. An app that opens in the middle follows the same record. The program removes it after success, and a failure stays there until an app has shown it. A record whose process is gone counts as failed. Copies outside Applications never offer a rebuild.
+
+**Startup.** The core starts in fixed phases, and each one needs the one before it:
+
+| Phase | What happens |
+| --- | --- |
+| Storage | Opens, checks and upgrades the database. After a start that was cut off, and before an upgrade, SQLite checks the whole file first |
+| Services | Connects everything. Constructors start nothing, and no command is taken |
+| Recovery | Reconnects each agent that outlived the last Octave, once. Then checkouts are looked at beside each other, each only after its own writer is known. Queues open last |
+| Workspace | The window loads and draws the discussions |
+| Background | Usage checks, cleanup, memory and anything else that nobody waits for. Each part can fail alone |
+
+A failure in one discussion, checkout or queued message stays there. An agent that cannot be reached keeps its discussion and checkout until its process has let go of its locks. New messages wait meanwhile. If the storage cannot be trusted, startup stops and nothing is sent. Damaged caches start empty and are asked for again. A log that cannot be written is left out.
+
+Only a workspace that a person can use counts as started. A core that takes commands and a window that shows an error do not. `window.ready` and `startup.usable` in the log mean the first, `core.ready` and `window.failed` the others. The [launch watch](../apps/desktop/src/main/startup.ts) gives up after 60 seconds without progress. A later stage or a new step is progress, and the same report again is not. It then ends the core, names the last stage and exits. Agents go on, nothing restarts by itself, and late answers change nothing.
 
 **Recovery.** A supervisor holds a SQLite lock for its lifetime. A new core can replace a missing supervisor. Before each launch it records the attempt and retry deadline. After the first failed launch, retries wait 1, 5 and 30 seconds from the previous launch. The runner must claim the current attempt before it can contact either adapter. Cancellation prevents another claim. Once claimed, the supervisor never sends the same prompt again. The profile log records `runner.start` and `runner.paused` with the run ID and attempt count or reason.
 

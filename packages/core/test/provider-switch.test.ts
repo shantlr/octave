@@ -23,7 +23,7 @@ type Agent = "claude-code" | "codex";
 function start() {
   const connected: { run: AgentRun; send: (message: AgentMessage) => void }[] = [];
   const recorded: string[] = [];
-  const core = new Core({
+  const core = Core.start({
     databasePath: databasePath(folder),
     scenario: scenarios["busy-workspace"],
     record: (name) => recorded.push(name),

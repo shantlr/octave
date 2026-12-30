@@ -2,7 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { CompletionIssue, FeatureBranch } from "@octave/contracts";
 
 /** What a window does not get. */
-interface StoredFeature extends FeatureBranch {
+export interface StoredFeature extends FeatureBranch {
   isOpen: boolean;
   operationId: string | null;
   result: string | null;

@@ -18,6 +18,8 @@ interface Host {
   change: (work: () => WorkspaceChange[]) => void;
   /** Resolves when the last agent has left the checkout. */
   free: (implementationId: string) => Promise<void>;
+  /** Resolves when the checkout can be read again after the start. */
+  recovered: (implementationId: string) => Promise<void>;
   /** Throws when the checkout cannot be used now. */
   checkoutOf: (discussionId: string) => Promise<string>;
   /** The files as the turn left them. May not throw. */
@@ -58,15 +60,18 @@ export class Turns {
     this.#host = host;
   }
 
-  /** Settles what the last start left behind. `recovered` resolves when the checkouts can be read again. */
-  start(recovered: Promise<void>) {
-    const { store, change } = this.#host;
+  /** Settles what the last start left behind. */
+  recover() {
+    const { store, change, recovered } = this.#host;
     change(() => store.implementations.all().flatMap((implementation) => (isOver(store, implementation) ? this.#release(implementation) : [])));
     for (const implementationId of store.turns.released().keys()) this.#sweepSoon(implementationId);
-    void recovered.then(() => {
-      if (this.#isClosed) return;
-      for (const { runId, implementationId } of store.turns.unfinished()) void this.#enqueue(implementationId, () => this.#finish(runId, true));
-    });
+    // Queued at once, so a new turn cannot overtake it.
+    for (const { runId, implementationId } of store.turns.unfinished()) {
+      void this.#enqueue(implementationId, async () => {
+        await recovered(implementationId);
+        await this.#finish(runId, true);
+      });
+    }
   }
 
   /** Before the agent gets the checkout. Resolves in any case, and at once when the run is stopped, because the next one needs the checkout. */

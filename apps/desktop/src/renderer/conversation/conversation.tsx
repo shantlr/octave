@@ -1,4 +1,5 @@
 import type { WorkspaceState } from "../workspace-state.ts";
+import { unreadableNote } from "../agent-choice.tsx";
 import { useEntryIds } from "./selectors.ts";
 import { instructions } from "@octave/agent-acp/instructions";
 import { useThreadScroll } from "./use-thread-scroll.ts";
@@ -54,12 +55,13 @@ interface ConversationProps {
 }
 
 export function Conversation({ discussion, main = discussion, onThread, project, coreStopped, isNew, selectProblem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
-  const workspace = useWorkspaceFields(({ defaultAgent, older, comments, codeComments, designComments, designs, catalog, quotas, steers }) => ({ defaultAgent, older, comments, codeComments, designComments, designs, catalog, quotas, steers }));
+  const workspace = useWorkspaceFields(({ defaultAgent, older, unreadable, comments, codeComments, designComments, designs, catalog, quotas, steers }) => ({ defaultAgent, older, unreadable, comments, codeComments, designComments, designs, catalog, quotas, steers }));
   const { id } = discussion;
   const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(work => work.discussionId === id));
   const dispatch = useWorkspaceStore(state => state.dispatch);
   const agent = resolveAgent(workspace, project, discussion);
-  const blocked = implementation && explainSilence(implementation);
+  const isUnreadable = workspace.unreadable?.includes(id) === true;
+  const blocked = isUnreadable ? unreadableNote : implementation && explainSilence(implementation);
   const activity = useDiscussionActivity(workspace, id);
   const { runs, steers, undelivered, queued, live, isSettling, backendName } = activity;
   /** Its text returns to the draft with events that can come after the answer, so the card has to be gone first. */
@@ -127,8 +129,9 @@ export function Conversation({ discussion, main = discussion, onThread, project,
               Show earlier messages
             </button>
           )}
-          {runs.length === 0 && !implementation && discussion.isTitleProvisional && <p className="first-thought">Start with your first thought. The agent will suggest a title you can change at any time.</p>}
-          {older === null && (
+          {isUnreadable && <p className="status interrupted" role="alert">Octave cannot read the messages of this discussion. They are still saved, and Octave leaves them as they are. Your draft and all other discussions work as usual.</p>}
+          {!isUnreadable && runs.length === 0 && !implementation && discussion.isTitleProvisional && <p className="first-thought">Start with your first thought. The agent will suggest a title you can change at any time.</p>}
+          {older === null && !isUnreadable && (
             <SystemPrompt onFold={thread.preserveDuring}>
               {implementation ? instructions.implementation : instructions.discussion}
             </SystemPrompt>

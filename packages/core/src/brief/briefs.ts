@@ -68,10 +68,15 @@ export class Briefs {
   constructor(options: BriefsOptions) {
     this.#options = options;
     this.#briefs = options.store.briefs;
+  }
+
+  /** Once after the start. */
+  recover() {
+    const { record } = this.#options;
     // Whatever was on its way when Octave ended is lost. Asking again could cost twice, so that is up to the user.
     for (const { id, discussionId } of this.#briefs.liveDrafts()) {
       this.#briefs.setStatus(id, "failed", "app-stopped");
-      options.record("brief.failed", { discussionId, agentRunId: id, reason: "app-stopped" });
+      record("brief.failed", { discussionId, agentRunId: id, reason: "app-stopped" });
     }
   }
 

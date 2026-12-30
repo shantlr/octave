@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { attachmentMarker, cleanAttachments, prepareAttachments } from "../src/core/attachments.ts";
+import { attachmentMarker, cleanAttachments, listAttachments, prepareAttachments } from "../src/core/attachments.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -69,11 +69,19 @@ test("resending restores a changed working copy, even with trailing whitespace",
 test("cleanup only removes marked, unreferenced originals", () => {
   const { data, id } = fixture();
   const folder = join(data, "attachments", id);
-  cleanAttachments(data, () => new Set());
+  cleanAttachments(data, listAttachments(data), () => new Set());
   expect(existsSync(folder)).toBe(true);
   writeFileSync(join(folder, ".gitignore"), attachmentMarker(id));
-  cleanAttachments(data, () => new Set([id]));
+  cleanAttachments(data, listAttachments(data), () => new Set([id]));
   expect(existsSync(folder)).toBe(true);
-  cleanAttachments(data, () => new Set());
+  cleanAttachments(data, listAttachments(data), () => new Set());
   expect(existsSync(folder)).toBe(false);
+});
+
+test("a file that arrives while Octave runs is never cleaned up", () => {
+  const { data, id } = fixture();
+  const before = listAttachments(data).filter((known) => known !== id);
+  writeFileSync(join(data, "attachments", id, ".gitignore"), attachmentMarker(id));
+  cleanAttachments(data, before, () => new Set());
+  expect(existsSync(join(data, "attachments", id))).toBe(true);
 });

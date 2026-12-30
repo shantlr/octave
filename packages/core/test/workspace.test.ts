@@ -19,7 +19,7 @@ afterEach(() => rmSync(folder, { recursive: true }));
 function start(scenario: ScenarioName = "empty") {
   const events: WorkspaceEvent[] = [];
   const agent = new ScriptedAgent({ script: scenarios[scenario].script });
-  const core = new Core({ databasePath: databasePath(folder), scenario: scenarios[scenario], agent, record: () => {}, onEvent: (event) => events.push(event) });
+  const core = Core.start({ databasePath: databasePath(folder), scenario: scenarios[scenario], agent, record: () => {}, onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   return {
     core,

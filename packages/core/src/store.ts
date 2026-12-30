@@ -5,7 +5,8 @@ import { isLive, sidebarWidths, type AccountProblem, type AgentCatalog, type Age
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
-import { StartupError } from "./errors.ts";
+import { isStorageFailure, StartupError } from "./errors.ts";
+import { readCatalog, readQuota, readSidebarOrder } from "./stored.ts";
 import { IdeaStore } from "./ideas/store.ts";
 import { CleanupStore } from "./cleanup/store.ts";
 import { CompletionStore } from "./completion/store.ts";
@@ -36,6 +37,12 @@ export interface StoredSteer extends Omit<Steer, "status"> {
   selection: AgentSelection | null;
 }
 
+export interface RunRef {
+  id: string;
+  discussionId: string;
+  connectionId: string;
+}
+
 export interface StoredSession {
   id: string;
   backendId: string;
@@ -62,6 +69,9 @@ const placeOf = (place: PromptPlace) => [place.projectId, place.type, place.type
 /** Comments that belong to the draft of their discussion. */
 const inDraft = `run_id IS NULL AND steer_id IS NULL`;
 
+/** In `application_id`, from the first change of a start until everything was taken up again. It survives a crash in between. */
+const unfinishedStart = 0x4f637374;
+
 /** A window receives this many runs per open discussion, and as many again for each step back. */
 export const historyPageSize = 30;
 
@@ -82,21 +92,28 @@ export class Store {
   readonly completions: CompletionStore;
   readonly cleanup: CleanupStore;
 
-  constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false) {
+  /** `onStep` hears of each part of a long opening. */
+  constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false, onStep: () => void = () => {}) {
     this.#database = open(path);
     try {
-      if (backupBeforeMigration) {
-        const version = Number(this.#database.prepare("PRAGMA user_version").get()?.["user_version"]);
-        if (version > 0 && version < migrations.length) {
-          // Snapshot through SQLite under our exclusive lock so committed WAL pages are included.
-          try {
-            this.#database.prepare("VACUUM INTO ?").run(path + ".v" + version + "-" + Date.now() + ".bak");
-          } catch (error) {
-            throw new StartupError("migration-failed", error);
-          }
-        }
+      onStep();
+      const version = this.#pragma("user_version");
+      const isUpgrade = version > 0 && version < migrations.length;
+      // Building on damage would spread it, so it is looked for before anything changes.
+      if (isUpgrade || this.#pragma("application_id") === unfinishedStart) {
+        this.#verifyIntegrity();
+        onStep();
       }
-      migrate(this.#database, migrations);
+      if (isUpgrade && backupBeforeMigration) {
+        // Snapshot through SQLite under our exclusive lock so committed WAL pages are included.
+        try {
+          this.#database.prepare("VACUUM INTO ?").run(path + ".v" + version + "-" + Date.now() + ".bak");
+        } catch (error) {
+          throw new StartupError("migration-failed", error);
+        }
+        onStep();
+      }
+      migrate(this.#database, migrations, onStep);
     } catch (error) {
       this.#database.close();
       throw error;
@@ -118,6 +135,43 @@ export class Store {
 
   close() {
     this.#database.close();
+  }
+
+  #pragma(name: "user_version" | "application_id") {
+    return Number(this.#database.prepare(`PRAGMA ${name}`).get()?.[name]);
+  }
+
+  #verifyIntegrity() {
+    let result: unknown;
+    try {
+      result = this.#database.prepare("PRAGMA quick_check(1)").get()?.["quick_check"];
+    } catch (error) {
+      throw new StartupError("database-damaged", error);
+    }
+    if (result !== "ok") throw new StartupError("database-damaged");
+  }
+
+  /** From here on, a start that is cut off makes the next one check the database first. */
+  beginStart() {
+    this.#requireAccess(() => this.#database.exec(`PRAGMA application_id = ${unfinishedStart}`));
+  }
+
+  finishStart() {
+    this.#requireAccess(() => this.#database.exec("PRAGMA application_id = 0"));
+  }
+
+  /** Throws unless the shared storage can still be read and written. For after a failure that seemed to concern one record only. */
+  verifyAccess() {
+    // Always writes a page, also when the value stays.
+    this.#requireAccess(() => this.transaction(() => this.#database.exec(`SELECT count(*) FROM runs; PRAGMA application_id = ${this.#pragma("application_id")}`)));
+  }
+
+  #requireAccess(work: () => void) {
+    try {
+      work();
+    } catch (error) {
+      throw new StartupError("storage-unavailable", error);
+    }
   }
 
   transaction<Result>(work: () => Result): Result {
@@ -463,8 +517,22 @@ export class Store {
     return this.#get(`SELECT 1 FROM runs WHERE discussion_id = ? AND status IN ${liveStatuses}`, discussionId) !== undefined;
   }
 
-  liveRuns() {
-    return this.#all(`SELECT ${runColumns} FROM runs WHERE status IN ${liveStatuses}`).map(readRun);
+  hasLiveRuns() {
+    return this.#get(`SELECT 1 FROM runs WHERE status IN ${liveStatuses}`) !== undefined;
+  }
+
+  /** Only what a run is found by, so a damaged one does not hide the others. */
+  liveRunRefs() {
+    return this.#all(`SELECT id, discussion_id AS discussionId, connection_id AS connectionId FROM runs WHERE status IN ${liveStatuses} ORDER BY rowid`) as RunRef[];
+  }
+
+  runRef(id: string) {
+    return this.#get(`SELECT id, discussion_id AS discussionId, connection_id AS connectionId FROM runs WHERE id = ?`, id) as RunRef | undefined;
+  }
+
+  /** For a run whose record cannot be read. Everything else in it stays as it is. */
+  endUnreadableRun(id: string) {
+    this.#run(`UPDATE runs SET status = 'interrupted', finished_ms = ? WHERE id = ? AND status IN ${liveStatuses}`, Date.now(), id);
   }
 
   setRunStatus(id: string, status: RunStatus, failure: RunFailure | null = null) {
@@ -709,9 +777,10 @@ export class Store {
     return parseJson<AgentSelection>(row?.agent ?? null);
   }
 
-  cachedCatalog() {
+  /** What can be used of the last answers. `isDamaged` when some of it cannot, and the agents have to be asked again. */
+  cachedCatalog(): { catalog: AgentCatalog; isDamaged: boolean } | undefined {
     const row = this.#get(`SELECT content FROM agent_catalog`) as { content: string } | undefined;
-    return parseJson<AgentCatalog>(row?.content ?? null);
+    return row && readCatalog(row.content);
   }
 
   saveCatalog(catalog: AgentCatalog) {
@@ -719,7 +788,8 @@ export class Store {
   }
 
   quotas() {
-    return (this.#all(`SELECT content FROM agent_quota ORDER BY backend_id`) as { content: string }[]).map(({ content }) => JSON.parse(content) as AgentQuota);
+    // One that cannot be read counts as never heard, which is not the same as nothing used.
+    return (this.#all(`SELECT backend_id AS backendId, content FROM agent_quota ORDER BY backend_id`) as { backendId: string; content: string }[]).flatMap(({ backendId, content }) => readQuota(backendId, content) ?? []);
   }
 
   saveQuota(quota: AgentQuota) {
@@ -776,9 +846,30 @@ export class Store {
     };
   }
 
+  /** Whether a window and an agent can get everything that was said there. Closed ones are looked at when they are opened. */
+  isReadable(discussionId: string) {
+    return this.#firstPage(discussionId) !== undefined;
+  }
+
+  /** The latest part of a discussion. Undefined when its record is damaged. */
+  #firstPage(discussionId: string): HistoryPage | undefined {
+    try {
+      const row = this.#get(`SELECT ${discussionColumns} FROM discussions WHERE id = ?`, discussionId) as DiscussionRow | undefined;
+      if (row && isDamaged(row)) return undefined;
+      this.implementations.findByDiscussion(discussionId);
+      return this.history(discussionId, null);
+    } catch (error) {
+      if (isStorageFailure(error)) throw error;
+      return undefined;
+    }
+  }
+
   snapshot(): Omit<WorkspaceSnapshot, "sequence" | "catalog" | "memorySettings"> {
     const discussions = this.#discussions();
-    const pages = discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => ({ id, ...this.history(id, null) }));
+    const open = discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => ({ id, page: this.#firstPage(id) }));
+    // One that cannot be read must not take the others with it. Nothing in it is changed.
+    const unreadable = open.filter(({ page }) => !page).map(({ id }) => id);
+    const pages = open.flatMap(({ id, page }) => (page ? [{ id, ...page }] : []));
     const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts`) as { discussionId: string; text: string }[];
     const orders = this.#all(`SELECT id, sidebar_order FROM projects WHERE sidebar_order IS NOT NULL`) as { id: string; sidebar_order: string }[];
     const settings = this.#get(`SELECT sidebar_width AS sidebarWidth FROM window_settings`) as { sidebarWidth: number } | undefined;
@@ -787,6 +878,7 @@ export class Store {
     return {
       projects: this.#projects(),
       discussions,
+      ...(unreadable.length > 0 && { unreadable }),
       older: Object.fromEntries(pages.map(({ id, older }) => [id, older])),
       entries: pages.flatMap(({ entries }) => entries),
       runs: pages.flatMap(({ runs }) => runs),
@@ -806,7 +898,8 @@ export class Store {
       briefWork: this.briefs.snapshot(),
       ideas: this.ideas.snapshot(),
       designs: this.designs.snapshot(),
-      ...(orders.length && { sidebarOrders: Object.fromEntries(orders.map(({ id, sidebar_order }) => [id, JSON.parse(sidebar_order)])) }),
+      // Without a usable one, a project shows its discussions as if nobody had moved them.
+      ...(orders.length && { sidebarOrders: Object.fromEntries(orders.flatMap(({ id, sidebar_order }) => { const order = readSidebarOrder(sidebar_order); return order ? [[id, order]] : []; })) }),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       commitDetailsWidth: commits?.width ?? null,
       defaultAgent: this.defaultAgent(),
@@ -832,13 +925,13 @@ export class Store {
   }
 
   #discussions(where = "", ...values: SQLInputValue[]) {
-    const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as (Omit<Discussion, "agent" | "linkedProjectIds" | "isTitleProvisional" | "note"> & { focusJson: string | null; notesJson: string | null; agent: string | null; note: string | null; isTitleProvisional: number })[];
+    const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as DiscussionRow[];
     const links = Map.groupBy(this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId, research FROM discussion_links ORDER BY rowid`) as { discussionId: string; projectId: string; research: number }[], ({ discussionId }) => discussionId);
     return rows.map(({ note, focusJson, notesJson, ...row }): Discussion => {
       const linked = links.get(row.id) ?? [];
       const researchProjectIds = linked.filter(({ research }) => research).map(({ projectId }) => projectId);
       return {
-        ...row, ...(notesJson && { questionNotes: JSON.parse(notesJson) }), ...(focusJson && { focus: JSON.parse(focusJson) }), isTitleProvisional: Boolean(row.isTitleProvisional), agent: parseJson<AgentSelection>(row.agent),
+        ...row, ...readOr<Pick<Discussion, "questionNotes">>(notesJson, (questionNotes) => ({ questionNotes })), ...readOr<Pick<Discussion, "focus">>(focusJson, (focus) => ({ focus })), isTitleProvisional: Boolean(row.isTitleProvisional), agent: readOr<AgentSelection>(row.agent) ?? null,
         linkedProjectIds: linked.map(({ projectId }) => projectId),
         ...(researchProjectIds.length && { researchProjectIds }),
         ...(note !== null && { note }),
@@ -859,6 +952,20 @@ export class Store {
     return this.#database.prepare(sql).all(...values).map((row) => ({ ...row }));
   }
 }
+
+type DiscussionRow = Omit<Discussion, "agent" | "linkedProjectIds" | "isTitleProvisional" | "note"> & { focusJson: string | null; notesJson: string | null; agent: string | null; note: string | null; isTitleProvisional: number };
+
+/** Undefined for nothing and for something damaged. `isDamaged` tells them apart. */
+function readOr<Value>(text: string | null, wrap: (value: never) => Value = (value) => value): Value | undefined {
+  if (!text) return undefined;
+  try {
+    return wrap(JSON.parse(text) as never);
+  } catch {
+    return undefined;
+  }
+}
+
+const isDamaged = ({ focusJson, notesJson, agent }: DiscussionRow) => [focusJson, notesJson, agent].some((text) => text && readOr<object>(text) === undefined);
 
 type SteerRow = Omit<Steer, "hold"> & { hold: QueueHold | null };
 

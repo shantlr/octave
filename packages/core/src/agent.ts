@@ -129,13 +129,27 @@ export interface AgentRun {
   tokenLimit?: number;
 }
 
+export interface Survivor {
+  /** Resolves when neither the agent nor whoever watches it is left. `finished` when it saved everything that it had to say. */
+  ended: Promise<"finished" | "gone">;
+  /** Tells it to stop, and returns false when it cannot be told. */
+  cancel(): boolean;
+  /** Stops watching. */
+  close(): void;
+}
+
 /**
  * The seam for recorded sessions and live adapters.
  * `onMessage` is never called before `connect` returns.
  */
 export interface AgentConnector {
-  /** Returns the existing request for reattachment. Never starts or resends a prompt. */
+  /** Returns the existing request for reattachment. Never starts or resends a prompt. Throws when somebody is there who cannot be trusted. */
   resume?(connectionId: string): AgentRun | undefined;
+  /**
+   * For an agent that could not be reattached: watches whether it still works, and touches nothing. Undefined when there is none.
+   * Without this method, nobody can tell, and its discussion stays closed to other agents.
+   */
+  survivor?(connectionId: string): Survivor | undefined;
   readonly catalog: AgentCatalog;
   onCatalogChange(listener: (catalog: AgentCatalog) => void): void;
   /** Called once at startup with the last known catalog. Must not start a process. */

@@ -144,6 +144,12 @@ function Outage({ run, outage: { state, since }, agentName }: { run: Run; outage
   const time = new Date(since);
   const isToday = time.toDateString() === new Date().toDateString();
   const when = time.toLocaleString([], isToday ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+  if (state === "unattached") return (
+    <p className="status outage" role="status">
+      <span className="outage-heading"><strong>Could not reconnect</strong><RunDuration run={run} /></span>
+      {agentName} was at work when Octave ended, and may still be. Until it is done, no other agent starts here, and new messages wait.
+    </p>
+  );
   return (
     <p className="status outage" role="status">
       <span className="outage-heading"><strong>{state === "unsent" ? "Waiting for a connection" : "Connection lost"}</strong><RunDuration run={run} /></span>

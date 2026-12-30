@@ -25,7 +25,7 @@ const missing: AgentSelection = { backendId: "sample-missing", modelId: null, th
 function start() {
   const events: WorkspaceEvent[] = [];
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
-  const core = new Core({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
+  const core = Core.start({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
   return {

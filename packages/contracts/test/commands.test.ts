@@ -120,3 +120,8 @@ test("only a check that the user asked for leaves out a recent one", () => {
   expect(parseCommand({ type: "catalog.refresh", force: true })).toEqual({ type: "catalog.refresh", force: true });
   for (const force of [false, "true", 1]) expect(() => parseCommand({ type: "catalog.refresh", force })).toThrow(InvalidCommandError);
 });
+
+test("a window says what its first screen shows", () => {
+  for (const shows of ["workspace", "error"]) expect(parseCommand({ type: "window.ready", shows })).toEqual({ type: "window.ready", shows });
+  for (const command of [{ type: "window.ready" }, { type: "window.ready", shows: "nothing" }, { type: "window.ready", shows: "workspace", more: 1 }]) expect(() => parseCommand(command)).toThrow(InvalidCommandError);
+});

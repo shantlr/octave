@@ -92,7 +92,7 @@ test("the core stores a recorded reply once, and starting again contacts nobody"
   const open = () => {
     const connector = new AcpConnector({ folder: join(folder, "agents"), batchTime: 1, start });
     connector.restoreCatalog({ backends: connector.catalog.backends.map((backend) => ({ ...backend, availability: { status: "available" }, models: [{ id: "haiku", name: "Haiku", thinkingLevels: [] }] })) });
-    const core = new Core({ databasePath: join(folder, "octave.db"), scenario: withoutSubmission, agent: connector, record: () => {}, onEvent: () => {} });
+    const core = Core.start({ databasePath: join(folder, "octave.db"), scenario: withoutSubmission, agent: connector, record: () => {}, onEvent: () => {} });
     return { core, connector };
   };
   const { core } = open();

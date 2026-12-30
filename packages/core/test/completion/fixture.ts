@@ -43,7 +43,7 @@ export function openCore(folder: string, afterStep?: (step: CompletionStep) => v
   const agent = new Agent();
   const released = new Set<string>();
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
-  const core = new Core({
+  const core = Core.start({
     databasePath: databasePath(folder),
     implementationFolder: join(folder, "implementations"),
     projectsFolder: join(folder, "projects"),

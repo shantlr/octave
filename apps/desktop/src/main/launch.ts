@@ -25,6 +25,8 @@ export interface Launch {
   memory?: Partial<MemorySettings>;
   /** Only for tests: stands in for the checkout and commit that an installed app was built from. */
   updates?: UpdateSource;
+  /** Only for tests: milliseconds without progress after which a launch counts as stuck. */
+  startupPatience?: number;
   /** Only for tests: a shell without the settings of whoever runs them. */
   terminalShell?: { file: string; args: string[] };
 }
@@ -55,7 +57,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates, terminalShell } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates, terminalShell, startupPatience } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -67,6 +69,7 @@ export function parseLaunch(json: string | undefined): Launch {
   if (askBeforeQuit !== undefined && typeof askBeforeQuit !== "boolean") throw new LaunchError("The quit setting is not valid");
   if (keepFocus !== undefined && typeof keepFocus !== "boolean") throw new LaunchError("The focus setting is not valid");
   if (stepDelay !== undefined && (typeof stepDelay !== "number" || !(stepDelay > 0))) throw new LaunchError("The step delay is not valid");
+  if (startupPatience !== undefined && (kind !== "test" || typeof startupPatience !== "number" || !(startupPatience > 0))) throw new LaunchError("The startup setting is not valid");
   if (rendererUrl !== undefined && (kind !== "development" || typeof rendererUrl !== "string" || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(rendererUrl))) {
     throw new LaunchError("The renderer address is not valid");
   }
@@ -85,6 +88,7 @@ export function parseLaunch(json: string | undefined): Launch {
     ...(keepFocus !== undefined && { keepFocus }),
     ...(stepDelay !== undefined && { stepDelay }),
     ...(rendererUrl !== undefined && { rendererUrl }),
+    ...(startupPatience !== undefined && { startupPatience }),
   };
 }
 

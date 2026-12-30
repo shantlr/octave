@@ -27,7 +27,7 @@ async function putOff() {
   const gate = gated(adapter.stream);
   const connector = new AcpConnector({ folder, source: "replay", start: () => ({ ...adapter, stream: gate.stream }), batchTime: 1 });
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
-  const core = new Core({
+  const core = Core.start({
     databasePath: join(folder, "octave.db"),
     scenario,
     record: () => {},

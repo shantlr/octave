@@ -22,14 +22,17 @@ interface Deleted {
 /** Tidies up in the background, shortly after the start and then at intervals, and only while no agent works. */
 export class Cleanup {
   readonly #host: Host;
-  readonly #startup: NodeJS.Timeout;
-  readonly #timer: NodeJS.Timeout;
+  #startup: NodeJS.Timeout | undefined;
+  #timer: NodeJS.Timeout | undefined;
   #running: Promise<Deleted> | undefined;
   #isClosed = false;
 
   constructor(host: Host) {
     this.#host = host;
-    const run = () => void this.run().catch(() => this.#isClosed || host.failed());
+  }
+
+  start() {
+    const run = () => void this.run().catch(() => this.#isClosed || this.#host.failed());
     this.#startup = setTimeout(run, 30_000).unref();
     this.#timer = setInterval(run, 6 * hour).unref();
   }

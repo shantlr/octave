@@ -51,6 +51,26 @@ test("a data folder that leads elsewhere is refused", () => {
   expect(() => prepareProfile(profile("a"))).toThrow(LaunchError);
 });
 
+test("folders that hold nothing to miss are made again, and a file in place of the logs stops nobody", () => {
+  const { logs, tmp, crashes } = prepareProfile(profile("a"));
+  for (const path of [logs, tmp, crashes]) rmSync(path, { recursive: true });
+  prepareProfile(profile("a"));
+  expect([logs, tmp, crashes].every(existsSync)).toBe(true);
+  rmSync(logs, { recursive: true });
+  writeFileSync(logs, "");
+  expect(() => prepareProfile(profile("a"))).not.toThrow();
+  rmSync(logs);
+  symlinkSync(tmpdir(), logs);
+  expect(() => prepareProfile(profile("a"))).toThrow(LaunchError);
+});
+
+test("the folder with the work is never made again in place of a lost one", () => {
+  const { data } = prepareProfile(profile("a"));
+  rmSync(data, { recursive: true });
+  expect(() => prepareProfile(profile("a"))).toThrow(LaunchError);
+  expect(existsSync(data)).toBe(false);
+});
+
 test("profile names are used in full or refused", () => {
   const names = ["b", "checkout-passenger-types-a", "checkout-passenger-types-b", "x".repeat(28)];
   expect(names.every(isProfileName)).toBe(true);
@@ -64,6 +84,7 @@ test("a launch needs complete and valid settings", () => {
   for (const memory of [{}, { isCapturing: false, backgroundTokens: 100_000 }]) expect(parseLaunch(JSON.stringify({ ...valid, memory }))).toEqual({ ...valid, memory });
   const terminalShell = { file: "/bin/bash", args: ["-i"] };
   expect(parseLaunch(JSON.stringify({ ...valid, terminalShell }))).toEqual({ ...valid, terminalShell });
+  expect(parseLaunch(JSON.stringify({ ...valid, startupPatience: 500 }))).toEqual({ ...valid, startupPatience: 500 });
   const invalid = [
     undefined,
     "{",
@@ -78,6 +99,8 @@ test("a launch needs complete and valid settings", () => {
       { ...valid, memory: { isCapturing: "all" } },
       { ...valid, terminalShell: "/bin/bash" },
       { ...valid, profile: { ...valid.profile, kind: "development" }, terminalShell },
+      { ...valid, startupPatience: 0 },
+      { ...valid, profile: { ...valid.profile, kind: "development" }, startupPatience: 500 },
       { ...valid, rendererUrl: "http://127.0.0.1:1234/" },
       { ...valid, profile: { ...valid.profile, kind: "development" }, rendererUrl: "https://example.com/" },
       { ...valid, profile: { ...valid.profile, kind: "personal" } },

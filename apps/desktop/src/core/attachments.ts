@@ -55,14 +55,19 @@ export function prepareAttachments(data: string, cwd: string, text: string) {
   }
 }
 
-/** Run before accepting new drafts, when no picker or quick-fix dialog can have unsaved files. */
-export function cleanAttachments(data: string, referenced: () => Set<string>) {
+/** Call it before accepting new drafts. A picker or a quick-fix dialog can have files later that no saved text names yet. */
+export function listAttachments(data: string) {
   const root = join(data, "attachments");
-  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return;
-  const folders = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && attachmentId.test(entry.name));
-  if (!folders.length) return;
+  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return [];
+  return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && attachmentId.test(entry.name)).map(({ name }) => name);
+}
+
+/** Removes those of `ids` that nothing refers to. `ids` come from `listAttachments`. */
+export function cleanAttachments(data: string, ids: string[], referenced: () => Set<string>) {
+  if (!ids.length) return;
+  const root = join(data, "attachments");
   const keep = referenced();
-  for (const { name: id } of folders) {
+  for (const id of ids) {
     if (keep.has(id)) continue;
     const folder = join(root, id);
     if (!owned(folder, id)) continue;

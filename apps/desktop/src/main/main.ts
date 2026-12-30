@@ -22,6 +22,7 @@ import { personalLaunch, prepareProfile, type ProfilePaths } from "./profile.ts"
 import { CheckoutGuard, countPrograms, describePrograms, reportLeft } from "./terminal-host.ts";
 import { registerTerminalIpc, Terminals, type RunningProgram } from "./terminal/index.ts";
 import { installedApp, readUpdate } from "./update-record.ts";
+import { explainFailure, LaunchWatch } from "./startup.ts";
 import { Updates } from "./updates.ts";
 import { createWindow, focusWindow, isTrustedSender, pageAddress } from "./window.ts";
 
@@ -30,6 +31,8 @@ const recoveryPatience = 2000;
 
 /** A page that crashes again this soon would only keep crashing. */
 const crashPause = 10_000;
+/** For a window and a core that still answer to end in order after a failed launch. */
+const giveUpLimit = 8000;
 
 // No top-level await in this file. Electron only becomes ready after the file has finished, so it would wait forever under Playwright.
 
@@ -42,7 +45,11 @@ function start() {
   app.setName("Octave");
   app.setPath("userData", paths["user-data"]);
   app.setPath("sessionData", paths.session);
-  app.setPath("logs", paths.logs);
+  try {
+    app.setPath("logs", paths.logs);
+  } catch {
+    // Only Electron's own messages go there, and diagnostics do without a file.
+  }
   app.setPath("temp", paths.tmp);
   app.setPath("downloads", paths.downloads);
   app.setPath("crashDumps", paths.crashes);
@@ -71,7 +78,10 @@ function run(launch: Launch, paths: ProfilePaths) {
   const { profile, launchId } = launch;
   const record = createDiagnostics(join(paths.logs, "main.jsonl"), { profileId: profile.id, launchId });
   let window: BrowserWindow | undefined;
+  /** Only when it takes commands. */
   let core: CoreProcess | undefined;
+  /** Also while it starts. */
+  let coreProcess: CoreProcess | undefined;
   /** Known here as well, so quitting can ask without waiting for the core. */
   const background = new Set<string>();
   const liveRuns = new Map<string, RunStatus>();
@@ -84,6 +94,20 @@ function run(launch: Launch, paths: ProfilePaths) {
   /** A signal, a hidden test or a rebuild gets no questions. */
   let isQuiet = !(launch.askBeforeQuit ?? !launch.hidden);
   record("app.started");
+  let launchWatch: LaunchWatch | undefined;
+
+  /** For good. Another try is up to the person, because a restart by itself could go wrong the same way again and again. */
+  const giveUp = async (failure: Parameters<typeof explainFailure>[0], message: string) => {
+    record("startup.failed", { reason: "stalled" in failure ? failure.stalled : failure.code, durationMs: launchWatch?.durationMs ?? 0 });
+    console.error(message);
+    isStopping = true;
+    isQuiet = true;
+    // A core that is stuck cannot say goodbye. Agents run in processes of their own, and keep their checkouts.
+    if (core) await Promise.race([stopCore(), new Promise((resolve) => setTimeout(resolve, giveUpLimit))]);
+    await coreProcess?.kill();
+    if (!launch.hidden) dialog.showErrorBox("Octave could not start", explainFailure(failure));
+    app.exit(1);
+  };
 
   const updateFile = join(paths.data, "update.json");
   const terminals = new Terminals({
@@ -106,13 +130,15 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (window) return focusWindow(window, launch);
     const opened = createWindow(launch, () => {
       record("window.load-failed");
-      console.error("Octave could not load its window. Build it again with pnpm build, or restart pnpm dev.");
+      const message = "Octave could not load its window. Build it again with pnpm build, or restart pnpm dev.";
       opened.destroy();
       // Later windows may fail while a run continues. The next attempt to open one tries again.
-      if (!hasBeenReady) void stopCore().then(() => app.exit(1));
+      if (launchWatch?.fail()) void giveUp({ code: "window-not-loaded" }, message);
+      else console.error(message);
     });
     window = opened;
     isShown = false;
+    launchWatch?.progress("window");
     record("window.opened");
     opened.webContents.on("render-process-gone", (_event, { reason }) => {
       record("window.crashed", { reason });
@@ -121,8 +147,10 @@ function run(launch: Launch, paths: ProfilePaths) {
       lastCrash = Date.now();
       window = undefined;
       // The replacement comes first, because the app quits without a window on some systems.
-      if (isRepeated) console.error("The window crashed twice in a row. Open Octave again to retry.");
-      else openWindow();
+      const message = "The window crashed twice in a row. Open Octave again to retry.";
+      if (!isRepeated) openWindow();
+      else if (launchWatch?.fail()) void giveUp({ code: "window-crashed" }, message);
+      else console.error(message);
       setImmediate(() => opened.destroy());
     });
     opened.on("closed", () => {
@@ -285,6 +313,7 @@ function run(launch: Launch, paths: ProfilePaths) {
 
   const stopCore = async () => {
     isStopping = true;
+    launchWatch?.close();
     // Give pagehide a chance to save the last edit before the core stops.
     // A renderer that hangs must not block quitting.
     const opened = window;
@@ -300,7 +329,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     }
     const left = await terminals.close();
     if (left.length > 0 && !isQuiet) await reportLeft(left);
-    await core?.stop();
+    await coreProcess?.stop();
     hasStopped = true;
   };
 
@@ -318,7 +347,16 @@ function run(launch: Launch, paths: ProfilePaths) {
       } satisfies InstanceSummary;
     }
     if (command.type === "window.ready") {
-      record("window.ready");
+      const isUsable = command.shows === "workspace";
+      // Too late. The launch was given up, and its end is under way.
+      if (isStopping) return null;
+      record(isUsable ? "window.ready" : "window.failed");
+      if (isUsable && launchWatch?.succeed()) {
+        record("startup.usable", { durationMs: launchWatch.durationMs });
+        core?.startBackground();
+      }
+      // The page says so itself, and the person can read it there. It is no start, so nothing else begins.
+      if (!isUsable && launchWatch?.fail()) record("startup.failed", { reason: "workspace-unavailable", durationMs: launchWatch.durationMs });
       // A page that reloads during development must not take the focus from the editor.
       if (window && !isShown) {
         if (launch.keepFocus && !launch.hidden && !hasBeenReady) window.showInactive();
@@ -366,6 +404,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (command.type === "design.export") return exportFile(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
     if (command.type === "repository.choose") return chooseRepository(command.defaultPath);
     if (!core) throw new Error("The core has not started");
+    if (command.type === "workspace.get") launchWatch?.progress("workspace");
     if (command.type === "session.file") return sessionFile(core, paths.data, command.file, command.action, async name => {
       const options = { defaultPath: join(app.getPath("downloads"), name) };
       const result = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
@@ -402,7 +441,7 @@ function run(launch: Launch, paths: ProfilePaths) {
 
   app.on("second-instance", () => {
     record("app.second-launch");
-    if (core) openWindow();
+    if (core && !isStopping) openWindow();
   });
   app.on("activate", () => {
     if (core && !isStopping) openWindow();
@@ -488,6 +527,11 @@ function run(launch: Launch, paths: ProfilePaths) {
     }
     if (!launch.hidden) app.dock?.setIcon(join(import.meta.dirname, "icon.png"));
 
+    launchWatch = new LaunchWatch({
+      patience: launch.startupPatience,
+      onStage: (stage, durationMs) => record("startup.stage", { reason: stage, durationMs }),
+      onStalled: (stage) => void giveUp({ stalled: stage }, `Octave did not get ready. It made no more progress at this stage: ${stage}.`),
+    });
     await Promise.race([terminals.recover(), new Promise((resolve) => setTimeout(resolve, recoveryPatience))]);
 
     // A hidden development launcher may exit while its supervised agents keep working.
@@ -510,6 +554,7 @@ function run(launch: Launch, paths: ProfilePaths) {
       },
       {
         temporaryFolder: paths.tmp,
+        onProgress: (stage, step) => launchWatch?.progress(stage, step),
         onEvent: receive,
         onExit: () => {
           record("core.stopped");
@@ -520,18 +565,22 @@ function run(launch: Launch, paths: ProfilePaths) {
         },
       },
     );
+    coreProcess = starting;
     try {
       await starting.ready;
     } catch (error) {
-      console.error(`Octave could not open profile ${profile.id}: ${(error as Error).message}`);
-      app.exit(1);
+      const code = (error as Error).message;
+      // Otherwise it was given up before, or the person quits.
+      if (launchWatch.fail()) await giveUp({ code }, `Octave could not open profile ${profile.id}: ${code}`);
       return;
     }
+    // A late answer opens nothing any more.
+    if (isStopping) return;
     core = starting;
     if (profile.kind === "test") {
       Object.assign(globalThis, { octaveTest: { controlAgent: (control: AgentControl) => starting.controlAgent(control) } });
     }
-    if (!isStopping) openWindow();
+    openWindow();
   });
 }
 

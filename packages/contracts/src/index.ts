@@ -145,6 +145,8 @@ export interface WorkspaceSnapshot {
   sequence: number;
   projects: Project[];
   discussions: Discussion[];
+  /** Open discussions with a damaged record. Their messages are missing here, and are still saved. */
+  unreadable?: string[];
   /** Where older history continues. Closed discussions are missing until their history is loaded. */
   older: Record<string, number | null>;
   entries: Entry[];
@@ -239,11 +241,11 @@ export type ProfileKind = (typeof profileKinds)[number];
 
 export type SubmitResult =
   | { status: "accepted"; runId: string; duplicate: boolean; /** It waits behind other messages. `runId` is the run before it. */ isQueued?: true }
-  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | "run-active" | "submission-conflict" | /** The part of the mockup that it commits is settled already, or gone. */ "part-settled" | "workspace-unavailable" | /** Project knowledge kept changing, so nothing was saved or sent. */ "knowledge-changed" | SelectionProblem }
+  | { status: "rejected"; reason: "unknown-discussion" | "discussion-closed" | /** What was said there cannot be read, so an agent would miss it. */ "discussion-unreadable" | "run-active" | "submission-conflict" | /** The part of the mockup that it commits is settled already, or gone. */ "part-settled" | "workspace-unavailable" | /** Project knowledge kept changing, so nothing was saved or sent. */ "knowledge-changed" | SelectionProblem }
   /** A new agent session gets every active decision whole, and these need more characters than the limit allows. Nothing was saved or sent. */
   | { status: "rejected"; reason: "decisions-too-long"; characters: number; limit: number };
 
-export type CancelResult = { status: "accepted" } | { status: "rejected"; reason: "unknown-run" | "already-finished" };
+export type CancelResult = { status: "accepted" } | { status: "rejected"; reason: "unknown-run" | "already-finished" | /** Octave cannot reach the agent. */ "unreachable" };
 
 export type AnswerResult =
   | { status: "accepted" }
@@ -251,7 +253,7 @@ export type AnswerResult =
 
 export type ChangeResult<Reason extends string = never> = { status: "accepted" } | { status: "rejected"; reason: Reason };
 
-export type HistoryResult = { status: "loaded"; page: HistoryPage } | { status: "rejected"; reason: "unknown-discussion" };
+export type HistoryResult = { status: "loaded"; page: HistoryPage } | { status: "rejected"; reason: "unknown-discussion" | "unreadable" };
 
 export type UsageResult = { status: "loaded"; usage: ReplyUsage } | { status: "rejected"; reason: "unknown-run" };
 
@@ -314,7 +316,10 @@ export type StorageUsage = { discussions: number; archives: number; database: nu
 export type CleanupReport = StorageUsage & { deletedBranches: number; /** Only those that are gone completely. */ deletedDropped: number };
 export type SessionFile = Extract<ReviewReadCommand, { type: "review.preview" }> | { type: "attachment.load"; attachmentId: string; name: string };
 type FileAction = { type: "session.file"; action: "download" | "video"; file: SessionFile };
-export type Command = FileAction | StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+/** What the first complete screen of a window is. */
+export type WindowContent = "workspace" | "error";
+
+export type Command = FileAction | StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults {
   "storage.inspect": StorageUsage;
@@ -441,7 +446,8 @@ export interface OctaveBridge {
   openLink(address: string): Promise<CommandResults["link.open"]>;
   exportImage(fileName: string, data: string): Promise<CommandResults["image.export"]>;
   exportBrief(fileName: string, text: string): Promise<CommandResults["brief.export"]>;
-  reportReady(): Promise<null>;
+  /** After a complete screen was drawn. Only a workspace means that a person can work. */
+  reportReady(shows: WindowContent): Promise<null>;
   onWorkspaceEvent(listener: (event: WorkspaceEvent) => void): () => void;
   onCoreStopped(listener: () => void): () => void;
   /** From the menu of the app. */
@@ -591,11 +597,16 @@ export function parseCommand(value: unknown): Command {
   const reader = (): CommandReader => ({ fields, id: parseId, text: parseText, object, count: parseCount, refuse });
 
   switch (input["type"]) {
+    case "window.ready": {
+      fields("shows");
+      const { shows } = input;
+      if (shows !== "workspace" && shows !== "error") throw new InvalidCommandError("Invalid window content");
+      return { type: "window.ready", shows };
+    }
     case "storage.inspect":
     case "storage.cleanup":
     case "workspace.get":
     case "instance.summary":
-    case "window.ready":
     case "update.look":
     case "update.start":
     case "update.open-log":

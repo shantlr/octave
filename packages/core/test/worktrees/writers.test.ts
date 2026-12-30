@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
 import * as processes from "../../src/worktrees/processes.ts";
 import { WorktreeError } from "../../src/worktrees/index.ts";
-import { git, runWorker } from "./fixture.ts";
+import { git, recoverAll, runWorker } from "./fixture.ts";
 import { binding, blockersOf, fixture, worktrees, write, reopen } from "./cleanup-setup.ts";
 
 test("only one writer at a time, and none during a cleanup", async () => {
@@ -51,7 +51,7 @@ test("after a crash without a program inside, work continues without a question"
   await expect(worktrees.openWriter(request)).rejects.toMatchObject({ code: "writer-unconfirmed" });
   expect(await blockersOf()).toEqual(["writer-unconfirmed"]);
 
-  expect(await worktrees.recoverAll()).toMatchObject([{ state: "ready", writer: "none" }]);
+  expect(await recoverAll(worktrees)).toMatchObject([{ state: "ready", writer: "none" }]);
   (await worktrees.openWriter(request)).release();
 });
 

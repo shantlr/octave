@@ -69,7 +69,7 @@ export function writeUsageProfile(profile: Launch["profile"]) {
     connect: (_, onMessage) => ((send = onMessage), { source, answer() {}, cancel() {}, close() {} }),
   };
   const { submission: _, ...scenario } = scenarios["busy-workspace"];
-  const core = new Core({ databasePath: path, scenario, agent, record: () => {}, onEvent: () => {} });
+  const core = Core.start({ databasePath: path, scenario, agent, record: () => {}, onEvent: () => {} });
   core.handle({ type: "discussion.create", discussionId: usageDiscussion, projectId: fixtureIds.octave });
   for (const [submissionId, reply] of Object.entries(usageReplies) as [string, Reply][]) {
     source = reply.source ?? "live";

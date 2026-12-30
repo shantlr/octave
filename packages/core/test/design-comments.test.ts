@@ -36,7 +36,7 @@ function open(core: Core) {
     remove: (discussionId: string = diagnostics) => handle({ type: "design-comment.remove", discussionId, commentId: "m1" }),
   };
 }
-const start = () => open(new Core({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent: new ScriptedAgent({ script: scenarios["busy-workspace"].script }), record: () => {}, onEvent: () => {} }));
+const start = () => open(Core.start({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent: new ScriptedAgent({ script: scenarios["busy-workspace"].script }), record: () => {}, onEvent: () => {} }));
 
 function addTo(app: ReturnType<typeof startMemory>, text: string, snippet = target.snippet) {
   app.handle({ type: "design.add", revisionId: "page", discussionId: "sidebar", title: "Cash", html: "<div></div>", source: { kind: "paste" }, place: { type: "separate" } });

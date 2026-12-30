@@ -20,7 +20,7 @@ afterEach(() => rmSync(folder, { recursive: true }));
 
 function start() {
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
-  const core = new Core({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: () => {} });
+  const core = Core.start({ databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: () => {} });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const markdown = (brief: Brief) => {
     const { discussions, projects, decisions } = handle({ type: "workspace.get" });

@@ -123,7 +123,7 @@ test.each(["codex", "claude-code"] as const)("what %s reports is in SQLite after
   const open = () => {
     const { submission: _, ...scenario } = scenarios["busy-workspace"];
     const available = { ...sampleCatalog.backends[0]!, id: backendId };
-    return new Core({ databasePath: join(home, "octave.db"), scenario, record: () => {}, onEvent: () => {}, agent: { catalog: { backends: [available] }, onCatalogChange() {}, restoreCatalog() {}, refreshCatalog() {}, offersTool: () => true, connect } });
+    return Core.start({ databasePath: join(home, "octave.db"), scenario, record: () => {}, onEvent: () => {}, agent: { catalog: { backends: [available] }, onCatalogChange() {}, restoreCatalog() {}, refreshCatalog() {}, offersTool: () => true, connect } });
   };
   const { discussions } = scenarios["busy-workspace"];
   const discussionId = discussions[0]!.id;

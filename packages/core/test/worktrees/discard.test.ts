@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { DiscardChecks } from "../../src/worktrees/index.ts";
 import { adminFolder, asideFolder, binding, fixture, reopen, worktrees, write } from "./cleanup-setup.ts";
-import { commitAll, git, makeDirty, runWorker, stateOf } from "./fixture.ts";
+import { commitAll, git, makeDirty, recoverAll, runWorker, stateOf } from "./fixture.ts";
 
 const always: DiscardChecks = { mayRemove: () => true, mayDeleteBranch: () => true };
 const discard = (checks: Partial<DiscardChecks> = {}) => worktrees.discard(fixture.request, { ...always, ...checks });
@@ -129,7 +129,7 @@ test.each(["checkout-set-aside", "checkout-removed", "removed", "branch-deleted"
   expect((await runWorker({ root, request, action: "discard", killAt })).signal).toBe("SIGKILL");
   if (killAt === "checkout-set-aside") rmSync(join(asideFolder(), "src"), { recursive: true });
   // As a start of Octave does. It finds edits and stops there.
-  await worktrees.recoverAll();
+  await recoverAll(worktrees);
   expect(await discard()).toBe(true);
   expectGone();
 });
@@ -164,5 +164,5 @@ test.each(["recorded", "branch-created", "checkout-linked", "identity-saved"] as
   expect(worktrees.leftOf(second)).toBe("nothing");
   worktrees.close();
   reopen({});
-  expect(await worktrees.recoverAll()).toHaveLength(killAt === "recorded" ? 1 : 2);
+  expect(await recoverAll(worktrees)).toHaveLength(killAt === "recorded" ? 1 : 2);
 });

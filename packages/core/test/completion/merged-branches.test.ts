@@ -241,6 +241,8 @@ test("the background asks shortly after the start and every six hours, and only 
   const branches = { clean: vi.fn(async () => 0) };
   const dropped = { clean: vi.fn(async () => 0) };
   const cleanup = new Cleanup({ archives: archives as never, branches: branches as never, dropped: dropped as never, isIdle: () => isIdle, failed: () => {} });
+  expect(vi.getTimerCount()).toBe(0);
+  cleanup.start();
   await vi.advanceTimersByTimeAsync(30_000);
   expect([archives.run, branches.clean, dropped.clean].map(({ mock }) => mock.calls.length)).toEqual([1, 1, 1]);
   await vi.advanceTimersByTimeAsync(6 * 3_600_000);

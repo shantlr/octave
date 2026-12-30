@@ -18,6 +18,9 @@ export function personalLaunch(appData: string): Launch {
 const markerName = "octave-profile.json";
 const folders = ["user-data", "session", "data", "logs", "tmp", "downloads", "crashes"] as const;
 
+/** Without anything that a person would miss, so they are made again. */
+const replaceable: ReadonlySet<string> = new Set(["logs", "tmp", "crashes"]);
+
 export type ProfilePaths = Record<(typeof folders)[number], string>;
 
 /** Creates or verifies a profile folder. Throws before anything is written when the folder is not clearly this profile. */
@@ -51,7 +54,18 @@ function verify(root: string, id: string, kind: ProfileKind) {
   if (!marker) throw new LaunchError("The folder exists, but it is not an Octave profile");
   if (marker.id !== id || marker.kind !== kind) throw new LaunchError("The folder belongs to another profile");
   for (const name of folders) {
-    if (!isFolder(join(root, name))) throw new LaunchError(`The ${name} folder of the profile is missing or a link`);
+    const path = join(root, name);
+    if (replaceable.has(name)) {
+      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new LaunchError(`The ${name} folder of the profile is a link`);
+      try {
+        mkdirSync(path, { recursive: true, mode: 0o700 });
+      } catch {
+        // Octave works without its logs. Without the others, whatever needs them says so.
+        if (name !== "logs") throw new LaunchError(`The ${name} folder of the profile could not be created`);
+      }
+      continue;
+    }
+    if (!isFolder(path)) throw new LaunchError(`The ${name} folder of the profile is missing or a link`);
   }
 }
 

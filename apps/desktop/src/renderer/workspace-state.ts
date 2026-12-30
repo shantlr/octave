@@ -63,6 +63,8 @@ export type Action =
   | { type: "note-draft-done"; discussionId: string; text?: string }
   | { type: "brief"; discussionId: string; brief: Brief }
   | { type: "history"; discussionId: string; before: number | null; page: HistoryPage }
+  /** Its saved messages are damaged. */
+  | { type: "history-unreadable"; discussionId: string }
   | { type: "core-stopped" };
 
 export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, selectedReplies: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, inventoryVersion: 0, coreStopped: false };
@@ -191,6 +193,11 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
           older: { ...workspace.older, [discussionId]: page.older },
         },
       };
+    }
+    case "history-unreadable": {
+      const { workspace } = state;
+      if (!workspace || workspace.unreadable?.includes(action.discussionId)) return state;
+      return { ...state, workspace: { ...workspace, unreadable: [...(workspace.unreadable ?? []), action.discussionId] } };
     }
     case "core-stopped":
       return { ...state, coreStopped: true };

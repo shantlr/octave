@@ -103,7 +103,7 @@ test("a new recording keeps the counts of cache writes", () => {
 
 function openCore(connector: AcpConnector) {
   connector.restoreCatalog({ backends: connector.catalog.backends.map((backend) => ({ ...backend, availability: { status: "available" }, models: [] })) });
-  const core = new Core({ databasePath: join(folder, "octave.db"), scenario, agent: connector, record: () => {}, onEvent: () => {} });
+  const core = Core.start({ databasePath: join(folder, "octave.db"), scenario, agent: connector, record: () => {}, onEvent: () => {} });
   const send = async (submissionId: string, backendId: string, end = "completed") => {
     const result = core.handle({ type: "message.submit", discussionId: fixtureIds.diagnostics, submissionId, text: "Hello", selection: { backendId, modelId: null, thinkingId: null } });
     if (result.status !== "accepted") throw new Error(result.reason);

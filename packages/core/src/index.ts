@@ -1,5 +1,6 @@
 export { verifyRepository } from "./review/git.ts";
 export { Core, type CoreOptions } from "./core.ts";
+export type { StartupStage } from "./startup-stages.ts";
 export type { MemoryOptions } from "./memory/capture/capture.ts";
 export * from "./agent.ts";
 export { isSteerMessage, type SteerableConnection, type SteerableMessage, type SteerMessage, type SteerUpdate } from "./steering.ts";

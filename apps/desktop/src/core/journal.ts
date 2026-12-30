@@ -106,6 +106,15 @@ export class Journal {
 
   constructor(path: string, job?: Job) {
     this.db = new DatabaseSync(path);
+    try {
+      this.#prepare(job);
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  #prepare(job: Job | undefined) {
     this.db.exec("PRAGMA busy_timeout=3000");
     if (job) {
       this.db.exec(`PRAGMA journal_mode=WAL;
@@ -120,10 +129,7 @@ export class Journal {
         PRAGMA user_version=1`);
       this.db.prepare("INSERT INTO state(job) VALUES (?)").run(JSON.stringify(job));
     }
-    if (this.db.prepare("PRAGMA user_version").get()?.["user_version"] !== 1) {
-      this.db.close();
-      throw new StartupError("runner-incompatible");
-    }
+    if (this.db.prepare("PRAGMA user_version").get()?.["user_version"] !== 1) throw new StartupError("runner-incompatible");
   }
 
   state() {

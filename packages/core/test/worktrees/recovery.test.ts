@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlin
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Worktrees, WorktreeError, type WorktreeBinding, type WorktreeStep } from "../../src/worktrees/index.ts";
-import { commitAll, git, makeDirty, runWorker, stateOf, type Fixture } from "./fixture.ts";
+import { commitAll, git, makeDirty, recoverAll, runWorker, stateOf, type Fixture } from "./fixture.ts";
 
 // Each test starts many Git processes, and other test files run at the same time.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -45,7 +45,7 @@ describe("a killed preparation", () => {
     // The base was pinned before the first change.
     git(repository, "update-ref", "refs/heads/later", git(repository, "commit-tree", "-m", "Later", "main^{tree}"));
 
-    const [inspection] = await worktrees.recoverAll();
+    const [inspection] = await recoverAll(worktrees);
     expect(inspection).toMatchObject({ state: "ready", issue: null, isLocked: false, head: base });
     const binding = await worktrees.prepare(request);
     expect(binding).toEqual(inspection?.binding);
@@ -315,5 +315,5 @@ test("one broken repository does not hold up the others", async () => {
   const other = { ...request, repositoryId: "repo-2", location: second };
   await runWorker({ root: fixture.root, request: other, action: "prepare", killAt: "branch-created" });
   writeFileSync(join(repository, ".git", "config"), "[broken");
-  expect(await worktrees.recoverAll()).toMatchObject([{ state: "blocked", issue: { code: "git-failed" } }, { state: "ready" }]);
+  expect(await recoverAll(worktrees)).toMatchObject([{ state: "blocked", issue: { code: "git-failed" } }, { state: "ready" }]);
 });

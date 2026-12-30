@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PrepareRequest, Resolution, WorktreeStep } from "../../src/worktrees/index.ts";
+import type { PrepareRequest, Resolution, Worktrees, WorktreeStep } from "../../src/worktrees/index.ts";
 
 /** Without the configuration of whoever runs this, such as signed commits, and without packing objects in the background. */
 const env = {
@@ -105,4 +105,9 @@ export function runWorker(job: Job): Promise<Answer> {
     child.on("error", reject);
     child.on("close", (_code, signal) => done({ ...(output && (JSON.parse(output) as object)), signal }));
   });
+}
+
+/** As a start of Octave does. */
+export async function recoverAll(worktrees: Worktrees) {
+  return Promise.all(worktrees.keys().map((key) => worktrees.recoverOne(key)));
 }

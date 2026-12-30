@@ -110,6 +110,10 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   };
 
   const stoppable = live?.id ?? pending[0]?.runId;
+  const stop = async (runId: string) => {
+    const result = await window.octave.cancelRun(runId).catch(() => undefined);
+    if (result?.status === "rejected" && result.reason === "unreachable") setProblem(`Octave cannot reach ${workerName}, so it could not be stopped.`);
+  };
   const hint = () => {
     if (coreStopped) return `Octave stopped working. Quit and start it again. ${problem || "Your work is saved."}`;
     if (!comments) return passageDraft.reason;
@@ -179,7 +183,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         <InventoryButton discussion={discussion} agent={agent} catalog={catalog} lastRun={latest} disabled={coreStopped} />
         {permissions && <Permissions project={permissions} active={live} disabled={coreStopped || live?.status === "stopping" || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
-        <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void window.octave.cancelRun(stoppable).catch(() => {})}>
+        <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void stop(stoppable)}>
           {live?.outage?.state === "unsent" ? "Cancel" : "Stop"}
         </button>
         <span role="status" className={problem ? "problem" : undefined} title={status}>

@@ -50,7 +50,7 @@ export type ResolveSteerResult = { status: "accepted" } | { status: "rejected"; 
 /** Sent again only by a person: during a run to the agent that works, otherwise as the next message. */
 export type ResendSteerResult =
   | { status: "accepted"; duplicate: boolean }
-  | { status: "rejected"; reason: Extract<ResolveSteerResult, { status: "rejected" }>["reason"] | Extract<SteerResult, { status: "rejected" }>["reason"] | "discussion-closed" | "run-active" | "workspace-unavailable" | "knowledge-changed" | SelectionProblem }
+  | { status: "rejected"; reason: Extract<ResolveSteerResult, { status: "rejected" }>["reason"] | Extract<SteerResult, { status: "rejected" }>["reason"] | "discussion-closed" | "discussion-unreadable" | "run-active" | "workspace-unavailable" | "knowledge-changed" | SelectionProblem }
   | { status: "rejected"; reason: "decisions-too-long"; characters: number; limit: number };
 
 export type SteerChange =

@@ -37,7 +37,7 @@ function start() {
   const databasePath = join(folder, "octave.db");
   const store = new Store(databasePath);
   const memory = new Records(store, diagnostics);
-  const running = (core = new Core({
+  const running = (core = Core.start({
     databasePath,
     store,
     // Without the sample submission, only the test starts agents.

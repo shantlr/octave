@@ -27,7 +27,7 @@ function start(resume?: () => AgentRun) {
   const records: string[] = [];
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
   if (resume) Object.assign(agent, { resume: (connectionId: string) => (resume().connectionId === connectionId ? resume() : undefined) });
-  const core = new Core({ databasePath: databasePath(folder), projectsFolder: join(folder, "projects"), scenario: scenarios["busy-workspace"], agent, record: (name) => records.push(name), onEvent: (event) => events.push(event) });
+  const core = Core.start({ databasePath: databasePath(folder), projectsFolder: join(folder, "projects"), scenario: scenarios["busy-workspace"], agent, record: (name) => records.push(name), onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
   const brief = () => workspace().briefs[diagnostics] ?? emptyBrief;

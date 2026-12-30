@@ -171,9 +171,10 @@ export interface BackgroundCheck {
  * - `unsent`: the message has not left Octave, and waits here.
  * - `lost`: it broke while the agent worked.
  * - `slow`: the agent did not confirm its account in time. Octave asks a new one, and gives up after a few times.
+ * - `unattached`: Octave was started again and could not reconnect. The agent may still work, so nobody else may.
  */
 export interface RunOutage {
-  state: "unsent" | "lost" | "slow";
+  state: "unsent" | "lost" | "slow" | "unattached";
   /** When Octave noticed, as an ISO date. */
   since: string;
 }

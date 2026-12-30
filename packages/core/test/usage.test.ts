@@ -48,7 +48,7 @@ function open({ source = "live", downloadPrices }: { source?: UsageSource; downl
     refreshCatalog() {},
     connect: (_, onMessage) => ((send = onMessage), { source, answer() {}, cancel() {}, close() {} }),
   };
-  const core = new Core({ databasePath: databasePath(folder), scenario, agent, record: (name) => names.push(name), onEvent: () => {}, ...(downloadPrices && { downloadPrices }) });
+  const core = Core.start({ databasePath: databasePath(folder), scenario, agent, record: (name) => names.push(name), onEvent: () => {}, ...(downloadPrices && { downloadPrices }) });
   const submit = (submissionId: string, discussionId: string = fixtureIds.checkout) => {
     const result = core.handle({ type: "message.submit", discussionId, submissionId, text: "Hello", selection: { backendId: "claude-code", modelId: null, thinkingId: null } });
     if (result.status !== "accepted") throw new Error(result.reason);
@@ -290,7 +290,7 @@ test("a window gets the same details through a command, and an unknown run is re
 });
 
 test("the made-up history of a scenario counts as samples", () => {
-  const core = new Core({ databasePath: path, scenario: scenarios["long-history"], agent: new ScriptedAgent({ script: () => [] }), record: () => {}, onEvent: () => {} });
+  const core = Core.start({ databasePath: path, scenario: scenarios["long-history"], agent: new ScriptedAgent({ script: () => [] }), record: () => {}, onEvent: () => {} });
   const { runs } = core.handle({ type: "workspace.get" });
   expect(runs.length).toBeGreaterThan(1);
   expect(new Set(runs.map(({ id }) => core.usageOf(id)!.source))).toEqual(new Set(["sample"]));

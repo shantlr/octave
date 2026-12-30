@@ -49,7 +49,8 @@ export function isSteerMessage<Message extends { type: string }>(message: Messag
 export interface Link {
   replies?: QuickReplies;
   title?: import("./discussion-title.ts").DiscussionTitle;
-  closeStudio?: () => void;
+  /** `leave` when the agent goes on without this Octave, so its files are not final. */
+  closeStudio?: (how?: "leave") => void;
   autoPermissions?: boolean;
   permissionChange?: "pending" | "next-run";
   /** Every run that the connection worked on has it. */

@@ -103,7 +103,7 @@ export function start({ memory = {}, offersTool = true, isOffered = true, hasFol
     if (isOffered) run.tool?.onOffered();
     return connection;
   };
-  const core = new Core({
+  const core = Core.start({
     databasePath: databasePath(folder),
     ...(hasFolder && { projectsFolder: join(folder, "projects") }),
     scenario,

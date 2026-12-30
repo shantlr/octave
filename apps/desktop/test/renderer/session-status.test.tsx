@@ -57,6 +57,8 @@ test.each([
   expect(working.groupAgents.get("plan")).toBe("codex");
   const offline = { ...run("plan", "codex"), outage: {} } as Run;
   expect(look([offline], implementations).summaries.get("plan")).toBe("Offline");
+  const unattached = { ...run("plan", "codex"), outage: { state: "unattached", since: "" } } as Run;
+  expect(look([unattached], implementations).summaries.get("plan")).toBe("Unreachable");
   const slow = { ...run("plan", "codex"), outage: { state: "slow", since: "" } } as Run;
   expect(look([slow], implementations).summaries.get("plan")).toBe("Working");
   expect(look([run("plan", "codex", "completed")], implementations).summaries.get("plan")).toBe(idle);

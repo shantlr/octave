@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Records } from "../../src/worktrees/records.ts";
 import { Worktrees, WorktreeError, type WorktreeEvent, type WorktreesOptions } from "../../src/worktrees/index.ts";
-import { commitAll, git, makeDirty, runWorker, stateOf, type Fixture } from "./fixture.ts";
+import { commitAll, git, makeDirty, recoverAll, runWorker, stateOf, type Fixture } from "./fixture.ts";
 
 // Each test starts many Git processes, and other test files run at the same time.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -313,7 +313,7 @@ test("a moved data root is refused, and works again at its place", async () => {
   const moved = join(folder, "moved root");
   renameSync(root, moved);
   const elsewhere = start({ root: moved });
-  expect(await elsewhere.recoverAll()).toMatchObject([{ state: "blocked", issue: { code: "root-moved" } }]);
+  expect(await recoverAll(elsewhere)).toMatchObject([{ state: "blocked", issue: { code: "root-moved" } }]);
   expect(await codeOf(elsewhere.recover(request, "recreate"))).toBe("resolution-not-applicable");
   expect(existsSync(path)).toBe(false);
   elsewhere.close();

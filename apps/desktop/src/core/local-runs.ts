@@ -1,10 +1,83 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { StartupError, isSteerMessage, type AgentConnector, type AgentRun, type SteerableConnection, type SteerableMessage } from "@octave/core";
-import { Journal, leaseHeld, removeJournal, type Approvals } from "./journal.ts";
+import { StartupError, isSteerMessage, type AgentConnector, type AgentRun, type SteerableConnection, type SteerableMessage, type Survivor } from "@octave/core";
+import { Journal, leaseHeld, removeJournal, type Approvals, type State } from "./journal.ts";
 import type { MessageWatch } from "./agents.ts";
 import type { CoreSettings } from "./protocol.ts";
+
+const isId = (id: string) => /^[a-f0-9-]{36}$/.test(id);
+
+/** Longer than a replacement needs to take over from a supervisor that has just ended. */
+const goneAfter = 3000;
+const lookEvery = 500;
+/** How long the journal of a connected run may fail before the run counts as lost. */
+const unreadableAfter = 3000;
+
+/** Reads only the locks and one flag, so it is safe for a runner of any version. */
+function watchSurvivor(file: string, isOwn: (journal: Journal) => boolean): Survivor {
+  const { promise: ended, resolve } = Promise.withResolvers<"finished" | "gone">();
+  /** Undefined when the journal is of another version, or not ours to use. */
+  const withOwn = <Result>(use: (journal: Journal) => Result): Result | undefined => {
+    let journal: Journal | undefined;
+    try {
+      journal = new Journal(file);
+      return isOwn(journal) ? use(journal) : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      if (journal?.db.isOpen) journal.db.close();
+    }
+  };
+  let freeSince: number | undefined;
+  const timer = setInterval(() => {
+    try {
+      if (existsSync(file) && (leaseHeld(file + ".lease") || leaseHeld(file + ".worker"))) {
+        freeSince = undefined;
+        return;
+      }
+    } catch {
+      // Not knowing is no reason to let somebody else in.
+      freeSince = undefined;
+      return;
+    }
+    const isDone = withOwn(journal => journal.state().done) === 1;
+    freeSince ??= Date.now();
+    if (!isDone && Date.now() - freeSince < goneAfter) return;
+    // Whoever still comes late finds that there is nothing left to do.
+    if (!isDone) withOwn(journal => journal.db.exec("UPDATE state SET cancelled=1, closed=1, done=1"));
+    clearInterval(timer);
+    resolve(isDone ? "finished" : "gone");
+  }, lookEvery);
+  return {
+    ended,
+    cancel: () => withOwn(journal => (journal.db.exec("UPDATE state SET cancelled=1"), true)) ?? false,
+    close: () => clearInterval(timer),
+  };
+}
+
+/** Quit can land after the final workspace commit but before the last cleanup poll. Removes only what is over and was read to the end. */
+export function sweepJournals(databasePath: string) {
+  const folder = join(dirname(databasePath), "runners");
+  if (!existsSync(folder) || realpathSync(folder) !== folder) return;
+  for (const name of readdirSync(folder)) {
+    if (!/^[a-f0-9-]{36}\.db$/.test(name)) continue;
+    const file = join(folder, name);
+    try {
+      if (realpathSync(file) !== file || leaseHeld(file + ".lease") || leaseHeld(file + ".worker")) continue;
+      const journal = new Journal(file);
+      let state: State;
+      try {
+        state = journal.state();
+      } finally {
+        journal.db.close();
+      }
+      if (state.closed && state.done) removeJournal(file);
+    } catch {
+      // Leave unknown versions alone. A live connection checks compatibility by itself.
+    }
+  }
+}
 
 export function supervise(connector: AgentConnector, settings: CoreSettings, watch: MessageWatch, entry: string) {
   const folder = join(dirname(settings.databasePath), "runners");
@@ -12,39 +85,32 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
   const approvals = new Map<string, Approvals>();
   let prompts = 0;
   function path(id: string) {
-    if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("Invalid connection");
+    if (!isId(id)) throw Error("Invalid connection");
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const file = join(folder, id + ".db");
     if (realpathSync(folder) !== folder || (existsSync(file) && realpathSync(file) !== file)) throw Error("Invalid runner folder");
     return file;
   }
-  // Quit can land after the final workspace commit but before the last cleanup poll.
-  if (existsSync(folder) && realpathSync(folder) === folder) {
-    for (const name of readdirSync(folder)) {
-      if (!/^[a-f0-9-]{36}\.db$/.test(name)) continue;
-      const file = join(folder, name);
-      if (realpathSync(file) !== file || leaseHeld(file + ".lease") || leaseHeld(file + ".worker")) continue;
-      try {
-        const journal = new Journal(file);
-        const state = journal.state();
-        journal.db.close();
-        if (state.closed && state.done) removeJournal(file);
-      } catch {
-        // Leave unknown versions alone. A live connection checks compatibility below.
-      }
-    }
-  }
+  /** Whether this Octave wrote it, for this profile and in this way of running agents. */
+  const isOwn = (journal: Journal, id: string) => {
+    const { settings: job, run } = journal.job();
+    return job.databasePath === settings.databasePath && job.profileId === settings.profileId && job.agents?.mode === settings.agents?.mode && run.connectionId === id;
+  };
+  connector.survivor = id => {
+    if (!isId(id)) return undefined;
+    const file = path(id);
+    return existsSync(file) ? watchSurvivor(file, journal => isOwn(journal, id)) : undefined;
+  };
   connector.resume = id => {
     // Older stores also have connection IDs that predate supervised runs.
-    if (!/^[a-f0-9-]{36}$/.test(id)) return;
+    if (!isId(id)) return;
     const file = path(id);
     if (!existsSync(file)) return;
     if (!settings.agents || settings.agents.mode === "replay") throw new StartupError("runner-incompatible");
     const journal = new Journal(file);
     try {
+      if (!isOwn(journal, id)) throw new StartupError("runner-incompatible");
       const job = journal.job();
-      if (job.settings.databasePath !== settings.databasePath || job.settings.profileId !== settings.profileId ||
-          job.settings.agents?.mode !== settings.agents?.mode || job.run.connectionId !== id) throw new StartupError("runner-incompatible");
       const { tool: _tool, coordinationTool: _coordination, historyTools: _history, studioTool: _studio, ...run } = job.run;
       if (run.workspace) {
         const mode = journal.db.prepare("SELECT body FROM commands WHERE result='true' ORDER BY id DESC LIMIT 1").get();
@@ -63,7 +129,12 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
     if (!resume) prompts++;
     const journal = new Journal(file, resume ? undefined : { run, settings, approvals: approvals.get(run.discussionId) });
     approvals.delete(run.discussionId);
-    return attach(journal, file, run, receive);
+    try {
+      return attach(journal, file, run, receive);
+    } catch (error) {
+      journal.db.close();
+      throw error;
+    }
   };
   return () => prompts;
 
@@ -154,8 +225,24 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
       }
       if (state.done && !rows.length) receive({ type: "disconnected" });
     }
-    const timer = setInterval(poll, 40);
-    return {
+    let failingSince: number | undefined;
+    const timer = setInterval(() => {
+      try {
+        poll();
+        failingSince = undefined;
+      } catch {
+        // One run that cannot be read must not end the whole core. A lock passes by itself.
+        failingSince ??= Date.now();
+        if (closed || detached || Date.now() - failingSince < unreadableAfter) return;
+        try {
+          receive({ type: "disconnected" });
+        } catch {
+          // Its record cannot be written either. The next start settles it.
+          if (!detached && db.isOpen) connection.detach();
+        }
+      }
+    }, 40);
+    const connection = {
       source: settings.agents?.mode === "live" ? "live" : "replay",
       processId, ended,
       get pendingSteers() { return [...pending]; },
@@ -178,6 +265,7 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
         detached = true;
         finish();
       },
-    };
+    } satisfies SteerableConnection;
+    return connection;
   }
 }

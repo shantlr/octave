@@ -37,12 +37,20 @@ export type DiagnosticName =
   | "app.stopping"
   | "app.quit-answered"
   | "app.second-launch"
+  | "startup.stage"
+  | "startup.usable"
+  | "startup.failed"
+  | "startup.background-failed"
+  | "recovery.failed"
+  | "recovery.unattached"
+  | "recovery.settled"
   | "core.ready"
   | "core.failed"
   | "core.closed"
   | "core.stopped"
   | "window.opened"
   | "window.ready"
+  | "window.failed"
   | "window.closed"
   | "window.crashed"
   | "window.load-failed"
@@ -155,9 +163,10 @@ export interface DiagnosticEvent extends DiagnosticDetails {
 
 const maxFileSize = 256 * 1024;
 
-/** Keeps the current file and one older file per process. */
+/** Keeps the current file and one older file per process. Never throws, because a start or a run must not depend on its diagnostics. */
 export function createDiagnostics(file: string, { profileId, launchId }: { profileId: string; launchId: string }, maxSize = maxFileSize): Record {
-  let size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  /** Undefined until the file could be looked at. */
+  let size: number | undefined;
 
   return (name, details = {}) => {
     // Fields are picked one by one, because a caller's object can carry more than its type says, such as a path.
@@ -165,6 +174,7 @@ export function createDiagnostics(file: string, { profileId, launchId }: { profi
     const event = { at: new Date().toISOString(), profileId, launchId, name, discussionId, agentRunId, implementationId, sequence, reason, durationMs, firstTextMs, eventCount, duplicateCount, blockedPermissions, instructionProfile, bytesWritten, backendId, startMs, during, attempt, adapterMs, requestMs, statusMs, reach, reachMs };
     const line = `${JSON.stringify(event)}\n`;
     try {
+      size ??= statSync(file, { throwIfNoEntry: false })?.size ?? 0;
       if (size + line.length > maxSize) {
         renameSync(file, `${file}.1`);
         size = 0;

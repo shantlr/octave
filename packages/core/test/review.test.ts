@@ -27,7 +27,7 @@ const { diagnostics, checkout, octave: octaveProject, oes } = fixtureIds;
 function start() {
   const events: WorkspaceEvent[] = [];
   const agent = new ScriptedAgent({ script: scenarios["busy-workspace"].script });
-  const core = new Core({ projectsFolder: join(folder, "projects"), databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
+  const core = Core.start({ projectsFolder: join(folder, "projects"), databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent, record: () => {}, onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const review = (discussionId: string = diagnostics) => {
     const result = handle({ type: "review.get", discussionId });

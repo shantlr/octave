@@ -24,7 +24,7 @@ function start({ cancelTimeout }: { cancelTimeout?: number } = {}) {
   const records: { name: string; fields: object | undefined }[] = [];
   const scenario = scenarios["busy-workspace"];
   const agent = new ScriptedAgent({ script: scenario.script });
-  const core = new Core({ databasePath: databasePath(folder), scenario, agent, record: (name, fields) => records.push({ name, fields }), onEvent: (event) => events.push(event), ...(cancelTimeout !== undefined && { cancelTimeout }) });
+  const core = Core.start({ databasePath: databasePath(folder), scenario, agent, record: (name, fields) => records.push({ name, fields }), onEvent: (event) => events.push(event), ...(cancelTimeout !== undefined && { cancelTimeout }) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
   const deliver = (id: string, steps: number) => {

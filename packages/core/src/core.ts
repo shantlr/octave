@@ -81,11 +81,13 @@ import { RepositoryError } from "./review/git.ts";
 import { Review } from "./review/review.ts";
 import { Commits } from "./commits/commits.ts";
 import type { Scenario } from "./scenarios.ts";
+import type { StartupStage } from "./startup-stages.ts";
 import { SquashMessages } from "./completion/squash-messages.ts";
 import { sampleSelection } from "./sample-catalog.ts";
 import { RunLinks } from "./run-links.ts";
 import { DiscussionTitle } from "./discussion-title.ts";
 import { createLink, designsChanged, isSteerMessage, replyIdOf, splitReply, Steers, type Link, type SteerableMessage, type SteerRequest } from "./steering.ts";
+import { isStorageFailure, StartupError } from "./errors.ts";
 import { Store, type StoredRun, type StoredSteer } from "./store.ts";
 import { Turns } from "./turns/turns.ts";
 
@@ -106,6 +108,8 @@ export interface CoreOptions {
   projectsFolder?: string;
   /** What a new profile starts with, and how requests in the background work. Without it, agents may report, and there are no such requests. */
   memory?: MemoryOptions;
+  /** Hears of every piece of work that a start has done, so whoever waits can tell slow from stuck. */
+  onProgress?: (stage: StartupStage) => void;
   /** For a test that writes records by itself. It belongs to the core from then on. */
   store?: Store;
   /** Runs when a step of a merge is on disk. Tests use it to stop there. */
@@ -158,7 +162,13 @@ const day = 24 * hour;
 /** Only these show that an agent has read its prompt. A session gets its ID before that. */
 const provesDelivery: ReadonlySet<AgentMessage["type"]> = new Set(["text", "activity", "permission", "completed"]);
 
-/** Owns one profile. Every change is saved before anyone hears about it. */
+/**
+ * Owns one profile. Every change is saved before anyone hears about it.
+ *
+ * It starts in steps that never overlap. `open` makes the storage usable and connects all services with each other, and starts no
+ * work. `recover` takes up agents that are still at work, and settles what was cut off. From then on it takes commands.
+ * `startBackground` begins everything that nobody waits for.
+ */
 export class Core {
   readonly #options: CoreOptions;
   readonly #store: Store;
@@ -191,14 +201,40 @@ export class Core {
   #rates: RateSnapshot;
   #nextDownload: number;
   #isClosed = false;
+  /** Everything of the last start is taken up. Before that, no command and no queued message gets anywhere. */
+  #isReady = false;
+  #isInBackground = false;
+  #wasCatalogDamaged = false;
 
-  constructor(options: CoreOptions) {
+  /** All steps of a start. */
+  static start(options: CoreOptions): Core {
+    const core = Core.open(options);
+    core.recover();
+    core.startBackground();
+    return core;
+  }
+
+  /** Neither a service nor its constructor may begin to work here, because the others may still be missing. */
+  static open(options: CoreOptions): Core {
+    const { onProgress = () => {} } = options;
+    onProgress("storage");
+    const store = options.store ?? new Store(options.databasePath, undefined, options.backupBeforeMigration, () => onProgress("storage"));
+    try {
+      onProgress("services");
+      return new Core(options, store);
+    } catch (error) {
+      store.close();
+      throw error;
+    }
+  }
+
+  private constructor(options: CoreOptions, store: Store) {
     this.#options = options;
-    this.#store = options.store ?? new Store(options.databasePath, undefined, options.backupBeforeMigration);
+    this.#store = store;
     this.#recall = new Recall({
       store: this.#store,
       change: (work) => this.#change(work),
-      introductionFor: (discussionId) => this.#implementations?.introductionFor(discussionId),
+      introductionFor: (discussionId) => this.#implementations.introductionFor(discussionId),
       noteFor: (...message) => this.#memory.previewNote(...message),
     });
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
@@ -208,6 +244,7 @@ export class Core {
       record: options.record,
       change: (work) => this.#change(work),
       free: (id) => this.#implementations.free(id),
+      recovered: (id) => this.#implementations.recovered(id),
       checkoutOf: async (discussionId) => {
         const workspace = await this.resolveImplementationWorkspace(discussionId);
         if (workspace.status !== "ready") throw new RepositoryError("workspace-unavailable");
@@ -221,6 +258,10 @@ export class Core {
     this.#links = new RunLinks({
       store: this.#store,
       steers: this.#steers,
+      record: options.record,
+      restore: (id) => this.#restore(id),
+      survivor: options.agent.survivor && ((connectionId) => options.agent.survivor!(connectionId)),
+      changed: (id) => this.#change(() => [this.#runChanged(id)]),
       cancelTimeout: options.cancelTimeout ?? 5000,
       stopping: (id) => this.#change(() => [...this.#expireRequests(id), this.#setRunStatus(id, "stopping")]),
       interrupt: (run, reason) => this.#finish(run, "interrupted", { reason }),
@@ -228,7 +269,6 @@ export class Core {
       closed: (discussionId) => this.#sendQueuedSoon(discussionId),
     });
     const ratesFor = (backendId: string, usage: RunUsage) => (usage.models ? pickRates(this.#rates, backendId, usage.models.map(({ modelId }) => modelId)) : null);
-    // Before anything changes, so it hears of every message, also of those that the last start left open.
     this.#memory = new Capture({
       store: this.#store,
       agent: options.agent,
@@ -241,7 +281,6 @@ export class Core {
       cancelTimeout: options.cancelTimeout ?? 5000,
       options: options.memory ?? {},
     });
-    // Before a run is taken up again below, because its agent may have the tool.
     this.#squashMessages = new SquashMessages({
       store: this.#store,
       agent: options.agent,
@@ -282,7 +321,8 @@ export class Core {
     // A date in the future comes from a wrong clock, and would otherwise stop every update.
     this.#nextDownload = age < 0 ? 0 : Date.now() - age + day;
     const cached = this.#store.cachedCatalog();
-    if (cached) options.agent.restoreCatalog(cached);
+    if (cached) options.agent.restoreCatalog(cached.catalog);
+    this.#wasCatalogDamaged = cached?.isDamaged === true;
     options.agent.onCatalogChange((catalog) => {
       // An agent can still answer while the last ones end, and the database is closed by then.
       if (this.#isClosed) return;
@@ -307,14 +347,11 @@ export class Core {
       onLive: () => void this.#refreshRates(),
       cancelTimeout: options.cancelTimeout ?? 5000,
     });
-    this.#links.recover(id => this.#restore(id));
-    this.#seed();
-    this.#store.transaction(() => this.#ideas.catchUp());
     this.#implementations = new Implementations({
       store: this.#store,
       record: options.record,
       catalog: () => this.#catalog,
-      runner: id => this.#links.get(id)?.connection?.ended,
+      runner: id => this.#links.runner(id),
       change: (work) => this.#change(work),
       submit: (message) => this.#submit({ ...message, origin: "user" }),
       countEdits: (path) => this.review.countChanges(path),
@@ -333,12 +370,8 @@ export class Core {
       afterStep: options.afterCompletionStep,
     });
     this.#features = new FeatureBranches({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work), afterStep: options.afterFeatureStep });
-    this.#memory.start();
-    this.#lifecycle.start();
-    this.#turns.start(this.#implementations.recovered);
-    void this.#implementations.recovered.then(() => this.#sendAllQueued());
     if (options.projectsFolder) {
-      const isIdle = () => !this.#store.liveRuns().length;
+      const isIdle = () => !this.#store.hasLiveRuns();
       this.#archives = new Archives(this.#store, options.projectsFolder,
         isIdle,
         discussionId => options.record("discussion.archive-failed", { discussionId }));
@@ -349,13 +382,90 @@ export class Core {
         isIdle,
         failed: () => options.record("cleanup.failed"),
       });
+    }
+  }
+
+  /**
+   * Agents first, because a checkout and a queue have to know who is at work. Throws when the storage cannot be relied on, and
+   * then nothing was sent. Anything else that goes wrong stays with the discussion or the service that it belongs to.
+   */
+  recover() {
+    if (this.#isReady || this.#isClosed) throw new Error("The core was started before");
+    const { onProgress = () => {} } = this.#options;
+    const step = () => onProgress("recovery");
+    try {
+      step();
+      this.#store.beginStart();
+      this.#links.recover(step);
+      for (const [name, work] of [
+        ["briefs", () => this.#briefs.recover()],
+        ["scenario", () => this.#seed()],
+        ["ideas", () => this.#store.transaction(() => this.#ideas.catchUp())],
+        ["implementations", () => this.#implementations.recover()],
+        ["features", () => this.#features.recover()],
+        ["completions", () => this.#completions.recover()],
+        ["turns", () => this.#turns.recover()],
+      ] as const) {
+        this.#contain(name, work);
+        step();
+      }
+      this.#store.finishStart();
+    } catch (error) {
+      this.#abandon();
+      throw error;
+    }
+    this.#isReady = true;
+    this.#openQueues();
+  }
+
+  /** One service that cannot take up its work must not keep the others from it, unless the storage itself failed. */
+  #contain(name: string, work: () => void) {
+    try {
+      work();
+    } catch (error) {
+      if (error instanceof StartupError) throw error;
+      if (isStorageFailure(error)) throw new StartupError("storage-unavailable", error);
+      this.#store.verifyAccess();
+      this.#options.record("recovery.failed", { reason: name });
+    }
+  }
+
+  /** Nothing that was begun may go on, and nothing is saved. Agents that work by themselves stay for the next start. */
+  #abandon() {
+    this.#isClosed = true;
+    this.#links.abandon();
+    for (const service of [this.#briefs, this.#completions, this.#features, this.#turns, this.#implementations, this.#store]) {
+      try {
+        service.close();
+      } catch {
+        // The first failure is the one that counts.
+      }
+    }
+  }
+
+  /** Begins what nobody waits for. Call it when a person can work, because some of it keeps the core busy for a moment. */
+  startBackground() {
+    if (!this.#isReady || this.#isInBackground || this.#isClosed) return;
+    this.#isInBackground = true;
+    for (const [name, work] of [
+      ["memory", () => this.#memory.start()],
+      ["lifecycle", () => this.#lifecycle.start()],
+      ["cleanup", () => this.#cleanup?.start()],
       // Only removes. Images of earlier discussions are read and saved when their discussion is opened.
-      try { this.#store.images.prune(); } catch { /* No image folder yet. */ }
+      ["images", () => this.#options.projectsFolder && this.#store.images.prune()],
+      ["catalog", () => this.#wasCatalogDamaged && void this.refreshCatalog().catch(() => this.#options.record("startup.background-failed", { reason: "catalog" }))],
+    ] as const) {
+      try {
+        work();
+      } catch {
+        this.#options.record("startup.background-failed", { reason: name });
+      }
     }
   }
 
   handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): CommandResults[Type];
   handle(command: CoreCommand): CommandResults[CoreCommand["type"]] {
+    if (!this.#isReady) throw new Error("The core has not started");
     if (isReviewCommand(command)) {
       const result = this.review.handle(command);
       if (command.type === "review.mark-viewed" && command.isViewed) this.#lifecycle.noteViewed(command.discussionId);
@@ -402,7 +512,12 @@ export class Core {
       case "history.get": {
         const { discussionId, before } = command;
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
-        return { status: "loaded", page: this.#store.history(discussionId, before) };
+        try {
+          return { status: "loaded", page: this.#store.history(discussionId, before) };
+        } catch (error) {
+          if (isStorageFailure(error)) throw error;
+          return { status: "rejected", reason: "unreadable" };
+        }
       }
       case "activity.list":
         return this.#store.listActivity(command.runId);
@@ -919,15 +1034,41 @@ export class Core {
     return this.#store.queuedSteers(discussionId).length > 0 || this.#store.hasUncertainSteer(discussionId);
   }
 
+  /** For the start. An implementation follows when its checkout was looked at, and nobody else waits for that. */
+  #openQueues() {
+    const checkouts = new Map(this.#store.implementations.all().map(({ id, discussionId }) => [discussionId, id]));
+    for (const discussionId of this.#store.discussionsWithQueue()) {
+      const id = checkouts.get(discussionId);
+      if (id === undefined) this.#sendQueuedSoon(discussionId);
+      else void this.#implementations.recovered(id).then(() => this.#sendQueuedSoon(discussionId));
+    }
+  }
+
   #sendAllQueued() {
-    if (!this.#isClosed) for (const id of this.#store.discussionsWithQueue()) this.#sendQueuedSoon(id);
+    if (this.#isReady && !this.#isClosed) for (const id of this.#store.discussionsWithQueue()) this.#sendQueuedSoon(id);
   }
 
   /** Later, because what ends a run is often still being saved. */
   #sendQueuedSoon(discussionId: string) {
     setImmediate(() => {
-      if (!this.#isClosed) this.#sendQueued(discussionId);
+      if (this.#isClosed || !this.#isReady) return;
+      try {
+        this.#sendQueued(discussionId);
+      } catch {
+        this.#keepQueued(discussionId);
+      }
     });
+  }
+
+  /** Nothing was sent. The messages keep their order and wait for the person, so the same failure does not come again and again. */
+  #keepQueued(discussionId: string) {
+    this.#options.record("steer.held", { discussionId, reason: "unexpected" });
+    try {
+      this.#change(() => this.#steers.hold(discussionId, () => "refused"));
+    } catch {
+      // It is still saved as it was, and the next start tries again.
+      this.#options.record("recovery.failed", { discussionId, reason: "queue" });
+    }
   }
 
   /** One at a time. The next one follows when the run of this one is over. */
@@ -1001,7 +1142,8 @@ export class Core {
     if (previous) return previous.isSame ? { status: "accepted", runId: previous.runId, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
     if (discussion.closedAt !== null || (discussion.focus && this.#store.findDiscussion(discussion.focus.mainId)?.closedAt !== null)) return { status: "rejected", reason: "discussion-closed" };
     if (this.#isBusy(discussionId)) return { status: "rejected", reason: "run-active" };
-    if (this.#implementations?.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
+    if (!this.#store.isReadable(discussionId)) return { status: "rejected", reason: "discussion-unreadable" };
+    if (this.#implementations.refuses(discussionId, submissionId)) return { status: "rejected", reason: "workspace-unavailable" };
     // A window can be behind, so the choice is checked again against what the backends offer now.
     const problem = origin === "user" ? findSelectionProblem(this.#catalog, selection) : undefined;
     if (problem) return { status: "rejected", reason: problem };
@@ -1028,7 +1170,7 @@ export class Core {
 
   #start({ persistExperiment, discussionId, submissionId, text, selection, origin, draft, replaces }: Submission & { draft: SubmittedDraft }, runId: string, context: Context) {
     const { previous } = context;
-    const implementation = this.#implementations?.find(discussionId);
+    const implementation = this.#implementations.find(discussionId);
     const source = implementation?.scope.type === "brief" || experimentOf(implementation) ? implementation?.planningDiscussionId : null;
     const feedback = source ? this.#store.history(source, null).entries.filter(entry => entry.role === "user").map(entry => entry.text).join("\n").slice(-5000) : "";
     const evidence = implementation ? "" : this.#store.implementations.snapshot().filter(work => work.planningDiscussionId === discussionId)
@@ -1067,10 +1209,9 @@ export class Core {
       ];
     });
     if (context.session === "renewed") this.#options.record("handoff.renewed", { discussionId, agentRunId: runId });
-    this.#runStarted(run);
-    this.#links.track(link);
-
     try {
+      this.#runStarted(run);
+      this.#links.track(link);
       const request: AgentRun = { connectionId: link.id, runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
       const receive = (message: SteerableMessage) => this.#receive(link, message);
       if (implementation) {
@@ -1139,10 +1280,10 @@ export class Core {
     watcher.on("error", () => watcher.close());
     // macOS starts the watcher a moment later and does not tell what was written until then, so one look follows in any case.
     timer = setTimeout(refresh, 1000);
-    link.closeStudio = () => {
+    link.closeStudio = (how) => {
       watcher.close();
       clearTimeout(timer);
-      if (!this.#isClosed) refresh(true);
+      if (!this.#isClosed && how !== "leave") refresh(true);
     };
   }
 
@@ -1209,7 +1350,6 @@ export class Core {
     const link = this.#links.get(request.discussionId)!;
     const offered = this.#memory.offer(request, link);
     if (agent.offersTool?.(request.selection.backendId)) {
-      // From the store, because a run is taken up again before the implementations exist.
       const squash = experimentOf(this.#store.implementations.findByDiscussion(request.discussionId))?.started === false ? undefined : this.#squashMessages.toolFor(link);
       offered.historyTools = [...this.#store.historyTools(request.discussionId, () => link.state === "open"), ...(squash ? [squash] : [])];
       const available = () => link.state === "open" && !link.isStopped && !this.#isClosed;
@@ -1250,7 +1390,10 @@ export class Core {
         offered.studioTool = this.#designs.tool(mainId, request.discussionId, () => link.state === "open" && !link.isStopped && !this.#isClosed);
       }
     }
-    return this.#memory.attach(offered, link, agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage));
+    const connection = agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage);
+    // Known from here on, so it can be let go when something below fails.
+    link.connection ??= connection;
+    return this.#memory.attach(offered, link, connection);
   }
 
   #noteSource(runId: string, { source = "sample" }: AgentConnection) {
@@ -1266,7 +1409,7 @@ export class Core {
 
   /** Also after the end of a run, while the agent may still read a message and go on. */
   #isBusy(discussionId: string) {
-    return this.#links.get(discussionId) !== undefined || this.#store.hasLiveRun(discussionId);
+    return this.#links.get(discussionId) !== undefined || this.#links.unattached(discussionId) !== undefined || this.#store.hasLiveRun(discussionId);
   }
 
   #steer(request: SteerRequest): SteerResult {
@@ -1277,6 +1420,11 @@ export class Core {
     if (request.draft.commit && !this.#designs.canCommit(discussionId, request.draft.commit)) return { status: "rejected", reason: "part-settled" };
     const run = this.#store.findRun(runId);
     const link = this.#links.get(discussionId);
+    // Nobody knows yet what its agent still does, so it waits for the end of that.
+    if (run && isLive(run.status) && run.status !== "stopping" && this.#links.unattached(discussionId)?.id === run.id) {
+      this.#steers.queue(request, run.agent);
+      return { status: "accepted", duplicate: false, isQueued: true };
+    }
     // Without a connection, nobody could tell whether it arrived. It also may not overtake what waits already.
     if (run && run.id === link?.runId && isLive(run.status) && run.status !== "stopping" && !link.isStopped && (run.outage || (!request.replaces && this.#hasEarlier(discussionId)))) {
       this.#steers.queue(request, run.agent);
@@ -1655,7 +1803,8 @@ export class Core {
     if (!isLive(run.status)) return run;
     const activity = this.#activity.get(run.id);
     const autoPermissions = connection?.autoPermissions;
-    return { ...run, ...(connection?.permissionChange && { permissionChange: connection.permissionChange }), ...(activity && { activity }), ...(autoPermissions !== undefined && { autoPermissions }) };
+    const unattached = this.#links.unattached(run.discussionId);
+    return { ...run, ...(unattached?.id === run.id && { outage: { state: "unattached" as const, since: unattached.since } }), ...(connection?.permissionChange && { permissionChange: connection.permissionChange }), ...(activity && { activity }), ...(autoPermissions !== undefined && { autoPermissions }) };
   }
 
   #runChanged(runId: string): WorkspaceChange {

@@ -82,10 +82,11 @@ export function App() {
     void window.octave.getInstance().then(setInstance);
   }, []);
 
-  // The window appears only after its first complete screen has been drawn.
+  // The window appears only after its first complete screen has been drawn. An error is a screen as well, but nobody can work there.
+  const shows = !isReady ? undefined : workspace && !coreStopped ? "workspace" : "error";
   useEffect(() => {
-    if (isReady) void window.octave.reportReady();
-  }, [isReady]);
+    if (shows) void window.octave.reportReady(shows);
+  }, [shows]);
 
   const openSettings = () => {
     const id = crypto.randomUUID();
@@ -171,6 +172,7 @@ export function App() {
     if (useWorkspaceStore.getState().workspace?.older[discussionId] === undefined) {
       const result = await window.octave.getHistory(discussionId, null).catch(() => undefined);
       if (result?.status === "loaded") dispatch({ type: "history", discussionId, before: null, page: result.page });
+      else if (result?.reason === "unreadable") dispatch({ type: "history-unreadable", discussionId });
     }
     select(discussionId);
     close();

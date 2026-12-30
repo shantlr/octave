@@ -24,7 +24,7 @@ function start() {
   let send!: (message: AgentMessage) => void;
   let sequence = 0;
   const events: string[] = [];
-  const core = new Core({
+  const core = Core.start({
     databasePath: databasePath(folder),
     scenario: scenarios["busy-workspace"],
     record: () => {},

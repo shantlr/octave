@@ -113,7 +113,7 @@ test("a populated M0 profile keeps its conversation, and its links between recor
     sidebarWidth: 300,
   });
   store.setRunStatus("r2", "stopping");
-  expect(store.liveRuns()).toHaveLength(1);
+  expect(store.liveRunRefs()).toHaveLength(1);
   expect(() => store.addEntry({ id: "e4", discussionId: "d", runId: "missing", role: "user", text: "" })).toThrow();
   store.close();
 });

@@ -80,7 +80,7 @@ const discussion = (id: string, homeProjectId: string) => ({ id, title: id, home
 const scenario = { projects: choices.map(({ backendId }) => project(backendId)), discussions: choices.flatMap(({ backendId }) => [discussion(backendId, backendId), discussion(`${backendId}-another`, backendId)]), script: () => [] };
 const codes: string[] = [];
 const databasePath = join(folder, "octave.db");
-const core = new Core({ databasePath, scenario, agent, onEvent: () => {}, record: (name, details) => name === "memory.checked" && codes.push(details!.reason!), memory: values.gaps ? { defaults: { backgroundTokens: tokenLimit }, reconcile: { tokensPerJob: tokenLimit, messages: 1, idleTime: 1000 } } : {} });
+const core = Core.start({ databasePath, scenario, agent, onEvent: () => {}, record: (name, details) => name === "memory.checked" && codes.push(details!.reason!), memory: values.gaps ? { defaults: { backgroundTokens: tokenLimit }, reconcile: { tokensPerJob: tokenLimit, messages: 1, idleTime: 1000 } } : {} });
 
 function check(what: string, isTrue: boolean) {
   console.log(`${isTrue ? "ok  " : "FAIL"} ${what}`);

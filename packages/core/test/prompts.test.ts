@@ -25,7 +25,7 @@ const places: PromptPlace[] = [octave, oes].flatMap((projectId): PromptPlace[] =
 
 function start() {
   const scenario = scenarios["busy-workspace"];
-  const core = new Core({ databasePath: databasePath(folder), scenario, agent: new ScriptedAgent({ script: scenario.script }), record: () => {}, onEvent: () => {} });
+  const core = Core.start({ databasePath: databasePath(folder), scenario, agent: new ScriptedAgent({ script: scenario.script }), record: () => {}, onEvent: () => {} });
   return {
     core,
     save: (place: PromptPlace, text: string) => core.handle({ type: "prompt.save", place, text }),

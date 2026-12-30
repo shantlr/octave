@@ -178,18 +178,27 @@ export class Worktrees {
     });
   }
 
-  /** For the start of the app. One blocked implementation does not hold up the others. */
-  async recoverAll(): Promise<WorktreeInspection[]> {
-    const inspections: WorktreeInspection[] = [];
-    for (const record of this.#records.all()) {
-      try {
-        inspections.push(await this.recover(record));
-      } catch (error) {
-        const issue = error instanceof WorktreeError ? { code: error.code, message: error.message } : { code: "unexpected" as const, message: "Octave could not check this checkout. Try again." };
-        inspections.push({ state: "blocked", binding: bindingOf(record), issue, writer: record.writer === null ? "none" : "unconfirmed", isLocked: false, head: null });
+  /** Everything that `recoverOne` can be asked about, oldest first. */
+  keys(): ImplementationKey[] {
+    return this.#records.all().map(({ repositoryId, implementationId }) => ({ repositoryId, implementationId }));
+  }
+
+  /**
+   * For the start of the app. A failure becomes the state of this one checkout. A look at one that is well needs no lock, so
+   * even a slow one keeps nobody else away from the repository.
+   */
+  async recoverOne(key: ImplementationKey): Promise<WorktreeInspection> {
+    const record = this.#find(key);
+    try {
+      if (record.state === "ready") {
+        const inspection = await this.#inspect(record);
+        if (inspection.state === "ready" && inspection.writer !== "unconfirmed") return inspection;
       }
+      return await this.recover(record);
+    } catch (error) {
+      const issue = error instanceof WorktreeError ? { code: error.code, message: error.message } : { code: "unexpected" as const, message: "Octave could not check this checkout. Try again." };
+      return { state: "blocked", binding: bindingOf(record), issue, writer: record.writer === null ? "none" : "unconfirmed", isLocked: false, head: null };
     }
-    return inspections;
   }
 
   /** The only way to work in a checkout. Refuses anything that is not ready, and a second writer. */

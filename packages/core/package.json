@@ -9,7 +9,8 @@
     "./image": "./src/review/image.ts",
     "./local-image": "./src/review/local-image.ts",
     "./ids": "./src/ids.ts",
-    "./scenarios": "./src/scenarios.ts"
+    "./scenarios": "./src/scenarios.ts",
+    "./startup": "./src/startup-stages.ts"
   },
   "dependencies": {
     "@octave/contracts": "workspace:*",
