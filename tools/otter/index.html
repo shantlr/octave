@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Otter Lab</title>
+<link rel="stylesheet" href="lab.css">
+<header><i></i><b>Otter Lab</b><small>Local preview &nbsp; / &nbsp; 01</small></header>
+<main>
+  <div class="row"><h1>Motion workbench</h1>
+    <button aria-pressed="false" id="ribbons">Washes</button>
+    <button aria-pressed="true" id="swim">Swim</button>
+    <button aria-pressed="false" id="idle">Idle</button>
+  </div>
+  <div class="layout">
+    <article>
+      <div class="stage"><canvas width="840" height="600" aria-label="Watercolor otter"></canvas></div>
+      <div class="row"><b>Octave</b><small>48 px</small><canvas id="mini" width="96" height="68"></canvas></div>
+    </article>
+    <aside>
+      <b>Inspect motion</b><small>Frame stepping</small>
+      <div class="row"><button id="prev">−1 frame</button><button id="next">+1 frame</button></div>
+      <button id="trail">Show face</button>
+      <button id="wet" hidden aria-pressed="false">Wet brush</button>
+      <label class="row"><small>Frame rate</small>
+        <select id="rate">
+          <option value="12">12 fps</option>
+          <option value="24">24 fps</option>
+          <option value="30">30 fps</option>
+          <option value="60" selected>60 fps</option>
+        </select>
+      </label>
+      <small id="fps"></small>
+    </aside>
+  </div>
+  <footer>
+    <button id="play">Pause</button><button id="restart">↺ Replay</button>
+    <input id="frame" aria-label="Frame" type="range" min="0" max="810" value="0">
+    <output>000 / 810</output>
+    <select aria-label="Speed" id="speed"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option></select>
+  </footer>
+  <p>Drag the timeline to pause on a pose. In Washes, turn on Wet brush for softer edges. Select Idle and scrub to frame 0 for the resting pose.</p>
+</main>
+<script type="module" src="lab.js"></script>
+</html>

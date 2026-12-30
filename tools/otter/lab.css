@@ -1,0 +1,35 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #111116; color: #efeff6; font: 14px system-ui; color-scheme: dark }
+header, footer, .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+header { padding: 18px 4%; border-bottom: 1px solid #303039 }
+header b { font-size: 16px }
+i { background: linear-gradient(130deg,#ffe4a3,#ef87df,#733cea); width: 22px; height: 22px; border-radius: 60% 35%; transform: rotate(22deg) }
+small { color: #aaa9ba; font-size: 12px }
+header small { margin-left: auto }
+main { max-width: 1250px; margin: auto; padding: 3% 4% }
+h1 { font-size: 24px; letter-spacing: -.7px; margin: 0 auto 0 0; font-weight: 550 }
+button, select { background: #25252e; border: 1px solid #393944; border-radius: 8px; color: inherit; padding: 9px 13px; font: inherit; cursor: pointer }
+button:disabled { opacity: .55; cursor: default }
+button:where(:enabled):hover, select:hover { background: #383747 }
+button[aria-pressed=true], #play, aside .row button:active { background: #d2beff; color: #24163b; border-color: transparent }
+aside .row button { touch-action: none; user-select: none; -webkit-touch-callout: none }
+.layout { display: grid; gap: 16px; margin: 22px 0 16px; grid-template-columns: minmax(0,1fr) 240px }
+article, aside, footer { border-radius: 16px; border: 1px solid #32323d; background: #1a1a21; overflow: hidden }
+article { display: flex; flex-direction: column }
+article .row { justify-content: space-between; padding: 15px }
+.stage { display: grid; place-items: center; flex: 1; background: radial-gradient(ellipse,#383052,#1e1b2b 75%); min-height: 320px }
+canvas { width: 90%; max-width: 640px; display: block }
+#mini { width: 48px }
+aside { padding: 20px; display: flex; flex-direction: column; gap: 16px }
+footer { padding: 18px }
+input { accent-color: #cbb3ff; flex: 1; min-width: 80px }
+output { font: 12px monospace; color: #c5bdde }
+p { color: #9997ab; font-size: 12px; line-height: 1.6 }
+@media(max-width:740px) {
+  .layout { grid-template-columns: 1fr }
+  .stage { min-height: 190px }
+  aside { flex-direction: row; flex-wrap: wrap; align-items: center }
+  h1 { width: 100% }
+}
+
+main:has(#ribbons[aria-pressed=true]) .stage { background: #fcf8f2 }
