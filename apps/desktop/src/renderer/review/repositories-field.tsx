@@ -36,7 +36,7 @@ export function RepositoriesField({ repositories, onChange }: { repositories: Re
                 <small>{path}</small>
               </span>
               <button type="button" className="quiet" aria-label={`Remove repository ${name}`} title="Remove from this project. The folder stays as it is." onClick={() => onChange(repositories.filter((other) => other.path !== path))}>
-                <Icon name="close" />
+                <Icon name="close" small />
               </button>
               {id === undefined ? (
                 <small className="delivery">Save first. Then you can choose here how finished work is merged.</small>

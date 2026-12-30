@@ -157,7 +157,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
   }} pickers>
     <header>
       <strong>Handoff</strong>
-      {repositoryName && <small title={"New worktree from " + repositoryName}><svg width="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="4" r="2"/><path d="M5 6v8M15 6c0 7-10 2-10 8"/></svg>{repositoryName}</small>}
+      {repositoryName && <small title={"New worktree from " + repositoryName}><Icon name="repository" />{repositoryName}</small>}
       {!busy && !editing && <button ref={pen} className="quiet" title="Edit brief" aria-label="Edit brief" disabled={locked} onClick={() => {
         startedFrom.current = brief.agentVersion;
         edit(documentText(brief));

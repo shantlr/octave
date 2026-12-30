@@ -1,8 +1,7 @@
 import { thinkingLevelsFor, type AgentCatalog, type AgentSelection, type ModelRef } from "@octave/contracts";
+import { Icon } from "../controls.tsx";
 import { ModelPicker } from "../model-picker.tsx";
 import { Select } from "../select.tsx";
-
-const icon = (path: string) => <svg aria-hidden width="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round"><path d={path} /></svg>;
 
 export function Settings({ catalog, pins, agent, disabled, choose, auto, permissions }: {
   catalog: AgentCatalog; pins: ModelRef[]; agent: AgentSelection | null; disabled: boolean; choose: (agent: AgentSelection) => void;
@@ -15,7 +14,7 @@ export function Settings({ catalog, pins, agent, disabled, choose, auto, permiss
     <ModelPicker
       label="Implementation model"
       shortcut
-      icon={icon("M10 2l8 4.5v7L10 18l-8-4.5v-7zM2 6.5l8 4.5 8-4.5M10 11v7")}
+      icon={<Icon name="agents" />}
       catalog={catalog}
       pins={pins}
       value={agent}
@@ -24,7 +23,7 @@ export function Settings({ catalog, pins, agent, disabled, choose, auto, permiss
     />
     {agent && levels.length > 0 && <Select
       label="Thinking"
-      compact={{ icon: icon("M4 16v-4M10 16V8M16 16V4"), text: level?.name ?? "Default" }}
+      compact={{ icon: <Icon name="level" />, text: level?.name ?? "Default" }}
       disabled={disabled}
       value={agent.thinkingId ?? ""}
       options={[{ value: "", label: "Default" }, ...levels.map(({ id, name }) => ({ value: id, label: name }))]}
@@ -32,7 +31,7 @@ export function Settings({ catalog, pins, agent, disabled, choose, auto, permiss
     />}
     <Select
       label="Project permissions"
-      compact={{ icon: icon("M10 2l7 3v5q0 5-7 8-7-3-7-8V5z") }}
+      compact={{ icon: <Icon name="shield" /> }}
       showDescriptions
       disabled={disabled}
       value={auto ? "auto" : "ask"}

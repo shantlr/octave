@@ -120,7 +120,7 @@ function Palette({ revision, label, control, disabled }: Omit<PaletteProps, "fra
             put();
           }}
         >
-          <span aria-hidden>⠿</span>
+          <Icon name="grip" />
         </button>
         <strong>Tweaks</strong>
         <button type="button" className="quiet tweaks-fold" title={isCollapsed ? "Expand tweaks" : "Collapse tweaks"} aria-label={isCollapsed ? "Expand tweaks" : "Collapse tweaks"} aria-expanded={!isCollapsed} aria-controls={groupsId} onClick={toggle}>
@@ -142,7 +142,7 @@ function Palette({ revision, label, control, disabled }: Omit<PaletteProps, "fra
 function Reset({ name, disabled, reset }: { name: string; disabled: boolean; reset: () => void }) {
   return (
     <button type="button" className="tweak-reset" title={`Reset ${name}`} aria-label={`Reset ${name}`} disabled={disabled} onClick={reset}>
-      ↺
+      <Icon name="undo" />
     </button>
   );
 }
@@ -165,14 +165,14 @@ function Part({ view, revision, label, control, disabled }: Omit<PaletteProps, "
         <small role="status">
           {isCommitted && (
             <>
-              <Icon name="check" /> Committed
+              <Icon name="check" small /> Committed
             </>
           )}
         </small>
         {!isCommitted && (
           <>
             <button type="button" className="tweak-rethink" aria-label={isRethought ? undefined : `Rethink ${part.name}`} disabled={isOff} aria-disabled={isRethought} title="Tell the agent that this still misses the mark" onClick={() => control.send(revision, label, "rethink", part)}>
-              {sending === "rethink" ? "Sending…" : isRethought ? "Rethink sent ✓" : "Rethink"}
+              {sending === "rethink" ? "Sending…" : isRethought ? <>Rethink sent <Icon name="check" small /></> : "Rethink"}
             </button>
             <button type="button" className="tweak-commit" aria-label={`Commit ${part.name} and send`} disabled={isOff} title="Settle this part and tell the agent" onClick={() => control.send(revision, label, "commit", part)}>
               {sending === "commit" ? "Sending…" : "Commit & send"}

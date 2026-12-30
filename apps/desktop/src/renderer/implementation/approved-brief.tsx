@@ -33,7 +33,7 @@ export function ApprovedBrief({ discussionId, scope, planning, panes, onFold, on
   return (
     <section className="approved-brief" aria-label="Implementation brief">
       <div className="approved-brief-head">
-        <Icon name="check" />
+        <Icon name="check" small />
         <h2>Approved brief</h2>
         <small>Ready {scope.number}</small>
         <CopyButton text={scope.markdown} label="Copy brief" />
@@ -47,7 +47,7 @@ export function ApprovedBrief({ discussionId, scope, planning, panes, onFold, on
       </div>}
       {planning && (
         <div className="approved-brief-origin">
-          <Icon name="comment" />
+          <Icon name="discussion" small />
           <span title={planning.title}>Planned in “{planning.title}”</span>
           <button type="button" className="quiet" title="Open the planning discussion" onClick={() => onPlanning(planning.id)}>
             Open <span aria-hidden>↗</span>
@@ -95,7 +95,7 @@ function Fold({ children }: { children?: ReactNode }) {
           onFold(part.current!, button.current!);
         }}
       >
-        {isOpen ? "Show less" : "Read full brief"} <Icon name="down" />
+        {isOpen ? "Show less" : "Read full brief"} <Icon name="down" small />
       </button>
     </>
   );
@@ -137,7 +137,7 @@ function Mockup({ discussionId, scope: { revisionId, number }, label, designId, 
             else panes.show(discussionId, { type: "mockup", brief: { revisionId, number, designId } });
           }}
         >
-          <Icon name="mockup" /> <span>{designId && label + " · "}{mockup.title}</span>
+          <Icon name="studio" /> <span>{designId && label + " · "}{mockup.title}</span>
         </button>
       )}
     </>

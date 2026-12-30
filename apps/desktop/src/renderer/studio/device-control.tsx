@@ -27,7 +27,7 @@ export function DeviceControl({ discussionId, control, disabled }: DeviceControl
   return (
     <>
       <div className="phone-tools" role="group" aria-label="Device and frame">
-        <Menu label={`Device, ${current.name}`} className="outline" icon={<><b>{current.name}</b><Icon name="down" /></>}>
+        <Menu label={`Device, ${current.name}`} className="outline" icon={<><b>{current.name}</b><Icon name="down" small /></>}>
           <div ref={list} className="devices" tabIndex={-1}>
             {phoneSizes.length > 0 && (
               <div role="group" aria-label="Saved sizes">
@@ -42,7 +42,7 @@ export function DeviceControl({ discussionId, control, disabled }: DeviceControl
                         event.stopPropagation();
                         list.current!.focus({ preventScroll: true });
                         void control.removePhoneSize(discussionId, size.id);
-                      }}><Icon name="close" /></button>
+                      }}><Icon name="close" small /></button>
                     </div>
                   );
                 })}

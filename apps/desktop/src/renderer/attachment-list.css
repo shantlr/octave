@@ -21,7 +21,6 @@
 .attachment-image .remove::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; }
 .attachment-image .remove:hover:enabled { background: var(--accent); }
 .attachment-image .remove:disabled { background: var(--sub); opacity: 1; }
-.attachment-image .remove svg { width: 12px; height: 12px; }
 .bubble .attachment-list { gap: 8px; margin: 0; }
 .bubble .attachment-list > div:nth-child(n) { max-height: none; margin: 0; padding: 0; overflow: visible; }
 .bubble .attachment-list .images { gap: 8px; }

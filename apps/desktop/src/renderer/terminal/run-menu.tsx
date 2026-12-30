@@ -1,6 +1,7 @@
 import type { CommandSummary, TerminalPlace } from "@octave/contracts/terminal";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { Icon } from "../controls.tsx";
 import { Popover } from "../ui/popover.tsx";
 import { addCommand, editCommand, loadCommands, runCommand, tabsOf, useTerminalStore } from "./store.ts";
 
@@ -129,7 +130,7 @@ function Commands({ place, placeholder, onChoose, onAdd, onEdit }: { place: Term
         {all && found.length === 0 && <p>{all.length === 0 ? "No command is saved yet." : "No command found."}</p>}
       </div>
       <button type="button" className="item add" onClick={onAdd}>
-        + Add command…
+        <Icon name="plus" /> Add command…
       </button>
     </>
   );

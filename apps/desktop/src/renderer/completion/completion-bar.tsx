@@ -251,7 +251,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
                 )
               }
             >
-              {check?.sent ? "✓ Prompt sent" : check ? "Sending…" : "Ask agent to check"}
+              {check?.sent ? <><Icon name="check" small /> Prompt sent</> : check ? "Sending…" : "Ask agent to check"}
             </button>
           )}
         </div>

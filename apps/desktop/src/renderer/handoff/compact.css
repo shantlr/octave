@@ -42,7 +42,6 @@
 .compact-brief footer .select { border-radius: 7px; padding: 8px 6px; line-height: 1.55; color: #464962; }
 .compact-brief footer .select span { max-width: 136px; }
 .compact-brief footer .select svg { color: inherit; }
-.compact-brief footer .select svg:last-of-type { width: 12px; }
 .loading-brief { padding: 6px 0; }
 .loading-brief i { display: block; height: 10px; border-radius: 5px; background: #e8e9f3; }
 .loading-brief i + i { margin-top: 12px; }

@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "../controls.tsx";
 import { toggleReply } from "./selected-replies.ts";
 import "./quick-replies.css";
 
@@ -33,6 +34,7 @@ export function QuickReplies({ slot, choices, selected, disabled, onKeyDown, onS
       <div className="quick-replies-choices">
         {choices.map((label) => (
           <button type="button" key={label} aria-pressed={selected.includes(label)} disabled={disabled} onClick={() => onSelect(toggleReply(selected, choices, label))}>
+            <span>{selected.includes(label) && <Icon name="check" small />}</span>
             {label}
           </button>
         ))}
@@ -50,6 +52,7 @@ export function SelectedReplies({ labels, disabled, onKeyDown, onRemove }: { lab
       {labels.map((label) => (
         <button type="button" key={label} aria-label={`Remove ${label}`} disabled={disabled} onClick={() => onRemove(label)}>
           {label}
+          <Icon name="close" small />
         </button>
       ))}
     </div>

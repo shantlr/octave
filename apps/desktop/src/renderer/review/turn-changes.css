@@ -1,7 +1,6 @@
 .turn-changes { display: flex; align-items: center; gap: 9px; width: fit-content; max-width: 100%; margin-top: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 13px; font-weight: 500; line-height: 1.2; white-space: nowrap; transition: background-color 130ms ease-out, border-color 130ms ease-out, color 130ms ease-out; }
 .turn-changes:hover { background: var(--bubble); }
 .turn-changes[aria-pressed="true"] { background: #f3f1ff; border-color: #cfc8f6; color: var(--accent); }
-.turn-changes svg:last-child { width: 11px; height: 11px; }
 .line-totals { display: inline-flex; gap: 8px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .line-totals ins { color: #13804d; text-decoration: none; }
 .line-totals del { color: #bf414a; text-decoration: none; }

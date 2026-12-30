@@ -161,7 +161,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
         onClick={() => choose(options[index])}
       >
         <span>{option.label}{showDescriptions && option.description && <small>{option.description}</small>}</span>
-        {option.value === value && <Icon name="check" />}
+        {option.value === value && <Icon name="check" small />}
       </div>
     );
   };
@@ -189,7 +189,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
         {compact?.icon}
         <span>{compact?.text ?? options.find((option) => option.value === value)?.label}</span>
         {hint && <kbd aria-hidden>{hint}</kbd>}
-        <Icon name="down" />
+        <Icon name="down" small />
       </button>
       <Popover
         id={`${id}-list`}

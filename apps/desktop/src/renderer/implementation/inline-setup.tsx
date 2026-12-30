@@ -73,7 +73,7 @@ export function StartingBranch({ choice: { repository, look, base, branch, choos
   if (!repository || look?.status === "rejected" || base?.branches.length === 0) return null;
   return (
     <span className="starting-branch" title="Starting branch for a separate worktree">
-      <Icon name="branch" />
+      <Icon name="branch" small />
       <Select
         label="Starting branch"
         compact={{}}

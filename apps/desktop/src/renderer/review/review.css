@@ -18,14 +18,12 @@
 .review .origin-discussion small { font-size: 12px; color: var(--sub); }
 .review .origin-discussion strong { font-size: 16px; letter-spacing: -.3px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review header .select.compact { margin-left: auto; flex: none; max-width: 42%; height: 28px; gap: 7px; color: var(--sub); font-size: 13px; font-weight: 550; }
-.review .select svg:last-of-type { width: 13px; }
 .review > .head, .review .report { flex: none; padding: 0 15px 8px; font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review > .head { border-bottom: 1px solid var(--line); }
 .review .report:empty { display: none; }
 
 .review .toolbar { flex: none; min-height: 48px; display: flex; align-items: center; gap: 7px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
 .review .files-button { height: 30px; gap: 7px; padding: 0 8px; font-size: 13px; font-weight: 560; color: var(--ink); white-space: nowrap; }
-.review .files-button svg { width: 15px; height: 15px; }
 .review .files-button[aria-expanded="true"] { background: var(--side); }
 .review .views { display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--side); }
 .review .views button { height: 26px; padding: 0 11px; border-radius: 7px; font-size: 13px; color: var(--sub); white-space: nowrap; }
@@ -56,10 +54,9 @@
 .review .folder { color: #454962; font-weight: 550; }
 .review .folder small { margin-left: auto; padding-right: 2px; font-weight: 400; color: var(--sub); }
 .review .folder span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.review .folder svg:first-child { width: 12px; color: var(--sub); transition: transform 180ms ease-out; }
+.review .folder svg:first-child { color: var(--sub); transition: transform 180ms ease-out; }
 .review .folder[aria-expanded="false"] svg:first-child { transform: rotate(-90deg); }
-.review .folder svg + svg { width: 14px; height: 14px; color: #8187a3; transition: width 160ms ease-out, opacity 120ms, margin-right 160ms ease-out; }
-.review .folder svg + svg path { fill: #e2e5f4; }
+.review .folder svg + svg { width: 13px; color: #8187a3; transition: width 160ms ease-out, opacity 120ms, margin-right 160ms ease-out; }
 @container (max-width: 200px) {
   .review .folder svg + svg { width: 0; opacity: 0; margin-right: calc(-1 * var(--gap)); }
 }
@@ -72,8 +69,7 @@
 /* The browser skips the rows that are out of view. Each change of the width would otherwise lay out every file. */
 .review .file-row { position: relative; content-visibility: auto; contain-intrinsic-block-size: var(--row); }
 .review .tree .file { padding-left: calc(5px + var(--indent)); font-size: 12px; }
-.review .file-row .file > svg { width: 15px; height: 15px; color: #9397ad; }
-.review .tree :is(.file, .folder) svg path, .review .files-button svg path { stroke-width: 1.2; }
+.review .file-row .file > svg { color: #9397ad; }
 .review .file-row .file[aria-current="true"] > svg { color: inherit; }
 .review .tree .round-checkbox { position: absolute; z-index: 1; inset: 0 auto 0 var(--indent); width: 25px; padding: 0; justify-content: center; opacity: 0; transition: none; }
 .review .file-row:is(:hover, :focus-within) .round-checkbox,
@@ -91,7 +87,6 @@
 .review .file .letter { flex: none; width: 12px; text-align: center; font: 600 11px ui-monospace, Menlo, monospace; color: var(--sub); }
 .review .file .letter[data-status="new"] { color: #1c7a4b; }
 .review .file .letter[data-status="deleted"] { color: #ae3c53; }
-.review .file svg { width: 13px; height: 13px; }
 .review .comment-count { flex: none; display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--accent); }
 .review .stale { font-size: 11px; font-weight: 550; line-height: 1.25; color: var(--warning); }
 @container (max-width: 200px) {

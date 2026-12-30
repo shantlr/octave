@@ -51,7 +51,7 @@ export function BranchFilter({ branches, value, onChange }: { branches: CommitBr
     const index = options.indexOf(branch);
     return (
       <div key={branch?.ref ?? ""} id={`${id}-${index}`} role="option" aria-selected={(branch?.ref ?? null) === value} data-active={index === current || undefined} title={branch?.name} onPointerMove={() => setActive(index)} onClick={() => choose(branch)}>
-        <Icon name="check" />
+        <Icon name="check" small />
         <span>{branch?.name ?? all}</span>
       </div>
     );
@@ -62,7 +62,7 @@ export function BranchFilter({ branches, value, onChange }: { branches: CommitBr
       <button type="button" className="branch-trigger" aria-label="Choose branch" aria-haspopup="listbox" aria-expanded={isOpen} title={chosenName} popoverTarget={id}>
         <Icon name="branch" />
         <span>{chosenName}</span>
-        <Icon name="down" />
+        <Icon name="down" small />
       </button>
       <Popover
         id={id}

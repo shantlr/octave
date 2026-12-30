@@ -16,13 +16,13 @@ export function DesignCommentChips({ comments, revisions, control, disabled }: {
           disabled={disabled || isGone}
           onClick={() => void control.comments.reveal(comment)}
         >
-          <Icon name="comment" />
+          <Icon name="comment" small />
           <span>
             <b>{place}</b> {comment.text}
           </span>
         </button>
         <button type="button" aria-label={`Remove comment on ${place}: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => void control.comments.remove(comment)}>
-          <Icon name="close" />
+          <Icon name="close" small />
         </button>
       </li>
     );

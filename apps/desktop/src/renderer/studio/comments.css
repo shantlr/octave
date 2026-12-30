@@ -15,7 +15,8 @@
 .comment-surface[data-drawing] { cursor: crosshair; }
 .comment-ink { fill: none; stroke: #7055dc; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .comment-targets { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; max-height: 90px; overflow: auto; }
-.comment-targets button { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 14px; font-weight: 550; color: #6144be; background: #f2efff; padding: 5px 8px; border-radius: 7px; }
+.comment-targets button { max-width: 100%; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; line-height: 14px; font-weight: 550; color: #6144be; background: #f2efff; padding: 5px 8px; border-radius: 7px; }
+.comment-targets span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .comment-targets button:hover { background: #e6e1ff; }
 .comment-trail { position: absolute; max-width: calc(100% - 12px); height: 26px; padding: 0 9px; display: flex; align-items: center; border-radius: 7px; pointer-events: none; white-space: nowrap; color: #fff; background: #2b2746f0; box-shadow: 0 2px 8px #21194c33; }
 .preview .comment-trail { margin: 0; font-size: 12px; color: #d5d1ee; }
@@ -39,7 +40,6 @@
 .comment-thread { margin-bottom: 12px; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; color: var(--sub); }
 .comment-thread .select.compact { max-width: 100%; padding: 5px 7px; gap: 4px; border-radius: 7px; font-size: 12px; font-weight: 550; color: #624ac8; background: #f0edff; }
 .comment-thread .select.compact:is(:hover:enabled, [aria-expanded="true"]) { background: #e6e1ff; }
-.comment-thread .select svg { flex: none; width: 13px; color: inherit; }
 .comment-thread .options { font-size: 13px; }
 .preview .comment-note [role="alert"] { margin: 0 0 8px; font-size: 12px; color: var(--warning); }
 .preview .comment-thread + [role="alert"] { margin-top: -4px; }
@@ -51,7 +51,7 @@
 .comments .design-chip { max-width: 320px; }
 .sent-selection { display: flex; align-items: center; gap: 6px; }
 .sent-selection { font-size: 12px; color: var(--sub); }
-.sent-selection svg { flex: none; width: 14px; height: 14px; color: var(--accent); }
+.sent-selection svg { flex: none; color: var(--accent); }
 .sent-selection span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.design-chip, .sent-selection) b { margin-right: 4px; font-weight: 650; color: var(--accent); }
 

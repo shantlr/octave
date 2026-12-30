@@ -117,14 +117,14 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
     await expect(page.getByRole("form", { name: "Project settings" })).toBeVisible();
     await expect(field(page, "Default model")).toHaveText("DetailedGlobal");
     await chooseModel(page, "Default model", "Sample without options");
-    await expect(page.getByText("✓ Saved")).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await octave.screenshot("06-project-settings");
     await rows(octave, "Octave").first().click();
     await expect(field(page, "Model for this discussion")).toHaveText("Sample without options");
     await menu(octave, "Octave menu", "Project settings")();
     await expect(page.getByRole("form", { name: "Project settings" })).toBeVisible();
     await chooseModel(page, "Default model", "Global default · Detailed");
-    await expect(page.getByText("✓ Saved")).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await rows(octave, "Octave").first().click();
     await expect(field(page, "Model for this discussion")).toHaveText("Detailed");
   });
@@ -2649,7 +2649,7 @@ test("project settings apply independently across navigation and retry", async (
   await expect(page.getByRole("alert")).toContainText("project color");
   await octave.screenshot("project-retry");
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText("✓ Saved")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   if (process.env["OCTAVE_SCREENSHOTS"]) await page.screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], "project-saved.png") });
   await octave.quit();
   const again = await lab.open("instant");

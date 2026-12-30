@@ -1,5 +1,6 @@
 import type { DesignRevision } from "@octave/contracts";
 import { useId, useRef, useState } from "react";
+import { Icon } from "../controls.tsx";
 import { Preview } from "../studio/preview.tsx";
 import type { Designs } from "../studio/studio-state.ts";
 import { useFrameEscape } from "../studio/use-frame-escape.ts";
@@ -43,7 +44,7 @@ export function MockupNotice({ designs, revisions, isMentioned, disabled, choice
   const isOne = revisions.length === 1;
   return (
     <section className="mockup-notice" aria-label="Mockup inclusion" data-included={missing.length === 0 || undefined}>
-      <b aria-live="polite">{noticeTitle({ included: labels(revisions.filter(isIncluded)), missing: labels(missing), isMentioned })}</b>
+      <b aria-live="polite">{missing.length < revisions.length && <Icon name="check" small />} {noticeTitle({ included: labels(revisions.filter(isIncluded)), missing: labels(missing), isMentioned })}</b>
       <ul>
         {revisions.map((revision) => {
           const label = designs.label(revision);

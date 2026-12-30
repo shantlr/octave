@@ -265,7 +265,7 @@ test("Done and the save shortcut finish only saved ideas", async ({ lab }) => {
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(note(octave)).toHaveCount(0);
   const first = rows(octave).first();
-  await expect(first).toContainText("✓ Saved");
+  await expect(first).toContainText("Saved");
   await expect(first.getByRole("button")).toBeFocused();
   await first.getByRole("button").click();
   await expect(note(octave)).toHaveValue("n\nNext season");

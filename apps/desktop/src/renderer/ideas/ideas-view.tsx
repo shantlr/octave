@@ -168,10 +168,10 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
                   if (!item) return (
                     <li key={openId} className="idea-draft">
                       <button className="idea-expand" aria-expanded onClick={() => setOpen(undefined)}>
-                        <Icon name="disclosure" />
+                        <Icon name="disclosure" small />
                         <span>
                           <b>{draft?.text.trim() ? ideaTitle(draft.text) : "New idea"}</b>
-                          <small><Icon name="pen" />Personal note</small>
+                          <small><Icon name="pen" small />Personal note</small>
                         </span>
                         <small>Today</small>
                       </button>
@@ -189,13 +189,13 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
                           setSavedId(undefined);
                           setOpen(expanded ? undefined : item.id);
                         }}>
-                          <Icon name="disclosure" />
+                          <Icon name="disclosure" small />
                           <span>
                             <b>{ideaTitle(item.text)}</b>
                             {!expanded && preview && <span>{preview}</span>}
-                            <small><Icon name={item.sources.length ? "comment" : "pen"} />{describeOrigin(item, workspace)}</small>
+                            <small><Icon name={item.sources.length ? "discussion" : "pen"} small />{describeOrigin(item, workspace)}</small>
                           </span>
-                          {savedId === item.id ? <small role="status">✓ Saved</small> : <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toDateString() === new Date().toDateString() ? "Today" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time>}
+                          {savedId === item.id ? <small role="status"><Icon name="check" small /> Saved</small> : <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toDateString() === new Date().toDateString() ? "Today" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time>}
                         </button>
                       </div>
                       {expanded && editor}

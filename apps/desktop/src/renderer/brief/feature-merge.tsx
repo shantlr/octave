@@ -1,6 +1,6 @@
 import { branchNameOf, planProgress, type FeatureBranch } from "@octave/contracts";
 import { useState } from "react";
-import { Dialog } from "../controls.tsx";
+import { Dialog, Icon } from "../controls.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { countDrafts, type PlanRow } from "./plan-words.ts";
 
@@ -37,7 +37,7 @@ export function FeatureMerge({ feature, rows, disabled }: { feature: FeatureBran
         <button type="button" className="outline" autoFocus onClick={() => setIsAsking(false)}>Cancel</button>
         <SubmitButton type="button" disabled={disabled} onClick={() => void merge()}>Confirm merge</SubmitButton>
       </> : <>
-        <span className="feature-name" title={name}><BranchIcon /> <code>{name}</code></span>
+        <span className="feature-name" title={name}><Icon name="branch" small /> <code>{name}</code></span>
         <small role="status">{isDone ? "Merged into main" : isMerging ? "Merging into main…" : `${merged.length} of ${rows.length} merged`}</small>
         {canMerge && !isDone && <><span className="push" /><button type="button" className="primary" disabled={disabled || isMerging} onClick={() => setIsAsking(true)}>Merge into main</button></>}
       </>}
@@ -64,5 +64,3 @@ function MergeWithDrafts({ name, drafts, disabled, onClose, onConfirm }: { name:
     </form>
   </Dialog>;
 }
-
-const BranchIcon = () => <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><circle cx="5" cy="4" r="2" /><circle cx="5" cy="16" r="2" /><circle cx="15" cy="4" r="2" /><path d="M5 6v8M15 6c0 7-10 2-10 8" /></svg>;

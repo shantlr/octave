@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { OpenBriefs } from "./brief/open-briefs.tsx";
 import { openBriefs } from "./brief/progress.ts";
 import { planBulkClose, type BulkClosePlan } from "./bulk-close.ts";
-import { Checkbox, Dialog } from "./controls.tsx";
+import { Checkbox, Dialog, Icon } from "./controls.tsx";
 import { sessionStatus } from "./session-status.ts";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
@@ -56,7 +56,7 @@ export function BulkCloseDialog({ selected, stopped, onCancel, onConfirm }: {
             {isPartial ? `Include ${included.size} of ${idle.length} children` : `Include ${idle.length} child ${sessions(idle.length)}`}
           </label>
           <button className="bulk-review" aria-expanded={reviewing} aria-controls={groupsId} onClick={() => setReviewing(!reviewing)}>
-            {reviewing ? "Hide" : "Review"} <span aria-hidden="true">{reviewing ? "▴" : "▾"}</span>
+            {reviewing ? "Hide" : "Review"} <Icon name="down" small />
           </button>
         </div>
         <div id={groupsId} className="bulk-groups" hidden={!reviewing}>

@@ -42,7 +42,7 @@
 .card-actions { height: 30px; margin: 5px 2px 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .canvas-card .outline { flex: none; justify-content: center; height: 29px; padding: 0 7px; font-size: 12px; }
 .canvas-card .shared { flex: none; padding: 4px; border-radius: 6px; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--accent); background: #efeefe; }
-.approval { height: 29px; min-width: 0; padding: 0 8px; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; color: #fff; background: var(--accent); }
+.approval { height: 29px; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; color: #fff; background: var(--accent); }
 .approval:hover:enabled { background: #49379a; }
 .approval.approved { color: var(--accent); background: #efecff; }
 .approval.approved:hover:enabled { background: #e6e2fc; }

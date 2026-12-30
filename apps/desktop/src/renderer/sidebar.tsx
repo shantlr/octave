@@ -122,7 +122,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
           </div>
         </div>
         <button ref={newButton} className="new-discussion" aria-keyshortcuts={ariaKeys(newDiscussion)} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
-          <span><span aria-hidden>＋</span> New discussion</span> <small aria-hidden="true">{shortcut}</small>
+          <span><Icon name="plus" /> New discussion</span> <small aria-hidden="true">{shortcut}</small>
         </button>
         <div className="projects-heading">
           Projects
@@ -139,7 +139,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
               <section key={project.id} aria-label={project.name}>
                 <div className="project-heading">
                   <button className="project-toggle" aria-label={`Toggle ${project.name}`} aria-expanded={!collapsedProjects[project.id]} onClick={() => setCollapsedProjects(previous => ({ ...previous, [project.id]: !previous[project.id] }))}>
-                    <Icon name="disclosure" />
+                    <Icon name="disclosure" small />
                   </button>
                   <button className="project-link" aria-current={page === "project" && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
                     <Tile {...project} />
@@ -268,15 +268,15 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
   return (
     <>
       {ring && <ActivityRing status={status} selected={selected} />}
-      {implementation && <Icon name="implementation" />}
-      {!implementation && collapsed === undefined && <span className="discussion-marker"><Icon name="discussion" /></span>}
+      {implementation && <Icon name="implementation" small />}
+      {!implementation && collapsed === undefined && <span className="discussion-marker"><Icon name="discussion" small /></span>}
       <span className="title" title={discussion.title}>{discussion.title}</span>
       <TerminalSign discussionIds={terminals} />
       {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
         <small data-status={label} aria-hidden={foldedStatus} {...(merged && { role: "img", "aria-label": merged, title: merged })}>
-          {label === "Working" && <><Icon name="working" /><span className="working-text">Working</span></>}
+          {label === "Working" && <><Icon name="working" small /><span className="working-text">Working</span></>}
           {agentId && <WorkingAgent id={agentId} />}
-          {label === "Merged" && <Icon name="merged" />}
+          {label === "Merged" && <Icon name="check" small />}
           {check ? <Elapsed check={check} /> : count ? `${count.merged}/${count.total}` : label !== "Working" && label}
         </small>
       )}

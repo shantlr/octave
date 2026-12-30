@@ -6,7 +6,7 @@
 .update-status p { font-size: 13px; color: var(--sub); overflow-wrap: anywhere; }
 .update-icon { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: var(--bubble); color: var(--accent); }
 .update-icon svg { width: 23px; height: 23px; }
-.update-icon path { stroke-width: 1.17; }
+.update-icon path { stroke-width: 1.68px; }
 .update-status[data-failed] .update-icon { color: var(--warning); }
 .update-versions { position: relative; margin: 17px 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 25px; color: var(--sub); }
 /* The line runs along the border below the status. */
@@ -34,7 +34,7 @@
 .update-notice:focus-visible { outline-offset: -2px; }
 .update-line { display: flex; align-items: center; gap: 6px; }
 .update-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.update-line svg { width: 13px; height: 13px; color: var(--accent); }
+.update-line svg { color: var(--accent); }
 .update-line b { margin-left: auto; font-weight: 600; }
 .update-notice[data-status="failed"], .update-notice[data-status="failed"] svg { color: var(--warning); }
 .update-notice .update-track { display: block; height: 3px; margin: 5px 0 0; background: #dfe1ee; }

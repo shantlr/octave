@@ -146,7 +146,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
               // The second click of a double click would take the first one back.
               onClick={({ detail }) => detail < 2 && void (isApproved ? control.organize(revision, "remove") : control.approve(revision))}
             >
-              {isApproved ? <><span><Icon name="check" />Approved</span><span>Remove approval</span></> : replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
+              {isApproved ? <><span><Icon name="check" small />Approved</span><span>Remove approval</span></> : replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
             </button>
           )}
           {/* The button names what it does, so this says what is. Always there, so that screen readers notice a change. */}

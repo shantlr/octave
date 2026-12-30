@@ -25,7 +25,7 @@ export function Approvals({ discussion, runId, control }: ApprovalsProps) {
         const label = designs.label(revision);
         return (
           <li key={approval.id}>
-            <Icon name="check" />
+            <Icon name="check" small />
             <span title={new Date(approval.createdAt).toLocaleString()}>
               You approved <strong>{label}</strong> · {revision.title}
             </span>

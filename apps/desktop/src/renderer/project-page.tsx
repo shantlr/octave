@@ -60,7 +60,7 @@ export function ProjectPage(props: Props) {
 
 function Saved({ at }: { at: number }) {
   const [visible, setVisible] = useState(() => Date.now() - at < 1600);
-  return visible ? <output onAnimationEnd={() => setVisible(false)}>✓ Saved</output> : null;
+  return visible ? <output onAnimationEnd={() => setVisible(false)}><Icon name="check" small /> Saved</output> : null;
 }
 
 function ProjectKnowledge({ id, version }: { id: string; version: number }) {
@@ -139,7 +139,7 @@ function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "
           {repositories.map((repo, index) => (
             <div className="project-repo" key={repo.path}>
               <div className="field">
-                <Icon name="code" />
+                <Icon name="repository" />
                 <input type="text" aria-label="Repository path" defaultValue={repo.path}
                   onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
                   onBlur={({ currentTarget }) => {

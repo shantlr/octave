@@ -44,7 +44,7 @@ export function Outcome({ discussionId, completion, disabled, children }: Outcom
     <section className="outcome" aria-label="Completion" data-state={status === "merged" ? (isBlocked ? "pending" : "done") : status}>
       <div>
         <strong role="status">
-          {status === "merged" && !isBlocked && <Icon name="check" />}
+          {status === "merged" && !isBlocked && <Icon name="check" small />}
           <span>{title}</span>
         </strong>
         {issue && <p>{issue.message}</p>}

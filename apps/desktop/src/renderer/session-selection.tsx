@@ -5,7 +5,7 @@ import { useRef, useState, type MouseEvent } from "react";
 import { isSelected, toggleSelected, type Parents } from "./session-families.ts";
 import type { BulkClosePlan } from "./bulk-close.ts";
 import { BulkCloseDialog } from "./bulk-close-dialog.tsx";
-import { DialogPresence } from "./controls.tsx";
+import { DialogPresence, Icon } from "./controls.tsx";
 import { closeSession } from "./session-close.tsx";
 import { isMac } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
@@ -108,7 +108,7 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
   const actions = count > 1 && (
     <div className="selection-actions">
       <button className="primary close-selected" disabled={stopped} onClick={request}>Close {count} sessions</button>
-      <button className="clear-selection" aria-label="Clear selection" title="Clear selection" onClick={clear}>×</button>
+      <button className="clear-selection" aria-label="Clear selection" title="Clear selection" onClick={clear}><Icon name="close" /></button>
     </div>
   );
   const footer = notice && <div role="status" className="close-notice">{notice}</div>;

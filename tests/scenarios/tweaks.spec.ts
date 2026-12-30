@@ -254,11 +254,11 @@ test("one part is committed and another one goes back to the agent, while the re
   await test.step("the agent works, and the next part reaches it as well", async () => {
     await slider(octave, "Status, Text size").fill("15");
     await inPalette(octave, "Rethink Status").click();
-    await expect(inPalette(octave, "Rethink sent ✓")).toBeVisible();
+    await expect(inPalette(octave, "Rethink sent")).toBeVisible();
     await expect.poll(async () => (await octave.page.evaluate((id) => (globalThis as unknown as Window).octave.getWorkspace().then(({ steers, entries }) => [...steers, ...entries].filter((item) => item.discussionId === id).map(({ text }) => text)), fixtureIds.diagnostics)).filter((text) => text.includes("Rethink “Status”"))).toHaveLength(1);
     await octave.screenshot("tweaks-8-rethink");
     // Only now a fade would have ended.
-    await expect(inPalette(octave, "Rethink sent ✓")).toHaveCSS("opacity", "1");
+    await expect(inPalette(octave, "Rethink sent")).toHaveCSS("opacity", "1");
     // It stays editable, and another attempt can be sent.
     await part(octave, "Status").getByRole("button", { name: "Dots" }).click();
     await expect(inPalette(octave, "Rethink Status")).toBeVisible();

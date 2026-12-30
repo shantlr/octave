@@ -2358,7 +2358,7 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
 
   await test.step("an approval changes the summary at once, and undoing it brings the reminder back", async () => {
     await notice.getByRole("button", { name: "Approve A1" }).click();
-    await expect(notice).toContainText("✓ A1 will be included");
+    await expect(notice).toContainText("A1 will be included");
     await expect(summary).toHaveText("Brief + 1 mockup");
     await expect(button(octave, "Approve & start")).toBeEnabled();
     await expect(handoff.getByText("Approved mockup")).toHaveCount(0);

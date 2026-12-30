@@ -17,7 +17,7 @@ export function designsToOffer(designs: Designs, brief: Parameters<typeof mentio
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
 export function noticeTitle({ included, missing, isMentioned }: { included: string[]; missing: string[]; isMentioned: boolean }) {
-  if (included.length > 0) return `✓ ${list.format(included)} will be included${missing.length > 0 ? `, but ${list.format(missing)} won’t be sent` : ""}`;
+  if (included.length > 0) return `${list.format(included)} will be included${missing.length > 0 ? `, but ${list.format(missing)} won’t be sent` : ""}`;
   if (isMentioned) return `${list.format(missing)} ${missing.length === 1 ? "is" : "are"} mentioned in the brief but won’t be sent`;
   return missing.length === 1 ? `${missing[0]} isn’t approved and won’t be sent` : `None of the ${missing.length} mockups in Studio will be sent`;
 }

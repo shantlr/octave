@@ -8,10 +8,9 @@
 .quick-replies-choices button, .selected-replies button { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 550; text-align: left; color: #5945b6; border-radius: 8px; overflow-wrap: anywhere; }
 .quick-replies-choices button { padding: 8px 13px; line-height: normal; background: white; border: 1px solid #d6d1ef; }
 .quick-replies-choices button:hover:enabled { background: #eeeffc; }
-.quick-replies-choices button::before { content: ""; flex: none; width: 14px; height: 14px; border: 1px solid #bbb4de; border-radius: 4px; font-size: 12px; line-height: 12px; text-align: center; }
+.quick-replies-choices span { flex: none; width: 14px; height: 14px; display: grid; place-items: center; border: 1px solid #bbb4de; border-radius: 4px; }
 .quick-replies-choices button[aria-pressed="true"] { background: #f3f1ff; border-color: #a79ade; }
-.quick-replies-choices button[aria-pressed="true"]::before { content: "✓" / ""; color: white; background: #5945b6; border-color: #5945b6; }
+.quick-replies-choices button[aria-pressed="true"] span { color: white; background: #5945b6; border-color: #5945b6; }
 .selected-replies { margin-bottom: 10px; }
 .selected-replies button { padding: 5px 9px; line-height: normal; background: #efedfb; }
 .selected-replies button:hover:enabled { background: var(--selected); }
-.selected-replies button::after { content: "×" / ""; font-size: 16px; line-height: 18px; }

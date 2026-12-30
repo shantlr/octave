@@ -1,5 +1,6 @@
 import type { SessionFile } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "./controls.tsx";
 
 export function Download({ file }: { file: SessionFile }) {
   const name = file.type === "attachment.load" ? file.name : file.path.split("/").at(-1);
@@ -20,7 +21,7 @@ export function Download({ file }: { file: SessionFile }) {
   return <>
     {status && <span className="download-status" role="status">{status}</span>}
     <button className="download" type="button" aria-label={`Download ${name}`} title={`Download ${name}`} disabled={busy} onClick={() => void save()}>
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+      <Icon name="download" />
     </button>
   </>;
 }

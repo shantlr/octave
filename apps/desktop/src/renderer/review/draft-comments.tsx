@@ -39,14 +39,14 @@ export function CodeCommentChips({ discussionId, comments, disabled, onOpen }: {
           disabled={disabled}
           onClick={() => onOpen(comment.id)}
         >
-          <Icon name="comment" />
+          <Icon name="comment" small />
           {state !== "current" && <b className="changed">Outdated</b>}
           <span>
             {place}: {comment.text}
           </span>
         </button>
         <button type="button" aria-label={`Remove comment on ${place}: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => void window.octave.review.removeComment(discussionId, comment.id).catch(() => {})}>
-          <Icon name="close" />
+          <Icon name="close" small />
         </button>
       </li>
     );

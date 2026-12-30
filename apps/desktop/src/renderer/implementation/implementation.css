@@ -64,7 +64,6 @@
 .preparation li span { flex: none; font-weight: 550; }
 .preparation li code { min-width: 0; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preparation i { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid #c9cae0; color: white; }
-.preparation i svg { width: 12px; height: 12px; }
 .preparation [data-state="done"] i { border-color: var(--accent); background: var(--accent); }
 .preparation [data-state="current"] i { border-color: var(--selected); border-top-color: var(--accent); animation: turning 900ms linear infinite; }
 .preparation [data-state="problem"] i { border-color: var(--warning); background: radial-gradient(var(--warning) 3px, transparent 3.5px); }

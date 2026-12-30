@@ -12,7 +12,6 @@
 }
 .quick-badge[data-permission=true] { background: #e8e5fc; color: var(--accent); }
 .quick-badge:is(:hover, [aria-expanded=true]) { box-shadow: 0 0 0 1px currentColor; }
-.quick-badge svg, .quick-panel svg { width: 13px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .quick-panel {
   position: fixed; inset: auto; margin: 0; background: var(--paper); color: var(--ink); width: min(310px,96vw);
   max-height: calc(100vh - 12px); overflow: auto; overflow-wrap: anywhere; padding: 16px; border-radius: 13px;
@@ -20,10 +19,10 @@
 }
 .quick-panel p { font-size: 13px; color: var(--sub); margin: 8px 0 15px; }
 .quick-panel p[role=alert] { color: var(--warning); }
-.quick-panel svg { color: #ad550f; width: 18px; height: 18px; }
+.quick-heading > svg { color: #ad550f; }
 .quick-panel code { display: block; white-space: pre-wrap; background: var(--side); padding: 8px; border-radius: 6px; margin-top: 8px; font-size: 12px; }
 .quick-heading, .quick-tools { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.quick-heading button { margin-left: auto; color: var(--sub); font-size: 18px; line-height: 1; }
+.quick-heading button { margin-left: auto; padding: 2px; display: grid; color: var(--sub); }
 .quick-heading button:hover { background: var(--bubble); }
 .quick-tools { justify-content: flex-end; }
 .quick-tools button { font-size: 13px; padding: 7px 12px; border: 1px solid var(--line); font-weight: 550; border-radius: 7px; }

@@ -45,9 +45,7 @@ export function LaunchRepositoryFields({ choice, projectId, brief = false, remot
         <AddRepository projectId={projectId} />
       ) : repositories.length === 1 && brief ? (
         <div className="launch-repository" title={repository!.path}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
-            <rect x="2" y="1" width="12" height="14" rx="2" /><path d="M2 12h12M5 4v5" />
-          </svg>
+          <Icon name="repository" />
           {repository!.name}
         </div>
       ) : repositories.length === 1 ? (

@@ -13,7 +13,7 @@
 .bubble.with-code { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .sent-comment { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
 .sent-comment figcaption { display: flex; align-items: center; gap: 7px; padding: 7px 12px; font-size: 12.5px; white-space: nowrap; }
-.sent-comment svg { width: 14px; height: 14px; color: var(--accent); }
+.sent-comment svg { color: var(--accent); }
 .sent-comment strong { flex: 0 1 auto; min-width: 40px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .sent-comment span { flex: 1 100 0; min-width: 0; color: var(--sub); overflow: hidden; text-overflow: ellipsis; }
 .sent-comment small { flex: none; font-size: 12px; color: var(--sub); }

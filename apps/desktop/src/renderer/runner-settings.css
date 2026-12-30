@@ -25,7 +25,6 @@
 .runner-settings .machine span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .runner-settings small { display: block; margin-top: 2px; }
 .runner-settings .machine i { background: #eff2f8; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: #37455f; }
-.runner-settings .machine svg { width: 20px; height: 20px; }
 .runner-settings .machine-state { color: var(--sub); font-size: 12px; font-weight: 550; white-space: nowrap; }
 .runner-settings .machine-state[data-connected=true] { color: #287453; }
 .runner-settings .machine-state::before { content: ''; display: inline-block; background: currentColor; border-radius: 50%; width: 7px; height: 7px; margin-right: 6px; vertical-align: 1px; }

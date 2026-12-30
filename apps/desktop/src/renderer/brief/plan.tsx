@@ -152,7 +152,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
             <h1>{node.title}</h1>
             <Markdown text={node.document} entryId={null} comments={undefined} before={marked === key ? before : undefined}/>
             <div className="plan-box" role="note" aria-label="Where this brief goes">{explainBrief(row, rows, plan, feature)}</div>
-            {pages.map(page => <DesignChoice key={page.id} revision={page} label={studio.label(page)} />)}
+            {pages.map(page => <DesignChoice key={page.id} revision={page} label={studio.label(page)} isApproved />)}
             {!run && !!studio.directions.length && <details><summary>Linked mockups · {node.mockups.length}</summary>
               {studio.directions.map(direction => {
                 const checked = node.mockups.includes(direction.id);

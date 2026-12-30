@@ -40,7 +40,7 @@
   summary:hover { background: var(--side); }
   summary:focus-visible, .page:focus-visible { outline-offset: -2px; }
   summary::-webkit-details-marker { display: none; }
-  summary::after { content: "›" / ""; float: right; color: #888ba0; }
+  summary::after { content: ""; float: right; width: 13px; height: 13px; margin-top: 4px; background: #888ba0; mask: var(--chevron-right); }
   details[open] summary::after { transform: rotate(90deg); }
   details p { padding: 0 4px 10px; font-size: 13px; color: var(--sub); white-space: pre-line; overflow-wrap: anywhere; }
 }

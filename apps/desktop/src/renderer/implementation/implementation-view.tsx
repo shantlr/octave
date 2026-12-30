@@ -28,7 +28,7 @@ export function ImplementationIntroduction({ implementation, disabled, isUnderwa
   return (
     <section className="implementation" aria-label="Implementation">
       <p className="eyebrow">
-        <Icon name="implementation" /> Implementation
+        <Icon name="implementation" small /> Implementation
       </p>
       <h1>{scope.title}</h1>
       <p className="facts">
@@ -47,7 +47,7 @@ export function ImplementationIntroduction({ implementation, disabled, isUnderwa
       ) : (
         <ul className="origin">
           <li>
-            <Icon name="check" />
+            <Icon name="check" small />
             <span>{scopeName(implementation)}</span>
             <button type="button" className="quiet" onClick={onScope}>
               Read
@@ -55,7 +55,7 @@ export function ImplementationIntroduction({ implementation, disabled, isUnderwa
           </li>
           {planning && (
             <li>
-              <Icon name="comment" />
+              <Icon name="discussion" small />
               <span title={planning.title}>Started in “{planning.title}”</span>
               <button type="button" className="quiet" onClick={() => onPlanning(planning.id)}>
                 Open
@@ -113,7 +113,7 @@ function Preparation({ implementation, disabled }: { implementation: Implementat
       <ol>
         {steps.map(({ name, detail, state }) => (
           <li key={name} data-state={state}>
-            <i aria-hidden>{state === "done" ? <Icon name="check" /> : null}</i>
+            <i aria-hidden>{state === "done" ? <Icon name="check" small /> : null}</i>
             <span>{name}</span>
             {detail && <code title={detail}>{detail}</code>}
           </li>

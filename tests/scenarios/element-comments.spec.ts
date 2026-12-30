@@ -596,7 +596,7 @@ test("a comment goes to the thread that is chosen for it, and the conversation o
     await octave.page.mouse.up();
     await expect(card(octave)).toContainText("2 targets");
     await expect(sendTo(octave)).toHaveText("Pricing");
-    await card(octave).getByText("↶ Undo").click();
+    await card(octave).getByText("Undo").click();
     await inStudio(octave, "Close comment").click();
     await expect(card(octave)).toHaveCount(0);
     await point(octave, "h1");
@@ -669,7 +669,7 @@ test("one comment can select several elements or draw, and Escape discards even 
   await targets.first().click();
   await expect(targets).toHaveCount(1);
   await expect(field(octave)).toHaveValue("Check this gap");
-  await card(octave).getByText("↶ Undo").click();
+  await card(octave).getByText("Undo").click();
   await expect(targets).toHaveCount(2);
   const drag = async () => {
     const x = (await spot(octave, ".cards")).x;
@@ -683,13 +683,13 @@ test("one comment can select several elements or draw, and Escape discards even 
   await drag();
   await mouse.up();
   await expect(surface(octave)).toHaveCSS("cursor", "default");
-  await expect(targets).toHaveText(["Drawing ×"]);
+  await expect(targets).toHaveText(["Drawing"]);
   await expect(field(octave)).toHaveValue("Check this gap");
   await octave.screenshot("precision-drawing");
   await mouse.click(first.x, first.y);
   await expect(strokes).toHaveCount(0);
-  await expect(targets).toHaveText(["$48,250 ×"]);
-  await card(octave).getByText("↶ Undo").click();
+  await expect(targets).toHaveText(["$48,250"]);
+  await card(octave).getByText("Undo").click();
   await expect(strokes).toHaveCount(1);
   await drag();
   await keyboard.press("Escape");
@@ -741,7 +741,7 @@ test("a freehand loop describes the visible amount, but a loop in a gap and an u
   const gap = await spot(octave, ".cards");
   await circlePreview(octave.page, amount);
   await field(octave).fill("Check this amount");
-  await expect(card(octave).locator(".comment-targets button")).toHaveText(["Drawing ×"]);
+  await expect(card(octave).locator(".comment-targets button")).toHaveText(["Drawing"]);
   await octave.screenshot("precision-circle");
   await circlePreview(octave.page, { x: gap.x - 7, y: gap.y - 7, width: 14, height: 14 });
   const { mouse } = octave.page;

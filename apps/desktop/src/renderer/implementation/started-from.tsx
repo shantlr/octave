@@ -13,7 +13,7 @@ export function StartedFrom({ implementations, workspace, onOpen }: { implementa
           const isClosed = workspace.discussions.find(({ id }) => id === implementation.discussionId)?.closedAt != null;
           return (
             <li key={implementation.id}>
-              <Icon name="implementation" />
+              <Icon name="implementation" small />
               <span title={implementation.branch ?? undefined}>
                 {describeWorker(workspace.catalog, implementation)} · {implementation.repositoryName}
               </span>

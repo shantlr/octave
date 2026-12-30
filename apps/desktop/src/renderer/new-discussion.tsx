@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { explainNoAgents } from "./agent-choice.tsx";
 import { useAttachments } from "./attachments.tsx";
 import { useDraft, useWorkspaceStore } from "./workspace.ts";
-import { Dialog } from "./controls.tsx";
+import { Dialog, Icon } from "./controls.tsx";
 import { useLaunchRunner } from "./runner-choice.tsx";
 import { ModelChoice } from "./model-choice.tsx";
 import { DiscussionProjects, modifier } from "./discussion-projects.tsx";
@@ -122,11 +122,11 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
             <div className="mode-row">
               <div role="group" aria-label="Mode">
                 <button type="button" aria-pressed={!implementation} onClick={() => edit(false)}>
-                  <svg viewBox="0 0 24 24" aria-hidden><path d="M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 2-2Z" /></svg>
+                  <Icon name="discussion" />
                   Discussion
                 </button>
                 <button type="button" aria-pressed={implementation} onClick={() => edit(true)}>
-                  <svg viewBox="0 0 24 24" aria-hidden><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18" /></svg>
+                  <Icon name="implementation" />
                   Implementation
                 </button>
               </div>

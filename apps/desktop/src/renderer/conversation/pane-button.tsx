@@ -8,7 +8,7 @@ interface PaneButtonProps {
   name: string;
   description?: string;
   shortcut?: Shortcut;
-  icon: "brief" | "studio" | "knowledge" | "code";
+  icon: "brief" | "studio" | "knowledge" | "changes";
   isOpen: boolean;
   /** The main one of the header stands out, open or not. */
   main?: boolean;

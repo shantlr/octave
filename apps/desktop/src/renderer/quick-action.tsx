@@ -1,6 +1,7 @@
 import { branchNameOf, type Discussion } from "@octave/contracts";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { explainResolution, resolveConflict, useConflict } from "./completion/conflicts.ts";
+import { Icon } from "./controls.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
 import { Popover } from "./ui/popover.tsx";
 import "./quick-action.css";
@@ -83,9 +84,7 @@ export function QuickAction({ session, stopped }: { session: Discussion; stopped
   }
 
   if (!visible && !feedback && !sending) return null;
-  const icon = <svg viewBox="0 0 24 24" aria-hidden="true"><path d={request
-    ? "M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z M12 8v5m0 3v.1"
-    : "M10 4 2 19q-1 2 2 2h16q3 0 2-2L14 4q-2-3-4 0ZM12 10v4m0 3v.2"} /></svg>;
+  const sign = request ? "shield" : "warning";
   const disabled = stopped || sending || conflict?.sending;
   const error = feedback?.text ?? (!request && conflict?.error);
   return <>
@@ -94,7 +93,7 @@ export function QuickAction({ session, stopped }: { session: Discussion; stopped
       onMouseEnter={show} onMouseLeave={leave} onFocus={show}
       onClick={() => { show(); panel.current?.querySelector<HTMLButtonElement>(".quick-tools button")?.focus(); }}
       onBlur={event => { if (!panel.current?.contains(event.relatedTarget)) hide(); }}>
-      {icon}{request ? "Permission" : "Conflict"}
+      <Icon name={sign} small />{request ? "Permission" : "Conflict"}
     </button>}
     <Popover className="quick-panel" id={id} role="dialog" ref={panel}
       aria-label={request ? "Permission requested" : "Merge blocked by conflicts"}
@@ -102,8 +101,8 @@ export function QuickAction({ session, stopped }: { session: Discussion; stopped
       onMouseEnter={cancel} onMouseLeave={leave}
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) hide(); }}>
       {done ? <strong role="status">{feedback.text}</strong> : <>
-        <div className="quick-heading">{icon}{request ? "Permission requested" : "Merge blocked by conflicts"}
-          <button aria-label="Dismiss" onClick={hide}>×</button>
+        <div className="quick-heading"><Icon name={sign} />{request ? "Permission requested" : "Merge blocked by conflicts"}
+          <button aria-label="Dismiss" onClick={hide}><Icon name="close" /></button>
         </div>
         {request ? <p>{request.title}<code>{request.detail}</code></p> : conflict &&
           <p>The agent can resolve conflicts with <strong>{branchNameOf(conflict.ref)}</strong> in the {session.title} worktree.</p>}

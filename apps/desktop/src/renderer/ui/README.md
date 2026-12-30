@@ -23,3 +23,12 @@ function SearchPane({ search }: { search: () => void }) {
 - Use `useShortcuts("interaction", dragging ? [{ key: "Escape", run: cancel }] : [])` for temporary actions. The newest active interaction precedes the focused workspace pane. Unmatched keys pass through to the next layer.
 - Use `"workspace"` for actions that span panes. A disabled binding still shadows its parent. Opt into `editing` or `repeat` only when intended. Local controls handle editing and navigation first.
 - In development, set `sessionStorage.debugShortcuts = "1"` in DevTools to trace the layers and resolution reason. Delete the setting to stop. Duplicate chords in one active layer throw during resolution.
+
+# Icons
+
+Use `Icon` from `../controls.tsx`. All drawings are in `./icon.tsx`, one for each meaning.
+
+- Set `small` in rows and chips. Buttons use the regular size. The line is equally thick in both, so do not size or stroke an icon in the styles.
+- A new drawing uses the 16 grid, corners of 2 and one of the frames `wide` and `tall`, with few marks inside.
+- `branch` is only for branches, `skill` only for skills, `discussion` only for discussions and `comment` only for comments.
+- Do not type a close, check or plus sign. Arrows inside sentences and paths stay text.

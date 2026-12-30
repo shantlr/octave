@@ -1,6 +1,6 @@
 import type { MergePreview } from "@octave/contracts";
 import { useEffect, useId, useState } from "react";
-import { Dialog } from "../controls.tsx";
+import { Dialog, Icon } from "../controls.tsx";
 import { GenerationField } from "../ui/generation-field.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import type { Confirmation } from "./completion-rules.ts";
@@ -49,7 +49,7 @@ export function SquashConfirmation({ discussionId, name, preview, confirmation, 
         {isCurrent && uncommitted && <UncommittedEdits branch={preview.branch} uncommitted={uncommitted} removesCheckout={confirmation.removesCheckout} />}
         <div className="message-head">
           <label htmlFor={field}>Commit message</label>
-          <button type="button" disabled={isDrafting || disabled || !isCurrent} onClick={redraft}>{isShownDrafting ? "Drafting…" : <><span aria-hidden>↻</span> Regenerate</>}</button>
+          <button type="button" disabled={isDrafting || disabled || !isCurrent} onClick={redraft}>{isShownDrafting ? "Drafting…" : <><Icon name="restart" small /> Regenerate</>}</button>
         </div>
         <div className="message-draft">
           <GenerationField isGenerating={isShownDrafting} label="Drafting message…" hasBorderLight>

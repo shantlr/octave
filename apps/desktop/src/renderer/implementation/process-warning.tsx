@@ -1,6 +1,6 @@
 import type { RunningProcess } from "@octave/contracts";
 import { useEffect, useState } from "react";
-import { Dialog } from "../controls.tsx";
+import { Dialog, Icon } from "../controls.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import "./process-warning.css";
 
@@ -37,9 +37,7 @@ function ProcessTree({ rows }: { rows: RunningProcess[] }) {
         <div className="process-line" key={row.pid}>
           <div className="process-name" style={{ marginLeft: `min(${depth * 28}px, 40%)` }} data-child={depth > 0 || undefined}>
             <div className="process-icon">
-              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-                {row.name === "sleep" ? <><circle cx="10" cy="10" r="7" /><path d="M10 6v4l3 2" /></> : <path d="m4 5 5 5-5 5m6 0h6" />}
-              </svg>
+              <Icon name={row.name === "sleep" ? "clock" : "prompt"} small />
             </div>
             <div><b>{row.name}</b><small>PID {row.pid}{duration(row.seconds)}</small></div>
           </div>

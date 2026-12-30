@@ -67,7 +67,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
     <p>Manage the machines that run your agents. Octave installs and updates the runner automatically over SSH.</p>
     <header>
       <h3>Machines</h3>
-      <button className="outline" disabled={disabled || adding} onClick={() => { select(""); add(true); report(""); }}>＋ Add runner</button>
+      <button className="outline" disabled={disabled || adding} onClick={() => { select(""); add(true); report(""); }}><Icon name="plus" /> Add runner</button>
     </header>
     <div className="machines">
       {[local, ...machines].map(machine => {
@@ -83,10 +83,10 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
             select(open ? "" : id);
             if (!open && machine !== local && enabled && !disabled) void check(id);
           }}>
-            <i><Icon name="terminal" /></i>
+            <i><Icon name="runner" /></i>
             <span><b>{name}</b><small>{host}{connected && enabled && " · Connected"}</small></span>
             <span className="machine-state" data-connected={enabled && connected}>{state}</span>
-            <span aria-hidden>{open ? "⌄" : "›"}</span>
+            <Icon name={open ? "down" : "disclosure"} small />
           </button>
           {open && <div className="machine-detail">
             <dl>

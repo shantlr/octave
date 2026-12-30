@@ -1,5 +1,5 @@
-/* The sign of the terminal: an outline at rest, and filled with a blinking cursor while something runs. */
-.terminal-icon path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: fill 160ms ease, stroke 160ms ease; }
+/* The sign of the terminal: an outline at rest, and filled with a blinking cursor while something runs. Its line belongs to the icons. */
+.terminal-icon path { fill: none; stroke: currentColor; stroke-width: 1.4px; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; transition: fill 160ms ease, stroke 160ms ease; }
 .terminal-live, .terminal-split > .terminal-button.terminal-live { color: var(--accent); }
 .terminal-live .frame { fill: currentColor; }
 .terminal-live .prompt { stroke: var(--paper); }
@@ -11,6 +11,7 @@
 /* In the sidebar. The turning ring beside it belongs to the agent. */
 .terminal-sign { flex: none; display: flex; }
 .discussion .terminal-sign svg { display: block; width: 20px; height: 20px; }
+.terminal-sign path { stroke-width: 1.9px; }
 .terminal-sign[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .terminal-sign { transition: opacity 160ms ease, transform 160ms ease, display 160ms allow-discrete; }
@@ -24,10 +25,8 @@
 .terminal-split > button:is(:hover, :focus-visible, [aria-pressed="true"], [aria-expanded="true"]) { z-index: 1; }
 .terminal-split > .outline:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { border-color: #c7bcff; background: #f2efff; color: var(--accent); }
 .terminal-split > .terminal-button { border-radius: 8px 0 0 8px; }
-.terminal-split > .terminal-button svg { display: block; }
 .terminal-split > .terminal-button:last-child { border-radius: 8px; }
 .terminal-split > .terminal-caret { width: 24px; min-width: 0; padding: 0; margin-left: -1px; justify-content: center; border-radius: 0 8px 8px 0; }
-.terminal-caret svg { width: 11px; height: 11px; }
 
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #c2c5d6; }
 .dot[data-status="running"] { background: var(--accent); }
@@ -46,7 +45,7 @@
 .tab-strip { position: relative; min-width: 0; display: flex; gap: 3px; padding: 2px; overflow-x: auto; scrollbar-width: none; user-select: none; }
 .new-shell { flex: none; }
 .tab-line .run-button { flex: none; margin-left: auto; color: var(--accent); white-space: nowrap; }
-.run-button svg { width: 11px; height: 11px; }
+.run-button .play { width: 11px; height: 11px; }
 .run-button[aria-expanded="true"] { background: #e7e7fd; }
 .tab { flex: none; display: flex; align-items: center; border-radius: 8px; color: var(--sub); }
 .tab:hover { background: var(--bubble); }
@@ -80,7 +79,7 @@
 .run-menu .item span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .run-menu .item em { flex: none; margin-left: -6px; font-style: normal; font-size: 12px; color: var(--accent); }
 .run-menu .item code { flex: 1 1 0; min-width: 40px; overflow: hidden; text-overflow: ellipsis; text-align: right; font: 12px ui-monospace, Menlo, monospace; color: var(--sub); }
-.run-menu .item.add { color: var(--accent); font-weight: 550; }
+.run-menu .item.add { gap: 8px; color: var(--accent); font-weight: 550; }
 .run-menu .item.add:hover { background: var(--bubble); }
 .run-menu .result { position: relative; display: flex; border-radius: 8px; }
 .run-menu .result:is(:hover, [data-active], :focus-within) { background: var(--bubble); }

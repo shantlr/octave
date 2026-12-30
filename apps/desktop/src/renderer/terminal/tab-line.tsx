@@ -144,7 +144,7 @@ export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId }: Ta
         <Icon name="plus" />
       </button>
       <RunMenu place={place} repositoryName={repositoryName} hasSeveral={hasSeveral} className="quiet run-button">
-        <PlayIcon /> Run <Icon name="down" />
+        <PlayIcon /> Run <Icon name="down" small />
       </RunMenu>
     </div>
   );
@@ -169,7 +169,7 @@ function Tab({ place, tab, isShown, isHeld }: { place: TerminalPlace; tab: Termi
       )}
       {isCommand && isRunning && (
         <button type="button" className="quiet" aria-label={`Restart ${name}`} title={port === null ? "Restart" : `Restart on port ${port}`} disabled={isEnding} onClick={() => void restartTab(place, tab)}>
-          <RestartIcon />
+          <Icon name="restart" small />
         </button>
       )}
       {isRunning && (
@@ -184,7 +184,7 @@ function Tab({ place, tab, isShown, isHeld }: { place: TerminalPlace; tab: Termi
       )}
       {(!isCommand || !isRunning) && (
         <button type="button" className="quiet" aria-label={isCommand ? `Remove ${name} from this line` : `Close ${name}`} title={isCommand ? "Remove from this line" : "Close shell"} onClick={() => void closeTab(tab)}>
-          <Icon name="close" />
+          <Icon name="close" small />
         </button>
       )}
     </div>
@@ -199,10 +199,5 @@ const PlayIcon = () => (
 const StopIcon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
     <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" />
-  </svg>
-);
-const RestartIcon = () => (
-  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-    <path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.2v3h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );

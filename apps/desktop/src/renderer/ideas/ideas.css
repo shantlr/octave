@@ -33,7 +33,7 @@
 .idea-expand b { color: var(--ink); font-size: 15px; letter-spacing: -.2px; }
 .idea-expand span span { margin: 3px 0 7px; }
 .idea-expand span small { font-size: 12px; margin-top: 4px; }
-.idea-expand small svg { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; color: #878ba5; }
+.idea-expand small svg { margin-right: 6px; vertical-align: -2px; color: #878ba5; }
 .idea-expand time { align-self: flex-start; padding-top: 2px; font-size: 12px; font-weight: 500; }
 .idea-list footer { position: sticky; bottom: 0; background: var(--paper); }
 .idea-list footer div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }

@@ -1,21 +1,23 @@
 import { Popover } from "../ui/popover.tsx";
 import type { DesignRevision } from "@octave/contracts";
 import { useId, useState } from "react";
+import { Icon } from "../controls.tsx";
 import { Preview } from "../studio/preview.tsx";
 
-export function DesignChoice({ revision, label, inline }: { inline?: boolean; revision: DesignRevision; label: string }) {
+export function DesignChoice({ revision, label, inline, isApproved }: { inline?: boolean; isApproved?: boolean; revision: DesignRevision; label: string }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   return (
     <div role="group" aria-label="Design">
       {inline ? <button className="inline-design" popoverTarget={id} aria-haspopup="dialog">
-        <svg width="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M8 3H3v14h14v-5M8 10l3 3 6-8"/></svg> Approved mockup <b>{revision.title} · {label}</b>
-        <span><svg width="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg> Preview</span>
+        <Icon name="studio" /> Approved mockup <b>{revision.title} · {label}</b>
+        <span><Icon name="eye" /> Preview</span>
       </button> : <>
       <div className="field-label">Design</div>
       <button type="button" className="brief-design" popoverTarget={id}>
         <DesignPicture revision={revision} />
         <span>{label} · {revision.title}</span>
+        {isApproved && <small><Icon name="check" small /> Approved</small>}
       </button></>}
       <Popover id={id} className="brief-lightbox" onToggle={(event) => setOpen(event.newState === "open")}>
         {inline ? <header>

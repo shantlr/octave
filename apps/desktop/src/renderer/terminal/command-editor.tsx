@@ -253,7 +253,7 @@ function Variables({ env, onChange }: { env: readonly TerminalVariable[]; onChan
         ))}
       </div>
       <button type="button" className="quiet add-variable" onClick={add}>
-        + Add variable
+        <Icon name="plus" /> Add variable
       </button>
       <small>Kept on this computer and not in the repository. You can paste several lines from a .env file.</small>
     </div>

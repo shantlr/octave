@@ -92,7 +92,7 @@ test("project settings follow the global default, and keep the selectors beside 
     await expectNoShortcut(model);
     await octave.screenshot("model-project-global");
     await model.click();
-    await expect(lines(octave, "Default model").first()).toHaveText("✓Global default · Claude · High");
+    await expect(lines(octave, "Default model").first()).toHaveText("Global default · Claude · High");
     await expect(lines(octave, "Default model").first()).toBeFocused();
     await expect(lines(octave, "Default model").nth(1)).toHaveText("Ask each time");
     await octave.screenshot("model-project-list");
@@ -174,7 +174,7 @@ test("the composer has one model selector, without shortcuts, and says when a ch
     await expectNoShortcut(level);
     await octave.screenshot("model-composer");
     await model.click();
-    await expect(lines(octave, mine).first()).toHaveText("✓Project default · Claude");
+    await expect(lines(octave, mine).first()).toHaveText("Project default · Claude");
     await expect(list).toContainText("Applies from the next message in this discussion.");
     await expect(list.getByRole("region", { name: "Subscriptions" }).getByRole("heading")).toHaveText(["Claude Code", "Codex"]);
     await list.getByRole("region", { name: "Subscriptions" }).scrollIntoViewIfNeeded();

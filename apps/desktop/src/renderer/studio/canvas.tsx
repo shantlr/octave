@@ -248,11 +248,11 @@ export function Canvas({ discussionId, title, designs, base, selected, control, 
           Fit all
         </button>
         <button type="button" className="outline" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)" onClick={() => zoomFromMiddle(1 / zoomStep)}>
-          −
+          <Icon name="minus" />
         </button>
         <output aria-label="Zoom">{Math.round((camera?.scale ?? 1) * 100)}%</output>
         <button type="button" className="outline" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)" aria-disabled={camera?.scale === maxScale} onClick={() => zoomFromMiddle(zoomStep)}>
-          +
+          <Icon name="plus" />
         </button>
       </footer>
     </>

@@ -32,7 +32,7 @@
 .worktree-action > .rule { width: 1px; height: 20px; background: var(--line); }
 .outline.header-action.open-code {
   gap: 7px; border-color: transparent; color: var(--sub);
-  > svg { display: block; width: 14px; height: 14px; }
+  > svg { display: block; }
   /* The tooltip with the reason keeps its full strength. */
   &[aria-disabled="true"] { background: none; cursor: default; }
   &[aria-disabled="true"] > * { opacity: .45; }

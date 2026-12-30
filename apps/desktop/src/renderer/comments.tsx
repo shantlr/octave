@@ -371,11 +371,11 @@ export function CommentChips({ comments, disabled, onOpen, onRemove, children }:
             {comments.map((comment) => (
               <li key={comment.id}>
                 <button type="button" aria-label={`Edit comment: ${comment.text}`} title={comment.quote.slice(0, 300)} disabled={disabled} onClick={() => onOpen(comment)}>
-                  <Icon name="comment" />
+                  <Icon name="comment" small />
                   <span>{comment.isQuestion ? `${topicOf(comment.quote)} · ` : comment.entryId === null && "Brief · "}{comment.text}</span>
                 </button>
                 <button type="button" aria-label={`Remove comment: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => onRemove(comment)}>
-                  <Icon name="close" />
+                  <Icon name="close" small />
                 </button>
               </li>
             ))}

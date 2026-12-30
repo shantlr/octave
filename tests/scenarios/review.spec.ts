@@ -969,7 +969,7 @@ test("project page confirms typed paths and checks picked folders for Git and du
   await expect(page.getByRole("alert")).toContainText("repository list");
   await page.getByRole("radio", { name: "Pink" }).check();
   await button("Retry").click();
-  await expect(page.getByText("✓ Saved")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Pink" })).toBeChecked();
   await pick(octave, undefined);
   await path.fill("~/work/example");
@@ -986,7 +986,7 @@ test("project page confirms typed paths and checks picked folders for Git and du
   }, root);
   await path.press("Enter");
   await expect(path).toHaveValue(root);
-  await expect(page.getByText("✓ Saved")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await pick(octave, root);
   await button("Add repository").click();
   await expect(page.getByRole("alert")).toContainText("already");

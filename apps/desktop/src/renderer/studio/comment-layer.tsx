@@ -318,7 +318,7 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
       <header>
         <span className="comment-number">{number}</span>
         <strong>{marks.length ? `${marks.length} target${marks.length === 1 ? "" : "s"}` : "Select a target"}</strong>
-        <button type="button" className="quiet" disabled={isSaving || !note.history.length} onClick={onUndo}>↶ Undo</button>
+        <button type="button" className="quiet" disabled={isSaving || !note.history.length} onClick={onUndo}><Icon name="undo" /> Undo</button>
         <button type="button" className="quiet" aria-label="Close comment" title="Close and keep what is written" disabled={isSaving} onClick={onLeave}>
           <Icon name="close" />
         </button>
@@ -326,7 +326,7 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
       <div className="comment-targets">
         {marks.map((mark, i) => (
           <button key={i} type="button" disabled={isSaving} title={"trail" in mark ? mark.trail.join(" › ") : `Drawing ${i + 1}`} aria-label={`Remove ${markName(mark)}`} onClick={() => onDetach(i)}>
-            {markName(mark)} ×
+            <span>{markName(mark)}</span> <Icon name="close" small />
           </button>
         ))}
       </div>

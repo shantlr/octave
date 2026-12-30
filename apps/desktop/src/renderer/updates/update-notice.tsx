@@ -14,7 +14,7 @@ export function UpdateNotice({ notice, onOpen }: { notice: UpdateState | undefin
       <div>
         <button className="update-notice" data-status={shown?.status} title="Open Updates" onClick={onOpen}>
           <span className="update-line">
-            {shown && <Icon name={shown.status === "failed" ? "alert" : shown.status === "restarted" ? "check" : "update"} />}
+            {shown && <Icon name={shown.status === "failed" ? "alert" : shown.status === "restarted" ? "check" : "update"} small />}
             <span aria-live="polite">{shown?.status === "running" ? phaseLabels[shown.phase] : shown?.status === "failed" ? "Update failed" : shown ? "Octave is up to date" : ""}</span>
             {shown?.status === "failed" && <b>Details</b>}
           </span>

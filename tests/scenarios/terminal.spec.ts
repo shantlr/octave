@@ -189,7 +189,7 @@ test("commands are saved for a repository, and run beside the shell", async ({ l
     await view.caret.click();
     await expect(view.find).toBeFocused();
     await expect(view.menu).toContainText("No command is saved yet.");
-    await view.menu.getByRole("button", { name: "+ Add command…" }).click();
+    await view.menu.getByRole("button", { name: "Add command…" }).click();
     await expect(view.editor).toContainText("Saved for shop, in all its discussions and implementations.");
   });
 
@@ -231,7 +231,7 @@ test("commands are saved for a repository, and run beside the shell", async ({ l
     await octave.screenshot("terminal-editor-own-port");
     await view.editor.getByRole("checkbox", { name: /Pass the port/ }).check();
     await view.editor.getByRole("radio", { name: /Free port each time/ }).check();
-    await view.editor.getByRole("button", { name: "+ Add variable" }).click();
+    await view.editor.getByRole("button", { name: "Add variable" }).click();
     await expect(view.editor.getByRole("textbox", { name: "Variable name" })).toBeFocused();
     await page.evaluate(() => {
       const { document, DataTransfer, ClipboardEvent } = globalThis as any;
@@ -250,7 +250,7 @@ test("commands are saved for a repository, and run beside the shell", async ({ l
     if (await button(octave, "Discard").isVisible()) await button(octave, "Discard").click();
     await expect(view.editor).toHaveCount(0);
     await view.caret.click();
-    await view.menu.getByRole("button", { name: "+ Add command…" }).click();
+    await view.menu.getByRole("button", { name: "Add command…" }).click();
     await expect(command).toHaveValue("node serve.mjs");
     await name.fill("");
     await page.keyboard.press("ControlOrMeta+Enter");
@@ -658,7 +658,7 @@ test("the header becomes icons before it would need a second line", async ({ lab
       await octave.screenshot(`terminal-header-tip-${kind}`);
       await resize(octave, 1440);
       await expect(view.button.locator("span")).toBeVisible();
-      await expect(view.button.locator("svg")).toBeVisible();
+      await expect(view.button.locator("svg")).toBeHidden();
       await expect(view.button.locator("kbd")).toBeVisible();
     });
   }
@@ -671,6 +671,12 @@ test("the header becomes icons before it would need a second line", async ({ lab
     await view.menu.locator(".item").first().click();
     await expect(view.button).toHaveClass(/terminal-live/);
     expect(await motion()).toEqual(["terminal-cursor", "1.1s"]);
+    // At rest, only the label. While something runs, the sign stands beside it.
+    await view.button.click();
+    await expect(view.pane).toHaveCount(0);
+    await expect(view.button.locator("span")).toBeVisible();
+    await expect(view.button.locator("svg")).toBeVisible();
+    await octave.screenshot("terminal-header-running");
     await expect(view.button).toHaveCSS("color", "rgb(89, 69, 182)");
     await view.button.hover();
     expect(await view.button.evaluate((element) => getComputedStyle(element, "::after").content)).toMatch(/running: Dev :\d+/);
@@ -678,7 +684,7 @@ test("the header becomes icons before it would need a second line", async ({ lab
     expect((await motion())[0]).toBe("none");
     expect((await view.sign("Agent diagnostics").locator(".cursor").evaluate((element) => getComputedStyle(element).animationName))).toBe("none");
     await view.caret.click();
-    await view.menu.getByRole("button", { name: "+ Add command…" }).click();
+    await view.menu.getByRole("button", { name: "Add command…" }).click();
     const longest = () => view.editor.evaluate((dialog) => Math.max(0, ...[...dialog.querySelectorAll(".command-fold, .scripts")].flatMap((element) => getComputedStyle(element).transitionDuration.split(",").map(Number.parseFloat))));
     expect(await longest()).toBe(0);
     await page.emulateMedia({ reducedMotion: null });

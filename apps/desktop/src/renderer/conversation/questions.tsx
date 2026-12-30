@@ -1,6 +1,7 @@
 import { isLive, maxMessageLength, resolveAgent, type Discussion, type PassageComment } from "@octave/contracts";
 import { Fragment, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { Icon } from "../controls.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { parkInPlan, parkQuestion } from "../handoff/document.ts";
 import { isSendShortcut } from "../shortcuts.ts";
@@ -50,7 +51,7 @@ export function ThreadTabs({ main, active, select }: Props) {
       const name = d === main ? "Main" : d.title;
       const count = [...comments, ...designComments].filter(({ discussionId }) => discussionId === d.id).length;
       return <button key={d.id} aria-label={count ? `${name}, ${count} queued` : name} aria-pressed={active.id === d.id} title={d.focus?.question ?? "Main"} onClick={() => select(d.id)}>
-        <i data-state={state} aria-label={state || undefined} />{name}{count > 0 && ` · ${count}`}{drafts[d.id] && " ✎"}
+        <i data-state={state} aria-label={state || undefined} />{name}{count > 0 && ` · ${count}`}{drafts[d.id] && <Icon name="pen" small />}
       </button>;
     })}
   </nav>;
@@ -240,7 +241,7 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
 
   const count = rows.length > 0 && <>
     {questions.length > 0 && <button type="button" className="question-toggle" popoverTarget={listId} aria-label={questions.length + (questions.length === 1 ? " open question" : " open questions")}>
-      {questions.length}<span>&nbsp;open<span>&nbsp;question{questions.length === 1 ? "" : "s"}</span></span>
+      <Icon name="question" small />{questions.length}<span>&nbsp;open<span>&nbsp;question{questions.length === 1 ? "" : "s"}</span></span>
     </button>}
     <Popover id={listId} ref={list} className="popover question-panel" role="dialog" aria-label="Open questions" onKeyDown={event => {
       if (event.key !== "Escape" || !editing) return;

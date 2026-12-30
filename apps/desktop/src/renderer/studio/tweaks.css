@@ -11,7 +11,8 @@
 .tweaks > header strong { flex: 1; font-size: 12px; font-weight: 700; }
 .tweaks > header .quiet { min-width: 24px; height: 24px; padding: 0; }
 .tweaks > header .quiet:hover:enabled { background: #e8e7ef; }
-.tweaks-grip { padding: 0 5px 0 0; border-radius: 4px; color: #9996ad; font-size: 17px; line-height: 24px; }
+.tweaks-grip { padding: 0 5px 0 0; border-radius: 4px; color: #9996ad; }
+.tweaks-grip svg { display: block; }
 .tweaks > header .tweaks-grip { cursor: inherit; }
 .tweaks > header .tweaks-fold { color: var(--accent); }
 .tweaks-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -21,10 +22,9 @@
 .tweak-line { display: flex; align-items: center; gap: 8px; }
 .tweak-line:has(button) { min-height: 23px; }
 .tweak-line b { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tweak-line button { flex: none; height: 21px; font-size: 11px; font-weight: 500; }
+.tweak-line button { flex: none; display: flex; align-items: center; gap: 4px; height: 21px; font-size: 11px; font-weight: 500; }
 .tweak-line small { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #217358; }
 .tweak-line small:empty { display: none; }
-.tweak-line small svg { width: 12px; height: 12px; }
 .tweak-rethink { padding: 0 2px; color: var(--sub); }
 .tweak-rethink:hover:not([aria-disabled="true"]) { color: var(--accent); }
 /* It says what happened, so it stays readable. */
@@ -39,7 +39,7 @@
 .tweak-options { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
 .tweak-options .tweak-alternatives { flex: 1; min-width: 0; margin: 0; }
 .tweak-scale { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); margin-top: 2px; }
-.tweak-reset { flex: none; width: 22px; height: 22px; padding: 0; font-size: 16px; color: var(--sub); }
+.tweak-reset { flex: none; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; color: var(--sub); }
 .tweak-reset:hover:enabled { color: var(--accent); background: #f0edff; }
 .tweak-slider { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
 .tweak-slider span { flex: none; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -55,7 +55,7 @@
 .versions .tweak-actions button { height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .versions .tweak-actions .tweaks-show { display: flex; align-items: center; gap: 6px; color: #604bce; background: #eeebff; border-color: #dbd5ff; }
 .versions .tweak-actions .tweaks-show:hover { filter: brightness(.96); }
-.versions .tweaks-show svg { width: 15px; height: 15px; margin: 0; color: inherit; }
+.versions .tweaks-show svg { margin: 0; color: inherit; }
 @container studio (max-width: 850px) {
   .studio .versions[data-tweaks] { flex-wrap: wrap; }
   .versions[data-tweaks] .viewports { order: -1; flex-basis: 100%; justify-content: safe center; }

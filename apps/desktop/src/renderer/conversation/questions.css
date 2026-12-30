@@ -13,11 +13,10 @@
 .question-toggle { flex: none; height: 28px; margin-left: auto; padding: 0 10px; display: flex; align-items: center; border-radius: 8px; background: #f6f5fb; font: 550 12px system-ui; color: #38344e; white-space: nowrap; }
 .question-toggle:is(:hover, :has(+ :popover-open)) { background: #f0edff; }
 .idea-tools > span ~ .question-toggle { margin-left: 4px; }
-.question-toggle::before { content: "?" / ""; margin-right: 7px; color: #5945b6; border: 1.5px solid; border-radius: 50%; width: 13px; line-height: 13px; font-size: 10px; text-align: center; }
-.question-toggle::after, .question-panel summary::after { content: ""; flex: none; width: 7px; height: 7px; border: solid #77738b; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-left: auto; }
-.question-toggle::after { width: 6px; height: 6px; margin: -3px 1px 0 9px; }
-.question-toggle:has(+ :popover-open)::after { margin-top: 3px; }
-.question-toggle:has(+ :popover-open)::after, .question-panel details[open] summary::after { transform: rotate(225deg); }
+.question-toggle svg { margin-right: 6px; color: #5945b6; }
+.question-toggle::after, .question-panel summary::after { content: ""; flex: none; width: 13px; height: 13px; margin-left: auto; background: #77738b; mask: var(--chevron-down); }
+.question-toggle::after { margin-left: 5px; }
+.question-toggle:has(+ :popover-open)::after, .question-panel details[open] summary::after { transform: rotate(180deg); }
 /* The count needs room beside the labels of the other buttons. `.conversation` is the container. */
 @container (width < 640px) { .pane-switcher:has(~ .question-toggle):has(~ span) span { display: none; } }
 @container (width < 500px) { .pane-switcher:has(~ .question-toggle) span { display: none; } }

@@ -3,7 +3,6 @@
 .studio .phone-tools > .outline { height: 30px; padding: 0 9px; }
 .studio .phone-tools > .outline:first-child { min-width: 0; gap: 6px; border-right: 0; border-radius: 8px 0 0 8px; }
 .phone-tools > .outline:first-child b { min-width: 0; max-width: 36cqw; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
-.phone-tools > .outline:first-child svg { width: 12px; }
 .studio .phone-tools > .outline:last-child { flex: none; width: 33px; padding: 0; justify-content: center; border-radius: 0 8px 8px 0; color: var(--sub); }
 .phone-tools > .outline:last-child[aria-pressed="true"], .phone-tools > .outline:last-child[aria-pressed="true"]:hover:enabled { color: var(--accent); background: var(--selected); }
 .phone-tools > .outline:focus-visible { position: relative; z-index: 1; }
@@ -23,7 +22,6 @@
 .saved-size { display: flex; align-items: center; gap: 3px; }
 .saved-size button:first-child { flex: 1; min-width: 0; }
 .studio .saved-size button:last-child { flex: none; width: 30px; padding: 0; justify-content: center; color: var(--sub); }
-.saved-size button:last-child svg { width: 13px; }
 
 .dialog.size-dialog { width: min(360px, 92vw); border-radius: 15px; white-space: normal; }
 .size-dialog form { padding: 21px; }

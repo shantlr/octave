@@ -142,14 +142,14 @@ function HistoryCard({ entry, screen, flow, hasPicture, isCurrent, designs, cont
   return (
     <li aria-label={label}>
       <small className="history-relation" style={{ left: card.x, top: card.y - 24, width: card.width }}>
-        {relationOf(designs, revision)}{designs.approvedIds.has(revision.id) && " · ✓ Approved"}
+        {relationOf(designs, revision)}{designs.approvedIds.has(revision.id) && <> · <Icon name="check" small /> Approved</>}
       </small>
       <article className="canvas-card history-card" aria-label={`${label} in the history`} data-place={key} data-current={isCurrent || undefined} data-aside={revision.isSetAside} style={at(card)} onFocus={({ target }) => actions.reveal(target, card)}>
         <Picture {...entry} designs={designs} hasPicture={hasPicture} isCurrent={isCurrent} onOpen={() => actions.preview(flow, screen.id, revision)} />
         <div className="card-actions">
           {revision.isSetAside ? <small>Set aside</small> : (
             <button type="button" className="outline pick" disabled={disabled || isInFlow} onClick={() => void control.organize(revision, "try")}>
-              {isInFlow ? "✓ In flow" : `Try ${label} in flow`}
+              {isInFlow ? <><Icon name="check" small /> In flow</> : `Try ${label} in flow`}
             </button>
           )}
           <AsideButton revision={revision} designs={designs} control={control} disabled={disabled} />
@@ -175,7 +175,7 @@ export function ApprovalButton({ screen, revision, designs, control, disabled }:
       // The second click of a double click would take the first one back.
       onClick={({ detail }) => detail < 2 && void (isApproved ? control.organize(revision, "remove") : control.approve(revision))}
     >
-      {isApproved ? "✓ Approved" : words}
+      {isApproved ? <><Icon name="check" small /> Approved</> : words}
     </button>
   );
 }

@@ -10,7 +10,6 @@
   &::backdrop { backdrop-filter: blur(3px); }
   form { display: flex; }
   .close { top: 24px; right: 16px; width: 36px; }
-  .close svg { width: 18px; height: 18px; }
   kbd { font: 11px -apple-system, sans-serif; color: var(--sub); padding: 2px 3px; border-radius: 5px; background: transparent; }
   nav { flex: none; background: var(--side); padding: 22px 10px; overflow: auto; contain: size; }
   nav > div { display: flex; align-items: center; margin: 3px 10px 14px; font-size: 12px; color: var(--sub); font-weight: 600; }
@@ -29,7 +28,6 @@
   section { padding: 20px 24px 12px; }
   .runner-note { color: var(--sub); font-size: 13px; line-height: 1.45; }
   .mode-row { display: flex; align-items: center; gap: 8px; }
-  .mode-row svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
   .mode-row > button { padding: 0; }
   .mode-row [role=group] { display: flex; padding: 3px; background: #f1f1f8; border-radius: 11px; }
   .mode-row [role=group] button { padding: 6px 10px; gap: 6px; color: var(--sub); }
@@ -43,7 +41,7 @@
   .inline-setup :is(.select, .outline):is(:hover:enabled, [aria-expanded="true"]) { background: var(--bubble); }
   .inline-setup > p { width: 100%; max-height: 54px; overflow: auto; margin-top: 2px; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
   .starting-branch { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--sub); }
-  .starting-branch > svg { flex: none; width: 15px; height: 15px; }
+  .starting-branch > svg { flex: none; }
   footer .starting-branch { flex: 0 1 auto; padding-left: 5px; margin-right: 6px; }
   /* The branch needs the room of the hints, which stay in the tooltips. Long names give way before the line breaks. */
   footer:has(.starting-branch) .select kbd { display: none; }
@@ -69,7 +67,7 @@
   footer .select { max-width: 46%; font-size: 12px; font-weight: 550; }
   footer .select ~ .select { color: var(--sub); }
   footer .select:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--accent); background: var(--bubble); }
-  footer .select svg { width: 14px; color: inherit; }
+  footer .select svg { color: inherit; }
   .primary { margin-left: auto; height: auto; padding: 9px 10px; border-radius: 10px; white-space: nowrap; }
   .primary kbd { background: #ffffff20; padding: 2px 5px; color: white; font-size: 13px; letter-spacing: 1px; }
 

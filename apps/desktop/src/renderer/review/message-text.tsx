@@ -42,7 +42,7 @@ function SentTweakCard({ tweak: { action, name, settings, label, title } }: { tw
     <div className="bubble with-code">
       <figure className="sent-comment" aria-label={`${what}, ${label}`}>
         <figcaption title={`${label}, ${title}`}>
-          <Icon name={action === "commit" ? "check" : "settings"} />
+          <Icon name={action === "commit" ? "check" : "settings"} small />
           <strong>{what}</strong>
           <span>
             {label} · {title}
@@ -62,7 +62,7 @@ function WrittenText({ text }: { text: string }) {
       <AttachmentList files={parts.files} />
       {parts.selected && (
         <p className="sent-selection" title={parts.selected.path === null ? undefined : `studio/${parts.selected.path}`}>
-          <Icon name="studio" />
+          <Icon name="studio" small />
           <span>
             <b>{parts.selected.label}</b> {parts.selected.title}
           </span>
@@ -101,7 +101,7 @@ function SentDesign({ comment: { label, title, path, trail, selector, snippet, t
   return (
     <figure className="sent-comment" aria-label={`Comment on ${label}, ${element}`}>
       <figcaption title={[`${label}, ${title}`, trail, ...(path === null ? [] : [`studio/${path}`]), selector, snippet.slice(0, 300)].join("\n")}>
-        <Icon name="comment" />
+        <Icon name="comment" small />
         <strong>
           {label} · {element}
         </strong>
@@ -120,7 +120,7 @@ function SentComment({ comment }: { comment: SentCodeComment }) {
   return (
     <figure className="sent-comment" aria-label={`Comment on ${path}, ${place}`}>
       <figcaption title={details}>
-        <Icon name="comment" />
+        <Icon name="comment" small />
         <strong>{path.slice(cut)}</strong>
         <span>{path.slice(0, Math.max(0, cut - 1))}</span>
         <small>{place}</small>

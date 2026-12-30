@@ -262,7 +262,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await cleanup.press("Space");
     await expect(cleanup).not.toBeChecked();
     await cleanup.scrollIntoViewIfNeeded();
-    await expect(page.getByText("✓ Saved")).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await octave.screenshot("01-settings");
     await octave.row("Octave", "Agent diagnostics").click();
     await button(page, "Octave menu").click();
@@ -270,7 +270,7 @@ test("from the settings of the repository to a merge, a clean folder and the nex
     await page.getByText("Merges directly into develop").click();
     await expect(cleanup).not.toBeChecked();
     await cleanup.check();
-    await expect(page.getByText("✓ Saved")).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   });
 
   await test.step("a new implementation starts there, and shows its destination before it starts", async () => {
@@ -850,7 +850,7 @@ test("a merged branch goes after its time, which each project can choose, and co
     await choose(form, "Delete merged branches", "Global default · After 30 days");
     await expect(button(form, "Save changes")).toHaveCount(0);
     await choose(form, "Delete merged branches", "After 24 hours");
-    await expect(page.getByText("✓ Saved")).toBeVisible();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await shot(page, "24-project-override");
   });
 
@@ -1074,7 +1074,7 @@ test("ask about an unfinished Git operation without enabling merge", async ({ la
   const { text } = await work(agents, (received) => received.includes("Check which Git operation"), () => {});
   expect(text).toContain(root);
   expect(text).toContain(folder);
-  await expect(button(page, "✓ Prompt sent")).toBeDisabled();
+  await expect(button(page, "Prompt sent")).toBeDisabled();
   await expect(merge).toBeDisabled();
   await capture(page, "sent");
   git(folder, "merge", "--abort");
@@ -2014,7 +2014,7 @@ test("each repository keeps its own merge method, and edits without a commit joi
   const shotFields = async (name: string) => {
     if (process.env["OCTAVE_SCREENSHOTS"]) await octave.page.locator(".delivery").first().screenshot({ path: join(process.env["OCTAVE_SCREENSHOTS"], `${name}.png`), animations: "disabled" });
   };
-  const saved = () => expect(octave.page.getByText("✓ Saved")).toBeVisible();
+  const saved = () => expect(octave.page.getByText("Saved", { exact: true })).toBeVisible();
   await test.step("a new repository squashes, and a choice survives a restart", async () => {
     await settings();
     const method = () => field(octave.page, "Merge method");

@@ -1,5 +1,6 @@
 import type { Run } from "@octave/contracts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Icon } from "../controls.tsx";
 import { Popover } from "../ui/popover.tsx";
 import "./turn-activity.css";
 
@@ -42,13 +43,11 @@ export function TurnActivity({ runId, count, onHold }: { runId: string; count: n
   return <>
     <button className="turn-toggle" popoverTarget={id} aria-expanded={open}>
       Activity · {count}
-      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
-        <path d="M2.5 4.25 6 7.75 9.5 4.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <Icon name="down" small />
     </button>
     <Popover ref={panel} id={id} className="popover turn-activity" role="dialog" aria-label="Turn activity" onBeforeToggle={({ newState }) => setOpen(newState === "open")}>
       {present && <>
-        <div><strong>Turn activity</strong><button popoverTarget={id} popoverTargetAction="hide" aria-label="Close">✕</button></div>
+        <div><strong>Turn activity</strong><button popoverTarget={id} popoverTargetAction="hide" aria-label="Close"><Icon name="close" /></button></div>
         <ActionList runId={runId} />
       </>}
     </Popover>

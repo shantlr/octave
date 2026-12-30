@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Discussion, Entry, Run } from "@octave/contracts";
+import { Icon } from "../controls.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 
 export function FinishedThreads({ run, fallback }: { run: Run; fallback: string }) {
@@ -25,7 +26,7 @@ function Digest({ discussion }: { discussion: Discussion }) {
     }
   }
   return <section className="thread-digest">
-    <strong>✓ {discussion.title} · Finished</strong>
+    <strong><Icon name="check" small /> {discussion.title} · Finished</strong>
     {discussion.focus?.finished?.summary || discussion.focus?.question}
     <details onToggle={event => { if (event.currentTarget.open && !entries.length) void load(); }}>
       <summary>Read thread</summary>

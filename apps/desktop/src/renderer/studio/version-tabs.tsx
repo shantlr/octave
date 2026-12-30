@@ -51,7 +51,7 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
     const state = isApproved ? ", approved" : version.isSetAside ? ", set aside" : "";
     return (
       <button key={version.id} type="button" aria-label={state ? label + state : undefined} title={version.title + state} data-aside={version.isSetAside} aria-current={version.id === revision.id} onClick={open}>
-        {isApproved && <Icon name="check" />}
+        {isApproved && <Icon name="check" small />}
         {label}
       </button>
     );
@@ -83,11 +83,7 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
               }
             }}
           >
-            <svg aria-hidden="true" viewBox="0 0 16 16" stroke="currentColor" fill="white" strokeWidth="1.5">
-              <path d="M1 5H15M1 11H15" />
-              <circle cx="5" cy="5" r="2" />
-              <circle cx="11" cy="11" r="2" />
-            </svg>
+            <Icon name="settings" />
             Tweak design
           </button>
           <button type="button" className="outline" aria-pressed={isOriginal} onClick={() => tweaks.showOriginal(revision, !isOriginal)}>

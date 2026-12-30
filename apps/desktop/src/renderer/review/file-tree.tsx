@@ -68,8 +68,8 @@ const Rows = memo(function Rows({ root, path, ...actions }: TreeProps) {
                   setClosed(next);
                 }}
               >
-                <Icon name="down" />
-                <Icon name="folder" />
+                <Icon name="down" small />
+                <Icon name="folder" small />
                 <span>{nameOf(child.path)}</span>
                 <small>{child.count}</small>
               </button>
@@ -101,11 +101,11 @@ function FileRow({ file: { path, change, commentCount }, isCurrent, stalePath, o
         />
       )}
       <button className={`file ${change?.status === "deleted" ? "deleted" : ""}`} aria-current={isCurrent} title={change?.oldPath ? `${change.oldPath} → ${path}` : path} onClick={() => onOpen(path)}>
-        <Icon name="file" />
+        <Icon name="file" small />
         <span className="name">{nameOf(path)}</span>
         {commentCount > 0 && (
           <span className="comment-count" aria-label={`${commentCount} ${commentCount === 1 ? "comment" : "comments"}`}>
-            <Icon name="comment" />
+            <Icon name="comment" small />
             {commentCount}
           </span>
         )}

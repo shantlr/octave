@@ -48,7 +48,7 @@ export function TerminalButton({ discussion, panes, editing }: { discussion: Dis
             if (!isOpen) panes.show(discussion.id, { type: "terminal", commandIn: place.repositoryId });
           }}
         >
-          <Icon name="down" />
+          <Icon name="down" small />
         </RunMenu>
       )}
     </div>

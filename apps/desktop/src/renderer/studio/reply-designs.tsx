@@ -1,4 +1,5 @@
 import type { DesignsSnapshot } from "@octave/contracts";
+import { Icon } from "../controls.tsx";
 import { Preview } from "./preview.tsx";
 import { designsOf } from "./studio-state.ts";
 import type { StudioControl } from "./use-studio.ts";
@@ -32,7 +33,7 @@ export function ReplyDesigns({ runId, discussionId, designs, control }: ReplyDes
             </span>
             <strong>{revision.title}<small>{change} · {label}</small></strong>
             <span className="open-studio">Open <span>in Studio</span>
-              <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 4h14v12H3z M11 4v12" /></svg>
+              <Icon name="studio" />
             </span>
           </button>
         );

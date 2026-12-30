@@ -1,5 +1,6 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { experimentOf, maxGoalLength, type AgentDefault, type ExperimentRequest, type Implementation } from "@octave/contracts";
+import { Icon } from "../controls.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
 import { SubmitButton } from "../ui/submit-button.tsx";
@@ -87,7 +88,7 @@ export function ExperimentWorkspace({ children, work, open, launch, agent, discu
   return <Navigation.Provider value={{ show, open }}>
     {children(show, close, !!view)}
     {view && <aside className="experiment-pane" tabIndex={-1} ref={pane} aria-label={title}>
-      <header>{title}<button aria-label="Close pane" onClick={close}>×</button></header>
+      <header>{title}<button aria-label="Close pane" onClick={close}><Icon name="close" /></button></header>
       <article>
         {view.mode === "brief" ? <>
           {linked?.filter(item => item.planningDiscussionId === discussionId && experimentOf(item)).map(item => <p key={item.id}>
@@ -103,7 +104,7 @@ export function ExperimentWorkspace({ children, work, open, launch, agent, discu
           {experiment.started ? <>
             <small className="experiment-progress">{target.completion?.status ?? "In progress"}</small><h2>{target.scope.title}</h2>
             <p>Delivery brief · Revision {experiment.revision}</p><p>{experiment.requirements}</p>
-            <b>✓ Experiment retained</b>
+            <b><Icon name="check" small /> Experiment retained</b>
             <details><summary>Review experiment findings</summary><p>{experiment.question}</p>
               {experiment.shares.map(share => <Comparison key={share.submissionId} text={share.findings} />)}
               {experiment.finalFindings && experiment.finalFindings !== experiment.shares.at(-1)?.findings && <Comparison text={experiment.finalFindings} />}

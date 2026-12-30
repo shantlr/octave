@@ -39,7 +39,7 @@ export function Settings(props: SettingsProps) {
           <Icon name="agents" /> Agents
         </button>
         <button aria-current={page.section === "runners"} onClick={() => onPage({ section: "runners" })}>
-          <Icon name="terminal" /> Runners
+          <Icon name="runner" /> Runners
         </button>
         <button aria-current={page.section === "projects"} onClick={() => onPage({ section: "projects" })}>
           <Icon name="projects" /> Projects

@@ -21,7 +21,7 @@ export function TurnChanges({ discussionId, runId, panes }: { discussionId: stri
     <button type="button" className="turn-changes" aria-pressed={isShown} title="Review the changes of this turn" onClick={() => panes.showTurn(discussionId, runId)}>
       <Icon name="changes" />
       {nameFiles(turn.files)} changed <Lines {...turn} />
-      <Icon name="disclosure" />
+      <Icon name="disclosure" small />
     </button>
   );
 }

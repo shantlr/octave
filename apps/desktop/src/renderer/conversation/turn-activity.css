@@ -19,6 +19,7 @@
   box-shadow: 0 6px 28px #2021391a;
 }
 .turn-activity > div { display: flex; align-items: center; margin-bottom: 6px; }
+.turn-activity > div button { display: flex; padding: 5px; }
 .turn-activity ul {
   position: relative;
   margin-left: 6px;
@@ -46,13 +47,12 @@
 .turn-activity [data-state=failed] { color: var(--warning); }
 .turn-activity li button::after {
   content: "";
-  width: 5px;
-  height: 5px;
-  border: solid currentColor;
-  border-width: 1.4px 1.4px 0 0;
-  transform: rotate(45deg);
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  mask: var(--chevron-right);
 }
-.turn-activity li button[aria-expanded=true]::after { transform: rotate(135deg); }
+.turn-activity li button[aria-expanded=true]::after { transform: rotate(90deg); }
 .turn-activity pre { font: 11px/1.6 monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--side); padding: 9px; border-radius: 6px; margin: 4px 0 8px; }
 .turn-fold { display: grid; grid-template-rows: 1fr; }
 .turn-fold[inert] { grid-template-rows: 0fr; opacity: 0; }

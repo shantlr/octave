@@ -130,7 +130,7 @@ test("the words say what is sent and what stays behind", () => {
   expect(noticeTitle({ included: [], missing: ["A1", "B1"], isMentioned: true })).toBe("A1 and B1 are mentioned in the brief but won’t be sent");
   expect(noticeTitle({ included: [], missing: ["A1"], isMentioned: false })).toBe("A1 isn’t approved and won’t be sent");
   expect(noticeTitle({ included: [], missing: ["A1", "B1", "C1"], isMentioned: false })).toBe("None of the 3 mockups in Studio will be sent");
-  expect(noticeTitle({ included: ["A1"], missing: [], isMentioned: true })).toBe("✓ A1 will be included");
-  expect(noticeTitle({ included: ["A1"], missing: ["B1"], isMentioned: true })).toBe("✓ A1 will be included, but B1 won’t be sent");
+  expect(noticeTitle({ included: ["A1"], missing: [], isMentioned: true })).toBe("A1 will be included");
+  expect(noticeTitle({ included: ["A1"], missing: ["B1"], isMentioned: true })).toBe("A1 will be included, but B1 won’t be sent");
   expect([0, 1, 2].map(summaryOf)).toEqual(["Brief only", "Brief + 1 mockup", "Brief + 2 mockups"]);
 });

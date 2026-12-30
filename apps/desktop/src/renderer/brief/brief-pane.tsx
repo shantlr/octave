@@ -197,7 +197,7 @@ function Design({ revision, label, onOpen }: { revision: DesignRevision; label: 
     <button type="button" className="brief-design-row" title="Open in Design Studio" onClick={onOpen}>
       <DesignPicture revision={revision} />
       <span><strong>{revision.title}</strong><small>Studio · {label}</small></span>
-      <small><Icon name="check" /> Approved</small>
+      <small><Icon name="check" small /> Approved</small>
     </button>
   );
 }

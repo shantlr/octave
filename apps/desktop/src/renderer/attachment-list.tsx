@@ -82,10 +82,10 @@ interface ItemProps {
 
 function AttachedFile({ file: { id, name }, disabled, onRemove }: ItemProps) {
   const files = useContext(Files);
-  if (!onRemove && files) return <button type="button" className="attachment-file" title={name} onClick={() => files.open(name, { entryId: undefined, attachmentId: id })}><Icon name="file" /><span>{name}</span></button>;
-  if (!onRemove) return <span className="attachment-file" title={name}><Icon name="file" /><span>{name}</span></span>;
+  if (!onRemove && files) return <button type="button" className="attachment-file" title={name} onClick={() => files.open(name, { entryId: undefined, attachmentId: id })}><Icon name="file" small /><span>{name}</span></button>;
+  if (!onRemove) return <span className="attachment-file" title={name}><Icon name="file" small /><span>{name}</span></span>;
   const remove = `Remove ${name}`;
-  return <button type="button" className="outline" aria-label={remove} title={remove} disabled={disabled} onClick={onRemove}><span>{name}</span><Icon name="close" /></button>;
+  return <button type="button" className="outline" aria-label={remove} title={remove} disabled={disabled} onClick={onRemove}><span>{name}</span><Icon name="close" small /></button>;
 }
 
 function AttachedImage({ file, disabled, onRemove, onBroken }: ItemProps & { onBroken: () => void }) {
@@ -109,7 +109,7 @@ function AttachedImage({ file, disabled, onRemove, onBroken }: ItemProps & { onB
       <button type="button" className="open" aria-label={`Preview ${name}`} title={name} aria-haspopup="dialog" onClick={() => setIsOpen(true)}>
         {thumbnail !== undefined && <img src={thumbnail} alt="" draggable={false} />}
       </button>
-      {onRemove && <button type="button" className="remove" aria-label={remove} title={remove} disabled={disabled} onClick={onRemove}><Icon name="close" /></button>}
+      {onRemove && <button type="button" className="remove" aria-label={remove} title={remove} disabled={disabled} onClick={onRemove}><Icon name="close" small /></button>}
       {isOpen && <AttachmentPreview file={file} onClose={() => setIsOpen(false)} />}
     </div>
   );

@@ -1,6 +1,6 @@
 import type { DesignRevision } from "@octave/contracts";
 import { useRef } from "react";
-import { Dialog } from "../controls.tsx";
+import { Dialog, Icon } from "../controls.tsx";
 import { AsideButton } from "./aside-button.tsx";
 import { ApprovalButton } from "./flow-parts.tsx";
 import { sharedText } from "./flow-words.ts";
@@ -83,7 +83,7 @@ export function HandoffPreview({ designs, onOpen, onClose }: { designs: Designs;
                 <strong>{root.title}</strong>
                 {approved ? (
                   <button type="button" className="outline" onClick={() => onOpen(name, id, approved)}>
-                    ✓ {designs.label(approved)}{sharedText(shares.get(id)!.length) && " · Shared"} ↗
+                    <Icon name="check" small /> {designs.label(approved)}{sharedText(shares.get(id)!.length) && " · Shared"} ↗
                   </button>
                 ) : <small>No approved mockup</small>}
               </li>

@@ -95,7 +95,7 @@ test("two flows stand on one canvas, and match the approved design in a wide and
   await test.step("one approval of a shared screen shows in both flows, and each flow keeps its transition", async () => {
     await flow(octave, run).getByRole("button", { name: "Approve B1" }).click();
     for (const name of [run, schedule]) {
-      await expect(card(flow(octave, name), "B1").getByRole("button", { name: "B1 approved, remove from Handoff" })).toHaveText("✓ Approved");
+      await expect(card(flow(octave, name), "B1").getByRole("button", { name: "B1 approved, remove from Handoff" })).toHaveText("Approved");
       await expect(card(flow(octave, name), "B1")).toContainText("In both flows");
     }
     await expect(link(flow(octave, run), "Open run")).toHaveText("Open runThe transcript opens for that run.");
@@ -115,11 +115,11 @@ test("two flows stand on one canvas, and match the approved design in a wide and
     await inStudio(octave, "Handoff · 3 of 5 screens ↗").click();
     const review = dialog(octave, "Handoff preview");
     await expect(review).toContainText("3 of 5 screens included. Shared screens count once.");
-    await expect(review.getByRole("button", { name: "✓ B1 · Shared ↗" })).toHaveCount(2);
+    await expect(review.getByRole("button", { name: "B1 · Shared ↗" })).toHaveCount(2);
     await expect(review.getByText("No approved mockup")).toHaveCount(2);
     await octave.page.waitForTimeout(400);
     await octave.screenshot("flows-handoff-preview");
-    await review.getByRole("button", { name: "✓ A2 ↗" }).click();
+    await review.getByRole("button", { name: "A2 ↗" }).click();
     await expect(dialog(octave, "Preview of A2")).toContainText("1 / 3 · Original editor · A2");
     await expect(octave.page.frameLocator('iframe[title="Preview of A2"]').getByText("Idea reflections")).toBeVisible();
     await octave.page.waitForTimeout(400);
@@ -255,7 +255,7 @@ test("an alternative can be looked at without a change, and only a choice puts i
   const first = await parts(octave);
   await inStudio(octave, "Show designs of A2").click();
   const history = lane.getByRole("list", { name: "Designs of Original editor" });
-  await expect(history.getByRole("listitem")).toHaveText([/Alternative from A2.*C1.*Try C1 in flow/, /Revision of A1 · ✓ Approved.*✓ In flow/, /Earlier revision of A2.*Try A1 in flow/]);
+  await expect(history.getByRole("listitem")).toHaveText([/Alternative from A2.*C1.*Try C1 in flow/, /Revision of A1 ·\s+Approved.*In flow/, /Earlier revision of A2.*Try A1 in flow/]);
   // The first flow has its heading, three steps and two arrows before anything of the history.
   const opened = await boxOf(card(lane, "A2"));
   expect(first.some(({ x, y }) => Math.abs(x - opened.x) < 1 && Math.abs(y - opened.y) < 1)).toBe(true);
@@ -295,7 +295,7 @@ test("an alternative can be looked at without a change, and only a choice puts i
     await octave.page.keyboard.press("Escape");
     await branch(octave, "D1");
     const branches = lane.getByRole("list", { name: "Designs of Run transcript" });
-    await expect(branches.getByRole("listitem")).toHaveText([/Alternative from D1.*G1/, /✓ In flow/]);
+    await expect(branches.getByRole("listitem")).toHaveText([/Alternative from D1.*G1/, /In flow/]);
     await expect(card(lane, "D1")).toBeVisible();
   });
   await octave.quit();
@@ -314,13 +314,13 @@ test("a focused flow keeps every choice, and the order and the groups survive a 
     await settled(octave);
     await inStudio(octave, `Focus ${schedule}`).click();
     await expect(flow(octave, run)).toHaveCount(0);
-    await expect(card(flow(octave, schedule), "B1")).toContainText("✓ Approved");
+    await expect(card(flow(octave, schedule), "B1")).toContainText("Approved");
     await expectConnected(octave, schedule, "B1", "Edit schedule", "E1");
     await picture(octave, "flows-focused");
     await studio(octave).getByRole("combobox", { name: "Focus flow" }).click();
     await octave.page.getByRole("option", { name: "All flows" }).click();
     await expect(card(flow(octave, run), "C1")).toBeVisible();
-    await expect(card(flow(octave, run), "B1")).toContainText("✓ Approved");
+    await expect(card(flow(octave, run), "B1")).toContainText("Approved");
     expect((await workspace(octave)).designs).toEqual(before);
   });
 
@@ -345,8 +345,8 @@ test("a focused flow keeps every choice, and the order and the groups survive a 
   await openStudio(again);
   expect((await workspace(again)).designs).toEqual(saved);
   await expect.poll(async () => [await namesOf(again, run), await namesOf(again, schedule)]).toEqual(arranged);
-  await expect(card(flow(again, run), "B1")).toContainText("✓ Approved");
-  await expect(card(flow(again, schedule), "B1")).toContainText("✓ Approved");
+  await expect(card(flow(again, run), "B1")).toContainText("Approved");
+  await expect(card(flow(again, schedule), "B1")).toContainText("Approved");
 
   await test.step("the shared approval appears once in the handoff", async () => {
     await again.page.evaluate(async (id) => {

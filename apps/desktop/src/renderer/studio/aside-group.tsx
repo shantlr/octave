@@ -1,5 +1,6 @@
 import type { DesignRevision } from "@octave/contracts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { Icon } from "../controls.tsx";
 import { Popover } from "../ui/popover.tsx";
 
 /** Long enough to move the pointer from the button into the popup. */
@@ -100,7 +101,7 @@ export function AsideGroup({ versions, label, onOpen, children }: Props) {
           popup.current!.querySelector("button")!.focus();
         }}
       >
-        •••
+        <Icon name="more" />
       </button>
       <Popover
         id={id}

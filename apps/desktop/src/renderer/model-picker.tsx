@@ -210,7 +210,7 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
         if (!isChosen) change(choose);
       }}
     >
-      <span className="check" aria-hidden>{isChosen && "✓"}</span>
+      <span className="check" aria-hidden>{isChosen && <Icon name="check" small />}</span>
       <span className="name">{name}</span>
       {source && <small>{source}</small>}
     </button>
@@ -224,7 +224,7 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
         {renderModel(option.name, isChosen, option.disabled, () => onChange({ backendId: option.backendId, modelId: option.modelId }), showSource ? option.source : undefined)}
         {option.isPinnable && (
           <button type="button" className="pin" data-pin={pinKey(option)} aria-label={action} title={action} aria-pressed={isPinned} onClick={(event) => void pin(option, !isPinned, event.detail > 0)}>
-            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden><path d="M14 3l7 7-3 1-4 5v4L4 10h4l5-4zM9 15l-6 6" /></svg>
+            <Icon name="pin" />
           </button>
         )}
       </div>
@@ -265,7 +265,7 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
         {/* Beside the name, so only the name is cut off. */}
         {other?.badge && <em className="default-badge">{other.badge}</em>}
         {shortcut && variant === "compact" && <kbd aria-hidden>{shortcutHint(shortcutLetter)}</kbd>}
-        <Icon name="down" />
+        <Icon name="down" small />
       </button>
       {/* Not a popover: those take the keys, and this must not get in the way of typing. */}
       {shortcut && (

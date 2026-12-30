@@ -41,7 +41,7 @@
 .brief-plan .markdown h2 { color: inherit; }
 .brief-plan button.brief-design { width: 100%; margin-top: 24px; padding: 14px 0; border-top: 1px solid var(--line); background: transparent; font-size: 13px; text-align: left; }
 .brief-plan .brief-design .thumbnail { width: 60px; height: 40px; }
-.brief-plan .brief-design::after { content: "✓ Approved"; margin-left: auto; font-size: 11px; color: var(--sub); }
+.brief-plan .brief-design small { display: flex; align-items: center; gap: 4px; margin-left: auto; font-size: 11px; color: var(--sub); }
 .brief-plan > header [aria-pressed=true] { color: var(--accent); background: var(--selected); }
 .brief-plan [role=alert] textarea { height: 140px; margin: 8px 0; }
 .brief-plan [role=alert] { padding: 12px; margin-bottom: 12px; background: var(--side); border-radius: 8px; }

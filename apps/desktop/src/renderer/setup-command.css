@@ -4,7 +4,7 @@
   summary, .setup-label { display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 550; }
   summary { cursor: pointer; }
   summary::-webkit-details-marker { display: none; }
-  summary::before { content: "›"; font-size: 19px; color: var(--sub); }
+  summary::before { content: ""; flex: none; width: 13px; height: 13px; background: var(--sub); mask: var(--chevron-right); }
   details[open] summary::before { transform: rotate(90deg); }
   .setup-label { margin-top: 12px; }
   small, #setup-hint { color: var(--sub); font: 13px/1.5 system-ui; overflow-wrap: anywhere; }

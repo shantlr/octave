@@ -20,10 +20,10 @@ export function WidthControl({ control: { viewport, setViewport } }: { control: 
         ))}
       </div>
       <div className="width-menu">
-        <Menu label={`Preview width, ${current.name}`} className="outline" icon={<><Icon name={current.icon} /> <Icon name="down" /></>}>
+        <Menu label={`Preview width, ${current.name}`} className="outline" icon={<><Icon name={current.icon} /> <Icon name="down" small /></>}>
           {widths.map(({ value, name, title, icon }) => (
             <button key={value} type="button" title={title} aria-label={name} aria-pressed={value === viewport} onClick={() => setViewport(value)}>
-              <Icon name={icon} /> {name} {value === viewport && <Icon name="check" />}
+              <Icon name={icon} /> {name} {value === viewport && <Icon name="check" small />}
             </button>
           ))}
         </Menu>

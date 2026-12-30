@@ -7,7 +7,7 @@ export function DiscussionLink({ discussion, disabled, onOpen }: { discussion: D
   const isClosed = discussion.closedAt !== null;
   return (
     <button type="button" className="discussion-link" title={discussion.title} disabled={disabled && isClosed} onClick={onOpen}>
-      <Icon name="comment" />
+      <Icon name="discussion" small />
       <span>{discussion.title}</span>
       {isClosed && <small>Reopen</small>}
     </button>

@@ -36,7 +36,7 @@ export function SessionGroup({ parent, rowEvents, actions, sessionButton, sessio
     <>
       <div {...rowEvents} className="session-row session-parent" data-group-end={!open || undefined}>
         <button className="session-toggle" aria-label="Implementation sessions" aria-description={parent.title} aria-controls={id} aria-expanded={open} onClick={() => setToggle({ key, open: !open })}>
-          <Icon name="disclosure" />
+          <Icon name="disclosure" small />
         </button>
         {children(selectParent, !open, !open && current)}
         {actions(parent)}

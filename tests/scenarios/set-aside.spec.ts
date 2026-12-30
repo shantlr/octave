@@ -100,7 +100,7 @@ test("neighboring set-aside versions share one place that the pointer opens", as
   const { group, second } = await withRuns(octave);
 
   await test.step("the runs are collapsed, and everything else stays in its place", async () => {
-    await expect(places(octave)).toHaveText(["•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    await expect(places(octave)).toHaveText(["", "E2", "F1", "G1", "H1", "", "I1"]);
     await expect(tab(octave, "E2, approved").locator("svg")).toBeVisible();
     await expect(tab(octave, "F1, set aside")).toHaveCSS("text-decoration-line", "line-through");
     await expect(popup(octave)).toHaveCount(0);
@@ -214,7 +214,7 @@ test("a set-aside version leaves its group while it is chosen, also with the key
     await group.click();
     await popup(octave).getByRole("button", { name: "C1, set aside" }).click();
     await expect(popup(octave)).toHaveCount(0);
-    await expect(places(octave)).toHaveText(["•••", "C1", "•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    await expect(places(octave)).toHaveText(["", "C1", "", "E2", "F1", "G1", "H1", "", "I1"]);
     const chosen = tab(octave, "C1, set aside");
     await expect(chosen).toHaveAttribute("aria-current", "true");
     await expect(chosen).toHaveCSS("text-decoration-line", "line-through");
@@ -225,20 +225,20 @@ test("a set-aside version leaves its group while it is chosen, also with the key
     await expect(popup(octave).getByRole("button")).toHaveText(["D1", "D2", "E1"]);
     await tab(octave, "4 set aside, A1 through B1").click();
     await popup(octave).getByRole("button", { name: "A2, set aside" }).click();
-    await expect(places(octave)).toHaveText(["A1", "A2", "•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    await expect(places(octave)).toHaveText(["A1", "A2", "", "E2", "F1", "G1", "H1", "", "I1"]);
     await tab(octave, "G1").click();
-    await expect(places(octave)).toHaveText(["•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    await expect(places(octave)).toHaveText(["", "E2", "F1", "G1", "H1", "", "I1"]);
     expect(await asideTitles(octave)).toHaveLength(11);
   });
 
   await test.step("a group follows what is brought back, also while it is open", async () => {
     await group.click();
     await setAside(octave, ["b1"], false);
-    await expect(places(octave)).toHaveText(["•••", "B1", "•••", "E2", "F1", "G1", "H1", "•••", "I1"]);
+    await expect(places(octave)).toHaveText(["", "B1", "", "E2", "F1", "G1", "H1", "", "I1"]);
     await expect(popup(octave).getByRole("button")).toHaveText(["A1", "A2", "A3"]);
     await keyboard.press("Escape");
     await setAside(octave, ["h2"], false);
-    await expect(places(octave)).toHaveText(["•••", "B1", "•••", "E2", "F1", "G1", "H1", "H2", "H3", "I1"]);
+    await expect(places(octave)).toHaveText(["", "B1", "", "E2", "F1", "G1", "H1", "H2", "H3", "I1"]);
   });
 
   await test.step("in the narrowest pane, the popup stays inside the window and points at its group", async () => {
