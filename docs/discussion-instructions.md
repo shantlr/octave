@@ -16,6 +16,16 @@ Run `pnpm live codex discussion --purpose "Discussion regression"` or substitute
 
 The [Understanding skill](../packages/agent-acp/src/understanding-skill.ts) applies to every Brainstorm reply, also when the Studio is closed. The agent keeps a picture of the aim and refines it with each reaction. Clear intent gets a change without a question. A doubt that does not block progress gets one sentence with a hypothesis, and the work goes on. When feedback seems contradictory, the agent first compares what changed between the attempts. When another attempt would repeat the same misunderstanding, it makes nothing, names the assumption in doubt and asks about the aim. A short reminder goes along with each message, because the other skills ask for a result in every reply. `pnpm live:understanding` checks this with both agents.
 
+## Leading the discussion
+
+The [Lead skill](../packages/agent-acp/src/lead-skill.ts) keeps the agent in charge of what comes next. Every reply ends with options and a recommendation, or with the next useful step and why it matters, also after a small edit. The one exception is the case above, in which the agent stops and asks about the aim. Before it asks, the agent looks up what the project and the discussion can answer. What is within scope and needs no decision is done in the same turn. For an open idea it adds a possibility of its own, and it keeps adjacent features apart.
+
+There is no mode to switch. The agent explores while the direction is open and refines as decisions add up. What the person did not object to is a working assumption, and so is a preference that shows in repeated refinement. Looking at a mockup says nothing. Now and then the agent sums up its assumptions and goes on. They never count as a decision or an approval, and the brief lists them as open questions where the implementation depends on them. Before Handoff, the agent compares the brief with the goal and the edge cases. `pnpm live:understanding --part lead` checks this with both agents.
+
+### Quick replies
+
+The agent offers up to three with a choice or a next step. Each toggles on its own, also when they compete. Selected ones stand above the text in the composer, and Send joins them and the text into one message. A selection belongs to the window, like the settings of a tweak. It survives switching discussions and is gone after a restart, when the reply offers the choices again. When no agent read the message, the replies return to the draft as text.
+
 ## Brief file
 
 The brief of a discussion is `brief/brief.md` in its workspace, next to `studio/`. The [Brief skill](../packages/agent-acp/src/brief-skill.ts) tells both providers when to write it. A vague idea gets questions first. A clear direction or an explicit request gets a brief in the same reply. "Start the brief" and "let's keep exploring" override that judgment. There is no separate generation step. Handoff still offers one while the goal is empty.
@@ -85,6 +95,8 @@ Drafts do not resume the chat. Codex requires an ephemeral thread and Claude Cod
 | “Maybe New discussion should open a modal? Let’s add a shortcut.” | Propose the modal interaction and shortcut. No edits. |
 | “Working feels stuck.” | Explain available activity signals and sketch a status treatment. No edits. |
 | “Go” after offering two mockups | Produce the mockups in Studio. |
+| “Make that label shorter” | Change it, then lead on to the next open issue with a recommendation. |
+| “Looks good” | Carry out the step that was proposed. Nothing is approved. |
 | “Implement the approved version” | Offer the implementation handoff pinned to that revision. Keep the repository read-only in Brainstorm. |
 | “Just patch main directly” | Explain the worktree workflow. No elevated permission request. |
 

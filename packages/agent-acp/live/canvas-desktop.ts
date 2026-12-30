@@ -199,7 +199,7 @@ async function run(who: string, selection: AgentSelection) {
     await until("the button does something", async () => await frame.locator("body").innerText() !== before, 8000);
     await message().fill("Text only. What does git status do? One short sentence.");
     const next = await send(who, "technical answer", selection);
-    check("finished answer has no choices or new design", !next.run.quickReplies && !(await workspace()).designs.replyDesigns?.some(item => item.runId === next.run.id));
+    check("a technical answer brings no new design", !(await workspace()).designs.replyDesigns?.some(item => item.runId === next.run.id));
     return;
   }
   if (values.comments) return comments(who, selection);

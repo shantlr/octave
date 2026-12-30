@@ -162,7 +162,7 @@ export class Steers {
     const { store } = this.#host;
     const { changes, commentIds, commits } = this.takeOver(replaces, draft);
     const steer = { id: submissionId, discussionId, runId, text, status };
-    const taken = store.addSteer(steer, replaces?.draft ?? draft.text, commentIds, selection);
+    const taken = store.addSteer(steer, replaces?.draft ?? draft.returned ?? draft.text, commentIds, selection);
     for (const commit of commits) store.designs.commit(commit, submissionId);
     if (!replaces) store.clearSubmittedDraft(discussionId, draft.text);
     return [...changes, ...(commits.length > 0 ? [designsChanged(store)] : []), { type: "steer.changed", steer }, ...(taken.length > 0 ? [{ type: "comments.removed" as const, commentIds: taken }] : [])];

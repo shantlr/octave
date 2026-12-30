@@ -766,6 +766,20 @@ test("another program that goes on with the work stays in the same run, in a par
   core.close();
 });
 
+test("selected quick replies are part of what goes back to the draft, and only the typed text leaves it", () => {
+  const { core, submit, handle, resolve, workspace, draft } = start();
+  const agent = submit("zero");
+  agent.say("Noted");
+  draft("And a note");
+  lose(agent);
+  const text = "Show the scale. Check long names\n\nAnd a note";
+  handle({ type: "message.steer", discussionId: diagnostics, runId: runIdFor("zero"), submissionId: "a", text, draft: { text: "And a note", returned: text, commentIds: [] } });
+  expect(workspace().drafts[diagnostics]).toBeUndefined();
+  resolve("a", "edit");
+  expect(workspace().drafts[diagnostics]).toBe(text);
+  core.close();
+});
+
 test("a queued message goes back to the draft with its comments", () => {
   const { core, submit, steer, resolve, handle, workspace, steers, draft } = start();
   const agent = submit("zero");

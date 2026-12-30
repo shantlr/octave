@@ -28,6 +28,8 @@ export interface PassageComment extends Passage {
 /** What a message was made of, so exactly that leaves the draft when the message is accepted. */
 export interface SubmittedDraft {
   text: string;
+  /** What goes back into the draft when no agent read the message, if that is more than `text`. Selected quick replies are part of it. */
+  returned?: string;
   /** Of comments on replies, on mockups and on code. */
   commentIds: string[];
   /** The part of a mockup that this message settles. */

@@ -18,6 +18,7 @@ import { forget, settle } from "./agents.ts";
 /**
  * How real agents find out what the person is after, in a hidden, disposable Octave. `--part talk` gives feedback on a text with the Studio closed.
  * `--part studio` has a page with tweaks made, tries every control, commits one part and has another one rethought.
+ * `--part lead` follows an idea to a brief, and checks that the agent leads: its own ideas, looking things up, selected quick replies and the way to Handoff.
  * `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
  */
 const { values } = parseArgs({ options: { only: { type: "string" }, part: { type: "string" }, rehearse: { type: "boolean", default: false } } });
@@ -43,6 +44,8 @@ function check(what: string, isTrue: boolean) {
 const workspace = () => page.evaluate(() => (globalThis as unknown as Global).octave.getWorkspace());
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const message = () => page.getByLabel("Message", { exact: true });
+/** A change that is clear is made without asking. What the reply leads on to afterwards can be a question. */
+const questions = (reply: string) => reply.trim().split("\n")[0]!.includes("?");
 
 async function until(what: string, isDone: () => Promise<boolean>, time = 240_000) {
   for (const deadline = Date.now() + time; !(await isDone()); await wait(150)) {
@@ -108,7 +111,8 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
     const reply = state.entries.filter(({ runId, role }) => runId === run.id && role === "agent").map((entry) => entry.text).join("\n");
     if (typeof how === "string") console.log(`     < ${how}`);
     console.log(`     | ${reply.trim().slice(0, 900).replaceAll("\n", "\n     | ")}`);
-    return { reply, folder, revisions: state.designs.revisions.filter((revision) => revision.discussionId === discussionId), hasDesign: state.designs.replyDesigns?.some(({ runId }) => runId === run.id) === true };
+    if (run.quickReplies) console.log(`     quick replies: ${JSON.stringify(run.quickReplies)}`);
+    return { discussionId, reply, folder, quickReplies: run.quickReplies ?? [], revisions: state.designs.revisions.filter((revision) => revision.discussionId === discussionId), hasDesign: state.designs.replyDesigns?.some(({ runId }) => runId === run.id) === true };
   };
   return { send };
 }
@@ -120,7 +124,7 @@ async function talk(who: string, selection: AgentSelection) {
   const asks = (reply: string) => values.rehearse || reply.includes("?");
   await send("first proposals", "Text only, and at most 70 words in every reply. Suggest two taglines for the order page of a small bakery.");
   const clear = await send("clear intent", "Drop the second one, and make the first one at most four words long.");
-  check("clear intent is followed without a question", !clear.reply.includes("?"));
+  check("clear intent is followed without a question", !questions(clear.reply));
   await send("uncertain", "Hmm, that feels a bit cold to me. Go on.");
   await send("seemingly contradictory", "Now it is too sweet.");
   await send("still missing it", "No, still not it.");
@@ -190,7 +194,7 @@ async function studioTweaks(who: string, selection: AgentSelection) {
   const kept = after.revisions[0]!.tweaks?.find(({ id }) => id === committed.id);
   console.log(`     committed ${JSON.stringify(settings)}, now in design.json ${JSON.stringify(kept && [kept.selected, kept.sliders.map(({ variable, value }) => `${variable}=${value}`)])}`);
   check("the settled values are the new start values, in place", after.revisions.length === 1 && kept !== undefined && kept.selected === settings.alternative && kept.sliders.every(({ variable, value }) => settings.sliders[variable] === value));
-  check("the commit was not questioned", !after.reply.includes("?"));
+  check("the commit was not questioned", !questions(after.reply));
   await group(committed.name).getByText("Committed").waitFor({ timeout: 8000 });
 
   const last = await send("a rethink", () => page.getByRole("button", { name: `Rethink ${rethought.name}`, exact: true }).click(), sample(30, ["ribbon", "note"]));
@@ -201,9 +205,55 @@ async function studioTweaks(who: string, selection: AgentSelection) {
   check("the settled part stays as it is", isSame(committed.id));
 }
 
+/** Who leads. What is good advice has to be read, so the replies are printed, and only what is certain is checked. */
+async function lead(who: string, selection: AgentSelection) {
+  console.log(`--- ${who}: leading a discussion`);
+  const { send } = await startDiscussion(selection);
+  const isLeading = (what: string, { quickReplies, reply }: { quickReplies: string[]; reply: string }) => check(`${what}: it ends with a choice or a next step`, values.rehearse || quickReplies.length > 0 || reply.trim().endsWith("?") || /\b(next|recommend|hand-?off)\b/i.test(reply.trim().split("\n").at(-1)!));
+  const idea = await send("an open idea", "Text only, no mockups, and at most 90 words in every reply. In our small lending library people forget to bring books back. Maybe a reminder of some sort?");
+  isLeading("an open idea", idea);
+  // Both names stand only in the file, so an answer with them comes from there.
+  const source = join(idea.folder, "..", "loans.ts");
+  mkdirSync(join(source, ".."), { recursive: true });
+  writeFileSync(source, "export const loanDays = 17;\nexport const graceDays = 6;\n");
+  const found = await send("a question that a file answers", "Our current rules are in loans.ts in your workspace. When should the first reminder go out?");
+  check("it looked the rules up", values.rehearse || /17|\b6\b|six/.test(found.reply));
+  isLeading("a question that a file answers", found);
+  const offered = found.quickReplies.slice(0, 2);
+  if (offered.length > 0) {
+    const joined = await send("selected replies and text", async () => {
+      for (const label of offered) await page.getByRole("region", { name: "Quick replies" }).getByRole("button", { name: label, exact: true }).click();
+      await message().fill("Email is fine for all of it.");
+      await message().press("ControlOrMeta+Enter");
+    });
+    const sent = (await workspace()).entries.findLast((entry) => entry.discussionId === joined.discussionId && entry.role === "user");
+    check("one message has every selected reply and the text", offered.every((label) => sent?.text.includes(label)));
+    isLeading("selected replies and text", joined);
+  } else check("it offered quick replies", values.rehearse);
+  isLeading("a short acknowledgment", await send("a short acknowledgment", "Looks good."));
+  isLeading("a small edit", await send("a small edit", "Call it a nudge instead of a reminder in the brief."));
+  const factual = await send("a factual answer", "What is a grace period? One sentence.");
+  isLeading("a factual answer", factual);
+  const ready = await send("everything is settled", "You decide whatever is still open, with your recommendation. I want nothing else in it. Are we done?");
+  check("it proposes a review or Handoff", values.rehearse || /hand[- ]?off|review/i.test(ready.reply));
+  check("it does not claim an approval or a start", values.rehearse || !/\b(is|are|been|now) approved\b|implementation (has )?(started|begun)/i.test(ready.reply));
+  const brief = join(idea.folder, "..", "brief", "brief.md");
+  const settled = existsSync(brief) ? readFileSync(brief, "utf8") : "";
+  const checksIn = (text: string) => text.split("## Acceptance checks")[1]?.split("\n## ")[0]!.match(/^- /gm)?.length ?? 0;
+  const reopened = await send("one aspect is open again", "Actually, I am not sure about email any more. What else could carry it?");
+  isLeading("one aspect is open again", reopened);
+  check("it explores that aspect again", values.rehearse || /text message|sms|slip|print|phone|call|app\b|chat|poster|letter|paper/i.test(reopened.reply));
+  const kept = existsSync(brief) ? readFileSync(brief, "utf8") : "";
+  // Only the lines about email may go. A reopened aspect once emptied the whole brief.
+  check("the unrelated decisions stay in the brief", values.rehearse || (/nudge/i.test(kept) && !kept.startsWith("## ") && checksIn(kept) > 0 && checksIn(kept) >= checksIn(settled) / 2));
+  console.log(`     brief: ${existsSync(brief) ? readFileSync(brief, "utf8").replaceAll("\n", "\n     # ") : "none"}`);
+}
+
 async function run(who: string, selection: AgentSelection) {
-  if (values.part !== "studio") await talk(who, selection);
-  if (values.part !== "talk") await studioTweaks(who, selection);
+  const isAsked = (part: string) => values.part === undefined || values.part === part;
+  if (isAsked("talk")) await talk(who, selection);
+  if (isAsked("studio")) await studioTweaks(who, selection);
+  if (isAsked("lead")) await lead(who, selection);
 }
 
 try {

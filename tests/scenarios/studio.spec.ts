@@ -966,7 +966,7 @@ test("reply mockups open on demand and keep the preview across layout changes", 
 
 const warningRequest = "Could we add a button to this warning so the agent can check what went wrong?";
 
-test("quick replies send ordinary messages beneath a working Studio card", async ({ lab }) => {
+test("quick replies are chosen one by one and go out with the text as one message", async ({ lab }) => {
   const octave = await lab.open("quick");
   await openDiagnostics(octave);
   await resize(octave, 1360, 840);
@@ -989,16 +989,54 @@ test("quick replies send ordinary messages beneath a working Studio card", async
   await expect(choice).toBeVisible();
   await expect(choice).toBeInViewport();
   await octave.screenshot("quick-focused");
-  await octave.message.fill("Wait");
-  await expect(choice).toHaveCount(0);
-  await octave.message.fill("");
-  await expect(choice).toBeVisible();
-  // An attached image is a draft as well, and a quick reply would leave it behind.
   const composer = octave.page.locator(".composer");
+  const sendButton = button(octave, "Send");
+  const shorter = button(octave, "Try a shorter label");
+  const others = button(octave, "Check other warnings");
+  const picked = octave.page.getByRole("group", { name: "Selected replies" }).getByRole("button");
+  const status = composer.getByRole("status");
+  const bubbles = octave.page.locator(".bubble");
+  const sentBefore = await bubbles.count();
+  await expect(sendButton).toBeDisabled();
+  await octave.screenshot("quick-none");
+  // Two that compete, and a third, in any order.
+  await others.click();
+  await choice.click();
+  await shorter.click();
+  for (const reply of [choice, shorter, others]) await expect(reply).toHaveAttribute("aria-pressed", "true");
+  await expect(picked).toHaveText(["Use this wording", "Try a shorter label", "Check other warnings"]);
+  await expect(status).toHaveText("3 selected");
+  await octave.message.fill("Keep it calm");
+  await shorter.click();
+  await expect(shorter).toHaveAttribute("aria-pressed", "false");
+  await expect(octave.message).toHaveValue("Keep it calm");
+  await button(octave, "Remove Use this wording").click();
+  await expect(choice).toHaveAttribute("aria-pressed", "false");
+  await expect(choice).toBeFocused();
+  await expect(octave.message).toHaveValue("Keep it calm");
+  await choice.press("Space");
+  await expect(picked).toHaveText(["Use this wording", "Check other warnings"]);
+  await expect(bubbles).toHaveCount(sentBefore);
+  await octave.screenshot("quick-two-and-text");
+  await resize(octave, 760, 840);
+  await expect(others).toBeInViewport();
+  await octave.screenshot("quick-narrow");
+  await resize(octave, 1360, 840);
+  // Another discussion has its own message, and this one is still here afterwards.
+  await octave.row("OES", "Passenger types").click();
+  await expect(picked).toHaveCount(0);
+  await openDiagnostics(octave);
+  await expect(picked).toHaveCount(2);
+  await button(octave, "Clear selection").click();
+  await expect(picked).toHaveCount(0);
+  await expect(octave.message).toBeFocused();
+  await expect(octave.message).toHaveValue("Keep it calm");
+  await octave.message.fill("");
+  await expect(sendButton).toBeDisabled();
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20" fill="#c2577a"/></svg>';
   await composer.locator('input[type="file"]').setInputFiles({ name: "shape.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
   await expect(composer.locator(".images img")).toBeVisible();
-  await expect(choice).toHaveCount(0);
+  await expect(choice).toBeVisible();
   await button(octave, "Remove shape.svg").click();
   await expect(choice).toBeVisible();
   await expect(octave.page.frameLocator(".reply-designs iframe").locator("aside")).toBeVisible();
@@ -1017,7 +1055,11 @@ test("quick replies send ordinary messages beneath a working Studio card", async
   await octave.message.click();
   await expect(octave.message).toBeFocused();
   await choice.click();
+  await expect(bubbles).toHaveCount(sentBefore);
+  await expect(sendButton).toBeEnabled();
+  await choice.press("ControlOrMeta+Enter");
   await expect(choice).toHaveCount(0);
+  await expect(picked).toHaveCount(0);
   await expect(octave.page.locator(".bubble").last()).toHaveText("Use this wording");
   await octave.finishLatest(answerSteps);
   await expect(choice).toHaveCount(0);
@@ -1042,15 +1084,20 @@ test("quick replies stay visible with comments and send them with the reply", as
   await expect(remove).toBeVisible();
   await expect(choice).toBeVisible();
   await octave.screenshot("quick-comment");
-  await octave.message.fill("Wait");
-  await expect(choice).toHaveCount(0);
-  await octave.message.fill("");
-  await expect(choice).toBeVisible();
   await choice.click();
+  await expect(remove).toBeVisible();
+  await button(octave, "Check other warnings").click();
+  await octave.message.fill("Then we are done");
+  await expect(octave.page.locator(".composer").getByRole("status")).toHaveText("2 selected · Sends with 1 comment");
+  await button(octave, "Send").click();
   await expect(remove).toHaveCount(0);
+  await expect(octave.message).toHaveValue("");
+  await expect(button(octave, "Remove Use this wording")).toHaveCount(0);
   const sent = octave.page.locator(".bubble").filter({ hasText: "Use this wording" });
   await expect(sent).toHaveCount(1);
   await expect(sent).toContainText("Shorten this");
+  await expect(sent).toContainText("Use this wording. Check other warnings");
+  await expect(sent).toContainText("Then we are done");
   await octave.finishLatest(answerSteps);
   await octave.screenshot("quick-comment-sent");
 });

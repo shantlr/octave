@@ -280,7 +280,7 @@ export class Session {
       this.#watchConnection();
       const { prompt, handoff, submissionId, providerSessionId } = this.#options;
       const text = handoff !== undefined && providerSessionId === undefined ? `${handoff}\n\n${prompt}` : prompt;
-      // Codex can skip the Studio and Quick Replies instructions even on the first Brainstorm turn.
+      // Codex can skip the Lead, Studio and Quick Replies instructions even on the first Brainstorm turn.
       const codex = this.#options.provider.backendId === "codex";
       // Both agents can forget at the end of a turn what only their session told them.
       const offersSquash = this.#options.tools?.some(({ name }) => name === squashTool);

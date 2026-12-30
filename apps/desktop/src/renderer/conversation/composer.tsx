@@ -1,5 +1,4 @@
 import { useDraft, useWorkspaceStore } from "../workspace.ts";
-import { createPortal } from "react-dom";
 import { AgentPicker } from "../ui/agent-picker.tsx";
 import { useAttachments } from "../attachments.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
@@ -12,6 +11,9 @@ import { sendDraft } from "../submissions.ts";
 import { Subscriptions } from "../subscriptions.tsx";
 import type { PassageDraft } from "../use-comment-draft.ts";
 import type { DiscussionActivity } from "./activity.ts";
+import { QuickReplies, SelectedReplies } from "./quick-replies.tsx";
+import { withReplies } from "./selected-replies.ts";
+import { useSelectedReplies } from "./selectors.ts";
 
 interface ComposerProps {
   replySlot: HTMLDivElement | null;
@@ -43,6 +45,9 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   const draft = written.text;
   const clearSubmitted = useWorkspaceStore(state => state.clearSubmitted);
   const holdDraft = useWorkspaceStore(state => state.holdDraft);
+  const dispatch = useWorkspaceStore(state => state.dispatch);
+  const selectedReplies = useSelectedReplies(discussionId);
+  const own = withReplies(selectedReplies, draft);
   const { live, pending, workerName, isSettling, hasEarlier } = activity;
   const [sendProblem, setProblem] = useState("");
   const problem = sendProblem || written.problem;
@@ -57,7 +62,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
 
   const attachments = useAttachments(message, discussionId, draft, maxMessageLength, change, coreStopped || isEditing);
   const { comments } = passageDraft;
-  const whole = comments ? renderMessage(draft, comments, codeComments) : "";
+  const whole = comments ? renderMessage(own, comments, codeComments) : "";
   // A page that does not fit stays out, and leaves this note instead.
   const isTooLong = (selected ? withSelectedDesign(selected, whole, selected.path === null ? "too-long" : undefined) : whole).length > maxMessageLength;
   /** The page may have to be read first. A second key press meanwhile is not a second message. */
@@ -68,16 +73,19 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   const ready = available && comments !== undefined && !isTooLong;
   const canSend = ready && whole.trim() !== "";
   const latest = activity.runs.at(-1);
-  const suggested = available && !live && written.isLoaded && !draft && latest?.status === "completed" && latest.id === replySlot?.dataset.reply ? latest.quickReplies : undefined;
+  const suggested = !live && latest?.status === "completed" && latest.id === replySlot?.dataset.reply ? latest.quickReplies : undefined;
   const choices = discussion.focus ? suggested?.filter(choice => choice !== "Finish thread" && choice !== "Keep discussing") : suggested;
-  const send = async (choice?: string) => {
+  const select = (labels: readonly string[]) => {
+    setProblem("");
+    dispatch({ type: "replies-selected", discussionId, labels });
+  };
+  const send = async () => {
     const backendId = (live?.agent ?? agent)?.backendId;
-    if (!ready || !(choice ? choices?.includes(choice) : canSend) || isSending.current || backendId === undefined) return;
+    if (!canSend || isSending.current || backendId === undefined) return;
     isSending.current = true;
-    const parts = { text: draft, commentIds: [...comments, ...codeComments].map((comment) => comment.id) };
+    const parts = { text: draft, ...(selectedReplies.length > 0 && { returned: own }), commentIds: [...comments, ...codeComments].map((comment) => comment.id) };
     try {
-      const outgoing = choice ? renderMessage(choice, comments, codeComments) : whole;
-      const text = await withSelected(outgoing, backendId);
+      const text = await withSelected(whole, backendId);
       if (text === undefined) return setProblem("The selected mockup could not be read, so nothing was sent. Try again.");
       if (text.length > maxMessageLength) return setProblem("Too long to send. Shorten it or remove a comment.");
       if (live) {
@@ -89,6 +97,9 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
       } else return;
       setProblem("");
       clearSubmitted(discussionId, draft);
+      // One that was selected while this was on its way belongs to the next message.
+      const current = useWorkspaceStore.getState().selectedReplies[discussionId] ?? [];
+      dispatch({ type: "replies-selected", discussionId, labels: current.filter((label) => !selectedReplies.includes(label)) });
     } catch {
       holdDraft(discussionId, draft);
       setProblem("Your message was not sent.");
@@ -110,10 +121,19 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
     const count = comments.length + codeComments.length;
-    const what = count === 0 ? "" : `Sends ${draft.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
+    const what = count === 0 ? "" : `Sends ${own.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
     if (live?.outage || hasEarlier) return `${what || "Goes"} into the queue`;
     if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
     return live ? "" : what;
+  };
+
+  const picked = selectedReplies.length ? `${selectedReplies.length} selected` : "";
+  const status = problem || coreStopped || isTooLong ? hint() : [picked, hint()].filter(Boolean).join(" · ");
+  const sendOnShortcut = (event: KeyboardEvent) => {
+    if (!isSendShortcut(event)) return;
+    event.preventDefault();
+    // A key that is still down from saving a comment must not send it as well.
+    if (!event.repeat) void send();
   };
 
   return (
@@ -124,17 +144,20 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         void send();
       }}
     >
-      {replySlot && !!choices?.length && createPortal(
-        <div className="quick-replies" role="group" aria-label="Quick replies">
-          {choices.map(label => (
-            <button type="button" key={label} disabled={!ready} onClick={() => void send(label)}>
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></svg>
-              {label}
-            </button>
-          ))}
-        </div>,
-        replySlot,
+      {replySlot && !!choices?.length && (
+        <QuickReplies slot={replySlot} choices={choices} selected={selectedReplies} disabled={coreStopped} onKeyDown={sendOnShortcut} onSelect={select} onCleared={() => message.current?.focus()} />
       )}
+      <SelectedReplies
+        labels={selectedReplies}
+        disabled={coreStopped}
+        onKeyDown={sendOnShortcut}
+        onRemove={(label) => {
+          select(selectedReplies.filter((item) => item !== label));
+          // The button under the pointer or the focus goes away with its reply.
+          const choice = [...(replySlot?.querySelectorAll<HTMLElement>("[aria-pressed]") ?? [])].find((item) => item.textContent === label);
+          (choice ?? message.current)?.focus({ preventScroll: true });
+        }}
+      />
       {attachments.list}
       <textarea
         {...attachments.events}
@@ -146,12 +169,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         value={attachments.body}
         readOnly={coreStopped || isEditing}
         onChange={(event) => attachments.edit(event.target.value)}
-        onKeyDown={(event: KeyboardEvent) => {
-          if (!isSendShortcut(event)) return;
-          event.preventDefault();
-          // A key that is still down from saving a comment must not send it as well.
-          if (!event.repeat) void send();
-        }}
+        onKeyDown={sendOnShortcut}
       />
       <div className="actions">
         {attachments.controls}
@@ -162,8 +180,8 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void window.octave.cancelRun(stoppable).catch(() => {})}>
           {live?.outage?.state === "unsent" ? "Cancel" : "Stop"}
         </button>
-        <span role="status" className={problem ? "problem" : undefined} title={hint()}>
-          {hint()}
+        <span role="status" className={problem ? "problem" : undefined} title={status}>
+          {status}
         </span>
         <button className="send" aria-label="Send" title={`Send (${sendKey})`} aria-keyshortcuts={ariaKeys(sendShortcut)} disabled={!canSend}>
           <Icon name="send" />

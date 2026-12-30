@@ -19,6 +19,8 @@ export interface WorkspaceState {
   failedDrafts: ReadonlySet<string>;
   /** Session notes left unsaved in a closed editor. Reloading the window clears them. */
   noteDrafts: Readonly<Record<string, string>>;
+  /** Quick replies chosen for the next message, by discussion. They stay when another message goes first. Reloading the window clears them. */
+  selectedReplies: Readonly<Record<string, readonly string[]>>;
   runs: WorkspaceSnapshot["runs"];
   requests: WorkspaceSnapshot["requests"];
   selectedId: string | undefined;
@@ -53,6 +55,7 @@ export type Action =
   | { type: "draft"; id: string; text: string }
   | { type: "draft-failed"; id: string }
   | { type: "draft-released"; id: string }
+  | { type: "replies-selected"; discussionId: string; labels: readonly string[] }
   | { type: "note-draft"; discussionId: string; text: string }
   /** Saved or given up. With a text, anything newer stays. */
   | { type: "note-draft-done"; discussionId: string; text?: string }
@@ -60,7 +63,7 @@ export type Action =
   | { type: "history"; discussionId: string; before: number | null; page: HistoryPage }
   | { type: "core-stopped" };
 
-export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
+export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, selectedReplies: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
 
 /** The selected discussion is on screen, not covered by a page. */
 export const showsDiscussion = ({ projectAt, ideasAt, newProjectVisit }: WorkspaceState) => !projectAt && !ideasAt && newProjectVisit === undefined;
@@ -137,6 +140,10 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       const failedDrafts = new Set(state.failedDrafts);
       failedDrafts.delete(action.id);
       return { ...state, drafts, failedDrafts };
+    }
+    case "replies-selected": {
+      const { [action.discussionId]: _, ...others } = state.selectedReplies;
+      return { ...state, selectedReplies: action.labels.length ? { ...others, [action.discussionId]: action.labels } : others };
     }
     case "note-draft":
       return { ...state, noteDrafts: { ...state.noteDrafts, [action.discussionId]: action.text } };

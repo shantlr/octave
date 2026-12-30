@@ -83,7 +83,7 @@ export function designReply(prompt: string): Step[] | undefined {
       "studio/warning/v1/design.json": '{"title":"Review warning"}',
     } },
     { type: "text", text: "I put the button inside the warning in A1. I’d call it **Ask agent to check** because it starts an investigation and leaves the fix up to you.\n<sug" },
-    { type: "text", text: 'gestions>["Use this wording"]</suggestions>' },
+    { type: "text", text: 'gestions>["Use this wording","Try a shorter label","Check other warnings"]</suggestions>' },
     { type: "completed" },
   ];
   const selected = readSelectedDesign(message.trimStart());

@@ -42,3 +42,8 @@ export function useRuns(id: string) {
 export function useRequests(id: string) {
   return useWorkspaceStore(useShallow(state => requestsOf(state.requests, id)));
 }
+
+const noReplies: readonly string[] = [];
+
+/** The quick replies that go along with the next message. */
+export const useSelectedReplies = (discussionId: string) => useWorkspaceStore((state) => state.selectedReplies[discussionId] ?? noReplies);

@@ -546,9 +546,10 @@ function parseComment(value: unknown): PassageComment {
 }
 
 function parseSubmittedDraft(value: unknown): SubmittedDraft {
-  const input = object(value, "text", "commentIds", "commit");
+  const input = object(value, "text", "returned", "commentIds", "commit");
   return {
     text: parseText(input["text"], "text"),
+    ...(input["returned"] !== undefined && { returned: parseText(input["returned"], "returned") }),
     commentIds: parseIds(input["commentIds"], "commentIds"),
     ...(input["commit"] !== undefined && { commit: parseTweakCommit(input["commit"], { object, id: parseId, refuse }) }),
   };

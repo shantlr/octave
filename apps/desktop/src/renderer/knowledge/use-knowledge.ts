@@ -1,8 +1,9 @@
 import { useWorkspaceStore } from "../workspace.ts";
-import { draftOf, useEntryIds, useRuns } from "../conversation/selectors.ts";
+import { draftOf, useEntryIds, useRuns, useSelectedReplies } from "../conversation/selectors.ts";
 import type { WorkspaceData } from "../workspace-state.ts";
 import type { AgentDefault, Discussion, KnowledgeEdit, KnowledgeItem, KnowledgePreview, KnowledgeRef, MemoryResults } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
+import { withReplies } from "../conversation/selected-replies.ts";
 import { messageOf } from "../draft-message.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { editProblems, receiptOf } from "./words.ts";
@@ -51,7 +52,8 @@ export function usePreview({ discussion, workspace, agent, memoryVersion, disabl
   const [look, setLook] = useState(0);
   const ids = useEntryIds(id);
   const draft = useWorkspaceStore(draftOf(id));
-  const text = messageOf(workspace, ids, id, draft);
+  const replies = useSelectedReplies(id);
+  const text = messageOf(workspace, ids, id, withReplies(replies, draft));
   const last = useRuns(id).at(-1);
   const lastText = useRef(text);
 

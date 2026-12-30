@@ -110,7 +110,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:canvas --pasted                                  # a pasted page that goes along with a message, `--rehearse` uses nothing
     pnpm live:canvas --comments                                # comments on parts of a mockup, for Main and a side thread, `--rehearse` uses nothing
     pnpm live:canvas --aside                                   # which mockups both agents set aside from the talk, `--rehearse` uses nothing
-    pnpm live:understanding                                    # feedback on a text and tweaks in the Studio with both agents, `--part talk` or `studio` does one, `--rehearse` uses nothing
+    pnpm live:understanding                                    # feedback on a text, tweaks in the Studio and who leads the discussion with both agents, `--part talk`, `studio` or `lead` does one, `--rehearse` uses nothing
     node packages/agent-acp/live/terminal.ts --live            # a terminal beside each agent, `--rehearse` uses nothing
     pnpm live usage                                            # today's count
 

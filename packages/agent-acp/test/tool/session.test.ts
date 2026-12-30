@@ -6,6 +6,7 @@ import type { AgentTool } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AcpConnector } from "../../src/connector.ts";
 import { instructions, promptBlocks, squashTool } from "../../src/instructions.ts";
+import { leadReminder, leadSkill } from "../../src/lead-skill.ts";
 import { splittingRule } from "@octave/contracts";
 import { fakeAdapter, run, type FakeBehavior } from "../support.ts";
 
@@ -90,6 +91,17 @@ test("the skill and the reminder of each message split work by the same rule", (
   }
   // Codex defers the tool. Without this, it only wrote that it had saved several briefs.
   expect(reminder).toContain("The tool can be deferred");
+});
+
+test("discussions are led by the agent, and an implementation is not", () => {
+  const reminder = promptBlocks("Hello", undefined, true).map(({ text }) => text).join("\n");
+  expect(instructions.brainstorm).toContain(leadSkill);
+  // The last words, because small models forget what stands further up.
+  expect(reminder.endsWith(leadReminder)).toBe(true);
+  for (const words of [instructions.brainstorm, reminder]) expect(words).not.toMatch(/Omit (this line|the block) for finished answers/);
+  expect(instructions.discussion).toContain("End every reply with");
+  expect(instructions.implementation).not.toContain("Lead skill");
+  expect(promptBlocks("Hello")).toEqual([{ type: "text", text: "Hello" }]);
 });
 
 test("both agents are reminded of the message for a squash, only where they can save one", async () => {
