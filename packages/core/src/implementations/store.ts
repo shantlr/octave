@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { CompletionStore } from "../completion/store.ts";
-import type { AgentSelection, Implementation, ImplementationIssue, ImplementationScope, ImplementationStatus, LaunchRequest, SetupState } from "@octave/contracts";
+import type { Experiment, AgentSelection, Implementation, ImplementationIssue, ImplementationScope, ImplementationStatus, LaunchRequest, SetupState } from "@octave/contracts";
 
 /** What a window does not get. */
 export interface StoredImplementation extends Implementation {
@@ -44,7 +44,10 @@ const columnOf: Record<keyof Progress, string> = {
 
 const select = `
   SELECT i.id, i.request, i.discussion_id AS discussionId, i.planning_discussion_id AS planningDiscussionId, i.repository_id AS repositoryId, r.path AS repositoryPath,
-    i.scope, i.mockup_exported AS mockupExported, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
+    CASE WHEN i.experiment IS NULL THEN i.scope
+      ELSE json_set(i.scope, '$.experiment', json(i.experiment), '$.markdown',
+        CASE WHEN json_extract(i.experiment, '$.started') THEN json_extract(i.experiment, '$.requirements') ELSE json_extract(i.scope, '$.markdown') END)
+    END AS scope, i.mockup_exported AS mockupExported, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
     i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue, i.target_ref AS targetRef,
     (SELECT kind FROM memory_lifecycle_events WHERE implementation_id = i.id AND kind IN ('dropped', 'resumed') ORDER BY id DESC LIMIT 1) IS 'dropped' AS isDropped
   FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id`;
@@ -93,6 +96,14 @@ export class ImplementationStore {
         targetRef,
         setupCommand === null ? "none" : "waiting",
       );
+  }
+
+  saveExperiment(id: string, experiment: Experiment, expected: string) {
+    const saved = this.#database.prepare(`UPDATE implementations SET experiment = ?
+      WHERE id = ? AND json_extract(scope, '$.experiment') IS NOT NULL
+      AND coalesce(json_extract(experiment, '$.started'), 0) = 0
+      AND coalesce(json_extract(experiment, '$.revision'), 0) = ?`).run(JSON.stringify(experiment), id, Number(expected));
+    if (!saved.changes) throw new Error("The experiment changed. Review the current delivery brief.");
   }
 
   update(id: string, changes: Partial<Progress>) {

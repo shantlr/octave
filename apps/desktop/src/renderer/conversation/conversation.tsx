@@ -3,7 +3,8 @@ import { useEntryIds } from "./selectors.ts";
 import { instructions } from "@octave/agent-acp/instructions";
 import { useThreadScroll } from "./use-thread-scroll.ts";
 import { MessageColumn } from "../file-preview.tsx";
-import { isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
+import { ExperimentWorkspace } from "../implementation/experiment.tsx";
+import { experimentOf, isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { BriefNotice } from "../brief/brief-notice.tsx";
 import type { BriefControl } from "../brief/use-brief.ts";
@@ -92,8 +93,11 @@ export function Conversation({ discussion, main = discussion, onThread, project,
     message.current?.focus();
   };
 
+  const experiment = experimentOf(implementation);
+  return <ExperimentWorkspace work={implementation} discussionId={id} open={onPlanning} launch={actions.onExperiment} agent={agent}>{(show, close, visible) => {
   const actionRow = (end?: ReactNode) => (
     <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea} end={end}>
+      {!implementation && !discussion.focus && <button className="quiet" onClick={() => show({ mode: "brief" })}>Experiment Handoff…</button>}
       {implementation && <StudioButton discussion={main} control={studio} />}
     </ConversationTools>
   );
@@ -109,14 +113,14 @@ export function Conversation({ discussion, main = discussion, onThread, project,
         isWorking={live !== undefined || isSettling || (implementation !== undefined && isPreparing(implementation))}
         coreStopped={coreStopped}
         selectProblem={selectProblem}
-        actions={actions}
+        actions={experiment ? { ...actions, onScope: () => visible ? close() : show({ mode: "results" }) } : actions}
       />
       {!implementation && onThread && <ThreadTabs main={main} active={discussion} select={onThread} />}
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <MessageColumn discussionId={id} open={(target, image) => panes.show(id, { type: "file", target, image })}>
           {older === null ? (
             implementation ? (
-              <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} panes={panes} onFold={thread.preserveDuring} onScope={actions.onScope} onPlanning={onPlanning} />
+              experiment ? <h1>{experiment.started ? "Implementation" : "Experiment"} · {implementation.scope.title}</h1> : <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} panes={panes} onFold={thread.preserveDuring} onScope={actions.onScope} onPlanning={onPlanning} />
             ) : <h1>{discussion.focus?.question ?? discussion.title}</h1>
           ) : (
             <button className="quiet earlier" onClick={() => void thread.loadOlder()}>
@@ -139,12 +143,12 @@ export function Conversation({ discussion, main = discussion, onThread, project,
             blocked={blocked !== undefined}
             afterReply={(runId) => (
               <>
-                {implementation && <TurnChanges discussionId={id} runId={runId} panes={panes} />}
+                {implementation && experiment?.started !== false && <TurnChanges discussionId={id} runId={runId} panes={panes} />}
                 <ReplyDesigns runId={runId} discussionId={main.id} designs={workspace.designs} control={studio} />
                 {latest?.id === runId && latest.quickReplies && <div ref={setReplySlot} data-reply={runId} />}
               </>
             )}
-            footer={(runId) => <ReplySources runId={runId} discussionId={id} knowledge={replyKnowledge.get(runId)} panes={panes} />}
+            footer={(runId) => <>{experiment && !experiment.started && <button className="quiet" onClick={() => show({ mode: "results" })}>Open latest findings</button>}<ReplySources runId={runId} discussionId={id} knowledge={replyKnowledge.get(runId)} panes={panes} /></>}
             afterRun={(runId) => (
               <>
                 <BriefNotice discussionId={main.id} runId={runId} control={brief} />
@@ -207,6 +211,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
       </div>
     </main>
   );
+  }}</ExperimentWorkspace>;
 }
 
 function SystemPrompt({ children, onFold }: { children: string; onFold: (panel: Element) => void }) {

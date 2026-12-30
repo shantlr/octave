@@ -116,7 +116,7 @@ export class Implementations {
     this.recovered = this.#worktrees ? this.#recoverAll(this.#worktrees).catch((error: unknown) => void (error instanceof Closed || host.record("worktree.failed", { reason: "unexpected" }))) : Promise.resolve();
   }
 
-  handle(command: Exclude<ImplementationCommand, { type: "implementation.drop" }>): ImplementationResults["implementation.launch" | "implementation.decide"] {
+  handle(command: Exclude<ImplementationCommand, { type: "implementation.drop" | "implementation.experiment" }>): ImplementationResults["implementation.launch" | "implementation.decide"] {
     return command.type === "implementation.launch" ? this.#launch(command) : this.#decide(command.implementationId, command.choice);
   }
 
@@ -305,7 +305,8 @@ export class Implementations {
     } else {
       if (source.discussionId !== null && !store.hasDiscussion(source.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
       if (source.discussionId !== null && !this.#belongsTo(source.discussionId, repository.projectId)) return { status: "rejected", reason: "unknown-repository" };
-      scope = { type: "goal", title: titleOf(source.goal), markdown: source.goal };
+      scope = { type: "goal", title: titleOf(source.goal), markdown: source.goal,
+        ...(source.experiment && { experiment: { question: source.goal, revision: 0, requirements: "", started: false, shares: [] } }) };
     }
     const problem = findSelectionProblem(catalog(), selection);
     if (problem) return { status: "rejected", reason: problem };

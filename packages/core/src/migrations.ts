@@ -409,6 +409,7 @@ export const migrations: readonly string[] = [
   `ALTER TABLE projects ADD COLUMN setup_command TEXT;`,
   featureBranchesMigration,
   cleanupDroppedMigration,
+  `ALTER TABLE implementations ADD COLUMN experiment TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

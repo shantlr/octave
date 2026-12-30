@@ -15,7 +15,7 @@ import { StartedFrom } from "./started-from.tsx";
 import { explainLaunch } from "./words.ts";
 
 /** What is about to be implemented, and the projects whose repositories can be meant. */
-export type LaunchIntent = { type: "brief"; revision: BriefRevision; projectIds: string[] } | { type: "goal"; discussionId: string | null; projectIds: string[] };
+export type LaunchIntent = { type: "brief"; revision: BriefRevision; projectIds: string[] } | { type: "goal"; experiment?: string; discussionId: string | null; projectIds: string[] };
 
 interface LaunchDialogProps {
   initialPermissions?: { projectId: string; auto: boolean } | undefined;
@@ -39,7 +39,8 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   /** What is on its way. It stays on screen while the dialog fades out, after the draft was cleared. */
   const [submitted, setSubmitted] = useState<string>();
   const isStarting = submitted !== undefined;
-  const goal = submitted ?? draft.text;
+  const experiment = intent.type === "goal" ? intent.experiment : undefined;
+  const goal = submitted ?? experiment ?? draft.text;
   const plan = intent.type === "brief" && workspace.briefs[intent.revision.discussionId]?.plan;
   const planned = plan ? plannedBranch(plan, workspace.features.find(({ id }) => intent.type === "brief" && id === intent.revision.discussionId)) : undefined;
   const choice = useLaunchRepository(workspace, intent.projectIds, planned);
@@ -63,10 +64,10 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const start = async () => {
     if (!canStart) return;
     setSubmitted(goal);
-    const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), discussionId: intent.discussionId };
-    const result = await window.octave.implementations.launch({ launchId, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" ? base?.setupCommand ?? null : setup.value.trim() || null }, intent.type === "goal" ? { place, text: goal } : undefined).catch(() => undefined);
+    const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), ...(experiment && { experiment: true as const }), discussionId: intent.discussionId };
+    const result = await window.octave.implementations.launch({ launchId, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" ? base?.setupCommand ?? null : setup.value.trim() || null }, intent.type === "goal" && !experiment ? { place, text: goal } : undefined).catch(() => undefined);
     if (result?.status === "accepted") {
-      if (intent.type === "goal") clearSubmitted(place, goal);
+      if (intent.type === "goal" && !experiment) clearSubmitted(place, goal);
       return onLaunched(result.discussionId);
     }
     setProblem(explainLaunch(result));
@@ -95,15 +96,15 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   };
 
   return (
-    <Dialog label={intent.type === "brief" ? "Implement now" : "Quick fix"} pickers={intent.type === "brief"} className={intent.type === "brief" ? "editor launch brief-launch" : "editor launch"} isChanged={(intent.type === "goal" && goal.trim() !== "") || setup.changed} onClose={onClose}>
+    <Dialog label={intent.type === "brief" ? "Implement now" : experiment ? "Start experiment" : "Quick fix"} pickers={intent.type === "brief"} className={intent.type === "brief" ? "editor launch brief-launch" : "editor launch"} isChanged={(intent.type === "goal" && goal.trim() !== "") || setup.changed} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           if (intent.type === "goal") void start();
         }}
       >
-        <h2>{intent.type === "brief" ? "Implement now" : "Quick fix"}</h2>
-        {intent.type === "brief" ? (
+        <h2>{intent.type === "brief" ? "Implement now" : experiment ? "Start experiment?" : "Quick fix"}</h2>
+        {experiment ? <p className="lead">{experiment}</p> : intent.type === "brief" ? (
           <p className="lead">
             “{intent.revision.title}”, Ready {intent.revision.number}. The agent gets exactly this brief.
           </p>
@@ -164,7 +165,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
             Cancel
           </button>
           <SubmitButton type={intent.type === "brief" ? "button" : "submit"} title={intent.type === "brief" ? `Implement “${intent.revision.title}”` : undefined} onClick={intent.type === "brief" ? start : undefined} disabled={!canStart}>
-            {isStarting ? "Starting…" : "Start"}
+            {isStarting ? "Starting…" : experiment ? "Start experiment" : "Start"}
           </SubmitButton>
         </footer>
       </form>

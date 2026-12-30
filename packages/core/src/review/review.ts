@@ -178,6 +178,8 @@ export class Review {
     }
     if (command.type === "review.check") return this.#check(command.discussionId);
     const { discussionId, repositoryId, runId } = command;
+    const scope = this.#store.implementations.findByDiscussion(discussionId)?.scope;
+    if (scope?.type === "goal" && scope.experiment?.started === false) return { status: "rejected", reason: "unknown-repository" };
     const repository = this.#find(discussionId, repositoryId);
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
     if (runId !== undefined) return this.#turns?.read({ discussionId, runId, ...(command.type === "review.file" && { path: command.path }) }) ?? { status: "rejected", reason: "unknown-turn" };

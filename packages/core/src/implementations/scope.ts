@@ -25,7 +25,7 @@ export const titleOfLaunch = (text: string) => /^Implement the approved brief â€
  * lost after a change of the agent. Rules of the repository are named, because agents start without the settings of the person.
  */
 export function introduce({ scope, branch, baseRef, base, mockupExported }: StoredImplementation, labels: string[] = []) {
-  const about = scope.type === "brief" ? "The person approved this brief. It is the scope of the work, and it does not change." : "The person wants this small fix. It is the whole scope of the work.";
+  const about = scope.type === "brief" ? "The person approved this brief. It is the scope of the work, and it does not change." : scope.experiment ? scope.experiment.started ? "The person approved delivery in the existing experiment checkout." : "Experiment only. Compare promising approaches in running code against the criteria. Preserve runnable examples. Lead each report with a short conclusion, then compare alternatives in separate paragraphs including rejected options, example paths and unresolved questions. Do not start delivery until explicitly authorized through Handoff." : "The person wants this small fix. It is the whole scope of the work.";
   return `You are implementing something in a Git repository.
 
 - Your working folder is a checkout that was made for this work alone. It is on the branch ${branch}, which started from ${branchNameOf(baseRef)} at ${base.slice(0, 10)}. Work only in this folder.

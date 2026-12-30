@@ -40,6 +40,64 @@ const hint = (octave: Instance) => octave.page.locator(".composer [role=status]"
 /** The row of an implementation, with the status in it. */
 const row = (octave: Instance, title: string) => octave.row("Octave", title);
 
+test("experiment findings and reviewed delivery continue in the same checkout", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "experiment", createApp(lab));
+  const { page } = octave;
+  const capture = async (state: string) => {
+    await page.screenshot({ path: `test-reports/screenshots/experiment-${state}.png`, animations: "disabled", scale: "css" });
+  };
+  await button(octave, "Experiment Handoff…").click();
+  const question = "Can the kite turn smoothly?";
+  await page.getByLabel("Experiment question").fill(question);
+  await page.getByLabel("What to judge").fill("Keep the fabric soft at small sizes.");
+  await capture("G1");
+  const pane = page.locator(".experiment-pane");
+  await pane.getByRole("button", { name: "Handoff…" }).click();
+  await button(octave, "Start experiment").click();
+  const work = await implementationOf(octave, question);
+  const claude = await agents.claude(work.scope.markdown);
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  claude.startReply("The flexible frame keeps the edges soft.\n\nA rigid frame hides the wind.\n\n")("Check at icon size.");
+  claude.result([first], 100);
+  await button(octave, "Open latest findings").click();
+  await expect(pane).toContainText("flexible frame");
+  await capture("E1");
+  await button(octave, "Share findings").click();
+  const card = page.locator(".experiment-card");
+  await expect.poll(async () => ({
+    shared: (await workspace(octave)).implementations[0]?.scope,
+    alert: await pane.locator("[role=alert]").allTextContents(),
+    shown: await card.count(),
+  }), { timeout: 4000 }).toEqual({ shown: 1, alert: [], shared: expect.objectContaining({ experiment: expect.objectContaining({ shares: [expect.anything()] }) }) });
+  await card.locator("summary").click();
+  await expect(card).toContainText("rigid frame");
+  await capture("D1");
+  await card.getByText("Review delivery brief").click();
+  await button(octave, "Define delivery requirements").click();
+  await page.getByLabel("Delivery requirements and acceptance checks").fill("Use a flexible frame. Verify at icon size.");
+  await button(octave, "Save revision").click();
+  await expect(pane).toContainText("Revision 1");
+  const stale = await page.evaluate(({ id, selection }) => (globalThis as unknown as Window).octave.implementations.experiment({
+    action: "start", implementationId: id, revision: "0", entryId: null, text: "", selection,
+  }), { id: work.id, selection: claudeCode });
+  expect(stale.status).toBe("stale");
+  await capture("A1");
+  await pane.getByRole("button", { name: "Handoff…" }).click();
+  await button(octave, "Start implementation").click();
+  await expect(pane).toContainText("Experiment retained");
+  await capture("I1");
+  const duplicate = await page.evaluate(({ id, selection }) => (globalThis as unknown as Window).octave.implementations.experiment({
+    action: "start", implementationId: id, revision: "1", entryId: null, text: "", selection,
+  }), { id: work.id, selection: claudeCode });
+  expect(duplicate.status).toBe("stale");
+  const updated = (await workspace(octave)).implementations;
+  expect(updated).toHaveLength(1);
+
+  expect(updated[0]).toMatchObject({ id: work.id, discussionId: work.discussionId, scope: { experiment: { started: true, revision: 1 } } });
+});
+
 test("restores the selected implementation across reload and restart", async ({ lab, agents }) => {
   const octave = await open(lab, agents, "restore-implementation", createApp(lab));
   await openQuickFix(octave, "Adjust the price");

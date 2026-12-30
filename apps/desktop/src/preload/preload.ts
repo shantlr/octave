@@ -128,6 +128,7 @@ const bridge: OctaveBridge = {
     getReplies: (discussionId) => send({ type: "memory.replies", discussionId }),
   },
   implementations: {
+    experiment: request => send({ type: "implementation.experiment", ...request }),
     processes: (implementationId) => send({ type: "implementation.processes", implementationId }),
     suggestions: (repositoryId) => send({ type: "implementation.suggestions", repositoryId }),
     look: (repositoryId) => send({ type: "implementation.look", repositoryId }),

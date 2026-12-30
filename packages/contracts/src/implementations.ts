@@ -4,12 +4,33 @@ import type { CommandReader } from "./ideas.ts";
 import { parseSubmittedPrompt, type SubmittedPrompt } from "./prompts.ts";
 import type { RepositoryProblem } from "./review.ts";
 
-/** What an implementation is about. It never changes after the launch. */
+export interface Experiment {
+  question: string;
+  revision: number;
+  requirements: string;
+  started: boolean;
+  finalFindings?: string;
+  shares: { submissionId: string; findings: string; note: string }[];
+}
+
+export type ExperimentRequest = {
+  implementationId: string;
+  revision: string;
+  action: "save" | "start" | "share";
+  text: string;
+  entryId: string | null;
+  selection: AgentSelection;
+};
+
+export function experimentOf(work?: Pick<Implementation, "scope">) {
+  return work?.scope.type === "goal" ? work.scope.experiment : undefined;
+}
+
 export type ImplementationScope =
   /** An approved brief, word for word as it was approved. */
   | { type: "brief"; revisionId: string; number: number; title: string; markdown: string }
   /** A quick fix. The goal is all there is. */
-  | { type: "goal"; title: string; markdown: string };
+  | { type: "goal"; experiment?: Experiment; title: string; markdown: string };
 
 /**
  * The first three work by themselves, and the next five wait for the person.
@@ -131,7 +152,7 @@ export interface LaunchBase {
   setupCommand: string | null;
 }
 
-export type LaunchSource = { type: "brief"; revisionId: string } | { type: "goal"; goal: string; /** Where the wish came from. */ discussionId: string | null };
+export type LaunchSource = { type: "brief"; revisionId: string } | { type: "goal"; experiment?: true; goal: string; /** Where the wish came from. */ discussionId: string | null };
 
 export interface LaunchRequest {
   /** Made once by the window for each launch that a person means, so a repeated command never starts a second one. */
@@ -150,6 +171,7 @@ export interface LaunchRequest {
 }
 
 export type ImplementationCommand =
+  | ({ type: "implementation.experiment" } & ExperimentRequest)
   | ({ type: "implementation.launch"; prompt?: SubmittedPrompt } & LaunchRequest)
   | { type: "implementation.decide"; implementationId: string; choice: ImplementationChoice }
   /** Says that the work is given up, or not after all. Changes no file and no branch. */
@@ -181,6 +203,7 @@ export type LaunchResult =
   | { status: "rejected"; reason: "unknown-brief" | "unknown-discussion" | "unknown-repository" | "launch-conflict" | "storage-unavailable" | SharedBranchProblem | SelectionProblem };
 
 export interface ImplementationResults {
+  "implementation.experiment": { status: "saved" | "stale" | "blocked" };
   "implementation.launch": LaunchResult;
   /** `not-applicable`: something changed since the window was drawn. */
   "implementation.decide": { status: "accepted" } | { status: "rejected"; reason: "unknown-implementation" | "not-applicable" };
@@ -193,6 +216,7 @@ export interface ImplementationResults {
 export type ImplementationEvent = { type: "implementation.changed"; implementation: Implementation };
 
 export interface ImplementationBridge {
+  experiment(request: ExperimentRequest): Promise<ImplementationResults["implementation.experiment"]>;
   suggestions(repositoryId: string): Promise<SetupSuggestion[]>;
   processes(implementationId: string): Promise<ImplementationResults["implementation.processes"]>;
   look(repositoryId: string): Promise<ImplementationResults["implementation.look"]>;
@@ -229,6 +253,12 @@ export function parseImplementationCommand(input: Record<string, unknown>, read:
       const choice = implementationChoices.find((option) => option === input["choice"]) ?? read.refuse("Invalid choice");
       return { type: "implementation.decide", implementationId: id("implementationId"), choice };
     }
+    case "implementation.experiment": {
+      read.fields("implementationId", "revision", "action", "text", "entryId", "selection");
+      const action = input["action"];
+      if (action !== "save" && action !== "start" && action !== "share") return read.refuse("Invalid experiment action");
+      return { type: "implementation.experiment", action, implementationId: id("implementationId"), revision: read.text(input["revision"], "revision"), text: read.text(input["text"], "text").trim(), entryId: input["entryId"] === null ? null : id("entryId"), selection: parseSelection(input["selection"]) };
+    }
     case "implementation.drop": {
       read.fields("implementationId", "isDropped");
       const isDropped = input["isDropped"];
@@ -250,11 +280,12 @@ export function parseImplementationCommand(input: Record<string, unknown>, read:
 }
 
 function parseSource(value: unknown, read: CommandReader): LaunchSource {
-  const { type, revisionId, goal, discussionId } = read.object(value, "type", "revisionId", "goal", "discussionId");
+  const { type, revisionId, goal, discussionId, experiment } = read.object(value, "type", "revisionId", "goal", "discussionId", "experiment");
+  if (experiment !== undefined && (experiment !== true || type !== "goal" || !discussionId)) return read.refuse("Invalid experiment");
   if (type === "brief" && goal === undefined && discussionId === undefined) return { type, revisionId: read.id(revisionId, "revisionId") };
   const text = read.text(goal, "goal").trim();
   if (type !== "goal" || revisionId !== undefined || text === "" || text.length > maxGoalLength) return read.refuse("Invalid source");
-  return { type, goal: text, discussionId: discussionId === null ? null : read.id(discussionId, "discussionId") };
+  return { type, ...(experiment === true && { experiment }), goal: text, discussionId: discussionId === null ? null : read.id(discussionId, "discussionId") };
 }
 
 /** One command line. */

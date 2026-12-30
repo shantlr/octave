@@ -1,6 +1,6 @@
 import { useWorkspaceFields } from "./workspace.ts";
 import { useState } from "react";
-import { resolveAgent, type Brief, type Discussion, type Project } from "@octave/contracts";
+import { experimentOf, resolveAgent, type Brief, type Discussion, type Project } from "@octave/contracts";
 import { BriefPane } from "./brief/brief-pane.tsx";
 import type { BriefControl } from "./brief/use-brief.ts";
 import { FilePane } from "./file-preview.tsx";
@@ -36,7 +36,7 @@ interface Props {
 }
 
 export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, replyKnowledge, onOpenIdea }: Props) {
-  const defaults = useWorkspaceFields(({ catalog, defaultAgent }) => ({ catalog, defaultAgent }));
+  const defaults = useWorkspaceFields(({ catalog, defaultAgent, implementations }) => ({ catalog, defaultAgent, exploring: experimentOf(implementations.find(item => item.discussionId === discussion.id))?.started === false }));
   const { id } = discussion;
   const pane = panes.active(id);
   // This starts anew with each discussion. What was open there stays where it was, and what was on its way out is gone.
@@ -61,6 +61,7 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       content = <MockupPane key={pane.brief.revisionId} discussionId={id} brief={pane.brief} isLeaving={pane.isLeaving === true} panes={panes} />;
       break;
     case "review":
+      if (defaults.exploring) return null;
       content = (
         <ReviewPane
           focusOnOpen={pane !== initial && !pane.isLeaving && pane.fromShortcut === true}

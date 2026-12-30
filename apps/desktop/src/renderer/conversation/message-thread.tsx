@@ -1,3 +1,4 @@
+import { FindingsCard } from "../implementation/experiment.tsx";
 import { RunDuration } from "./run-duration.tsx";
 import { TurnActivity } from "./turn-activity.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
@@ -95,11 +96,8 @@ const EntryView = memo(function EntryView({ entryId, run, isLast, onHold, commen
   }
   if (entry.role === "user") {
     if (run.submissionId.startsWith("finished-") && entry.id === run.id + "-request") return <FinishedThreads run={run} fallback={entry.text} />;
-    return (
-      <div className="request" data-message={entry.id}>
-        <MessageText text={entry.text} />
-      </div>
-    );
+    const message = <div className="request" data-message={entry.id}><MessageText text={entry.text} /></div>;
+    return entry.id === run.id + "-request" ? <FindingsCard submissionId={run.submissionId} entryId={entry.id}>{message}</FindingsCard> : message;
   }
   const isFinished = !isLive(run.status);
   return (
