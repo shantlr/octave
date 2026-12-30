@@ -63,7 +63,7 @@ Keep unsaved input recoverable when a save fails. Give the user a visible way to
 
 Reproduce the failure at the smallest layer that can observe it. Control the order of events directly. The [interrupted cleanup tests](../packages/core/test/worktrees/interrupted-cleanup.test.ts) pause Git at a known step. The [comment scenarios](../tests/scenarios/comments.spec.ts) reject a save before or after the user returns. Neither race needs a guessed delay.
 
-Measure elapsed time and total worker time when optimizing tests. Preserve the behavior that made the test valuable. Follow the [verification workflow](../AGENTS.md#match-verification-to-the-change) and use the [check commands](../README.md#check).
+Measure elapsed time and total worker time when optimizing tests. Preserve the behavior that made the test valuable. Follow the [verification workflow](../AGENTS.md#match-verification-to-the-change) and use the [check commands](development.md#check).
 
 ## Review checklist
 

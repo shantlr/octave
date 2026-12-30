@@ -1,137 +1,69 @@
 # Octave
 
-A desktop workspace for brainstorming, design and parallel agent sessions.
+Octave is a desktop app for building software with AI agents.
 
-[M0](docs/M0.md) gives independent desktop instances ([results](docs/M0-results.md)). The workspace part of [M1](docs/M1.md) adds projects, discussions, agent settings, history and handoff ([results](docs/M1-A-results.md)). Settings → Agents shows which agents are ready on this Mac, and an agent that is turned off there is hidden everywhere else. Claude Code and Codex answer through ACP ([results](docs/M1-B-results.md)), in the installed app or when a development launcher uses `--agents live`. Usage is kept for each model and compared with API prices ([results](docs/M1.5-A-results.md)), and each finished reply can show it ([results](docs/M1.6-B-results.md)). Passages of a reply can have comments that go out with the next message ([results](docs/M1.5-B3-results.md)). A message can also reach an agent while it works, and the agent choice shows what is left of each subscription ([results](docs/M1.7-results.md)). Each project keeps notes and suggestions in Ideas ([results](docs/M2-A-results.md)). An agent can draft the brief of a discussion, and an approved brief stays as it is ([results](docs/M3-A-results.md)). During a discussion, the agent also writes the brief itself once the direction is clear, and keeps it current in a pane that takes edits and comments ([how](docs/discussion-instructions.md#brief-file)). A discussion can hold HTML mockups beside the chat, in the Design Studio ([results](docs/M3-B-results.md)), and its canvas shows where each one came from ([results](docs/Studio-V2-A-results.md)). Phone shows any mockup on the screen of a device, or in a size that the person named for all projects. Any part of a mockup can have comments that go out with the next message ([results](docs/Studio-element-comments-results.md)). A palette over a mockup lets a person try alternatives and sliders without a message for each ([how](docs/discussion-instructions.md#tweaks)). A brief can carry the approved one, and leaves Octave as a folder that opens anywhere ([results](docs/M3-D-results.md)). A project can also name local repositories, whose changes appear in a read-only review pane beside the discussion ([results](docs/M3-C-results.md)). An approved brief or a quick fix can be implemented by an agent in a checkout and on a branch of its own ([results](docs/M4-B-results.md)). Its commits can then be merged into a local branch from the review, as one squash commit or with all of them, and its checkout removed ([results](docs/M4-D-results.md)). What earlier discussions settled goes along with a message, and the Knowledge pane shows and corrects it ([results](docs/Memory-B-results.md)). Agents report what was settled, for later discussions ([capture](docs/Memory-A-results.md), [settings and budget](docs/Memory-C-results.md), [relevance and solved problems](docs/Memory-relevance-results.md)). The memory also knows which work was approved, merged, reverted or dropped, with Git as the only witness of a merge ([results](docs/Memory-D-results.md)). In development, replies default to a scripted agent, and no credential or subscription is involved.
+You can start with a rough idea, discuss trade-offs and explore different approaches. For visual changes, agents can create interactive mockups alongside the conversation, so you can try things out and leave feedback directly on the design.
 
-## Daily use on macOS
+As you go, the agent keeps a brief up to date with your decisions and open questions. When you're ready, you can hand it off for implementation and review the changes at your own pace.
 
-Open `/Applications/Octave.app` or run `open /Applications/Octave.app`. The app starts with live agents available and an empty workspace on first launch. Choose your agent before sending. The app always opens the same profile, independent of checkouts and development flags.
+![Octave with projects in the sidebar, a discussion about filtering a trail list, and its brief with decisions, an open question and acceptance checks](docs/images/octave-overview.png)
 
-- The database is `~/Library/Application Support/Octave/personal/data/octave.db`.
-- Before an existing database moves to a newer schema, Octave writes an SQLite snapshot alongside it as `octave.db.v<version>-<timestamp>.bak`. This covers the database only. Keep an independent backup of the personal folder.
-- Existing development profiles, including any named `personal`, stay separate. There is no automatic import.
+## How it works
 
-After merging, choose **Rebuild & Restart** in Settings → Updates or in the Octave menu, or press ⇧⌘R. The page compares the installed build with local main and lists the commits in between. When there is an update, an icon beside Settings in the sidebar leads there. Nothing is pulled. The build runs in the background while you work, with its progress at the bottom of the sidebar, and Octave restarts when it is ready. If the build fails, Octave stays open and the page has the log. If you quit during the build, the new app is installed without opening. Only the app in Applications offers this, and it builds in the checkout that it came from, which must be on main without uncommitted changes.
+### Brainstorm
 
-The first installation, or an app from before this button, needs `pnpm update:app` from the main checkout. The button runs the same command. It uses local main, installs locked dependencies, builds and verifies the app, requests a normal Quit, replaces the bundle in Applications and waits for the new window. Choose Stay open if agents need to keep working. If Octave stays open for 60 seconds, installation stops. Settings shows the installed Git revision. The bundle is ad hoc signed for local use. `pnpm package:mac` builds without installing.
+Start a discussion about something you'd like to build or change. Agents can explore your existing codebase, help you think through a problem and suggest different approaches without modifying your project.
 
-### Implementation permissions
+You can have several discussions going at once, each with its own context.
 
-Choose **Ask** (the default) or **Auto** at launch or beside the message box, even while the agent works. Starting an implementation saves the choice for the repository’s project. Cancelling leaves it unchanged. The composer saves your choice for future runs in the project, including resumed sessions. During a run it also asks that agent to switch and shows the mode the agent confirmed. If a working agent declines the switch, the new choice applies next run. Choose **Undo** to restore the current mode as the project default. Pending requests still need your answer. Discussions stay read-only.
+### Design
 
-Ask shows requests the agent sends to Octave. Auto lets Claude Code or Codex review actions and approve or deny them without asking you. You still answer any requests they forward. Use Auto only for projects you trust. At launch, if the agent cannot confirm the selected mode, Octave stops before sending the prompt. Switch to Ask or choose a supported model.
+Explore interface ideas through interactive mockups in the Design Studio. Compare alternatives side by side, experiment with different layouts and fine-tune details like spacing, colors and typography.
 
-## Develop
+You can comment directly on individual elements and revisit earlier versions as the design evolves.
 
-You need Node 22.18 or newer and pnpm 11.
+![The Design Studio beside a discussion, showing a mockup of a trail list with photo cards and controls for spacing, corners, colors and titles](docs/images/design-studio.png)
 
-    pnpm install
-    pnpm dev                                          # opens Octave and reloads on changes
-    pnpm dev --scenario empty --profile m1            # start from nothing
-    pnpm dev --scenario interrupted-agent --profile b # a second, separate Octave from the same checkout
+### Brief
 
-Each worktree has its own profile, so its data survives a restart. The window shows the profile, scenario and branch at the bottom left. Stop with Ctrl+C.
+Each discussion has a brief that evolves alongside the conversation. It keeps track of decisions, open questions, acceptance criteria and anything you've decided to leave for later.
 
-| Option of `pnpm dev` | Effect |
-| --- | --- |
-| `--scenario <name>` | `busy-workspace` (default), `project-knowledge`, `interrupted-agent`, `long-history` or `empty` |
-| `--agents <mode>` | `samples` (default), `replay` for recorded sessions of real agents, or `live` for your subscriptions. `pnpm start` takes it too |
-| `--profile <name>` | Uses an additional profile of this worktree. At most 28 lowercase letters, digits and hyphens |
-| `--reset` | Deletes this profile's data first. Refuses while Octave is open for it |
-| `--hidden` | Runs without a visible window |
+You can edit it yourself, leave comments and attach the designs you'd like to keep.
 
-Scenarios send their sample request once per profile. Add `--reset` to watch one again from the start, or to see `empty` without the data of an earlier scenario.
+### Implementation
 
-Development profiles are in `~/Library/Application Support/Octave Development/profiles` on macOS. `OCTAVE_DEV_PROFILES` selects another folder.
+When the brief is ready, hand it off to a coding agent.
 
-Run `pnpm profiles` for a read-only inventory. On macOS, `pnpm dev`, `pnpm start` and successful `pnpm update:app` runs check the default development folder. Cleanup runs only at those times.
+Each implementation runs in its own Git worktree, so you can work on several things in parallel without interfering with your current checkout.
 
-- After 24 hours without writes, Octave deletes Chromium’s HTTP, JavaScript and graphics caches from closed development profiles, including idle registered worktrees. Chromium rebuilds these on demand. Databases, local storage, cookies and logs stay in place.
-- After 14 days without writes, profiles unmatched by this repository’s registered worktrees qualify for Trash. Cache cleanup does not restart this timer. Merging alone never removes a profile.
+Review the changes, leave comments on the code and ask the agent to make adjustments before merging.
 
-New development profiles remember their checkout, which also protects another clone while its folder exists. Old profiles lack this information. To keep an unmatched profile indefinitely, put an empty file named `.keep` in its root. Personal profiles, custom profile roots, Chromium locks and nonempty implementation folders are protected. Restore a trashed folder with Finder’s Put Back before emptying Trash.
+![An implementation beside its code review, with the changed files, a diff and a comment on one of the new lines](docs/images/code-review.png)
 
-Hidden windows on macOS use a changed copy of Electron, `background-electron-<version>` in `~/Library/Application Support/Octave Development`. All worktrees share it, because macOS shows a "Verifying" window at the first start of every new copy. You can delete it. The next hidden start makes a new one, and macOS checks that one again.
+## Getting started
 
-## Check
+Octave currently runs on macOS and is installed from source.
 
-`pnpm check` runs only the files and Electron scenarios you select. Repeat `--scenario` to share one build. Add `--headed` to watch the windows. The dialog test below checks the transition itself and reduced motion. Saved screenshots disable animation.
+You'll need:
 
-    pnpm check --scenario workspace --grep "fades both ways"
-    pnpm check test-runs.test.ts --scenario smoke --scenario failure-report
+- Git
+- Node.js 22.18 or later
+- pnpm 11
+- Claude Code or Codex, installed and signed in
 
-After the affected checks pass, finish code changes with lint, typecheck and one full suite. Choose one finish command. Only explicit `--live` jobs use your subscription. They run together after all local checks pass.
+Clone the repository, then run the following from the root of your local checkout on `main`.
 
-    pnpm check --finish
-    pnpm check --finish --live desktop --live steering
+```sh
+pnpm update:app
+```
 
-For quick feedback across the repository, `pnpm test:fast` runs logic and local storage tests without waiting for other worktrees. The fast project checks for calls to Node’s child process helpers. The integration project includes Git worktrees, shells and agent adapters. The [Vitest configuration](vitest.config.ts) selects fast files and assigns the rest to integration. Both run in the full suite.
+This builds Octave, installs it in Applications and opens it.
 
-Individual commands are also available.
+Head to **Settings → Agents** to check that your agents are available, then create a project and start a discussion.
 
-    pnpm lint                                     # rules in .oxlintrc.json
-    pnpm typecheck
-    pnpm test:fast                                # quick local checks
-    pnpm test:integration                         # integration checks without Electron
-    pnpm test                                     # both groups in a single run
-    pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, agent-settings, account-check, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
-    pnpm build && pnpm start                      # a build that needs no server
-    pnpm measure:agents                           # storage and duplicates, from recordings
-    pnpm baseline                                 # start time and memory of one and three instances
-    pnpm measure:resize                           # frames, renders, layout and paint while each divider moves, see docs/resize-performance.md
+## A few things worth knowing
 
-`pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Electron runs can overlap because each has its own build and temporary folder. A full `pnpm test` or `pnpm test:integration` runs alone across worktrees. Runs enter in queue order, so later Electron jobs wait behind a queued full suite. All participating worktrees need the queue update for this ordering. The runner reports [queue and execution times](docs/test-timing.md) separately. Fast and targeted Vitest checks can run at any time. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
-
-For changes to agent behavior, choose the relevant real agents as described in [AGENTS.md](AGENTS.md). `pnpm live` and the `live:` scripts use your subscription. Together they may use 50 million tokens in 24 hours, in any number of tests, at most three at the same time, and they delete their sessions afterwards. A test that cannot say all that it used counts as its whole token limit, and fails if it completed:
-
-    pnpm live <claude-code|codex> <scenario> --purpose "why"   # one agent without a window, --save records it
-    pnpm live:desktop                                          # four short messages in a hidden Octave
-    pnpm live:steering                                         # three replies, with a message in the middle of each
-    pnpm live:all desktop memory "implementation --auto"       # several of these side by side, `--rehearse` uses nothing
-    pnpm live:research                                         # both agents read a fresh sample value in chat and drafts, supports --rehearse
-    pnpm live:brief <scenario>                                 # one draft of a brief, `settled --save` records it
-    pnpm live:brief-desktop                                    # a draft beside a reply in a hidden Octave
-    pnpm live:canvas --brainstorm                              # conversational interactive mockup, supports --rehearse
-    pnpm live:canvas                                           # mockups on the canvas by both agents, `--rehearse` uses nothing
-    pnpm live:capture                                          # what both agents report to the memory, `--rehearse` uses nothing
-    pnpm live:capture --quality                                # a choice among suggestions, and a problem until it is solved, `--rehearse` uses nothing
-    pnpm live:evidence                                         # what agents know about merged and reverted work, `--rehearse` uses nothing
-    pnpm live:squash                                           # both agents prepare squash messages by themselves, `--rehearse` uses nothing
-    pnpm live:living-brief                                     # when both agents write and update the brief of a discussion, `--only codex` asks one, `--rehearse` uses nothing
-    pnpm live:living-brief --coordination                      # when work stays in one brief, gets one of its own or is merged again, `--rehearse` uses nothing
-    pnpm live:living-brief --answers                           # queued answers to open questions in one message, `--rehearse` uses nothing
-    pnpm live:memory                                           # project knowledge with both agents, `--rehearse` uses nothing
-    pnpm live:memory-settings                                  # the memory as installed, `--packaged` uses a copy of the packaged app, `--rehearse` nothing
-    pnpm live:new-discussion                                   # the first prompt and a note from the dialog to both agents, and an implementation in one step, `--rehearse` uses nothing
-    pnpm live:outage                                           # both agents lose their provider, and are ended in the middle, `--rehearse` uses nothing
-    pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
-    pnpm live:implementation --auto                           # switch modes while both agents work and resume in Ask
-    pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing
-    pnpm live:canvas --pasted                                  # a pasted page that goes along with a message, `--rehearse` uses nothing
-    pnpm live:canvas --comments                                # comments on parts of a mockup, for Main and a side thread, `--rehearse` uses nothing
-    pnpm live:canvas --aside                                   # which mockups both agents set aside from the talk, `--rehearse` uses nothing
-    pnpm live:understanding                                    # feedback on a text and tweaks in the Studio with both agents, `--part talk` or `studio` does one, `--rehearse` uses nothing
-    node packages/agent-acp/live/terminal.ts --live            # a terminal beside each agent, `--rehearse` uses nothing
-    pnpm live usage                                            # today's count
-
-## Where things are
-
-    apps/desktop         Electron main process, preload script, core process entry and React window
-    packages/core        projects, discussions, runs, storage, prices and the scripted agent, without Electron
-    packages/agent-acp   Claude Code and Codex over ACP, recordings, replay and live tests
-    packages/contracts   data, commands and events that all parts share
-    tools                build, development launcher, test runner and baseline
-    tests                scenarios against real windows
-
-## Documents
-
-- [Product notebook](BRAINSTORM.md)
-- [Desktop architecture](docs/architecture.md)
-- [Engineering principles and review checklist](docs/engineering-principles.md)
-- [Code quality audit and refactoring history](docs/code-quality-audit.md)
-- [Projects and discussions](docs/domain.md)
-- [Agent testing strategy](docs/agent-testing.md)
-- [First working discussion](docs/core.md)
-- [Original Grid preview](docs/previews/grid-brand.png) and [local interactive study](docs/studio.html)
+- **Local storage.** Your projects, discussions and briefs are stored on your Mac.
+- **Agent accounts.** Octave uses your existing coding agents and their authentication.
+- **Permissions.** Discussions have read-only access to your repositories. During implementation, you can choose how agents handle permission requests.
+- **Updates.** Update your local `main` branch, then choose **Rebuild & Restart** in Settings → Updates.

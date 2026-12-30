@@ -36,7 +36,7 @@ While editing, run focused test files and affected scenarios with `pnpm check`. 
 
 Use real Claude Code and Codex when the change affects how Octave interacts with agents. Patrick has approved these runs, so do not ask first. Skip live tests for presentation, test tooling and other changes independent of real agent behavior.
 
-1. Add the relevant `--live` options to the finish command. For example, `pnpm check --finish --live desktop --live steering` runs both in parallel after the local checks pass. See the [README](README.md#check). Include desktop for changes to message delivery, session continuity or agent switching.
+1. Add the relevant `--live` options to the finish command. For example, `pnpm check --finish --live desktop --live steering` runs both in parallel after the local checks pass. See the [check commands](docs/development.md#check). Include desktop for changes to message delivery, session continuity or agent switching.
 2. If none covers the new behavior, add one beside the others in `packages/agent-acp/live`. Give it `--rehearse`, which plays the agents, and rehearse before the real run.
 3. When one fails, find the cause before you run it again.
 4. Report what ran, what the agents answered, the tokens, and what was not tried. Write "skipped" and why when a live test could not run.
