@@ -13,7 +13,7 @@ import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
 import { useSessionNotes } from "./session-notes.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
-import { ariaKeys, label, newDiscussion, settingsKey } from "./shortcuts.ts";
+import { ariaKeys, label, newDiscussion, openIdeasKey, settingsKey } from "./shortcuts.ts";
 import { OctaveLogo } from "./logo/octave-logo.tsx";
 import { Icon, Menu, Tile } from "./controls.tsx";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
@@ -65,7 +65,12 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
 
   const newButton = useRef<HTMLButtonElement>(null);
   const shortcut = label(newDiscussion);
-  useShortcuts("workspace", [{ ...newDiscussion, editing: true, run: () => newButton.current?.click() }]);
+  useShortcuts("workspace", [
+    { ...newDiscussion, editing: true, run: () => newButton.current?.click() },
+    { ...openIdeasKey, editing: true, run: () => {
+      if (projectId && (page === undefined || page === "project")) onIdeas(projectId);
+    } },
+  ]);
 
   const parents = useWorkspaceStore(useShallow(state => sessionStatus(state).parents));
   const open = new Set(discussions.map(item => item.id));

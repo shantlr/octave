@@ -211,6 +211,43 @@ test("a source far up in a long discussion is loaded and found", async ({ lab })
   await octave.quit();
 });
 
+test("the Ideabox shortcut follows the active project and preserves a draft", async ({ lab }) => {
+  const octave = await lab.open("ideas-shortcut");
+  const { page } = octave;
+  const open = "ControlOrMeta+Shift+i";
+  await openDiagnostics(octave);
+  const before = (await workspace(octave)).ideas.notes;
+  await octave.message.focus();
+  await page.keyboard.press(open);
+  await expect(page.locator(".ideas .home")).toHaveText("Octave");
+  expect((await workspace(octave)).ideas.notes).toEqual(before);
+  const newProject = button(octave, "New project");
+  await newProject.click();
+  await page.keyboard.press(open);
+  await expect(newProject).toHaveAttribute("aria-current", "page");
+  await page.locator(".project-link", { hasText: "OES" }).click();
+  await page.keyboard.press(open);
+  await expect(page.locator(".ideas .home")).toHaveText("OES");
+  await expect(rows(octave)).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Shift+n");
+  await expect(note(octave)).toBeFocused();
+  await page.keyboard.insertText("Garden plans");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press(open);
+  await page.keyboard.down("ControlOrMeta");
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("i");
+  await page.keyboard.down("i");
+  await page.keyboard.up("i");
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("ControlOrMeta");
+  await expect(note(octave)).toBeFocused();
+  await expect(note(octave)).toHaveValue("Garden plans");
+  await expect(note(octave)).toHaveJSProperty("selectionStart", 11);
+  await expect(note(octave)).toHaveJSProperty("selectionEnd", 12);
+  await octave.screenshot("ideas-shortcut-draft");
+});
+
 test("Done and the save shortcut finish only saved ideas", async ({ lab }) => {
   const octave = await lab.open("done");
   const { page } = octave;
