@@ -2,6 +2,7 @@ import { utimes } from "node:fs/promises";
 import type { CommitsCommand, CommitsResults, ProjectRepository } from "@octave/contracts";
 import { git, gitText, RepositoryError, verifyRepository } from "../review/git.ts";
 import { disabledHooks } from "../worktrees/git.ts";
+import { pushBranch } from "./push.ts";
 import { fetchRecord, readFiles, readHistory } from "./read.ts";
 
 const fetchTimeout = 5 * 60_000;
@@ -13,12 +14,13 @@ function networkVariables() {
   return { ...Object.fromEntries(inherited), GIT_ASKPASS: "false", SSH_ASKPASS: "false", SSH_ASKPASS_REQUIRE: "force", GCM_INTERACTIVE: "never" } as Record<string, string>;
 }
 
-/** The commits of the repositories of a project. Reads them, and changes only what Git knows about their remotes. */
+/** The commits of the repositories of a project. Reads history, fetches and sends reviewed branches. */
 export class Commits {
   readonly #repositories: (projectId: string) => ProjectRepository[];
   readonly #stop = new AbortController();
   /** Opening the page twice asks the remote once. */
   readonly #fetching = new Map<string, Promise<CommitsResults["commits.fetch"]>>();
+  readonly #sending = new Set<string>();
   readonly #fetchedAt = new Map<string, number>();
 
   constructor(repositories: (projectId: string) => ProjectRepository[]) {
@@ -32,6 +34,15 @@ export class Commits {
     try {
       if (command.type === "commits.fetch") return await this.#fetchOnce(path);
       await verifyRepository(path, this.#stop.signal);
+      if (command.type === "commits.push") {
+        if (this.#sending.has(path)) return { status: "blocked", message: "A push is already running." };
+        if (command.review) this.#sending.add(path);
+        try {
+          return await pushBranch(path, command, { signal: this.#stop.signal, timeout: fetchTimeout, variables: networkVariables(), config: await disabledHooks(path) });
+        } finally {
+          if (command.review) this.#sending.delete(path);
+        }
+      }
       if (command.type === "commits.files") return { status: "loaded", files: await readFiles(path, command.hash, this.#stop.signal) };
       const history = await readHistory(path, command, this.#stop.signal);
       if (!history) return { status: "rejected", reason: "unknown-branch" };

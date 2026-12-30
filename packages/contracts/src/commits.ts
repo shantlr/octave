@@ -64,7 +64,27 @@ interface Place {
   repositoryId: string;
 }
 
+export interface PushRequest {
+  branch: string;
+  tip: string;
+  remote: string | null;
+  /** Null requests a preview. */
+  review: string | null;
+}
+
+export interface PushPreview {
+  status: "preview";
+  remote: string;
+  destination: string;
+  publish: boolean;
+  remotes: string[];
+  commits: { hash: string; subject: string }[];
+  blocked: string | null;
+  review: string;
+}
+
 export type CommitsCommand =
+  | ({ type: "commits.push" } & Place & PushRequest)
   | ({ type: "commits.list" } & Place & CommitQuery)
   | ({ type: "commits.files"; hash: string } & Place)
   /** Updates the remote branches. The checkout and the local branches stay as they are. */
@@ -73,12 +93,14 @@ export type CommitsCommand =
 type Rejected<Reason extends string = never> = { status: "rejected"; reason: Reason | "unknown-repository" | RepositoryProblem };
 
 export interface CommitsResults {
+  "commits.push": PushPreview | { status: "sent" } | { status: "blocked"; message: string } | Rejected;
   "commits.list": { status: "loaded"; history: CommitHistory } | Rejected<"unknown-branch">;
   "commits.files": { status: "loaded"; files: CommitFiles } | Rejected;
   "commits.fetch": { status: "fetched" } | Rejected<"no-remote">;
 }
 
 export interface CommitsBridge {
+  push(projectId: string, repositoryId: string, request: PushRequest): Promise<CommitsResults["commits.push"]>;
   list(projectId: string, repositoryId: string, query: CommitQuery): Promise<CommitsResults["commits.list"]>;
   files(projectId: string, repositoryId: string, hash: string): Promise<CommitsResults["commits.files"]>;
   fetch(projectId: string, repositoryId: string): Promise<CommitsResults["commits.fetch"]>;
@@ -90,7 +112,7 @@ export const commitPage = 300;
 export const maxCommits = 100_000;
 const maxRefLength = 1000;
 
-const commands: readonly string[] = ["commits.list", "commits.files", "commits.fetch"] satisfies CommitsCommand["type"][];
+const commands: readonly string[] = ["commits.push", "commits.list", "commits.files", "commits.fetch"] satisfies CommitsCommand["type"][];
 
 export function isCommitsCommand<Command extends { type: string }>(command: Command): command is Extract<Command, CommitsCommand> {
   return commands.includes(command.type);
@@ -100,6 +122,15 @@ export function isCommitsCommand<Command extends { type: string }>(command: Comm
 export function parseCommitsCommand(input: Record<string, unknown>, read: CommandReader): CommitsCommand | undefined {
   const place = () => ({ projectId: read.id(input["projectId"], "projectId"), repositoryId: read.id(input["repositoryId"], "repositoryId") });
   switch (input["type"]) {
+    case "commits.push": {
+      read.fields("projectId", "repositoryId", "branch", "tip", "remote", "review");
+      const { branch, tip, remote, review } = input;
+      const name = (value: unknown): value is string => typeof value === "string" && value.length <= maxRefLength && /^[^-\s\0][^\s\0]*$/.test(value);
+      if (!name(branch) || (remote !== null && !name(remote))) return read.refuse("Invalid branch or remote");
+      if (typeof tip !== "string" || !/^([a-f0-9]{40}|[a-f0-9]{64})$/.test(tip)) return read.refuse("Invalid tip");
+      if (review !== null && (typeof review !== "string" || !/^[a-f0-9]{64}$/.test(review))) return read.refuse("Invalid review");
+      return { type: "commits.push", ...place(), branch, tip, remote, review };
+    }
     case "commits.list": {
       read.fields("projectId", "repositoryId", "ref", "hidesRemotes", "limit");
       const { ref, hidesRemotes } = input;

@@ -31,6 +31,75 @@ function open(path: string) {
 
 const sample = () => createHistory(join(folder, "app"), join(folder, "remote.git"));
 
+test("reviews an exact fast-forward and publishes a different local tip without checking it out", async () => {
+  const { root, remote, commits } = sample();
+  const api = open(root).commits;
+  const push = (branch: string, tip: string, review: string | null = null) =>
+    api.handle({ type: "commits.push", projectId: "p", repositoryId: "r", branch, tip, remote: "origin", review });
+  writeFileSync(join(root, "sidebar.tsx"), "unfinished");
+  const checkout = () => Object.entries(fingerprint(root)).filter(([path]) => !path.startsWith(".git") || [".git/index", ".git/HEAD"].includes(path));
+  const before = checkout();
+  const main = await push("main", commits["width"]!);
+  if (main.status !== "preview") throw new Error(main.status);
+  expect(main.commits.map(({ hash }) => hash)).toEqual([commits["width"]]);
+  expect(git(remote, "rev-parse", "main").trim()).toBe(commits["merge"]);
+  const sends = await Promise.all([push("main", commits["width"]!, main.review), push("main", commits["width"]!, main.review)]);
+  expect(sends.map(({ status }) => status).sort()).toEqual(["blocked", "sent"]);
+  const side = await push("sidebar", commits["keyboard"]!);
+  if (side.status !== "preview") throw new Error(side.status);
+  expect(side.publish).toBe(true);
+  expect(await push("sidebar", commits["keyboard"]!, side.review)).toEqual({ status: "sent" });
+  expect(git(root, "rev-parse", "sidebar@{upstream}").trim()).toBe(commits["keyboard"]);
+  expect(checkout()).toEqual(before);
+});
+
+test("publishes only to the chosen remote and refuses a name taken since review", async () => {
+  const { root, remote, commits } = sample();
+  const api = open(root).commits;
+  const second = join(folder, "second.git");
+  git(root, "init", "--bare", second);
+  git(root, "remote", "add", "second", second);
+  const request = { type: "commits.push", projectId: "p", repositoryId: "r", branch: "sidebar", tip: commits["keyboard"]!, remote: "second", review: null } as const;
+  const plan = await api.handle(request);
+  if (plan.status !== "preview") throw new Error(plan.status);
+  expect(plan.remotes).toEqual(["origin", "second"]);
+  git(root, "push", "--quiet", second, "sidebar");
+  expect(await api.handle({ ...request, review: plan.review })).toMatchObject({ status: "blocked", message: expect.stringContaining("already exists") });
+  expect(git(root, "for-each-ref", "--format=%(upstream)", "refs/heads/sidebar").trim()).toBe("");
+  expect(git(remote, "branch", "--list", "sidebar")).toBe("");
+});
+
+test("tracks a differently named upstream and disables unsafe updates", async () => {
+  const { root, commits, publish } = sample();
+  const api = open(root);
+  git(root, "branch", "--set-upstream-to=origin/main", "sidebar");
+  const check = (branch: string, tip: string) => api.commits.handle({
+    type: "commits.push", projectId: "p", repositoryId: "r", branch, tip, remote: null, review: null,
+  });
+  expect(await check("sidebar", commits["keyboard"]!)).toMatchObject({ destination: "origin/main", blocked: expect.stringContaining("Behind") });
+  publish();
+  await api.fetch();
+  expect(await check("main", commits["width"]!)).toMatchObject({ blocked: expect.stringContaining("diverged") });
+  git(root, "remote", "remove", "origin");
+  expect(await check("main", commits["width"]!)).toMatchObject({ status: "blocked", message: expect.stringContaining("No remote") });
+});
+
+test("refuses a moved tip and a concurrent change on the server", async () => {
+  const { root, remote, commits, publish } = sample();
+  const api = open(root).commits;
+  const request = { type: "commits.push", projectId: "p", repositoryId: "r", branch: "main", tip: commits["width"]!, remote: null, review: null } as const;
+  const plan = await api.handle(request);
+  if (plan.status !== "preview") throw new Error(plan.status);
+  const confirm = { ...request, review: plan.review };
+  git(root, "update-ref", "refs/heads/main", commits["merge"]!);
+  expect(await api.handle(confirm)).toMatchObject({ status: "blocked" });
+  git(root, "update-ref", "refs/heads/main", request.tip);
+  publish();
+  const changed = git(remote, "rev-parse", "main");
+  expect(await api.handle(confirm)).toMatchObject({ status: "blocked" });
+  expect(git(remote, "rev-parse", "main")).toBe(changed);
+});
+
 test("lists commits with both parents of a merge, their branches, and what a remote has", async () => {
   const { root, commits } = sample();
   const before = fingerprint(root);

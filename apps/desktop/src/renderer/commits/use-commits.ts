@@ -85,6 +85,7 @@ export function useCommits(projectId: string, repositoryId: string, hidesRemotes
       setLimit(commitPage);
     },
     loadMore,
+    refresh: () => setVersion((previous) => previous + 1),
     fetch: () => setFetchCount((previous) => previous + 1),
   };
 }

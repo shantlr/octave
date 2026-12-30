@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { RepositoryChoice } from "../repository-choice.tsx";
 import { ResizeHandle } from "../resize-handle.tsx";
 import { repositoryProblems } from "../review/review-text.ts";
+import { BranchActions } from "./branch-actions.tsx";
 import { BranchFilter } from "./branch-filter.tsx";
 import { CommitDetails } from "./commit-details.tsx";
 import { CommitGraph } from "./commit-graph.tsx";
@@ -39,7 +40,7 @@ export function GitTab({ projectId, repositories, toolbar, ...size }: GitTabProp
         toolbar,
       )}
       {/* Nothing of one repository may stay for another. */}
-      <Repository key={active.id} projectId={projectId} repositoryId={active.id} hidesRemotes={hidesRemotes} onHideRemotes={setHidesRemotes} toolbar={toolbar} {...size} />
+      <Repository name={active.name} key={active.id} projectId={projectId} repositoryId={active.id} hidesRemotes={hidesRemotes} onHideRemotes={setHidesRemotes} toolbar={toolbar} {...size} />
     </section>
   );
 }
@@ -49,6 +50,7 @@ const nearEnd = 160;
 const noBranches: CommitBranch[] = [];
 
 interface RepositoryProps extends DetailsSize {
+  name: string;
   projectId: string;
   repositoryId: string;
   hidesRemotes: boolean;
@@ -56,8 +58,10 @@ interface RepositoryProps extends DetailsSize {
   toolbar: HTMLElement | null;
 }
 
-function Repository({ projectId, repositoryId, hidesRemotes, onHideRemotes, toolbar, ...size }: RepositoryProps) {
-  const { history, shownRef, loadedAt, problem, ref, isFetching, fetchFailed, isLoadingMore, choose, loadMore, fetch } = useCommits(projectId, repositoryId, hidesRemotes);
+function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes, toolbar, ...size }: RepositoryProps) {
+  const { history, shownRef, loadedAt, problem, ref, isFetching, fetchFailed, isLoadingMore, choose, loadMore, fetch, refresh } = useCommits(projectId, repositoryId, hidesRemotes);
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<string>();
   const [trace, setTrace] = useState<string | null>(null);
   const now = useNow(loadedAt);
@@ -118,13 +122,14 @@ function Repository({ projectId, repositoryId, hidesRemotes, onHideRemotes, tool
           <div className="commit-tools">
             <label className="hide-remotes"><Checkbox checked={hidesRemotes} onChange={(event) => hideRemotes(event.target.checked)} />Hide remotes</label>
             <BranchFilter branches={branches} value={ref} onChange={filter} />
-            <button type="button" className="fetch" disabled={isFetching || !history?.hasRemote} title={history && !history.hasRemote ? "This repository has no remote" : lastFetch ?? "Fetching remote updates"} onClick={fetch}>{isFetching && history?.hasRemote !== false ? "Fetching…" : "Fetch"}</button>
+            <button type="button" className="fetch" disabled={sending || isFetching || !history?.hasRemote} title={history && !history.hasRemote ? "This repository has no remote" : lastFetch ?? "Fetching remote updates"} onClick={fetch}>{isFetching && history?.hasRemote !== false ? "Fetching…" : "Fetch"}</button>
           </div>
           {problem && <p className="commit-problem" role="alert">{repositoryProblems[problem]}</p>}
           {fetchFailed && !problem && <p className="commit-problem" role="alert">Could not fetch. Check your connection and your access to the remote. Local history is still here.</p>}
         </>,
         toolbar,
       )}
+      {notice && <div className="push-notice" role="status">{notice}</div>}
       {!history ? !problem && <div className="commit-box"><p className="none">Loading…</p></div> : history.commits.length === 0 ? <div className="commit-box"><p className="none">No commits yet.</p></div> : (
         <div className="commit-box" ref={box} data-open={isOpen || undefined}>
           <div className="commit-list" ref={list}>
@@ -148,7 +153,11 @@ function Repository({ projectId, repositoryId, hidesRemotes, onHideRemotes, tool
             />
             <p className="history-end" role="status" ref={end}>{isLoadingMore ? "Loading older commits…" : history.hasMore ? "" : "Beginning of history"}</p>
           </div>
-          {commit && <DetailsPane box={box} projectId={projectId} repositoryId={repositoryId} commit={commit} now={now} onClose={close} {...size} />}
+          {commit && <DetailsPane actions={
+            <BranchActions key={commit.hash} projectId={projectId} repositoryId={repositoryId} name={name}
+              commit={commit} branches={all.filter((item) => !item.isRemote && item.tip === commit.hash)}
+              busy={sending || isFetching} loadedAt={loadedAt} onSending={setSending} onNotice={setNotice} refresh={refresh} />
+          } box={box} projectId={projectId} repositoryId={repositoryId} commit={commit} now={now} onClose={close} {...size} />}
         </div>
       )}
     </>
@@ -161,7 +170,7 @@ const aboveDetails = 111;
 const heights = { min: 100, max: 1200 };
 
 /** Beside the list, or below it in a narrow window. Only the styles decide that, so there is a divider for each. */
-function DetailsPane({ box, detailsWidth, onDetailsWidth, commit, ...rest }: DetailsSize & { box: RefObject<HTMLDivElement | null>; commit: Commit } & ComponentProps<typeof CommitDetails>) {
+function DetailsPane({ actions, box, detailsWidth, onDetailsWidth, commit, ...rest }: DetailsSize & { actions: React.ReactNode; box: RefObject<HTMLDivElement | null>; commit: Commit } & ComponentProps<typeof CommitDetails>) {
   const pane = useRef<HTMLElement>(null);
   const id = useId();
   // The commits are on screen before one of them can be selected.
@@ -184,7 +193,7 @@ function DetailsPane({ box, detailsWidth, onDetailsWidth, commit, ...rest }: Det
     <>
       <ResizeHandle {...shared} width={width} property="--details-width" limits={commitDetailsWidths} side="right" room={() => box.current!.clientWidth - besideDetails} reset={standard.width} save={onDetailsWidth} />
       <ResizeHandle {...shared} width={height} property="--details-height" limits={heights} side="below" room={() => box.current!.clientHeight - aboveDetails} reset={standard.height} />
-      <aside ref={pane} id={id} aria-label="Commit details"><CommitDetails commit={commit} {...rest} /></aside>
+      <aside ref={pane} id={id} aria-label="Commit details">{actions}<CommitDetails commit={commit} {...rest} /></aside>
     </>
   );
 }

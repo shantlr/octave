@@ -34,6 +34,21 @@
 /* A narrow window limits the size that was chosen and leaves the choice alone. */
 .commit-box[data-open] { grid-template-columns: minmax(0, 1fr) 1px clamp(242px, var(--details-width), 100% - 401px); }
 .commit-box > .divider[aria-orientation=horizontal] { display: none; }
+.push-notice { overflow-wrap: anywhere; padding: 8px var(--inset); font-size: 13px; }
+.branch-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: -10px -20px 8px; padding: 14px 18px; border-bottom: 1px solid #dedfeb; background: #fafaff; font-size: 13px; line-height: 1.75; }
+.branch-actions > button, .push-review > div button { max-width: 100%; min-height: 33px; padding: 0 10px; border: 1px solid #dedfeb; border-radius: 8px; background: white; font: inherit; }
+.branch-actions > button:not([role]), .push-review > div button:last-child { background: #604bc5; color: white; border-color: transparent; font-weight: 550; }
+.branch-actions button:disabled { opacity: .6; }
+.branch-actions button:enabled:hover { filter: brightness(.95); }
+dialog.push-review { margin: auto; width: min(380px, 94vw); max-height: 90vh; overflow: auto; border: 1px solid #dedfeb; border-radius: 14px; padding: 20px; color: #28293f; background: white; box-shadow: 0 15px 55px #24233826; line-height: normal; }
+.push-review > .close { display: none; }
+.commit-box .push-review li code { display: inline; font-size: 11px; color: var(--sub); }
+dialog.dialog.push-review::backdrop { background: #19193026; }
+.commit-box .branch-actions .push-review h3 { color: inherit; letter-spacing: normal; line-height: normal; margin: 6px 0 12px; font-size: 15px; }
+.push-review p { color: #72738a; font-size: 12px; line-height: 1.6; margin-block: 12px; }
+.push-review ol { list-style: decimal; padding-left: 40px; margin-block: 3px; max-height: 40vh; overflow: auto; }
+.push-review li { margin: 10px 0; }
+.push-review > div { display: flex; justify-content: flex-end; gap: 5px; }
 .commit-box aside { min-width: 0; min-height: 0; overflow: auto; padding: 10px 20px 20px; font-size: 15px; overflow-wrap: anywhere; }
 .commit-box aside small { display: block; font-size: 12px; color: var(--sub); }
 .commit-box aside .details-title { font-weight: 550; line-height: 34px; }
@@ -102,5 +117,6 @@
   .commit-box > .divider[aria-orientation=horizontal] { display: block; width: auto; cursor: row-resize; }
   .commit-box > .divider[aria-orientation=horizontal]::before { inset: -1px 0; }
   .commit-box > .divider[aria-orientation=horizontal]::after { inset: -4px 0; }
+  .branch-actions { margin-inline: -14px; }
   .commit-box aside { padding-inline: 14px; }
 }

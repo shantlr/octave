@@ -60,6 +60,39 @@ async function open(lab: Lab, profile: string) {
   return { octave, page: octave.page, ...sample };
 }
 
+test("reviews pushing and publishing from the focused local tip", async ({ lab }) => {
+  const { page, root, remote, commits } = await open(lab, "git-send");
+  git(root, "branch", "release", "cleanup");
+  await tab(page, "Git").click();
+  await row(page, "Keep the sidebar width on restart").locator(".subject").click();
+  const push = details(page).getByRole("button", { name: "↑ Push 1" });
+  await expect(push).toBeEnabled();
+  await page.screenshot({ animations: "disabled", scale: "css", path: "test-reports/screenshots/push.png" });
+  await push.click();
+  const review = page.getByRole("dialog");
+  await expect(review).toContainText("Keep the sidebar width on restart");
+  await page.screenshot({ animations: "disabled", scale: "css", path: "test-reports/screenshots/review.png" });
+  await review.getByText("Cancel").click();
+  expect(git(remote, "rev-parse", "main").trim()).toBe(commits["merge"]);
+  await push.click();
+  await review.getByRole("button", { name: "Push 1 commit" }).click();
+  await expect(details(page).getByText("Up to date")).toBeDisabled();
+  await row(page, "Add keyboard navigation").locator(".subject").click();
+  await details(page).getByText("Publish branch…").click();
+  await page.screenshot({ animations: "disabled", scale: "css", path: "test-reports/screenshots/publish.png" });
+  await review.getByRole("button", { name: "Publish sidebar" }).click();
+  await expect(details(page).getByText("Up to date")).toBeDisabled();
+  expect(git(remote, "rev-parse", "sidebar").trim()).toBe(commits["keyboard"]);
+  await row(page, "Show worktree removal status").locator(".subject").click();
+  await expect(details(page).getByText("Publish branch…")).toHaveCount(0);
+  await details(page).getByRole("combobox").click();
+  await page.getByRole("option", { name: "release" }).click();
+  await expect(details(page)).toContainText("release → origin/release");
+  await details(page).getByText("Publish branch…").click();
+  await review.getByText("Cancel").click();
+  expect(git(remote, "branch", "--list", "release")).toBe("");
+});
+
 test("the Git tab fetches by itself, follows branches and shows a commit", async ({ lab }) => {
   const { octave, page, root, publish } = await open(lab, "git-graph");
   publish();

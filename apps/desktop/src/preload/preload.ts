@@ -114,6 +114,7 @@ const bridge: OctaveBridge = {
   commits: {
     list: (projectId, repositoryId, query) => send({ type: "commits.list", projectId, repositoryId, ...query }),
     files: (projectId, repositoryId, hash) => send({ type: "commits.files", projectId, repositoryId, hash }),
+    push: (projectId, repositoryId, request) => send({ type: "commits.push", projectId, repositoryId, ...request }),
     fetch: (projectId, repositoryId) => send({ type: "commits.fetch", projectId, repositoryId }),
   },
   memory: {
