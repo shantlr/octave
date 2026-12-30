@@ -627,6 +627,148 @@ test("addresses in the output and the port open in the browser", async ({ lab })
   await octave.quit();
 });
 
+test("Cmd+K clears the terminal while it has the keyboard", async ({ lab }) => {
+  test.skip(process.platform !== "darwin", "Control belongs to the shell on other systems");
+  const { octave, page, view, problems } = await open(lab, "terminal-clear");
+  const rows = async () => (await view.pane.locator(".xterm-rows > div").allTextContents()).map((row) => row.replaceAll("\u00a0", " ").trimEnd()).filter(Boolean);
+  /** As far as it goes, or until something can be read. One turn of the wheel moves only a few rows. */
+  const scrollUp = async (isEnough: (text: string) => boolean = () => false) => {
+    await view.pane.locator(".terminal-screen").hover();
+    for (let count = 0; count < 60 && !isEnough((await rows()).join()); count += 1) {
+      await page.mouse.wheel(0, -400);
+      await page.waitForTimeout(20);
+    }
+  };
+  const prompt = ["shop on main", ">"];
+  await view.button.click();
+  await view.expectText("$");
+  await page.keyboard.type("PS1='shop on main\\n> '\nseq 1 300\n");
+  await expect.poll(async () => (await rows()).slice(-3)).toEqual(["300", ...prompt]);
+
+  await test.step("the whole prompt and half a command stay, and nothing can be scrolled back to", async () => {
+    await page.keyboard.type(`echo ${"a long command ".repeat(7)}`);
+    await expect.poll(async () => (await rows()).at(-1)).toMatch(/command$/);
+    const command = (await rows()).slice(-3);
+    expect(command[0]).toBe("shop on main");
+    await octave.screenshot("terminal-clear-before");
+    await scrollUp((text) => text.includes(",150,"));
+    expect((await rows()).join()).toContain(",150,");
+    await page.keyboard.press("Meta+k");
+    await expect.poll(rows).toEqual(command);
+    await scrollUp();
+    expect(await rows()).toEqual(command);
+    await octave.screenshot("terminal-clear-after");
+    await page.keyboard.press("Meta+k");
+    await page.waitForTimeout(200);
+    expect(await rows()).toEqual(command);
+    await page.keyboard.type("| wc -w\n");
+    await expect.poll(async () => (await rows()).at(-3)?.trim()).toBe("21");
+    await page.keyboard.press("Meta+k");
+    await expect.poll(rows).toEqual(prompt);
+  });
+
+  await test.step("the output does not come back with the tab, the pane or the window", async () => {
+    await view.pane.getByRole("button", { name: "New shell" }).click();
+    await expect.poll(rows).not.toEqual(prompt);
+    await view.tab("Shell").locator(".pick").click();
+    await expect.poll(rows).toEqual(prompt);
+    await view.pane.getByRole("button", { name: "Hide terminal" }).click();
+    await expect(view.pane).toHaveCount(0);
+    await view.button.click();
+    await expect.poll(rows).toEqual(prompt);
+    // As for a minimized window. The page misses the output, and gets the whole screen afterwards.
+    const setHidden = (isHidden: boolean) => page.evaluate(`Object.defineProperty(document, "hidden", { configurable: true, get: () => ${isHidden} }); document.dispatchEvent(new Event("visibilitychange"))`);
+    await page.keyboard.type("sleep 1; echo missed-$((1+1))\n");
+    await setHidden(true);
+    await page.waitForTimeout(1500);
+    expect((await rows()).join()).not.toContain("missed-2");
+    await setHidden(false);
+    await expect.poll(rows).toEqual(["shop on main", "> sleep 1; echo missed-$((1+1))", "missed-2", ...prompt]);
+  });
+
+  await test.step("from anywhere else it leaves the terminal alone, and with Shift it opens Memory", async () => {
+    const before = await rows();
+    await octave.message.click();
+    await page.keyboard.press("Meta+k");
+    await page.waitForTimeout(500);
+    expect(await rows()).toEqual(before);
+    await view.pane.locator(".terminal-screen").click();
+    await page.keyboard.press("Meta+Shift+k");
+    await expect(page.getByRole("complementary", { name: "Knowledge" })).toBeVisible();
+    await view.button.click();
+    await expect.poll(rows).toEqual(before);
+  });
+
+  await test.step("a program goes on, also for somebody who had scrolled up", async () => {
+    await page.keyboard.type("seq 1 200; for i in $(seq 1 900); do echo tick $i; sleep 0.05; done | cat\n");
+    await view.expectText("tick 5");
+    await scrollUp((text) => !text.includes("tick"));
+    expect((await rows()).join()).not.toContain("tick");
+    await page.keyboard.press("Meta+k");
+    await expect.poll(async () => (await rows())[0]).toMatch(/^tick \d+$/);
+    const first = Number((await rows())[0]!.split(" ")[1]);
+    await octave.screenshot("terminal-clear-program");
+    // Long enough for the screen to scroll.
+    await expect.poll(async () => Number((await rows()).at(-1)!.split(" ")[1]), { timeout: 20_000 }).toBeGreaterThan(first + 80);
+    await page.keyboard.press("Control+c");
+    await expect.poll(async () => (await rows()).slice(-2)).toEqual(prompt);
+  });
+
+  await test.step("a program in full screen keeps everything, also what was there before", async () => {
+    await page.keyboard.press("Meta+k");
+    await page.keyboard.type("echo kept-$((1+1)); vim -u NONE -i NONE\n");
+    await view.expectText("VIM - Vi IMproved");
+    await page.waitForTimeout(300);
+    const before = await rows();
+    await page.keyboard.press("Meta+k");
+    await page.waitForTimeout(500);
+    expect(await rows()).toEqual(before);
+    await page.keyboard.type(":q\n");
+    await view.expectText("kept-2");
+    await expect.poll(async () => (await rows()).slice(-2)).toEqual(prompt);
+  });
+
+  await test.step("a saved command that has ended leaves nothing", async () => {
+    await view.save(diagnostics, { name: "Count", command: "seq 1 100" });
+    await view.run("Count");
+    await view.expectText("Finished");
+    await view.pane.locator(".terminal-screen").click();
+    await page.keyboard.press("Meta+k");
+    await expect.poll(rows).toEqual([]);
+    await octave.screenshot("terminal-clear-command");
+    await view.tab("Shell").locator(".pick").click();
+    await view.tab("Count").locator(".pick").click();
+    await page.waitForTimeout(300);
+    expect(await rows()).toEqual([]);
+  });
+  expect(problems).toEqual([]);
+  await octave.quit();
+});
+
+test("on other systems, Ctrl+K in the terminal reaches the shell", async ({ lab }) => {
+  const { octave, page, view } = await open(lab, "terminal-control-k");
+  if (process.platform === "darwin") {
+    // The page decides by this which system it is on.
+    await page.addInitScript(`Object.defineProperty(navigator, "platform", { get: () => "Linux x86_64" })`);
+    await page.reload();
+    await page.getByTestId("profile").waitFor();
+    await octave.openRow("Octave", "Agent diagnostics");
+  }
+  await view.button.click();
+  await view.expectText("$");
+  await page.keyboard.type("echo kept-$((1+1))\n");
+  await view.expectText("kept-2");
+  await page.keyboard.type("echo gone");
+  for (let count = 0; count < 4; count += 1) await page.keyboard.press("ArrowLeft");
+  // It deletes the rest of the line there.
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("here-$((1+2))\n");
+  await view.expectText("here-3");
+  await view.expectText("kept-2");
+  await view.expectText("gone", false);
+  await octave.quit();
+});
+
 test("the header becomes icons before it would need a second line", async ({ lab, agents }) => {
   const { octave, page, view } = await open(lab, "terminal-header", { agents });
   await view.save(diagnostics, { name: "Dev", command: "node serve.mjs", port: port(await freePort()) });

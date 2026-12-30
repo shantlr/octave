@@ -3,6 +3,8 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useEffectEvent, useRef } from "react";
+import { clearKey } from "../shortcuts.ts";
+import { useShortcuts } from "../ui/keys.ts";
 import { linkAddresses } from "./links.ts";
 import { rememberSize, shellRefused, useTerminalStore } from "./store.ts";
 
@@ -49,7 +51,7 @@ interface TerminalScreenProps {
 /** Shows a shell or a command that lives in the main process. Mounting shows it, and unmounting only takes the view away. */
 export function TerminalScreen({ place, tabId, isStarting }: TerminalScreenProps) {
   const element = useRef<HTMLDivElement>(null);
-  const screen = useRef<Terminal>(undefined);
+  const screen = useRef<{ terminal: Terminal; viewId: string }>(undefined);
   const getStart = useEffectEvent(() => (isStarting ? place : undefined));
 
   useEffect(() => {
@@ -64,7 +66,7 @@ export function TerminalScreen({ place, tabId, isStarting }: TerminalScreenProps
       cursorBlink: true,
       minimumContrastRatio: 4.5,
     });
-    screen.current = terminal;
+    screen.current = { terminal, viewId };
     const unlink = linkAddresses(terminal, (address) => void window.octave.openLink(address).catch(() => {}));
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -127,10 +129,20 @@ export function TerminalScreen({ place, tabId, isStarting }: TerminalScreenProps
     };
   }, [tabId]);
 
+  const clear = () => {
+    if (!screen.current) return;
+    const { terminal, viewId } = screen.current;
+    // Somebody who has scrolled up would stay there, and new output would not be followed.
+    terminal.scrollToBottom();
+    void window.octaveTerminal.clear(viewId).catch(() => {});
+  };
+  // On other systems, Control belongs to the programs in the terminal, so this never gets the key there.
+  useShortcuts(element, [{ ...clearKey, run: clear }]);
+
   const wantsFocus = useTerminalStore((state) => state.wantsFocus);
   useEffect(() => {
     if (!wantsFocus) return;
-    screen.current?.focus();
+    screen.current?.terminal.focus();
     // Strict mode replaces the first screen within the same task.
     queueMicrotask(() => useTerminalStore.setState({ wantsFocus: false }));
   }, [wantsFocus]);

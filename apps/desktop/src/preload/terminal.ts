@@ -15,6 +15,7 @@ export function createTerminalBridge(ipcRenderer: IpcRenderer): TerminalBridge {
     order: (place, tabIds) => send({ type: "terminal.order", ...place, tabIds }),
     show: (tabId, viewId, size) => send({ type: "terminal.show", tabId, viewId, ...size }),
     input: (viewId, data) => send({ type: "terminal.input", viewId, data }),
+    clear: (viewId) => send({ type: "terminal.clear", viewId }),
     resize: (viewId, size) => send({ type: "terminal.resize", viewId, ...size }),
     reportDrawn: (viewId, count) => send({ type: "terminal.drawn", viewId, count }),
     setVisible: (viewId, isVisible) => send({ type: "terminal.visible", viewId, isVisible }),

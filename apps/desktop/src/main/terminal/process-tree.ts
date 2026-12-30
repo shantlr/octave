@@ -95,6 +95,28 @@ export function programsOf(shell: number, shellName: string, owned: readonly Pro
   return jobs.toSorted((left, right) => Number(right.group === root.foreground) - Number(left.group === root.foreground));
 }
 
+/** Whether the shell itself has the keyboard, and not a program or something that the shell runs in its own group. */
+export function hasKeyboard(shell: number, shellName: string, owned: readonly ProcessRow[]): boolean {
+  const root = owned.find(({ pid }) => pid === shell);
+  if (!root || root.group !== root.foreground) return false;
+  const nameOf = ({ name }: ProcessRow) => name.replace(/^-/, "");
+  const own = nameOf(root);
+  if (own !== shellName && !knownShells.has(own)) return false;
+  // A search such as `fzf` on Ctrl+R shares the group of the shell. So do its copies, which draw prompts.
+  return !owned.some((row) => row !== root && row.pid !== root.parent && row.group === root.group && nameOf(row) !== own && !helpers.test(row.name));
+}
+
+/**
+ * Whether a line is being edited on this terminal: keys arrive one by one, and are not printed by the system. While a
+ * shell runs something of its own, such as `read`, it is the other way around. Only macOS has this form of `stty`.
+ */
+export function isEditingLine(tty: string): Promise<boolean> {
+  if (!isTerminal(tty)) return Promise.resolve(false);
+  return new Promise((done) => {
+    execFile("/bin/stty", ["-a", "-f", `/dev/${tty}`], { env: { LC_ALL: "C" }, timeout: 1000 }, (error, output) => done(!error && /(^|\s)-icanon\s/.test(output) && /(^|\s)-echo\s/.test(output)));
+  });
+}
+
 /** Set for every shell, so a program that was started from it can be recognized. */
 export const markVariable = "OCTAVE_TERMINAL_ID";
 

@@ -7,6 +7,8 @@ export const settingsKey = { key: ",", mod: true };
 export const newDiscussion = { key: "n", mod: true };
 /** The menu of the app handles it, so it also works without a window. */
 export const rebuildKey = { key: "r", mod: true, shift: true };
+/** Only while the terminal has the keyboard. */
+export const clearKey = { key: "k", mod: true };
 /** In the menu of a session in the sidebar. */
 export const noteKey = { key: "n" };
 export const closeKey = { key: "c" };

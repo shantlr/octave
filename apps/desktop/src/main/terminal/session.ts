@@ -5,7 +5,7 @@ import type { IPty } from "node-pty";
 import { shellEnvironment } from "./environment.ts";
 import { markVariable, type ProcessRow } from "./process-tree.ts";
 import { loadPty } from "./pty.ts";
-import { drawScreen, splitOpenSequence } from "./screen.ts";
+import { clearAroundLine, drawScreen, dropScrollback, splitOpenSequence } from "./screen.ts";
 import { SerializeAddon } from "./serialize-addon.js";
 
 /** Whoever shows a terminal. `owner` is the page, because one that is gone cannot hide its views. */
@@ -32,6 +32,14 @@ const scrollback = 5000;
 const batchTime = 4;
 /** In characters. Between the two, a program waits as it would for a slow terminal. */
 const flow = { pause: 400_000, resume: 100_000 };
+
+/** With it, the line editor of a shell clears the screen, and draws its whole prompt and what is typed again. */
+const redrawKey = "\f";
+const erase = "\x7f";
+/** How long the shell has for that. In milliseconds. */
+const redrawTime = 300;
+// oxlint-disable-next-line no-control-regex -- the shell clears with control sequences
+const clearing = /\x1b\[H\x1b\[[02]?J/;
 
 /**
  * Runs the shell as its child, reports how it ended, and then waits without doing anything. When the first process of
@@ -90,6 +98,12 @@ export class Session {
   #parsing = 0;
   #batch = "";
   #batchTimer: NodeJS.Timeout | undefined;
+  /** Typed while the screen is being cleared. It has to reach the terminal after the key that draws the prompt. */
+  #typed: string | undefined;
+  /** Gets the next output first, and gives what is to be shown of it. */
+  #answer: ((data: string) => string) | undefined;
+  /** Output waits in the batch until the place of the cursor is known and used. */
+  #isHeld = false;
   #isPaused = false;
   #hasEnded = false;
   /** The keeper is gone, and nothing can be sent to the terminal any more. */
@@ -142,7 +156,25 @@ export class Session {
 
   input(data: string) {
     this.hasInput = true;
-    this.#send(data);
+    if (this.#typed === undefined) this.#send(data);
+    else this.#typed += data;
+  }
+
+  /**
+   * Removes the output and what was scrolled away. It goes through the output, so the view and the copy here stay the
+   * same. Only a shell that waits for a command knows how many lines its prompt has, so it draws that itself.
+   */
+  async clear(isShellWaiting: () => Promise<boolean>) {
+    if (this.#typed !== undefined) return;
+    this.#typed = "";
+    try {
+      if ((await isShellWaiting()) && (await this.#redrawPrompt())) return;
+      await this.#keepLine();
+    } finally {
+      const typed = this.#typed;
+      this.#typed = undefined;
+      if (typed !== "") this.#send(typed);
+    }
   }
 
   resize({ cols, rows }: TerminalSize) {
@@ -206,6 +238,7 @@ export class Session {
 
   dispose() {
     this.#isDisposed = true;
+    this.#isHeld = false;
     clearTimeout(this.#batchTimer);
     this.#view = undefined;
     this.#screen.dispose();
@@ -218,6 +251,42 @@ export class Session {
     if (!this.#hasEnded && !this.#isGone) this.#pty.write(data);
   }
 
+  /** Resolves to whether the shell did it. Some have another use for the key, and vi mode in bash takes it as text. */
+  #redrawPrompt(): Promise<boolean> {
+    this.#deliver();
+    return new Promise((done) => {
+      const finish = (isRedrawn: boolean) => {
+        clearTimeout(timer);
+        this.#answer = undefined;
+        done(isRedrawn);
+      };
+      const timer = setTimeout(() => finish(false), redrawTime);
+      this.#answer = (data) => {
+        const isRedrawn = clearing.test(data);
+        if (!isRedrawn && data.startsWith("^L")) this.#send(erase);
+        finish(isRedrawn);
+        return isRedrawn ? `${dropScrollback}${data}` : data;
+      };
+      this.#send(redrawKey);
+    });
+  }
+
+  #keepLine(): Promise<void> {
+    if (this.#isDisposed) return Promise.resolve();
+    this.#deliver();
+    this.#isHeld = true;
+    return new Promise((done) => {
+      this.#screen.write("", () => {
+        this.#isHeld = false;
+        if (!this.#isDisposed) {
+          this.#write(clearAroundLine(this.#screen));
+          this.#deliver(this.#isGone);
+        }
+        done();
+      });
+    });
+  }
+
   #end(code: number) {
     if (this.#hasEnded) return;
     this.#hasEnded = true;
@@ -228,6 +297,7 @@ export class Session {
   #deliver(isLast = false) {
     clearTimeout(this.#batchTimer);
     this.#batchTimer = undefined;
+    if (this.#isHeld) return;
     const [data, rest] = isLast ? [this.#batch, ""] : splitOpenSequence(this.#batch);
     this.#batch = rest;
     if (this.#isDisposed) {
@@ -237,7 +307,8 @@ export class Session {
     }
     if (data === "") return;
     const end = this.#marker.exec(data);
-    this.#write(end ? data.replace(end[0], "") : data);
+    const shown = end ? data.replace(end[0], "") : data;
+    this.#write(this.#answer?.(shown) ?? shown);
     this.#options.onOutput();
     if (end) this.#end(Number(end[1]));
   }

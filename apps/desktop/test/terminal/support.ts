@@ -43,17 +43,19 @@ export async function createWorld(...implementations: string[]) {
 
 export const placeOf = (discussionId: string, repositoryId = "repo-1"): TerminalPlace => ({ discussionId, repositoryId });
 
-export function createTerminals(resolve: (place: TerminalPlace) => Promise<TerminalPlaceAnswer>, folder = createFolder()) {
+/** Without the settings of whoever runs this. */
+const plainBash = { shell: { file: "/bin/bash", args: ["--noprofile", "--norc", "-i"] }, env: { PS1: "$ " } as Record<string, string> };
+
+export function createTerminals(resolve: (place: TerminalPlace) => Promise<TerminalPlaceAnswer>, folder = createFolder(), { shell, env } = plainBash) {
   const records: TerminalRecord[] = [];
   const left: string[] = [];
-  // Without the settings of whoever runs this.
   const terminals = new Terminals({
     resolve,
     folder,
     record: (event) => records.push(event),
     onLeft: (names) => left.push(...names),
-    shell: { file: "/bin/bash", args: ["--noprofile", "--norc", "-i"] },
-    env: { ...process.env, PS1: "$ ", OCTAVE_LAUNCH: "secret", GIT_DIR: "/wrong" },
+    shell,
+    env: { ...process.env, ...env, OCTAVE_LAUNCH: "secret", GIT_DIR: "/wrong" },
   });
   undo.push(() => terminals.close());
   let state: TerminalSpace[] = [];

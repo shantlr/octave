@@ -32,10 +32,17 @@ The page names a discussion, a repository and a saved command. It never names a 
 | Variables | Stay in the profile. The output and the preview show only their names |
 | Running | A command until everything that it started has ended. A shell only while a program runs in it |
 | Hiding, another pane, another discussion, a closed window | Take only the view away |
+| Cmd+K, on macOS only | Clears the output and the scrollback while the terminal has the keyboard. The whole prompt and a half-typed command stay. While a program runs, its current line stays and it gets no key. A program in full screen keeps everything |
 | Escape | Goes to the program while the terminal has the keyboard. From anywhere else it hides the pane, as with every right pane. During a drag it only puts the tab back |
 | Reload, Rebuild & Restart, closing the discussion | End everything at once, without a question |
 | Merging with "Remove the worktree after a merge" | Ends everything in that terminal, without a question. A merge that keeps the worktree leaves it running |
 | Quitting, removing a checkout by hand | Ask first when a program runs |
+
+## Clearing
+
+Only the shell knows how many lines its prompt has. When it waits for a command, it gets Ctrl+L and draws the prompt and the typed text again. The process list says whether the shell has the keyboard, and the mode of the terminal says whether it is editing a line, because `read` in a function would take the key as its input.
+
+In every other case, and when the shell does not answer, Octave keeps the line with the cursor and removes the rest. Both ways are control sequences in the output, so the view and the copy in the main process clear at the same place.
 
 ## Ending programs
 
@@ -50,6 +57,7 @@ An app with a window of its own that was opened from a shell, such as an editor 
 - macOS hides the variables of its own programs, such as `perl`. One of them that leaves its parent, its session and its terminal all at once cannot be recognized.
 - Suggestions come only from `package.json`.
 - Prompt icons need a Nerd Font that is installed.
+- After Cmd+K, only the last line of a prompt stays in vi mode of bash, in a shell that was started from another shell or over `ssh`, and where Ctrl+L has another use.
 - Tried on macOS only.
 - `pnpm update:app` refuses to run in a terminal of Octave, because it would end together with the app that it replaces. Use Rebuild & Restart.
 

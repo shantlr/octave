@@ -121,6 +121,8 @@ export type TerminalCommand =
   | ({ type: "terminal.order"; tabIds: string[] } & TerminalPlace)
   | ({ type: "terminal.show"; tabId: string; viewId: string } & TerminalSize)
   | { type: "terminal.input"; viewId: string; data: string }
+  /** Removes the output and what was scrolled away. The line with the cursor stays, and a program in full screen keeps everything. */
+  | { type: "terminal.clear"; viewId: string }
   | ({ type: "terminal.resize"; viewId: string } & TerminalSize)
   /** How many characters the view has drawn, so a fast program waits for a slow page. */
   | { type: "terminal.drawn"; viewId: string; count: number }
@@ -145,6 +147,7 @@ export interface TerminalResults {
   "terminal.order": null;
   "terminal.show": null;
   "terminal.input": null;
+  "terminal.clear": null;
   "terminal.resize": null;
   "terminal.drawn": null;
   "terminal.visible": null;
@@ -170,6 +173,7 @@ export interface TerminalBridge {
   order: (place: TerminalPlace, tabIds: string[]) => Promise<null>;
   show: (tabId: string, viewId: string, size: TerminalSize) => Promise<null>;
   input: (viewId: string, data: string) => Promise<null>;
+  clear: (viewId: string) => Promise<null>;
   resize: (viewId: string, size: TerminalSize) => Promise<null>;
   reportDrawn: (viewId: string, count: number) => Promise<null>;
   setVisible: (viewId: string, isVisible: boolean) => Promise<null>;
@@ -317,6 +321,7 @@ export function parseTerminalCommand(input: unknown): TerminalCommand {
       return { type, viewId: id("viewId"), count: count(fields["count"], "count", 0, Number.MAX_SAFE_INTEGER) };
     case "terminal.visible":
       return { type, viewId: id("viewId"), isVisible: flag(fields["isVisible"], "isVisible") };
+    case "terminal.clear":
     case "terminal.hide":
       return { type, viewId: id("viewId") };
     case "terminal.saved-command":

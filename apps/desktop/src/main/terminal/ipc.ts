@@ -59,6 +59,8 @@ export function registerTerminalIpc({ ipcMain, terminals, isTrusted }: TerminalI
       case "terminal.input":
         terminals.input(command.viewId, command.data);
         return null;
+      case "terminal.clear":
+        return terminals.clear(command.viewId).then(() => null);
       case "terminal.resize":
         terminals.resize(command.viewId, command);
         return null;

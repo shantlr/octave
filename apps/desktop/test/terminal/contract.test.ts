@@ -1,7 +1,7 @@
 import { commandProblem, describeRun, InvalidTerminalCommandError, maxInput, parseTerminalCommand, type CommandDraft } from "@octave/contracts/terminal";
 import { expect, test } from "vitest";
 import { cleanEnvironment, shellEnvironment } from "../../src/main/terminal/environment.ts";
-import { ownedBy, programsOf, type ProcessRow } from "../../src/main/terminal/process-tree.ts";
+import { hasKeyboard, ownedBy, programsOf, type ProcessRow } from "../../src/main/terminal/process-tree.ts";
 
 test("a page cannot add a path or a program to a command", () => {
   const start = { type: "terminal.start-shell", discussionId: "one", repositoryId: "repo", tabId: "tab", viewId: "view", cols: 80, rows: 24 };
@@ -12,7 +12,7 @@ test("a page cannot add a path or a program to a command", () => {
 });
 
 test("commands that are not valid are refused without their content", () => {
-  const wrong = [null, "text", {}, { type: "terminal.run" }, { type: "terminal.resize", viewId: "view", cols: 0, rows: 24 }, { type: "terminal.resize", viewId: "view", cols: 1.5, rows: 24 }, { type: "terminal.input", viewId: "view", data: "secret".repeat(maxInput) }, { type: "terminal.stop", tabId: "" }, { type: "terminal.order", discussionId: "one", repositoryId: "repo", tabIds: [1] }, { type: "terminal.restart", tabId: "tab", answer: { type: "kill" } }];
+  const wrong = [null, "text", {}, { type: "terminal.run" }, { type: "terminal.resize", viewId: "view", cols: 0, rows: 24 }, { type: "terminal.resize", viewId: "view", cols: 1.5, rows: 24 }, { type: "terminal.input", viewId: "view", data: "secret".repeat(maxInput) }, { type: "terminal.clear" }, { type: "terminal.stop", tabId: "" }, { type: "terminal.order", discussionId: "one", repositoryId: "repo", tabIds: [1] }, { type: "terminal.restart", tabId: "tab", answer: { type: "kill" } }];
   for (const input of wrong) expect(() => parseTerminalCommand(input)).toThrow(InvalidTerminalCommandError);
   expect(() => parseTerminalCommand({ type: "terminal.input", viewId: "view", data: ["secret"] })).toThrow(/^The data of the terminal command is not valid$/);
 });
@@ -55,6 +55,22 @@ test("the programs of a shell are its jobs, the one with the keyboard first", ()
   expect(names([keeper, row(10, 9, { ...busy, name: "zsh" }), row(11, 10, { ...busy, name: "node" })])).toEqual(["node"]);
   // Its parent has ended, and the shell still knows it as a job.
   expect(names([keeper, row(10, 9), row(20, 1, { name: "server" })])).toEqual(["server"]);
+});
+
+test("a shell has the keyboard only while nothing else is in front or in its own group", () => {
+  const keeper = row(9, 1, { name: "sh" });
+  const check = (...rows: ProcessRow[]) => hasKeyboard(10, "fish", [keeper, ...rows]);
+  expect(check(row(10, 9, { name: "-fish" }))).toBe(true);
+  // In the background.
+  expect(check(row(10, 9), row(11, 10, { name: "node" }))).toBe(true);
+  expect(check(row(10, 9, { foreground: 11 }), row(11, 10, { foreground: 11, name: "node" }))).toBe(false);
+  // Started by a key of the shell, and through a copy of it.
+  expect(check(row(10, 9), row(11, 10, { group: 10 }), row(12, 11, { group: 10, name: "fzf" }))).toBe(false);
+  expect(check(row(10, 9), row(11, 10, { group: 10 }), row(12, 10, { group: 10, name: "gitstatusd-darwin-arm64" }))).toBe(true);
+  // `exec` has put it in the place of the shell.
+  expect(check(row(10, 9, { name: "vim" }))).toBe(false);
+  expect(check(row(10, 9, { name: "zsh" }))).toBe(true);
+  expect(hasKeyboard(10, "fish", [])).toBe(false);
 });
 
 const draft: CommandDraft = { name: "Dev", command: "pnpm dev --port $PORT", port: { number: 5173, passes: true, variable: "PORT", mode: "default", busy: "ask" }, env: [{ name: "TOKEN", value: "secret" }] };

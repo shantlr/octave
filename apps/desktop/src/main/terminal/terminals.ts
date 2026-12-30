@@ -23,7 +23,7 @@ import {
 import { SavedCommands } from "./commands.ts";
 import { Ledger } from "./ledger.ts";
 import { freePort, isTaken, listenersOn } from "./ports.ts";
-import { closing, endPrograms, endTerminal, interrupting, knownShells, listDetached, listProcesses, ownedBy, programsOf, type ProcessRow } from "./process-tree.ts";
+import { closing, endPrograms, endTerminal, hasKeyboard, interrupting, isEditingLine, knownShells, listDetached, listProcesses, ownedBy, programsOf, type ProcessRow } from "./process-tree.ts";
 import { readScripts } from "./scripts.ts";
 import { Session, viewFrom, type TerminalViewer } from "./session.ts";
 import { branchOf, isCheckoutOf, isFolder } from "./workspace.ts";
@@ -82,6 +82,9 @@ interface Holder extends PortHolder {
 
 /** How long after some output to look at what runs, and how often while something runs. In milliseconds. */
 const pace = { soon: 400, busy: 1000, steady: 2000 };
+
+/** After this, a busy computer does not know in time what has the keyboard. In milliseconds. */
+const lookTime = 1000;
 
 const keyOf = ({ discussionId, repositoryId }: TerminalPlace) => JSON.stringify([discussionId, repositoryId]);
 // oxlint-disable-next-line no-control-regex -- a name must not control the terminal
@@ -157,6 +160,22 @@ export class Terminals {
     const opening = this.#opening.get(viewId);
     if (session) session.input(data);
     else if (opening) opening.typed += data;
+  }
+
+  /** Without the output and what was scrolled away. */
+  async clear(viewId: string) {
+    const tab = [...this.#spaces.values()].flatMap(({ tabs }) => tabs).find(({ session }) => session.view?.id === viewId);
+    await tab?.session.clear(() => Promise.race([this.#isShellWaiting(tab), new Promise<boolean>((done) => setTimeout(() => done(false), lookTime))]));
+  }
+
+  /** Whether everything typed now goes to the line that the shell is editing. False when that cannot be known. */
+  async #isShellWaiting({ commandId, session }: Tab): Promise<boolean> {
+    if (commandId !== null || session.hasEnded) return false;
+    const rows = await listProcesses();
+    if (!rows) return false;
+    const owned = ownedBy(this.#knownOf(session, rows), session.keeper, rows);
+    const shell = owned.find(({ parent }) => parent === session.keeper);
+    return shell !== undefined && hasKeyboard(shell.pid, basename(this.#shell.file), owned) && (await isEditingLine(shell.tty));
   }
 
   /** Whether anybody can see the window of the view. */
