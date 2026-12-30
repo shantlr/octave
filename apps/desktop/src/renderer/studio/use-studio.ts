@@ -192,7 +192,9 @@ export function useStudio({ panes, active }: StudioOptions) {
     organize: (revision: DesignRevision, operation: string, target = "") =>
       once(async () => {
         const result = await window.octave.designs.organize(revision.id, operation, target).catch(() => undefined);
-        if (result?.status !== "accepted") problem(revision.discussionId, "Couldn’t update the flow. Keep only one approval per screen and try again.");
+        // A problem from an earlier try is over once it worked.
+        if (result?.status === "accepted") return change(revision.discussionId, {});
+        problem(revision.discussionId, operation === "remove" ? "The approval was not removed. Try again." : "Couldn’t update the flow. Keep only one approval per screen and try again.");
       }),
     /** It says what should be, so nothing is lost when several follow each other quickly. */
     setAside: async (revision: DesignRevision, isSetAside: boolean) => {
@@ -243,7 +245,8 @@ export function useStudio({ panes, active }: StudioOptions) {
     approve: (revision: DesignRevision) =>
       once(async () => {
         const result = await window.octave.designs.approve(`approval-${crypto.randomUUID()}`, revision.id).catch(() => undefined);
-        if (result?.status !== "accepted") problem(revision.discussionId, "The approval was not saved. Try again.");
+        if (result?.status === "accepted") return change(revision.discussionId, {});
+        problem(revision.discussionId, "The approval was not saved. Try again.");
       }),
     exportHtml: (revision: DesignRevision, label: string) =>
       once(async () => {

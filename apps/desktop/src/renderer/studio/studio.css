@@ -36,7 +36,7 @@
 .studio > header, .paste > header { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; }
 .studio h2 { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 620; }
 .studio header > :is(button, .viewports, .width-menu, .approval-state) { flex: none; }
-.approval-state { display: flex; }
+.approval-state { position: relative; display: flex; }
 .approval-state .aside { height: 30px; padding: 0 9px; font-size: 13px; }
 .approval-state .aside:has(~ .primary) { margin-right: 8px; }
 @container studio (min-width: 600px) {
@@ -48,8 +48,17 @@
 }
 .studio h2:has(+ .aside-state) { flex: 0 1 auto; }
 .aside-state { flex: none; margin-right: auto; font-size: 12px; font-weight: 600; color: var(--sub); }
-.studio .approve { height: 30px; padding: 0 11px; }
-.studio .approved { padding-left: 8px; display: flex; align-items: center; gap: 5px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--accent); background: #e8e4fd; }
+.approval-state [role="status"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* As wide in every state, so the header stays in place. */
+.studio .approve { min-width: 144px; height: 30px; padding: 0 11px; font-size: 13px; font-weight: 600; transition: filter 140ms ease-out; }
+.studio .approve:hover:enabled { background: var(--accent); filter: brightness(0.95); }
+.studio .approved, .studio .approved:hover:enabled { color: var(--accent); background: #e8e4fd; }
+/* Both labels share one place, and the longer one gives the width. */
+.studio .approved { display: inline-grid; place-items: center; }
+.approved > span { grid-area: 1 / 1; display: flex; align-items: center; gap: 5px; transition: opacity 140ms ease-in-out; }
+.approved > span:last-child, .approved:enabled:is(:hover, :focus-visible) > span:first-child { opacity: 0; }
+.approved:enabled:is(:hover, :focus-visible) > span:last-child { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .studio .approve, .approved > span { transition: none; } }
 .studio :is(.approved, .versions) path { stroke-width: 2; }
 .studio footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 12px; }
 .studio footer .primary { margin-left: auto; }

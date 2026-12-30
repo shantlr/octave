@@ -19,8 +19,11 @@ export async function arrange(octave: Instance, label: string, action: string) {
   await studio(octave).getByRole("button", { name: action, exact: true }).click();
 }
 
-/** What the header says about the open design. It is no button, because there is nothing left to do. */
+/** What screen readers hear about the open design, such as "A1 is approved". */
 export const approvedState = (octave: Instance) => studio(octave).locator("header").getByRole("status");
+
+/** The button of an approved design. It takes the approval back. */
+export const approvedButton = (octave: Instance, label: string) => studio(octave).getByRole("button", { name: `Remove approval for ${label}`, exact: true });
 
 export const branch = (octave: Instance, label: string) => arrange(octave, label, `Branch ${label}`);
 

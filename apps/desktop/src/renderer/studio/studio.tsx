@@ -99,6 +99,7 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
 function Revision({ discussionId, designs, revision, control, disabled, comments, onCanvas, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onCanvas: () => void; onSend: () => void }) {
   const isCommenting = control.comments.isOn(discussionId) && !disabled;
   const commentTip = useId();
+  const approvalState = useId();
   const label = designs.label(revision);
   const direction = designs.directionOf(revision);
   const newest = direction.revisions.at(-1)!;
@@ -134,13 +135,22 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
         </Menu>
         <div className="approval-state" data-aside={revision.isSetAside}>
           <AsideButton revision={revision} designs={designs} control={control} disabled={disabled} />
-          {/* Always there, so that screen readers notice when the words arrive. */}
-          <span role="status">{isApproved && <span className="approve approved" title={`${label} is approved`}><Icon name="check" />Approved</span>}</span>
-          {!isApproved && !revision.isSetAside && (
-            <button type="button" className="primary approve" aria-label={`Approve ${label}`} title={`Approve ${label}`} disabled={disabled} onClick={() => void control.approve(revision)}>
-              {replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
+          {(isApproved || !revision.isSetAside) && (
+            <button
+              type="button"
+              className={isApproved ? "approve approved" : "primary approve"}
+              aria-label={isApproved ? `Remove approval for ${label}` : `Approve ${label}`}
+              aria-describedby={approvalState}
+              title={isApproved ? undefined : `Approve ${label}`}
+              disabled={disabled}
+              // The second click of a double click would take the first one back.
+              onClick={({ detail }) => detail < 2 && void (isApproved ? control.organize(revision, "remove") : control.approve(revision))}
+            >
+              {isApproved ? <><span><Icon name="check" />Approved</span><span>Remove approval</span></> : replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
             </button>
           )}
+          {/* The button names what it does, so this says what is. Always there, so that screen readers notice a change. */}
+          <span role="status" id={approvalState}>{label} is {isApproved ? "approved" : "not approved"}</span>
         </div>
         <CloseButton discussionId={discussionId} control={control} />
       </header>

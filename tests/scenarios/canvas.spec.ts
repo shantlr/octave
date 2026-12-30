@@ -123,7 +123,7 @@ test("three directions, an approval, a revision and a branch from the older one,
   await expect(cards(octave)).toHaveText([/A1/, /B1/, /C1/]);
   await openCard(octave, "A1");
   await inStudio(octave, "Approve A1").click();
-  await expect(approvedState(octave)).toHaveText("Approved");
+  await expect(approvedState(octave)).toHaveText(/ is approved$/);
   await octave.message.fill("Change the mockup to warmer colors");
   await send(octave, designSteps);
   await inStudio(octave, "Go to A2, the newest").click();
@@ -179,7 +179,7 @@ test("three directions, an approval, a revision and a branch from the older one,
   await test.step("the approved card opens exactly that revision, and V leads back", async () => {
     await openCard(octave, "A1");
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
-    await expect(approvedState(octave)).toHaveText("Approved");
+    await expect(approvedState(octave)).toHaveText(/ is approved$/);
     await window.keyboard.press("v");
     await expect(cards(octave)).toHaveCount(6);
   });

@@ -67,7 +67,7 @@ async function approveNew(octave: Instance, label: string, html: string) {
   if ((await separate.count()) > 0) await separate.check();
   await studio(octave).getByRole("button", { name: "Open preview" }).click();
   await studio(octave).getByRole("button", { name: `Approve ${label}`, exact: true }).click();
-  await expect(approvedState(octave)).toHaveText("Approved");
+  await expect(approvedState(octave)).toHaveText(/ is approved$/);
 }
 
 /** Without the Studio, for tests that are about something else. */

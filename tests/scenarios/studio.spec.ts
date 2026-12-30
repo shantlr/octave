@@ -7,11 +7,12 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { openPane, paneSettled } from "../support/right-pane.ts";
-import { approvedState, branch as branchCard, cards, openCard } from "../support/studio.ts";
+import { approvedButton, approvedState, branch as branchCard, cards, openCard } from "../support/studio.ts";
 
 type Window = { octave: OctaveBridge };
 /** The parts of a page that these tests read. The types of a browser are not part of this project. */
 type Field = { selectionStart: number; selectionEnd: number; setSelectionRange(start: number, end: number): void };
+type Fade = { transitionProperty: string; currentTime: number; effect: { getTiming(): { duration: number } }; pause(): void; finish(): void };
 type Picture = { naturalWidth: number };
 
 /** Words, files and the end. */
@@ -166,7 +167,7 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await expect(preview(octave, "A1").getByRole("heading")).toHaveText("Calm list");
     await inStudio(octave, "Approve A1").click();
     await expect(approvals(octave)).toHaveText([/You approved A1 · Calm list/]);
-    await expect(approvedState(octave)).toHaveText("Approved");
+    await expect(approvedState(octave)).toHaveText(/ is approved$/);
     await octave.screenshot("63b-approved");
     await inStudio(octave, "Canvas").click();
     await branchCard(octave, "A1");
@@ -442,7 +443,7 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     await octave.screenshot("67-small");
     // The longer word fits as well.
     await inStudio(octave, "Approve A1").click();
-    for (const target of [approvedState(octave).getByText("Approved"), inStudio(octave, "Close Design Studio")]) await expect(target).toBeInViewport({ ratio: 1 });
+    for (const target of [approvedButton(octave, "A1"), inStudio(octave, "Close Design Studio")]) await expect(target).toBeInViewport({ ratio: 1 });
     await inStudio(octave, "More actions").click();
     await expect(inStudio(octave, "Export")).toBeInViewport({ ratio: 1 });
     await octave.screenshot("67b-menu");
@@ -610,9 +611,12 @@ test("the approved version has a check in the header and on its tab, and both fo
   const tabNames = () => versions(octave).evaluateAll((tabs) => tabs.map((tab) => { const it = tab as unknown as { ariaLabel: string | null; textContent: string; querySelector(selector: string): unknown }; return [it.ariaLabel ?? it.textContent, it.querySelector("svg") !== null]; }));
   const approve = (label: string) => inStudio(octave, `Approve ${label}`);
 
+  /** The labels that the approved button shows once a fade is over. */
+  const shownLabel = () => studio(octave).locator(".approved > span").evaluateAll((all) => all.filter((element) => element.ownerDocument.defaultView!.getComputedStyle(element).opacity === "1").map(({ textContent }) => textContent));
+
   await test.step("without an approval, there is an action and no check", async () => {
     await expect(approve("A2")).toHaveText("Approve");
-    await expect(approvedState(octave)).toHaveText("");
+    await expect(approvedState(octave)).toHaveText(/ is not approved$/);
     expect(await tabNames()).toEqual([["A1", false], ["A2", false], ["B1", false]]);
     await octave.screenshot("90-not-approved");
   });
@@ -620,28 +624,111 @@ test("the approved version has a check in the header and on its tab, and both fo
   await test.step("an approval shows at once, as a state in full strength", async () => {
     await approve("A2").focus();
     await window.keyboard.press("Enter");
-    await expect(approvedState(octave)).toHaveText("Approved");
+    await expect(approvedState(octave)).toHaveText(/ is approved$/);
     await expect(approve("A2")).toHaveCount(0);
-    const state = approvedState(octave).getByTitle("A2 is approved");
-    await expect(state.locator("svg")).toBeVisible();
+    const state = approvedButton(octave, "A2");
+    await expect(state.locator("svg")).toHaveCount(1);
     await expect(state).toHaveCSS("color", "rgb(89, 69, 182)");
     await expect(state).toHaveCSS("background-color", "rgb(232, 228, 253)");
     await expect(state).toHaveCSS("opacity", "1");
+    await expect(state).toHaveAccessibleDescription("A2 is approved");
     await expect.poll(tabNames).toEqual([["A1", false], ["A2, approved", true], ["B1", false]]);
-    await octave.screenshot("91-approved");
-    // The keyboard goes on from where the button was.
+    // The keyboard is still on the button, so it says what the next press does.
+    await expect(state).toBeFocused();
+    await expect.poll(shownLabel).toEqual(["Remove approval"]);
+    await octave.screenshot("91a-approved-focus");
     await window.keyboard.press("Tab");
     await expect(inStudio(octave, "Close Design Studio")).toBeFocused();
+    await expect.poll(shownLabel).toEqual(["Approved"]);
+    await octave.screenshot("91-approved");
+  });
+
+  await test.step("the pointer shows what a click does, and nothing in the header moves", async () => {
+    const places = () => studio(octave).locator("header button:visible, header h2").evaluateAll((all) => all.map((element) => { const { x, width } = element.getBoundingClientRect(); return [x, width]; }));
+    const before = await places();
+    await approvedButton(octave, "A2").hover();
+    await expect.poll(shownLabel).toEqual(["Remove approval"]);
+    expect(await places()).toEqual(before);
+    await octave.screenshot("91b-approved-hover");
+    await inStudio(octave, "More actions").hover();
+    await expect.poll(shownLabel).toEqual(["Approved"]);
+    expect(await places()).toEqual(before);
+  });
+
+  await test.step("the labels fade both ways in 140 ms, and switch at once with reduced motion", async () => {
+    /** Holds the fades halfway, so the test does not depend on timing. */
+    const fades = () => approvedButton(octave, "A2").evaluate((element) => {
+      const all = (element.getAnimations({ subtree: true }) as Fade[]).filter(({ transitionProperty }) => transitionProperty === "opacity");
+      const durations = all.map((one) => { one.pause(); one.currentTime = 70; return one.effect.getTiming().duration; });
+      const seen = [...element.children].map((child) => Number(element.ownerDocument.defaultView!.getComputedStyle(child).opacity));
+      for (const one of all) one.finish();
+      return { durations, isHalfway: seen.every((value) => value > 0.3 && value < 0.7) };
+    });
+    for (const target of [approvedButton(octave, "A2"), inStudio(octave, "More actions")]) {
+      await target.hover();
+      expect(await fades()).toEqual({ durations: [140, 140], isHalfway: true });
+    }
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    for (const [target, label] of [[approvedButton(octave, "A2"), "Remove approval"], [inStudio(octave, "More actions"), "Approved"]] as const) {
+      await target.hover();
+      expect((await fades()).durations).toEqual([]);
+      expect(await shownLabel()).toEqual([label]);
+    }
+    await window.emulateMedia({ reducedMotion: null });
+  });
+
+  await test.step("the same button takes the approval back, and the preview stays open", async () => {
+    for (const key of ["Enter", "Space"]) {
+      await approvedButton(octave, "A2").focus();
+      await window.keyboard.press(key);
+      await expect(approve("A2")).toHaveText("Approve");
+      await expect(approve("A2")).toBeFocused();
+      await expect(approvedState(octave)).toHaveText("A2 is not approved");
+      await expect.poll(tabNames).toEqual([["A1", false], ["A2", false], ["B1", false]]);
+      await expect(preview(octave, "A2").getByRole("heading")).toHaveText("List");
+      await window.keyboard.press(key);
+      await expect(approvedState(octave)).toHaveText("A2 is approved");
+    }
+    // The second click of a double click is no answer to what the first one did.
+    await approvedButton(octave, "A2").dblclick();
+    await expect(approvedState(octave)).toHaveText("A2 is not approved");
+    await expect(approve("A2")).toBeEnabled();
+    await approve("A2").click();
+    await expect(approvedState(octave)).toHaveText("A2 is approved");
+  });
+
+  await test.step("what could not be saved stays as it was and says so", async () => {
+    await octave.app.evaluate(({ ipcMain }) => {
+      const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+      const failing = new Set(["design.organize", "design.approve"]);
+      ipcMain.removeHandler("octave:command");
+      ipcMain.handle("octave:command", (event, input) => (failing.delete(input.type) ? Promise.reject(new Error("Failed")) : original(event, input)));
+    });
+    const alert = studio(octave).getByRole("alert");
+    await approvedButton(octave, "A2").click();
+    await expect(alert).toHaveText("The approval was not removed. Try again.");
+    await expect(approvedState(octave)).toHaveText("A2 is approved");
+    expect(await tabNames()).toEqual([["A1", false], ["A2, approved", true], ["B1", false]]);
+    await octave.screenshot("91c-not-removed");
+    await approvedButton(octave, "A2").click();
+    await expect(approve("A2")).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await approve("A2").click();
+    await expect(alert).toHaveText("The approval was not saved. Try again.");
+    await expect(approvedState(octave)).toHaveText("A2 is not approved");
+    await approve("A2").click();
+    await expect(approvedState(octave)).toHaveText("A2 is approved");
+    await expect(alert).toHaveCount(0);
   });
 
   await test.step("another version offers to replace it, and its tab keeps the check", async () => {
     await inStudio(octave, "A1").click();
     await expect(approve("A1")).toHaveText("Replace A2");
-    await expect(approvedState(octave)).toHaveText("");
+    await expect(approvedState(octave)).toHaveText(/ is not approved$/);
     expect(await tabNames()).toEqual([["A1", false], ["A2, approved", true], ["B1", false]]);
     await octave.screenshot("92-replace");
     await approve("A1").click();
-    await expect(approvedState(octave)).toHaveText("Approved");
+    await expect(approvedState(octave)).toHaveText(/ is approved$/);
     await expect.poll(tabNames).toEqual([["A1, approved", true], ["A2", false], ["B1", false]]);
   });
 
@@ -654,11 +741,28 @@ test("the approved version has a check in the header and on its tab, and both fo
     await octave.screenshot("93-two-screens");
   });
 
-  await test.step("removing an approval brings the action back", async () => {
+  await test.step("removing one leaves the other screen alone, and does not bring back what it replaced", async () => {
+    await inStudio(octave, "A1, approved").click();
+    await approvedButton(octave, "A1").click();
+    await expect.poll(tabNames).toEqual([["A1", false], ["A2", false], ["B1, approved", true]]);
+    await expect(approve("A1")).toHaveText("Approve");
+    await toggle(octave).click();
+    await expect(studio(octave)).toHaveCount(0);
+    await toggle(octave).click();
+    await expect(approvedState(octave)).toHaveText("A1 is not approved");
+    await inStudio(octave, "B1, approved").click();
+    await expect(approvedButton(octave, "B1")).toBeVisible();
+    await inStudio(octave, "A1").click();
+    await approve("A1").click();
+    await expect.poll(tabNames).toEqual([["A1, approved", true], ["A2", false], ["B1, approved", true]]);
+    await inStudio(octave, "B1, approved").click();
+  });
+
+  await test.step("More actions removes an approval as well", async () => {
     await inStudio(octave, "More actions").click();
     await inStudio(octave, "Remove B1 from selection").click();
     await expect(approve("B1")).toHaveText("Approve");
-    await expect(approvedState(octave)).toHaveText("");
+    await expect(approvedState(octave)).toHaveText(/ is not approved$/);
     await expect.poll(tabNames).toEqual([["A1, approved", true], ["A2", false], ["B1", false]]);
   });
 
@@ -670,13 +774,22 @@ test("the approved version has a check in the header and on its tab, and both fo
     await window.mouse.move(divider.x + 900, 400, { steps: 4 });
     await window.mouse.up();
     await expect.poll(() => width(octave, ".studio")).toBe(280);
-    const [pane, state] = [(await studio(octave).boundingBox())!, (await approvedState(octave).getByText("Approved").boundingBox())!];
+    const [pane, state] = [(await studio(octave).boundingBox())!, (await approvedButton(octave, "A1").boundingBox())!];
     expect(state.x).toBeGreaterThanOrEqual(pane.x);
     expect(state.x + state.width).toBeLessThanOrEqual(pane.x + pane.width);
     // Beside the other controls, not on a third line.
     const more = (await inStudio(octave, "More actions").boundingBox())!;
     expect(Math.abs(state.y + state.height / 2 - more.y - more.height / 2)).toBeLessThanOrEqual(2);
     await octave.screenshot("94-approved-narrowest");
+    await approvedButton(octave, "A1").hover();
+    await expect.poll(shownLabel).toEqual(["Remove approval"]);
+    await octave.screenshot("95-remove-narrowest");
+    // Just wide enough for one line again.
+    await window.locator(".studio").evaluate((element) => { (element as unknown as { style: { width: string } }).style.width = "312px"; });
+    await expect.poll(() => width(octave, ".studio")).toBe(312);
+    const [wider, neighbor] = [(await approvedButton(octave, "A1").boundingBox())!, (await inStudio(octave, "More actions").boundingBox())!];
+    expect(Math.abs(wider.y + wider.height / 2 - neighbor.y - neighbor.height / 2)).toBeLessThanOrEqual(2);
+    await window.locator(".studio").evaluate((element) => { (element as unknown as { style: { width: string } }).style.width = "280px"; });
     await inStudio(octave, "A2").click();
     const [replace, beside] = [(await approve("A2").boundingBox())!, (await inStudio(octave, "More actions").boundingBox())!];
     expect(Math.abs(replace.y + replace.height / 2 - beside.y - beside.height / 2)).toBeLessThanOrEqual(2);
@@ -857,7 +970,7 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   rmSync(branch, { recursive: true });
   await octave.message.fill("Remove the copy");
   await send(octave, 4);
-  await expect(approvedState(octave)).toHaveText("Approved");
+  await expect(approvedState(octave)).toHaveText(/ is approved$/);
   await expect(studio(octave).getByRole("alert")).toHaveCount(0);
   expect((await workspace(octave)).designs.revisions).toHaveLength(1);
 });
