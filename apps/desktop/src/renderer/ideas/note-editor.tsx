@@ -1,13 +1,15 @@
 import { maxMessageLength, type Idea, type IdeaSource } from "@octave/contracts";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { isSendShortcut } from "../shortcuts.ts";
-import { ensureSaved, useWrittenNote, writeNote } from "./written-notes.ts";
+import { ensureSaved, leaveNote, useWrittenNote, writeNote } from "./written-notes.ts";
 
 interface NoteEditorProps {
   ideaId: string;
   projectId: string;
   /** Missing until the first words are saved. */
   idea: Idea | undefined;
+  /** Started in the Ideabox just now. It is only kept when it has words. */
+  isNew?: boolean;
   /** Where a new note comes from. */
   source?: IdeaSource;
   /** The first words of a new note. */
@@ -22,12 +24,13 @@ interface NoteEditorProps {
 }
 
 /** One note that saves itself with every change. Give it the note's ID as its key. */
-export function NoteEditor({ ideaId, projectId, idea, source, initial = "", label, placeholder, autoFocus = false, disabled, onSubmit, children }: NoteEditorProps) {
+export function NoteEditor({ ideaId, projectId, idea, isNew = false, source, initial = "", label, placeholder, autoFocus = false, disabled, onSubmit, children }: NoteEditorProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const written = useWrittenNote(ideaId);
   const text = written?.text ?? idea?.text ?? initial;
   const state = written?.state ?? (idea ? "saved" : "new");
-  const save = (value: string) => void writeNote(ideaId, projectId, value, source ?? null, idea !== undefined);
+  const save = (value: string) => void writeNote(ideaId, projectId, value, source ?? null, idea !== undefined, isNew);
+  useEffect(() => () => leaveNote(ideaId), [ideaId]);
 
   const submit = async () => {
     if (disabled || text.trim() === "") return;

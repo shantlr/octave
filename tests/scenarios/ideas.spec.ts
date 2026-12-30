@@ -298,6 +298,98 @@ test("Done and the save shortcut finish only saved ideas", async ({ lab }) => {
   await octave.quit();
 });
 
+test("a new idea without words is never kept", async ({ lab }) => {
+  const octave = await lab.open("empty-ideas");
+  const { page } = octave;
+  const inbox = (count: number) => expect(button(octave, `Inbox ${count}`)).toBeVisible();
+  const texts = async () => (await workspace(octave)).ideas.notes.filter(({ isRemoved }) => !isRemoved).map(({ text }) => text);
+  const add = "ControlOrMeta+Shift+n";
+  await openDiagnostics(octave);
+
+  await test.step("the editor of an empty Ideabox and blank ideas save nothing", async () => {
+    await openIdeas(octave);
+    await expect(note(octave)).toBeFocused();
+    await button(octave, "Back to chat").click();
+    await openIdeas(octave);
+    for (const blank of ["", "   ", " \n\n "]) {
+      await page.keyboard.press(add);
+      await note(octave).fill(blank);
+      await button(octave, "New idea Personal note Today").click();
+      await expect(note(octave)).toHaveCount(0);
+    }
+    await inbox(0);
+    await button(octave, "Back to chat").click();
+    await openIdeas(octave);
+    await expect(rows(octave)).toHaveCount(0);
+    expect((await workspace(octave)).ideas.notes).toEqual([]);
+  });
+
+  await write(octave, "Seed catalogue");
+  const clearNew = async () => {
+    await write(octave, "Garden plans");
+    await inbox(2);
+    await note(octave).fill(" ");
+    await inbox(1);
+    await expect(note(octave)).toBeFocused();
+    await expect(noteState(octave)).toHaveText("Saves as you type");
+  };
+
+  await test.step("cleared ideas are discarded on every way out", async () => {
+    await clearNew();
+    await octave.screenshot("ideas-cleared");
+    await button(octave, "New idea Personal note Today").click();
+    await expect(note(octave)).toHaveCount(0);
+    await octave.screenshot("ideas-discarded");
+    await clearNew();
+    await rows(octave).filter({ hasText: "Seed" }).getByRole("button").click();
+    await expect(note(octave)).toHaveValue("Seed catalogue");
+    await clearNew();
+    await button(octave, "Delete").click();
+    await expect(note(octave)).toHaveCount(0);
+    await clearNew();
+    await button(octave, "Back to chat").click();
+    await openIdeas(octave);
+    await inbox(1);
+    expect(await texts()).toEqual(["Seed catalogue"]);
+  });
+
+  await test.step("replacement words stay in one idea", async () => {
+    await clearNew();
+    await page.keyboard.insertText("Balcony");
+    await expect(noteState(octave)).toHaveText("Saved");
+    await expect(note(octave)).toBeFocused();
+    await inbox(2);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(rows(octave).first()).toContainText("Balcony");
+    await octave.screenshot("ideas-replaced");
+  });
+
+  await test.step("a failed discard is tried again on the way out", async () => {
+    await write(octave, "Garden plans");
+    await failNotes(octave, true, "idea.remove");
+    await note(octave).fill("");
+    await expect(page.getByText("Not saved.", { exact: false })).toBeVisible();
+    await failNotes(octave, false);
+    await button(octave, "Back to chat").click();
+    await openIdeas(octave);
+    await inbox(2);
+  });
+
+  // Also when Octave quits while the cleared editor is open.
+  await page.keyboard.press(add);
+  await page.keyboard.insertText("Garden plans");
+  await expect(noteState(octave)).toHaveText("Saved");
+  await note(octave).fill("");
+  await inbox(2);
+  await octave.quit();
+
+  const again = await lab.open("empty-ideas");
+  await again.row("Octave", "Agent diagnostics").click();
+  await openIdeas(again);
+  await expect(rows(again)).toHaveText([/Balcony/, /Seed catalogue/]);
+  await again.quit();
+});
+
 test("notes start a discussion once, stay after it closes, and start a new one again", async ({ lab }) => {
   const octave = await lab.open("start");
   const { page } = octave;

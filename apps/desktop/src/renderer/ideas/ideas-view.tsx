@@ -69,8 +69,9 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
     body.current?.scrollTo(0, 0);
   }
   function create() {
-    // Reopen any unsaved first words if the first save failed.
-    const id = workspace.ideas.notes.some(item => item.id === draftId) ? newId() : draftId;
+    // Reopen any unsaved first words if the first save failed. A discarded idea does not come back.
+    const isUsed = workspace.ideas.notes.some(item => item.id === draftId) || (draft?.isSent && !draft.text.trim());
+    const id = isUsed ? newId() : draftId;
     setDraftId(id);
     browse("inbox", id);
     if (openId === id) body.current?.querySelector<HTMLTextAreaElement>(".idea-page textarea")?.focus({ preventScroll: true });
@@ -93,7 +94,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
 
   const editor = openId && (
     <section key="editor" className="idea-page" aria-label="Note">
-      <NoteEditor key={openId} ideaId={openId} projectId={project.id} idea={note} label="Note" placeholder="What do you want to come back to?" autoFocus disabled={coreStopped} onSubmit={() => {
+      <NoteEditor key={openId} ideaId={openId} projectId={project.id} idea={note} isNew={openId === draftId} label="Note" placeholder="What do you want to come back to?" autoFocus disabled={coreStopped} onSubmit={() => {
         setOpen(undefined);
         setSavedId(openId);
       }}>
@@ -104,7 +105,7 @@ export function IdeasView({ project, ideaId, workspace, control, coreStopped, pr
                 Delete
               </button>
             ) : (
-              <button className="quiet" disabled={coreStopped || draft?.isSent} onClick={() => setOpen(undefined)}>
+              <button className="quiet" disabled={coreStopped || (draft?.isSent && text.trim() !== "")} onClick={() => setOpen(undefined)}>
                 Delete
               </button>
             )}
