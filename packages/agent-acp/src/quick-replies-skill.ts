@@ -14,3 +14,5 @@ Where should the filter go? I would put it above the list, because it stays visi
 Next steps after a small edit
 The caret is centered now. The preview shrinks to fit its pane, which makes the size hard to judge, so I would show the scale beside it next. Long names could also break the picker.
 <suggestions>["Show the scale","Check long names"]</suggestions>`;
+
+export const quickRepliesSkillDescription = "Offers up to three short replies that you can select and send.";

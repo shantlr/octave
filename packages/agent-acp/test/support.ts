@@ -84,6 +84,8 @@ export interface FakeBehavior {
   isStuck?: boolean;
   /** Says that it can reach tools over the same connection. */
   carriesTools?: boolean;
+  /** What it offers the person when a session opens. Without it, it does not say. */
+  commands?: string[];
 }
 
 export interface FakeTurn {
@@ -97,7 +99,7 @@ export interface FakeTurn {
 }
 
 /** An adapter inside the test, with the real protocol over real bytes, and no process. */
-export function fakeAdapter({ identity, identityDelay, accountStatus, refusesAccount, onPrompt, onSteer, onCancel, onResume, onMode, forcedModel, pools = [], onQuota, isStuck, carriesTools }: FakeBehavior = {}) {
+export function fakeAdapter({ identity, identityDelay, accountStatus, refusesAccount, onPrompt, onSteer, onCancel, onResume, onMode, forcedModel, pools = [], onQuota, isStuck, carriesTools, commands }: FakeBehavior = {}) {
   const calls: { method: string; params: unknown }[] = [];
   const up = new TransformStream<Uint8Array, Uint8Array>();
   const down = new TransformStream<Uint8Array, Uint8Array>();
@@ -122,6 +124,7 @@ export function fakeAdapter({ identity, identityDelay, accountStatus, refusesAcc
       { configId: "mode", name: "Mode", type: "select" as const, currentValue: value("mode", "auto"), options: [{ value: "default", name: "Manual" }, { value: "auto", name: "Auto" }, { value: "read-only", name: "Read only" }, { value: "acceptEdits", name: "Accept edits" }, { value: "agent", name: "Auto review" }, { value: "workspace-write", name: "Workspace access" }] },
     ];
   };
+  const offers = commands && { availableCommands: commands.map((name) => ({ type: "command" as const, name, description: "" })) };
   const log = (method: string, params: unknown) => calls.push({ method, params });
 
   const connection = agent({ name: "fake" })
@@ -138,8 +141,8 @@ export function fakeAdapter({ identity, identityDelay, accountStatus, refusesAcc
       return { state: "authenticated" };
     })
     .onRequest(methods.agent.session.options, ({ params }) => (log("options", params), { configOptions: options() }))
-    .onRequest(methods.agent.session.new, ({ params }) => (log("new", params), { sessionId: "session-1", configOptions: options(params.configOptions as never) }))
-    .onRequest(methods.agent.session.resume, ({ params }) => (log("resume", params), onResume?.(), { configOptions: options(params.configOptions as never) }))
+    .onRequest(methods.agent.session.new, ({ params }) => (log("new", params), { sessionId: "session-1", configOptions: options(params.configOptions as never), ...offers }))
+    .onRequest(methods.agent.session.resume, ({ params }) => (log("resume", params), onResume?.(), { configOptions: options(params.configOptions as never), ...offers }))
     .onRequest(methods.agent.session.setConfigOption, async ({ params }) => {
       log("mode", params);
       return { configOptions: options(await onMode?.() ? [params] : []) };

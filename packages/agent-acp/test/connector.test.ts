@@ -58,9 +58,9 @@ test("a reply arrives as numbered messages, with text collected and in order", a
     },
   });
   expect(await ended()).toMatchObject({ type: "completed" });
-  expect(messages[4]).toMatchObject({ type: "text", startsMessage: true });
+  expect(messages[5]).toMatchObject({ type: "text", startsMessage: true });
   expect(textOf(messages)).toBe("One two two three.\n\nDone.");
-  expect(typesOf(messages)).toEqual(["session", "text", "activity", "activity", "text", "completed"]);
+  expect(typesOf(messages)).toEqual(["session", "inventory", "text", "activity", "activity", "text", "completed"]);
   expect(messages.map((message) => "sequence" in message && message.sequence)).toEqual(messages.map((_, index) => index + 1));
   expect(messages[0]).toMatchObject({ providerSessionId: "session-1", effective: { modelId: "small", thinkingId: "low" } });
   expect(calls.find(({ method }) => method === "prompt")?.params).toMatchObject({ idempotencyKey: "submission-1" });
@@ -105,7 +105,7 @@ test("what the agent sends twice arrives once", async () => {
   });
   await ended();
   expect(textOf(messages)).toBe("Hello there");
-  expect(typesOf(messages)).toEqual(["session", "text", "native", "activity", "text", "completed"]);
+  expect(typesOf(messages)).toEqual(["session", "inventory", "text", "native", "activity", "text", "completed"]);
 });
 
 test.each([
@@ -196,7 +196,7 @@ test("stopping expires an open request and confirms", async () => {
   await seen("permission");
   connection.cancel();
   expect(await ended()).toMatchObject({ type: "cancelled" });
-  expect(typesOf(messages)).toEqual(["session", "permission", "request-expired", "cancelled"]);
+  expect(typesOf(messages)).toEqual(["session", "inventory", "permission", "request-expired", "cancelled"]);
   expect(outcome).toEqual({ outcome: { outcome: "cancelled" } });
 });
 
@@ -220,7 +220,7 @@ test("a lost connection keeps the text so far and expires requests", async () =>
   crash();
   expect(await ended()).toEqual({ type: "disconnected" });
   expect(textOf(messages)).toBe("Half a");
-  expect(typesOf(messages)).toEqual(["session", "text", "permission", "request-expired", "disconnected"]);
+  expect(typesOf(messages)).toEqual(["session", "inventory", "text", "permission", "request-expired", "disconnected"]);
 });
 
 test("a Codex adapter without the steering extension gets no message during a run", async () => {
@@ -258,14 +258,14 @@ test("a message that is read while a subagent still works joins the run, and lea
     },
   });
   await seen({ type: "steer-read", startsRun: false });
-  expect(types()).toEqual(["session", "text", "permission", "steer-read"]);
+  expect(types()).toEqual(["session", "inventory", "text", "permission", "steer-read"]);
   connection.answer("run-1-permission-1", "allow");
   await vi.waitFor(() => expect(outcome).toEqual({ outcome: { outcome: "selected", optionId: "yes" } }));
   await turn.update({ sessionUpdate: "state_update", state: "running" });
   await turn.update(cost(2));
   await turn.end();
   await seen({ type: "completed" });
-  expect(types().slice(4)).toEqual(["usage", "completed"]);
+  expect(types().slice(5)).toEqual(["usage", "completed"]);
   expect(messages.find(({ type }) => type === "usage")).toMatchObject({ usage: { leftOut: "earlier-answers" } });
 });
 
@@ -281,7 +281,7 @@ test("a model that changes between two runs is told with the second one", async 
   await seen({ type: "completed" });
   change.resolve();
   await seen({ type: "steer-read", startsRun: true });
-  expect(types()).toEqual(["session", "text", "completed", "steer-read", "session"]);
+  expect(types()).toEqual(["session", "inventory", "text", "completed", "steer-read", "session"]);
   expect(messages.at(-1)).toMatchObject({ effective: { modelId: "large" } });
 });
 
@@ -298,7 +298,7 @@ test("a run that ends on a used up plan stops a message that waits for the next 
     onCancel: () => stopped.resolve(),
   });
   await seen({ type: "steer-returned" });
-  expect(types()).toEqual(["session", "text", "failed", "steer-returned"]);
+  expect(types()).toEqual(["session", "inventory", "text", "failed", "steer-returned"]);
 });
 
 test("a turn that already began after a used up plan is stopped", async () => {
@@ -653,7 +653,7 @@ test("a remembered answer while idle keeps the turn open for the resumed reply",
   await seen("permission");
   connection.answer("run-1-permission-1", "allow-session");
   await ended();
-  expect(typesOf(messages)).toEqual(["session", "permission", "text", "completed"]);
+  expect(typesOf(messages)).toEqual(["session", "inventory", "permission", "text", "completed"]);
   expect(textOf(messages)).toBe("resumed");
 });
 

@@ -5,6 +5,7 @@ import type { AgentBackend, AgentCatalog, UnavailableReason } from "@octave/cont
 import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHandoff, type AgentMessage, type AgentRun, type SteerableConnection, type SteerableMessage, type SteerMessage } from "@octave/core";
 import type { AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
+import { suppliedSkills } from "./instructions.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
 import { brainstorming, drafting, isolated, providers, researching, writing, writingMode, type Provider } from "./providers.ts";
@@ -298,7 +299,8 @@ export class AcpConnector implements AgentConnector {
     const scopeFor = (mode: string) => JSON.stringify([run.discussionId, run.session.id, backendId, mode, cwd, run.workspace?.gitFolders]);
     const scope = scopeFor(provider.mode);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
-    const role = draft ? "draft" : provider.isIsolated || this.#options.source === "replay" ? undefined : run.workspace ? "implementation" : run.brainstormFolder ? "brainstorm" : "discussion";
+    const kind = run.workspace ? "implementation" : run.brainstormFolder ? "brainstorm" : "discussion";
+    const role = draft ? "draft" : provider.isIsolated || this.#options.source === "replay" ? undefined : kind;
     const canRemember = role === "implementation" || (!draft && !provider.isIsolated && this.#options.source === "replay");
     let approvals = this.#approvals.get(run.discussionId);
     if (canRemember && (!run.session.providerSessionId || approvals?.scope !== scope)) {
@@ -322,6 +324,8 @@ export class AcpConnector implements AgentConnector {
       ...(roots && { researchRoots: roots }),
       ...(run.homeRootCount !== undefined && { homeRootCount: run.homeRootCount }),
       ...(role && { role }),
+      // A stand-in shows what its role would have. Drafts and isolated requests are no sessions of a discussion.
+      ...(!draft && !provider.isIsolated && { suppliedSkills: suppliedSkills[kind] }),
       ...(canRemember && approvals && { approvedCommands: approvals.commands }),
       provider,
       adapter,

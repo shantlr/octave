@@ -1,0 +1,49 @@
+.inventory-button { flex: none; font-size: 12px; white-space: nowrap; }
+.inventory-button:has(+ .popover:popover-open) { color: var(--accent); background: var(--selected); }
+.inventory-button svg { display: none; }
+/* The name of the agent needs the room more. */
+@container (max-width: 640px) {
+  .inventory-button svg { display: block; }
+  .inventory-button span { display: none; }
+}
+
+.popover.inventory {
+  width: min(354px, 100vw - 24px);
+  max-height: calc(100% - 12px);
+  padding: 15px;
+  overflow: hidden;
+  position-area: top span-right;
+  position-try-fallbacks: top span-left, top span-all;
+  border-radius: 16px;
+  box-shadow: 0 9px 36px #20213921;
+  font-size: 14px;
+
+  &:popover-open { display: flex; flex-direction: column; }
+  /* It keeps its size while the lists change. */
+  &:has(.results) { height: 540px; }
+  header { flex: none; display: flex; align-items: center; justify-content: space-between; height: auto; padding: 0; border: 0; background: none; }
+  h2 { font-size: 16px; font-weight: 700; color: var(--ink); }
+  /* The composer has one line for its own status. */
+  [role="status"] { flex: none; order: 0; min-height: 0; overflow: visible; text-align: left; white-space: normal; }
+  small { font-size: 13px; color: var(--sub); }
+  .session { flex: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  input[type="search"] { flex: none; width: 100%; margin: 12px 0; padding: 9px 11px; border: 0; border-radius: 8px; background: var(--side); }
+  .missing { margin-top: 12px; color: var(--sub); font-size: 13px; }
+  .results { position: relative; flex: 1; min-height: 0; }
+  .page { position: absolute; inset: 0; overflow-y: auto; }
+  .page[inert] { opacity: 0; visibility: hidden; }
+  .page > small { display: block; margin-top: 10px; }
+  h3 { margin: 14px 0 4px; font-size: 12px; font-weight: 500; color: var(--sub); }
+  li { border-bottom: 1px solid #eeeef6; }
+  .name { display: block; padding: 10px 4px; font-weight: 500; overflow-wrap: anywhere; }
+  summary { border-radius: 8px; cursor: pointer; }
+  summary:hover { background: var(--side); }
+  summary:focus-visible, .page:focus-visible { outline-offset: -2px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "›" / ""; float: right; color: #888ba0; }
+  details[open] summary::after { transform: rotate(90deg); }
+  details p { padding: 0 4px 10px; font-size: 13px; color: var(--sub); white-space: pre-line; overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inventory .page { transition: opacity 110ms linear, visibility 110ms; }
+}

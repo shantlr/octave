@@ -38,6 +38,8 @@ export interface WorkspaceState {
   isStale: boolean;
   /** Counts changes of project knowledge. The window keeps none of it, so whoever shows some asks again. */
   memoryVersion: number;
+  /** Changes when an agent says what its session has. */
+  inventoryVersion: number;
   coreStopped: boolean;
 }
 
@@ -63,7 +65,7 @@ export type Action =
   | { type: "history"; discussionId: string; before: number | null; page: HistoryPage }
   | { type: "core-stopped" };
 
-export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, selectedReplies: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, coreStopped: false };
+export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, selectedReplies: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, inventoryVersion: 0, coreStopped: false };
 
 /** The selected discussion is on screen, not covered by a page. */
 export const showsDiscussion = ({ projectAt, ideasAt, newProjectVisit }: WorkspaceState) => !projectAt && !ideasAt && newProjectVisit === undefined;
@@ -111,7 +113,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       const selectedId = openDiscussion(workspace, saved?.mainId ?? state.selectedId);
       const loaded = {
         ...state, unread, sequence, transcripts: addEntries(new Map(), entries), drafts, runs, requests, workspace,
-        isStale: false, memoryVersion: state.memoryVersion + 1, selectedId,
+        isStale: false, memoryVersion: state.memoryVersion + 1, inventoryVersion: state.inventoryVersion + 1, selectedId,
       };
       if (saved && selectedId === saved.mainId) {
         const tabs = { [selectedId]: saved.threadId };
@@ -215,7 +217,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       }
       const next = applyEvent(workspace, event);
       const hasArrived = isOpen(next, state.awaitedId);
-      return { ...advanced, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, projectAt: hasArrived ? undefined : state.projectAt, ideasAt: hasArrived ? undefined : state.ideasAt, newProjectVisit: hasArrived ? undefined : state.newProjectVisit };
+      return { ...advanced, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), inventoryVersion: state.inventoryVersion + (action.event.type === "inventory.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, projectAt: hasArrived ? undefined : state.projectAt, ideasAt: hasArrived ? undefined : state.ideasAt, newProjectVisit: hasArrived ? undefined : state.newProjectVisit };
     }
   }
 }
@@ -273,6 +275,7 @@ function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: 
     case "quota.changed":
       return { ...next, quotas: [...next.quotas.filter(({ backendId }) => backendId !== event.quota.backendId), event.quota] };
     case "memory.changed":
+    case "inventory.changed":
       return next;
     case "memory-settings.changed":
       return { ...next, memorySettings: event.settings };

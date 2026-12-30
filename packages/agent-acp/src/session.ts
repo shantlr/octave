@@ -1,17 +1,19 @@
 import { setTimeout as wait } from "node:timers/promises";
 import {
   BackgroundWork, type ClientConnection, IdleStateUpdate, methods, SessionConfigOption, SessionUpdate, StateUpdate,
-  type ClientContext, type McpServerAcpDeclaration, type QuotaPool, type RequestPermissionRequest,
+  type AvailableCommand, type ClientContext, type McpServerAcpDeclaration, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import type { AccountProblem, Decision, ModelUsage, RunFailure } from "@octave/contracts";
+import type { AccountProblem, Decision, ModelUsage, RunFailure, SessionInventory } from "@octave/contracts";
 import type { AgentTool } from "@octave/core";
 import { accountLimit, connectClient, signInCode, type AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
-import { promptBlocks, squashTool, systemPrompt, type SessionRole } from "./instructions.ts";
+import { promptBlocks, squashTool, systemPrompt, type SessionRole, type SuppliedSkill } from "./instructions.ts";
+import { takeInventory } from "./inventory.ts";
 import { isPlanUsedUp, offering, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
 import { isAgentGone, isConnectionProblem, retriedConnection, saysAgentIsGone } from "./outage.ts";
+import { isDeepStrictEqual } from "node:util";
 import { announcesSteering, Steering } from "./steering.ts";
 import { ToolServer } from "./tool-server.ts";
 import { BackgroundChecks } from "./background-checks.ts";
@@ -65,6 +67,8 @@ export interface SessionOptions {
   handoff?: string;
   /** Left out when the adapter cannot carry it. A reply matters more than the tool. */
   tools?: AgentTool[];
+  /** The skills in the instructions of its role. Without it, nothing is said about what the session has. */
+  suppliedSkills?: readonly SuppliedSkill[];
   limits?: Partial<Limits>;
   /** Whether the provider can be reached. Without it, silence has its limit whatever the reason, as for a request in the background. */
   reach?: () => Promise<boolean>;
@@ -128,6 +132,10 @@ export class Session {
   #sessionId: string | undefined;
   readonly #children = new Set<string>();
   #selection: Selection | undefined;
+  #hasLoadedTools = false;
+  #commands: readonly AvailableCommand[] | undefined;
+  /** The last one that was sent. */
+  #inventory: SessionInventory | undefined;
   #costUsd: number | null = null;
   #progressTimer: NodeJS.Timeout | undefined;
   #cancelTimer: NodeJS.Timeout | undefined;
@@ -180,7 +188,10 @@ export class Session {
     this.#steering = new Steering(options.provider.steering, (submissionId, verdict, isRepeated) => {
       const startsRun = verdict === "read" && !isRepeated && this.#startTurnIfOver();
       options.onEvent(verdict === "read" ? { type: "steer-read", submissionId, startsRun } : { type: `steer-${verdict}`, submissionId });
-      if (startsRun) this.#emitSelection();
+      if (startsRun) {
+        this.#emitSelection();
+        this.#reportInventory();
+      }
       this.#deliver();
       this.#closeIfSettled();
     });
@@ -243,7 +254,13 @@ export class Session {
     });
     try {
       const tools = this.#options.tools?.length ? new ToolServer(...this.#options.tools) : undefined;
-      if (tools) app.onRequest(methods.client.mcp.message, tools.handleRequest);
+      if (tools) {
+        app.onRequest(methods.client.mcp.message, tools.handleRequest);
+        tools.onListed = () => {
+          this.#hasLoadedTools = true;
+          this.#reportInventory();
+        };
+      }
       connection = app
         .onNotification(methods.client.session.update, ({ params }) => this.#receive(params.sessionId, params.update))
         .onNotification(methods.client.quota.statusUpdate, ({ params }) => this.#receiveQuota("update", params.pools))
@@ -344,9 +361,9 @@ export class Session {
     try {
       if (sessionId === undefined) {
         const created = await agent.request(methods.agent.session.new, settings);
-        ({ sessionId, configOptions: options } = created);
+        ({ sessionId, configOptions: options, availableCommands: this.#commands } = created);
       } else {
-        ({ configOptions: options } = await agent.request(methods.agent.session.resume, { ...settings, sessionId }));
+        ({ configOptions: options, availableCommands: this.#commands } = await agent.request(methods.agent.session.resume, { ...settings, sessionId }));
       }
     } catch (error) {
       const code = (error as { code?: unknown }).code;
@@ -366,7 +383,18 @@ export class Session {
     // Without a title, Codex asks a model for one in a second session, which does not have the restrictions of Octave.
     if (providerSessionId === undefined && !(role === "draft" && provider.backendId === "codex")) await agent.request(methods.agent.session.setTitle, { sessionId, title: sessionTitle });
     this.#reportSelection(options ?? []);
+    this.#reportInventory();
     return sessionId;
+  }
+
+  /** Says nothing before the session is open, because only then its settings are accepted. Between two turns it waits like the selection. */
+  #reportInventory() {
+    const { suppliedSkills: skills, provider, tools = [] } = this.#options;
+    if (!skills || !this.#selection || !this.#turn) return;
+    const inventory = takeInventory({ provider, skills, tools, hasLoadedTools: this.#hasLoadedTools, commands: this.#commands });
+    if (isDeepStrictEqual(inventory, this.#inventory)) return;
+    this.#inventory = inventory;
+    this.#emit({ type: "inventory", inventory });
   }
 
   #reportSelection(options: SessionConfigOption[]) {
@@ -437,6 +465,11 @@ export class Session {
       this.#steering.repeated(update);
     }
     else if (SessionUpdate.isConfigOptionUpdate(update)) this.#reportSelection(update.configOptions);
+    else if (SessionUpdate.isAvailableCommandsUpdate(update)) {
+      this.#updates.counts.ignored += 1;
+      this.#commands = update.availableCommands;
+      this.#reportInventory();
+    }
     // Between two turns there is no reply that this could belong to.
     else if (!this.#turn) this.#updates.counts.ignored += 1;
     else if (SessionUpdate.isUsageUpdate(update)) {

@@ -1,4 +1,5 @@
 import type { Frame, Program } from "./listen.ts";
+import { requestTools } from "./mcp-request.ts";
 
 interface Request {
   id: number;
@@ -37,6 +38,10 @@ export class FakeCodex {
   /** What the last thread and the last turn were asked to be: folder, sandbox and the rest. */
   thread: Frame = {};
   turn: Frame = {};
+  /** What it answers about installed skills. */
+  skills: string[] = [];
+  /** Asks for the tools that it was given when a thread starts, as the real one does. */
+  loadsTools = false;
   /** Its answer about the subscription. */
   rateLimits: Frame = { limitId: "codex", limitName: null, primary: { usedPercent: 1, windowDurationMins: 10_080, resetsAt: null }, secondary: null, credits: null, planType: "plus" };
   #program!: Program;
@@ -77,14 +82,21 @@ export class FakeCodex {
         return reply({ data: [":read-only", ":workspace", ":danger-full-access"].map((name) => ({ id: name, description: null, allowed: true })), nextCursor: null });
       case "model/list":
         return reply({ data: [{ id: model, model, displayName: this.modelName, description: "", hidden: false, isDefault: true, inputModalities: ["text"], supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }], defaultReasoningEffort: "low", additionalSpeedTiers: [], serviceTiers: [] }], nextCursor: null });
+      case "experimentalFeature/list":
+        // Without this one, the adapter hands no tools over.
+        return reply({ data: this.loadsTools ? [{ name: "mcp_2026_07_28", stage: "underDevelopment", displayName: null, description: null, announcement: null, enabled: false, defaultEnabled: false }] : [], nextCursor: null });
+      case "skills/list":
+        return reply({ data: (params["cwds"] as string[]).map((cwd) => ({ cwd, skills: this.skills.map((name) => ({ name, description: `About ${name}`, path: `/skills/${name}/SKILL.md`, scope: "user", enabled: true })), errors: [] })), nextCursor: null });
       case "thread/start":
-      case "thread/resume":
+      case "thread/resume": {
         this.thread = params;
         this.resumed = params["threadId"] as string | undefined;
-        return reply({
+        const answer = () => reply({
           thread: this.#thread(params["cwd"]),
           model, modelProvider: "openai", serviceTier: null, cwd: params["cwd"], approvalPolicy: "on-request", approvalsReviewer: "user", sandbox: { type: "readOnly", networkAccess: false }, reasoningEffort: "low",
         });
+        return this.loadsTools ? void this.#listTools().finally(answer) : answer();
+      }
       case "thread/read":
         return reply({ thread: this.#thread("/") });
       case "account/rateLimits/read":
@@ -112,6 +124,11 @@ export class FakeCodex {
       default:
         return reply({ data: [], nextCursor: null });
     }
+  }
+
+  #listTools() {
+    const servers = ((this.thread["config"] as Frame | undefined)?.["mcp_servers"] ?? {}) as Record<string, { url?: string; http_headers?: Record<string, string> }>;
+    return Promise.allSettled(Object.values(servers).flatMap(({ url, http_headers }) => (url ? [requestTools(url, http_headers, "tools/list")] : [])));
   }
 
   #thread(cwd: unknown) {

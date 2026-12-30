@@ -42,6 +42,7 @@ export async function startLocalClaudeModel(tool: string, input: (request: strin
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    requests,
     offered: () => new Set(requests.flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))),
     results: () => JSON.stringify(requests.flatMap(({ messages }) => messages.flatMap(({ content }) => (typeof content === "string" ? [] : content.filter(({ type }) => type === "tool_result"))))),
     stop: () => new Promise((resolve) => (server.close(resolve), server.closeAllConnections())),

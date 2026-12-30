@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { AccountProblem, BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunUsage, UsageSource } from "@octave/contracts";
+import type { AccountProblem, BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunUsage, SessionInventory, UsageSource } from "@octave/contracts";
 import { sampleDraft } from "./brief/sample.ts";
 import { sampleCatalog } from "./sample-catalog.ts";
 import type { SteerableConnection, SteerableMessage, SteerUpdate } from "./steering.ts";
@@ -20,6 +20,8 @@ export type AgentMessage =
    * Can repeat within a run. `effective` is what the backend really uses, as far as it says.
    */
   | { type: "session"; sequence: number; providerSessionId: string; effective: { modelId: string | null; thinkingId: string | null } | null }
+  /** What the session gives its agent. Sent again when that changes. */
+  | { type: "inventory"; sequence: number; inventory: SessionInventory }
   | { type: "text"; sequence: number; text: string; startsMessage?: boolean }
   | { type: "activity"; detail?: string; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
   | { type: "usage"; sequence: number; usage: RunUsage }

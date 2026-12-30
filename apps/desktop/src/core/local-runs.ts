@@ -134,7 +134,7 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
           const message = body.message;
           if (message.type === "failed" || message.type === "disconnected") settleStart("failed");
           // The journal of an older version does not say when the message was sent.
-          else if (message.type !== "session" && message.type !== "connection" && !isSteerMessage(message)) settleStart("sent");
+          else if (message.type !== "session" && message.type !== "inventory" && message.type !== "connection" && !isSteerMessage(message)) settleStart("sent");
           const unsettled = isSteerMessage(message) && pending.has(message.submissionId);
           if (!unsettled && "sequence" in message && message.sequence <= (run.resume?.sequence ?? 0)) {
             run.resume?.restore(message);

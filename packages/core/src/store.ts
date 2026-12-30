@@ -1,7 +1,7 @@
 import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { isLive, sidebarWidths, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type Steer, type SubmittedPrompt, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, sidebarWidths, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -591,6 +591,21 @@ export class Store {
 
   addSession(id: string, discussionId: string, backendId: string) {
     this.#run(`INSERT INTO agent_sessions (id, discussion_id, backend_id) VALUES (?, ?, ?)`, id, discussionId, backendId);
+  }
+
+  setInventory(sessionId: string, inventory: SessionInventory) {
+    this.#run(`UPDATE agent_sessions SET inventory = ? WHERE id = ?`, JSON.stringify(inventory), sessionId);
+  }
+
+  /** A session without a provider's ID can only be continued by the run that is starting it. */
+  inventory(discussionId: string, backendId: string): Exclude<InventoryResult, { status: "rejected" }> {
+    const session = this.latestSession(discussionId);
+    const isLive = this.hasLiveRun(discussionId);
+    // The next message to another agent starts a session of its own.
+    if (session?.backendId !== backendId || (session.providerSessionId === null && !isLive)) return { status: "not-started" };
+    const { inventory } = this.#get(`SELECT inventory FROM agent_sessions WHERE id = ?`, session.id) as { inventory: string | null };
+    if (inventory !== null) return { status: "loaded", inventory: JSON.parse(inventory) as SessionInventory };
+    return { status: isLive ? "starting" : "unrecorded" };
   }
 
   hasProviderSession(id: string) {

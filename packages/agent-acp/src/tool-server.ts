@@ -13,6 +13,8 @@ const uncached = { ttlMs: 0, cacheScope: "private" };
 export class ToolServer {
   readonly #provider = new McpOverAcpProvider();
   readonly #tools: AgentTool[];
+  /** The agent has just asked which tools there are. */
+  onListed: (() => void) | undefined;
 
   constructor(...tools: AgentTool[]) {
     this.#tools = tools;
@@ -40,6 +42,7 @@ export class ToolServer {
         return { result: { resultType: "complete", ...uncached, supportedVersions: [MCP_PROTOCOL_VERSION], capabilities: { tools: {} } } };
       case "tools/list":
         for (const tool of this.#tools) tool.onOffered();
+        this.onListed?.();
         // Codex asks the person first unless a tool says that it destroys nothing and stays on this computer.
         return { result: { resultType: "complete", ...uncached, tools: this.#tools.map(
           ({ name, title, description, inputSchema, readOnly }) => ({

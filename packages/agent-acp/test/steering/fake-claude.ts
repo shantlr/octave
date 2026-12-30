@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Frame, Program } from "./listen.ts";
+import { requestTools } from "./mcp-request.ts";
 
 interface Received {
   uuid: string;
@@ -164,13 +165,7 @@ export class FakeClaude {
 
   async #request(server: string, method: string, params: Frame, meta: Frame = {}) {
     const { url, headers } = this.#servers[server]!;
-    const version = "2026-07-28";
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": version, "Mcp-Method": method, ...(typeof params["name"] === "string" && { "Mcp-Name": params["name"] }) },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}, ...meta } } }),
-    });
-    return response.text();
+    return requestTools(url, headers, method, params, meta);
   }
 
   /** Waits until this many messages reached the agent. */
@@ -220,6 +215,11 @@ export class FakeClaude {
   init() {
     this.#listed = Promise.allSettled(Object.keys(this.#servers).map((server) => this.#request(server, "tools/list", {})));
     this.send({ type: "system", subtype: "init", model, permissionMode: "default", capabilities: ["msg_lifecycle_v1", "interrupt_receipt_v1", "interrupt_cancel_queued_v1"], tools: [], mcp_servers: [], slash_commands: [], skills: [], plugins: [], cwd: "/", apiKeySource: "none", output_style: "default" });
+  }
+
+  /** It has asked every server for its tools. */
+  async loaded() {
+    await this.#listed;
   }
 
   /** In pieces first, then once more as a whole message. */

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { methods, type AgentContext } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import type { AgentTool } from "@octave/core";
+import type { AgentMessage, AgentTool } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AcpConnector } from "../../src/connector.ts";
 import { instructions, promptBlocks, squashTool } from "../../src/instructions.ts";
@@ -114,4 +114,53 @@ test("both agents are reminded of the message for a squash, only where they can 
     expect(await promptOf(backendId, [squash])).toContain(`call the tool ${squashTool}`);
     expect(await promptOf(backendId, [])).not.toContain(squashTool);
   }
+});
+
+/** Every list that a run told, in order, as names and gaps. */
+async function inventories(play: FakeBehavior | ((serverId: () => string) => FakeBehavior), change: Parameters<typeof run>[0] = {}, connect: "connect" | "connectIsolated" | "connectDraft" = "connect") {
+  const serverId = () => (fake.calls.find(({ method }) => method === "new")!.params as { mcpServers: { serverId: string }[] }).mcpServers[0]!.serverId;
+  const fake: ReturnType<typeof fakeAdapter> = fakeAdapter({ identity: "account", ...(typeof play === "function" ? play(serverId) : play) });
+  const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5 });
+  const messages: AgentMessage[] = [];
+  const connection = connector[connect](run(change), (message) => messages.push(message));
+  await vi.waitFor(() => expect(messages.at(-1)?.type).toMatch(/completed|failed/), 3000);
+  connection.close();
+  await connector.closeAll();
+  const told = messages.flatMap((message) => (message.type === "inventory" ? [message.inventory] : []));
+  const short = (list: (typeof told)[number]["tools"]) => ({ items: list.items.map(({ name }) => name), gaps: list.gaps });
+  return { told: told.map(({ tools, skills }) => ({ tools: short(tools), skills: short(skills) })), messages };
+}
+const codexRun = { selection: { backendId: "codex", modelId: "small", thinkingId: null }, tool };
+
+test("a session tells what it has, and again only when that changes", async () => {
+  const { told, messages } = await inventories((serverId) => ({
+    carriesTools: true,
+    commands: ["status"],
+    onPrompt: async ({ client, update, say }) => {
+      const commands = (names: string[]) => update({ sessionUpdate: "available_commands_update", availableCommands: names.map((name) => ({ type: "command" as const, name, description: "" })) });
+      await ask(client, serverId(), "tools/list", {});
+      await ask(client, serverId(), "tools/list", {});
+      await commands(["status"]);
+      await commands(["status", "$tidy"]);
+      await say("Done");
+    },
+  }), codexRun);
+  expect(told).toEqual([
+    { tools: { items: [], gaps: ["built-in-unreported", "octave-tools-unloaded"] }, skills: { items: [], gaps: [] } },
+    { tools: { items: ["report"], gaps: ["built-in-unreported"] }, skills: { items: [], gaps: [] } },
+    { tools: { items: ["report"], gaps: ["built-in-unreported"] }, skills: { items: [], gaps: ["skills-unconfirmed"] } },
+  ]);
+  expect(messages.map((message) => "sequence" in message && message.sequence)).toEqual(messages.map((_, index) => index + 1));
+});
+
+test("each role is told about the skills in its own instructions, and an adapter that carries no tools has none of Octave", async () => {
+  const names = async (change: Parameters<typeof run>[0]) => (await inventories({ commands: [] }, { ...codexRun, ...change })).told;
+  const without = { items: [], gaps: ["built-in-unreported", "octave-tools-unloaded"] };
+  expect(await names({ brainstormFolder: folder })).toEqual([{ tools: without, skills: { items: ["Understanding", "Lead", "Brief", "Studio", "Quick Replies"], gaps: [] } }]);
+  expect(await names({ workspace: { path: folder, gitFolders: [] } })).toEqual([{ tools: without, skills: { items: [], gaps: [] } }]);
+});
+
+test("a draft and an isolated request say nothing, because no discussion goes on with them", async () => {
+  expect((await inventories({}, { selection: { backendId: "claude-code", modelId: "small", thinkingId: null } }, "connectIsolated")).told).toEqual([]);
+  expect((await inventories({ onPrompt: ({ say }) => say("{}") }, { selection: { backendId: "claude-code", modelId: "small", thinkingId: null } }, "connectDraft")).told).toEqual([]);
 });

@@ -412,6 +412,9 @@ export class Core {
         const usage = this.usageOf(command.runId);
         return usage ? { status: "loaded", usage } : { status: "rejected", reason: "unknown-run" };
       }
+      case "inventory.get":
+        if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        return this.#store.inventory(command.discussionId, command.backendId);
       case "project.create":
         return this.#createProject(command);
       case "project.permissions": {
@@ -1443,6 +1446,10 @@ export class Core {
           if (!message.effective) return [];
           this.#store.setEffectiveAgent(runId, { backendId: run.agent.backendId, ...message.effective });
           return [this.#runChanged(runId)];
+        case "inventory":
+          if (run.sessionId === null) return [];
+          this.#store.setInventory(run.sessionId, message.inventory);
+          return [{ type: "inventory.changed", discussionId }];
         case "activity": {
           const { check } = message;
           const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);

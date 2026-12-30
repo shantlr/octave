@@ -9,6 +9,8 @@ Before each reply to feedback, look back at the attempts so far and at what chan
 When someone is unconvinced and cannot say why, judge what helps more. If you have a likely explanation that you have not tried, offer it together with new proposals that test it. Otherwise help them put it into words with a concrete contrast, such as two qualities or two moments of use, rather than asking what they do not like.
 They never have to repeat that they are unconvinced, and never have to prescribe a fix.`;
 
+export const understandingSkillDescription = "Works out what you are after from your feedback, and asks about the aim when another attempt would miss it again.";
+
 /** Beside each message to Codex, because the other skills ask for a result in every reply, and small models forget what stands further up. */
 export const understandingReminder = `When the message reacts to an earlier attempt, compare it with all attempts so far, and choose one form for the reply:
 1. It says clearly what to change, or names a new aim: make the change. Do not question or explain it.

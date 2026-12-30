@@ -74,7 +74,7 @@ Individual commands are also available.
     pnpm test:integration                         # integration checks without Electron
     pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, agent-settings, account-check, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, agent-settings, account-check, inventory, pinned-models, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     pnpm baseline                                 # start time and memory of one and three instances
@@ -97,6 +97,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:capture --quality                                # a choice among suggestions, and a problem until it is solved, `--rehearse` uses nothing
     pnpm live:evidence                                         # what agents know about merged and reverted work, `--rehearse` uses nothing
     pnpm live:squash                                           # both agents prepare squash messages by themselves, `--rehearse` uses nothing
+    pnpm live:inventory                                        # the list of tools and skills beside both agents in both roles, `--rehearse` uses nothing
     pnpm live:living-brief                                     # when both agents write and update the brief of a discussion, `--only codex` asks one, `--rehearse` uses nothing
     pnpm live:living-brief --coordination                      # when work stays in one brief, gets one of its own or is merged again, `--rehearse` uses nothing
     pnpm live:living-brief --answers                           # queued answers to open questions in one message, `--rehearse` uses nothing

@@ -165,6 +165,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   const database = new DatabaseSync(path);
   const at = migrations.indexOf(completionMigration);
   // Whatever came after it goes as well, newest first.
+  database.exec("ALTER TABLE agent_sessions DROP COLUMN inventory;");
   database.exec("ALTER TABLE implementations DROP COLUMN experiment;");
   database.exec("ALTER TABLE projects DROP COLUMN setup_command;");
   database.exec("ALTER TABLE entries DROP COLUMN role; ALTER TABLE entries RENAME COLUMN transport_role TO role;");

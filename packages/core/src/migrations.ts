@@ -410,6 +410,8 @@ export const migrations: readonly string[] = [
   featureBranchesMigration,
   cleanupDroppedMigration,
   `ALTER TABLE implementations ADD COLUMN experiment TEXT;`,
+  `-- JSON. The tools and skills that the session last confirmed. NULL when it never did.
+   ALTER TABLE agent_sessions ADD COLUMN inventory TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

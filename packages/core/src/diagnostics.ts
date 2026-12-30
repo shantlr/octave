@@ -71,6 +71,7 @@ export type DiagnosticName =
   | "request.answered"
   | "request.answer-rejected"
   | "agent.session"
+  | "agent.inventory"
   | "agent.text"
   | "agent.activity"
   | "agent.usage"

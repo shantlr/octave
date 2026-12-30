@@ -1,6 +1,7 @@
 import { useDraft, useWorkspaceStore } from "../workspace.ts";
 import { AgentPicker } from "../ui/agent-picker.tsx";
 import { useAttachments } from "../attachments.tsx";
+import { InventoryButton } from "../inventory/inventory-popover.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
 import { findSelectionProblem, maxMessageLength, renderMessage, withSelectedDesign, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type Discussion, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
 import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
@@ -175,6 +176,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         {attachments.controls}
         {attachments.error}
         <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} quotas={quotas} workerName={live && workerName} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
+        <InventoryButton discussion={discussion} agent={agent} catalog={catalog} lastRun={latest} disabled={coreStopped} />
         {permissions && <Permissions project={permissions} active={live} disabled={coreStopped || live?.status === "stopping" || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
         <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void window.octave.cancelRun(stoppable).catch(() => {})}>

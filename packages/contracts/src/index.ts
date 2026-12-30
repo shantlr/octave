@@ -17,6 +17,7 @@ export * from "./designs.ts";
 export * from "./fenced-html.ts";
 export * from "./ideas.ts";
 export * from "./implementations.ts";
+export * from "./inventory.ts";
 export * from "./memory.ts";
 export * from "./prompts.ts";
 export * from "./quota.ts";
@@ -36,6 +37,7 @@ import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignCommentCh
 import { parseFeatureCommand, type FeatureBranch, type FeatureBridge, type FeatureCommand, type FeatureEvent, type FeatureResults } from "./feature.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import { parseSetup, parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
+import type { InventoryResult } from "./inventory.ts";
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
 import { parsePromptCommand, type LoadDraftResult, type PromptBridge, type PromptCommand, type PromptResults } from "./prompts.ts";
 import type { AgentQuota } from "./quota.ts";
@@ -203,6 +205,8 @@ export type WorkspaceChange =
   | { type: "default-agent.changed"; defaultAgent: AgentDefault }
   | { type: "pinned-models.changed"; pinnedModels: ModelRef[] }
   | { type: "quota.changed"; quota: AgentQuota }
+  /** The agent said what its session has. Read it with `inventory.get`. */
+  | { type: "inventory.changed"; discussionId: string }
   | SteerChange
   | IdeasChange
   | BriefChange
@@ -273,6 +277,8 @@ export type CoreCommand =
   | { type: "activity.list"; runId: string }
   | { type: "activity.detail"; runId: string; actionId: string }
   | { type: "usage.get"; runId: string }
+  /** What the current session of this agent has. Never answers with the session of another agent. */
+  | { type: "inventory.get"; discussionId: string; backendId: string }
   /** New IDs come from the window, so a repeated command cannot create a second record. */
   | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "project.permissions"; projectId: string; auto: boolean; runId?: string }
@@ -332,6 +338,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "activity.list": NonNullable<Run["activity"]>;
   "activity.detail": string | null;
   "usage.get": UsageResult;
+  "inventory.get": InventoryResult;
   "project.create": ChangeResult<"id-conflict">;
   "project.permissions": ChangeResult<"unknown-project">;
   "project.update": ChangeResult<"unknown-project">;
@@ -397,6 +404,7 @@ export interface OctaveBridge {
   listActivity(runId: string): Promise<NonNullable<Run["activity"]>>;
   activityDetail(runId: string, actionId: string): Promise<string | null>;
   getUsage(runId: string): Promise<UsageResult>;
+  getInventory(discussionId: string, backendId: string): Promise<InventoryResult>;
   createProject(project: Project, discussionId: string): Promise<CommandResults["project.create"]>;
   setProjectPermissions(projectId: string, auto: boolean, runId?: string): Promise<CommandResults["project.permissions"]>;
   updateProject(project: Project): Promise<CommandResults["project.update"]>;
@@ -632,6 +640,9 @@ export function parseCommand(value: unknown): Command {
     case "usage.get":
       fields("runId");
       return { type: input["type"], runId: id("runId") };
+    case "inventory.get":
+      fields("discussionId", "backendId");
+      return { type: "inventory.get", discussionId: id("discussionId"), backendId: id("backendId") };
     case "request.answer": {
       fields("runId", "requestId", "decision");
       const decision = input["decision"];

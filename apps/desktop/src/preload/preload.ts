@@ -44,6 +44,7 @@ const bridge: OctaveBridge = {
   listActivity: (runId) => send({ type: "activity.list", runId }),
   activityDetail: (runId, actionId) => send({ type: "activity.detail", runId, actionId }),
   getUsage: (runId) => send({ type: "usage.get", runId }),
+  getInventory: (discussionId, backendId) => send({ type: "inventory.get", discussionId, backendId }),
   createProject: ({ id: projectId, name, color, agentOverride }, discussionId) => send({ type: "project.create", projectId, discussionId, name, color, agentOverride }),
   setProjectPermissions: (projectId, auto, runId) => send({ type: "project.permissions", projectId, auto, ...(runId !== undefined && { runId }) }),
   updateProject: ({ id: projectId, name, color, agentOverride, setupCommand, cleanup = {} }) => send({ type: "project.update", projectId, name, color, agentOverride, cleanup, ...(setupCommand !== undefined && { setupCommand }) }),

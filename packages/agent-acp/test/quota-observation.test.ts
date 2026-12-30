@@ -66,7 +66,7 @@ test("the answer and later updates are kept with their time, and only for their 
   expect(connector.quota("codex")).toEqual({ backendId: "codex", snapshot: null, failedAt: null });
   // One question for each session, and nothing about it among the messages of the run.
   expect(onQuota).toHaveBeenCalledTimes(1);
-  expect(messages.map(({ type }) => type)).toEqual(["session", "completed"]);
+  expect(messages.map(({ type }) => type)).toEqual(["session", "inventory", "completed"]);
 });
 
 test("an empty answer, an old one and a window that is over are told apart", async () => {
@@ -194,13 +194,13 @@ test("a plan that runs out stops the run, returns the waiting message, and can a
   connection.steer("B", "B");
   await push(turn.client, [plan(95)]);
   await vi.waitFor(() => expect(read().account?.meters[0]?.usedPercent).toBe(95));
-  expect(messages.map(({ type }) => type)).toEqual(["session", "permission"]);
+  expect(messages.map(({ type }) => type)).toEqual(["session", "inventory", "permission"]);
   expect(connection.pendingSteers).toEqual(["B"]);
 
   await push(turn.client, [plan(100, { state: "exhausted" })]);
   expect(await end()).toMatchObject({ type: "failed", code: "usage-limit" });
   expect(atEnd).toBe("exhausted");
-  expect(messages.map(({ type }) => type)).toEqual(["session", "permission", "request-expired", "steer-returned", "failed"]);
+  expect(messages.map(({ type }) => type)).toEqual(["session", "inventory", "permission", "request-expired", "steer-returned", "failed"]);
   await vi.waitFor(() => expect(outcome).toEqual({ outcome: { outcome: "cancelled" } }));
   expect(fakes[0]!.prompts()).toBe(1);
 });

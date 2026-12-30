@@ -1,4 +1,4 @@
-import type { AccountProblem, BackgroundCheck, AgentSelection, RunFailure, RunOutage, RunUsage } from "@octave/contracts";
+import type { AccountProblem, BackgroundCheck, AgentSelection, RunFailure, RunOutage, RunUsage, SessionInventory } from "@octave/contracts";
 import type { SteerUpdate, ToolEffect } from "@octave/core";
 
 export { backendIds, type BackendId } from "./backends.ts";
@@ -15,6 +15,8 @@ export type SessionEvent =
   | { type: "permission-expired"; key: string }
   /** What a later run can continue, and what it really uses. Sent again when the backend changes it. */
   | { type: "session"; providerSessionId: string; selection: Selection }
+  /** What the session gives its agent. Sent again when that changes. */
+  | { type: "inventory"; inventory: SessionInventory }
   /** Sent again with the same ID when it changes. `tool` is the backend's own name for it. */
   | { type: "activity"; detail?: string; check?: BackgroundCheck; activityId: string; tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
   /** Something only this backend has, such as a plan or a subagent, as it sent it. */

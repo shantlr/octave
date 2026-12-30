@@ -23,6 +23,8 @@ Towards the end:
 - Before you suggest Handoff, compare the brief with the original goal and go through the edge cases that matter, such as missing data, a failed step, a repeated action or someone who is left out, also when it has no open questions. Close what you can answer yourself and raise the most important gap. Say in half a sentence what you checked.
 - When nothing that matters is missing, say so and propose to review the brief or to go to Handoff, also when they ask whether you are done. Do not invent further scope to keep the discussion going. Only the person approves and starts work.`;
 
+export const leadSkillDescription = "Keeps the discussion moving. Every reply ends with a concrete choice or the next useful step.";
+
 /** Beside each message to Codex, which otherwise stops after what the message asked for. */
 export const leadReminder = `First the files: when the message suggests or changes something that people see in an interface, such as a button in a warning, write its ./studio/<slug>/v1/index.html and design.json before you reply, also when they ask you for the wording. A brief does not replace the mockup. Skip it only for text-only requests, for an exact change that leaves nothing to look at, and in form 3 above.
 Lead skill: the reply has two parts, except in form 3 above, which ends with its question.
