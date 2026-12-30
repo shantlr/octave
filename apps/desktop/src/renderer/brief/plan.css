@@ -1,21 +1,23 @@
 .brief-plan { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; color: var(--ink); background: var(--side); font-size: 14px; line-height: 1.5; }
 .brief-plan .plan-body { flex: 1; min-height: 0; display: flex; }
-.brief-plan aside { flex: none; overflow: auto; max-width: 40%; padding: 20px 10px; border-right: 1px solid var(--line); }
+.brief-plan aside { flex: none; overflow: auto; scrollbar-width: none; max-width: 40%; padding: 15px 0; border-right: 1px solid var(--line); }
 .brief-plan > header, .brief-plan > footer { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 20px; background: var(--paper); }
 .brief-plan > header { height: 60px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .brief-plan > header strong { min-width: 0; font-size: 14px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brief-plan > header :is(small, button) { flex: none; }
 .brief-plan > footer { min-height: 62px; flex-wrap: wrap; gap: 8px 10px; padding-block: 12px; border-top: 1px solid var(--line); }
 .brief-plan .push { margin-left: auto; }
-.brief-plan aside h2 { margin: 0 12px 12px; font-size: 10px; font-weight: 650; letter-spacing: 1px; line-height: 1.5; text-transform: uppercase; color: var(--sub); }
-.brief-plan aside button { position: relative; display: flex; align-items: center; height: 68px; width: 100%; padding: 0 5px 0 44px; text-align: left; font-size: 12px; font-weight: 550; background: transparent; border: 0; border-radius: 8px; color: var(--ink); }
-.brief-plan aside button:hover, .brief-plan aside button[aria-pressed=true] { background: var(--selected); color: var(--accent); }
-.brief-plan aside svg { position: absolute; left: 3px; top: 0; height: 100%; width: 42px; fill: currentColor; }
-.brief-plan aside path { fill: none; stroke: #a29bc9; stroke-width: 1.8; }
-.brief-plan aside button span { overflow: hidden; max-height: 100%; overflow-wrap: anywhere; }
+.brief-plan aside h2 { margin: 0 22px 12px; font-size: 10px; font-weight: 650; letter-spacing: 1px; line-height: 1.5; text-transform: uppercase; color: var(--sub); }
+.brief-plan aside button { position: relative; display: block; min-height: 68px; width: 100%; padding: 8px 13px 8px 50px; text-align: left; font: 550 12px/18px system-ui; overflow-wrap: anywhere; background: transparent; border: 0; border-radius: 0; color: var(--ink); }
+.brief-plan aside button[aria-pressed=false]:hover { background: #eaeef5; }
+.brief-plan aside button[aria-pressed=true] { background: #e5e4fb; color: #503ba9; }
+.brief-plan aside button:focus-visible { outline: 2px solid #5945ba; outline-offset: -2px; }
+.brief-plan aside button > svg { position: absolute; left: 9px; top: 0; height: 100%; width: 42px; }
+.brief-plan aside svg { overflow: visible; }
+.brief-plan aside path { fill: none; stroke: #a29bc9; stroke-width: 1.8; stroke-linecap: square; vector-effect: non-scaling-stroke; }
 .brief-plan small { font-size: 11px; color: var(--sub); font-weight: 500; }
-.brief-plan aside button small { display: table; background: #ededf6; padding: 2px 6px; border-radius: 8px; margin-top: 3px; font-size: 10.5px; line-height: 1.35; }
-.brief-plan aside div > small { display: block; border-top: 1px solid var(--line); padding: 12px 6px 0; }
+.brief-plan aside button small { display: block; width: fit-content; background: #e8eaf3; color: #636981; padding: 1px 8px; border-radius: 18px; margin-top: 3px; line-height: 1.5; }
+.brief-plan aside div > small { display: block; border-top: 1px solid var(--line); padding: 12px 16px 0; }
 .brief-plan .plan-divider { position: relative; inset: auto; width: 10px; margin: 0 -5px; flex: none; cursor: col-resize; }
 .brief-plan h1 { font-size: 23px; line-height: 1.35; letter-spacing: -.5px; margin: 6px 0 12px; }
 .brief-plan .markdown h2 { font-size: 14px; margin: 24px 0 8px; }
@@ -30,12 +32,13 @@
 .brief-plan .plan-divider { background: transparent; }
 .brief-plan .plan-divider::after { background: linear-gradient(#b9b9cf 0 0) center / 3px 36px no-repeat; }
 .brief-plan aside circle { fill: #918bab; }
-.brief-plan aside [aria-pressed=true] circle { fill: var(--accent); }
+.brief-plan aside [aria-pressed=true] circle { fill: #5945ba; }
 .brief-plan aside [data-state=merged] circle { fill: #23996f; }
 .brief-plan aside [data-state=started] circle { fill: #5084d3; }
-.brief-plan aside [data-state=merged] small { background: #e2f6ee; color: #137557; }
+.brief-plan aside [aria-pressed=true] small { background: #ffffffa8; color: #555772; }
+.brief-plan aside [data-state=merged] small { background: #d6f3eb; color: #196f58; }
+.brief-plan aside [data-state=started] small { background: #e0ebfe; color: #3763a6; }
 .brief-plan .markdown h2 { color: inherit; }
-.brief-plan aside button[aria-pressed=true] { color: var(--accent); }
 .brief-plan button.brief-design { width: 100%; margin-top: 24px; padding: 14px 0; border-top: 1px solid var(--line); background: transparent; font-size: 13px; text-align: left; }
 .brief-plan .brief-design .thumbnail { width: 60px; height: 40px; }
 .brief-plan .brief-design::after { content: "✓ Approved"; margin-left: auto; font-size: 11px; color: var(--sub); }

@@ -122,9 +122,11 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
         {rows.map((item, index) => <div key={item.node.id}>
           {layout[index]!.independent && !layout[index-1]?.independent && <small>Independent</small>}
           <button type="button" disabled={busy || !!edit} data-state={item.status} title={item.node.title + (item.node.requires.length ? " · After " + item.node.requires.map(key => rows.find(r => r.node.id === key)?.node.title).join(", ") : "")} aria-pressed={!isPlanning && item === row} onClick={() => { selection.setState({ [id]: item.node.id }); setProblem(""); }}>
-            <svg viewBox="0 0 42 68" preserveAspectRatio="none" aria-hidden="true">
-              {layout[index]!.paths.map((path, i) => <path key={i} d={path} />)}
-              <circle cx={layout[index]!.center} cy="34" r="5" />
+            <svg aria-hidden="true">
+              <svg viewBox="0 0 42 68" preserveAspectRatio="none">
+                {layout[index]!.paths.map((path, i) => <path key={i} d={path} />)}
+              </svg>
+              <circle cx={layout[index]!.center} cy="50%" r="5" />
             </svg>
             <span>{item.node.title}<small>{labelOf(item, feature)}</small></span>
           </button>

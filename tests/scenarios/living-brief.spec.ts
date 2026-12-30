@@ -411,6 +411,61 @@ test("a handoff without a goal does not blame its open questions", async ({ lab 
   await octave.quit();
 });
 
+test("brief rows grow around their badges and keep dependency dots centered", async ({ lab }) => {
+  const octave = await lab.open("living-brief");
+  await resize(octave, 1440, 900);
+  await octave.row("Octave", "Agent diagnostics").click();
+  const names = ["Shared feature branches from planning to final merge", "Message editor", "Preview", "Review changes across all linked briefs", "Cleanup", "Shortcuts"];
+  const outcomes = names.map((title, i) => ({
+    id: "step-" + i, title, mockups: [], document: "Support " + title + "\n\n## Acceptance checks\n- Show a preview.",
+    requires: [[], [0], [0], [1, 2], [0], []][i]!.map(j => "step-" + j),
+  }));
+  const result = await octave.page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [fixtureIds.diagnostics, { ...emptyBrief, plan: { branch: "main", outcomes } }] as const);
+  expect(result.status).toBe("accepted");
+  await toggle(octave).click();
+  await paneSettled(octave.page);
+  const rail = octave.page.getByRole("complementary", { name: "Dependency lanes" });
+  const rows = rail.getByRole("button");
+  const divider = octave.page.getByRole("separator", { name: "Resize dependency lanes" });
+  const setWidth = async (width: number) => {
+    const box = (await divider.boundingBox())!;
+    const delta = width - (await rail.boundingBox())!.width;
+    await octave.page.mouse.move(box.x + 5, box.y + 100);
+    await octave.page.mouse.down();
+    await octave.page.mouse.move(box.x + 5 + delta, box.y + 100);
+    await octave.page.mouse.up();
+    await expect(rail).toHaveCSS("width", width + "px");
+    expect(await rail.evaluate(el => el.scrollWidth)).toBe(await rail.evaluate(el => el.clientWidth));
+    for (const row of await rows.all()) {
+      const bounds = (await row.boundingBox())!;
+      const badge = (await row.locator("small").boundingBox())!;
+      const dot = (await row.locator("circle").boundingBox())!;
+      expect(badge.y + badge.height).toBeLessThan(bounds.y + bounds.height);
+      expect(dot.width).toBe(dot.height);
+      expect(dot.y + dot.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
+    }
+  };
+  await setWidth(222);
+  await expect(rows.first().locator("small")).toHaveText("Ready for Handoff");
+  await expect(rows.nth(1)).toHaveCSS("height", "68px");
+  await rows.nth(1).hover();
+  await expect(rows.first()).toHaveCSS("background-color", "rgb(229, 228, 251)");
+  await expect(rows.nth(1)).toHaveCSS("background-color", "rgb(234, 238, 245)");
+  await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-hover.png" });
+  const positions = () => rows.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  const before = await positions();
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveAttribute("aria-pressed", "true");
+  expect(await positions()).toEqual(before);
+  await setWidth(160);
+  await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-narrow.png" });
+  await setWidth(270);
+  await rows.first().click();
+  await setWidth(120);
+  await setWidth(270);
+  await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-wide.png" });
+});
+
 test("dependency lanes keep the selected document beside the conversation and in Handoff", async ({ lab }) => {
   const octave = await lab.open("living-brief");
   await resize(octave, 1440, 900);
