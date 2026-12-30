@@ -764,7 +764,6 @@ button.download:hover { color: var(--accent); background: var(--selected); }
     border-radius: inherit;
   }
 }
-.discussion[aria-pressed="true"] .title::before { content: "✓"; margin-right: 6px; font-weight: 700; }
 .projects:has(+ .selection-actions) { padding-bottom: 64px; scroll-padding-bottom: 64px; }
 .selection-actions {
   position: absolute;

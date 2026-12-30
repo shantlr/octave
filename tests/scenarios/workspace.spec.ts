@@ -1381,12 +1381,12 @@ test("bulk close uses the adjusted range and keeps closed sessions in History", 
 });
 
 /** Real discussions, joined by implementations and runs that only the window sees. */
-async function openFamilies(lab: Lab, families: { title: string; children: { title: string; running?: boolean }[] }[]) {
+async function openFamilies(lab: Lab, families: { title: string; children: { title: string; running?: boolean; merged?: boolean }[] }[]) {
   const octave = await lab.open("families");
   const { page } = octave;
   const discussions = families.flatMap(({ title, children }, parent) => [
-    { id: `parent-${parent}`, title, parent: null, running: false },
-    ...children.map((child, index) => ({ id: `child-${parent}-${index}`, title: child.title, parent: `parent-${parent}`, running: !!child.running })),
+    { id: `parent-${parent}`, title, parent: null, running: false, merged: false },
+    ...children.map((child, index) => ({ id: `child-${parent}-${index}`, title: child.title, parent: `parent-${parent}`, running: !!child.running, merged: !!child.merged })),
   ]);
   await page.evaluate(async ({ discussions, projectId }) => {
     const { octave } = globalThis as unknown as { octave: OctaveBridge };
@@ -1405,10 +1405,13 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
       const children = discussions.filter(({ parent }) => parent);
       return {
         ...result,
-        implementations: children.map(({ id, title, parent }) => ({
+        implementations: children.map(({ id, title, parent, merged }) => ({
           id: `work-${id}`, discussionId: id, planningDiscussionId: parent, repositoryId: "sample", repositoryName: "Sample",
           scope: { type: "goal", title, markdown: title }, baseRef: "refs/heads/main", base: "base", targetRef: null, branch: null, agent,
-          setupCommand: null, setup: { state: "none", exitCode: null, output: "" }, status: "started", issue: null, isDropped: false, completion: null,
+          setupCommand: null, setup: { state: "none", exitCode: null, output: "" }, status: "started", issue: null, isDropped: false, completion: merged ? {
+            operationId: `merge-${id}`, status: "merged", kind: "squash", targetRef: "refs/heads/main", source: "work", target: "base", result: "merged",
+            mergedAt: "2026-01-01T00:00:00.000Z", issue: null, cleanup: { state: "removed", issue: null },
+          } : null,
         })),
         runs: [...result.runs, ...children.filter(({ running }) => running).map(({ id }) => ({
           id: `run-${id}`, submissionId: `run-${id}`, discussionId: id, status: "streaming", agent, effectiveAgent: null, failure: null, usage: null,
@@ -1523,6 +1526,102 @@ test("bulk close floats over the list and clears without closing sessions", asyn
   await expect(pill).toHaveCount(0);
   await expect(projects.locator('[aria-pressed="true"]')).toHaveCount(0);
   expect(await openTitles()).toEqual(before);
+  await octave.quit();
+});
+
+test("selecting sessions and clearing moves nothing in their rows", async ({ lab }) => {
+  const { octave, page, row } = await openFamilies(lab, [
+    { title: "Plan the search across every archived workspace", children: [
+      { title: "Build the index for all of the archived sessions", merged: true },
+      { title: "Rank the results", running: true },
+    ] },
+    { title: "Compare the exports", children: [{ title: "Export as a table", merged: true }] },
+    { title: "Collect the shortcuts of the whole application", children: [] },
+    { title: "Spelling", children: [] },
+  ]);
+  const [search, index, exports, shortcuts] = ["Plan the search across every archived workspace", "Build the index for all of the archived sessions", "Compare the exports", "Collect the shortcuts of the whole application"] as const;
+  const list = page.getByRole("region", { name: "Octave", exact: true }).locator(".discussion-list");
+  const pressed = list.locator('[aria-pressed="true"]');
+  const select = (title: string, ...more: "Shift"[]) => row(title).click({ modifiers: more.length ? more : ["ControlOrMeta"] });
+  // The text itself, because generated content moves it inside a title that stays in place.
+  const layout = () => list.evaluate((node: any) => Array.from(node.querySelectorAll(".session-row"), (item: any) => {
+    const box = (target: any) => {
+      if (!target) return null;
+      const { x, y, width, height } = target.getBoundingClientRect();
+      return [x, y, width, height];
+    };
+    const title = item.querySelector(".title");
+    const text = node.ownerDocument.createRange();
+    text.selectNodeContents(title);
+    return {
+      title: title.textContent, text: box(text), space: box(title), isCut: title.scrollWidth > title.clientWidth, content: title.scrollWidth,
+      arrow: box(item.querySelector(".session-toggle")), icon: box(item.querySelector(".discussion > svg, .discussion-marker")), status: box(item.querySelector("small")),
+    };
+  }));
+  const outline = (title: string) => row(title).locator("..").evaluate((node: any) => node.ownerDocument.defaultView.getComputedStyle(node, "::after").borderLeftWidth);
+  const shot = async (name: string) => {
+    await page.mouse.move(700, 300);
+    await page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/selection-${name}.png`, animations: "disabled" });
+  };
+
+  // The width of the approved mockup.
+  await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.saveSidebarWidth(289));
+  await page.reload();
+  await row(exports).click();
+  await expect(row(exports)).toHaveAttribute("aria-current", "true");
+  await expect(row(index).locator('small[data-status="Merged"]')).toBeVisible();
+  const before = await layout();
+  expect(before.find(({ title }) => title === index)).toMatchObject({ isCut: true });
+  await shot("none");
+
+  const clear = async () => {
+    await page.keyboard.press("Escape");
+    await expect(pressed).toHaveCount(0);
+    expect(await layout()).toEqual(before);
+  };
+
+  await test.step("one marked session differs from the current one", async () => {
+    await select(shortcuts);
+    await expect(pressed).toHaveCount(1);
+    await expect(row(shortcuts)).toHaveAttribute("aria-pressed", "true");
+    await expect(row(exports)).toHaveAttribute("aria-pressed", "false");
+    expect(await layout()).toEqual(before);
+    expect(await outline(shortcuts)).not.toBe("0px");
+    expect(await outline(exports)).toBe("0px");
+    await shot("one");
+    await clear();
+  });
+
+  await test.step("the current session can be the only marked one", async () => {
+    await select(exports);
+    await expect(row(exports)).toHaveAttribute("aria-pressed", "true");
+    expect(await outline(exports)).not.toBe("0px");
+    expect(await layout()).toEqual(before);
+    await shot("current");
+    await clear();
+  });
+
+  await test.step("separated rows, then fewer of them", async () => {
+    await select(index);
+    await select(shortcuts);
+    await expect(pressed).toHaveCount(2);
+    expect(await layout()).toEqual(before);
+    await expect(row(index).locator('small[data-status="Merged"] svg')).toBeVisible();
+    await shot("separated");
+    await select(shortcuts);
+    await expect(pressed).toHaveCount(1);
+    expect(await layout()).toEqual(before);
+    await clear();
+  });
+
+  await test.step("adjacent rows of a range", async () => {
+    await select(search);
+    await select(shortcuts, "Shift");
+    await expect(pressed).toHaveCount(6);
+    expect(await layout()).toEqual(before);
+    await shot("adjacent");
+    await clear();
+  });
   await octave.quit();
 });
 
