@@ -1,4 +1,4 @@
-import { offeredAgents, type AgentBackend, type AgentCatalog, type AgentDefault, type ModelRef } from "@octave/contracts";
+import { offeredAgents, thinkingLevelsFor, type AgentBackend, type AgentCatalog, type AgentDefault, type AgentSelection, type ModelRef, type UnavailableReason } from "@octave/contracts";
 
 /** One line of the model picker. Without a model, the backend decides. */
 export interface ModelOption {
@@ -24,7 +24,42 @@ export const isSameModel = (a: Pick<ModelOption, "backendId" | "modelId">, b: Pi
 export function modelName({ backends }: AgentCatalog, agent: AgentDefault) {
   if (!agent) return undefined;
   const backend = backends.find(({ id }) => id === agent.backendId);
-  return backend?.models.find(({ id }) => id === (agent.modelId ?? backend.defaults.modelId))?.name ?? backend?.name ?? agent.backendId;
+  const model = backend?.models.find(({ id }) => id === (agent.modelId ?? backend.defaults.modelId));
+  // Before the first answer, a model without a name is only one that nobody has named yet.
+  const isAsked = backend && backend.availability.status !== "unchecked" && backend.availability.status !== "checking";
+  return model?.name ?? (isAsked ? agent.modelId : null) ?? backend?.name ?? agent.backendId;
+}
+
+const unavailable: Record<UnavailableReason, string> = {
+  "not-installed": "not installed",
+  "signed-out": "signed out",
+  "billing-unclear": "billing unclear",
+  "start-failed": "did not start",
+  "start-timeout": "did not start in time",
+};
+
+/** Why no list offers this choice any more. It was made before its agent or its model went away. */
+export function choiceNote({ backends }: AgentCatalog, { backendId, modelId }: Pick<ModelOption, "backendId" | "modelId">) {
+  const backend = backends.find(({ id }) => id === backendId);
+  if (!backend) return "no longer offered";
+  if (backend.isOff) return "turned off";
+  if (backend.availability.status === "unavailable") return unavailable[backend.availability.reason];
+  // An agent that was not asked yet has not said that the model is gone.
+  return backend.availability.status === "available" && modelId !== null && !backend.models.some(({ id }) => id === modelId) ? "no longer offered" : undefined;
+}
+
+/** A default as the lists name it: "Claude", or "Opus (turned off)". */
+export function defaultName(catalog: AgentCatalog, agent: AgentDefault) {
+  if (!agent) return undefined;
+  const note = choiceNote(catalog, agent);
+  return `${isClaudeDefault(catalog, agent) ? "Claude" : modelName(catalog, agent)}${note ? ` (${note})` : ""}`;
+}
+
+/** Keeps the thinking level where the new model offers it as well. */
+export function withModel({ backends }: AgentCatalog, { backendId, modelId }: Pick<ModelOption, "backendId" | "modelId">, thinkingId: string | null): AgentSelection {
+  const backend = backends.find(({ id }) => id === backendId);
+  const isKept = backend !== undefined && thinkingLevelsFor(backend, modelId).some(({ id }) => id === thinkingId);
+  return { backendId, modelId, thinkingId: isKept ? thinkingId : null };
 }
 
 /** Whether this ends up at the model that Claude itself offers as its default, chosen by name or because no model was chosen. */
@@ -50,7 +85,7 @@ export function modelOptions(catalog: AgentCatalog, pins: ModelRef[], chosen: Ag
   const pinned = pins.flatMap((pin) => offered.find((option) => isSameModel(option, pin)) ?? []);
   const found = chosen && offered.find((option) => isSameModel(option, chosen));
   const isInView = found && (pinned.length === 0 || pinned.includes(found));
-  const current = !chosen || isInView ? undefined : (found ?? missing(chosen, catalog.backends.find(({ id }) => id === chosen.backendId)));
+  const current = !chosen || isInView ? undefined : (found ?? missing(catalog, chosen));
   const shown = new Set([...pinned, current]);
   return {
     pinned,
@@ -76,9 +111,9 @@ export function nextPinned({ backends }: AgentCatalog, pins: ModelRef[], pinned:
   return undefined;
 }
 
-function missing({ backendId, modelId }: NonNullable<AgentDefault>, backend: AgentBackend | undefined): ModelOption {
-  // An agent that was not asked yet has not said that the model is gone.
+function missing(catalog: AgentCatalog, { backendId, modelId }: AgentSelection): ModelOption {
+  const backend: AgentBackend | undefined = catalog.backends.find(({ id }) => id === backendId);
   const model = backend?.models.find(({ id }) => id === modelId);
-  const isGone = !backend || (backend.availability.status === "available" && modelId !== null && !model);
-  return { backendId, modelId, name: (model?.name ?? modelId ?? backend?.name ?? backendId) + (isGone ? " (no longer offered)" : ""), source: backend?.name ?? "", disabled: true, isPinnable: false };
+  const note = choiceNote(catalog, { backendId, modelId });
+  return { backendId, modelId, name: (model?.name ?? modelId ?? backend?.name ?? backendId) + (note ? ` (${note})` : ""), source: backend?.name ?? "", disabled: true, isPinnable: false };
 }

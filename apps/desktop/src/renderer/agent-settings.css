@@ -14,13 +14,10 @@
   .mark { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: #eff2f8; color: #37455f; }
   .mark[data-agent="claude-code"] { background: #fff1e9; }
 
-  .agent-fields { gap: 12px; }
-  .field { grid-template-columns: minmax(0, 1fr) auto; font-size: 13px; }
-  .field > .select { width: auto; min-width: 145px; max-width: 300px; }
+  .model-fields { gap: 12px; }
+  .field { grid-template-columns: minmax(0, 1fr) clamp(130px, 44%, 280px); font-size: 13px; }
   .field:first-child > span:first-child { font-size: 14px; font-weight: 600; }
-  .field small { display: block; margin-top: 5px; font-size: 13px; font-weight: 400; color: var(--sub); }
-  /* Nothing to adjust before there is an agent. */
-  .asks .field:not(:first-child) { display: none; }
+  .field > span > small { display: block; margin-top: 5px; font-size: 13px; font-weight: 400; color: var(--sub); }
   /* The status below the page says it. */
-  .agent-fields .no-agents { display: none; }
+  .model-fields > .no-agents { display: none; }
 }

@@ -8,7 +8,7 @@ import { _electron, type ElectronApplication, type Page } from "@playwright/test
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import type { AgentAccess, Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
-import { choose } from "../../../tests/support/select.ts";
+import { chooseAgent } from "../../../tests/support/select.ts";
 import { playAlone } from "../../../tests/support/self-playing.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { buildDesktop } from "../../../tools/build.ts";
@@ -69,11 +69,7 @@ async function openDiscussion(selection: AgentSelection) {
   await page.getByRole("button", { name: "New discussion" }).first().click();
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await page.getByRole("dialog", { name: "New discussion" }).waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Agent for this discussion" }).click();
-  await choose(page, "Agent", { value: `agent:${selection.backendId}` }, 60_000);
-  if (selection.modelId) await choose(page, "Model", { value: selection.modelId }, 30_000);
-  if (selection.thinkingId) await choose(page, "Thinking level", { value: selection.thinkingId });
-  await page.keyboard.press("Escape");
+  await chooseAgent(page, "Model for this discussion", selection);
 }
 
 /** A message that arrives late starts a second run, which used something as well. */
@@ -136,7 +132,7 @@ async function converseInTurn() {
   if (isLive) check("Codex followed it", /maple/i.test(worked.transcript.at(-1)!.text));
   check("the run has its usage", worked.runs.every(({ usage }) => (usage?.totalTokens ?? 0) > 0));
 
-  await page.getByRole("button", { name: "Agent for this discussion" }).click();
+  await page.getByRole("combobox", { name: "Model for this discussion" }).click();
   await wait(500);
   console.log("\nsubscriptions");
   for (const name of ["Claude Code", "Codex"]) {

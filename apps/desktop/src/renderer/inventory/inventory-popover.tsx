@@ -51,7 +51,7 @@ export function InventoryButton({ discussion, agent, catalog, lastRun, disabled 
         </header>
         {isOpen && (agent && name
           ? <Contents discussion={discussion} backendId={agent.backendId} agent={name} lastRun={lastRun} query={query} onQuery={setQuery} />
-          : <p className="missing">Choose an agent first. Its tools and skills depend on it.</p>)}
+          : <p className="missing">Choose a model first. Its tools and skills depend on it.</p>)}
       </Popover>
     </>
   );

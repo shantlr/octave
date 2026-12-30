@@ -8,7 +8,7 @@ import type { AgentSelection, OctaveBridge, Run } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
-import { choose } from "../../../tests/support/select.ts";
+import { chooseAgent as chooseIn } from "../../../tests/support/select.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
@@ -40,11 +40,7 @@ async function open() {
 
 /** Uses the window like a person does. */
 async function chooseAgent({ backendId, modelId, thinkingId }: AgentSelection) {
-  await page.getByRole("button", { name: "Agent for this discussion" }).click();
-  await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
-  if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
-  if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
-  await page.keyboard.press("Escape");
+  await chooseIn(page, "Model for this discussion", { backendId, modelId, thinkingId });
 }
 
 const workspace = () => page.evaluate(() => (globalThis as unknown as Global).octave.getWorkspace());

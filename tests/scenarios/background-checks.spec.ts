@@ -41,10 +41,8 @@ test("dialogs reuse a check that found both agents, Check again does not, and a 
 
   const { refreshes } = await octave.controlAgent({ type: "stats" });
   await newDiscussion();
-  await page.getByRole("button", { name: "Agent for this discussion" }).click();
-  await field(page, "Agent").click();
-  await expect(page.getByRole("listbox", { name: "Agent", exact: true }).getByRole("option", { name: "Claude Code" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await field(page, "Model for this discussion").click();
+  await expect(modelPicker(page, "Model for this discussion").getByRole("group", { name: "Claude Code", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+,");
   const settings = page.getByRole("dialog", { name: "Settings" });

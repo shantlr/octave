@@ -10,7 +10,7 @@ import type { AgentAccess, Launch } from "../../../apps/desktop/src/main/launch.
 import { fingerprint } from "../../../packages/core/test/support/repository.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { createApp } from "../../../tests/support/review-demo.ts";
-import { choose } from "../../../tests/support/select.ts";
+import { chooseAgent } from "../../../tests/support/select.ts";
 import { playAlone } from "../../../tests/support/self-playing.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { buildDesktop } from "../../../tools/build.ts";
@@ -83,11 +83,7 @@ async function openDiscussion({ backendId, modelId, thinkingId }: AgentSelection
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await until("the new discussion", async () => (await workspace()).discussions.length > known.length, 5000);
   const discussion = (await workspace()).discussions.find(({ id }) => !known.includes(id))!;
-  await page.getByRole("button", { name: "Agent for this discussion" }).click();
-  await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
-  if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
-  if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
-  await page.keyboard.press("Escape");
+  await chooseAgent(page, "Model for this discussion", { backendId, modelId, thinkingId });
   return discussion;
 }
 

@@ -139,7 +139,7 @@ export function useStudio({ panes, active }: StudioOptions) {
     // The conversation beside the Studio, which can be a thread.
     const discussionId = viewId(revision.discussionId);
     const receiver = receiverIn(await window.octave.getWorkspace(), discussionId);
-    if (!receiver) return "Choose an agent to send.";
+    if (!receiver) return "Choose a model to send.";
     const text = withSelectedDesign({ label, title: revision.title, path: revision.studio?.path ?? null }, renderTweak(action, part, settings));
     const commit = action === "commit" && { commit: { revisionId: revision.id, part: part.id, settings } };
     return receiver.deliver(`${action} ${revision.id} ${part.id} ${discussionId}`, text, { text: "", commentIds: [], ...commit });

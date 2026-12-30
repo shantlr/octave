@@ -11,6 +11,18 @@ import { pickerKeys, pickerPressed, shortcutHint, shortcutKeys } from "./shortcu
 import { Typeahead } from "./typeahead.ts";
 import "./model-picker.css";
 
+/** A line on top of the list that is not a model, such as following a default. */
+export interface OtherChoice {
+  name: string;
+  /** What applies with it. */
+  agent: AgentDefault;
+  /** Says beside the model on the closed button where it comes from. */
+  badge?: string;
+  isChosen: boolean;
+  disabled?: boolean;
+  onChoose: () => void;
+}
+
 interface Props {
   variant?: "compact" | "field";
   label: string;
@@ -18,15 +30,22 @@ interface Props {
   icon?: ReactNode;
   catalog: AgentCatalog;
   pins: ModelRef[];
-  /** The explicit choice. `null` when there is none, also while the project default applies. */
+  /** The explicit choice. `null` when there is none, also while one of the others applies. */
   value: AgentDefault;
-  /** Offers to follow the default of the project. Only a new discussion has one to follow. */
-  projectDefault?: { agent: AgentDefault; isChosen: boolean; onChoose: () => void };
+  others?: OtherChoice[];
+  /** On the closed button while no model applies. */
+  none?: string;
+  /** Only in a dialog that passes the key on to its pickers. Elsewhere, the button must not promise it. */
+  shortcut?: boolean;
+  /** Asks for attention, because nothing can be sent with this choice. */
+  isMissing?: boolean;
   disabled?: boolean;
+  /** Below the models. Drawn only while the list is open. */
+  children?: ReactNode;
   onChange: (model: { backendId: string; modelId: string | null }) => void;
 }
 
-const shortcut = "M";
+const shortcutLetter = "M";
 /** How long the strip stays after the last switch. */
 const stripTime = 900;
 const glide = { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
@@ -38,7 +57,7 @@ const pinKey = ({ backendId, modelId }: Pick<ModelOption, "backendId" | "modelId
  * The focus moves into the list, because every line can have a second button for its pin.
  * With pins, the shortcut goes to the next pinned model and leaves the list closed.
  */
-export function ModelPicker({ variant = "compact", label, icon, catalog, pins, value, projectDefault, disabled = false, onChange }: Props) {
+export function ModelPicker({ variant = "compact", label, icon, catalog, pins, value, others = [], none, shortcut = false, isMissing = false, disabled = false, children, onChange }: Props) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const nameOnButton = useRef<HTMLSpanElement>(null);
@@ -52,10 +71,11 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
   const [problem, setProblem] = useState("");
   /** The last switch by shortcut, while its strip is up. A new object for each one, so the time starts again. */
   const [switched, setSwitched] = useState<object>();
-  const inUse = projectDefault?.isChosen ? projectDefault.agent : value;
+  const other = others.find(({ isChosen }) => isChosen);
+  const inUse = other ? other.agent : value;
   const { pinned, current, groups } = modelOptions(catalog, pins, value);
   const agentName = inUse && catalog.backends.find(({ id }) => id === inUse.backendId)?.name;
-  const inUseName = [...new Set([agentName, modelName(catalog, inUse)])].filter(Boolean).join(" · ");
+  const inUseName = other?.badge ? other.name : [...new Set([agentName, modelName(catalog, inUse)])].filter(Boolean).join(" · ") || none;
   const noAgents = explainNoAgents(catalog);
   const isExpanded = expanded ?? pinned.length === 0;
   const landed = value ? pinned.find((option) => isSameModel(option, value)) : undefined;
@@ -96,7 +116,8 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
     flushSync(run);
     for (const animation of element.getAnimations()) animation.cancel();
     const to = getComputedStyle(element).width;
-    if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Beside a badge, the button is as wide as its row, and only the badge would move.
+    if (from === to || others.some(({ badge }) => badge) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     // Cut off without dots on the way, which would flicker.
     element.animate([{ width: from, textOverflow: "clip" }, { width: to, textOverflow: "clip" }], glide);
   };
@@ -199,7 +220,7 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
     const action = `${isPinned ? "Unpin" : "Pin"} ${option.name}`;
     const isChosen = value !== null && isSameModel(option, value);
     return (
-      <div key={pinKey(option)} className="model-line">
+      <div key={pinKey(option)} className="model-line" data-model={pinKey(option)}>
         {renderModel(option.name, isChosen, option.disabled, () => onChange({ backendId: option.backendId, modelId: option.modelId }), showSource ? option.source : undefined)}
         {option.isPinnable && (
           <button type="button" className="pin" data-pin={pinKey(option)} aria-label={action} title={action} aria-pressed={isPinned} onClick={(event) => void pin(option, !isPinned, event.detail > 0)}>
@@ -216,11 +237,11 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
         ref={button}
         type="button"
         role="combobox"
-        className={`select ${variant === "compact" ? "compact" : "model-field"}${showsStrip ? " switched" : ""}`}
+        className={`select ${variant === "compact" ? "compact" : "model-field"}${showsStrip ? " switched" : ""}${isMissing ? " missing" : ""}`}
         aria-label={label}
-        title={`${label}${inUseName && `: ${inUseName}`} (${shortcutHint(shortcut)})`}
-        data-shortcut={shortcut}
-        aria-keyshortcuts={shortcutKeys(shortcut)}
+        title={`${label}${inUseName ? `: ${inUseName}` : ""}${shortcut ? ` (${shortcutHint(shortcutLetter)})` : ""}`}
+        data-shortcut={shortcut ? shortcutLetter : undefined}
+        aria-keyshortcuts={shortcut ? shortcutKeys(shortcutLetter) : undefined}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls={`${id}-list`}
@@ -240,19 +261,25 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
         }}
       >
         {inUse && hasLogo(inUse.backendId) ? <ModelLogo agent={inUse} /> : icon}
-        <span ref={nameOnButton}><ModelLabel catalog={catalog} agent={inUse} /></span>
-        {variant === "compact" && <kbd aria-hidden>{shortcutHint(shortcut)}</kbd>}
+        <span ref={nameOnButton}><ModelLabel catalog={catalog} agent={inUse} none={none} hasBadge={other?.badge !== undefined} showsNote={variant === "field"} /></span>
+        {/* Beside the name, so only the name is cut off. */}
+        {other?.badge && <em className="default-badge">{other.badge}</em>}
+        {shortcut && variant === "compact" && <kbd aria-hidden>{shortcutHint(shortcutLetter)}</kbd>}
         <Icon name="down" />
       </button>
       {/* Not a popover: those take the keys, and this must not get in the way of typing. */}
-      <div className={showsStrip ? "pinned-strip shown" : "pinned-strip"} aria-hidden>
-        {pinned.map((option) => <span key={pinKey(option)} className={option === landed ? "chosen" : undefined}>{option.name}</span>)}
-      </div>
-      <div className="switched-to" role="status">{showsStrip && `${label}: ${landed.name}`}</div>
+      {shortcut && (
+        <>
+          <div className={showsStrip ? "pinned-strip shown" : "pinned-strip"} aria-hidden>
+            {pinned.map((option) => <span key={pinKey(option)} className={option === landed ? "chosen" : undefined}>{option.name}</span>)}
+          </div>
+          <div className="switched-to" role="status">{showsStrip && `${label}: ${landed.name}`}</div>
+        </>
+      )}
       <Popover
         id={`${id}-list`}
         ref={list}
-        allow={pickerKeys}
+        {...(shortcut && { allow: pickerKeys })}
         role="dialog"
         aria-label={label}
         tabIndex={-1}
@@ -262,7 +289,8 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
           const willOpen = event.newState === "open";
           setIsOpen(willOpen);
           typeahead.current.reset();
-          if (willOpen) return;
+          // Agents can come and go while Octave runs. One that was asked a moment ago is not asked again.
+          if (willOpen) return void window.octave.refreshCatalog().catch(() => {});
           setExpanded(undefined);
           setProblem("");
         }}
@@ -272,11 +300,11 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
           if (relatedTarget && relatedTarget !== button.current && !currentTarget.contains(relatedTarget)) close();
         }}
       >
-        {projectDefault && (
-          <div className="model-line">
-            {renderModel(`Project default · ${modelName(catalog, projectDefault.agent) ?? "Not set"}`, projectDefault.isChosen && projectDefault.agent !== null, projectDefault.agent === null, projectDefault.onChoose)}
+        {others.map((choice) => (
+          <div key={choice.name} className="model-line">
+            {renderModel(choice.name, choice.isChosen, choice.disabled === true, choice.onChoose)}
           </div>
-        )}
+        ))}
         {problem && <p role="alert">{problem}</p>}
         {pinned.length > 0 && (
           <div role="group" aria-label="Pinned models">
@@ -311,6 +339,7 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
             </div>
           ))}
         </details>
+        {children && isOpen && <div className="foot">{children}</div>}
       </Popover>
     </>
   );

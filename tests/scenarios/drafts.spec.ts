@@ -3,7 +3,7 @@ import { channels, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
-import { choose, field } from "../support/select.ts";
+import { chooseModel, field } from "../support/select.ts";
 
 type Window = { octave: OctaveBridge };
 
@@ -192,7 +192,7 @@ test("a quick fix keeps its goal when it cannot start, and what is written after
   await openQuickFix(octave);
   await quickFix(octave).fill("Lower the price");
   await expect(field(page, "Start from")).toContainText("main");
-  if (await page.getByRole("button", { name: "Change agent" }).count() === 0) await choose(page, "Agent", "Sample agent");
+  await chooseModel(page.getByRole("dialog", { name: "Quick fix" }), "Model", "Detailed");
   // The answer gets lost before the core has seen the launch.
   await octave.app.evaluate(({ ipcMain }, channel) => {
     type Handler = (event: unknown, command: { type: string }) => unknown;

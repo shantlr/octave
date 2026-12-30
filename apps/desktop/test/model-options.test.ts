@@ -1,6 +1,6 @@
 import type { AgentCatalog } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { isClaudeDefault, modelName, modelOptions, nextPinned } from "../src/renderer/model-options.ts";
+import { defaultName, isClaudeDefault, modelName, modelOptions, nextPinned, withModel } from "../src/renderer/model-options.ts";
 import { Typeahead } from "../src/renderer/typeahead.ts";
 
 const backend = (id: string, models: string[], status: "available" | "unchecked" | "unavailable" = "available", isOff = false): AgentCatalog["backends"][number] => ({
@@ -39,8 +39,9 @@ test("an agent that is off or not ready offers nothing, and its pins wait", () =
   const catalogOf = (...backends: AgentCatalog["backends"]) => ({ backends });
   const off = catalogOf(backend("a", ["one", "two"], "available", true), backend("b", ["one"]), backend("c", ["three"], "unchecked"));
   expect(show([["a", "one"], ["b", "one"]], null, off)).toEqual({ pinned: ["b: one"], current: undefined, all: ["b: B default"] });
-  // A choice from before keeps its name.
-  expect(show([], chosen("a", "two"), off).current).toBe("a: two");
+  // A choice from before keeps its name, and says what happened to its agent.
+  expect(show([], chosen("a", "two"), off).current).toBe("a: two (turned off)");
+  expect(show([], chosen("a", "one"), catalogOf(backend("a", ["one"], "unavailable"))).current).toBe("a: one (not installed)");
   // Samples step aside for a real agent, also while that one is off.
   const real = { ...backend("real", ["big"]), kind: "live" as const };
   expect(show([], null, catalogOf(real, backend("a", ["one"]))).all).toEqual(["real: REAL default", "real: big"]);
@@ -93,4 +94,25 @@ test("typing goes to the next name that starts with it", () => {
   expect(typeahead.find("b", 2000, names, 3)).toBe(2);
   expect(typeahead.find("r", 2100, names, 2)).toBe(3);
   expect(typeahead.find("x", 3000, names, 3)).toBe(-1);
+});
+
+test("a model that is gone keeps its own name, and is not passed off as its agent", () => {
+  const unasked = { backends: [backend("a", [], "unchecked")] };
+  expect([modelName(catalog, chosen("a", "gone")), modelName(unasked, chosen("a", "gone"))]).toEqual(["gone", "A"]);
+  const claude = { backends: [backend("claude-code", ["default"])] };
+  expect([defaultName(claude, chosen("claude-code", null)), defaultName(catalog, chosen("a", "two")), defaultName(catalog, chosen("a", "gone")), defaultName(catalog, null)]).toEqual(["Claude", "two", "gone (no longer offered)", undefined]);
+});
+
+test("another model keeps the thinking level only where it is offered", () => {
+  const level = (id: string) => ({ id, name: id });
+  const from: AgentCatalog = { backends: [
+    { ...backend("a", []), thinkingLevels: [level("low")], models: [{ id: "one", name: "one", thinkingLevels: [level("low"), level("high")] }, { id: "two", name: "two", thinkingLevels: [] }] },
+    { ...backend("b", []), thinkingLevels: [level("high")] },
+  ] };
+  const to = (backendId: string, modelId: string | null, thinkingId: string | null) => withModel(from, { backendId, modelId }, thinkingId);
+  expect(to("b", null, "high")).toEqual({ backendId: "b", modelId: null, thinkingId: "high" });
+  expect(to("a", null, "high").thinkingId).toBeNull();
+  expect(to("a", "one", "high").thinkingId).toBe("high");
+  expect(to("a", "two", "high").thinkingId).toBeNull();
+  expect(to("a", "one", null).thinkingId).toBeNull();
 });

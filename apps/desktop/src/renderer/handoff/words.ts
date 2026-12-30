@@ -8,7 +8,7 @@ const count = (amount: number, one: string, many = `${one}s`) => `${amount.toLoc
 export function describeProblem(problem: DraftProblem) {
   switch (problem.reason) {
     case "no-agent":
-      return "Choose an agent to draft with.";
+      return "Choose a model to draft with.";
     case "drafting-unsupported":
       return "This agent cannot work without tools, so it cannot draft. Choose another one.";
     case "nothing-to-read":

@@ -3,11 +3,11 @@
 .brief-side { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .brief-fields { scrollbar-gutter: stable; }
 
-.draft-bar { padding: 12px 26px 14px; border-top: 1px solid var(--line); }
+.draft-bar { min-width: 0; padding: 12px 26px 14px; border-top: 1px solid var(--line); }
 .draft-actions { height: 34px; display: flex; align-items: center; gap: 6px; }
 .draft-actions > .outline { flex: none; min-width: 158px; justify-content: center; }
-.draft-actions .agent { flex: 0 1 auto; min-width: 0; font-size: 13px; }
-.draft-actions .agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-actions > .select { flex: none; font-size: 13px; }
+.draft-actions > .select[aria-haspopup="dialog"] { flex: 0 1 auto; }
 .draft-status { margin-top: 8px; font-size: 12px; line-height: 17px; color: var(--sub); }
 /* Two lines are always there, so the fields above never move. */
 .draft-status p { height: 34px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

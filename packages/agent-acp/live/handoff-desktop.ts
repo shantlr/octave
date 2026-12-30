@@ -11,7 +11,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { openCard } from "../../../tests/support/studio.ts";
-import { choose } from "../../../tests/support/select.ts";
+import { chooseAgent } from "../../../tests/support/select.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
@@ -67,11 +67,7 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
   await button("New discussion").first().click();
   await button("Create discussion").click();
   await button("Create discussion").waitFor({ state: "hidden" });
-  await button("Agent for this discussion").click();
-  await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
-  if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
-  if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
-  await page.keyboard.press("Escape");
+  await chooseAgent(page, "Model for this discussion", { backendId, modelId, thinkingId });
   await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
 }
 

@@ -5,7 +5,7 @@ import { createRepository } from "../../packages/core/test/support/repository.ts
 import { join } from "node:path";
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { openHandoff } from "../support/handoff.ts";
-import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
+import { chooseModel, field, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
 const defaultName = "Default (recommended)";
@@ -65,9 +65,9 @@ test("a new discussion shows the logo of the agent, and a short name for Claude'
   const { page } = octave;
   await open(octave, claudeDefault);
   await page.keyboard.press("ControlOrMeta+,");
-  await choose(page, "Default agent", "Claude Code");
-  await expectLogo(field(page, "Model"), "claude");
-  await expect(field(page, "Model")).toHaveText("ClaudeDefault");
+  await chooseModel(page, "Default model", "Claude Code default");
+  await expectLogo(field(page, "Default model"), "claude");
+  await expect(field(page, "Default model")).toHaveText("ClaudeDefault");
   await octave.screenshot("logo-settings");
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog")).toHaveCount(0);
@@ -86,7 +86,7 @@ test("a new discussion shows the logo of the agent, and a short name for Claude'
 
   await test.step("the list keeps the full name, and choosing it keeps what is sent", async () => {
     await model.click();
-    await expect(list.getByRole("button", { name: `Project default · ${defaultName}`, exact: true })).toBeVisible();
+    await expect(list.getByRole("button", { name: "Project default · Claude", exact: true })).toBeVisible();
     await expect(list.getByRole("button", { name: defaultName, exact: true })).toBeVisible();
     await octave.screenshot("logo-new-list");
     await list.getByRole("button", { name: defaultName, exact: true }).click();
@@ -160,20 +160,16 @@ test("the composer, a handoff and an implementation show the logo as well", asyn
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
   }, root);
   await octave.row("Octave", "Agent diagnostics").click();
-  const composer = page.getByRole("button", { name: "Agent for this discussion" });
+  const composer = field(page, "Model for this discussion");
 
   await test.step("the composer", async () => {
     await expect(composer).toHaveText("ClaudeDefault");
     await expectLogo(composer, "claude");
-    await composer.click();
-    await expectLogo(field(page, "Model"), "claude");
     await octave.screenshot("logo-composer");
-    await choose(page, "Agent", "Codex");
+    await chooseModel(page, "Model for this discussion", "Codex default");
     await expectLogo(composer, "codex");
-    await choose(page, "Agent", "Claude Code");
-    await expect(composer).toHaveText("Claude Code");
-    await choose(page, "Model", { value: "default" });
-    await page.keyboard.press("Escape");
+    await chooseModel(page, "Model for this discussion", defaultName);
+    await expectLogo(composer, "claude");
     await expect(badge(composer)).toBeVisible();
   });
 
@@ -214,7 +210,7 @@ test("an agent without artwork leaves no gap", async ({ lab }) => {
   const octave = await lab.open("logo-none");
   const { page } = octave;
   await octave.row("Octave", "Agent diagnostics").click();
-  await expect(logo(page.getByRole("button", { name: "Agent for this discussion" }))).toHaveCount(0);
+  await expect(logo(field(page, "Model for this discussion"))).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+n");
   const model = field(page, "Model");
   await settle(octave);

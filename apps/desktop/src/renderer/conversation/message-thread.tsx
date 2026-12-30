@@ -199,7 +199,7 @@ function RunState({ run, hasWorked, isSettling, text, agent, agentName, coreStop
       <RunDuration run={run} />
       {!problem && run.pause && run.pause.actions.length > 0 && <Uncertain actions={run.pause.actions} />}
       {canRepeat && (
-        <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose an agent below first"} onClick={() => agent && void repeat(agent)}>
+        <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose a model below first"} onClick={() => agent && void repeat(agent)}>
           Send again
         </button>
       )}

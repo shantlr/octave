@@ -3,7 +3,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { repositoryRoot } from "../../tools/launch.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
-import { choose } from "../support/select.ts";
+import { chooseAgent as chooseIn } from "../support/select.ts";
 
 /** Recordings of real agents. They go through the same connection as a live one, without a process or a network. */
 const agents = { mode: "replay", recordings: join(repositoryRoot, "packages/agent-acp/recordings") } as const;
@@ -130,29 +130,26 @@ test("the walkthrough: from an empty profile to both agents, by hand", async ({ 
     await octave.message.fill(text);
     await octave.message.press("ControlOrMeta+Enter");
   };
-  const chooseAgent = async (agent: string, model: string) => {
+  const chooseAgent = async (backendId: string, modelId: string) => {
     await expect(page.locator("dialog")).toHaveCount(0); // The project editor has the same fields until it has faded out.
-    await page.getByRole("button", { name: "Agent for this discussion" }).click();
-    await choose(page, "Agent", agent);
-    await choose(page, "Model", { value: model });
-    await page.keyboard.press("Escape");
+    await chooseIn(page, "Model for this discussion", { backendId, modelId, thinkingId: null });
   };
   await page.getByRole("button", { name: "Create your first project" }).click();
   await page.getByRole("textbox", { name: "Project name" }).fill("Octave");
   await page.keyboard.press("Enter");
 
-  await chooseAgent("Claude Code", "haiku");
+  await chooseAgent("claude-code", "haiku");
   await send("This needs a permission");
   await octave.permission.getByRole("button", { name: "Allow once" }).click({ timeout: 10_000 });
   await expect(octave.reply.last()).toContainText("Example Domain", { timeout: 10_000 });
 
-  await chooseAgent("Codex", "gpt-6-luna");
+  await chooseAgent("codex", "gpt-6-luna");
   await send("Read the note");
   await expect(octave.reply.last()).toContainText("newest first", { timeout: 15_000 });
 
   await page.getByRole("button", { name: "New discussion" }).click();
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
-  await chooseAgent("Claude Code", "haiku");
+  await chooseAgent("claude-code", "haiku");
   await send("Write something long");
   await expect(octave.reply.last()).toContainText("sidebar", { ignoreCase: true, timeout: 10_000 });
   await page.getByRole("button", { name: "Stop", exact: true }).click();

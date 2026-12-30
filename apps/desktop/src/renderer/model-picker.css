@@ -32,6 +32,12 @@
   /* In view wherever the list is scrolled to. */
   p { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 10px; font-size: 12px; background: var(--paper); }
 
+  .no-agents { text-align: left; white-space: normal; }
+  .foot { margin-top: 6px; padding: 10px 10px 8px; border-top: 1px solid var(--line); }
+  .foot small { margin: 0; }
+  .foot .subscriptions { margin-top: 0; border-top: 0; }
+  .foot .subscription small { margin-top: 4px; }
+
   details { interpolate-size: allow-keywords; margin-top: 5px; padding-top: 4px; border-top: 1px solid var(--line); }
   details:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
   summary { display: block; cursor: pointer; }

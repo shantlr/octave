@@ -1,9 +1,9 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { configurableAgents, type AgentBackend, type AgentCatalog, type AgentDefault } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
-import { AgentFields } from "./agent-choice.tsx";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { Icon } from "./controls.tsx";
+import { ModelFields } from "./model-choice.tsx";
 import { Switch } from "./ui/switch.tsx";
 import "./agent-settings.css";
 
@@ -66,6 +66,11 @@ export function AgentSettingsPage({ workspace, disabled, onDefaultAgent }: { wor
     setStatus({ type: "said", text: result?.status === "accepted" ? done : "That change was not saved. Try again." });
   };
 
+  const choose = (agent: AgentDefault) => {
+    setStatus(undefined);
+    onDefaultAgent(agent);
+  };
+
   const isNoneEnabled = agents.every((agent) => agent.isOff || !isReady(agent)) && !agents.some(({ availability }) => availability.status === "unchecked" || availability.status === "checking");
   const text = () => {
     if (status?.type === "checking") return "Checking…";
@@ -99,17 +104,16 @@ export function AgentSettingsPage({ workspace, disabled, onDefaultAgent }: { wor
           ))}
         </ul>
       </section>
-      <section className={defaultAgent ? undefined : "asks"}>
-        <AgentFields
-          label="Default agent"
+      <section>
+        <ModelFields
+          label="Default model"
           hint="For projects without their own default."
+          none="Ask each time"
           catalog={catalog}
-          others={[{ value: "ask", label: "Ask each time" }]}
-          value={defaultAgent ?? "ask"}
-          onChange={(value) => {
-            setStatus(undefined);
-            onDefaultAgent(typeof value === "string" ? null : value);
-          }}
+          pins={workspace.pinnedModels}
+          others={[{ name: "Ask each time", agent: null, isChosen: defaultAgent === null, onChoose: () => choose(null) }]}
+          value={defaultAgent}
+          onChange={choose}
         />
       </section>
       <p role="status">{text()}</p>

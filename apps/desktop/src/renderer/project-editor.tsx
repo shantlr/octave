@@ -1,8 +1,9 @@
 import type { WorkspaceData } from "./workspace-state.ts";
-import { projectColors, type Discussion, type Project } from "@octave/contracts";
+import { projectColors, thinkingLevelsFor, unlessOff, type Discussion, type Project } from "@octave/contracts";
 import { useState } from "react";
-import { AgentFields, describeAgent } from "./agent-choice.tsx";
 import { Checkbox, Dialog, Tile } from "./controls.tsx";
+import { ModelFields } from "./model-choice.tsx";
+import { defaultName } from "./model-options.ts";
 import { SubmitButton } from "./ui/submit-button.tsx";
 
 const palette = {
@@ -10,7 +11,7 @@ const palette = {
   Green: "#70a152", Orange: projectColors[2], Red: "#cc5869", Pink: projectColors[5],
 };
 
-export function ProjectOptions({ project, workspace, onChange, children, creating = false }: { project: Project; workspace: WorkspaceData; onChange: (project: Project) => void; creating?: boolean; children?: React.ReactNode }) {
+export function ProjectOptions({ project, workspace, onChange, children }: { project: Project; workspace: WorkspaceData; onChange: (project: Project) => void; children?: React.ReactNode }) {
   const { color, agentOverride } = project;
   return (
     <>
@@ -25,22 +26,31 @@ export function ProjectOptions({ project, workspace, onChange, children, creatin
           </div>
         </div>
       </section>
-      <h2>Agent</h2>
-      <AgentFields
-        showOptions={creating || !!agentOverride?.selection}
-        {...(!agentOverride?.selection && { emptySelection: agentOverride ? "Ask each time" : "Inherited from global settings" })}
+      <h2>Model</h2>
+      <ModelFields
+        label="Default model"
         hint="Used for new discussions in this project."
-        label="Default agent"
+        none="Ask each time"
         catalog={workspace.catalog}
+        pins={workspace.pinnedModels}
         others={[
-          { value: "inherit", label: `Global default · ${describeAgent(workspace.catalog, workspace.defaultAgent)}` },
-          { value: "ask", label: "Ask each time" },
+          { name: `Global default · ${describeDefault(workspace)}`, agent: unlessOff(workspace.catalog, workspace.defaultAgent), badge: "Global", isChosen: agentOverride === null, onChoose: () => onChange({ ...project, agentOverride: null }) },
+          { name: "Ask each time", agent: null, isChosen: agentOverride !== null && agentOverride.selection === null, onChoose: () => onChange({ ...project, agentOverride: { selection: null } }) },
         ]}
-        value={agentOverride ? (agentOverride.selection ?? "ask") : "inherit"}
-        onChange={(value) => onChange({ ...project, agentOverride: value === "inherit" ? null : { selection: typeof value === "string" ? null : value } })}
+        value={agentOverride?.selection ?? null}
+        onChange={(selection) => onChange({ ...project, agentOverride: { selection } })}
       />
     </>
   );
+}
+
+/** With the thinking level, which has no row of its own while the project follows. */
+function describeDefault({ catalog, defaultAgent }: WorkspaceData) {
+  const agent = unlessOff(catalog, defaultAgent);
+  if (!agent) return "Ask each time";
+  const backend = catalog.backends.find(({ id }) => id === agent.backendId);
+  const level = backend && thinkingLevelsFor(backend, agent.modelId).find(({ id }) => id === agent.thinkingId);
+  return [defaultName(catalog, agent), level?.name ?? agent.thinkingId].filter(Boolean).join(" · ");
 }
 
 export function LinksDialog({ discussion, projects, problem, onSave, onClose }: { discussion: Discussion; projects: Project[]; problem: string; onSave: (projectIds: string[], researchProjectIds: string[]) => Promise<void>; onClose: () => void }) {

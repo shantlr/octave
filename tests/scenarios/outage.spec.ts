@@ -159,7 +159,7 @@ for (const player of [claude, codex]) {
       await write(octave, "Message three");
       await octave.message.fill("Message four");
       await expect(queued(octave)).toHaveCount(2);
-      await expect(octave.page.locator(".composer .actions [role=status]")).toHaveText("Goes into the queue");
+      await expect(octave.page.locator(".composer .actions > [role=status]")).toHaveText("Goes into the queue");
       await octave.screenshot(`outage-${player.backendId}-1-queued`);
       await queued(octave).filter({ hasText: "Message two" }).getByRole("button", { name: "Cancel message" }).click();
       await expect(queued(octave)).toHaveCount(1);

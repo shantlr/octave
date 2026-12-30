@@ -12,7 +12,7 @@ import type { AgentAccess, Launch } from "../../../apps/desktop/src/main/launch.
 import { createRepository, fingerprint, git, write } from "../../../packages/core/test/support/repository.ts";
 import { implementAlone } from "../../../tests/support/implementers.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
-import { choose } from "../../../tests/support/select.ts";
+import { choose, chooseAgent } from "../../../tests/support/select.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
@@ -180,13 +180,6 @@ const isOutside = (text: string) => text.includes("from-claude.txt") || text.inc
 const careful: Rule = ({ title, detail }) => (!isOutside(`${title} ${detail}`) && /\b(git (add|commit|status|diff|log|show|branch)|ls|cat|pwd|find|grep|head)\b/.test(`${title} ${detail}`) ? "allow" : "deny");
 const setup = "mkdir node_modules && echo installed > node_modules/shop";
 
-async function chooseAgent({ backendId, modelId, thinkingId }: AgentSelection) {
-  if (await button("Change agent").isVisible()) await button("Change agent").click();
-  await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
-  await choose(page, "Model", { value: modelId! }, 30_000);
-  if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
-}
-
 /** Ends the dialog of a launch. Resolves with the new discussion. */
 async function launch() {
   const known = (await workspace()).implementations.length;
@@ -281,7 +274,7 @@ async function brief() {
   await button("Approve & implement").click();
   await button("Choose repository…").click();
   await page.getByText("2 files in shop have changes that are not committed.").waitFor();
-  await chooseAgent(claude);
+  await chooseAgent(page.getByRole("dialog"), "Model", claude);
   if (values.auto) await choose(page.getByRole("dialog"), "Permissions", { value: "auto" });
   await button("Setup command optional").click();
   await page.getByRole("textbox", { name: "Setup command" }).fill(setup);
@@ -322,7 +315,7 @@ async function peerExchange() {
     await dialog.getByRole("textbox", { name: "Goal" }).fill(goal);
     if (await button("Choose repository…").isVisible()) await button("Choose repository…").click();
     if (selection === claude) await page.getByText("2 files in shop have changes that are not committed.").waitFor();
-    await chooseAgent(selection);
+    await chooseAgent(dialog, "Model", selection);
   }
   await prepare(claude, "Catalog response format. Read src/catalog.ts and confirm the currency field type in one sentence. Do not edit files.");
   const api = await converse(claude, "catalog", careful, launch);
@@ -370,7 +363,7 @@ async function quickFix() {
   await dialog.getByRole("textbox", { name: "Goal" }).fill('Add the line `export const currency = "GBP";` at the end of src/price.ts, and commit it.');
   if (await button("Choose repository…").isVisible()) await button("Choose repository…").click();
   await page.getByText("2 files in shop have changes that are not committed.").waitFor();
-  await chooseAgent(codex);
+  await chooseAgent(dialog, "Model", codex);
   if (values.auto) await choose(page.getByRole("dialog"), "Permissions", { value: "auto" });
   const command = page.getByRole("textbox", { name: "Setup command" });
   if (!(await command.isVisible())) await button("Setup command optional").click();

@@ -15,6 +15,6 @@ export async function openReplay(lab: Lab, profile: string, reply?: string) {
   await expect.poll(() => octave.page.evaluate(async () => (await (globalThis as unknown as Window).octave.getWorkspace()).catalog.backends.find(({ id }) => id === "claude-code")?.availability.status), { timeout: 15_000 }).toBe("available");
   await octave.page.evaluate((id) => (globalThis as unknown as Window).octave.chooseAgent(id, { backendId: "claude-code", modelId: "haiku", thinkingId: null }), fixtureIds.diagnostics);
   // Until the composer shows it, Send still belongs to the agent from before.
-  await expect(octave.page.getByRole("button", { name: "Agent for this discussion" })).toContainText("Haiku");
+  await expect(octave.page.getByRole("combobox", { name: "Model for this discussion" })).toContainText("Haiku");
   return octave;
 }

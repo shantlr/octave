@@ -460,24 +460,28 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .composer textarea { display: block; width: 100%; height: 62px; resize: none; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 15px; }
 .composer textarea::placeholder { color: var(--sub); }
 .actions { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--sub); }
-.actions [role="status"] { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actions [role="status"].problem { white-space: normal; overflow-wrap: anywhere; }
+.actions > [role="status"] { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions > [role="status"].problem { white-space: normal; overflow-wrap: anywhere; }
 .actions .implementation-permissions .field { display: flex; }
 .actions .implementation-permissions .field > span { position: absolute; clip-path: inset(50%); }
 .actions .implementation-permissions .select { height: 32px; }
 .implementation-permissions .options { width: min(320px, 100vw - 24px); }
 .actions .stop { height: 32px; }
+.actions > .select { flex: none; }
+.actions > .select[aria-haspopup="dialog"] { flex: 0 1 auto; max-width: 45%; margin-left: -6px; }
+/* The two belong together. */
+.actions > .select[aria-haspopup="listbox"] { margin-left: -6px; }
 /* A narrow pane has no room beside the buttons, and half a hint helps nobody. */
 .composer { container-type: inline-size; }
 @container (max-width: 480px) {
   .actions { flex-wrap: wrap; }
-  .actions [role="status"] { flex: 1 0 100%; order: -1; min-height: 1.5em; text-align: left; }
+  .actions > [role="status"] { flex: 1 0 100%; order: -1; min-height: 1.5em; text-align: left; }
   .send kbd { display: none; }
   .actions .stop { margin-left: auto; }
+  /* The name of the model gives way before a button moves to another line. */
+  .actions > .select[aria-haspopup="dialog"] { flex: 1 1 0; min-width: 75px; max-width: max-content; }
 }
-.agent { max-width: 45%; margin-left: -6px; font-size: 12px; }
-.agent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent.missing { color: var(--accent); font-weight: 600; }
+.select.missing { color: var(--accent); font-weight: 600; }
 .send { flex: none; min-width: 32px; height: 32px; padding: 0 7px; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--accent); color: white; }
 .send:disabled { opacity: 0.4; }
 .blank { flex: 1; display: grid; place-content: center; text-align: center; color: var(--sub); }
@@ -494,15 +498,11 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .address div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; color: var(--sub); }
 .address button { flex: none; }
 .address .outline { color: var(--ink); }
-.agent-popover { width: 340px; padding: 16px; position-area: top span-right; }
-.agent-popover { max-height: calc(100vh - 120px); overflow-y: auto; }
-.agent-popover small { display: block; margin-top: 12px; color: var(--sub); }
 .subscriptions:empty { display: none; }
 .subscriptions { margin-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
 .subscription { padding-top: 12px; }
 .subscription .line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--sub); }
 .subscription h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
-.agent-popover .subscription small { margin-top: 4px; font-size: 12px; }
 .limit { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; margin-top: 8px; }
 .limit .amount { font-variant-numeric: tabular-nums; }
 .limit i { grid-column: 1 / -1; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--bubble); overflow: hidden; }
@@ -528,11 +528,16 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .details dt { font-size: 11px; color: var(--sub); }
 .details dd { margin: 0; }
 
-.agent-fields { display: grid; gap: 10px; }
-.agent-fields .no-agents { margin: 0; text-align: left; white-space: normal; font-size: 12px; line-height: 1.5; font-weight: 400; color: var(--sub); }
+.model-fields { display: grid; gap: 10px; }
+.model-control { min-width: 0; }
+.model-fields > .no-agents { margin: 0; text-align: left; white-space: normal; font-size: 12px; line-height: 1.5; font-weight: 400; color: var(--sub); }
 .field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; font-weight: 550; }
 .select, .dialog input:not([type]), .dialog textarea { width: 100%; padding: 0 11px; border: 1px solid #d9daea; border-radius: 9px; background: var(--paper); }
 .select { height: 38px; padding-right: 10px; display: flex; align-items: center; gap: 6px; text-align: left; font-weight: 400; }
+.select > .default-badge { flex: none; margin-left: 0; }
+/* The name makes room for the badge, and the arrow stays at the end. */
+.select:has(> .default-badge) > span { flex: 0 1 auto; }
+.select > .default-badge ~ svg { margin-left: auto; }
 .select span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .select svg { color: var(--sub); }
 .select:hover:enabled, .select[aria-expanded="true"] { border-color: #b9bbd6; }

@@ -12,7 +12,7 @@ const edits = new Map<string, { changes: string; text: string }>();
 export const forgetEdit = (discussionId: string) => void edits.delete(discussionId);
 
 const problems: Record<MessageProblem, string> = {
-  "no-agent": "Choose an agent in the discussion to draft a message, or write it yourself.",
+  "no-agent": "Choose a model in the discussion to draft a message, or write it yourself.",
   "backend-unavailable": "The agent of this discussion is not available. Write the message yourself, or try again.",
   "drafting-unsupported": "The agent of this discussion cannot draft a message here. Write it yourself.",
   failed: "The message was not drafted. Write it yourself, or try again.",

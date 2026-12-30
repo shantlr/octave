@@ -7,7 +7,7 @@ import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-cla
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { openHandoff } from "../support/handoff.ts";
 import { delayNextComment } from "../support/comment-save.ts";
-import { choose, field as select, modelPicker } from "../support/select.ts";
+import { choose, chooseModel, field as select, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
 /** The sample agent drafts by fixed rules. In one test, the real adapter of Claude Code does, above an agent that the test plays. */
@@ -351,15 +351,11 @@ test("a draft that fails, stops or gets lost leaves the brief usable, and is nev
   expect((await octave.controlAgent({ type: "stats" })).connections).toBe(connections + 4);
 
   await test.step("an agent that cannot work without tools is refused before anything is sent", async () => {
-    await button(octave, "Agent for the draft").click();
-    await choose(page, "Agent", { value: "agent:sample-plain" });
-    await page.keyboard.press("Escape");
+    await chooseModel(page, "Model for the draft", "Sample without options");
     await expect(bar(octave)).toContainText("This agent cannot work without tools, so it cannot draft.");
     await expect(button(octave, "Draft with agent")).toBeDisabled();
     await octave.screenshot("77-unsupported-agent");
-    await button(octave, "Agent for the draft").click();
-    await choose(page, "Agent", { value: "agent:sample" });
-    await page.keyboard.press("Escape");
+    await chooseModel(page, "Model for the draft", "Sample agent default");
   });
 
   await button(octave, "Draft with agent").click();
@@ -454,9 +450,7 @@ test("Claude Code gets the chosen records and research tools, and the planning a
 
   await test.step("choosing Codex alone starts nothing", async () => {
     const started = agents.codexes.filter(({ starts }) => starts.length > 0).length;
-    await button(octave, "Agent for the draft").click();
-    await choose(page, "Agent", { value: "agent:codex" });
-    await page.keyboard.press("Escape");
+    await chooseModel(page, "Model for the draft", "Codex default");
     await expect(button(octave, "Draft with agent")).toBeEnabled();
     expect(agents.codexes.filter(({ starts }) => starts.length > 0)).toHaveLength(started);
   });
@@ -484,7 +478,7 @@ test("Codex researches in a fresh read-only draft and returns only the final pro
   await openDiagnostics(octave);
   await decide(octave, "keep-list", "Keep the list compact.");
   await openRecords(octave);
-  await expect(button(octave, "Agent for the draft")).toContainText("Codex");
+  await expect(select(octave.page, "Model for the draft")).toHaveAttribute("title", /^Model for the draft: Codex · /);
   expect(await latestDraft(octave)).toBeUndefined();
   await button(octave, "Draft with agent").click();
   await expect.poll(() => agents.codexes.some(({ starts }) => starts.length > 0)).toBe(true);
@@ -1078,7 +1072,7 @@ test("answers to several open questions go out in one message, each from the thr
     await expect(list).toBeHidden();
     await expect(octave.message).toBeFocused();
     await page.screenshot({ path: "test-reports/screenshots/answers-composer.png", animations: "disabled" });
-    await expect(page.locator(".actions [role=status]")).toContainText("Sends 2 comments");
+    await expect(page.locator(".actions > [role=status]")).toContainText("Sends 2 comments");
     const before = (await workspace(octave)).runs.length;
     await octave.message.press("ControlOrMeta+Enter");
     await expect(page.locator(".bubble").last()).toHaveText(`Question: ${questions[0]}\n\nEvery week.\n\nQuestion: ${questions[1]}\n\nAsk once.\nThen remember.`);

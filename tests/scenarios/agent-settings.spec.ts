@@ -1,7 +1,7 @@
 import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test as base, type Instance } from "../support/lab.ts";
-import { choose, field, modelPicker } from "../support/select.ts";
+import { chooseModel, field, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
 /** The real adapters above agents that the test plays. Whether an agent is installed and has an account is up to the test. */
@@ -23,8 +23,8 @@ const row = (octave: Instance, agent: string) => settings(octave).getByRole("lis
 const toggle = (octave: Instance, agent: string) => settings(octave).getByRole("switch", { name: `Use ${agent}` });
 const said = (octave: Instance) => settings(octave).getByRole("status");
 const trackers = (octave: Instance) => octave.page.locator("[data-provider]").evaluateAll((elements) => elements.map((element) => element.getAttribute("data-provider")));
-const composerAgent = (octave: Instance) => octave.page.getByRole("button", { name: "Agent for this discussion" });
-const hint = (octave: Instance) => octave.page.locator(".composer .actions [role=status]");
+const composerAgent = (octave: Instance) => field(octave.page, "Model for this discussion");
+const hint = (octave: Instance) => octave.page.locator(".composer .actions > [role=status]");
 
 async function openSettings(octave: Instance) {
   await octave.page.keyboard.press("ControlOrMeta+,");
@@ -36,27 +36,27 @@ async function closeSettings(octave: Instance) {
 }
 const checkAgain = (octave: Instance) => settings(octave).getByRole("button", { name: "Check again" }).click();
 
-/** The names in each place where a person chooses an agent, and the subscriptions in the popover of the composer. */
+const providers = (octave: Instance, label: string) => modelPicker(octave.page, label).locator("details [role=group]").evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label")));
+
+/** The agents in each place where a person chooses a model, and the subscriptions in the list of the composer. */
 async function offered(octave: Instance) {
   const { page } = octave;
   await composerAgent(octave).click();
-  await field(page, "Agent").click();
-  const composer = (await page.getByRole("listbox", { name: "Agent", exact: true }).getByRole("option").allTextContents()).slice(1);
-  await page.keyboard.press("Escape");
+  const composer = await providers(octave, "Model for this discussion");
   const subscriptions = await page.getByRole("region", { name: "Subscriptions" }).getByRole("group").getByRole("heading").allTextContents();
   await page.keyboard.press("Escape");
 
   await page.keyboard.press("ControlOrMeta+n");
   await field(page, "Model").click();
-  const dialog = await modelPicker(page, "Model").locator("details [role=group]").evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label")));
+  const dialog = await providers(octave, "Model");
   await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+n");
   await expect(page.locator("dialog")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Octave menu" }).click();
   await page.getByRole("button", { name: "Project settings", exact: true }).click();
-  await field(page, "Default agent").click();
-  const project = (await page.getByRole("listbox", { name: "Default agent" }).getByRole("option").allTextContents()).slice(2);
+  await field(page, "Default model").click();
+  const project = await providers(octave, "Default model");
   await page.keyboard.press("Escape");
   await octave.row("Octave", "Agent diagnostics").click();
   return { composer, subscriptions, dialog, project, sidebar: await trackers(octave) };
@@ -77,8 +77,8 @@ test("a missing agent is explained, stays out of the menus and joins them after 
   await expect(row(octave, "Codex")).toContainText("Ready");
   await expect(row(octave, "Claude Code").locator("small")).toHaveText("Install Claude Code on this Mac, then click Check again.");
   await expect(toggle(octave, "Claude Code")).toHaveCount(0);
-  await choose(octave.page, "Default agent", "Codex");
-  await expect(field(octave.page, "Default agent")).toHaveText("Codex");
+  await chooseModel(octave.page, "Default model", "Codex default");
+  await expect(field(octave.page, "Default model")).toHaveAttribute("title", /^Default model: Codex\b/);
   await octave.screenshot("agents-one-ready");
   await closeSettings(octave);
   expect(await offered(octave)).toEqual(everywhere(codex));
@@ -113,10 +113,10 @@ test("an agent that is off is gone everywhere, also after a restart and a new ch
   await octave.row("Octave", "Agent diagnostics").click();
   await openSettings(octave);
   await expect(toggle(octave, "Codex")).toBeChecked();
-  await choose(page, "Default agent", "Codex");
-  await expect(field(page, "Default agent")).toHaveText("Codex");
+  await chooseModel(page, "Default model", "Codex default");
+  await expect(field(page, "Default model")).toHaveAttribute("title", /^Default model: Codex\b/);
   await closeSettings(octave);
-  await expect(composerAgent(octave)).toContainText("Codex");
+  await expect(composerAgent(octave)).toHaveAttribute("title", /: Codex\b/);
 
   await openSettings(octave);
   await toggle(octave, "Codex").focus();
@@ -125,22 +125,22 @@ test("an agent that is off is gone everywhere, also after a restart and a new ch
   await expect(toggle(octave, "Codex")).not.toBeChecked();
   await expect(toggle(octave, "Codex")).toBeFocused();
   await expect(row(octave, "Codex")).toContainText("Off · Hidden outside Settings");
-  await expect(field(page, "Default agent")).toHaveText("Ask each time");
+  await expect(field(page, "Default model")).toHaveText("Ask each time");
   await octave.screenshot("agents-one-off");
   await closeSettings(octave);
 
   await test.step("the discussion keeps its agent, and says why nothing can be sent", async () => {
-    await expect(composerAgent(octave)).toContainText("Codex");
+    await expect(composerAgent(octave)).toHaveAttribute("title", /: Codex\b/);
     await expect(hint(octave)).toHaveText("This agent is turned off. Turn it on in Settings → Agents, or choose another one.");
     expect((await workspace(octave)).discussions.find(({ id }) => id === fixtureIds.diagnostics)?.agent?.backendId).toBe("codex");
     await octave.screenshot("agents-off-discussion");
     // Only this discussion still names it, as the choice that it has.
     await composerAgent(octave).click();
-    await field(page, "Agent").click();
-    await expect(page.getByRole("listbox", { name: "Agent", exact: true }).getByRole("option")).toHaveText(["Choose an agent", "Claude Code", "Codex (turned off)"]);
-    await page.getByRole("option", { name: "Claude Code" }).click();
-    await page.keyboard.press("Escape");
-    await expect(composerAgent(octave)).toContainText("Claude Code");
+    const list = modelPicker(page, "Model for this discussion");
+    await expect(list.getByRole("group", { name: "Current model" }).getByRole("button")).toHaveText(/\(turned off\)/);
+    expect(await providers(octave, "Model for this discussion")).toEqual(["Claude Code"]);
+    await list.getByRole("button", { name: "Claude Code default" }).click();
+    await expect(composerAgent(octave)).toHaveAttribute("title", /: Claude Code\b/);
   });
   expect(await offered(octave)).toEqual(everywhere(claude));
   await octave.quit();
@@ -158,7 +158,7 @@ test("an agent that is off is gone everywhere, also after a restart and a new ch
   await openSettings(again);
   await toggle(again, "Codex").click();
   await expect(said(again)).toHaveText("Codex is ready to use.");
-  await expect(field(again.page, "Default agent")).toHaveText("Ask each time");
+  await expect(field(again.page, "Default model")).toHaveText("Ask each time");
   await closeSettings(again);
   expect(await offered(again)).toEqual(everywhere(claude, codex));
   await again.quit();
@@ -188,8 +188,8 @@ test("without any agent, Octave says how to turn one on and past discussions sta
   const { page } = octave;
   await openSettings(octave);
   // The sample workspace starts with a sample agent, which an installed Octave never has.
-  await choose(page, "Default agent", "Codex");
-  await expect(field(page, "Default agent")).toHaveText("Codex");
+  await chooseModel(page, "Default model", "Codex default");
+  await expect(field(page, "Default model")).toHaveAttribute("title", /^Default model: Codex\b/);
   for (const agent of ["Codex", "Claude Code"]) {
     await toggle(octave, agent).click();
     await expect(toggle(octave, agent)).not.toBeChecked();
@@ -207,7 +207,7 @@ test("without any agent, Octave says how to turn one on and past discussions sta
   await expect(hint(octave)).toHaveText(how);
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await composerAgent(octave).click();
-  await expect(page.locator(".agent-popover").getByText(how)).toBeVisible();
+  await expect(modelPicker(page, "Model for this discussion").getByText(how)).toBeVisible();
   await octave.screenshot("agents-none-composer");
   await page.keyboard.press("Escape");
 
@@ -224,9 +224,9 @@ test("without any agent, Octave says how to turn one on and past discussions sta
 
   await page.getByRole("button", { name: "New project", exact: true }).click();
   const project = page.getByRole("form", { name: "New project" });
-  await expect(project.getByText(how)).toBeVisible();
-  await field(project, "Default agent").click();
-  await expect(page.getByRole("listbox", { name: "Default agent" }).getByRole("option")).toHaveText([/^Global default/, "Ask each time"]);
+  await expect(project.locator(".model-fields > .no-agents")).toHaveText(how);
+  await field(project, "Default model").click();
+  await expect(modelPicker(page, "Default model").getByRole("button")).toHaveText([/Global default · Ask each time$/, /Ask each time$/]);
   await page.keyboard.press("Escape");
   await octave.screenshot("agents-none-new-project");
 

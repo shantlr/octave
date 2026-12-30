@@ -76,7 +76,7 @@ export function explain({ status, issue, setup, completion }: Implementation): {
     case "setup-uncertain":
       return { title: "Octave ended while the setup ran", text: "Nobody knows how far it got, so it was not run again. The agent gets nothing yet." };
     case "agent-refused":
-      return { title: "The agent did not get this", text: issue?.code === "no-agent" ? "Choose an agent below." : `${problems[issue?.code as keyof typeof problems] ?? "It was not accepted."} You can change the agent below.` };
+      return { title: "The agent did not get this", text: issue?.code === "no-agent" ? "Choose a model below." : `${problems[issue?.code as keyof typeof problems] ?? "It was not accepted."} You can change the agent below.` };
     default:
       return issue && !completion ? { title: titles[issue.code] ?? "The checkout cannot be used", text: inButtons(issue.message) } : undefined;
   }

@@ -151,7 +151,7 @@ function Undelivered({ steer, live, agent, disabled, nameOf, onEditing, onEdited
         <button
           className="outline"
           disabled={isOff || live?.status === "stopping" || (!live && !agent)}
-          title={live || agent ? undefined : "Choose an agent below first"}
+          title={live || agent ? undefined : "Choose a model below first"}
           onClick={() => void attempt(() => window.octave.resendSteer(steer.id, agent))}
         >
           {isReturned ? "Send now" : "Send again"}

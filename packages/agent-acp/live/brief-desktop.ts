@@ -8,7 +8,7 @@ import { _electron, type ElectronApplication, type Page } from "@playwright/test
 import type { OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
-import { choose } from "../../../tests/support/select.ts";
+import { chooseAgent } from "../../../tests/support/select.ts";
 import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
@@ -73,10 +73,7 @@ try {
   await open();
   await button("New discussion").first().click();
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
-  await button("Agent for this discussion").click();
-  await choose(page, "Agent", { value: "agent:claude-code" }, 60_000);
-  await choose(page, "Model", { value: "haiku" }, 30_000);
-  await page.keyboard.press("Escape");
+  await chooseAgent(page, "Model for this discussion", { backendId: "claude-code", modelId: "haiku", thinkingId: null });
 
   const attempts = await ledger.reserveTogether(["claude-code", "claude-code", "codex"], "brief in the app: draft beside a reply", tokenLimit);
   const startedAt = Date.now();
@@ -91,11 +88,7 @@ try {
 
     await openHistory();
     await page.getByText("Reads 2 messages").waitFor();
-    await button("Agent for the draft").click();
-    await choose(page, "Agent", { value: "agent:codex" }, 60_000);
-    await choose(page, "Model", { value: "gpt-6-luna" }, 30_000);
-    await choose(page, "Thinking level", { value: "low" });
-    await page.keyboard.press("Escape");
+    await chooseAgent(page.getByRole("dialog", { name: "Handoff" }), "Model for the draft", { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" });
     await button("Draft with agent").click();
     await button("Stop drafting").waitFor();
     await button("Edit brief").click();

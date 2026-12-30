@@ -29,7 +29,7 @@ export function explainResolution(answer: CompletionResults["completion.ask-reso
   if (!answer) return "Could not confirm whether the prompt was sent. Check the discussion.";
   if (answer.status === "accepted") return "The agent was asked to resolve the conflicts.";
   if (answer.reason === "stale" || answer.reason === "not-applicable") return changed;
-  if (answer.reason === "no-agent") return "Choose an agent in the discussion first.";
+  if (answer.reason === "no-agent") return "Choose a model in the discussion first.";
   return "The agent was not asked. Try again.";
 }
 

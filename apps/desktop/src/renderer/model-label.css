@@ -1,4 +1,4 @@
-:is(.select, .agent) .agent-logo { flex: none; }
+.select .agent-logo { flex: none; }
 /* Not a `small`, which the footers and forms around the pickers style in their own way.
    See-through, so the badge also stands out on a button that has a color of its own. */
-:is(.select, .agent) .default-badge { display: inline-block; margin: 0 0 0 6px; padding: 2px 4px; border-radius: 4px; background: #737dcd1a; font: 500 11px/1 system-ui; color: #626583; vertical-align: 1px; }
+.select .default-badge { display: inline-block; margin: 0 0 0 6px; padding: 2px 4px; border-radius: 4px; background: #737dcd1a; font: 500 11px/1 system-ui; color: #626583; vertical-align: 1px; }

@@ -10,7 +10,7 @@ import { designFlows, fencedHtml, readSelectedDesign, type AgentSelection, type 
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
-import { choose } from "../../../tests/support/select.ts";
+import { choose, chooseAgent } from "../../../tests/support/select.ts";
 import { branchFromPreview, cards, circlePreview, openCard } from "../../../tests/support/studio.ts";
 import { separatePages } from "../../../tests/support/variant-pages.ts";
 import { buildDesktop } from "../../../tools/build.ts";
@@ -150,11 +150,7 @@ async function run(who: string, selection: AgentSelection) {
   await button("Create discussion").click();
   await button("Create discussion").waitFor({ state: "hidden" });
   if (!values.rehearse) {
-    await button("Agent for this discussion").click();
-    await choose(page, "Agent", { value: `agent:${selection.backendId}` }, 60_000);
-    if (selection.modelId) await choose(page, "Model", { value: selection.modelId }, 30_000);
-    if (selection.thinkingId) await choose(page, "Thinking level", { value: selection.thinkingId });
-    await page.keyboard.press("Escape");
+    await chooseAgent(page, "Model for this discussion", selection);
   }
   if (values.flows || values.alternatives) {
     await message().fill(values.flows

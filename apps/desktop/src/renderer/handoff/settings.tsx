@@ -14,6 +14,7 @@ export function Settings({ catalog, pins, agent, disabled, choose, auto, permiss
   return <section aria-label="Implementation settings">
     <ModelPicker
       label="Implementation model"
+      shortcut
       icon={icon("M10 2l8 4.5v7L10 18l-8-4.5v-7zM2 6.5l8 4.5 8-4.5M10 11v7")}
       catalog={catalog}
       pins={pins}

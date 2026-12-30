@@ -7,7 +7,7 @@ import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
 import { migrations } from "../../packages/core/src/migrations.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
-import { choose } from "../support/select.ts";
+import { chooseModel, field } from "../support/select.ts";
 
 const shortReply = 4;
 const wholeReply = "Noted. This reply comes from a script, so nothing left this computer.";
@@ -532,7 +532,7 @@ test("without an agent the notes wait as a draft, also after a restart", async (
     await rows(octave).first().getByRole("button").click();
     await button(octave, "Start discussion").click();
     await expect(octave.message).toHaveValue(text);
-    await expect(octave.page.getByText("Choose an agent to send")).toBeVisible();
+    await expect(octave.page.getByText("Choose a model to send")).toBeVisible();
     expect((await octave.controlAgent({ type: "stats" })).connections).toBe(connections);
   });
   await octave.quit();
@@ -540,10 +540,8 @@ test("without an agent the notes wait as a draft, also after a restart", async (
   const again = await lab.open("failed");
   await again.row("Octave", "New discussion").first().click();
   await expect(again.message).toHaveValue(text);
-  await button(again, "Agent for this discussion").click();
-  await choose(again.page, "Agent", "Sample agent");
-  await again.page.keyboard.press("Escape");
-  await expect(button(again, "Agent for this discussion")).toHaveText("Sample agent");
+  await chooseModel(again.page, "Model for this discussion", "Brief");
+  await expect(field(again.page, "Model for this discussion")).toHaveText("Brief");
   await again.message.press("ControlOrMeta+Enter");
   await expect(bubbles(again)).toHaveText([text]);
   await expect(again.message).toHaveValue("");
@@ -555,10 +553,8 @@ test("without an agent the notes wait as a draft, also after a restart", async (
   await rows(again).first().getByRole("button").click();
   await button(again, "Start discussion").click();
   await expect(again.page.getByRole("alert")).toHaveText("Not sent yet. Your notes are in the draft.");
-  await button(again, "Agent for this discussion").click();
-  await choose(again.page, "Agent", "Sample agent");
-  await again.page.keyboard.press("Escape");
-  await expect(button(again, "Agent for this discussion")).toHaveText("Sample agent");
+  await chooseModel(again.page, "Model for this discussion", "Brief");
+  await expect(field(again.page, "Model for this discussion")).toHaveText("Brief");
   await again.message.press("ControlOrMeta+Enter");
   await expect(bubbles(again)).toHaveText([text]);
   await expect(again.page.getByRole("alert")).toHaveCount(0);

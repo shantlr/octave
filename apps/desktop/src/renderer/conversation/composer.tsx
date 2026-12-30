@@ -1,12 +1,12 @@
 import { useDraft, useWorkspaceStore } from "../workspace.ts";
-import { AgentPicker } from "../ui/agent-picker.tsx";
 import { useAttachments } from "../attachments.tsx";
 import { InventoryButton } from "../inventory/inventory-popover.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
-import { findSelectionProblem, maxMessageLength, renderMessage, withSelectedDesign, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type CodeComment, type Discussion, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
+import { findSelectionProblem, maxMessageLength, renderMessage, withSelectedDesign, type AgentCatalog, type AgentDefault, type AgentQuota, type CodeComment, type Discussion, type ModelRef, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
 import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { describeAgent, explainNoAgents, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
+import { explainNoAgents, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
+import { ModelChoice } from "../model-choice.tsx";
 import { ariaKeys, send as sendShortcut, isSendShortcut, sendKey } from "../shortcuts.ts";
 import { sendDraft } from "../submissions.ts";
 import { Subscriptions } from "../subscriptions.tsx";
@@ -23,6 +23,7 @@ interface ComposerProps {
   agent: AgentDefault;
   projectAgent: AgentDefault;
   catalog: AgentCatalog;
+  pins: ModelRef[];
   passageDraft: PassageDraft;
   codeComments: CodeComment[];
   /** Goes along with every message. */
@@ -40,7 +41,7 @@ interface ComposerProps {
   isNew: boolean;
 }
 
-export function Composer({ replySlot, permissions, discussion, agent, projectAgent, catalog, quotas, passageDraft, codeComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew }: ComposerProps) {
+export function Composer({ replySlot, permissions, discussion, agent, projectAgent, catalog, pins, quotas, passageDraft, codeComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew }: ComposerProps) {
   const discussionId = discussion.id;
   const written = useDraft(discussionId);
   const draft = written.text;
@@ -51,13 +52,15 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   const own = withReplies(selectedReplies, draft);
   const { live, pending, workerName, isSettling, hasEarlier } = activity;
   const [sendProblem, setProblem] = useState("");
-  const problem = sendProblem || written.problem;
+  const model = useModelChoice(discussionId);
+  const problem = sendProblem || model.problem || written.problem;
   const selectionProblem = agent ? findSelectionProblem(catalog, agent) : undefined;
 
   const noAgents = explainNoAgents(catalog);
 
   const change = (text: string) => {
     if (sendProblem) setProblem("");
+    model.forget();
     written.edit(text);
   };
 
@@ -122,7 +125,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     if (isSettling) return `Checking whether ${workerName} read your message`;
     if (!live && blocked !== undefined) return blocked;
     if (!live && (!agent || selectionProblem) && noAgents) return noAgents;
-    if (!live && !agent) return "Choose an agent to send";
+    if (!live && !agent) return "Choose a model to send";
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
     const count = comments.length + codeComments.length;
@@ -179,7 +182,10 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
       <div className="actions">
         {attachments.controls}
         {attachments.error}
-        <AgentChoice discussion={discussion} agent={agent} projectAgent={projectAgent} catalog={catalog} quotas={quotas} workerName={live && workerName} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} />
+        <ModelChoice label="Model for this discussion" catalog={catalog} pins={pins} projectDefault={projectAgent} value={discussion.agent} isMissing={!agent || selectionProblem !== undefined} disabled={coreStopped} onChange={model.choose}>
+          <small>{live ? `Applies from the next reply. Until then, your messages go to ${workerName}.` : "Applies from the next message in this discussion."}</small>
+          <Subscriptions catalog={catalog} quotas={quotas} backendId={agent?.backendId} />
+        </ModelChoice>
         <InventoryButton discussion={discussion} agent={agent} catalog={catalog} lastRun={latest} disabled={coreStopped} />
         {permissions && <Permissions project={permissions} active={live} disabled={coreStopped || live?.status === "stopping" || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
@@ -198,18 +204,18 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   );
 }
 
-function AgentChoice({ discussion, agent, projectAgent, catalog, quotas, workerName, isMissing, disabled }: Pick<ComposerProps, "discussion" | "agent" | "projectAgent" | "catalog" | "quotas"> & { /** Set while an agent works. */ workerName: string | undefined; isMissing: boolean; disabled: boolean }) {
-  const [hasFailed, setHasFailed] = useState(false);
-  const choose = (value: AgentSelection | string) => {
-    window.octave.chooseAgent(discussion.id, typeof value === "string" ? null : value).then(
-      ({ status }) => setHasFailed(status !== "accepted"),
-      () => setHasFailed(true),
-    );
+/** The list closes with the choice, so a failure has to show beside it. */
+function useModelChoice(discussionId: string) {
+  const [problem, setProblem] = useState("");
+  /** Only the last choice counts, in whatever order the answers arrive. */
+  const last = useRef<object>(undefined);
+  return {
+    problem,
+    forget: () => setProblem(""),
+    choose: async (agent: AgentDefault) => {
+      const choice = (last.current = {});
+      const result = await window.octave.chooseAgent(discussionId, agent).catch(() => undefined);
+      if (last.current === choice) setProblem(result?.status === "accepted" ? "" : "The choice was not saved. Try again.");
+    },
   };
-  return (
-    <AgentPicker label="Agent for this discussion" disabled={disabled} missing={isMissing} agent={agent} catalog={catalog} value={discussion.agent ?? "project"} others={[{ value: "project", label: projectAgent ? `Project default · ${describeAgent(catalog, projectAgent)}` : "Choose an agent" }]} onChange={choose}>
-      <small>{hasFailed ? "The choice was not saved. Try again." : workerName ? `Applies from the next reply. Until then, your messages go to ${workerName}.` : "Applies from the next message in this discussion."}</small>
-      <Subscriptions catalog={catalog} quotas={quotas} backendId={agent?.backendId} />
-    </AgentPicker>
-  );
 }

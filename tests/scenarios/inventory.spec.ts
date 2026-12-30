@@ -7,7 +7,7 @@ import { suppliedSkills } from "../../packages/agent-acp/src/instructions.ts";
 import { FakeCodex } from "../../packages/agent-acp/test/steering/fake-codex.ts";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
-import { choose, field } from "../support/select.ts";
+import { chooseModel, field } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
 /** The real adapters above played agents. This Codex has a skill, and asks for the tools of Octave like the real one. */
@@ -168,22 +168,17 @@ test("the list of Codex follows its session, and says what Codex keeps to itself
 
   await test.step("the draft and the agent are as they were", async () => {
     await expect(message).toHaveValue("A thought for later");
-    await expect(page.getByRole("button", { name: "Agent for this discussion" })).toContainText("6 Luna");
+    await expect(field(page, "Model for this discussion")).toContainText("6 Luna");
   });
 
   await test.step("another agent and another session never show this list", async () => {
-    const agent = page.getByRole("button", { name: "Agent for this discussion" });
-    await agent.click();
-    await choose(page, "Agent", "Claude Code");
-    await page.keyboard.press("Escape");
+    await chooseModel(page, "Model for this discussion", "Claude Code default");
     await opener(page).click();
     await expect(popover(page).getByRole("status")).toContainText("Not known yet. Claude Code starts its session");
     await expect(popover(page).getByRole("radio")).toHaveCount(0);
     await shoot(octave, "after-agent-switch");
     await page.keyboard.press("Escape");
-    await agent.click();
-    await choose(page, "Agent", "Codex");
-    await page.keyboard.press("Escape");
+    await chooseModel(page, "Model for this discussion", "Codex default");
     await opener(page).click();
     await expect(category(page, "Tools")).toBeVisible();
     // With the popover open, another discussion takes the place of this one.

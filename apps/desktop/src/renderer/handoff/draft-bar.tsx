@@ -1,5 +1,5 @@
 import type { WorkspaceData } from "../workspace-state.ts";
-import { AgentPicker } from "../ui/agent-picker.tsx";
+import { ModelChoice } from "../model-choice.tsx";
 import type { AgentSelection, BriefDraft, BriefResults } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import { ReplyDetails } from "../reply-details.tsx";
@@ -43,9 +43,9 @@ export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCoun
             <Icon name="sparkle" /> Draft with agent
           </button>
         )}
-        <AgentPicker label="Agent for the draft" disabled={isBusy} agent={agent} catalog={catalog} value={agent ?? "none"} others={agent ? [] : [{ value: "none", label: "Choose an agent" }]} onChange={(value) => typeof value !== "string" && onAgent(value)}>
-          <small>Only for drafts. The agent of the discussion stays the same.</small>
-        </AgentPicker>
+        <ModelChoice label="Model for the draft" disabled={isBusy} catalog={catalog} pins={workspace.pinnedModels} value={agent} onChange={(value) => value && onAgent(value)}>
+          <small>Only for drafts. The model of the discussion stays the same.</small>
+        </ModelChoice>
         {draft?.usage && !isBusy && <ReplyDetails label="Draft details" run={draft} backendName={backendName} onHold={nothing} />}
       </div>
       <div className="draft-status">

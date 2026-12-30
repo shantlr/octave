@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test as base, type Instance } from "../support/lab.ts";
-import { choose, field } from "../support/select.ts";
+import { chooseModel, field } from "../support/select.ts";
 import { delayNextComment } from "../support/comment-save.ts";
 import { playAlone } from "../support/self-playing.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
@@ -498,7 +498,7 @@ test("the agent choice says what is left of each subscription, and never sells a
   };
   const first = await lab.open("quota", { agents: agents.access });
   const subscription = (octave: Instance, name: string) => octave.page.getByRole("group", { name: `${name} subscription` });
-  const choice = (octave: Instance) => octave.page.getByRole("button", { name: "Agent for this discussion" });
+  const choice = (octave: Instance) => field(octave.page, "Model for this discussion");
   const row = first.page.getByRole("region", { name: "Subscription limits" });
   await expect(row.getByRole("group")).toHaveCount(2);
   await expect(row.locator("b")).toHaveText(["99%", "41%"], { timeout: 15_000 });
@@ -601,10 +601,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   const octave = await lab.open("walkthrough", { agents: agents.access });
   const { page } = octave;
   const chooseAgent = async (agent: string) => {
-    await page.getByRole("button", { name: "Agent for this discussion" }).click();
-    await choose(page, "Agent", agent);
-    await expect(field(page.locator(".agent-popover:popover-open"), "Model")).toBeEnabled({ timeout: 15_000 });
-    await page.keyboard.press("Escape");
+    await chooseModel(page, "Model for this discussion", `${agent} default`);
     await octave.message.focus();
   };
   await toCodex(octave);
@@ -655,12 +652,12 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   advance.resolve();
   await expect(uncertain(octave)).toContainText("Did you get this?", { timeout: 15_000 });
 
-  await page.getByRole("button", { name: "Agent for this discussion" }).click();
+  await field(page, "Model for this discussion").click();
   await expect(page.getByRole("group", { name: "Claude Code subscription" })).toContainText("62% left");
   await expect(page.getByRole("group", { name: "Codex subscription" })).toContainText("91% left");
   // The smallest window. Everything can still be reached.
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 480));
-  const popover = page.locator(".agent-popover:popover-open");
+  const popover = page.locator(".model-picker:popover-open");
   await expect.poll(async () => { const box = (await popover.boundingBox())!; return box.y >= 0 && box.y + box.height <= 480 && box.x + box.width <= 760; }).toBe(true);
   await octave.screenshot("10-small-window");
   expect(await page.evaluate(() => { const { documentElement } = (globalThis as any).document; return documentElement.scrollHeight <= documentElement.clientHeight; })).toBe(true);

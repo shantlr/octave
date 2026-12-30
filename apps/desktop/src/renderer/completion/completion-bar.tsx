@@ -89,7 +89,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
       onClick={() =>
         void send(
           () => bridge.askCommit(discussionId, `commit-${crypto.randomUUID()}`, uncommitted.version),
-          (answer) => (answer?.status === "accepted" ? "The agent was asked to commit these edits." : answer?.reason === "stale" ? "The edits have changed. Look at them again." : answer?.reason === "no-agent" ? "Choose an agent in the discussion first." : "The agent was not asked. Try again."),
+          (answer) => (answer?.status === "accepted" ? "The agent was asked to commit these edits." : answer?.reason === "stale" ? "The edits have changed. Look at them again." : answer?.reason === "no-agent" ? "Choose a model in the discussion first." : "The agent was not asked. Try again."),
         )
       }
     />
@@ -245,7 +245,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
                     setCheck(undefined);
                     if (!answer) return "Could not confirm whether the prompt was sent. Check the discussion.";
                     if (answer.reason === "stale") return "The checkout has changed. Look at it again.";
-                    if (answer.reason === "no-agent") return "Choose an agent in the discussion first.";
+                    if (answer.reason === "no-agent") return "Choose a model in the discussion first.";
                     return "The agent was not asked. Try again.";
                   },
                 )

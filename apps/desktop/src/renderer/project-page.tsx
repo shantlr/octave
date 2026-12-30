@@ -122,7 +122,7 @@ function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "
         <h2>General</h2>
         <ProjectOptions project={project} workspace={workspace} onChange={({ color, agentOverride }) => {
           if (color !== project.color) change("project color", current => ({ ...current, color }));
-          else change("default agent", current => ({ ...current, agentOverride }));
+          else change("default model", current => ({ ...current, agentOverride }));
         }}>
           <label className="field">Project name
             <input type="text" maxLength={maxTitleLength} value={name ?? project.name} onBlur={() => { if (name?.trim()) setName(undefined); }}

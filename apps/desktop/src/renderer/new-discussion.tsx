@@ -5,7 +5,7 @@ import { explainNoAgents } from "./agent-choice.tsx";
 import { useAttachments } from "./attachments.tsx";
 import { useDraft, useWorkspaceStore } from "./workspace.ts";
 import { Dialog } from "./controls.tsx";
-import { DiscussionModel } from "./discussion-model.tsx";
+import { ModelChoice } from "./model-choice.tsx";
 import { DiscussionProjects, modifier } from "./discussion-projects.tsx";
 import { InlineSetup, StartingBranch, explainRepository } from "./implementation/inline-setup.tsx";
 import { useLaunchRepository } from "./implementation/launch-repository.tsx";
@@ -143,8 +143,8 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
           </div>
           <footer>
             {attachments.controls}
-            <DiscussionModel catalog={catalog} pins={workspace.pinnedModels} preferred={preferred} choice={choice} onChange={(value) => {
-              setChoice(value);
+            <ModelChoice label="Model" shortcuts catalog={catalog} pins={workspace.pinnedModels} projectDefault={preferred} value={choice ?? null} onChange={(value) => {
+              setChoice(value ?? undefined);
               input.current?.focus();
             }} />
             {implementation && repo.repositories.length === 1 && <StartingBranch choice={repo} onChosen={() => input.current?.focus()} />}

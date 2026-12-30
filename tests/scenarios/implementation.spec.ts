@@ -1500,9 +1500,7 @@ test("a denied command stays undone, and the work survives Stop, another discuss
   expect(readFileSync(join(claude.folder, "src/legacy.ts"), "utf8")).toContain("false");
 
   await test.step("Codex goes on in the same checkout, and gets the goal again", async () => {
-    await button(octave, "Agent for this discussion").click();
-    await choose(octave.page, "Agent", "Codex");
-    await octave.page.keyboard.press("Escape");
+    await chooseModel(octave.page, "Model for this discussion", "Codex default");
     await expect.poll(async () => (await workspace(octave)).discussions.find(({ title }) => title === "Clean up the shop")!.agent?.backendId).toBe("codex");
     await octave.message.fill("Finish it.");
     await octave.message.press("ControlOrMeta+Enter");
@@ -1842,8 +1840,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await page.getByRole("button", { name: "Octave menu" }).click();
   await button(octave, "Quick fix…").click();
   await dialog(octave, "Quick fix").getByRole("textbox", { name: "Goal" }).fill("Tidy the price");
-  await button(octave, "Change agent").click();
-  await choose(page, "Agent", "Codex");
+  await chooseModel(dialog(octave, "Quick fix"), "Model", "Codex default");
   await expect(field(dialog(octave, "Quick fix"), "Permissions")).toHaveText("Standard");
   await choose(dialog(octave, "Quick fix"), "Permissions", { value: "auto" });
   await octave.page.getByRole("textbox", { name: "Setup command" }).fill("");
@@ -2559,8 +2556,7 @@ test("exact command approval survives a turn but expires on restart", async ({ l
   const profile = "command-approval";
   let octave = await open(lab, agents, profile, createApp(lab));
   await openQuickFix(octave, "Check totals");
-  await button(octave, "Change agent").click();
-  await choose(octave.page, "Agent", "Codex");
+  await chooseModel(dialog(octave, "Quick fix"), "Model", "Codex default");
   await start(octave);
   const command = "/bin/zsh -lc 'pnpm test'";
   for (const prompt of ["Check totals", "Check again", "After restart"]) {

@@ -3,7 +3,8 @@ import { useAttachments } from "../attachments.tsx";
 import { useDraft, useWorkspaceStore } from "../workspace.ts";
 import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type LaunchSource } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
-import { AgentFields, describeAgent, explainNoAgents, problems } from "../agent-choice.tsx";
+import { explainNoAgents, problems } from "../agent-choice.tsx";
+import { ModelFields } from "../model-choice.tsx";
 import { ModelPicker } from "../model-picker.tsx";
 import { Dialog, Icon } from "../controls.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
@@ -53,7 +54,6 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   }, [intent.type]);
   const [selection, setSelection] = useState(agent);
   const agentProblem = selection ? findSelectionProblem(workspace.catalog, selection) : undefined;
-  const [isAgentOpen, setIsAgentOpen] = useState(!agent || findSelectionProblem(workspace.catalog, agent) !== undefined);
   const setup = useSetupCommand(repository?.id, project?.setupCommand ?? base?.setupCommand);
   const [problem, setProblem] = useState("");
   const goalField = useRef<HTMLTextAreaElement>(null);
@@ -91,7 +91,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
       const noAgents = explainNoAgents(workspace.catalog);
       if (noAgents) return noAgents;
     }
-    if (!selection) return "Choose an agent.";
+    if (!selection) return "Choose a model.";
     return agentProblem ? problems[agentProblem] : "";
   };
 
@@ -127,24 +127,12 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
           {intent.type === "brief" && <div className="field">
             <span>Model</span>
             <div className="launch-model">
-              <ModelPicker variant="field" label="Model" catalog={workspace.catalog} pins={workspace.pinnedModels}
+              <ModelPicker variant="field" shortcut label="Model" catalog={workspace.catalog} pins={workspace.pinnedModels}
                 value={selection} disabled={disabled || isStarting} onChange={(model) => setSelection({ ...model, thinkingId: null })} />
             </div>
           </div>}
           {project && <Permissions key={project.id} project={project} draft={autoPermissions} onDraft={(auto) => setPermissions({ projectId: project.id, auto })} disabled={disabled || isStarting} />}
-          {intent.type === "goal" && (isAgentOpen ? (
-            <AgentFields catalog={workspace.catalog} value={selection ?? "none"} others={selection ? [] : [{ value: "none", label: "Choose…" }]} onChange={(value) => setSelection(typeof value === "string" ? null : value)} />
-          ) : (
-            <div className="field">
-              <span>Agent</span>
-              <span className="fixed">
-                {describeAgent(workspace.catalog, selection)}
-                <button type="button" className="quiet" aria-label="Change agent" onClick={() => setIsAgentOpen(true)}>
-                  Change
-                </button>
-              </span>
-            </div>
-          ))}
+          {intent.type === "goal" && <ModelFields label="Model" catalog={workspace.catalog} pins={workspace.pinnedModels} value={selection} disabled={disabled || isStarting} onChange={setSelection} />}
           {intent.type === "goal" && (setup.visible ? (
             <div>
               <div className="field">

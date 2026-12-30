@@ -55,7 +55,7 @@ interface ConversationProps {
 }
 
 export function Conversation({ discussion, main = discussion, onThread, project, coreStopped, isNew, selectProblem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
-  const workspace = useWorkspaceFields(({ defaultAgent, older, unreadable, comments, codeComments, designComments, designs, catalog, quotas, steers }) => ({ defaultAgent, older, unreadable, comments, codeComments, designComments, designs, catalog, quotas, steers }));
+  const workspace = useWorkspaceFields(({ defaultAgent, older, unreadable, comments, codeComments, designComments, designs, catalog, pinnedModels, quotas, steers }) => ({ defaultAgent, older, unreadable, comments, codeComments, designComments, designs, catalog, pinnedModels, quotas, steers }));
   const { id } = discussion;
   const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(work => work.discussionId === id));
   const dispatch = useWorkspaceStore(state => state.dispatch);
@@ -198,6 +198,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
           agent={agent}
           projectAgent={resolveAgent(workspace, project, { agent: null })}
           catalog={workspace.catalog}
+          pins={workspace.pinnedModels}
           quotas={workspace.quotas}
           passageDraft={passageDraft}
           codeComments={codeComments}

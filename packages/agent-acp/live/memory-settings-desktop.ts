@@ -9,7 +9,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { AgentAccess, Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
-import { choose } from "../../../tests/support/select.ts";
+import { chooseAgent as chooseIn } from "../../../tests/support/select.ts";
 import { copyPackagedApp } from "../../../tests/support/packaged.ts";
 import { playAlone } from "../../../tests/support/self-playing.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
@@ -89,11 +89,7 @@ async function shoot(name: string) {
 }
 
 async function chooseAgent({ backendId, modelId, thinkingId }: AgentSelection) {
-  await page.getByRole("button", { name: "Agent for this discussion" }).click();
-  await choose(page, "Agent", { value: `agent:${backendId}` }, 60_000);
-  if (modelId) await choose(page, "Model", { value: modelId }, 30_000);
-  if (thinkingId) await choose(page, "Thinking level", { value: thinkingId });
-  await page.keyboard.press("Escape");
+  await chooseIn(page, "Model for this discussion", { backendId, modelId, thinkingId });
 }
 
 async function openSettings() {

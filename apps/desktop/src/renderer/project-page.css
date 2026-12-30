@@ -26,14 +26,16 @@
 }
 
 .project-page fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.project-page :is(.project-box,.agent-fields) { display: block; border: 1px solid var(--line); border-radius: 13px; margin: 12px 0 23px; box-shadow: 0 2px 4px #20213904; }
-.project-page :is(.project-box,.agent-fields,.project-repo) > .field { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 16.5px 19px; }
-.project-page :is(.agent-fields,.project-box) > * + * { border-top: 1px solid var(--line); }
+.project-page :is(.project-box,.model-fields) { display: block; border: 1px solid var(--line); border-radius: 13px; margin: 12px 0 23px; box-shadow: 0 2px 4px #20213904; }
+.project-page :is(.project-box,.model-fields,.project-repo) > .field { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 16.5px 19px; }
+/* A selector gives way in a narrow pane, and never moves below its label. The share is the same in each row, so the selectors line up. */
+.project-page :is(.project-box,.model-fields) > .field:has(> :is(.select,.model-control)) { display: grid; grid-template-columns: minmax(0, 1fr) clamp(130px, 44%, 280px); }
+.project-page :is(.model-fields,.project-box) > * + * { border-top: 1px solid var(--line); }
 .project-page :is(input[type=text],.select) { border: 1px solid #dedfeb; border-radius: 8px; width: min(100%,280px); height: 35px; padding: 0 10px; font-weight: 400; }
 .project-page .colors { margin: 0; gap: 10px; flex-wrap: wrap; }
 .project-page .colors input { width: 23px; height: 23px; outline-offset: 2px; outline-width: 2px; }
-.project-page :is(.project-box,.agent-fields) > .field small { display: block; color: var(--sub); font-size: 12px; font-weight: 400; }
-.project-page .no-agents { padding: 12px 19px; }
+.project-page :is(.project-box,.model-fields) > .field > span > small { display: block; color: var(--sub); font-size: 12px; font-weight: 400; }
+.project-page .model-fields > .no-agents { padding: 12px 19px; }
 .project-page .project-repo > .field { flex-wrap: nowrap; gap: 8px; }
 .project-repo input[type=text] { flex: 1; min-width: 0; color: var(--ink); }
 .project-repo .delivery { padding: 0 19px 14px; }
@@ -59,7 +61,7 @@
 .project-page header output { margin-left: auto; color: var(--sub); font-size: 12px; white-space: nowrap; animation: project-saved 1.6s forwards; }
 @keyframes project-saved { 85% { opacity: 1; } 100% { opacity: 0; } }
 .tabbed fieldset [role=alert] { color: var(--warning); font-size: 12px; padding: 0 19px 10px; border: 0; }
-.tabbed :is(.project-box,.agent-fields,.project-repo) > .field { font-size: 14px; font-weight: 500; padding-block: 15px; }
+.tabbed :is(.project-box,.model-fields,.project-repo) > .field { font-size: 14px; font-weight: 500; padding-block: 15px; }
 .tabbed .project-repo .outline { height: 35px; padding-inline: 10px; }
 .tabbed .add-path { height: 45px; }
 .tabbed :is(input[type=text],.select) { font-size: 13px; }
