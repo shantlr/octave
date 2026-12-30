@@ -1,11 +1,9 @@
-import type { IdeaSource } from "@octave/contracts";
 import { useSyncExternalStore } from "react";
 
 /** What this window wrote into a note. Newer than the workspace, because the answer to a save and its event come later. */
 export interface WrittenNote {
   projectId: string;
   text: string;
-  source: IdeaSource | null;
   /** False while a new note has no words yet. */
   isSent: boolean;
   /** True for an idea that was started in the Ideabox, until it is saved and opened again. Without words it is not kept. */
@@ -43,10 +41,10 @@ export function hasUnsavedWords(ideaId: string) {
   return note?.state === "saving" || note?.state === "failed";
 }
 
-async function save(ideaId: string, projectId: string, text: string, source: IdeaSource | null) {
+async function save(ideaId: string, projectId: string, text: string) {
   const { ideas } = window.octave;
   try {
-    if ((await ideas.save(ideaId, projectId, text, source)).status !== "accepted") return false;
+    if ((await ideas.save(ideaId, projectId, text, null)).status !== "accepted") return false;
     if (!discarded.has(ideaId)) return true;
     if ((await ideas.restore(ideaId)).status !== "accepted") return false;
     discarded.delete(ideaId);
@@ -69,7 +67,7 @@ async function discard(ideaId: string) {
 }
 
 /** Saves a note with every change. `isKnown` says that the note is in the workspace, `isNew` that the Ideabox just started it. */
-export function writeNote(ideaId: string, projectId: string, text: string, source: IdeaSource | null, isKnown: boolean, isNew = false): Promise<boolean> {
+export function writeNote(ideaId: string, projectId: string, text: string, isKnown: boolean, isNew = false): Promise<boolean> {
   const before = written.get(ideaId);
   const isEmpty = text.trim() === "";
   const isSent = isKnown || before?.isSent === true || !isEmpty;
@@ -77,14 +75,14 @@ export function writeNote(ideaId: string, projectId: string, text: string, sourc
   // Without a saved idea there is nothing to open again, for example after its first save failed.
   const origin = { isNew: (before?.isNew ?? isNew) && !(hasLeft && isKnown), hasLeft, isQueued: before?.isQueued ?? isNew };
   const isDiscarded = origin.isNew && isEmpty;
-  const send = () => (isDiscarded ? discard(ideaId) : save(ideaId, projectId, text, source));
+  const send = () => (isDiscarded ? discard(ideaId) : save(ideaId, projectId, text));
   // Newer words make a waiting save unnecessary.
   const sendInTurn = async (previous: Promise<boolean>) => {
     await previous;
     return written.get(ideaId)?.saving === saving ? send() : true;
   };
   const saving: Promise<boolean> = !isSent ? Promise.resolve(true) : origin.isQueued && before ? sendInTurn(before.saving) : send();
-  put(ideaId, { projectId, text, source, isSent, ...origin, state: isSent ? "saving" : "new", saving });
+  put(ideaId, { projectId, text, isSent, ...origin, state: isSent ? "saving" : "new", saving });
   if (isSent) {
     void saving.then((isSaved) => {
       const latest = written.get(ideaId)!;
@@ -113,7 +111,7 @@ export async function ensureSaved(ideaId: string): Promise<boolean> {
   // More was written while waiting.
   if (latest.saving !== note.saving) return ensureSaved(ideaId);
   if (isSaved) return true;
-  const retry = writeNote(ideaId, latest.projectId, latest.text, latest.source, false);
+  const retry = writeNote(ideaId, latest.projectId, latest.text, false);
   const retried = await retry;
   return written.get(ideaId)?.saving === retry ? retried : ensureSaved(ideaId);
 }

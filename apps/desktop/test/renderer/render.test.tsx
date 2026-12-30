@@ -72,6 +72,7 @@ test("concurrent streams, typing and status changes", async () => {
     reportReady: vi.fn(),
     getWorkspace,
     getDraft: async (id: string) => ({ status: "loaded", text: disk.get(id) ?? "" }),
+    prompts: { get: async () => ({ status: "loaded", text: "" }) },
     saveDraft,
     memory: { getReplies: async () => [] },
     editors: { look: async () => null },

@@ -12,13 +12,14 @@ Each window owns one [Zustand store](../apps/desktop/src/renderer/workspace.ts).
 | [Session notes](../apps/desktop/src/renderer/session-notes.tsx) | The note is a field of its discussion. The open editor owns its text. When it closes unsaved, `note-draft` keeps the text by discussion until it is saved or cancelled. |
 | [Ideas](../apps/desktop/src/renderer/ideas/ideas-state.ts), [Studio](../apps/desktop/src/renderer/studio/studio-state.ts) and [briefs](../apps/desktop/src/renderer/handoff/brief-state.ts) | Feature reducers handle core events. Select the fields the component displays under `state.workspace`. |
 | [Ideas page](../apps/desktop/src/renderer/ideas/page-view.ts) | The open page owns its filter, search, open note and scroll position. When it closes, `useIdeas` keeps them by project until the window closes. The position is the first visible row, so new notes above do not move it. |
+| [Quick idea](../apps/desktop/src/renderer/ideas/quick-idea.tsx) | The text is the `idea` draft of its project, so every discussion and page of the project opens the same one. `useIdeas` submits it and keeps the notice that says what came of it. |
 | [Git tab](../apps/desktop/src/renderer/commits/git-tab.tsx) | The tab keeps the chosen repository and Hide remotes. Each repository has its own filter, highlight, selection and fetch, which end when another one is chosen. The [layout](../apps/desktop/src/renderer/commits/graph-layout.ts) is a plain function of commits and branches. |
 | [Terminal](../apps/desktop/src/renderer/terminal/store.ts) | A store of its own mirrors what the main process has open. The window adds the shown tab, the chosen repository, shells that are just starting and unsaved new commands. Reloading clears it. |
 | React | Keep focus, hover, drag, pending dialogs and form feedback local. Lift UI state to the smallest parent that survives the transitions it needs to survive. |
 
 ## Drafts
 
-A place is the ID of a discussion for its message, or a project and purpose for a prompt in a dialog. A quick fix also has the session it was asked for in. Unsent text stays on disk until it is sent or cleared.
+A place is the ID of a discussion for its message, or a project and purpose for a prompt or an idea in a dialog. A quick fix also has the session it was asked for in. Unsent text stays on disk until it is sent or cleared.
 
 | Moment | What happens |
 | --- | --- |
@@ -26,6 +27,7 @@ A place is the ID of a discussion for its message, or a project and purpose for 
 | A key is pressed | The text goes to the core at once. The core takes saves in order, so an earlier one cannot bring back older text. Only the answer to the latest save counts. |
 | The editor closes | The window drops its copy as soon as the last save is confirmed. A failed save is tried again, and its text stays in the window until it is on disk. |
 | A message or launch is accepted | The core clears the submitted text in the same transaction. `clearSubmitted` does so in the window. Newer words stay in both. |
+| An idea is submitted | `idea.capture` saves the idea and clears its draft in the same transaction. A retry with the same words keeps the ID, so a lost answer saves it once. |
 | A new discussion starts | `prompts.move` takes the prompt into the session in one transaction. |
 | The answer to a message gets lost | `holdDraft` keeps the text for a retry, because the core may have cleared it. |
 

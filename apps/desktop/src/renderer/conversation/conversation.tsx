@@ -53,10 +53,11 @@ interface ConversationProps {
   panes: DiscussionPanes;
   actions: HeaderActions;
   onPlanning: (discussionId: string) => void;
+  onNewIdea: (projectId: string) => void;
   onOpenIdea: (id: string) => void;
 }
 
-export function Conversation({ discussion, main = discussion, onThread, project, coreStopped, isNew, selectProblem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onOpenIdea }: ConversationProps) {
+export function Conversation({ discussion, main = discussion, onThread, project, coreStopped, isNew, selectProblem, ideas, studio, replyKnowledge, brief, panes, actions, onPlanning, onNewIdea, onOpenIdea }: ConversationProps) {
   const workspace = useWorkspaceFields(({ defaultAgent, older, unreadable, comments, codeComments, designComments, designs, catalog, pinnedModels, quotas, steers }) => ({ defaultAgent, older, unreadable, comments, codeComments, designComments, designs, catalog, pinnedModels, quotas, steers }));
   const { id } = discussion;
   const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(work => work.discussionId === id));
@@ -100,7 +101,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   const experiment = experimentOf(implementation);
   return <ExperimentWorkspace work={implementation} discussionId={id} open={onPlanning} launch={actions.onExperiment} agent={agent}>{(show, close, visible) => {
   const actionRow = (end?: ReactNode) => (
-    <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea} end={end}>
+    <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} onNewIdea={onNewIdea} onOpenIdea={onOpenIdea} end={end}>
       {!implementation && !discussion.focus && <button type="button" className="quiet" aria-label="Experiment Handoff…" title="Experiment Handoff…" onClick={() => show({ mode: "brief" })}><Icon name="experiment" /> <span>Experiment Handoff…</span></button>}
       {implementation && <StudioButton discussion={main} control={studio} />}
     </ConversationTools>

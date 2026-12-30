@@ -863,8 +863,8 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
     await page.screenshot({ path: "test-reports/screenshots/questions-narrow.png", animations: "disabled" });
     await resize(1290, 700);
     await button(octave, "Save idea").click();
-    await page.getByRole("dialog", { name: "Save idea" }).getByRole("textbox").fill("Group the reminders.");
-    await page.getByRole("dialog", { name: "Save idea" }).getByRole("button", { name: /^Done/ }).click();
+    await page.getByRole("dialog", { name: "New idea" }).getByRole("textbox").fill("Group the reminders.");
+    await page.getByRole("dialog", { name: "New idea" }).getByRole("button", { name: "Save idea" }).click();
     await expect(page.getByText("Saved to Ideas.")).toBeVisible();
     await clear();
     await button(octave, "Undo").click({ trial: true, timeout: 3000 });

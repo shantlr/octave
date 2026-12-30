@@ -2,7 +2,7 @@ import { activeThread, type WorkspaceData } from "./workspace-state.ts";
 import { useProjectChanges } from "./project-changes.ts";
 import { ProjectPage } from "./project-page.tsx";
 import { NewProjectPage, useNewProject } from "./new-project-page.tsx";
-import { settingsKey } from "./shortcuts.ts";
+import { newIdeaKey, settingsKey } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
@@ -18,6 +18,8 @@ import { useEditorLooks } from "./editors/editors.ts";
 import { Handoff } from "./handoff.tsx";
 import "./ideas/ideas.css";
 import { IdeasView } from "./ideas/ideas-view.tsx";
+import { PassingNotice } from "./ideas/idea-notice.tsx";
+import { QuickIdea } from "./ideas/quick-idea.tsx";
 import { useIdeas } from "./ideas/use-ideas.ts";
 import { LaunchDialog, type LaunchIntent } from "./implementation/launch-dialog.tsx";
 import { TerminalDialogs } from "./terminal/terminal-dialogs.tsx";
@@ -45,6 +47,7 @@ type Panel =
   | { type: "discussion"; projectId: string }
   | { type: "settings"; page: SettingsPage }
   | { type: "links" }
+  | { type: "idea"; projectId: string; discussionId: string | null }
   | { type: "handoff" | "records" }
   | { type: "launch"; intent: LaunchIntent }
   /** Opened from the handoff, and returns to it. */
@@ -138,6 +141,12 @@ export function App() {
     close();
   };
 
+  /** An idea can be in another project than the one on screen. */
+  const openIdea = (ideaId: string) => {
+    const idea = useWorkspaceStore.getState().workspace?.ideas.notes.find(({ id }) => id === ideaId);
+    if (idea) openIdeas(idea.projectId, ideaId);
+  };
+
   const openNewDiscussion = (projectId: string) => {
     setProblem("");
     setPanel({ type: "discussion", projectId });
@@ -222,10 +231,23 @@ export function App() {
     select(pendingDiscussion);
   }, [pendingDiscussion, panel, workspace, ideas, select]);
 
-  if (!isReady) return null;
-
   const discussion = workspace?.discussions.find(({ id }) => id === selectedId);
   const project = workspace?.projects.find(({ id }) => id === discussion?.homeProjectId);
+  const pageProject = workspace?.projects.find(({ id }) => id === state.projectAt?.projectId);
+  const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
+  const page = newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : ideasProject ? "ideas" : undefined;
+  const shownProjectId = (pageProject ?? ideasProject ?? project)?.id;
+
+  const openQuickIdea = (projectId: string) => {
+    ideas.clearNotice();
+    setPanel({ type: "idea", projectId, discussionId: page ? null : (active ?? discussion)?.id ?? null });
+  };
+  // The Ideas page has the same key for its list. A new project has no ideas yet.
+  const canAddIdea = shownProjectId !== undefined && page !== "ideas" && page !== "new-project";
+  useShortcuts("workspace", canAddIdea ? [{ ...newIdeaKey, editing: true, disabled: coreStopped, run: () => openQuickIdea(shownProjectId) }] : []);
+
+  if (!isReady) return null;
+
   const quickFix = (projectIds: string[], discussionId: string | null) => {
     setProblem("");
     setPanel({ type: "launch", intent: { type: "goal", discussionId, projectIds } });
@@ -237,9 +259,6 @@ export function App() {
     if (workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt != null) void reopen(discussionId);
     else select(discussionId);
   };
-  const pageProject = workspace?.projects.find(({ id }) => id === state.projectAt?.projectId);
-  const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
-  const page = newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : ideasProject ? "ideas" : undefined;
 
   return (
     <OpenSession value={(id) => {
@@ -252,7 +271,7 @@ export function App() {
         updateNotice={updateNotice}
         updateHint={updates && updateHint(updates.state, updates.comparison)}
         selectedId={page ? undefined : selectedId}
-        projectId={pageProject?.id ?? ideasProject?.id ?? project?.id}
+        projectId={shownProjectId}
         coreStopped={coreStopped}
         onSelect={(discussionId) => {
           ideas.clearJump();
@@ -327,8 +346,9 @@ export function App() {
             replyKnowledge={replyKnowledge}
             brief={brief}
             panes={panes}
-            onOpenIdea={(id) => openIdeas(project.id, id)}
+            onOpenIdea={openIdea}
             onPlanning={openDiscussion}
+            onNewIdea={openQuickIdea}
             actions={{
               onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
               onClose: () => {
@@ -359,13 +379,14 @@ export function App() {
               : { type: "handoff" })}
             knowledge={knowledge}
             replyKnowledge={replyKnowledge}
-            onOpenIdea={(id) => openIdeas(project.id, id)}
+            onOpenIdea={openIdea}
           />
         </div>
       ) : (
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={openNewProject} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
       )}
 
+      <PassingNotice control={ideas} isHidden={page === undefined && discussion !== undefined} projectId={shownProjectId} coreStopped={coreStopped} onOpenIdea={openIdea} onRetry={openQuickIdea} />
       <TerminalDialogs />
       {opened.map(({ id, panel, isLeaving }) => (
         <DialogPresence key={id} isLeaving={isLeaving} onGone={() => setOpened((current) => current.filter((entry) => entry.id !== id))}>
@@ -393,6 +414,16 @@ export function App() {
               coreStopped={coreStopped}
               onStart={newDiscussion}
               onLaunched={openDiscussion}
+              onClose={close}
+            />
+          )}
+          {detail && panel.type === "idea" && (
+            <QuickIdea
+              projects={detail.projects}
+              initialProjectId={panel.projectId}
+              discussionId={panel.discussionId}
+              control={ideas}
+              coreStopped={coreStopped}
               onClose={close}
             />
           )}

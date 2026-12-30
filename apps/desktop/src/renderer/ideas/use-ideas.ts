@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { sendDraft } from "../submissions.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import type { WorkspaceState } from "../workspace-state.ts";
-import type { PageView } from "./page-view.ts";
+import { newId, type PageView } from "./page-view.ts";
 import { ensureSaved } from "./written-notes.ts";
 
 /** A passage to go to. The conversation takes it once. */
@@ -12,17 +12,14 @@ export interface SourceJump {
   source: IdeaSource;
 }
 
-/** What was just saved from a conversation, so it can be opened or taken back there. */
-export interface Receipt {
-  discussionId: string;
+/** What became of an idea, so it can be opened or taken back where it was written. */
+export interface IdeaNotice {
   ideaId: string;
-}
-
-/** A thought beside a conversation. Kept until its words are saved. */
-export interface Capture {
-  ideaId: string;
-  initial: string;
-  source: IdeaSource;
+  projectId: string;
+  /** `null` outside of discussions. */
+  discussionId: string | null;
+  /** Its words are still the draft of the project. */
+  hasFailed: boolean;
 }
 
 interface IdeasOptions {
@@ -45,8 +42,9 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [jump, setJump] = useState<SourceJump>();
-  const [receipt, setReceipt] = useState<Receipt>();
-  const [captures, setCaptures] = useState<Readonly<Record<string, Capture>>>({});
+  const [notice, setNotice] = useState<IdeaNotice>();
+  /** By project, until the core has said that it is saved. The same words keep their ID, so a lost answer never saves them twice. */
+  const attempts = useRef(new Map<string, { ideaId: string; text: string }>());
   const [unsent, setUnsent] = useState<ReadonlySet<string>>(new Set());
   const [paneWidth, setPaneWidth] = useState<number>();
   const isStarting = useRef(false);
@@ -114,14 +112,26 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
       if (!(await show(source.discussionId))) setJump(undefined);
     },
     clearJump: () => setJump(undefined),
-    captures,
-    keepCapture: (capture: Capture) => setCaptures((current) => ({ ...current, [capture.source.discussionId]: capture })),
-    receipt,
-    setReceipt,
+    notice,
+    clearNotice: () => setNotice(undefined),
+    /** Saves the draft of a project as an idea. The notice says what came of it. */
+    capture: async (projectId: string, text: string, discussionId: string | null) => {
+      const known = attempts.current.get(projectId);
+      const attempt = known?.text === text ? known : { ideaId: newId(), text };
+      attempts.current.set(projectId, attempt);
+      const result = await window.octave.ideas.capture(attempt.ideaId, projectId, text).catch(() => undefined);
+      const isSaved = result?.status === "accepted";
+      if (isSaved) {
+        if (attempts.current.get(projectId) === attempt) attempts.current.delete(projectId);
+        useWorkspaceStore.getState().clearSubmitted({ type: "idea", projectId }, text);
+      }
+      setNotice({ ideaId: attempt.ideaId, projectId, discussionId, hasFailed: !isSaved });
+      return isSaved;
+    },
     saveFrom: async (projectId: string, ideaId: string, text: string, source: IdeaSource) => {
       const result = await window.octave.ideas.save(ideaId, projectId, text, source).catch(() => undefined);
       if (result?.status !== "accepted") return false;
-      setReceipt({ discussionId: source.discussionId, ideaId });
+      setNotice({ ideaId, projectId, discussionId: source.discussionId, hasFailed: false });
       return true;
     },
     isPaneOpen: (discussionId: string) => panes.isOpen(discussionId, "ideas"),

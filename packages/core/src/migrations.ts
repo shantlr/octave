@@ -434,6 +434,19 @@ export const migrations: readonly string[] = [
     call_id TEXT, response TEXT, PRIMARY KEY(connection, call_id)
   );`,
   runnerStorageMigration,
+  `-- A CHECK cannot be changed in place, so the table is replaced. An unfinished idea is a draft of its project.
+   CREATE TABLE new_prompt_drafts (
+     project_id TEXT NOT NULL REFERENCES projects (id),
+     type TEXT NOT NULL CHECK (type IN ('discussion', 'implementation', 'quick-fix', 'idea')),
+     -- Where a quick fix was asked for. Empty for the project itself.
+     discussion_id TEXT REFERENCES discussions (id),
+     text TEXT NOT NULL
+   ) STRICT;
+   INSERT INTO new_prompt_drafts (project_id, type, discussion_id, text)
+     SELECT project_id, type, discussion_id, text FROM prompt_drafts ORDER BY rowid;
+   DROP TABLE prompt_drafts;
+   ALTER TABLE new_prompt_drafts RENAME TO prompt_drafts;
+   CREATE UNIQUE INDEX one_prompt_per_place ON prompt_drafts (project_id, type, ifnull(discussion_id, ''));`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

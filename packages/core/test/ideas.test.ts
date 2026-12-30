@@ -225,3 +225,30 @@ test("a profile from before Ideas keeps everything and gets suggestions from its
   again.core.close();
   expect(() => new Store(path, before)).toThrow("database-newer-than-app");
 });
+
+test("a captured idea empties the draft of its project only, once, and never newer words", () => {
+  const { core, handle, ideas } = start();
+  const draft = (project: string) => ({ type: "idea", projectId: project }) as const;
+  const write = (project: string, text: string) => handle({ type: "prompt.save", place: draft(project), text });
+  const read = (project: string) => handle({ type: "prompt.get", place: draft(project) });
+  const capture = (ideaId: string, text: string, project: string = projectId) => handle({ type: "idea.capture", ideaId, projectId: project, text });
+  write(projectId, "First");
+  write(oes, "First");
+  expect(capture("a", " \n")).toEqual({ status: "rejected", reason: "empty-idea" });
+  expect(capture("a", "First", "unknown")).toEqual({ status: "rejected", reason: "unknown-project" });
+  expect(ideas().notes).toEqual([]);
+  expect(read(projectId)).toMatchObject({ text: "First" });
+
+  expect(capture("a", "First")).toEqual({ status: "accepted" });
+  // Its answer got lost, so it is sent again.
+  expect(capture("a", "First")).toEqual({ status: "accepted" });
+  expect(ideas().notes).toMatchObject([{ id: "a", projectId, text: "First", sources: [] }]);
+  expect(read(projectId)).toMatchObject({ text: "" });
+  expect(read(oes)).toMatchObject({ text: "First" });
+  expect(capture("a", "First", oes)).toEqual({ status: "rejected", reason: "unknown-idea" });
+
+  write(projectId, "Second, and newer");
+  capture("b", "Second");
+  expect(read(projectId)).toMatchObject({ text: "Second, and newer" });
+  core.close();
+});

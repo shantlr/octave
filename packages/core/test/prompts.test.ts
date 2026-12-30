@@ -18,6 +18,7 @@ const { octave, oes, diagnostics, checkout } = fixtureIds;
 const places: PromptPlace[] = [octave, oes].flatMap((projectId): PromptPlace[] => [
   { type: "discussion", projectId },
   { type: "implementation", projectId },
+  { type: "idea", projectId },
   { type: "quick-fix", projectId, discussionId: null },
   { type: "quick-fix", projectId, discussionId: diagnostics },
   { type: "quick-fix", projectId, discussionId: checkout },

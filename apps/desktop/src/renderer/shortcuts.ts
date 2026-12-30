@@ -5,6 +5,8 @@ import type { KeyboardEvent } from "react";
 export const isMac = navigator.platform.startsWith("Mac");
 export const settingsKey = { key: ",", mod: true };
 export const newDiscussion = { key: "n", mod: true };
+/** Opens the quick idea. On the Ideas page it starts the idea in the list. */
+export const newIdeaKey = { key: "i", mod: true };
 /** The menu of the app handles it, so it also works without a window. */
 export const rebuildKey = { key: "r", mod: true, shift: true };
 /** Only while the terminal has the keyboard. */

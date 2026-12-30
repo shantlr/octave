@@ -40,7 +40,7 @@ async function open(place: DraftPlace) {
 
 test("places never share a draft", () => {
   const places: DraftPlace[] = ["d", "e", ...["p", "q"].flatMap((projectId): DraftPlace[] => [
-    { type: "discussion", projectId }, { type: "implementation", projectId },
+    { type: "discussion", projectId }, { type: "implementation", projectId }, { type: "idea", projectId },
     { type: "quick-fix", projectId, discussionId: null }, { type: "quick-fix", projectId, discussionId: "d" }, { type: "quick-fix", projectId, discussionId: "e" },
   ])];
   expect(new Set(places.map(draftId)).size).toBe(places.length);

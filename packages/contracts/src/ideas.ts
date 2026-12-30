@@ -53,6 +53,8 @@ export type IdeasChange =
 export type IdeasCommand =
   /** Creates the note, or changes its text. The source only counts the first time. */
   | { type: "idea.save"; ideaId: string; projectId: string; text: string; source: IdeaSource | null }
+  /** Makes the idea draft of a project a note. The draft empties in the same step, unless it has newer words by then. */
+  | { type: "idea.capture"; ideaId: string; projectId: string; text: string }
   | { type: "idea.remove"; ideaId: string }
   | { type: "idea.restore"; ideaId: string }
   /** Creates a discussion with the notes as its draft. Sending the draft is an ordinary `message.submit`. */
@@ -66,6 +68,7 @@ type Result<Reason extends string> = { status: "accepted" } | { status: "rejecte
 
 export interface IdeasResults {
   "idea.save": Result<"unknown-project" | "unknown-idea" | "unknown-source">;
+  "idea.capture": Result<"unknown-project" | "unknown-idea" | "empty-idea">;
   "idea.remove": Result<"unknown-idea">;
   "idea.restore": Result<"unknown-idea">;
   "idea.start": { status: "accepted"; text: string } | { status: "rejected"; reason: "unknown-project" | "unknown-idea" | "empty-idea" | "too-long" | "id-conflict" };
@@ -77,6 +80,7 @@ export interface IdeasResults {
 
 export interface IdeasBridge {
   save(ideaId: string, projectId: string, text: string, source: IdeaSource | null): Promise<IdeasResults["idea.save"]>;
+  capture(ideaId: string, projectId: string, text: string): Promise<IdeasResults["idea.capture"]>;
   remove(ideaId: string): Promise<IdeasResults["idea.remove"]>;
   restore(ideaId: string): Promise<IdeasResults["idea.restore"]>;
   start(discussionId: string, projectId: string, ideaIds: string[]): Promise<IdeasResults["idea.start"]>;
@@ -124,6 +128,9 @@ export function parseIdeasCommand(input: Record<string, unknown>, read: CommandR
       read.fields("ideaId", "projectId", "text", "source");
       return { type: "idea.save", ideaId: read.id(input["ideaId"], "ideaId"), projectId: read.id(input["projectId"], "projectId"), text: read.text(input["text"], "text"), source: input["source"] === null ? null : parseSource(input["source"], read) };
     }
+    case "idea.capture":
+      read.fields("ideaId", "projectId", "text");
+      return { type: "idea.capture", ideaId: read.id(input["ideaId"], "ideaId"), projectId: read.id(input["projectId"], "projectId"), text: read.text(input["text"], "text") };
     case "idea.remove":
     case "idea.restore":
       read.fields("ideaId");

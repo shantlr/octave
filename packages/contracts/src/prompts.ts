@@ -1,8 +1,8 @@
 import type { CommandReader } from "./ideas.ts";
 
-/** Where a prompt is written before its session exists. Each project and purpose keeps its own text, and a quick fix also keeps it by the session it was asked for in. */
+/** Where a text is written before there is a session or an idea for it. Each project and purpose keeps its own, and a quick fix also keeps it by the session it was asked for in. */
 export type PromptPlace =
-  | { type: "discussion" | "implementation"; projectId: string }
+  | { type: "discussion" | "implementation" | "idea"; projectId: string }
   | { type: "quick-fix"; projectId: string; /** `null` from the menu of a project. */ discussionId: string | null };
 
 /** The prompt that became an implementation. Exactly this text leaves its place when the launch is accepted. */
@@ -36,7 +36,7 @@ export function parsePromptPlace(value: unknown, read: CommandReader): PromptPla
   const { type, projectId, discussionId } = read.object(value, "type", "projectId", "discussionId");
   const project = read.id(projectId, "projectId");
   if (type === "quick-fix") return { type, projectId: project, discussionId: discussionId === null ? null : read.id(discussionId, "discussionId") };
-  if ((type !== "discussion" && type !== "implementation") || discussionId !== undefined) return read.refuse("Invalid place");
+  if ((type !== "discussion" && type !== "implementation" && type !== "idea") || discussionId !== undefined) return read.refuse("Invalid place");
   return { type, projectId: project };
 }
 

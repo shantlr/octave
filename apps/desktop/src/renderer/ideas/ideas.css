@@ -72,15 +72,29 @@
 
 .idea-tools { flex: none; width: min(810px, 100% - 48px); height: 32px; margin: 0 auto; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); }
 .idea-tools > .quiet { flex: none; margin-left: -6px; }
-.idea-tools > .quiet + .popover + .quiet { margin-left: 0; }
+.idea-tools > .quiet kbd { padding: 0; border: 0; background: none; font-weight: 400; opacity: .85; }
+.idea-tools > .quiet b { margin-left: 4px; font-weight: 550; color: var(--accent); }
 .idea-tools [aria-pressed="true"] { background: var(--selected); color: var(--accent); }
 .idea-tools > span { min-width: 0; margin-left: auto; overflow: hidden; white-space: nowrap; }
-.idea-tools > span .quiet { height: 24px; font-weight: 550; color: var(--accent); }
-.capture { width: min(400px, 100vw - 24px); padding: 12px 14px; position-area: top span-right; position-try-fallbacks: flip-inline; font-size: 13px; }
-.capture .note-text { height: 96px; font-size: 14px; }
-.capture footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--sub); }
-.capture .primary { height: 30px; font-size: 12px; }
-.capture [role="alert"], .linked-notes [role="alert"] { color: var(--warning); }
+:is(.idea-tools > span, .idea-notice) .quiet { height: 24px; font-weight: 550; color: var(--accent); }
+.idea-notice { position: fixed; z-index: 3; bottom: 20px; left: 50%; translate: -50%; max-width: calc(100vw - 48px); padding: 5px 8px 5px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 8px 28px #17183024; font-size: 12px; white-space: nowrap; color: var(--sub); }
+.idea-notice:empty { display: none; }
+:is(.idea-tools, .idea-notice, .linked-notes) [role="alert"] { color: var(--warning); }
+
+/* Named together with `.dialog`, whose rules come later. */
+.dialog.quick-idea { width: 520px; margin-top: 16vh; }
+.quick-idea-top { height: 42px; display: flex; align-items: center; gap: 8px; padding: 14px 56px 0 20px; font-size: 13px; font-weight: 600; }
+.quick-idea-top > svg { color: var(--accent); }
+.quick-idea-top > span { font-weight: 400; color: var(--sub); }
+.quick-idea-top .select.compact { max-width: 180px; height: 28px; padding: 0 6px; margin-left: -2px; font-weight: 550; }
+.dialog.quick-idea .close { top: 14px; right: 14px; }
+.dialog.quick-idea .quick-idea-text { width: 100%; height: 112px; padding: 12px 20px; border: 0; border-radius: 0; background: none; font-size: 16px; line-height: 1.55; }
+/* The caret shows the focus. The field fills the dialog, so a ring would only draw lines across it. */
+.dialog.quick-idea .quick-idea-text:focus-visible { outline: none; }
+.quick-idea-text::placeholder { color: var(--sub); }
+.dialog.quick-idea footer { gap: 10px; margin: 0; padding: 10px 14px 14px 20px; border: 0; }
+.dialog.quick-idea footer span { font-size: 12px; }
+.quick-idea .primary { padding: 0 12px; }
 
 .linked-notes { display: flex; flex-direction: column; background: var(--side); }
 .linked-notes header { flex: none; height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 20px; }

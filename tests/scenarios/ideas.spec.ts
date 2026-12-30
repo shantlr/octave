@@ -27,6 +27,8 @@ const bubbles = (octave: Instance) => octave.page.locator(".bubble");
 const marked = (octave: Instance) => octave.page.evaluate(() => [...((globalThis as unknown as { CSS: { highlights: Map<string, Set<unknown>> } }).CSS.highlights.get("source") ?? [])].map(String));
 const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
 
+const shot = (octave: Instance, name: string) => octave.page.screenshot({ path: `test-reports/screenshots/${name}.png`, animations: "disabled" });
+
 async function openIdeas(octave: Instance) {
   const project = await octave.page.locator(".conversation > header .home").textContent();
   await button(octave, `${project} ideas`).click();
@@ -189,6 +191,8 @@ test("a passage and a tangent become notes, the draft stays, and both lead back"
   await openDiagnosticsAgain(again);
   await openIdeas(again);
   await expect(rows(again)).toHaveText([/Compare two runs/, /Say where a reply comes from/]);
+  // Only the passage leads back to the discussion.
+  expect((await workspace(again)).ideas.notes.map(({ sources }) => sources.length)).toEqual([1, 0]);
   await again.quit();
 });
 
@@ -231,7 +235,7 @@ test("the Ideabox shortcut follows the active project and preserves a draft", as
   await page.keyboard.press(open);
   await expect(page.locator(".ideas .home")).toHaveText("OES");
   await expect(rows(octave)).toHaveCount(0);
-  await page.keyboard.press("ControlOrMeta+Shift+n");
+  await page.keyboard.press("ControlOrMeta+i");
   await expect(note(octave)).toBeFocused();
   await page.keyboard.insertText("Garden plans");
   await page.keyboard.press("Shift+ArrowLeft");
@@ -257,7 +261,7 @@ test("Done and the save shortcut finish only saved ideas", async ({ lab }) => {
   await openIdeas(octave);
   const before = (await workspace(octave)).discussions.length;
   await write(octave, "Garden plans");
-  await page.keyboard.press("ControlOrMeta+Shift+n");
+  await page.keyboard.press("ControlOrMeta+i");
   await expect(note(octave)).toBeFocused();
   await expect(button(octave, "Done")).toBeDisabled();
   await octave.screenshot("ideas-new");
@@ -281,7 +285,7 @@ test("Done and the save shortcut finish only saved ideas", async ({ lab }) => {
   await page.mouse.move(0, 0);
   await octave.screenshot("ideas-edit");
   for (const text of ["Edited idea", "New thought"]) {
-    if (text === "New thought") await page.keyboard.press("ControlOrMeta+Shift+n");
+    if (text === "New thought") await page.keyboard.press("ControlOrMeta+i");
     await failNotes(octave, true);
     await note(octave).fill(text);
     await page.keyboard.press("ControlOrMeta+Enter");
@@ -305,7 +309,7 @@ test("a new idea without words is never kept", async ({ lab }) => {
   const { page } = octave;
   const inbox = (count: number) => expect(button(octave, `Inbox ${count}`)).toBeVisible();
   const texts = async () => (await workspace(octave)).ideas.notes.filter(({ isRemoved }) => !isRemoved).map(({ text }) => text);
-  const add = "ControlOrMeta+Shift+n";
+  const add = "ControlOrMeta+i";
   await openDiagnostics(octave);
 
   await test.step("the editor of an empty Ideabox and blank ideas save nothing", async () => {
@@ -802,26 +806,29 @@ test("words that could not be saved are not lost, and never sent in an old versi
   const octave = await lab.open("unsaved");
   const { page } = octave;
   await openDiagnostics(octave);
-  const capture = page.getByRole("textbox", { name: "New idea" });
+  const modal = page.getByRole("dialog", { name: "New idea" });
+  const capture = modal.getByRole("textbox");
   const notSaved = page.getByRole("alert").filter({ hasText: "Your idea is not saved." });
 
-  await test.step("a tangent comes back after its popover closed", async () => {
-    await failNotes(octave, true);
+  await test.step("an idea that was not saved stays in the modal, and is saved once when it is tried again", async () => {
+    await failNotes(octave, true, "idea.capture");
     await button(octave, "Save idea").click();
     await expect(capture).toBeFocused();
     await page.keyboard.type("Compare two runs");
-    await page.keyboard.press("Escape");
-    await expect(notSaved).toBeVisible();
-    await button(octave, "Save idea").click();
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(modal.getByRole("alert")).toHaveText("Your idea is not saved. Try again.");
     await expect(capture).toHaveValue("Compare two runs");
+    await shot(octave, "quick-idea-failed");
     await page.keyboard.press("Escape");
-    await failNotes(octave, false);
+    await expect(page.locator("dialog")).toHaveCount(0);
     await notSaved.getByRole("button", { name: "Try again" }).click();
+    await expect(capture).toHaveValue("Compare two runs");
+    await failNotes(octave, false);
+    await modal.getByRole("button", { name: "Save idea" }).click();
+    await expect(page.locator("dialog")).toHaveCount(0);
     await expect(notSaved).toHaveCount(0);
     await expect(page.getByText("Saved to Ideas.")).toBeVisible();
-    await button(octave, "Save idea").click();
-    await expect(capture).toHaveValue("");
-    await page.keyboard.press("Escape");
+    expect((await workspace(octave)).ideas.notes.map(({ text }) => text)).toEqual(["Compare two runs"]);
   });
 
   await test.step("selected notes are sent only with their last words", async () => {
@@ -839,30 +846,184 @@ test("words that could not be saved are not lost, and never sent in an old versi
   await octave.quit();
 });
 
-test("the pane follows a note that is being written beside it", async ({ lab }) => {
+test("the pane follows a saved passage, and Undo closes it", async ({ lab }) => {
   const octave = await lab.open("beside");
   const { page } = octave;
   await openDiagnostics(octave);
+  await send(octave, "What do we keep?");
   const pane = page.getByRole("complementary", { name: "Linked ideas" });
-  const capture = async (text: string) => {
-    await button(octave, "Save idea").click();
-    await expect(page.getByRole("textbox", { name: "New idea" })).toBeFocused();
-    await page.keyboard.type(text);
+  const savePassage = async () => {
+    await octave.reply.last().click({ clickCount: 3 });
+    await page.getByRole("dialog", { name: "Passage comment" }).getByRole("button", { name: "Save idea" }).click();
+    await expect(page.getByText("Saved to Ideas.")).toBeVisible();
   };
-  await capture("First");
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await savePassage();
   await button(octave, "Linked idea").click();
+  await expect(pane.getByRole("textbox")).toHaveValue(wholeReply);
   await button(octave, "Undo").click();
   await expect(pane).toHaveCount(0);
-  await capture("Hello world");
-  await expect(pane.getByRole("textbox")).toHaveValue("Hello world");
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await savePassage();
   // Typing in the middle keeps the cursor there.
-  await pane.getByRole("textbox").press("ControlOrMeta+ArrowLeft");
+  await pane.getByRole("textbox").press("ControlOrMeta+ArrowUp");
   await page.keyboard.type("Oh, ");
-  await expect(pane.getByRole("textbox")).toHaveValue("Oh, Hello world");
-  await expect.poll(async () => (await workspace(octave)).ideas.notes.map(({ text }) => text)).toEqual(["Oh, Hello world"]);
+  await expect(pane.getByRole("textbox")).toHaveValue(`Oh, ${wholeReply}`);
+  await expect.poll(async () => (await workspace(octave)).ideas.notes.filter(({ isRemoved }) => !isRemoved).map(({ text }) => text)).toEqual([`Oh, ${wholeReply}`]);
   await octave.quit();
+});
+
+test("the quick idea keeps one draft for each project, and saves only on submit", async ({ lab }) => {
+  const octave = await lab.open("quick");
+  const { page } = octave;
+  const modal = page.getByRole("dialog", { name: "New idea" });
+  const text = modal.getByRole("textbox");
+  const project = modal.getByRole("combobox", { name: "Project" });
+  const save = page.locator(".idea-tools").getByRole("button", { name: "Save idea" });
+  const closed = () => expect(page.locator("dialog")).toHaveCount(0);
+  const saved = async () => (await workspace(octave)).ideas.notes.filter(({ isRemoved }) => !isRemoved).map(({ text, projectId, sources }) => ({ text, projectId, sources }));
+  const choose = async (name: string) => {
+    await project.click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  await resize(octave, 1280, 800);
+  await openDiagnostics(octave);
+  await octave.message.fill("And keep the failed checks at the top, because");
+
+  await test.step("it opens over a half-written message, without the selected words", async () => {
+    await octave.message.evaluate((field: any) => field.setSelectionRange(4, 8));
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(text).toBeFocused();
+    await expect(text).toHaveValue("");
+    await expect(project).toHaveText("Octave");
+    await expect(modal.getByRole("button", { name: "Save idea" })).toBeDisabled();
+    await expect(modal).toHaveCSS("opacity", "1");
+    await shot(octave, "quick-idea-empty");
+    const box = (await modal.boundingBox())!;
+    const height = await page.evaluate(() => (globalThis as any).innerHeight as number);
+    expect(box.width).toBe(520);
+    expect(box.y).toBeCloseTo(height * 0.16, 0);
+    expect(await text.evaluate((field: any) => { const { outlineStyle, borderTopWidth } = (globalThis as any).getComputedStyle(field); return [outlineStyle, borderTopWidth]; })).toEqual(["none", "0px"]);
+    expect(await modal.evaluate((dialog: any) => (globalThis as any).getComputedStyle(dialog, "::backdrop").backgroundColor)).toBe("rgba(22, 21, 49, 0.26)");
+    await page.keyboard.press("Tab");
+    await expect(modal.getByRole("button", { name: "Close" })).toBeFocused();
+    await expect(modal.getByRole("button", { name: "Close" })).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await page.keyboard.type("   ");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(modal).toBeVisible();
+    await page.keyboard.press("Escape");
+    await closed();
+    await expect(save.getByText("Draft")).toHaveCount(0);
+    await expect(octave.message).toHaveValue("And keep the failed checks at the top, because");
+    await expect(octave.message).toBeFocused();
+    expect(await octave.message.evaluate((field: any) => [field.selectionStart, field.selectionEnd])).toEqual([4, 8]);
+    expect(await saved()).toEqual([]);
+  });
+
+  await test.step("every way to close keeps the draft for the whole project", async () => {
+    await save.click();
+    await page.keyboard.type("Group checks by result");
+    await expect(modal.getByRole("status")).toHaveText("Esc keeps your draft");
+    await shot(octave, "quick-idea-draft");
+    await page.keyboard.press("Escape");
+    await closed();
+    await expect(save.getByText("Draft")).toBeVisible();
+    await expect(page.getByText("Saved to Ideas")).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await shot(octave, "quick-idea-draft-sign");
+    for (const close of [() => modal.getByRole("button", { name: "Close" }).click(), () => page.mouse.click(20, 700)]) {
+      await page.keyboard.press("ControlOrMeta+i");
+      await expect(text).toHaveValue("Group checks by result");
+      await close();
+      await closed();
+    }
+    expect(await saved()).toEqual([]);
+    await octave.row("Octave", "Agent diagnostics").click();
+    await page.keyboard.press("ControlOrMeta+n");
+    await page.getByRole("dialog", { name: "New discussion" }).getByLabel("First message").fill("Another discussion");
+    await page.keyboard.press("ControlOrMeta+i");
+    // In this dialog, the key still changes the mode.
+    await expect(page.getByLabel("Implementation goal")).toBeVisible();
+    await expect(modal).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+i");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await closed();
+    await expect(page.locator(".conversation > header")).toContainText("Another discussion");
+    await expect(save.getByText("Draft")).toBeVisible();
+    await octave.row("OES", "Passenger types").click();
+    await expect(save.getByText("Draft")).toHaveCount(0);
+  });
+
+  await test.step("another project shows its own draft, and the idea goes only there", async () => {
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(project).toHaveText("OES");
+    await expect(text).toHaveValue("");
+    await page.keyboard.type("Fares by day");
+    await choose("Octave");
+    await expect(text).toHaveValue("Group checks by result");
+    await choose("OES");
+    await expect(text).toHaveValue("Fares by day");
+    await choose("Octave");
+    await modal.getByRole("button", { name: "Save idea" }).click();
+    await closed();
+    expect(await saved()).toEqual([{ text: "Group checks by result", projectId: fixtureIds.octave, sources: [] }]);
+    await expect(page.getByText("Saved to Ideas in Octave.")).toBeVisible();
+    await expect(save.getByText("Draft")).toBeVisible();
+    await expect(button(octave, "Linked idea")).toHaveCount(0);
+    await button(octave, "Open").click();
+    await expect(page.locator(".ideas .home")).toHaveText("Octave");
+    await expect(note(octave)).toHaveValue("Group checks by result");
+  });
+
+  await test.step("on the Ideas page, the key starts an idea in the list", async () => {
+    await expect(button(octave, "New idea")).toHaveAttribute("aria-keyshortcuts", /\+I$/);
+    await page.keyboard.press("ControlOrMeta+Shift+n");
+    await expect(note(octave)).toHaveValue("Group checks by result");
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(note(octave)).toHaveValue("");
+    await expect(note(octave)).toBeFocused();
+    await expect(modal).toHaveCount(0);
+    await shot(octave, "quick-idea-ideas-page");
+  });
+
+  await test.step("outside of discussions, the line appears briefly at the bottom", async () => {
+    await page.locator(".project-link", { hasText: "OES" }).click();
+    const heading = page.locator("main");
+    await expect(heading).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+i");
+    await expect(project).toHaveText("OES");
+    await expect(text).toHaveValue("Fares by day");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await closed();
+    const line = page.locator(".idea-notice");
+    await expect(line).toContainText("Saved to Ideas.");
+    await shot(octave, "quick-idea-outside");
+    await line.getByRole("button", { name: "Undo" }).hover();
+    await page.waitForTimeout(7000);
+    await expect(line).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(line).toHaveCount(0, { timeout: 9000 });
+    expect((await saved()).map(({ text }) => text)).toEqual(["Group checks by result", "Fares by day"]);
+  });
+
+  await octave.row("OES", "Passenger types").click();
+  await page.keyboard.press("ControlOrMeta+i");
+  await page.keyboard.type("After a restart");
+  await page.keyboard.press("Escape");
+  await closed();
+  await octave.quit();
+
+  const again = await lab.open("quick");
+  await again.row("OES", "Passenger types").click();
+  await expect(again.page.locator(".idea-tools b")).toHaveText("Draft");
+  await again.page.keyboard.press("ControlOrMeta+i");
+  const field = again.page.getByRole("dialog", { name: "New idea" }).getByRole("textbox");
+  await expect(field).toHaveValue("After a restart");
+  expect(await field.evaluate((element: any) => element.selectionStart)).toBe(15);
+  await field.fill("");
+  await again.page.keyboard.press("Escape");
+  await expect(again.page.locator(".idea-tools b")).toHaveCount(0);
+  await again.quit();
 });
 
 test("a jump that did not happen does not move the discussion later", async ({ lab }) => {

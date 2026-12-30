@@ -2,7 +2,7 @@ import type { WorkspaceData } from "../workspace-state.ts";
 import { ideaTitle, matchesSearch, type Idea, type Project } from "@octave/contracts";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
-import { ariaKeys, label } from "../shortcuts.ts";
+import { ariaKeys, label, newIdeaKey } from "../shortcuts.ts";
 import { useShortcuts } from "../ui/keys.ts";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { notesOf, pendingOf, type IdeasPlace } from "./ideas-state.ts";
@@ -12,8 +12,6 @@ import { NoteEditor } from "./note-editor.tsx";
 import { firstView, newId, readPosition, restorePosition, type IdeasTab } from "./page-view.ts";
 import { useWrittenNote } from "./written-notes.ts";
 import type { IdeasControl } from "./use-ideas.ts";
-
-const newIdea = { key: "n", mod: true, shift: true };
 
 interface IdeasViewProps {
   project: Project;
@@ -41,7 +39,7 @@ export function IdeasView({ project, place, workspace, control, coreStopped, pro
   const [tab, setTab] = useState<IdeasTab>(first.tab);
   const [savedId, setSavedId] = useState<string>();
   const savedRow = useRef<HTMLButtonElement>(null);
-  useShortcuts("workspace", [{ ...newIdea, editing: true, disabled: coreStopped, run: create }]);
+  useShortcuts("workspace", [{ ...newIdeaKey, editing: true, disabled: coreStopped, run: create }]);
   useLayoutEffect(() => {
     if (!savedId) return;
     savedRow.current?.focus();
@@ -170,8 +168,8 @@ export function IdeasView({ project, place, workspace, control, coreStopped, pro
         <section className="idea-list" aria-label="Notes">
           <div className="idea-list-top">
             <h1>Ideas</h1>
-            <button className="primary" aria-keyshortcuts={ariaKeys(newIdea)} disabled={coreStopped} onClick={create}>
-              <Icon name="plus" /> New idea <kbd aria-hidden>{label(newIdea)}</kbd>
+            <button className="primary" aria-keyshortcuts={ariaKeys(newIdeaKey)} disabled={coreStopped} onClick={create}>
+              <Icon name="plus" /> New idea <kbd aria-hidden>{label(newIdeaKey)}</kbd>
             </button>
           </div>
           <div className="idea-filters">

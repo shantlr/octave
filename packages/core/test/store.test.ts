@@ -88,6 +88,23 @@ test("a database of main before the runners gets their tables", () => {
   database.close();
 });
 
+test("unsent prompts stay when ideas get a draft", () => {
+  const before = migrations.findIndex((sql) => sql.includes("new_prompt_drafts"));
+  const old = new Store(path, migrations.slice(0, before));
+  old.addProject(project, 0);
+  old.addDiscussion(discussion);
+  const places = [{ type: "discussion", projectId: "p" }, { type: "quick-fix", projectId: "p", discussionId: null }, { type: "quick-fix", projectId: "p", discussionId: "d" }] as const;
+  places.forEach((place, index) => old.savePrompt(place, `Text ${index}`));
+  old.close();
+  const store = new Store(path);
+  expect(places.map((place) => store.prompt(place))).toEqual(["Text 0", "Text 1", "Text 2"]);
+  const idea = { type: "idea", projectId: "p" } as const;
+  store.savePrompt(idea, "Earlier");
+  store.savePrompt(idea, "Idea");
+  expect(store.prompt(idea)).toBe("Idea");
+  store.close();
+});
+
 test("only migrations that are new to a database run", () => {
   createStore().close();
   const next = [...migrations, "ALTER TABLE discussions ADD COLUMN remark TEXT"];

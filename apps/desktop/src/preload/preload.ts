@@ -82,6 +82,7 @@ const bridge: OctaveBridge = {
   },
   ideas: {
     save: (ideaId, projectId, text, source) => send({ type: "idea.save", ideaId, projectId, text, source }),
+    capture: (ideaId, projectId, text) => send({ type: "idea.capture", ideaId, projectId, text }),
     remove: (ideaId) => send({ type: "idea.remove", ideaId }),
     restore: (ideaId) => send({ type: "idea.restore", ideaId }),
     start: (discussionId, projectId, ideaIds) => send({ type: "idea.start", discussionId, projectId, ideaIds }),

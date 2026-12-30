@@ -27,6 +27,8 @@ export class Ideas {
     switch (command.type) {
       case "idea.save":
         return this.#save(command);
+      case "idea.capture":
+        return this.#capture(command);
       case "idea.remove":
       case "idea.restore": {
         const { ideaId } = command;
@@ -82,6 +84,22 @@ export class Ideas {
       const sources = source ? [source] : [];
       this.#ideas.add(newIdea({ id: ideaId, projectId, text, sources }));
       return [this.#changed(ideaId), ...this.#settle(ideaId, projectId, sources)];
+    });
+  }
+
+  /** The note and its empty draft are saved together, so a crash can neither lose the words nor offer them twice. */
+  #capture({ ideaId, projectId, text }: Extract<IdeasCommand, { type: "idea.capture" }>): IdeasResults["idea.capture"] {
+    const { store, accept } = this.#options;
+    if (!store.findProject(projectId)) return { status: "rejected", reason: "unknown-project" };
+    if (text.trim() === "") return { status: "rejected", reason: "empty-idea" };
+    const existing = this.#ideas.find(ideaId);
+    if (existing && existing.projectId !== projectId) return { status: "rejected", reason: "unknown-idea" };
+    return accept(() => {
+      // The answer to an earlier try got lost.
+      if (existing) this.#ideas.setText(ideaId, text);
+      else this.#ideas.add(newIdea({ id: ideaId, projectId, text, sources: [] }));
+      store.clearSubmittedPrompt({ place: { type: "idea", projectId }, text });
+      return [this.#changed(ideaId)];
     });
   }
 

@@ -9,10 +9,10 @@ test("finishing waits for edits made during a retry and reports their failure", 
   const retry = Promise.withResolvers<{ status: string }>();
   const save = vi.fn().mockRejectedValue(new Error("Offline")).mockRejectedValueOnce(new Error("Offline")).mockReturnValueOnce(retry.promise);
   vi.stubGlobal("window", { octave: { ideas: { save } } });
-  await writeNote("note", "project", "First", null, true);
+  await writeNote("note", "project", "First", true);
   const finishing = ensureSaved("note");
   await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-  await writeNote("note", "project", "Last", null, true);
+  await writeNote("note", "project", "Last", true);
   retry.resolve({ status: "accepted" });
   expect(await finishing).toBe(false);
   expect(hasUnsavedWords("note")).toBe(true);
@@ -52,7 +52,7 @@ function fakeIdeas() {
   return { calls, texts: () => [...kept.values()].filter(({ isRemoved }) => !isRemoved).map(({ text }) => text) };
 }
 
-const writeNew = (id: string, text: string) => void writeNote(id, "project", text, null, false, true);
+const writeNew = (id: string, text: string) => void writeNote(id, "project", text, false, true);
 
 test("a new idea without words never reaches the core", () => {
   const { calls } = fakeIdeas();
@@ -109,7 +109,7 @@ test("replacement words bring the same idea back, also when it was left before t
   await vi.waitFor(() => expect(calls).toHaveLength(2));
   writeNew("again", "Balcony");
   leaveNote("again");
-  void writeNote("again", "project", "Balcony plants", null, true);
+  void writeNote("again", "project", "Balcony plants", true);
   for (let index = 1; index < 4; index += 1) {
     await vi.waitFor(() => expect(calls.length).toBeGreaterThan(index));
     await calls[index]!.answer();
@@ -123,7 +123,7 @@ test("a reopened idea may be emptied", async () => {
   writeNew("reopened", "Garden");
   await calls[0]!.answer();
   leaveNote("reopened");
-  void writeNote("reopened", "project", "", null, true);
+  void writeNote("reopened", "project", "", true);
   await vi.waitFor(() => expect(calls).toHaveLength(2));
   await calls[1]!.answer();
   leaveNote("reopened");
@@ -148,7 +148,7 @@ test("a retry never discards a saved idea that was emptied later", async () => {
   writeNew("emptied", "Garden");
   await calls[0]!.answer();
   leaveNote("emptied");
-  void writeNote("emptied", "project", "", null, true);
+  void writeNote("emptied", "project", "", true);
   await vi.waitFor(() => expect(calls).toHaveLength(2));
   await calls[1]!.answer(false);
   const retry = ensureSaved("emptied");

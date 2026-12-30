@@ -17,7 +17,7 @@ const kept = (view: Partial<PageView> = {}): PageView => ({ place, tab: "inbox",
 async function type(id: string, text: string, isWorking = true) {
   const answer = async () => ({ status: isWorking ? "accepted" : "rejected" });
   vi.stubGlobal("window", { octave: { ideas: { save: answer, remove: answer, restore: answer } } });
-  await writeNote(id, "garden", text, null, false, true);
+  await writeNote(id, "garden", text, false, true);
   await Promise.resolve();
 }
 
