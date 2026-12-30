@@ -66,7 +66,8 @@ function layers(target: Element) {
   return stack;
 }
 
-const editing = "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=combobox], [role=listbox]";
+// A closed list is only a button. It keeps the letters that it searches with.
+const editing = "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=combobox]:not(button[aria-expanded=false]), [role=listbox]";
 const navigation = /^(Enter| |Tab|Arrow\w+|Home|End|PageUp|PageDown)$/;
 
 /** The programs in a terminal and the page in a frame need their keys. A key on the frame itself was passed on for its page. */

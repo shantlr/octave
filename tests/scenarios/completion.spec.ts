@@ -132,7 +132,10 @@ test("resize the review, cancel, then commit and merge the first edits", async (
   await expect.poll(async () => (await pane.boundingBox())!.width).toBe(smaller + 16);
   await button(page, "Direct local merge").click();
   const merge = button(page, "Merge into main");
-  await merge.click();
+  await expect(merge).toBeEnabled();
+  // The button that was clicked is gone, and the review still has the focus.
+  await expect(pane).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+Shift+M");
   const dialog = page.getByRole("dialog", { name: "Commit and merge" });
   await expect(dialog).toContainText("src/price.ts");
   await expect(button(page, "Cancel")).toBeFocused();
@@ -637,7 +640,8 @@ test("a conflict goes back to the agent, and a cleanup that cannot finish waits 
   let review = await openReview(octave);
 
   await test.step("asking for resolution sends immediately and preserves the draft", async () => {
-    await expect(completion(review)).toContainText("main and this branch changed the same places. Nothing was merged. src/price.ts");
+    await expect(completion(review)).toContainText("1 file conflicts with main");
+    await expect(completion(review)).toContainText("Nothing was merged.");
     await expect(button(review, "Merge into main")).toBeDisabled();
     await shot(review, "10-conflict");
     await octave.message.fill("For later");
@@ -837,7 +841,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   git(shop, "commit", "--quiet", "--message", "My own work");
   await expect(completion(review)).toContainText("main advanced by 1 commit");
   await button(review, "Direct local merge").click();
-  await expect(button(review, "Squash and merge…")).toBeEnabled();
+  await expect(button(review, "Squash and merge into main")).toBeEnabled();
 
   await octave.message.fill("One more line, please");
   await octave.message.press("ControlOrMeta+Enter");
@@ -847,7 +851,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await button(review, "Merge result").click();
   await expect(review.getByRole("checkbox", { name: "Remove the worktree after a merge" })).toBeChecked();
   const before = head(shop);
-  await button(review, "Squash and merge…").click();
+  await button(review, "Squash and merge into main").click();
   await expect(squashDialog(page).getByRole("textbox", { name: "Commit message" })).toHaveValue("Add the currency");
   await button(squashDialog(page), "Squash into main").click();
   await expect(completion(review)).toContainText("The worktree was removed.");
@@ -973,7 +977,7 @@ test("62 uncommitted files fit in one row and disclose their details", async ({ 
   const toggle = button(page, "62 files with uncommitted changes");
   const ask = button(page, "Ask agent to commit");
   const notice = completion(page).locator(".uncommitted");
-  const details = notice.locator(".commit-details");
+  const details = notice.locator(".notice-files");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(details).toBeHidden();
   const resize = (width: number) => page.locator(".review-pane").evaluate((pane, size) => {
@@ -1005,6 +1009,289 @@ test("62 uncommitted files fit in one row and disclose their details", async ({ 
   await toggle.press("Enter");
   await expect(details).toBeHidden();
   await expect(ask).toBeEnabled();
+});
+
+/** Seven files changed on both sides, six of them with the same name. The review is open. */
+async function openConflict(lab: Lab, agents: StandInAgents) {
+  const root = createShop(lab);
+  const folders = ["account", "basket", "catalog", "checkout", "delivery", "search/filters/with/a/long/path/for/one/list"];
+  const pages = (text: string) => Object.fromEntries([...folders.map((folder) => `src/${folder}/index.ts`), "src/price.ts"].map((path) => [path, `export const label = "${text}";\n`]));
+  commit(root, pages("start"));
+  const octave = await open(lab, agents, root, "squash");
+  const { page } = octave;
+  await openQuickFix(octave, "Rename the labels");
+  await startImplementation(page);
+  const { folder } = await work(agents, "Rename the labels", (checkout) => void commit(checkout, pages("ours")));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const long = "release/a-destination-with-a-name-that-is-much-longer-than-the-pane-has-room-for";
+  git(root, "switch", "--quiet", "--create", long);
+  commit(root, pages("theirs"));
+  git(root, "switch", "--quiet", "main");
+  commit(root, pages("theirs"));
+  await openReview(octave);
+
+  const pane = page.locator(".review-pane");
+  const notice = completion(page).locator(".file-notice");
+  const row = notice.locator(".notice-row");
+  const list = notice.locator(".notice-files");
+  const toggle = page.getByRole("button", { name: /^7 files conflict with / });
+  const ask = button(page, "Ask agent to resolve conflicts");
+  const merge = button(page, "Squash and merge into main");
+  const resize = async (width: number) => {
+    await pane.evaluate((element, size) => Object.assign(element.style, { position: "fixed", inset: "0 0 0 auto", width: size + "px", maxWidth: "none" }), width);
+    await expect(pane).toHaveCSS("width", `${width}px`);
+  };
+  const capture = async (name: string) => {
+    await page.mouse.move(2, 2);
+    await pane.screenshot({ path: `test-reports/screenshots/conflict-${name}.png`, animations: "disabled" });
+  };
+  /** One row that does not move, with everything inside of the pane. */
+  const expectFits = async (width: number) => {
+    await resize(width);
+    expect((await row.boundingBox())!.height).toBe(46);
+    await expect(ask).toBeInViewport({ ratio: 1 });
+    await expect(completion(page).locator(".merge-row .primary")).toBeInViewport({ ratio: 1 });
+    expect(await completion(page).evaluate((bar) => [bar, ...bar.querySelectorAll(".notice-row, .merge-row, .ask-agent, .notice-paths")].filter((part) => part.scrollWidth > part.clientWidth).map((part) => part.className))).toEqual([]);
+    const [count, action] = [(await toggle.boundingBox())!, (await ask.boundingBox())!];
+    expect(count.x + count.width).toBeLessThanOrEqual(action.x);
+    expect(count.width).toBeGreaterThan(40);
+  };
+  await expect(toggle).toBeVisible();
+  return { root, folder, long, pages, octave, page, pane, notice, row, list, toggle, ask, merge, resize, capture, expectFits };
+}
+
+test("conflicts stay on one row beside the agent button, and their paths open below it", async ({ lab, agents }) => {
+  test.setTimeout(120_000);
+  const { long, octave, page, pane, notice, row, list, toggle, ask, resize, capture, expectFits } = await openConflict(lab, agents);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  await test.step("the row keeps its height at every width, also with a long destination", async () => {
+    for (const width of [770, 490, 430, 360, 280]) {
+      await expectFits(width);
+      await expect(completion(page).locator(".merge-row .primary")).toHaveText(/^Squash/);
+      await capture(String(width));
+    }
+    await resize(490);
+    await toggle.click();
+    await expect(list).toBeVisible();
+    await expect(list.locator("code")).toHaveCount(7);
+    await expect(list).toContainText("Nothing was merged into main.");
+    await expect(list).toContainText("src/account/index.ts");
+    await expect(list).toContainText("src/basket/index.ts");
+    await expectFits(280);
+    await capture("open-280");
+    await resize(490);
+    await capture("open-490");
+    await resize(770);
+    await capture("open-770");
+    await toggle.click();
+    await expect(list).toBeHidden();
+    await choose(page, "Destination", long);
+    await expect(page.getByRole("button", { name: `7 files conflict with ${long}. Nothing was merged.` })).toBeVisible();
+    for (const width of [770, 490, 360, 280]) await expectFits(width);
+    await resize(770);
+    await capture("long-branch-770");
+    await choose(page, "Destination", "main");
+    await expect(page.getByRole("button", { name: "7 files conflict with main. Nothing was merged." })).toBeVisible();
+  });
+
+  await test.step("the whole row is the target, and the paths are not", async () => {
+    await resize(770);
+    const background = () => row.evaluate((element) => element.ownerDocument.defaultView.getComputedStyle(element).backgroundColor);
+    const resting = "rgba(0, 0, 0, 0)";
+    await page.mouse.move(2, 2);
+    await expect.poll(background).toBe(resting);
+    await ask.hover();
+    await expect.poll(background).toBe("rgba(168, 70, 18, 0.06)");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const box = (await row.boundingBox())!;
+    expect(box.width).toBe((await notice.boundingBox())!.width);
+    // Between the words and the button, and at the very edge.
+    await page.mouse.move(box.x + 2, box.y + 2);
+    await page.mouse.down();
+    await expect.poll(background).toBe("rgba(168, 70, 18, 0.11)");
+    await pane.screenshot({ path: "test-reports/screenshots/conflict-pressed.png" });
+    await page.mouse.up();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(() => list.evaluate((element) => element.getAnimations().length)).toBe(0);
+    await list.locator("code").first().hover();
+    await expect.poll(background).toBe(resting);
+    await toggle.press("Enter");
+    await expect(list).toBeHidden();
+    await page.mouse.move(2, 2);
+    await pane.screenshot({ path: "test-reports/screenshots/conflict-focus.png", animations: "disabled" });
+  });
+
+  await test.step("the list turns around on its way without a jump, and the row stands still", async () => {
+    const seen = await list.evaluate(async (element) => {
+      const view = element.ownerDocument.defaultView;
+      const frame = () => new Promise((resolve) => view.requestAnimationFrame(resolve));
+      const button = element.parentElement.querySelector(".file-count");
+      const line = element.parentElement.querySelector(".notice-row");
+      const heights: number[] = [];
+      const rows = new Set<string>();
+      const look = () => {
+        heights.push(element.getBoundingClientRect().height);
+        const { y, height } = line.getBoundingClientRect();
+        rows.add(`${y} ${height}`);
+      };
+      const motion = () => element.getAnimations().find(({ transitionProperty }: { transitionProperty: string }) => transitionProperty === "grid-template-rows")!;
+      button.click();
+      await frame();
+      const opening = motion();
+      opening.pause();
+      opening.currentTime = 60;
+      look();
+      button.click();
+      const closing = motion();
+      closing.pause();
+      look();
+      closing.play();
+      while (element.getAnimations().length) {
+        await frame();
+        look();
+      }
+      return { heights, rows: [...rows] };
+    });
+    expect(seen.rows).toHaveLength(1);
+    expect(seen.heights[0]).toBeGreaterThan(20);
+    expect(Math.abs(seen.heights[1]! - seen.heights[0]!)).toBeLessThan(2);
+    expect(seen.heights.slice(1)).toEqual(seen.heights.slice(1).toSorted((a, b) => b - a));
+    expect(seen.heights.at(-1)).toBe(0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await toggle.click();
+    expect(await list.evaluate((element) => element.getAnimations().length)).toBe(0);
+    await expect(list).toBeVisible();
+    await toggle.click();
+    await expect(list).toBeHidden();
+  });
+
+  await octave.quit();
+});
+
+test("the keys of the review press its buttons, once and only there", async ({ lab, agents }) => {
+  test.setTimeout(120_000);
+  const { root, folder, pages, octave, page, pane, notice, row, toggle, ask, merge, resize, capture, expectFits } = await openConflict(lab, agents);
+  // Counts what the keys press.
+  await page.evaluate(`window.presses = []; document.addEventListener("click", ({ target, detail }) => { const button = target.closest("[data-shortcut]"); if (button && !detail) presses.push(button.dataset.shortcut); }, true)`);
+  const presses = () => page.evaluate<string[]>("presses.splice(0)");
+  const askKeys = "ControlOrMeta+Shift+C";
+  const mergeKeys = "ControlOrMeta+Shift+M";
+  const dialog = squashDialog(page);
+
+  await test.step("the keys work from anywhere in the review, only there, and not for what is turned off", async () => {
+    await expect(ask).toHaveAttribute("aria-keyshortcuts", process.platform === "darwin" ? "Meta+Shift+C" : "Control+Shift+C");
+    await expect(ask.locator("kbd")).toHaveText(process.platform === "darwin" ? "⇧⌘C" : "Ctrl+Shift+C");
+    await expect(merge.locator("kbd")).toHaveText(process.platform === "darwin" ? "⇧⌘M" : "Ctrl+Shift+M");
+    await octave.message.focus();
+    await page.keyboard.press(askKeys);
+    await page.keyboard.press(mergeKeys);
+    expect(await presses()).toEqual([]);
+    // On a part that takes no focus itself.
+    await completion(page).locator(".merge-row").click({ position: { x: 4, y: 4 } });
+    await expect(pane).toBeFocused();
+    await expect(merge).toBeDisabled();
+    await page.keyboard.press(mergeKeys);
+    await expect(dialog).toHaveCount(0);
+    expect(await presses()).toEqual([]);
+  });
+
+  await test.step("one press asks the agent once, and the review keeps the focus", async () => {
+    await toggle.focus();
+    const requests = () => agents.claudes.flatMap(({ received }) => received).filter(({ text }) => text.includes("Do not push or switch branches."));
+    await page.keyboard.down("ControlOrMeta");
+    await page.keyboard.down("Shift");
+    await page.keyboard.down("C");
+    await page.keyboard.down("C");
+    await page.keyboard.up("C");
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("ControlOrMeta");
+    expect(await presses()).toEqual(["C"]);
+    await work(agents, "Do not push or switch branches.", (checkout) => {
+      expect(() => git(checkout, "merge", "main")).toThrow();
+      commit(checkout, pages("both"), "Merge main");
+    });
+    expect(requests()).toHaveLength(1);
+    await expect(notice).toHaveCount(0);
+    await expect(pane).toBeFocused();
+    await page.keyboard.press(askKeys);
+    expect(await presses()).toEqual([]);
+  });
+
+  await test.step("a merge is still confirmed first, and an open dialog takes no keys", async () => {
+    await button(page, "Direct local merge").click();
+    await expect(merge).toBeEnabled();
+    const target = head(root);
+    // Right after the destination was chosen, too.
+    await field(page, "Destination").focus();
+    await page.keyboard.press(mergeKeys);
+    await expect(dialog).toBeVisible();
+    expect(await presses()).toEqual(["M"]);
+    await page.keyboard.press(mergeKeys);
+    await dialog.getByRole("textbox", { name: "Commit message" }).focus();
+    await page.keyboard.press(mergeKeys);
+    expect(await presses()).toEqual([]);
+    await button(dialog, "Cancel").click();
+    expect(head(root)).toBe(target);
+  });
+
+  await test.step("edits that are not committed have the same key", async () => {
+    write(folder, { "src/price.ts": "export const price = 5;\n" });
+    await expect(button(page, "1 file with uncommitted changes")).toBeVisible();
+    for (const width of [770, 490, 360, 280]) {
+      await resize(width);
+      expect((await row.boundingBox())!.height).toBe(40);
+      await expect(button(page, "Ask agent to commit")).toBeInViewport({ ratio: 1 });
+      await capture(`uncommitted-${width}`);
+    }
+    await field(page, "Destination").focus();
+    await page.keyboard.press(askKeys);
+    expect(await presses()).toEqual(["C"]);
+    await work(agents, (received) => received.includes("Commit the listed changes on "), (checkout) => void commit(checkout, {}, "Set the price"));
+    await expect(notice).toHaveCount(0);
+  });
+
+  await test.step("other systems show and take Control", async () => {
+    commit(root, pages("again"));
+    await expect(toggle).toBeVisible();
+    await page.addInitScript(`Object.defineProperty(navigator, "platform", { get: () => "Win32" })`);
+    await page.reload();
+    if (!(await completion(page).isVisible())) await openReview(octave);
+    await expect(ask.locator("kbd")).toHaveText("Ctrl+Shift+C");
+    await expect(ask).toHaveAttribute("aria-keyshortcuts", "Control+Shift+C");
+    for (const width of [770, 490, 360, 280]) {
+      await expectFits(width);
+      await capture(`control-${width}`);
+    }
+    await page.evaluate(`window.presses = []; document.addEventListener("click", ({ target, detail }) => { const button = target.closest("[data-shortcut]"); if (button && !detail) presses.push(button.dataset.shortcut); }, true)`);
+    await toggle.focus();
+    await page.keyboard.press("Meta+Shift+C");
+    expect(await presses()).toEqual([]);
+    await page.keyboard.press("Control+Shift+C");
+    expect(await presses()).toEqual(["C"]);
+    await expect(button(page, "Agent working")).toBeVisible();
+    const bar = completion(page).locator(".merge-row");
+    const expectBarFits = async (name: string) => {
+      for (const width of [770, 490, 360, 280]) {
+        await resize(width);
+        // The label of a regular merge folds away.
+        await expect.poll(() => bar.evaluate((element) => element.getAnimations({ subtree: true }).length)).toBe(0);
+        const boxes = await bar.evaluate((element) => [".branch-info svg", ".field", ".agent-info", ".primary"].map((part) => element.querySelector(part).getBoundingClientRect().toJSON() as { left: number; right: number }));
+        for (const [index, box] of boxes.slice(1).entries()) expect(boxes[index]!.right).toBeLessThanOrEqual(box.left);
+        await expect(bar.locator(".primary")).toBeInViewport({ ratio: 1 });
+        await capture(`${name}-${width}`);
+      }
+    };
+    await expectBarFits("working-squash");
+    await page.evaluate(async () => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      const { id, delivery } = (await bridge.getWorkspace()).repositories[0]!;
+      await bridge.completion.saveDelivery(id, { ...delivery!, method: "merge" });
+    });
+    await expect(button(page, "Merge into main")).toHaveText("Mergeinto mainCtrl+Shift+M");
+    await expectBarFits("working-merge");
+  });
+  await octave.quit();
 });
 
 /** Starts the work on one message, and leaves its end to the test. */
@@ -1233,7 +1520,7 @@ test("the first diff waits for the merge controls, and then stays where it is", 
     await expect(button(page, "Direct local merge")).toBeEnabled({ timeout: 1000 });
   }).toPass({ timeout: 40_000 });
   await button(page, "Direct local merge").click();
-  await expect(button(page, "Squash and merge…")).toBeVisible();
+  await expect(button(page, "Squash and merge into main")).toBeVisible();
   const close = () => button(page, "Close review").click().then(() => expect(page.locator(".review")).toHaveCount(0));
   await close();
 
@@ -1351,7 +1638,7 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
   await expect(octave.reply.last()).toHaveText("Done.");
   await openReview(octave);
   await button(page, "Direct local merge").click();
-  const opener = button(page, "Squash and merge…");
+  const opener = button(page, "Squash and merge into main");
   const dialog = squashDialog(page);
   const message = dialog.getByRole("textbox", { name: "Commit message" });
   const confirm = button(dialog, "Squash into main");
@@ -1580,7 +1867,7 @@ test("each repository keeps its own merge method, and edits without a commit joi
   await expect(octave.reply.last()).toHaveText("Done.");
   await openReview(octave);
   const target = head(root);
-  await button(page, "Squash and merge…").click();
+  await button(page, "Squash and merge into main").click();
   const dialog = squashDialog(page);
   await expect(dialog.getByRole("textbox", { name: "Commit message" })).toHaveValue("Raise the price");
   await expect(dialog).toContainText("Octave will commit the current contents of 1 file");

@@ -14,6 +14,7 @@ import { nameBase, repositoryProblems, viewNames } from "./review-text.ts";
 import { useCommentStates, useReviewState } from "./use-review.ts";
 import { useReviewNavigation } from "./use-review-navigation.ts";
 import { TurnScope } from "./turn-changes.tsx";
+import { reviewKeys } from "../shortcuts.ts";
 import { useWorkspaceStore } from "../workspace.ts";
 
 interface PaneProps {
@@ -42,8 +43,14 @@ export function ReviewPane(props: PaneProps) {
 
   useShortcuts("workspace", [{ key: "w", mod: true, editing: true, run: props.onClose }]);
 
+  // Always taken in here, so without a button to press they do nothing, and never reach what has the same key elsewhere.
+  useShortcuts(pane, Object.values(reviewKeys).map((shortcut) => ({
+    ...shortcut, run: () => pane.current?.querySelector<HTMLButtonElement>(`.completion [data-shortcut="${shortcut.key}"]`)?.click(),
+  })));
+
   return (
-    <RightPane ref={pane} className="review-pane" label="Review code" resizeLabel="Resize review" initialWidth={props.initialWidth} limits={{ min: 360, max: 4096 }} onWidth={async (next) => props.onWidth(next)} onClose={props.onClose}>
+    // It takes the focus on a click beside its controls, so its keys work from anywhere in it.
+    <RightPane ref={pane} tabIndex={-1} className="review-pane" label="Review code" resizeLabel="Resize review" initialWidth={props.initialWidth} limits={{ min: 360, max: 4096 }} onWidth={async (next) => props.onWidth(next)} onClose={props.onClose}>
       <button className="quiet close-review" aria-label="Close review" title="Close review (Esc)" onClick={props.onClose}><Icon name="close" /></button>
       {review && narrow !== undefined ? (
         <Review {...props} review={review} reload={reload} isStopped={isStopped} narrow={narrow} />

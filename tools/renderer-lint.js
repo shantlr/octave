@@ -12,7 +12,7 @@ export const submitsNothing = {
   "app.tsx": ["Create your first project", "Show projects"],
   "brief/destination.tsx": ["change({ kind: value })"],
   "brief/feature-merge.tsx": ["setIsAsking(true)"],
-  "completion/completion-bar.tsx": ["Squash and merge…", "Merge<span>into {name}</span>"],
+  "completion/completion-bar.tsx": ["Squash<kbd", "Merge<span>into {name}</span>"],
   "completion/outcome.tsx": ["Check again", "Retry cleanup"],
   "conversation/message-thread.tsx": ["Allow once", "Allow for session"],
   "conversation/pane-button.tsx": ["header-action pane-button"],

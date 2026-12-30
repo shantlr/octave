@@ -1,12 +1,14 @@
 import { recordMerge, resolveConflict, explainResolution } from "./conflicts.ts";
 import { branchNameOf, type CompletionResults, type MergePreview } from "@octave/contracts";
 import { Checkbox, Icon } from "../controls.tsx";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { ariaKeys, label, reviewKeys } from "../shortcuts.ts";
 import { CommitConfirmation } from "./commit-confirmation.tsx";
 import { SquashConfirmation } from "./squash-confirmation.tsx";
 import { forgetEdit } from "./squash-message.ts";
 import { Select } from "../select.tsx";
 import { mergeRules, type Confirmation } from "./completion-rules.ts";
+import { AskAgent, ConflictNotice, UncommittedNotice } from "./file-notice.tsx";
 import { Names } from "./outcome.tsx";
 
 /** `launch`: everything since the start, with edits that are not committed. `result`: what the destination would get, or got. */
@@ -25,6 +27,8 @@ interface CompletionBarProps {
 }
 
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`;
+
+const mergeKey = { "data-shortcut": reviewKeys.merge.key, "aria-keyshortcuts": ariaKeys(reviewKeys.merge) };
 
 /** Below the header of a review: where the work goes, what is in the way, and the one button that merges. The discussion beside it says what became of a merge. */
 export function CompletionBar({ discussionId, preview, head, source, disabled, onSource, onReport, onChanged }: CompletionBarProps) {
@@ -79,9 +83,8 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   );
 
   const askCommit = uncommitted && (
-    <button
-      type="button"
-      className="outline"
+    <AskAgent
+      labels={["Ask agent to commit", "Ask to commit", "Ask to commit"]}
       disabled={isOff}
       onClick={() =>
         void send(
@@ -89,13 +92,19 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           (answer) => (answer?.status === "accepted" ? "The agent was asked to commit these edits." : answer?.reason === "stale" ? "The edits have changed. Look at them again." : answer?.reason === "no-agent" ? "Choose an agent in the discussion first." : "The agent was not asked. Try again."),
         )
       }
-    >
-      Ask agent to commit
-    </button>
+    />
   );
 
+  const bar = useRef<HTMLElement>(null);
+  const hasFocus = useRef(false);
+  // A button that is turned off or goes away takes the focus with it. The review keeps it, so its keys go on working.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (hasFocus.current && (active === document.body || (bar.current!.contains(active) && active!.matches(":disabled")))) bar.current!.closest("aside")?.focus({ preventScroll: true });
+  });
+
   return (
-    <section className="completion" aria-label="Completion">
+    <section ref={bar} className="completion" aria-label="Completion" onFocus={() => (hasFocus.current = true)} onBlur={() => (hasFocus.current = false)}>
       <div className="merge-row">
         <span className="route">
           <span className="branch-info">
@@ -112,13 +121,13 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           </span>
         )}
         {showMerge && isSquash && (
-          <button type="button" className="primary" disabled={isOff || working || !confirmationNeeded} onClick={() => setConfirmation(confirmationNeeded)}>
-            Squash and merge…
+          <button type="button" className="primary" aria-label={`Squash and merge into ${name}`} title={`Squash and merge into ${name}`} {...mergeKey} disabled={isOff || working || !confirmationNeeded} onClick={() => setConfirmation(confirmationNeeded)}>
+            Squash<kbd aria-hidden>{label(reviewKeys.merge)}</kbd>
           </button>
         )}
         {showMerge && !isSquash && (
-          <button type="button" className="primary" aria-label={`Merge into ${name}`} disabled={isOff || working || (!direct && !confirmationNeeded)} onClick={() => direct ? merge(direct) : setConfirmation(confirmationNeeded)}>
-            Merge<span>into {name}</span>
+          <button type="button" className="primary" aria-label={`Merge into ${name}`} {...mergeKey} disabled={isOff || working || (!direct && !confirmationNeeded)} onClick={() => direct ? merge(direct) : setConfirmation(confirmationNeeded)}>
+            Merge<span>into {name}</span><kbd aria-hidden>{label(reviewKeys.merge)}</kbd>
           </button>
         )}
       </div>
@@ -173,6 +182,16 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
         <UncommittedNotice key={discussionId} files={blocked.files} total={blocked.count} checkout={checkout}>
           {askCommit}
         </UncommittedNotice>
+      ) : blocked?.code === "conflicts" ? (
+        <ConflictNotice key={`${discussionId} conflicts`} name={name} files={blocked.files} total={blocked.count}>
+          {conflict && (
+            <AskAgent
+              labels={["Ask agent to resolve conflicts", "Ask agent to resolve", "Ask agent"]}
+              disabled={isOff}
+              onClick={() => void send(() => resolveConflict(discussionId, conflict), explainResolution)}
+            />
+          )}
+        </ConflictNotice>
       ) : blocked && !working && (
         <div className={blocked.code === "checkout-busy" ? "completion-row blocked unfinished" : "completion-row blocked"}>
           <p>
@@ -235,53 +254,10 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
               {check?.sent ? "✓ Prompt sent" : check ? "Sending…" : "Ask agent to check"}
             </button>
           )}
-          {conflict && (
-            <button
-              type="button"
-              className="outline"
-              disabled={isOff}
-              onClick={() =>
-                void send(
-                  () => resolveConflict(discussionId, conflict),
-                  explainResolution,
-                )
-              }
-            >
-              Ask agent to resolve conflicts
-            </button>
-          )}
         </div>
       )}
       {!result && cleanup && <div className="completion-row">{cleanup}</div>}
     </section>
-  );
-}
-
-function UncommittedNotice({ files, total, checkout, children }: { files: readonly string[]; total: number; checkout: string | null; children: React.ReactNode }) {
-  const [expanded, setExpanded] = useState(false);
-  const details = useId();
-  const shown = files.slice(0, 5);
-  return (
-    <div className="blocked uncommitted">
-      <div className="completion-row">
-        <button type="button" className="file-count" aria-expanded={expanded} aria-controls={details} onClick={() => setExpanded(!expanded)}>
-          <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          {count(total, "file")} with uncommitted changes
-        </button>
-        {children}
-      </div>
-      <div className="commit-details" id={details} aria-hidden={!expanded}>
-        <div>
-          <div className="commit-paths">
-            {shown.map((file) => <div key={file}><code>{file}</code></div>)}
-            {total > shown.length && <div>and {total - shown.length} more</div>}
-            {checkout && <div className="manual-path">Commit by hand in <code>{checkout}</code></div>}
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }
 

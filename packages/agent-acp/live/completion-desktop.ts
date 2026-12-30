@@ -197,7 +197,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   // An edit that belongs to the work, a file that a tool left behind, and one that appears after the click.
   write(checkout, { [file]: `${readFileSync(join(checkout, file), "utf8")}export const ${word}Unit = "cm";\n`, [debug]: "DEBUG started\nDEBUG ended\n" });
   // Before the first merge method is chosen, the file count appears in the setup message.
-  await bar().getByText(/files (?:with uncommitted changes|have changes that are not committed)/).waitFor();
+  await bar().getByRole("button", { name: /files with uncommitted changes/ }).or(bar().getByText(/files have changes that are not committed/)).waitFor();
   await shoot(`${backendId}-uncommitted`);
   const beforeCommit = head(branch!);
   await converse(selection, "commit what the review names", async () => {
@@ -221,7 +221,7 @@ async function complete(selection: AgentSelection, word: "price" | "size") {
   git(shop, "add", "--all");
   git(shop, "commit", "--quiet", "--message", "Explain it");
   const target = head("main");
-  await says("changed the same places");
+  await bar().getByRole("button", { name: /conflicts? with main/ }).waitFor();
   await shoot(`${backendId}-conflict`);
   await converse(selection, "resolve the conflict", async () => {
     await button("Ask agent to resolve conflicts").click();
