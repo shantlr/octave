@@ -8,8 +8,10 @@ interface PaneButtonProps {
   name: string;
   description?: string;
   shortcut?: Shortcut;
-  icon: "brief" | "studio" | "knowledge" | "code" | "arrow";
-  isOpen?: boolean;
+  icon: "brief" | "studio" | "knowledge" | "code";
+  isOpen: boolean;
+  /** The main one of the header stands out, open or not. */
+  main?: boolean;
   disabled?: boolean;
   editing?: boolean;
   editingIn?: RefObject<HTMLElement | null>;
@@ -19,13 +21,13 @@ interface PaneButtonProps {
 }
 
 /** Only mounted, enabled actions handle their displayed key. */
-export function PaneButton({ name, description, shortcut, icon, isOpen, disabled = false, editing = false, editingIn, onToggle, ...rest }: PaneButtonProps) {
+export function PaneButton({ name, description, shortcut, icon, isOpen, main = false, disabled = false, editing = false, editingIn, onToggle, ...rest }: PaneButtonProps) {
   const binding = shortcut && { ...shortcut, disabled, run: () => onToggle("shortcut") };
   useShortcuts("workspace", binding ? [{ ...binding, editing }] : []);
   useShortcuts(editingIn ?? "workspace", binding && editingIn ? [{ ...binding, editing: true }] : []);
   const badge = shortcut && label(shortcut);
   return (
-    <button type="button" className={`${isOpen === undefined ? "primary" : "outline"} header-action pane-button`} aria-label={name} data-tip={badge ? `${name} ${badge}` : name} aria-pressed={isOpen} aria-description={description} aria-keyshortcuts={shortcut && ariaKeys(shortcut)} disabled={disabled} onClick={() => onToggle("button")} {...rest}>
+    <button type="button" className={`${main ? "primary" : "outline"} header-action pane-button`} aria-label={name} data-tip={badge ? `${name} ${badge}` : name} aria-pressed={isOpen} aria-description={description} aria-keyshortcuts={shortcut && ariaKeys(shortcut)} disabled={disabled} onClick={() => onToggle("button")} {...rest}>
       <Icon name={icon} />
       <span>{name}</span>
       {badge && <kbd aria-hidden>{badge}</kbd>}

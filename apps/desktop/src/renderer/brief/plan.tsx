@@ -169,7 +169,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
       {!feature && <span className="push"/>}
       {isPlanning ? <SubmitButton anywhere disabled={disabled || !destination.canSave} onClick={() => void destination.save()}>{destination.saving ? "Saving…" : "Save destination"}</SubmitButton> : <>
         {canPlan && <button className="outline" disabled={busy} onClick={() => selection.setState({ [id]: destinationPage })}>Plan destination</button>}
-        {!run && !isUnsettled && <SubmitButton anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} onClick={() => void approve()}>Handoff</SubmitButton>}
+        {!run && !isUnsettled && <SubmitButton className="outline" anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} onClick={() => void approve()}>Review handoff</SubmitButton>}
       </>}
     </footer>}
   </div>;

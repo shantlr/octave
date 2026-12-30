@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { emptyBrief, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { openHandoff } from "../support/handoff.ts";
 import { paneSettled } from "../support/right-pane.ts";
 
 type Window = { octave: OctaveBridge };
@@ -101,6 +102,12 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await toggle(octave).click();
     await expect(pane(octave)).toContainText("No brief yet");
     await expect(inPane(octave, /Review handoff/)).toHaveCount(0);
+    await expect(pane(octave)).toContainText("Add a goal");
+    // The agent can still draft one in Handoff.
+    await inPane(octave, /Draft handoff/).click();
+    await expect(octave.page.getByRole("dialog", { name: "Handoff" }).getByRole("button", { name: /^Generate handoff/ })).toBeVisible();
+    await octave.page.keyboard.press("Escape");
+    await expect(octave.page.locator("dialog")).toHaveCount(0);
     await octave.screenshot("brief-1-empty");
     await inPane(octave, "Close brief").click();
   });
@@ -217,7 +224,7 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
       await saveDecision({ id: "decision-tree", discussionId, sourceEntryId: null, text: "The divider is the drag target", rationale: "The tree stays compact", status: "active" });
     }, fixtureIds.diagnostics);
     await expect(pane(octave).getByRole("region", { name: "Decisions" })).toContainText("The divider is the drag target · The tree stays compact");
-    await expect(pane(octave)).toContainText("1 design included");
+    await expect(pane(octave)).toContainText("1 open question");
     await octave.screenshot("brief-14-design");
     await inPane(octave, /Review file tree/).click();
     await expect(octave.page.getByRole("complementary", { name: "Design Studio" })).toContainText("Review file tree");
@@ -303,6 +310,110 @@ test("a reply that writes the brief shows the skill beside the others, and one t
   await octave.quit();
 });
 
+test("Handoff opens from the brief, and the brief is there again afterwards", async ({ lab }) => {
+  const octave = await lab.open("brief-to-handoff");
+  const { page } = octave;
+  const file = fileOf(lab, "brief-to-handoff");
+  const handoff = page.getByRole("dialog", { name: "Handoff" });
+  const review = inPane(octave, "Review handoff");
+  const launches = async () => (await workspace(octave)).implementations.length;
+  await resize(octave, 1280, 800);
+  await octave.row("Octave", "Agent diagnostics").click();
+  await reply(octave, file, "Return to the last session.", "Return to the session that the person was last reading.\n\n## Acceptance checks\n- Reloading keeps the session selected.\n- Quitting and reopening restores the same view.\n");
+  await reply(octave, file, "Restarts count too.", "Return to the session that the person was last reading.\n\n## Acceptance checks\n- Reloading keeps the session selected.\n- Quitting and reopening restores the same view.\n- A restart after an update counts too.\n");
+  const started = await launches();
+  await toggle(octave).click();
+  await paneSettled(page);
+  const divider = page.getByRole("separator", { name: "Resize brief" });
+  await divider.press("ArrowLeft");
+  await divider.press("ArrowLeft");
+  const { width } = (await pane(octave).boundingBox())!;
+
+  await test.step("the toolbar has one way in, at its right", async () => {
+    const actions = page.locator(".conversation > header .header-action");
+    await expect(actions.last()).toHaveAccessibleName("Brief");
+    await expect(page.locator(".conversation > header").getByRole("button", { name: /handoff/i })).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+Shift+h");
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await expect(pane(octave)).toContainText("Ready for handoff");
+    await octave.screenshot("handoff-1-pane");
+  });
+
+  await test.step("the message field keeps the key for its own message", async () => {
+    await octave.message.fill("");
+    await octave.message.press("ControlOrMeta+Enter");
+    await expect(page.locator("dialog")).toHaveCount(0);
+  });
+
+  await test.step("a held key saves, and does not go on to Handoff", async () => {
+    await inPane(octave, "Edit").click();
+    await expect(review).toBeDisabled();
+    await expect(review.locator("kbd")).toHaveCount(0);
+    await expect(pane(octave)).toContainText("Editing draft");
+    await octave.screenshot("handoff-2-editing");
+    await editor(octave).fill(`${await editor(octave).inputValue()}\n- A deleted thread opens the default one.`);
+    await page.keyboard.down("ControlOrMeta");
+    await page.keyboard.down("Enter");
+    await expect(editor(octave)).toHaveCount(0);
+    for (let i = 0; i < 5; i += 1) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.up("ControlOrMeta");
+    await expect(text(octave)).toContainText("A deleted thread opens the default one.");
+    await expect(page.locator("dialog")).toHaveCount(0);
+  });
+
+  await test.step("a held key opens Handoff, and does not go on to the start", async () => {
+    const approvals = (await workspace(octave)).briefWork.revisions.length;
+    await page.keyboard.down("ControlOrMeta");
+    await page.keyboard.down("Enter");
+    await expect(handoff.getByRole("button", { name: /^Approve &/ })).toBeEnabled();
+    for (let i = 0; i < 5; i += 1) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.up("ControlOrMeta");
+    await expect(handoff.getByRole("button", { name: /^Approve &/ })).toBeEnabled();
+    await expect(handoff.getByRole("button", { name: /^Approve &/ })).toHaveAccessibleDescription("Implement “Agent diagnostics”");
+    expect((await workspace(octave)).briefWork.revisions).toHaveLength(approvals);
+    expect(await launches()).toBe(started);
+    await octave.screenshot("handoff-3-modal");
+  });
+
+  await test.step("an edit in Handoff is in the pane afterwards, at the same width", async () => {
+    await handoff.getByRole("button", { name: "Edit brief" }).click();
+    const box = handoff.getByRole("textbox", { name: "Brief" });
+    await box.fill(`${await box.inputValue()}\n- The scroll position stays.`);
+    await box.press("ControlOrMeta+Enter");
+    await expect(box).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await expect(text(octave)).toContainText("The scroll position stays.");
+    await expect(pane(octave)).toContainText("Edited by you");
+    expect((await pane(octave).boundingBox())!.width).toBe(width);
+    expect(await launches()).toBe(started);
+  });
+
+  await test.step("the current text comes back, also when an older change was on screen", async () => {
+    await page.getByRole("button", { name: "Brief updated · View changes" }).click();
+    await expect(pane(octave)).toContainText("As of");
+    await review.click();
+    await expect(handoff).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await expect(pane(octave)).not.toContainText("As of");
+    await expect(text(octave)).toContainText("The scroll position stays.");
+  });
+
+  await test.step("the narrowest pane needs no sideways scrolling", async () => {
+    await resize(octave, 760, 600);
+    await divider.focus();
+    for (let i = 0; i < 40; i += 1) await page.keyboard.press("ArrowRight");
+    await paneSettled(page);
+    expect(await pane(octave).evaluate((element) => [element, ...element.querySelectorAll(".brief-page, footer, header")].every((part) => part.scrollWidth <= part.clientWidth))).toBe(true);
+    await expect(review).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("handoff-4-narrow");
+  });
+  await octave.quit();
+});
+
 test("a handoff says which open questions block the approval, and leads to them", async ({ lab }) => {
   const octave = await lab.open("question-notice");
   const { page } = octave;
@@ -315,7 +426,7 @@ test("a handoff says which open questions block the approval, and leads to them"
   await reply(octave, file, "Let people resize the event details.", written(questions));
   // This reply still runs while Handoff is open.
   await start(octave, "The width is shared by all projects.");
-  await page.getByRole("button", { name: "Handoff", exact: true }).click();
+  await openHandoff(page);
 
   const handoff = page.getByRole("dialog", { name: "Handoff" });
   const notice = handoff.getByRole("region", { name: "Question notice" });
@@ -367,7 +478,7 @@ test("a handoff says which open questions block the approval, and leads to them"
     await expect(notice).toHaveCount(0);
     await expect(approve).toBeEnabled();
     await expect(approve).toBeFocused();
-    await expect(approve).toHaveAccessibleDescription("");
+    await expect(approve).toHaveAccessibleDescription("Implement “Agent diagnostics”");
     await octave.screenshot("question-notice-gone");
   });
 
@@ -402,7 +513,7 @@ test("a handoff without a goal does not blame its open questions", async ({ lab 
   await octave.page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [fixtureIds.diagnostics, { ...emptyBrief, openQuestions: "Should the width be shared?" }] as const);
   await octave.page.reload();
   await octave.row("Octave", "Agent diagnostics").click();
-  await octave.page.getByRole("button", { name: "Handoff", exact: true }).click();
+  await openHandoff(octave.page);
   const handoff = octave.page.getByRole("dialog", { name: "Handoff" });
   await expect(handoff.getByRole("button", { name: /^Generate handoff/ })).toBeDisabled();
   await expect(handoff).toContainText("Should the width be shared?");
@@ -486,7 +597,7 @@ test("dependency lanes keep the selected document beside the conversation and in
   expect(result.status).toBe("accepted");
   await toggle(octave).click();
   await paneSettled(octave.page);
-  const review = inPane(octave, /^Handoff$/);
+  const review = inPane(octave, /^Review handoff$/);
   await inPane(octave, /Review suggestions/).click();
   await expect(review).toBeDisabled();
   await octave.page.keyboard.press("ControlOrMeta+Enter");
@@ -555,9 +666,26 @@ test("dependency lanes keep the selected document beside the conversation and in
   await expect(review).toBeEnabled();
   await expect(dialog).toHaveCount(0);
   expect((await workspace(octave)).briefWork.revisions).toHaveLength(approvals);
-  await octave.page.keyboard.press("ControlOrMeta+Enter");
+  // A held key opens the review, and does not start the work.
+  const launches = (await workspace(octave)).implementations.length;
+  await octave.page.keyboard.down("ControlOrMeta");
+  await octave.page.keyboard.down("Enter");
   await expect(dialog).toContainText("Squash merges");
+  for (let i = 0; i < 5; i += 1) await octave.page.keyboard.down("Enter");
+  await octave.page.keyboard.up("Enter");
+  await octave.page.keyboard.up("ControlOrMeta");
   await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.title).toBe("Squash merges");
+  await expect(dialog.getByRole("button", { name: "Start", exact: true })).toHaveAccessibleDescription("Implement “Squash merges”");
+  expect((await workspace(octave)).implementations).toHaveLength(launches);
+  await octave.screenshot("A1-review");
+  await octave.page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await resize(octave, 760, 600);
+  await octave.page.getByRole("separator", { name: "Resize brief" }).focus();
+  for (let i = 0; i < 60; i += 1) await octave.page.keyboard.press("ArrowRight");
+  await paneSettled(octave.page);
+  expect(await pane(octave).evaluate((element) => [element, ...element.querySelectorAll(".brief-page, .plan-body, footer, header")].filter((part) => part.scrollWidth > part.clientWidth).map((part) => part.className || part.tagName))).toEqual([]);
+  await octave.screenshot("A1-narrow");
 });
 
 test("merged briefs leave the pane, and what the person was writing in one stays until they discard it", async ({ lab }) => {

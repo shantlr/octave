@@ -109,7 +109,7 @@ test("a repository is optional, joins a project in its settings, and is never wr
   const octave = await lab.open("associate");
   const { page } = octave;
   await octave.row("Octave", "Agent diagnostics").click();
-  await expect(page.getByRole("button", { name: "Handoff" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Brief", exact: true })).toBeVisible();
   await expect(reviewButton(octave)).toHaveCount(0);
 
   await test.step("a folder without Git, a cancelled dialog and a repeated folder add nothing", async () => {

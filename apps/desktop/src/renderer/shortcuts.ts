@@ -15,7 +15,7 @@ const modShift = (key: string) => ({ key, mod: true, shift: true });
 export const openIdeasKey = modShift("I");
 export const pickerKeys = ["M", "L"].map(modShift);
 /** The buttons in the header of a conversation. Goal takes the place of Brief. */
-export const paneKeys = { brief: modShift("B"), studio: modShift("S"), goal: modShift("G"), memory: modShift("K"), review: modShift("D"), terminal: modShift("T"), handoff: modShift("H") };
+export const paneKeys = { brief: modShift("B"), studio: modShift("S"), goal: modShift("G"), memory: modShift("K"), review: modShift("D"), terminal: modShift("T") };
 /** The buttons at the top of a review, while the focus is in it. There, they come before the picker with the same key. */
 export const reviewKeys = { ask: modShift("C"), merge: modShift("M") };
 /** Reaches the button of a picker when its shortcut is pressed. A picker that prevents the default does something else than open or close its list. */

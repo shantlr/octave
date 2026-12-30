@@ -193,7 +193,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
       {busy ? <><small>Drafting…</small><button className="quiet" disabled={drafting.isStarting || latest?.status === "stopping"} onClick={() => void drafting.stop()}>Stop</button></> : <>
         {canTellMockups && <small className="handoff-summary" role="status" aria-label="Goes to Implementation">{summaryOf(approved.length)}</small>}
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}
-        <SubmitButton ref={submitButton} aria-describedby={isBlockedByQuestions ? noticeId : undefined} disabled={cannotSubmit} onClick={submit}>
+        <SubmitButton ref={submitButton} title={!editing && !empty ? `Implement “${discussion.title}”` : undefined} aria-describedby={isBlockedByQuestions ? noticeId : undefined} disabled={cannotSubmit} onClick={submit}>
           {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : configure && !ready ? "Approve & configure" : canTellMockups && approved.length === 0 ? "Start with brief only" : ready ? "Start implementation" : "Approve & start"}
         </SubmitButton>
       </>}

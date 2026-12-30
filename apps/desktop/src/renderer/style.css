@@ -222,7 +222,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .outline.header-action { color: var(--ink); }
 .primary.header-action { padding-inline: 13px; border: 1px solid var(--accent); }
 .pane-buttons .header-action kbd { font: 500 11px/17px system-ui; padding: 1px 5px; border-color: #dcddec; border-radius: 4px; background: var(--side); color: var(--sub); }
-.pane-button:is(:hover:enabled, [aria-pressed="true"]) { border-color: #c7bcff; background: #f2efff; color: var(--accent); }
+.outline.pane-button:is(:hover:enabled, [aria-pressed="true"]) { border-color: #c7bcff; background: #f2efff; color: var(--accent); }
 .header-action[data-always-tip]:is(:hover, :focus-visible)::after {
   content: attr(data-tip); position: absolute; top: calc(100% + 5px); right: 0; z-index: 5; pointer-events: none; white-space: pre;
   max-width: min(420px, 60vw); overflow: hidden; text-overflow: ellipsis;

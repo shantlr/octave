@@ -8,6 +8,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { instructions } from "../../packages/agent-acp/src/instructions.ts";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
+import { openHandoff } from "../support/handoff.ts";
 import { createShop, implementAlone } from "../support/implementers.ts";
 import { expectBannerAligned } from "../support/banner.ts";
 import { paneSettled } from "../support/right-pane.ts";
@@ -1844,7 +1845,7 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
   // A window knows its own edits, but not those that go past it.
   await page.reload();
   await octave.row("Octave", "Agent diagnostics").click();
-  await button(octave, "Handoff").click();
+  await openHandoff(octave.page);
   await button(octave, "Approve & start").click();
   const implementing = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
   const first = await implementing.message(1);
@@ -2039,7 +2040,7 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   };
   const octave = await open(lab, agents, "compact", root);
   const { page } = octave;
-  await button(octave, "Handoff").click();
+  await openHandoff(octave.page);
   await button(octave, "Edit brief").click();
   await page.getByRole("textbox", { name: "Brief" }).fill("Show the currency next to each price. Keep the amount and its currency together.\n\n## Acceptance checks\n- Show a currency for each price.\n- Keep the original precision.\n- Use the selected currency.\n- Preserve the sort order.\n\n## Ruled out\n- Converting amounts.");
   await page.keyboard.press("Meta+Enter");
@@ -2077,7 +2078,7 @@ for (const [size, checks] of [["short", 2], ["long", 60]] as const) {
   test(`the handoff keeps a ${size} brief in place while it fades out`, async ({ lab, agents }) => {
     const octave = await open(lab, agents, `fade-${size}`, createApp(lab));
     const { page } = octave;
-    await button(octave, "Handoff").click();
+    await openHandoff(octave.page);
     await button(octave, "Edit brief").click();
     await page.getByRole("textbox", { name: "Brief" }).fill(`Show the currency next to each price.\n\n## Acceptance checks\n${Array.from({ length: checks }, (_, index) => `- Price ${index + 1} shows its currency.`).join("\n")}`);
     await page.keyboard.press("ControlOrMeta+Enter");
@@ -2218,7 +2219,7 @@ test("a partial flow reaches Implementation with both interactive pages in order
   }, [fixtureIds.diagnostics, emptyBrief] as const);
   await page.reload();
   await octave.row("Octave", "Agent diagnostics").click();
-  await button(octave, "Handoff").click();
+  await openHandoff(octave.page);
   await expect(page.getByText(/Missing · Review/).first()).toBeVisible();
   await expect(button(octave, "Approve & start")).toBeEnabled();
   await octave.screenshot("partial-handoff");
@@ -2257,7 +2258,7 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
   const reopen = async () => {
     await page.reload();
     await octave.row("Octave", "Agent diagnostics").click();
-    await button(octave, "Handoff").click();
+    await openHandoff(octave.page);
   };
 
   await test.step("without mockups, there is no reminder", async () => {

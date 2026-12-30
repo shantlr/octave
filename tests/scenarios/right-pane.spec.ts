@@ -259,10 +259,6 @@ test("discussion header keeps actions beside the title as Studio resizes", async
     await expect(action(name)).toHaveAttribute("aria-pressed", "false");
     await expect(pane(octave)).toHaveCount(0);
   }
-  await page.keyboard.press("ControlOrMeta+Shift+h");
-  await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
-  await octave.screenshot("discussion-handoff");
-  await page.keyboard.press("Escape");
   await action("Studio").click();
   await paneSettled(page);
   const divider = page.getByRole("separator", { name: "Resize Design Studio" });
@@ -277,7 +273,7 @@ test("discussion header keeps actions beside the title as Studio resizes", async
   await drag(670);
   expect(await clipped()).toBe(false);
   const tooltip = (control: Locator) => control.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node, "::after").content);
-  const actions = ["Brief", "Studio", "Memory", "Terminal", "Handoff"];
+  const actions = ["Studio", "Memory", "Terminal", "Brief"];
   await expect(header.locator(".header-action span")).toHaveText(actions);
   for (const name of actions) {
     const control = action(name);
@@ -289,13 +285,13 @@ test("discussion header keeps actions beside the title as Studio resizes", async
   await page.mouse.move(0, 0);
   await octave.screenshot("header-compact");
   await action("Studio").focus();
-  for (const name of ["Memory", "Terminal", "Run a command", "Handoff"]) {
+  for (const name of ["Memory", "Terminal", "Run a command", "Brief"]) {
     await page.keyboard.press("Tab");
     await expect(action(name)).toBeFocused();
   }
-  expect(await tooltip(action("Handoff"))).toBe(JSON.stringify("Handoff " + await action("Handoff").locator("kbd").textContent()));
+  expect(await tooltip(action("Brief"))).toBe(JSON.stringify("Brief " + await action("Brief").locator("kbd").textContent()));
   await drag(910);
-  await expect(action("Handoff").locator("span")).toBeVisible();
+  await expect(action("Brief").locator("span")).toBeVisible();
   await button("Discussion menu")(octave).click();
   await button("Rename")(octave).click();
   const rename = page.getByRole("textbox", { name: "Discussion name" });
@@ -315,7 +311,7 @@ test("discussion header keeps actions beside the title as Studio resizes", async
   expect(await header.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await octave.screenshot("header-narrow");
   await button("Close Design Studio")(octave).click();
-  await expect(action("Handoff").locator("span")).toBeVisible();
+  await expect(action("Brief").locator("span")).toBeVisible();
   await expect(header.locator(".header-action span")).toHaveText(actions);
   await expect(pane(octave)).toHaveCount(0);
   await page.mouse.move(0, 0);
@@ -323,15 +319,14 @@ test("discussion header keeps actions beside the title as Studio resizes", async
   await octave.quit();
 });
 
-test("Discussion uses Ctrl+Shift on Windows and ignores a disabled Handoff", async ({ lab }) => {
+test("Discussion uses Ctrl+Shift on Windows and has no key for Handoff", async ({ lab }) => {
   const octave = await lab.open("discussion-keys");
   const { page } = octave;
   await page.addInitScript("Object.defineProperty(navigator, 'platform', { get: () => 'Win32' })");
   await page.reload();
   await octave.row("Octave", "Agent diagnostics").click();
-  const handoff = button("Handoff")(octave);
-  await expect(handoff.locator("kbd")).toHaveText("Ctrl+Shift+H");
-  await expect(handoff).toHaveAttribute("aria-keyshortcuts", "Control+Shift+H");
+  await expect(button("Brief")(octave).locator("kbd")).toHaveText("Ctrl+Shift+B");
+  await expect(button("Brief")(octave)).toHaveAttribute("aria-keyshortcuts", "Control+Shift+B");
   await octave.message.press("Control+Shift+b");
   await expect(pane(octave)).toHaveAccessibleName("Brief");
   const studio = button("Studio")(octave);
@@ -343,11 +338,13 @@ test("Discussion uses Ctrl+Shift on Windows and ignores a disabled Handoff", asy
   await expect(pane(octave)).toHaveAccessibleName("Knowledge");
   await expect(button("Brief")(octave)).toHaveAttribute("aria-pressed", "false");
   await octave.message.press("Control+Shift+h");
-  await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await octave.message.press("Control+Shift+b");
+  const handoff = button("Draft handoff")(octave);
+  await expect(handoff).toBeEnabled();
   await octave.app.evaluate(({ app }) => void process.kill(app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid, "SIGKILL"));
   await expect(handoff).toBeDisabled();
-  await page.getByTestId("thread").press("Control+Shift+h");
+  await page.getByTestId("thread").press("Control+Enter");
   await expect(page.getByRole("dialog", { name: "Handoff" })).toHaveCount(0);
   await octave.quit();
 });

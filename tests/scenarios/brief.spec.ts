@@ -5,6 +5,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
+import { openHandoff } from "../support/handoff.ts";
 import { delayNextComment } from "../support/comment-save.ts";
 import { choose, field as select, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
@@ -511,7 +512,7 @@ test("compact handoff keeps its lists in view in a narrow window, and locks an o
   const { page } = octave;
   await openDiagnostics(octave);
   await say(octave, Object.values(words).join(" "));
-  await button(octave, "Handoff").click();
+  await openHandoff(octave.page);
   await octave.app.evaluate(({ BrowserWindow }) => {
     const [window] = BrowserWindow.getAllWindows();
     // The room that the smallest window has left at 150%.
@@ -555,7 +556,7 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
     await designs.add({ revisionId: "card", discussionId, title: "Event card", html: "<h1>Recent events</h1>", source: { kind: "paste" }, place: { type: "separate" } });
     await designs.approve("approve-card", "card");
   }, diagnostics);
-  await button(octave, "Handoff").click();
+  await openHandoff(octave.page);
   await button(octave, "Generate handoff").click();
   const skeleton = page.getByRole("status", { name: "Generating brief" });
   await expect(skeleton).toHaveCSS("animation-name", "brief-pulse");
@@ -665,7 +666,7 @@ test("a new discussion and a handoff share one model picker and its pins", async
 
   await test.step("the handoff shows the same pins and has no project default", async () => {
     await openDiagnostics(octave);
-    await button(octave, "Handoff").click();
+    await openHandoff(octave.page);
     await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
     await select(page, "Implementation model").click();
     await expect(line(pinned(second), /^Brief/)).toBeVisible();

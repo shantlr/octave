@@ -38,7 +38,7 @@ Several briefs that build one feature share a branch. The agent suggests its nam
 
 A comment on an open question waits in the queue above the message field, in the thread of that question or else in Main. The core moves it when that thread opens or closes. Queuing sends nothing and leaves the question open. The next message there carries every queued answer below its full question, and the agent settles the questions in the brief. `pnpm live:living-brief --answers` checks this with both agents.
 
-A comment on the brief keeps the words that it was made on. Only the person can approve, in Handoff. An approved revision is a copy in SQLite, so later changes of the file never reach it.
+A comment on the brief keeps the words that it was made on. Only the person can approve, in Handoff, which opens from the Brief pane. An approved revision is a copy in SQLite, so later changes of the file never reach it.
 
 Project knowledge can name approved briefs of other discussions. The skill keeps those out of this one. `pnpm live:living-brief` checks all of this with both agents.
 

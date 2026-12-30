@@ -90,7 +90,7 @@ async function handoff(octave: Instance, title: string, look?: () => Promise<voi
   const { page } = octave;
   await showPlan(octave);
   await lane(octave, title).click();
-  await inPane(octave, "Handoff").click();
+  await inPane(octave, "Review handoff").click();
   const dialog = page.getByRole("dialog", { name: "Implement now" });
   await expect(dialog.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
   await look?.();
@@ -137,7 +137,7 @@ test("a feature goes from a suggested name to main while its last brief stays a 
     await expect(pane(octave).getByRole("heading", { name: "Where should this work merge?" })).toBeVisible();
     await expect(nameField(octave)).toHaveValue("feature/editor");
     await expect(inPane(octave, "Save destination")).toBeEnabled();
-    await expect(inPane(octave, "Handoff")).toHaveCount(0);
+    await expect(inPane(octave, "Review handoff")).toHaveCount(0);
     await shot(octave, "L1-new");
     await nameField(octave).fill("feature/composer");
     await expect(pane(octave)).toContainText("Already exists. Use existing or choose another name.");
@@ -148,7 +148,7 @@ test("a feature goes from a suggested name to main while its last brief stays a 
     // What is not saved yet outlives a look at a brief.
     await lane(octave, "Message editor").click();
     await expect(place(octave)).toHaveText("Choose a branch for all three briefs.");
-    await expect(inPane(octave, "Handoff")).toHaveCount(0);
+    await expect(inPane(octave, "Review handoff")).toHaveCount(0);
     await inPane(octave, "Plan destination").click();
     await expect(nameField(octave)).toHaveValue("feature//editor");
     await inPane(octave, "Use existing").click();
@@ -168,7 +168,7 @@ test("a feature goes from a suggested name to main while its last brief stays a 
   });
 
   await test.step("a cancelled Handoff leaves no branch, and the first real one creates it", async () => {
-    await inPane(octave, "Handoff").click();
+    await inPane(octave, "Review handoff").click();
     const dialog = page.getByRole("dialog", { name: "Implement now" });
     await expect(dialog).toContainText("This Handoff creates it from main");
     await dialog.getByRole("button", { name: "Cancel" }).click();

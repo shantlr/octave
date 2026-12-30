@@ -10,7 +10,6 @@ type Window = { octave: OctaveBridge };
 const designSteps = 3;
 
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
-const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
 const studio = (octave: Instance) => octave.page.getByRole("complementary", { name: "Design Studio" });
 const inStudio = (octave: Instance, name: string | RegExp) => studio(octave).getByRole("button", { name, exact: true });
 const toggle = (octave: Instance) => octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true });
@@ -317,7 +316,9 @@ test("the hand moves the canvas and opens a card, and the canvas is where it was
     await window.evaluate("document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', isComposing: true, bubbles: true }))");
     await window.keyboard.press("ControlOrMeta+0");
     await expectCamera(octave, left);
-    await button(octave, "Handoff").click();
+    // Any dialog that leaves the canvas open behind it.
+    await window.getByRole("button", { name: "Discussion menu" }).click();
+    await window.getByRole("button", { name: "Decisions & brief history" }).click();
     await expect(window.getByRole("dialog")).toBeVisible();
     await window.getByRole("dialog").getByRole("button", { name: "Close" }).focus();
     await window.keyboard.press("v");

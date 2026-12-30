@@ -163,7 +163,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
           <button type="button" className="quiet" onClick={onClose}>
             Cancel
           </button>
-          <SubmitButton type={intent.type === "brief" ? "button" : "submit"} onClick={intent.type === "brief" ? start : undefined} disabled={!canStart}>
+          <SubmitButton type={intent.type === "brief" ? "button" : "submit"} title={intent.type === "brief" ? `Implement “${intent.revision.title}”` : undefined} onClick={intent.type === "brief" ? start : undefined} disabled={!canStart}>
             {isStarting ? "Starting…" : "Start"}
           </SubmitButton>
         </footer>

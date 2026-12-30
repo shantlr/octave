@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { join } from "node:path";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
+import { openHandoff } from "../support/handoff.ts";
 import { field, modelPicker } from "../support/select.ts";
 
 const long = "Default with extended thinking (recommended)";
@@ -311,7 +312,7 @@ test("the handoff goes through the same pins", async ({ lab }) => {
   const octave = await lab.open("pinned-handoff");
   const { page } = octave;
   await octave.row("Octave", "Agent diagnostics").click();
-  await page.getByRole("button", { name: "Handoff", exact: true }).click();
+  await openHandoff(page);
   await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
   await settle(page);
   const label = "Implementation model";

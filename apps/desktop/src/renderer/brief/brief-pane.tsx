@@ -1,7 +1,7 @@
 import { BriefPlan } from "./plan.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
 import { useEntryIds } from "../conversation/selectors.ts";
-import { documentText, includedDecisions, maxBriefLength, type Brief, type BriefResults, type BriefUpdate, type DesignRevision, type Discussion } from "@octave/contracts";
+import { briefLines, documentText, includedDecisions, maxBriefLength, type Brief, type BriefResults, type BriefUpdate, type DesignRevision, type Discussion } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCommenting } from "../comments.tsx";
 import { Icon } from "../controls.tsx";
@@ -9,6 +9,7 @@ import { commentsOf } from "../draft-message.ts";
 import { currentHandoff } from "../handoff/current.ts";
 import { DesignPicture } from "../handoff/design-choice.tsx";
 import { conflictText, saveDocument } from "../handoff/save-document.ts";
+import { isRunning } from "../handoff/words.ts";
 import { Markdown } from "../markdown.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import { formatAge } from "../quota-text.ts";
@@ -35,7 +36,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
   const workspace = useWorkspaceFields(({ designs, briefs, briefWork, projects, decisions, comments }) => ({ designs, briefs, briefWork, projects, decisions, comments }));
   const { id } = discussion;
   const page = useRef<HTMLDivElement>(null);
-  const { brief, approved, designs, updates, lastRevision, isApproved } = currentHandoff(workspace, discussion);
+  const { brief, approved, designs, updates, latest, lastRevision, isApproved } = currentHandoff(workspace, discussion);
   const { updateId, edit, wanted } = control.view(id);
   const text = documentText(brief);
   const last = updates.at(-1);
@@ -78,7 +79,13 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
     } else change(id, { edit: { ...edit, ...(result.status === "conflict" ? { agentVersion: result.agentVersion, problem: conflictText } : { problem: result.problem }) } });
   };
 
-  const canHandOff = !brief.plan && text !== "" && !edit && !coreStopped;
+  const isEmpty = text === "";
+  const questions = briefLines(brief.openQuestions).length;
+  const progress = edit ? "Editing draft"
+    : isRunning(latest) ? "Drafting…"
+    : !brief.goal.trim() ? "Add a goal"
+    : questions > 0 ? `${questions} open ${questions === 1 ? "question" : "questions"}`
+    : "Ready for handoff";
 
   const state = isPast ? `As of ${new Date(shown.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`
     : isApproved ? `Ready ${lastRevision!.number} · Approved`
@@ -116,7 +123,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
                 onChange={({ target }) => change(id, { edit: { ...edit, text: target.value } })}
               />
             </>
-          ) : text === "" ? (
+          ) : isEmpty ? (
             <div className="brief-empty">
               <h1>No brief yet</h1>
               <p>The agent writes it here once your use case and direction are clear, and updates it as you decide more.</p>
@@ -143,16 +150,18 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
           {commenting.note}
         </div>
       </div>
-      {text !== "" && (
-        <footer>
-          {comments.length > 0 ? (
-            <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
-          ) : <span>{approved.length === 1 ? "1 design included" : approved.length > 1 && `${approved.length} designs included`}</span>}
-          <SubmitButton type="button" anywhere shortcut={!edit} disabled={!canHandOff} onClick={() => onHandoff()}>
-            Review handoff
-          </SubmitButton>
-        </footer>
-      )}
+      <footer>
+        {comments.length > 0 ? (
+          <button type="button" className="quiet pending" title="Go to your message" onClick={() => control.message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>
+        ) : <span>{progress}</span>}
+        <SubmitButton type="button" className="outline" anywhere shortcut={!edit} disabled={edit !== undefined || coreStopped} onClick={() => {
+          // The person comes back to the text that they may have changed there.
+          change(id, { updateId: undefined });
+          onHandoff();
+        }}>
+          {isEmpty && !edit ? "Draft handoff" : "Review handoff"}
+        </SubmitButton>
+      </footer>
     </RightPane>
   );
 }

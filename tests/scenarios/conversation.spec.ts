@@ -228,7 +228,7 @@ test("lines stay apart, and a reply that cannot be drawn is shown as plain text"
   await expect(octave.message).toBeVisible();
 
   // Without a link inside, the conversation itself is what the keyboard reaches and scrolls.
-  await octave.page.getByRole("button", { name: "Handoff" }).focus();
+  await octave.page.getByRole("button", { name: "Brief", exact: true }).focus();
   await octave.page.keyboard.press("Tab");
   await expect(thread(octave)).toBeFocused();
   await octave.quit();

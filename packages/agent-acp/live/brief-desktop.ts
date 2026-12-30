@@ -31,6 +31,10 @@ function check(what: string, isTrue: boolean) {
 }
 const workspace = () => page.evaluate(() => (globalThis as unknown as Global).octave.getWorkspace());
 const button = (name: string) => page.getByRole("button", { name, exact: true });
+const openHistory = async () => {
+  await button("Discussion menu").click();
+  await button("Decisions & brief history").click();
+};
 const collect = () => processTree(app!.process().pid!).forEach((pid) => seen.add(pid));
 const shoot = async (name: string) => void (values.screenshots && (await page.screenshot({ path: join(values.screenshots, `${name}.png`), animations: "disabled" })));
 const ownRuns = async () => (await workspace()).runs.filter(({ agent }) => agent.backendId === "claude-code");
@@ -85,7 +89,7 @@ try {
       return (await workspace()).entries.some(({ runId, role, text }) => runId === run?.id && role === "agent" && text.length > 60);
     });
 
-    await button("Handoff").click();
+    await openHistory();
     await page.getByText("Reads 2 messages").waitFor();
     await button("Agent for the draft").click();
     await choose(page, "Agent", { value: "agent:codex" }, 60_000);
@@ -130,7 +134,7 @@ try {
   await page.getByRole("dialog", { name: "Implement now" }).waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog").waitFor({ state: "detached" });
-  await button("Handoff").click();
+  await openHistory();
   await button("Ready").click();
   const approved = await saveAs("approved.md");
   await shoot("live-brief-2-ready");
@@ -143,7 +147,7 @@ try {
   await open();
   const { discussions } = await workspace();
   await page.getByRole("button", { name: discussions.find(({ id }) => id === discussionId)!.title }).first().click();
-  await button("Handoff").click();
+  await openHistory();
   await button("Ready").click();
   check("the approved brief is the same after a restart, byte for byte", (await saveAs("again.md")).equals(approved));
   console.log(`\n${approved.toString("utf8")}`);

@@ -3,6 +3,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import { flowPages, studioFolder, writePages } from "../support/flow-pages.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { openHandoff } from "../support/handoff.ts";
 import { paneSettled } from "../support/right-pane.ts";
 import { arrange, branch } from "../support/studio.ts";
 
@@ -355,7 +356,7 @@ test("a focused flow keeps every choice, and the order and the groups survive a 
     }, fixtureIds.diagnostics);
     await again.page.reload();
     await openDiagnostics(again);
-    await again.page.getByRole("button", { name: "Handoff", exact: true }).click();
+    await openHandoff(again.page);
     const handoff = dialog(again, "Handoff");
     await expect(handoff.getByRole("button", { name: /Approved mockup.*B1/ })).toHaveCount(1);
     await expect(handoff.getByRole("status", { name: "Goes to Implementation" })).toHaveText("Brief + 1 mockup");

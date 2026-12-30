@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { channels, maxAttachmentBytes, splitAttachments, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { openHandoff } from "../support/handoff.ts";
 import type { Locator } from "@playwright/test";
 import { delayNextComment } from "../support/comment-save.ts";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
@@ -497,7 +498,7 @@ test("long names stay inside a narrow window", async ({ lab }) => {
   });
   expect(await isInside()).toBe(true);
   await octave.screenshot("16-long-names");
-  await page.getByRole("button", { name: "Handoff" }).click();
+  await openHandoff(page);
   expect(await isInside()).toBe(true);
   await octave.screenshot("17-narrow-handoff");
   await page.keyboard.press("Escape");
@@ -620,7 +621,7 @@ test("a dialog closes on a click outside and fades both ways", async ({ lab }) =
   expect(Math.abs(leaving[0]!.middle - entering[0]!.middle)).toBeLessThanOrEqual(1);
   expect(leaving[0]!.columns).toBe(entering[0]!.columns);
   // The page takes clicks while the dialog still fades.
-  await page.getByRole("button", { name: "Handoff" }).click();
+  await openHandoff(page);
   await expect(page.getByRole("dialog", { name: "Handoff" })).toBeVisible();
   await play();
   await expect(dialogs).toHaveCount(1);

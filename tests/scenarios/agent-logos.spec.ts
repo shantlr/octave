@@ -4,6 +4,7 @@ import type { Locator } from "@playwright/test";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
 import { join } from "node:path";
 import { expect, test as base, type Instance } from "../support/lab.ts";
+import { openHandoff } from "../support/handoff.ts";
 import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
@@ -177,7 +178,7 @@ test("the composer, a handoff and an implementation show the logo as well", asyn
   });
 
   await test.step("the handoff", async () => {
-    await page.getByRole("button", { name: "Handoff", exact: true }).click();
+    await openHandoff(page);
     const model = field(page, "Implementation model");
     await expect(model).toContainText("ClaudeDefault");
     await settle(octave);
