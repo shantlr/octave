@@ -306,7 +306,9 @@ export const maxImageBytes = 10 * 1024 * 1024;
 export type StorageCommand = { type: "storage.inspect" } | { type: "storage.cleanup" };
 export type StorageUsage = { discussions: number; archives: number; database: number; eligible: number; /** Merged branches that a cleanup would delete now. */ branches: number; /** Dropped implementations that have waited long enough. */ dropped: number };
 export type CleanupReport = StorageUsage & { deletedBranches: number; /** Only those that are gone completely. */ deletedDropped: number };
-export type Command = StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type SessionFile = Extract<ReviewReadCommand, { type: "review.preview" }> | { type: "attachment.load"; attachmentId: string; name: string };
+type FileAction = { type: "session.file"; action: "download" | "video"; file: SessionFile };
+export type Command = FileAction | StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults {
   "storage.inspect": StorageUsage;
@@ -349,6 +351,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "instance.summary": InstanceSummary;
   "window.ready": null;
   "attachment.save": Attachment;
+  "session.file": { error: string } | { url: string } | { saved: boolean };
   "attachment.load": FileContent;
   "text.copy": null;
   "link.open": { status: "opened" | "failed" };
@@ -420,6 +423,7 @@ export interface OctaveBridge {
   implementations: ImplementationBridge;
   saveAttachment(name: string, bytes: Uint8Array): Promise<Attachment>;
   /** The stored copy as a picture. Any other file gives no content. */
+  sessionFile(file: SessionFile, action: FileAction["action"]): Promise<CommandResults["session.file"]>;
   loadAttachment(id: string, name: string): Promise<FileContent>;
   completion: CompletionBridge;
   features: FeatureBridge;
@@ -713,6 +717,15 @@ export function parseCommand(value: unknown): Command {
       if (!validAttachmentName(name)) throw new InvalidCommandError("Invalid attachment name");
       if (!(bytes instanceof Uint8Array) || bytes.byteLength > maxAttachmentBytes) throw new InvalidCommandError("Invalid attachment data");
       return { type: "attachment.save", name, bytes };
+    }
+    case "session.file": {
+      fields("file", "action");
+      const { action, file } = input;
+      if (action !== "download" && action !== "video") throw new InvalidCommandError("Invalid action");
+      if (!file || typeof file !== "object" || !("type" in file) || (file.type !== "attachment.load" && file.type !== "review.preview")) throw new InvalidCommandError("Invalid source");
+      const source = parseCommand(file);
+      if (source.type !== "attachment.load" && source.type !== "review.preview") throw new InvalidCommandError("Invalid source");
+      return { type: "session.file", action, file: source };
     }
     case "attachment.load": {
       fields("attachmentId", "name");

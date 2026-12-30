@@ -36,8 +36,9 @@ export interface AgentStats {
 }
 
 /** Everything the main process can ask the core. */
-export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | FeatureCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion;
+export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | FeatureCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion | { type: "session.source"; discussionId: string; path: string; entryId?: string };
 export interface CoreAnswers extends CommandResults {
+  "session.source": { path: string; identity: string } | { data: string; original: string } | { error: string };
   "terminal.place": TerminalPlaceAnswer;
 }
 

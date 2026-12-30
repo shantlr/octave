@@ -8,7 +8,7 @@ export function ImageDialog({ name, address, status, onClose, children }: { name
     <Dialog label="Image preview" className="file-picture" onClose={onClose}>
       <div>
         <strong>{name}</strong>
-        <span role="status">{status}</span>
+        {status && <span role="status">{status}</span>}
         {children}
       </div>
       {address === undefined ? <div className="missing" /> : <img src={address} alt={name} draggable={false} />}

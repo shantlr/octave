@@ -312,6 +312,10 @@ test("previews resolve unchanged files within the discussion and refuse ambiguou
     await octave.add(octaveProject, one, two);
     const preview = (path: string) => octave.core.review.read({ type: "review.preview", discussionId: diagnostics, path });
     expect(await preview("a.ts")).toEqual({ type: "ambiguous" });
+    const source = (path: string) => octave.core.review.source(diagnostics, path);
+    expect(await source("a.ts")).toEqual({ error: expect.stringContaining("Several") });
+    expect(await source("app/a.ts")).toMatchObject({ path: join(one, "a.ts") });
+    for (const path of [".git/config", "../site/a.ts", "missing.txt"]) expect(await source(path)).toHaveProperty("error");
     expect(await preview("app/a.ts")).toEqual({ type: "text", text: "a\n" });
     expect(await preview(join(two, "a.ts"))).toEqual({ type: "text", text: "other" });
     for (const path of ["../site/a.ts", ".git/config", join(folder, "octave.db"), one + "/../site/a.ts"]) expect(await preview(path)).toEqual({ type: "absent" });

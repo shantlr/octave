@@ -27,6 +27,8 @@ export function createWindow(launch: Launch, onLoadFailed: () => void, { address
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: !launch.hidden,
+      // A hidden test window cannot transition to a macOS fullscreen space.
+      disableHtmlFullscreenWindowResize: launch.hidden,
     },
   });
   window.on("page-title-updated", (event) => event.preventDefault());

@@ -2,7 +2,7 @@ import type { SkillId } from "@octave/agent-acp/instructions";
 import { useState } from "react";
 
 type TogglePane = "terminal" | "ideas" | "studio" | "review" | "knowledge" | "brief" | "scope";
-export type ImageTarget = { entryId: string | undefined };
+export type ImageTarget = { entryId: string | undefined; attachmentId?: string };
 /** What one chip beneath a reply stands for. */
 export interface ReplySource {
   runId: string;

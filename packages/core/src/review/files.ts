@@ -68,7 +68,11 @@ function convertLines(bytes: Buffer, idLength: number): FileVersion["converted"]
 
 const stampOf = ({ dev, ino, size, mtimeNs, ctimeNs, mode }: BigIntStats) => [dev, ino, size, mtimeNs, ctimeNs, mode].join(":");
 
+export type SourceReader = (path: string, stats: BigIntStats) => void;
+
 interface ReadOptions {
+  source?: SourceReader;
+  imageOnly?: boolean;
   privateWorkspace?: boolean;
   withBytes?: boolean;
   /** Of the bytes that come back. */
@@ -94,7 +98,7 @@ export class WorkingTree {
   }
 
   /** Only the version, unless the content is asked for. */
-  async read(path: string, { privateWorkspace = false, withBytes = false, maxBytes = maxTextBytes, hasTwin = false, sizeBefore }: ReadOptions = {}): Promise<WorkingFile> {
+  async read(path: string, { source, imageOnly, privateWorkspace = false, withBytes = false, maxBytes = maxTextBytes, hasTwin = false, sizeBefore }: ReadOptions = {}): Promise<WorkingFile> {
     // Git had bytes in this name that are no text, so it cannot be opened by it.
     if (path.includes("\uFFFD")) return { type: "unavailable", reason: "unreadable-name" };
     if (!isRepositoryPath(path)) return { type: "unavailable", reason: "special-file" };
@@ -117,7 +121,7 @@ export class WorkingTree {
       const known = this.#versions.get(path);
       if ((!withBytes || size > maxBytes) && known?.stamp === stampOf(stats)) return { type: "file", mode, size, version: known.version, ...(known.converted && { converted: known.converted }) };
       // Another size is another content, so nobody has to read all of it to know.
-      if (size > maxHashedBytes && size !== (await sizeBefore?.())) return { type: "file", mode, version: `size-${size}-${stats.mtimeNs}`, size };
+      if (!source && size > maxHashedBytes && size !== (await sizeBefore?.())) return { type: "file", mode, version: `size-${size}-${stats.mtimeNs}`, size };
 
       // A pipe that takes the place of the file now must not make this wait forever.
       handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -125,6 +129,16 @@ export class WorkingTree {
       // Checked again with the file open: a folder can have become a link after the first look.
       const isSame = !(await isBehindLink(this.#root, path)) && opened.dev === stats.dev && opened.ino === stats.ino && opened.isFile();
       if (!isSame) return { type: "unavailable", reason: "changing" };
+
+      if (source) {
+        if (imageOnly) {
+          const header = Buffer.alloc(16);
+          const { bytesRead } = await handle.read(header, 0, header.length, 0);
+          if (!imageTypeOf(header.subarray(0, bytesRead))) return { type: "absent" };
+        }
+        source(full, opened);
+        return { type: "file", mode, size, version: stampOf(opened) };
+      }
 
       const { bytes, ...version } = await this.#consume(handle, Number(opened.size), maxBytes);
       const after = await handle.stat({ bigint: true });

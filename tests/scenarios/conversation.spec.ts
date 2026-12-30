@@ -370,6 +370,29 @@ test("a narrow pane scrolls code and tables inside the reply", async ({ lab }) =
   await octave.quit();
 });
 
+test("sent pictures download the original upload", async ({ lab }) => {
+  const octave = await openReplay(lab, "upload");
+  const { page } = octave;
+  const bytes = picture(160, [71, 145, 126]);
+  const choice = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach", exact: true }).click();
+  await (await choice).setFiles({ name: "avatar.png", mimeType: "image/png", buffer: bytes });
+  await expect(page.getByRole("button", { name: "Remove avatar.png" })).toBeVisible();
+  await octave.message.fill("Review the avatar");
+  await send(octave).click();
+  await expect(octave.message).toHaveValue("");
+  await page.getByRole("button", { name: "Preview avatar.png" }).click();
+  const copy = join(lab.root, "avatar-copy.png");
+  await octave.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
+  }, copy);
+  const preview = page.getByRole("dialog", { name: "Image preview" });
+  await preview.getByRole("button", { name: "Download avatar.png" }).click();
+  await expect(preview.getByRole("status")).toHaveText("Saved");
+  expect(readFileSync(copy)).toEqual(bytes);
+  await octave.screenshot("session-upload");
+});
+
 test("attachments preserve the draft and the bytes of pasted and picked files", async ({ lab }) => {
   const octave = await openReplay(lab, "attachments");
   const { message, page } = octave;
@@ -406,6 +429,14 @@ test("attachments preserve the draft and the bytes of pasted and picked files", 
   await expect(reopened.page.locator(".composer .attachment-list")).toHaveCount(0);
   const folder = join(octave.launch.profile.root, "projects", fixtureIds.octave, "discussions", fixtureIds.diagnostics, "workspace");
   await expect.poll(() => paths.map((path) => readFileSync(join(folder, path)))).toEqual([Buffer.from([137, 80, 78, 71]), Buffer.from("first"), Buffer.from("second")]);
+  const copy = join(lab.root, "notes-copy");
+  await reopened.app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
+  }, copy);
+  await reopened.page.getByRole("button", { name: "notes.txt", exact: true }).first().click();
+  await reopened.page.getByRole("button", { name: "Download notes.txt" }).click();
+  await expect(reopened.page.getByRole("complementary", { name: "File preview" })).toContainText("Saved");
+  expect(readFileSync(copy, "utf8")).toBe("first");
   await reopened.quit();
   const afterSend = await openReplay(lab, "attachments");
   expect(originals()).toHaveLength(3);
@@ -430,7 +461,11 @@ test("saved Brainstorm links reopen an existing brief without another turn", asy
 
 test("local file references open a side pane and image thumbnails enlarge", async ({ lab }) => {
   const root = createApp(join(lab.root, "shop"));
+  const archive = Buffer.alloc(maxImageBytes + 1, 0x85);
+  writeFileSync(join(root, "export.bin"), archive);
+  writeFileSync(join(root, "broken.mp4"), "unplayable");
   const octave = await openReplay(lab, "previews", [
+    "[Archive](export.bin) [Clip](clip.webm) [Broken](broken.mp4)",
     "See [the card](src/components/ApprovalCard.tsx#L6), README.md and `src/lib/types.ts:1`.",
     "![Logo](sandbox:" + encodeURI(root) + "/logo.png)",
     "Outside: [private](../other.txt)",
@@ -449,6 +484,71 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
   const pane = page.getByRole("complementary", { name: "File preview" });
   await reply.getByRole("button", { name: "the card" }).click();
   await expect(pane.locator("mark")).toContainText("isExpired");
+  await expect(reply.getByRole("button", { name: /Download/ })).toHaveCount(0);
+  const copy = join(lab.root, "renamed");
+  await octave.app.evaluate(({ dialog, app }, destination) => {
+    const names = ["ApprovalCard.tsx", "export.bin", "export.bin"];
+    dialog.showSaveDialog = async (...args: unknown[]) => {
+      const options = args.at(-1) as { defaultPath: string };
+      if (options.defaultPath !== app.getPath("downloads") + "/" + names.shift()) throw new Error("Unexpected default destination");
+      return { canceled: names.length === 1, filePath: destination };
+    };
+  }, copy);
+  await pane.getByRole("button", { name: "Download ApprovalCard.tsx" }).click();
+  await expect(pane.getByRole("status")).toHaveText("Saved");
+  const card = readFileSync(join(root, "src/components/ApprovalCard.tsx"));
+  expect(readFileSync(copy)).toEqual(card);
+  await reply.getByRole("button", { name: "Archive" }).click();
+  const download = pane.getByRole("button", { name: "Download export.bin" });
+  await download.click();
+  await expect(download).toBeEnabled();
+  expect(readFileSync(copy)).toEqual(card);
+  await expect(pane).toContainText("Too large to show");
+  await page.mouse.move(10, 10);
+  await octave.screenshot("session-binary");
+  await download.click();
+  await expect(pane.getByRole("status")).toHaveText("Saved");
+  expect(readFileSync(copy).equals(archive)).toBe(true);
+  await reply.getByRole("button", { name: "Broken" }).click();
+  await expect(pane).toContainText("Playback unavailable");
+  await expect(pane.getByRole("button", { name: "Download broken.mp4" })).toBeEnabled();
+  await octave.screenshot("session-video-error");
+  const clip = await page.evaluate(async () => {
+    const view = globalThis as any;
+    const canvas = view.document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    const recorder = new view.MediaRecorder(canvas.captureStream(12), { mimeType: "video/webm;codecs=vp8" });
+    const data = new Promise<number[]>(resolve => {
+      recorder.ondataavailable = async (event: any) => resolve(Array.from(new Uint8Array(await event.data.arrayBuffer())));
+    });
+    recorder.start();
+    for (let frame = 0; frame < 12; frame++) {
+      context.fillStyle = frame % 2 ? "#5945b6" : "#357960";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    recorder.stop();
+    return data;
+  });
+  writeFileSync(join(root, "clip.webm"), Buffer.from(clip));
+  await reply.getByRole("button", { name: "Clip", exact: true }).click();
+  const player = pane.locator("video");
+  await expect(player).toHaveJSProperty("paused", true);
+  await player.evaluate(video => (video as any).play());
+  await expect(player).toHaveJSProperty("paused", false);
+  await player.evaluate(video => (video as any).pause());
+  await player.evaluate(video => { (video as any).currentTime = 0.3; });
+  await expect.poll(() => player.evaluate(video => (video as any).currentTime)).toBeCloseTo(0.3);
+  await octave.screenshot("session-video");
+  await player.evaluate(video => (video as any).requestFullscreen());
+  await expect.poll(() => page.evaluate(() => (globalThis as any).document.fullscreenElement?.tagName)).toBe("VIDEO");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.evaluate(() => (globalThis as any).document.fullscreenElement)).toBeNull();
+  const previous = await player.elementHandle();
+  await player.evaluate(video => (video as any).play());
+  await reply.getByRole("button", { name: "the card" }).click();
+  await expect(player).toHaveCount(0);
+  expect(await previous!.evaluate(video => (video as any).paused)).toBe(true);
   await test.step("each discussion remembers its own file", async () => {
     await page.evaluate(async ([project, agent]) => {
       const { octave: bridge } = globalThis as unknown as Window;
@@ -527,7 +627,7 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
   await octave.app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath });
   }, saved);
-  await dialog.getByRole("button", { name: "Save image" }).click();
+  await dialog.getByRole("button", { name: "Download logo.png" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Saved");
   expect(readFileSync(saved)).toEqual(displayed);
   await octave.screenshot("saved-image");

@@ -1,5 +1,7 @@
 import type { Attachment } from "@octave/contracts";
-import { useEffect, useState } from "react";
+import { Files } from "./file-preview.tsx";
+import { Download } from "./session-file.tsx";
+import { useContext, useEffect, useState } from "react";
 import { Icon } from "./controls.tsx";
 import { ImageDialog } from "./image-dialog.tsx";
 import { addressOf } from "./review/image-view.tsx";
@@ -78,7 +80,9 @@ interface ItemProps {
   onRemove: (() => void) | undefined;
 }
 
-function AttachedFile({ file: { name }, disabled, onRemove }: ItemProps) {
+function AttachedFile({ file: { id, name }, disabled, onRemove }: ItemProps) {
+  const files = useContext(Files);
+  if (!onRemove && files) return <button type="button" className="attachment-file" title={name} onClick={() => files.open(name, { entryId: undefined, attachmentId: id })}><Icon name="file" /><span>{name}</span></button>;
   if (!onRemove) return <span className="attachment-file" title={name}><Icon name="file" /><span>{name}</span></span>;
   const remove = `Remove ${name}`;
   return <button type="button" className="outline" aria-label={remove} title={remove} disabled={disabled} onClick={onRemove}><span>{name}</span><Icon name="close" /></button>;
@@ -126,5 +130,8 @@ function AttachmentPreview({ file, onClose }: { file: Attachment; onClose: () =>
     );
     return () => { current = false; };
   }, [file.id]);
-  return <ImageDialog name={file.name} address={address} status={status} onClose={onClose} />;
+  const files = useContext(Files);
+  return <ImageDialog name={file.name} address={address} status={status} onClose={onClose}>
+    {files && <Download file={{ type: "attachment.load", attachmentId: file.id, name: file.name }} />}
+  </ImageDialog>;
 }

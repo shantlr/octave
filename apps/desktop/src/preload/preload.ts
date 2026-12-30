@@ -162,6 +162,7 @@ const bridge: OctaveBridge = {
     onChange: (listener) => listen<UpdateState>(channels.updateChanged, listener),
   },
   saveAttachment: (name, bytes) => send({ type: "attachment.save", name, bytes }),
+  sessionFile: (file, action) => send({ type: "session.file", file, action }),
   loadAttachment: (attachmentId, name) => send({ type: "attachment.load", attachmentId, name }),
   copyText: (text) => send({ type: "text.copy", text }),
   openLink: (address) => send({ type: "link.open", address }),

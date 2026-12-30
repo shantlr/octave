@@ -2,8 +2,9 @@ import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "./workspace.ts";
 import { entriesOf } from "./conversation/selectors.ts";
 import type { ImageTarget } from "./panes.ts";
-import { maxImageBytes, type ImageRequest, type ReviewResults } from "@octave/contracts";
+import { maxImageBytes, type SessionFile, type ImageRequest, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Download, Video } from "./session-file.tsx";
 import { Icon } from "./controls.tsx";
 import { ImageDialog } from "./image-dialog.tsx";
 import { RightPane } from "./right-pane.tsx";
@@ -13,7 +14,7 @@ import { explainContent } from "./review/review-text.ts";
 export const ImageEntry = createContext<string | undefined>(undefined);
 /** Whether the reply can still create the images that it mentions. */
 export const IsGrowing = createContext(false);
-const Files = createContext<{ discussionId: string; open: (target: string, image?: ImageTarget) => void } | null>(null);
+export const Files = createContext<{ discussionId: string; open: (target: string, image?: ImageTarget) => void } | null>(null);
 export function MessageColumn({ discussionId, open, children }: { discussionId: string; open: (target: string, image?: ImageTarget) => void; children: ReactNode }) {
   return <Files value={{ discussionId, open }}><div className="column">{children}</div></Files>;
 }
@@ -25,7 +26,7 @@ export function localTarget(href: string) {
   try {
     const target = decodeURIComponent(href.replace(/^sandbox:(?=\/)/, "").replace(/^file:\/\/(?=\/)/, ""));
     if (/^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(target.replace(location, "")) || /[\0\n\r]/.test(target)) return;
-    if (/^(?:\/|\.\/)|\.[\w-]+$/.test(target.replace(location, ""))) return target;
+    if (target.replace(location, "").trim()) return target;
   } catch {
     // Malformed escapes are ordinary text.
   }
@@ -89,20 +90,13 @@ function Thumbnail({ discussionId, path, children }: { discussionId: string; pat
       {children} <small>(image unavailable)</small>
     </button>
   );
-  return content.type === "image" ? <Picture path={path} image={content} fallback={fallback} /> : fallback;
+  return content.type === "image" ? <Picture discussionId={discussionId} entryId={entryId} path={path} image={content} fallback={fallback} /> : fallback;
 }
 
-function Picture({ path, image, fallback }: { path: string; image: Image; fallback: ReactNode }) {
+function Picture({ discussionId, entryId, path, image, fallback }: { discussionId: string; entryId: string | undefined; path: string; image: Image; fallback: ReactNode }) {
   const address = addressOf(image, path)!;
-  const data = image.mediaType === "image/svg+xml" ? undefined : image.data;
   const [broken, setBroken] = useState<Image>();
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState("");
-  const save = async () => {
-    if (!data) return;
-    const result = await window.octave.exportImage(name, data).catch(() => undefined);
-    setStatus(result?.status === "saved" ? "Saved" : result?.status === "cancelled" ? "" : "Could not save");
-  };
   const name = path.split("/").at(-1)!;
   if (broken === image) return fallback;
   return (
@@ -111,8 +105,8 @@ function Picture({ path, image, fallback }: { path: string; image: Image; fallba
         <img src={address} alt={name} onError={() => setBroken(image)} />
       </button>
       {open && (
-        <ImageDialog name={name} address={address} status={status} onClose={() => setOpen(false)}>
-          {data && <button className="outline" onClick={() => void save()}>Save image</button>}
+        <ImageDialog name={name} address={address} status="" onClose={() => setOpen(false)}>
+          <Download file={{ type: "review.preview", discussionId, path, ...(entryId && { entryId }) }} />
         </ImageDialog>
       )}
     </>
@@ -155,11 +149,17 @@ export function GeneratedImages({ paths, unassigned = false }: { paths: string[]
 }
 
 export function FilePane({ discussionId, target, image, onClose }: { image: ImageTarget | undefined; discussionId: string; target: string; onClose: () => void }) {
-  const path = target.replace(location, "");
+  const path = image?.attachmentId ? target : target.replace(location, "");
+  const file = useMemo<SessionFile>(() => image?.attachmentId
+    ? { type: "attachment.load", attachmentId: image.attachmentId, name: path }
+    : { type: "review.preview", discussionId, path, ...(image?.entryId && { entryId: image.entryId }) }, [discussionId, path, image?.entryId, image?.attachmentId]);
+  const key = JSON.stringify([discussionId, target, image]);
   return (
-    <RightPane className="reference-pane" label="File preview" resizeLabel="Resize file preview" initialWidth={Math.round(window.innerWidth * 0.46)} limits={{ min: 280, max: 4096 }} onWidth={async () => {}} onClose={onClose}>
-      <header><strong title={path}><bdi>{path}</bdi></strong><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>
-      <FileBody key={JSON.stringify([discussionId, target, image])} image={image} discussionId={discussionId} path={path} line={Number(location.exec(target)?.[1])} />
+    <RightPane className="reference-pane" label="File preview" resizeLabel="Resize file preview" initialWidth={Math.round(window.innerWidth * 0.44)} limits={{ min: 280, max: 4096 }} onWidth={async () => {}} onClose={onClose}>
+      <header><strong title={path}><bdi>{path.split("/").at(-1)}</bdi></strong><Download key={key} file={file} /><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>
+      {/\.(mp4|m4v|mov|webm|ogv|ogg|mkv)$/i.test(path) ? <Video key={key} file={file} /> :
+        image?.attachmentId ? <p>Preview unavailable for this file type.</p> :
+        <FileBody key={key} image={image} discussionId={discussionId} path={path} line={Number(location.exec(target)?.[1])} />}
     </RightPane>
   );
 }
@@ -178,7 +178,7 @@ function FileBody({ discussionId, path, line, image }: { image: ImageTarget | un
         <button className="outline" onClick={() => retry(n => n + 1)}>Retry</button>
       </div>
     );
-    return content.type === "image" ? <Picture path={path} image={content} fallback={failure} /> : failure;
+    return content.type === "image" ? <Picture discussionId={discussionId} entryId={image?.entryId} path={path} image={content} fallback={failure} /> : failure;
   }
   if (content.type === "ambiguous" || content.type === "temporary-missing") return <p>{imageProblem(content)}</p>;
   if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion."}</p>;

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { isRepositoryPath, type ProjectRepository, type ReviewResults } from "@octave/contracts";
 import { brainstormPath } from "../designs/workspace.ts";
 import { verifyRepository } from "./git.ts";
-import { describeContent, maxImageBytes, WorkingTree } from "./files.ts";
+import { describeContent, maxImageBytes, type SourceReader, WorkingTree } from "./files.ts";
 
 const generated = ".codex/generated_images";
 const sessionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -42,7 +42,7 @@ export async function generatedImages(runs: CodexRun[], home = homedir()): Promi
   return paths;
 }
 
-export async function previewBrainstorm(projects: string, discussion: { homeProjectId: string; id: string }, path: string) {
+export async function previewBrainstorm(projects: string, discussion: { homeProjectId: string; id: string }, path: string, source?: SourceReader) {
   const absent = { type: "absent" } as const;
   const root = await realpath(dirname(projects)).catch(() => undefined);
   if (!root) return absent;
@@ -53,16 +53,16 @@ export async function previewBrainstorm(projects: string, discussion: { homeProj
   const file = path.startsWith(prefix) ? path.slice(prefix.length) : path.replace(/^\.\//, "");
   if (!isRepositoryPath(file)) return absent;
   // Include the workspace itself in the reader's checks for redirected directories.
-  return read(root, join(workspace, file), true);
+  return read(root, join(workspace, file), true, source);
 }
 
-export async function previewFile(path: string, repositories: Pick<ProjectRepository, "path" | "name">[], sessions: string[], home = homedir(), signal?: AbortSignal): Promise<ReviewResults["review.preview"]> {
+export async function previewFile(path: string, repositories: Pick<ProjectRepository, "path" | "name">[], sessions: string[], home = homedir(), signal?: AbortSignal, source?: SourceReader): Promise<ReviewResults["review.preview"]> {
   const absent = { type: "absent" } as const;
   const prefix = join(home, generated) + "/";
   if (path.startsWith(prefix)) {
     const [id, name, extra] = path.slice(prefix.length).split("/");
     if (!id || !name || extra !== undefined || !sessionId.test(id) || !sessions.includes(id) || !picture.test(name)) return absent;
-    const image = await read(home, path.slice(home.length + 1));
+    const image = await read(home, path.slice(home.length + 1), false, source, true);
     return image.type === "image" ? image : absent;
   }
 
@@ -80,7 +80,7 @@ export async function previewFile(path: string, repositories: Pick<ProjectReposi
       } catch {
         continue;
       }
-      const content = await read(repo.path, file);
+      const content = await read(repo.path, file, false, source);
       if (content.type === "absent") continue;
       if (found.type !== "absent") return { type: "ambiguous" } as const;
       found = content;
@@ -93,7 +93,7 @@ export async function previewFile(path: string, repositories: Pick<ProjectReposi
   return direct.type === "absent" && !absolute && !path.startsWith("./") && isRepositoryPath(relative) ? lookup(true) : direct;
 }
 
-async function read(root: string, path: string, privateWorkspace = false) {
-  const file = await new WorkingTree(root, 40, new Map()).read(path, { withBytes: true, maxBytes: maxImageBytes, privateWorkspace });
+async function read(root: string, path: string, privateWorkspace = false, source?: SourceReader, imageOnly = false) {
+  const file = await new WorkingTree(root, 40, new Map()).read(path, { ...(source && { source, imageOnly }), withBytes: true, maxBytes: maxImageBytes, privateWorkspace });
   return file.type === "file" ? describeContent(file.mode, file.size, file.bytes).content : file;
 }

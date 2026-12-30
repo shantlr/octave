@@ -84,6 +84,13 @@ function answer(id: number, command: CoreQuestion) {
     );
     return;
   }
+  if (command.type === "session.source") {
+    void getRunning().core.review.source(command.discussionId, command.path, command.entryId).then(
+      result => send({ type: "result", id, result }),
+      () => send({ type: "error", id, message: "Could not read the file" }),
+    );
+    return;
+  }
   if (command.type === "catalog.refresh") {
     // Answers when every agent has, so a window can say what a check found.
     void getRunning().core.refreshCatalog(command.force).then(

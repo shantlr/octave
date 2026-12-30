@@ -12,6 +12,7 @@ import { localImage } from "@octave/core/local-image";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { attachmentMarker } from "../core/attachments.ts";
 import type { AgentControl } from "../core/protocol.ts";
+import { sessionFile, videoResponse } from "./session-files.ts";
 import { CoreProcess } from "./core-process.ts";
 import { mockupResource, readMockupResource } from "./mockup-pages.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
@@ -34,7 +35,7 @@ const crashPause = 10_000;
 
 function start() {
   // Standard URL resolution lets Chromium resolve images created after the page loads.
-  protocol.registerSchemesAsPrivileged([{ scheme: "octave-studio", privileges: { standard: true } }]);
+  protocol.registerSchemesAsPrivileged([{ scheme: "octave-video", privileges: { standard: true, stream: true, secure: true } }, { scheme: "octave-studio", privileges: { standard: true } }]);
   const launch = app.isPackaged ? personalLaunch(app.getPath("appData")) : parseLaunch(process.env[launchVariable]);
   const paths = prepareProfile(launch.profile);
 
@@ -365,6 +366,11 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (command.type === "design.export") return exportFile(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
     if (command.type === "repository.choose") return chooseRepository(command.defaultPath);
     if (!core) throw new Error("The core has not started");
+    if (command.type === "session.file") return sessionFile(core, paths.data, command.file, command.action, async name => {
+      const options = { defaultPath: join(app.getPath("downloads"), name) };
+      const result = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+      return result.canceled ? undefined : result.filePath;
+    });
     if (command.type === "image.export") {
       // Save the bytes being displayed, even if the agent has replaced the file.
       const bytes = Buffer.from(command.data, "base64");
@@ -433,8 +439,13 @@ function run(launch: Launch, paths: ProfilePaths) {
         }
       }, 2_000).unref();
     }
-    session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+      callback(permission === "fullscreen" && details.isMainFrame && contents === window?.webContents && details.requestingUrl === pageAddress(launch));
+    });
     session.defaultSession.setPermissionCheckHandler(() => false);
+    protocol.handle("octave-video", request => core
+      ? videoResponse(core, paths.data, request).catch(() => new Response(null, { status: 404 }))
+      : new Response(null, { status: 503 }));
     // A separate response policy allows scripts in an opaque sandbox without relaxing the app's script policy.
     protocol.handle("octave-studio", async ({ url }) => {
       const wanted = mockupResource(url);

@@ -68,6 +68,13 @@ export function RightPane({ ref, label, resizeLabel, initialWidth, limits, onWid
   const escape = useEffectEvent((event: KeyboardEvent) => {
     const press = readPress(event, isMac);
     if (press?.key !== "Escape" || press.mod || press.shift || press.repeat || isLeaving) return;
+    if (document.fullscreenElement) {
+      if (document.fullscreenElement instanceof HTMLVideoElement) {
+        event.preventDefault();
+        void document.exitFullscreen().catch(() => {});
+      }
+      return;
+    }
     // The browser closes dialogs and popovers itself, after this event.
     if (belongsElsewhere(event.target instanceof Element ? event.target : document.body) || document.querySelector("dialog[open], :popover-open")) return;
     event.preventDefault();

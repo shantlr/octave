@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { imageReferences } from "./image-references.ts";
 import { isSvg, localImage } from "./local-image.ts";
+import type { SourceReader } from "./files.ts";
 import { generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
 import { isRepositoryPath, type ImageRequest, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
@@ -130,7 +131,25 @@ export class Review {
     return image ? picture : content;
   }
 
-  async #original(discussionId: string, path: string) {
+  /** Only the main process can request a disk location. Keep transcript snapshots and
+   * outside-project images subject to the same image-only rules as the preview. */
+  async source(discussionId: string, path: string, entryId?: string) {
+    const generated = this.#store.images.generated(discussionId).find(file => file.path === path);
+    const message = generated ? "generated:" + (generated.runId ?? "") : entryId;
+    const saved = message && this.#store.images.read(discussionId, message, path);
+    let disk: { path: string; identity: string } | undefined;
+    const result = await this.#original(discussionId, path, (full, stats) => {
+      disk = { path: full, identity: [stats.dev, stats.ino, stats.ctimeNs].join(":") };
+    });
+    if (saved) return { data: saved.data, original: disk?.path ?? path };
+    if (result.type === "ambiguous") return { error: "Several repositories have this file. Include the repository name." };
+    if (disk) return disk;
+    const image = result.type === "absent" ? await this.#preview(discussionId, path, message, "open") : result;
+    if (image.type === "image") return { data: image.data, original: path };
+    return { error: "File missing or access restricted." };
+  }
+
+  async #original(discussionId: string, path: string, source?: SourceReader) {
     let repositories = this.#repositoriesOf(discussionId);
     if (this.#store.implementations.findByDiscussion(discussionId)) {
       const workspace = await this.#resolveWorkspace(discussionId);
@@ -138,10 +157,10 @@ export class Review {
     } else if (this.#projectsFolder) {
       const discussion = this.#store.findDiscussion(discussionId);
       if (!discussion) return { type: "absent" } as const;
-      const content = await previewBrainstorm(this.#projectsFolder, discussion, path);
+      const content = await previewBrainstorm(this.#projectsFolder, discussion, path, source);
       if (content.type !== "absent") return content;
     }
-    return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal);
+    return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal, source);
   }
 
   async read(command: ReviewReadCommand | InspectCommand): Promise<ReviewResults[(ReviewReadCommand | InspectCommand)["type"]]> {
