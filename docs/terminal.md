@@ -20,6 +20,7 @@ The page names a discussion, a repository and a saved command. It never names a 
 | Shells, commands, ports and their end | [main/terminal](../apps/desktop/src/main/terminal/terminals.ts) |
 | Questions before quitting and cleaning up | [terminal-host.ts](../apps/desktop/src/main/terminal-host.ts) |
 | Pane, line, Run menu, dialogs | [renderer/terminal](../apps/desktop/src/renderer/terminal/store.ts) |
+| Motion of the line | [use-line-motion.ts](../apps/desktop/src/renderer/terminal/use-line-motion.ts) |
 
 ## Rules
 
@@ -31,6 +32,9 @@ The page names a discussion, a repository and a saved command. It never names a 
 | Restart | Keeps the port, also a random one, and starts the output anew |
 | Variables | Stay in the profile. The output and the preview show only their names |
 | Running | A command until everything that it started has ended. A shell only while a program runs in it |
+| Opening and closing a tab | A new tab widens in from the right in 180 ms, and the gap of a closed one folds shut in 220 ms. The highlight changes in place. What is there when the pane opens or the repository changes does not move. Reduced motion turns all of it off |
+| Right after a close | Until the tabs have settled, Stop and Restart ignore the pointer, so a double click on × cannot end what moves under it. This also holds with reduced motion. The keyboard and × keep working |
+| Another tab in front | Its output fades in once its text is drawn, or after a second without any. It has the keyboard from the start |
 | Hiding, another pane, another discussion, a closed window | Take only the view away |
 | Cmd+K, on macOS only | Clears the output and the scrollback while the terminal has the keyboard. The whole prompt and a half-typed command stay. While a program runs, its current line stays and it gets no key. A program in full screen keeps everything |
 | Escape | Goes to the program while the terminal has the keyboard. From anywhere else it hides the pane, as with every right pane. During a drag it only puts the tab back |

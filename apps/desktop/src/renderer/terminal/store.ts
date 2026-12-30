@@ -131,8 +131,7 @@ export function showTab(place: TerminalPlace, id: string) {
 }
 
 /** Its screen starts it, because only that knows the size. */
-export function newShell(place: TerminalPlace) {
-  const id = crypto.randomUUID();
+export function newShell(place: TerminalPlace, id: string = crypto.randomUUID()) {
   const key = keyOf(place);
   set(({ starting }) => ({ starting: { ...starting, [key]: [...(starting[key] ?? []), id] } }));
   clearProblem(place);

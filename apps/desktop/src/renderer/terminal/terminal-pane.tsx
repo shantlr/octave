@@ -1,6 +1,6 @@
 import type { Discussion } from "@octave/contracts";
 import { terminalWidths, type TerminalPlace } from "@octave/contracts/terminal";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Icon } from "../controls.tsx";
 import type { DiscussionPanes } from "../panes.ts";
@@ -18,6 +18,7 @@ import "./terminal.css";
 export function TerminalPane({ discussion, panes, commandIn }: { discussion: Discussion; panes: DiscussionPanes; commandIn: string | undefined }) {
   const { repositories, repository, place } = useTerminalPlaces(discussion);
   const busy = useTerminalStore(useShallow(({ spaces }) => (spaces ?? []).filter(({ discussionId, tabs }) => discussionId === discussion.id && tabs.some(({ status }) => status === "running")).map(({ repositoryId }) => repositoryId)));
+  const isLoaded = useTerminalStore(({ spaces }) => spaces !== undefined);
   const close = () => panes.close(discussion.id);
   // Without a screen, nothing has taken the keyboard, and a later one must not. Strict mode mounts twice within the same task.
   useEffect(() => () => queueMicrotask(() => useTerminalStore.setState({ wantsFocus: false })), []);
@@ -48,7 +49,7 @@ export function TerminalPane({ discussion, panes, commandIn }: { discussion: Dis
         </button>
       </header>
       {place && repository ? (
-        <Tabs key={keyOf(place)} place={place} repositoryName={repository.name} hasSeveral={repositories.length > 1} startsShell={commandIn !== repository.id} />
+        <Tabs key={`${keyOf(place)} ${isLoaded}`} place={place} repositoryName={repository.name} hasSeveral={repositories.length > 1} startsShell={commandIn !== repository.id} />
       ) : (
         <div className="terminal-empty">
           <p>This project has no repository yet. Add one in its settings to use the terminal here.</p>
@@ -79,10 +80,16 @@ function Tabs({ place, repositoryName, hasSeveral, startsShell }: { place: Termi
   const tabs = withStarting(tabsOf(spaces, place), starting);
   const front = tabs.find(({ id }) => id === shown) ?? tabs[0];
   const isLoaded = spaces !== undefined;
+  /** The tab that is there when the pane opens, or the shell that it starts for itself. Both come with it, without a motion. */
+  const still = useRef(front?.id);
+  const [last, setLast] = useState({ id: front?.id, fades: false });
+  if (last.id !== front?.id) setLast({ id: front?.id, fades: front === undefined || front.id !== still.current || last.fades });
   // Only when it comes into view. After the person has closed the last one, there is a choice instead.
   const start = useEffectEvent(() => {
     const state = useTerminalStore.getState();
-    if (startsShell && withStarting(tabsOf(state.spaces, place), state.starting[key]).length === 0) newShell(place);
+    if (!startsShell || withStarting(tabsOf(state.spaces, place), state.starting[key]).length > 0) return;
+    still.current = crypto.randomUUID();
+    newShell(place, still.current);
   });
   useEffect(() => {
     if (isLoaded) start();
@@ -90,7 +97,7 @@ function Tabs({ place, repositoryName, hasSeveral, startsShell }: { place: Termi
 
   return (
     <>
-      <TabLine place={place} repositoryName={repositoryName} hasSeveral={hasSeveral} tabs={tabs} shownId={front?.id} />
+      <TabLine place={place} repositoryName={repositoryName} hasSeveral={hasSeveral} tabs={tabs} shownId={front?.id} stillId={still.current} />
       {problem && (
         <p className="terminal-problem" role="alert">
           <span>{problem}</span>
@@ -100,10 +107,10 @@ function Tabs({ place, repositoryName, hasSeveral, startsShell }: { place: Termi
         </p>
       )}
       {front ? (
-        <TerminalScreen key={front.id} place={place} tabId={front.id} isStarting={starting?.includes(front.id) ?? false} />
+        <TerminalScreen key={front.id} place={place} tabId={front.id} isStarting={starting?.includes(front.id) ?? false} fades={last.fades} />
       ) : (
         isLoaded && (
-          <div className="terminal-empty">
+          <div className="terminal-empty" data-fades={last.fades || undefined}>
             <p>Nothing is open here.</p>
             <button type="button" className="outline" onClick={() => newShell(place)}>
               New shell

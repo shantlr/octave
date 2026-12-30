@@ -2,7 +2,7 @@ import { maxInput, type TerminalPlace } from "@octave/contracts/terminal";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { clearKey } from "../shortcuts.ts";
 import { useShortcuts } from "../ui/keys.ts";
 import { linkAddresses } from "./links.ts";
@@ -40,16 +40,26 @@ const fonts = 'ui-monospace, Menlo, Consolas, "Symbols Nerd Font Mono", "FiraCod
 
 /** In milliseconds. Many shells write their prompt again for each new size. */
 const resizePause = 80;
+/** How long a screen that fades in waits for its text. A shell that starts slowly then shows at least its cursor. In milliseconds. */
+const textPause = 1000;
+
+function hasText({ buffer: { active }, rows }: Terminal) {
+  for (let row = 0; row < rows; row += 1) if (active.getLine(active.viewportY + row)?.translateToString(true).trim()) return true;
+  return false;
+}
 
 interface TerminalScreenProps {
   place: TerminalPlace;
   tabId: string;
   /** The main process does not have it yet, so this starts it. */
   isStarting: boolean;
+  /** Another tab, or none, was in front before it. */
+  fades: boolean;
 }
 
 /** Shows a shell or a command that lives in the main process. Mounting shows it, and unmounting only takes the view away. */
-export function TerminalScreen({ place, tabId, isStarting }: TerminalScreenProps) {
+export function TerminalScreen({ place, tabId, isStarting, fades }: TerminalScreenProps) {
+  const [isWaiting, setIsWaiting] = useState(fades);
   const element = useRef<HTMLDivElement>(null);
   const screen = useRef<{ terminal: Terminal; viewId: string }>(undefined);
   const getStart = useEffectEvent(() => (isStarting ? place : undefined));
@@ -74,13 +84,32 @@ export function TerminalScreen({ place, tabId, isStarting }: TerminalScreenProps
     fit.fit();
 
     let isGone = false;
+    let hasAppeared = false;
+    const appear = () => {
+      if (isGone || hasAppeared) return;
+      hasAppeared = true;
+      // What was written is drawn in a later frame, and the fade must not begin before it.
+      const drawn = terminal.onRender(() => {
+        drawn.dispose();
+        setIsWaiting(false);
+      });
+      terminal.refresh(0, terminal.rows - 1);
+    };
+    const appearWithText = () => {
+      if (!isGone && !hasAppeared && hasText(terminal)) appear();
+    };
+    const patience = setTimeout(appear, textPause);
     const stopListening = bridge.onEvent((event) => {
       if (event.type === "state" || event.viewId !== viewId) return;
-      if (event.type === "output") terminal.write(event.data, () => void bridge.reportDrawn(viewId, event.data.length).catch(() => {}));
-      else {
+      if (event.type === "output") {
+        terminal.write(event.data, () => {
+          void bridge.reportDrawn(viewId, event.data.length).catch(() => {});
+          appearWithText();
+        });
+      } else {
         // In turn, or what is still waiting to be drawn would appear after it.
         terminal.write("", () => terminal.reset());
-        terminal.write(event.data);
+        terminal.write(event.data, appearWithText);
       }
     });
     terminal.onData((data) => {
@@ -118,6 +147,7 @@ export function TerminalScreen({ place, tabId, isStarting }: TerminalScreenProps
     );
     return () => {
       isGone = true;
+      clearTimeout(patience);
       clearTimeout(timer);
       observer.disconnect();
       document.removeEventListener("visibilitychange", reportVisible);
@@ -147,7 +177,7 @@ export function TerminalScreen({ place, tabId, isStarting }: TerminalScreenProps
     queueMicrotask(() => useTerminalStore.setState({ wantsFocus: false }));
   }, [wantsFocus]);
 
-  return <div ref={element} className="terminal-screen" />;
+  return <div ref={element} className="terminal-screen" data-waiting={isWaiting || undefined} data-fades={(fades && !isWaiting) || undefined} />;
 }
 
 /** A character outside of the basic range takes two places, and must not be cut in half. */

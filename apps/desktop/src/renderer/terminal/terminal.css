@@ -47,7 +47,8 @@
 .tab-line .run-button { flex: none; margin-left: auto; color: var(--accent); white-space: nowrap; }
 .run-button .play { width: 11px; height: 11px; }
 .run-button[aria-expanded="true"] { background: #e7e7fd; }
-.tab { flex: none; display: flex; align-items: center; border-radius: 8px; color: var(--sub); }
+.tab { flex: none; min-width: 0; display: flex; align-items: center; border-radius: 8px; color: var(--sub); overflow: clip; }
+.tab > * { flex: none; }
 .tab:hover { background: var(--bubble); }
 .tab[data-shown] { background: #e7e7fd; color: var(--accent); }
 .tab .pick { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 5px 0 9px; font-size: 12.5px; font-weight: 550; white-space: nowrap; outline-offset: -2px; }
@@ -57,10 +58,15 @@
 .tab .quiet svg.play { width: 11px; height: 11px; }
 .tab .port { height: 20px; padding: 0 5px; margin-right: 3px; border-radius: 5px; background: var(--paper); color: var(--accent); font: 11.5px ui-monospace, Menlo, monospace; }
 .tab .port:hover { text-decoration: underline; }
+/* While tabs move up under a resting pointer, each of them would light up in passing. */
+.tab-strip[data-settling] .tab:not([data-shown]):hover, .tab-strip[data-settling] .tab .quiet:hover { background: none; }
+.tab-strip[data-settling] .tab .quiet:hover { color: inherit; }
+.tab-strip[data-settling] .tab .port:hover { text-decoration: none; }
 .tab-strip[data-dragging], .tab-strip[data-dragging] button { cursor: grabbing; }
 .tab[data-held] { position: relative; z-index: 1; background: var(--paper); box-shadow: 0 3px 9px #20213930; }
 .tab[data-held][data-shown] { background: #e7e7fd; }
 @media (prefers-reduced-motion: no-preference) {
+  .tab { transition: background-color 120ms ease-out, color 120ms ease-out; }
   .tab-strip[data-dragging] .tab:not([data-held]) { transition: transform 180ms var(--ease-out); }
 }
 
@@ -70,6 +76,13 @@
 .terminal-problem span { flex: 1; min-width: 0; }
 .terminal-empty { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 8px; padding: 18vh 20px 0; font-size: 13px; }
 .terminal-empty p { flex-basis: 100%; color: var(--sub); text-align: center; }
+
+/* Another tab has come to the front, or the last one was closed. The text is there before its screen appears. */
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-screen[data-waiting] { opacity: 0; }
+  :is(.terminal-screen, .terminal-empty)[data-fades] { animation: terminal-appear 160ms ease-out; }
+  @keyframes terminal-appear { from { opacity: 0; } }
+}
 
 .run-menu { width: min(330px, 100vw - 20px); padding: 6px; margin: 5px 0; position-area: bottom span-left; position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline; font-size: 13px; font-weight: 400; color: var(--ink); white-space: nowrap; }
 .run-menu > input { width: 100%; height: 32px; padding: 0 10px; border: 1px solid #d9daea; border-radius: 8px; }

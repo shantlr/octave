@@ -5,8 +5,9 @@ import { expect, test } from "vitest";
 import { draftOf, emptyForm, formOf, previewOf } from "../../src/renderer/terminal/command-form.ts";
 import { parseEnvLines, titleOf } from "../../src/renderer/terminal/env-file.ts";
 import { findLinks } from "../../src/renderer/terminal/links.ts";
+import { nextLine, type LineTab } from "../../src/renderer/terminal/line-tabs.ts";
 import { describeRunning, receive, useTerminalStore, withStarting } from "../../src/renderer/terminal/store.ts";
-import { dragTab, giveWay, moveId } from "../../src/renderer/terminal/tab-drag.ts";
+import { dragTab, giveWay, moveId, restingBoxes } from "../../src/renderer/terminal/tab-drag.ts";
 
 const tab = (id: string, more: Partial<TerminalTab> = {}): TerminalTab => ({ id, commandId: null, name: id, command: null, status: "idle", code: null, programs: [], port: null, isEnding: false, ...more });
 const space = (discussionId: string, tabs: TerminalTab[], repositoryId = "repo"): TerminalSpace => ({ discussionId, repositoryId, repositoryName: repositoryId, tabs });
@@ -21,6 +22,20 @@ test("a held tab stays inside of the line, and its neighbors give way at their m
   expect([0, 1, 2].map((index) => giveWay(boxes, 2, 0, index))).toEqual([63, 63, 0]);
   expect(moveId(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
   expect(moveId(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
+});
+
+test("a closed tab leaves from its place, and never counts as open", () => {
+  const show = (line: readonly LineTab[]) => line.map(({ tab: { id }, isShown, isLeaving }) => `${id}${isShown ? "*" : ""}${isLeaving ? "-" : ""}`).join(" ");
+  const open = nextLine([], ["a", "b", "c", "d"].map((id) => tab(id)), "b");
+  expect(show(open)).toBe("a b* c d");
+  // The one in front keeps its color while it leaves.
+  const middle = nextLine(open, [tab("a"), tab("d")], "a");
+  expect(show(middle)).toBe("a* b*- c- d");
+  expect(show(nextLine(middle, [tab("d"), tab("e")], "e"))).toBe("a*- b*- c- d e*");
+  expect(show(nextLine(middle, [tab("d"), tab("a")], "a"))).toBe("d a* b*- c-");
+  expect(show(nextLine(middle, [], undefined))).toBe("a*- b*- c- d-");
+  expect(show(nextLine(open, [tab("a"), tab("b"), tab("c"), tab("d"), tab("e")], "e"))).toBe("a b c d e*");
+  expect(restingBoxes([50, 100, 60])).toEqual([{ left: 0, width: 50 }, { left: 53, width: 100 }, { left: 156, width: 60 }]);
 });
 
 test("lines of a .env file become variables", () => {

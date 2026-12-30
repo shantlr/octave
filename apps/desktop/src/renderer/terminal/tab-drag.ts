@@ -6,6 +6,16 @@ export interface TabBox {
 /** Between two tabs, as in the styles. */
 export const tabGap = 3;
 
+/** Where tabs of these widths come to rest, also while some of them still move. */
+export function restingBoxes(widths: readonly number[]): TabBox[] {
+  let left = 0;
+  return widths.map((width) => {
+    const box = { left, width };
+    left += width + tabGap;
+    return box;
+  });
+}
+
 /** Where a held tab is after the pointer has moved this far, and which place that gives it. A neighbor gives way once the tab covers half of it. */
 export function dragTab(boxes: readonly TabBox[], from: number, by: number): { moved: number; to: number } {
   const own = boxes[from]!;

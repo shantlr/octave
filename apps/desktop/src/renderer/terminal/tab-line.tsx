@@ -1,10 +1,12 @@
 import type { TerminalPlace, TerminalTab } from "@octave/contracts/terminal";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { Icon } from "../controls.tsx";
 import { useShortcuts } from "../ui/keys.ts";
+import type { LineTab } from "./line-tabs.ts";
 import { closeTab, newShell, orderTabs, restartTab, runCommand, showTab } from "./store.ts";
-import { dragTab, giveWay, moveId, type TabBox } from "./tab-drag.ts";
+import { dragTab, giveWay, moveId, restingBoxes, type TabBox } from "./tab-drag.ts";
 import { RunMenu } from "./run-menu.tsx";
+import { useLineMotion } from "./use-line-motion.ts";
 
 const stateOf = ({ status, code, isEnding }: TerminalTab) => (isEnding ? "stopping" : status === "failed" ? `failed · ${code}` : status === "idle" ? "" : status);
 
@@ -13,17 +15,27 @@ const slip = 5;
 /** Near an edge, the line goes on by itself. In pixels, and in pixels for each frame. */
 const edge = { size: 20, speed: 8 };
 
-interface Drag {
+/** Where a tab was pressed. It becomes a drag once the pointer has moved. */
+interface Press {
+  row: HTMLElement;
+  x: number;
+  scrolled: number;
+}
+interface Drag extends Press {
   ids: string[];
   from: number;
   to: number;
   pointer: number;
-  x: number;
-  scrolled: number;
   boxes: TabBox[];
   rows: HTMLElement[];
-  isMoving: boolean;
   frame: number;
+}
+
+/** Its content keeps its size while the tab itself still widens. */
+function fullWidth(row: HTMLElement) {
+  const content = document.createRange();
+  content.selectNodeContents(row);
+  return content.getBoundingClientRect().width;
 }
 
 interface TabLineProps {
@@ -32,15 +44,18 @@ interface TabLineProps {
   hasSeveral: boolean;
   tabs: readonly TerminalTab[];
   shownId: string | undefined;
+  /** The shell that the pane has started for itself. */
+  stillId: string | undefined;
 }
 
 /** One line for every shell and every command that was run, however many there are. */
-export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId }: TabLineProps) {
+export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId, stillId }: TabLineProps) {
   const strip = useRef<HTMLDivElement>(null);
+  const press = useRef<Press>(undefined);
   const drag = useRef<Drag>(undefined);
   /** What the line showed when a tab was picked up. A command that ends meanwhile must not disturb the hand. */
   const [frozen, setFrozen] = useState<readonly TerminalTab[]>();
-  const shown = frozen ?? tabs;
+  const { line, isStrayClick } = useLineMotion({ strip, tabs: frozen ?? tabs, shownId, stillId });
   /** Moving an element in the page takes the focus from it. */
   const refocus = useRef<string>(undefined);
   const pickOf = (id: string | undefined) => (id === undefined ? null : (strip.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] .pick`) ?? null));
@@ -51,14 +66,12 @@ export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId }: Ta
     pick?.focus();
     pick?.scrollIntoView({ inline: "nearest", block: "nearest" });
   }, [tabs]);
-  useEffect(() => {
-    strip.current?.querySelector(".tab[data-shown]")?.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }, [shownId, tabs.length]);
 
   const end = (isDropped: boolean) => {
     const last = drag.current;
+    press.current = undefined;
     drag.current = undefined;
-    if (!last?.isMoving) return;
+    if (!last) return;
     cancelAnimationFrame(last.frame);
     // The others are at their new places already. With their transition, they would jump back and slide there again.
     if (isDropped) strip.current?.removeAttribute("data-dragging");
@@ -72,9 +85,14 @@ export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId }: Ta
   const pickUp = ({ target, button, pointerType, clientX }: PointerEvent) => {
     const row = (target as Element).closest<HTMLElement>(".tab");
     if (!row || button !== 0 || pointerType === "touch") return;
-    const rows = [...strip.current!.querySelectorAll<HTMLElement>(".tab")];
-    const from = rows.indexOf(row);
-    drag.current = { ids: rows.map(({ dataset }) => dataset["id"]!), from, to: from, pointer: clientX, x: clientX, scrolled: strip.current!.scrollLeft, boxes: rows.map(({ offsetLeft: left, offsetWidth: width }) => ({ left, width })), rows, isMoving: false, frame: 0 };
+    press.current = { row, x: clientX, scrolled: strip.current!.scrollLeft };
+  };
+  /** Measured only now, because a tab can have closed since the press. One that is closing has no place any more. */
+  const begin = (pressed: Press): Drag | undefined => {
+    const rows = [...strip.current!.querySelectorAll<HTMLElement>(".tab:not([data-leaving])")];
+    const from = rows.indexOf(pressed.row);
+    if (from === -1) return undefined;
+    return { ...pressed, ids: rows.map(({ dataset }) => dataset["id"]!), from, to: from, pointer: pressed.x, boxes: restingBoxes(rows.map(fullWidth)), rows, frame: 0 };
   };
   const draw = (current: Drag) => {
     const { boxes, from, rows, pointer, x, scrolled } = current;
@@ -84,7 +102,7 @@ export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId }: Ta
   };
   const follow = () => {
     const current = drag.current;
-    if (!current?.isMoving || !strip.current) return;
+    if (!current || !strip.current) return;
     const { left, right } = strip.current.getBoundingClientRect();
     const step = current.pointer > right - edge.size ? edge.speed : current.pointer < left + edge.size ? -edge.speed : 0;
     if (step !== 0) {
@@ -94,19 +112,21 @@ export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId }: Ta
     current.frame = requestAnimationFrame(follow);
   };
   const move = (event: PointerEvent) => {
-    const current = drag.current;
-    if (!current) return;
+    if (!press.current) return;
     // Let go outside of the window, before it was a drag.
     if (event.buttons === 0) return end(false);
-    current.pointer = event.clientX;
-    if (!current.isMoving) {
-      if (Math.abs(event.clientX - current.x) < slip) return;
-      current.isMoving = true;
+    let current = drag.current;
+    if (!current) {
+      if (Math.abs(event.clientX - press.current.x) < slip) return;
+      current = begin(press.current);
+      if (!current) return end(false);
+      drag.current = current;
       // The click at the end then belongs to the line, and selects nothing.
       strip.current!.setPointerCapture(event.pointerId);
-      setFrozen(shown);
+      setFrozen(tabs);
       current.frame = requestAnimationFrame(follow);
     }
+    current.pointer = event.clientX;
     draw(current);
   };
   const step = (event: KeyboardEvent) => {
@@ -136,8 +156,8 @@ export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId }: Ta
         onLostPointerCapture={() => end(false)}
         onKeyDown={step}
       >
-        {shown.map((tab, index) => (
-          <Tab key={tab.id} place={place} tab={tab} isShown={tab.id === shownId} isHeld={frozen !== undefined && drag.current?.from === index} />
+        {line.map((entry) => (
+          <Tab key={entry.tab.id} place={place} {...entry} isHeld={frozen !== undefined && drag.current?.row.dataset["id"] === entry.tab.id} isStrayClick={isStrayClick} />
         ))}
       </div>
       <button type="button" className="quiet new-shell" aria-label="New shell" title="New shell" onClick={() => newShell(place)}>
@@ -150,14 +170,14 @@ export function TabLine({ place, repositoryName, hasSeveral, tabs, shownId }: Ta
   );
 }
 
-function Tab({ place, tab, isShown, isHeld }: { place: TerminalPlace; tab: TerminalTab; isShown: boolean; isHeld: boolean }) {
+function Tab({ place, tab, isShown, isLeaving, isHeld, isStrayClick }: LineTab & { place: TerminalPlace; isHeld: boolean; isStrayClick: (event: MouseEvent) => boolean }) {
   const { id, commandId, name, command, status, programs, port, isEnding } = tab;
   const isRunning = status === "running";
   const isCommand = commandId !== null;
   const about = isCommand ? [command, stateOf(tab)] : ["Your own shell", programs.length > 0 && `running: ${programs.join(", ")}`];
   const address = `http://localhost:${port}`;
   return (
-    <div className="tab" data-id={id} data-shown={isShown || undefined} data-held={isHeld || undefined}>
+    <div className="tab" data-id={id} data-shown={isShown || undefined} data-held={isHeld || undefined} data-leaving={isLeaving || undefined} inert={isLeaving}>
       <button type="button" className="pick" aria-pressed={isShown} title={about.filter(Boolean).join(" · ")} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" onClick={() => showTab(place, id)}>
         {(isRunning || (status !== "idle" && status !== "stopped")) && <i className="dot" data-status={status} role="img" aria-label={stateOf(tab)} />}
         {name}
@@ -168,12 +188,12 @@ function Tab({ place, tab, isShown, isHeld }: { place: TerminalPlace; tab: Termi
         </button>
       )}
       {isCommand && isRunning && (
-        <button type="button" className="quiet" aria-label={`Restart ${name}`} title={port === null ? "Restart" : `Restart on port ${port}`} disabled={isEnding} onClick={() => void restartTab(place, tab)}>
+        <button type="button" className="quiet" aria-label={`Restart ${name}`} title={port === null ? "Restart" : `Restart on port ${port}`} disabled={isEnding} onClick={(event) => !isStrayClick(event) && void restartTab(place, tab)}>
           <Icon name="restart" small />
         </button>
       )}
       {isRunning && (
-        <button type="button" className="quiet" aria-label={`Stop ${name}`} title="Stop" disabled={isEnding} onClick={() => void window.octaveTerminal.stop(id).catch(() => {})}>
+        <button type="button" className="quiet" aria-label={`Stop ${name}`} title="Stop" disabled={isEnding} onClick={(event) => !isStrayClick(event) && void window.octaveTerminal.stop(id).catch(() => {})}>
           <StopIcon />
         </button>
       )}
