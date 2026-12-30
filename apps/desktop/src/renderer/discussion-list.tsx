@@ -24,7 +24,8 @@ interface Props {
 
 interface Press {
   pointer: number;
-  start: number;
+  startX: number;
+  startY: number;
   moving: boolean;
   rows: RowDrag;
   /** Rows with a gap below them, which the outline of a selection does not cross. */
@@ -139,6 +140,50 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
         return (
           <li key={discussion.id} className={held ? "held" : undefined} data-joins={drag && joins(discussion.id, drag)} style={drag && rowStyle(discussion.id, drag)}>
             <SessionGroup
+              rowEvents={{
+                onClickCapture: event => {
+                  if (event.detail && suppressClick.current) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }
+                },
+                onPointerDown: (event) => {
+                  if (!event.isPrimary || event.button !== 0) return;
+                  suppressClick.current = false;
+                  if (!movable || !(event.target instanceof Element) || event.target.closest("[popover]")) return;
+                  const items = Array.from(list.current!.children);
+                  // The gap below an open group travels with it.
+                  const gaps = items.map(item => parseFloat(getComputedStyle(item).marginBottom));
+                  const measured = startDrag(ids, items.map((item, index) => item.getBoundingClientRect().height + gaps[index]!), discussion.id, heldWith(discussion.id));
+                  for (const id of measured.held) {
+                    for (const animation of items[ids.indexOf(id)]!.getAnimations()) animation.cancel();
+                  }
+                  // Preserve the original button's click when the press never becomes a drag.
+                  const origin = event.target.closest("button") ?? event.currentTarget;
+                  origin.setPointerCapture(event.pointerId);
+                  setDrag({ pointer: event.pointerId, startX: event.clientX, startY: event.clientY, moving: false, rows: measured, apart: new Set(ids.filter((_, index) => gaps[index]! > 0)) });
+                },
+                onPointerMove: (event) => {
+                  if (!drag || drag.pointer !== event.pointerId) return;
+                  const dy = event.clientY - drag.startY;
+                  if (!drag.moving && Math.hypot(event.clientX - drag.startX, dy) < 5) return;
+                  suppressClick.current = true;
+                  const rows = dragBy(drag.rows, dy);
+                  const move = () => setDrag({ ...drag, moving: true, rows });
+                  if (drag.moving && rows.to === drag.rows.to) move();
+                  else moveRows(":scope > li:not(.held, .insertion)", move, {
+                    duration: 150, easing: getComputedStyle(list.current!).getPropertyValue("--ease-out"),
+                  });
+                },
+                onPointerUp: (event) => {
+                  if (drag?.pointer !== event.pointerId) return;
+                  if (drag.moving) settle(insertRows(drag.rows.others, drag.rows.held, drag.rows.to));
+                  else setDrag(undefined);
+                },
+                onLostPointerCapture: () => {
+                  if (drag) settle();
+                },
+              }}
               parent={discussion}
               actions={actions}
               sessionButton={sessionButton}
@@ -153,48 +198,11 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
                   aria-current={representsSelection || discussion.id === selectedId}
                   aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
                   {...sessionButton(discussion.id, selectParent)}
-                  onClickCapture={event => {
-                    if (event.detail && suppressClick.current) event.stopPropagation();
-                  }}
                   onKeyDown={(event) => {
                     if (drag || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
                     event.preventDefault();
                     settle(stepRows(ids, discussion.id, heldWith(discussion.id), event.key === "ArrowUp" ? -1 : 1));
                     event.currentTarget.focus({ preventScroll: true });
-                  }}
-                  onPointerDown={(event) => {
-                    if (!event.isPrimary || event.button !== 0) return;
-                    suppressClick.current = false;
-                    if (!movable) return;
-                    const items = Array.from(list.current!.children);
-                    // The gap below an open group travels with it.
-                    const gaps = items.map(item => parseFloat(getComputedStyle(item).marginBottom));
-                    const measured = startDrag(ids, items.map((item, index) => item.getBoundingClientRect().height + gaps[index]!), discussion.id, heldWith(discussion.id));
-                    for (const id of measured.held) {
-                      for (const animation of items[ids.indexOf(id)]!.getAnimations()) animation.cancel();
-                    }
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    setDrag({ pointer: event.pointerId, start: event.clientY, moving: false, rows: measured, apart: new Set(ids.filter((_, index) => gaps[index]! > 0)) });
-                  }}
-                  onPointerMove={(event) => {
-                    if (!drag || drag.pointer !== event.pointerId) return;
-                    const dy = event.clientY - drag.start;
-                    if (!drag.moving && Math.abs(dy) < 4) return;
-                    suppressClick.current = true;
-                    const rows = dragBy(drag.rows, dy);
-                    const move = () => setDrag({ ...drag, moving: true, rows });
-                    if (drag.moving && rows.to === drag.rows.to) move();
-                    else moveRows(":scope > li:not(.held, .insertion)", move, {
-                      duration: 150, easing: getComputedStyle(list.current!).getPropertyValue("--ease-out"),
-                    });
-                  }}
-                  onPointerUp={(event) => {
-                    if (drag?.pointer !== event.pointerId) return;
-                    if (drag.moving) settle(insertRows(drag.rows.others, drag.rows.held, drag.rows.to));
-                    else setDrag(undefined);
-                  }}
-                  onLostPointerCapture={() => {
-                    if (drag) settle();
                   }}
                 >
                   {children(discussion, collapsed)}

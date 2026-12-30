@@ -2,12 +2,13 @@ import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import type { SessionButton } from "./session-selection.tsx";
 import type { Discussion } from "@octave/contracts";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type DOMAttributes, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Icon } from "./controls.tsx";
 
 interface Props {
   parent: Discussion;
+  rowEvents: DOMAttributes<HTMLDivElement>;
   sessionButton: SessionButton;
   actions: (discussion: Discussion) => ReactNode;
   sessions: Discussion[];
@@ -17,7 +18,7 @@ interface Props {
   children: (selectParent: () => void, collapsed?: boolean, representsSelection?: boolean) => ReactNode;
 }
 
-export function SessionGroup({ parent, actions, sessionButton, sessions, selectedId, onSelect, render, children }: Props) {
+export function SessionGroup({ parent, rowEvents, actions, sessionButton, sessions, selectedId, onSelect, render, children }: Props) {
   const id = useId();
   // A new launch or the last merge resets a manual toggle. Run updates do not.
   const key = useWorkspaceStore(state => sessions.filter(item => sessionStatus(state).active.has(item.id)).map(item => item.id).sort().join(","));
@@ -29,11 +30,11 @@ export function SessionGroup({ parent, actions, sessionButton, sessions, selecte
     if (!open && sessionStatus(useWorkspaceStore.getState()).summaries.get(parent.id) === "New") setToggle({ key, open: true });
     onSelect(parent.id);
   }
-  if (!sessions.length) return <div className="session-row" data-group-end>{children(selectParent)}{actions(parent)}</div>;
+  if (!sessions.length) return <div {...rowEvents} className="session-row" data-group-end>{children(selectParent)}{actions(parent)}</div>;
   const current = sessions.some(({ id }) => id === selectedId);
   return (
     <>
-      <div className="session-row session-parent" data-group-end={!open || undefined}>
+      <div {...rowEvents} className="session-row session-parent" data-group-end={!open || undefined}>
         <button className="session-toggle" aria-label="Implementation sessions" aria-description={parent.title} aria-controls={id} aria-expanded={open} onClick={() => setToggle({ key, open: !open })}>
           <Icon name="disclosure" />
         </button>

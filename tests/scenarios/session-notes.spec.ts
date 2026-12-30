@@ -18,6 +18,49 @@ async function openFromMenu(octave: Instance, item: string) {
   await row.getByRole("button", { name: item, exact: true }).click();
   await expect(field).toBeFocused();
 }
+test("title focus surrounds the note and every part of the row can reorder without clicking", async ({ lab }) => {
+  const octave = await lab.open("order");
+  const { page } = octave;
+  const { row, field, save, preview, editor } = parts(octave);
+  const discussion = row.locator(".discussion");
+  const more = row.locator(".session-more");
+  await openFromMenu(octave, "Add note");
+  await field.fill("Check the preview");
+  await save.click();
+  await expect(preview).toBeVisible();
+  await page.mouse.move(0, 0);
+  await more.press("Shift+Tab");
+  await expect(discussion).toBeFocused();
+  await expect(row).toHaveCSS("outline-width", "2px");
+  await expect(discussion).toHaveCSS("outline-style", "none");
+  await octave.screenshot("discussion-focus");
+  for (const control of [more, preview]) {
+    await page.keyboard.press("Tab");
+    await expect(control).toBeFocused();
+    await expect(row).toHaveCSS("outline-style", "none");
+    await expect(control).toHaveCSS("outline-width", "2px");
+  }
+  await octave.screenshot("preview-focus");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [index, control] of [preview, more, row, discussion].entries()) {
+    await row.hover();
+    const box = (await control.boundingBox())!;
+    const x = box.x + (control === row ? 8 : box.width / 2);
+    const y = box.y + (control === row ? box.height - 5 : box.height / 2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + (index % 2 ? -35 : 35), { steps: 6 });
+    await expect(row).toHaveCSS("cursor", "grabbing");
+    await page.mouse.up();
+    await expect(row.locator("..").locator("xpath=preceding-sibling::li")).toHaveCount(index % 2 ? 0 : 1);
+    await expect(editor).toHaveCount(0);
+    await expect(row.locator(":popover-open")).toHaveCount(0);
+    await expect(discussion).toHaveAttribute("aria-current", "false");
+  }
+  await preview.click();
+  await expect(field).toBeFocused();
+});
+
 const conversation = ({ page }: Instance) => page.evaluate(async () => {
   const { entries, runs, drafts, decisions, briefs } = await (globalThis as unknown as Window).octave.getWorkspace();
   return { entries, runs, drafts, decisions, briefs };

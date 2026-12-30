@@ -98,8 +98,8 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 /* The gap belongs to the open group and moves with it. At the end of the list there is no next session, so the list takes it back. */
 .discussion-list > li:has(> .sessions:not([inert])) { margin-bottom: var(--group-gap); }
 .discussion-list:has(> :nth-last-child(1 of :not(.insertion)) > .sessions:not([inert])) { margin-bottom: calc(-1 * var(--group-gap)); }
-.discussion-list .discussion { user-select: none; touch-action: pan-x; }
-.discussion-list[data-moving] .discussion { cursor: grabbing; }
+.discussion-list > li > .session-row { user-select: none; touch-action: pan-x; }
+.discussion-list[data-moving] .held :is(.session-row, button) { cursor: grabbing; }
 .discussion-list[data-moving] .held { position: relative; z-index: 1; border-radius: 8px; background: var(--paper); box-shadow: 0 5px 9px -3px #20213938; }
 .discussion-list[data-moving] .held :is(.session-row, .discussion):not([aria-pressed="true"], :has(> [aria-pressed="true"])) { background-color: var(--paper); }
 .discussion-list .insertion { position: absolute; z-index: 2; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
@@ -126,9 +126,6 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion .working-text { position: absolute; right: 0; width: 1px; overflow: hidden; clip-path: inset(50%); }
 .discussion { anchor-scope: --agent-logo; }
 .discussion .agent-logo { flex: none; anchor-name: --agent-logo; }
-/* Room for the menu button, also while it is hidden. Otherwise the logo moves away from the pointer that reaches for it. */
-.discussion:has([data-status="Working"]:not([aria-hidden="true"]) .agent-logo) { padding-right: 36px; }
-.discussion:has(> .terminal-sign:not([hidden])):not(:has(> small:not([aria-hidden="true"]))) { padding-right: 36px; }
 .discussion small[data-status="Working"] { position: relative; }
 /* Fixed, because the lists around it cut off what goes past their edges. Below the logo, the title stays readable. */
 .discussion .agent-name {
@@ -176,7 +173,8 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .sessions { display: grid; grid-template-rows: 1fr; opacity: 1; }
 .sessions[inert] { grid-template-rows: 0fr; opacity: 0; }
 .sessions > ul { min-width: 0; min-height: 0; overflow: clip; overflow-clip-margin: 5px; }
-.sessions .discussion { outline-offset: -2px; }
+.session-row > .discussion:focus-visible { outline: none; }
+.session-row:has(> .discussion:focus-visible) { z-index: 1; outline: 2px solid #5943bc; outline-offset: 1px; scroll-margin: 3px; }
 .draft-brief { position: relative; display: flex; align-items: center; gap: 7px; height: 35px; padding: 0 8px 0 34px; font-size: 13px; color: var(--sub); }
 .draft-brief span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sessions[inert] .discussion { transform: translateY(-5px); }
@@ -666,11 +664,11 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .session-more { position: absolute; right: 4px; top: 5.5px; height: 24px; width: 24px; display: grid; place-items: center; padding: 0; opacity: 0; color: var(--sub); }
 .session-row:is(:hover, :focus-within, :has(:popover-open)) { background: var(--bubble); }
 .session-row:is(:hover, :focus-within, :has(:popover-open)) .session-more { opacity: 1; }
-.session-row:is(:hover, :focus-within, :has(:popover-open)) .discussion { padding-right: 36px; }
+/* Reserve the actions button's space so focus and hover never move the text or status. */
+.session-row .discussion { padding-right: 36px; }
 .session-more:hover, .session-more:has(+ :popover-open) { background: #dcddf6; color: var(--accent); }
 @media (hover: none) {
   .session-more { opacity: 1; }
-  .session-row .discussion { padding-right: 36px; }
 }
 .session-row .menu { min-width: 154px; position-area: bottom span-left; }
 .session-row .menu button { display: flex; align-items: center; gap: 9px; }
