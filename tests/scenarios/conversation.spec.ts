@@ -3,6 +3,7 @@ import { createApp, picture } from "../support/review-demo.ts";
 import { join } from "node:path";
 import { maxImageBytes, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
+import { expectClear, fadesOf } from "../support/fades.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { addBackgroundCheck, longReplySections } from "../support/markdown.ts";
 import { openReplay } from "../support/replay.ts";
@@ -214,6 +215,85 @@ test("a long reply follows the end, and leaves a reader, a selection and a draft
       element.firstElementChild!.append(text);
     });
     await expect.poll(() => fromEnd(octave)).toBeLessThan(2);
+  });
+  await octave.quit();
+});
+
+test("messages fade at both edges, and what matters stays outside the fades", async ({ lab }) => {
+  const octave = await openReplay(lab, "fades");
+  const { page } = octave;
+  const picture = (name: string) => page.screenshot({ path: `test-reports/screenshots/${name}.png` });
+  const scrollTo = (place: number) => thread(octave).evaluate((element, to) => void (element.scrollTop = to < 0 ? element.scrollHeight - element.clientHeight + to + 1 : to), place);
+  const prompt = page.getByRole("button", { name: "System prompt" });
+  /** In the middle of the fade. */
+  const promptAtTop = () => thread(octave).evaluate((element) => {
+    const [pane, button] = [element, element.querySelector(".system-prompt button")!].map((part) => (part as any).getBoundingClientRect());
+    element.scrollTop += button.top - pane.top - 4;
+  });
+
+  await test.step("a conversation that fits has none", async () => {
+    expect(await thread(octave).evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+    expect(await fadesOf(thread(octave))).toEqual({ top: 0, bottom: 0 });
+    await picture("fade-fits");
+  });
+
+  await test.step("text that arrives at the end is never faded", async () => {
+    await ask(octave, "Write something long");
+    await expect(section(octave, 8)).toBeAttached({ timeout: 15_000 });
+    const seen = await thread(octave).evaluate(async (element) => {
+      const { requestAnimationFrame, getComputedStyle } = globalThis as any;
+      const start = element.scrollHeight;
+      const fades: number[] = [];
+      for (let frame = 0; frame < 60; frame += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        fades.push(parseFloat(getComputedStyle(element).getPropertyValue("--fade-bottom")));
+      }
+      return { most: Math.max(...fades), grown: element.scrollHeight - start };
+    });
+    expect(seen.grown).toBeGreaterThan(0);
+    expect(seen.most).toBeLessThan(2);
+    await stop(octave).click();
+    await expect(stop(octave)).toBeHidden();
+  });
+
+  await test.step("they grow and shrink with the last pixels of scrolling", async () => {
+    // One pixel more than the distance to the end, so -1 is the end itself.
+    for (const [place, top, bottom] of [[0, 0, 32], [12, 12, 32], [32, 32, 32], [415, 32, 32], [-33, 32, 32], [-13, 32, 12], [-1, 32, 0]] as const) {
+      await scrollTo(place);
+      const fades = await fadesOf(thread(octave));
+      expect(Math.abs(fades.top! - top), `top at ${place}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(fades.bottom! - bottom), `bottom at ${place}`).toBeLessThanOrEqual(1);
+      if (place === 0) await picture("fade-start");
+      if (place === 415) await picture("fade-middle");
+      if (place === -1) await picture("fade-end");
+    }
+  });
+
+  await test.step("a button that gets the focus stops outside", async () => {
+    await promptAtTop();
+    expect((await fadesOf(thread(octave))).top).toBe(32);
+    await thread(octave).focus();
+    await page.keyboard.press("Tab");
+    await expect(prompt).toBeFocused();
+    await expectClear(thread(octave), prompt);
+  });
+
+  await test.step("so does the control of a part that was just folded", async () => {
+    await prompt.click();
+    await expect(prompt).toHaveAttribute("aria-expanded", "true");
+    await prompt.evaluate((button: any) => Promise.all(button.nextElementSibling.getAnimations().map(({ finished }: any) => finished)));
+    await promptAtTop();
+    expect((await fadesOf(thread(octave))).top).toBe(32);
+    await prompt.evaluate((button: any) => button.click());
+    await expect(prompt).toHaveAttribute("aria-expanded", "false");
+    await expectClear(thread(octave), prompt);
+  });
+
+  await test.step("the fades take no clicks from what is around them", async () => {
+    await scrollTo(400);
+    await page.getByRole("button", { name: "Save idea" }).click({ trial: true });
+    await octave.message.click({ trial: true });
+    await page.getByRole("button", { name: "Discussion menu" }).click({ trial: true });
   });
   await octave.quit();
 });

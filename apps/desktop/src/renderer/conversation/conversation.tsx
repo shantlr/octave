@@ -15,6 +15,7 @@ import { commentsOf } from "../draft-message.ts";
 import { useSourceJump } from "../ideas/source-jump.ts";
 import { ConversationTools } from "../ideas/conversation-tools.tsx";
 import type { IdeasControl } from "../ideas/use-ideas.ts";
+import type { OnFold } from "../implementation/approved-brief.tsx";
 import { ImplementationIntroduction, ImplementationState } from "../implementation/implementation-view.tsx";
 import { explainSilence } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
@@ -219,7 +220,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   }}</ExperimentWorkspace>;
 }
 
-function SystemPrompt({ children, onFold }: { children: string; onFold: (panel: Element) => void }) {
+function SystemPrompt({ children, onFold }: { children: string; onFold: OnFold }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -229,9 +230,9 @@ function SystemPrompt({ children, onFold }: { children: string; onFold: (panel: 
         type="button"
         aria-controls={id}
         aria-expanded={open}
-        onClick={() => {
+        onClick={({ currentTarget }) => {
           setOpen(!open);
-          onFold(panel.current!);
+          onFold(panel.current!, currentTarget);
         }}
       >
         System prompt

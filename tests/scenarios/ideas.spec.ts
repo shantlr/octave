@@ -5,6 +5,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
 import { migrations } from "../../packages/core/src/migrations.ts";
+import { expectClear } from "../support/fades.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
 import { chooseModel, field } from "../support/select.ts";
@@ -208,6 +209,7 @@ test("a source far up in a long discussion is loaded and found", async ({ lab })
   await octave.page.getByRole("region", { name: "Where it came from" }).getByRole("button", { name: "Passenger types" }).click();
   await expect.poll(() => marked(octave)).toEqual(["Sample answer 3."]);
   await expect(octave.page.getByText("Sample answer 3.")).toBeInViewport();
+  await expectClear(octave.page.getByTestId("thread"), octave.page.getByText("Sample answer 3."));
   await octave.quit();
 });
 

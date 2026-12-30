@@ -1,5 +1,6 @@
 import type { HistoryPage } from "@octave/contracts";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { keepClear } from "../passage-layout.ts";
 
 /** Close enough to the start to fetch the next page before the reader gets there. */
 const loadDistance = 600;
@@ -48,6 +49,18 @@ function returnTo(thread: Element, { runId, index, top }: ReadingPlace) {
 }
 
 const sizeOf = ({ clientWidth, clientHeight }: Element) => `${clientWidth} ${clientHeight}`;
+
+/**
+ * Tells the style sheet how much text is hidden on each side, for the fades. A scroll timeline in CSS would be simpler,
+ * but it is read before `settle` follows new text, and the last line would fade for a frame each time.
+ */
+function showHidden(thread: HTMLElement) {
+  const { scrollHeight, scrollTop, clientHeight, style } = thread;
+  const below = scrollHeight - scrollTop - clientHeight;
+  style.setProperty("--hidden-above", `${scrollTop}px`);
+  // The heights are rounded and the position is not, so the end can be a part of a pixel away.
+  style.setProperty("--hidden-below", `${below < 1 ? 0 : below}px`);
+}
 
 /** Follows new text at the end, stays put for someone reading further up, and adds older messages above without moving the text. */
 export function useThreadScroll({ discussionId, older, firstRunId, onHistory }: ThreadScrollOptions) {
@@ -125,6 +138,7 @@ export function useThreadScroll({ discussionId, older, firstRunId, onHistory }: 
       lastTop.current = thread.scrollTop;
       seenHeight.current = thread.scrollHeight;
       settledSize.current = sizeOf(thread);
+      showHidden(thread);
     };
     settle();
     const observer = new ResizeObserver(settle);
@@ -144,27 +158,25 @@ export function useThreadScroll({ discussionId, older, firstRunId, onHistory }: 
     older,
     loadOlder,
     hold,
-    preservePosition: () => {
+    preservePosition: (summary: Element) => {
       // The native summary click changes the layout before the next resize observation.
       hold(true, "details");
       requestAnimationFrame(() => {
         if (!ref.current) return;
+        if (!summary.matches("[open] > summary")) keepClear(ref.current, summary);
         // This height change was requested by the reader, so count it as seen.
         seenHeight.current = ref.current.scrollHeight;
         hold(false, "details");
       });
     },
-    /** The same for a part that folds or unfolds over some time. `control` stays in view when the text above it goes away. */
+    /** The same for a part that folds or unfolds over some time. `control` stays readable when the text around it goes away. */
     preserveDuring: (part: Element, control?: Element) => {
       hold(true, "fold");
       const follow = () => {
         const thread = ref.current;
         if (!thread) return;
         // Runs before the resize observer, which would otherwise hold on to the message below and move what is being read.
-        if (control && part.hasAttribute("inert")) {
-          const hidden = thread.getBoundingClientRect().top + 12 - control.getBoundingClientRect().top;
-          if (hidden > 0) thread.scrollTop -= hidden;
-        }
+        if (control && part.hasAttribute("inert")) keepClear(thread, control);
         seenHeight.current = thread.scrollHeight;
         measure();
         if (part.getAnimations().length > 0) requestAnimationFrame(follow);
@@ -177,6 +189,7 @@ export function useThreadScroll({ discussionId, older, firstRunId, onHistory }: 
       measure();
     },
     onScroll: () => {
+      showHidden(ref.current!);
       measure();
       loadIfNear();
     },

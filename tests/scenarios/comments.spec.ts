@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
+import { expectClear } from "../support/fades.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { delayNextComment } from "../support/comment-save.ts";
 import { openReplay } from "../support/replay.ts";
@@ -106,6 +107,12 @@ async function comment(octave: Instance, words: string, text: string, options?: 
 async function click(octave: Instance, words: string, nth = 0) {
   const { left, right, startY } = await locate(octave, words, nth);
   await octave.page.mouse.click((left + right) / 2, startY);
+}
+
+/** With the mouse itself. A click on the locator first scrolls the thread to make room at its edge, which no person does. */
+async function clickMargin(octave: Instance) {
+  const { x, y } = (await thread(octave).boundingBox())!;
+  await octave.page.mouse.click(x + 8, y + 40);
 }
 
 async function openReply(lab: Lab, profile: string) {
@@ -221,7 +228,7 @@ test("selected text opens a note at once, and nothing around it moves", async ({
 
   await test.step("a click elsewhere keeps the words, and an empty note just goes away", async () => {
     await note(octave, "Saved bookings", { to: "not an error" });
-    await thread(octave).click({ position: { x: 8, y: 40 } });
+    await clickMargin(octave);
     await expect(card(octave)).toBeHidden();
     await expect(chips(octave)).toHaveCount(1);
     await note(octave, "one", { nth: 0 });
@@ -367,7 +374,7 @@ test("a note fades in away from its passage, takes the first key and fades out",
 
   await test.step("dismissed while it appears, nothing stays", async () => {
     // Different words: Escape gives the selection back, and pressing on selected text would drag it.
-    for (const [words, dismiss] of [["Saved bookings", () => page.keyboard.press("Escape")], ["A missing", () => thread(octave).click({ position: { x: 8, y: 40 } })]] as const) {
+    for (const [words, dismiss] of [["Saved bookings", () => page.keyboard.press("Escape")], ["A missing", () => clickMargin(octave)]] as const) {
       await note(octave, words);
       const shown = await at(40);
       await dismiss();
@@ -748,6 +755,8 @@ test("a note survives older pages, a growing reply and a new size", async ({ lab
     await expect(octave.page.getByText("Sample answer 97.")).toBeInViewport();
     expect(await marked(octave, "comment-open")).toEqual(["answer 97"]);
     await inView();
+    await expectClear(thread(octave), octave.page.getByText("Sample answer 97."));
+    await expectClear(thread(octave), card(octave));
     await octave.screenshot("36-older");
   });
 

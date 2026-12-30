@@ -12,8 +12,23 @@ export interface ThreadAccess {
 }
 
 const gap = 8;
-/** The chips lie over the end of the thread. */
+/** The chips lie over the end of the thread. This is more than its fade there. */
 const chipSpace = 44;
+
+/** How much of the top edge to leave free. A thread fades there, and says so with its scroll padding. The brief does not. */
+const topSpace = (thread: Element) => Math.max(gap, parseFloat(getComputedStyle(thread).scrollPaddingTop) || 0);
+
+/** Where readable text starts now. The fade grows with the first pixels of scrolling. */
+const clearTop = (thread: Element) => thread.getBoundingClientRect().top + Math.min(topSpace(thread), gap + thread.scrollTop);
+
+/** Moves the thread just far enough that a control is outside its fades. */
+export function keepClear(thread: Element, control: Element) {
+  const { top, bottom } = control.getBoundingClientRect();
+  const above = clearTop(thread) - top;
+  const below = bottom - thread.getBoundingClientRect().bottom + topSpace(thread);
+  if (above > 0) thread.scrollTop -= above;
+  else if (below > 0) thread.scrollTop += below;
+}
 
 export function bringIntoView({ ref, scrollTo }: ThreadAccess, range: Range) {
   const thread = ref.current!;
@@ -25,7 +40,11 @@ export function bringIntoView({ ref, scrollTo }: ThreadAccess, range: Range) {
   }
   const view = thread.getBoundingClientRect();
   const passage = range.getBoundingClientRect();
-  if (passage.top < view.top + gap || passage.bottom > view.bottom - chipSpace) scrollTo(thread.scrollTop + passage.top - view.top - thread.clientHeight * 0.3);
+  if (passage.top < clearTop(thread) || passage.bottom > view.bottom - chipSpace) {
+    // A long passage starts higher, so that its end is in view as well.
+    const offset = Math.max(topSpace(thread), Math.min(thread.clientHeight * 0.3, thread.clientHeight - chipSpace - passage.height));
+    scrollTo(thread.scrollTop + passage.top - view.top - offset);
+  }
   if (!box) return;
   const { left, right } = box.getBoundingClientRect();
   const start = range.getClientRects()[0]?.left ?? left;
@@ -45,7 +64,7 @@ export function placeCard(card: HTMLElement, thread: HTMLElement, range: Range |
     const below = passage.bottom + gap;
     const above = passage.top - gap - card.offsetHeight;
     if (!isVisible || below <= lowest) top = below;
-    else if (above >= pane.top + gap) [top, isAbove] = [above, true];
+    else if (above >= clearTop(thread)) [top, isAbove] = [above, true];
   }
   const left = Math.max(0, Math.min((passage?.left ?? column.left) - column.left, column.width - card.offsetWidth));
   card.style.left = `${left}px`;

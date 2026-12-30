@@ -209,7 +209,7 @@ function RunState({ run, hasWorked, isSettling, text, agent, agentName, coreStop
 
 const answers = { allowed: "Allowed once", denied: "Denied", expired: "Expired. The agent that asked is gone." };
 
-function Permission({ request, disabled, onToggle }: { request: PermissionRequest; disabled: boolean; onToggle: () => void }) {
+function Permission({ request, disabled, onToggle }: { request: PermissionRequest; disabled: boolean; onToggle: (summary: Element) => void }) {
   const [isSending, setIsSending] = useState(false);
   const canRemember = request.status === "pending" && request.sessionApproval === "available";
   const answer = async (decision: Decision) => {
@@ -229,7 +229,7 @@ function Permission({ request, disabled, onToggle }: { request: PermissionReques
     return (
       <section className="permission resolved" aria-label="Permission request">
         <details>
-          <summary onClick={onToggle}>
+          <summary onClick={({ currentTarget }) => onToggle(currentTarget)}>
             {request.sessionApproval === "granted" ? "Allowed for session" : answers[request.status]}
             <span>{request.title}</span>
           </summary>

@@ -7,6 +7,7 @@ import { defaultDelivery, emptyBrief, type AgentSelection, type Implementation, 
 import { fixtureIds } from "@octave/core/scenarios";
 import { instructions } from "../../packages/agent-acp/src/instructions.ts";
 import { createRepository, fingerprint, git, write } from "../../packages/core/test/support/repository.ts";
+import { expectClear, fadesOf } from "../support/fades.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { openHandoff } from "../support/handoff.ts";
 import { createShop, implementAlone } from "../support/implementers.ts";
@@ -1996,6 +1997,10 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
     expect(words).not.toMatch(/\*\*|^#|\[ \]|^- |studio-|direction-|Something else/m);
     await thread.evaluate((element) => element.scrollTo(0, 0));
     await octave.screenshot("inline-brief-expanded");
+    await thread.evaluate((element) => element.scrollTo(0, 60));
+    expect(await fadesOf(thread)).toEqual({ top: 32, bottom: 32 });
+    await page.screenshot({ path: "test-reports/screenshots/fade-implementation.png" });
+    await thread.evaluate((element) => element.scrollTo(0, 0));
     await card.getByRole("link", { name: "the notes" }).click();
     await expect(page.getByRole("dialog", { name: "Link address" })).toContainText("https://example.com/notes");
     await page.keyboard.press("Escape");
@@ -2033,6 +2038,7 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
     await toggle.click();
     await expect.poll(async () => (await rest.boundingBox())!.height).toBe(0);
     await expect(toggle).toBeInViewport({ ratio: 1 });
+    await expectClear(thread, toggle);
     await thread.evaluate((element) => element.scrollTo(0, 0));
     await octave.screenshot("inline-brief-narrow");
     await button(octave, "Resume work").click();

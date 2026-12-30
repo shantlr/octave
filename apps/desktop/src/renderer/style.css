@@ -259,7 +259,21 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   .discussion-header .pane-buttons { gap: 3px; }
 }
 /* The page keeps its own place when older messages are added, so the browser must not correct it as well. */
-.thread { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; }
+.thread {
+  --fade-size: 32px;
+  flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none;
+  /* What gets the focus stops outside the fades. `clearTop` in passage-layout.ts reads this too. */
+  scroll-padding-block: calc(var(--fade-size) + 8px);
+  /* `useThreadScroll` says how much text is hidden on each side, so the first and last lines are always readable. */
+  --fade-top: min(var(--fade-size), var(--hidden-above));
+  --fade-bottom: min(var(--fade-size), var(--hidden-below));
+  mask-image: linear-gradient(transparent, black var(--fade-top), black calc(100% - var(--fade-bottom)), transparent);
+}
+/* They change while scrolling. Inherited, each change would restyle the whole conversation. */
+@property --hidden-above { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --hidden-below { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
 .thread:focus-visible { outline: none; }
 .column, .composer { width: min(810px, 100% - 48px); margin-inline: auto; }
 .column { position: relative; padding: 34px 0 28px; }
