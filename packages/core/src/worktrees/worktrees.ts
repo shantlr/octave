@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findUnsavedWork } from "./cleanup-checks.ts";
@@ -29,7 +30,7 @@ export interface WorktreeBinding {
 
 export interface WorktreeInspection {
   /** Only `ready` may run. */
-  state: "ready" | "unfinished" | "blocked" | "removed";
+  state: "ready" | "unfinished" | "blocked" | "removed" | "discarded";
   binding: WorktreeBinding;
   /** Why it is not ready, and what to do. */
   issue: { code: WorktreeCode; message: string } | null;
@@ -66,7 +67,7 @@ export type WorktreeStep = "recorded" | "branch-created" | "checkout-linked" | "
 
 /** Only IDs, fixed words and numbers. No path, branch, file name or Git output. */
 export interface WorktreeEvent extends Partial<ImplementationKey> {
-  operation: "prepare" | "recover" | "cleanup" | "delete-branch" | "open-writer" | "complete";
+  operation: "prepare" | "recover" | "cleanup" | "discard" | "delete-branch" | "open-writer" | "complete";
   outcome: "step" | "done" | "refused" | "failed";
   step?: WorktreeStep;
   reason?: string;
@@ -88,6 +89,12 @@ export interface MergedWork {
   source: string;
   /** ISO time. */
   mergedAt: string | null;
+}
+
+/** Asked right before the step, without a wait in between. */
+export interface DiscardChecks {
+  mayRemove: () => boolean;
+  mayDeleteBranch: () => boolean;
 }
 
 /** Name of a step to whoever follows the current operation. */
@@ -229,7 +236,7 @@ export class Worktrees {
     return this.#operate("cleanup", key, async (report) => {
       let record = this.#find(key);
       if (record.state === "removing") record = await this.#reconcile(record, report);
-      if (record.state === "removed") return this.#inspect(record);
+      if (record.state === "removed" || record.state === "discarded") return this.#inspect(record);
 
       const { issue, admin } = await this.#examine(record);
       const isGone = !admin && !isPresent(record.path) && !this.#ownFolder(record);
@@ -275,6 +282,57 @@ export class Worktrees {
       // Where it was pushed to, which Git deletes together with a branch as well. The remote branch itself stays.
       await changeGit(commonDir, ["config", "--remove-section", `branch.${branch}`]).catch(() => {});
       await report("branch-deleted");
+      return true;
+    });
+  }
+
+  /** What `discard` would still delete. Only reads the records, so it is cheap. */
+  leftOf(key: ImplementationKey): "checkout" | "branch" | "nothing" {
+    const state = this.#records.find(key)?.state;
+    return state === undefined || state === "discarded" ? "nothing" : state === "removed" ? "branch" : "checkout";
+  }
+
+  /**
+   * Deletes the checkout of work that was given up, and then its branch, also what was never committed or merged. There is no way back.
+   * It still refuses while somebody works there, and for a folder that is not the one Octave made. Returns whether nothing is left.
+   * After a stop or a failure in the middle, the next call goes on from there.
+   */
+  discard(key: ImplementationKey, checks: DiscardChecks): Promise<boolean> {
+    return this.#operate("discard", key, async (report) => {
+      let record = this.#find(key);
+      if (record.state === "discarded") return true;
+      await this.#waitForGit(record);
+      this.#requirePlaces(record);
+      const writer = this.#writerState(record);
+      if (writer === "active") throw writerError(writer);
+
+      const aside = this.#asideFor(record);
+      const own = this.#ownFolder(record);
+      const hasFolder = isPresent(record.path) || isPresent(aside) || own !== undefined;
+      // It was interrupted before Octave made anything, so a later request can start from the beginning.
+      if (record.state === "creating" && !hasFolder && !(await this.#hasOwnBranch(record))) {
+        if (checks.mayRemove()) this.#records.forget(record);
+        return false;
+      }
+      if (record.state !== "removed") {
+        // Git's own folder can be half gone after a stop, and then only its number tells that it is ours.
+        const isRemoved = hasFolder || record.state === "removing" ? await this.#discardCheckout(record, own, checks.mayRemove, report) : checks.mayRemove();
+        if (!isRemoved) return false;
+        record = this.#records.update(record, { state: "removed", writer: null });
+      }
+
+      const { commonDir, branch } = record;
+      const ref = refOf(record);
+      if (await hasRef(commonDir, ref)) {
+        const commit = await commitOf(commonDir, ref);
+        if (commit === undefined) throw problem("branch-changed", record);
+        if ((await isBranchInUse(commonDir, ref)) || !checks.mayDeleteBranch()) return false;
+        // Git refuses when the branch moved since the look at it. A name that somebody made for another branch goes without that branch.
+        await changeGit(commonDir, ["update-ref", "--no-deref", "-d", ref, commit]);
+        await changeGit(commonDir, ["config", "--remove-section", `branch.${branch}`]).catch(() => {});
+        await report("branch-deleted");
+      }
+      this.#records.update(record, { state: "discarded" });
       return true;
     });
   }
@@ -470,7 +528,7 @@ export class Worktrees {
   }
 
   async #requireReady(record: WorktreeRecord) {
-    if (record.state === "removed") throw problem("removed", record);
+    if (record.state === "removed" || record.state === "discarded") throw problem(record.state, record);
     if (record.state === "removing") throw problem("cleanup-unfinished", record);
     if (record.state !== "ready") throw problem("creation-unfinished", record);
     const { issue } = await this.#examine(record);
@@ -498,7 +556,7 @@ export class Worktrees {
 
   async #inspect(record: WorktreeRecord): Promise<WorktreeInspection> {
     const inspection = { binding: bindingOf(record), writer: this.#writerState(record), isLocked: false, head: null };
-    if (record.state === "removed") return { ...inspection, state: "removed", issue: null };
+    if (record.state === "removed" || record.state === "discarded") return { ...inspection, state: record.state, issue: null };
     // A replacement folder says nothing about an agent that outlived Octave.
     const processes = inspection.writer === "unconfirmed" && isRealFolder(record.path) && record.inode === inodeOf(record.path)
       ? await processesInside(record.path)
@@ -527,7 +585,7 @@ export class Worktrees {
 
   /** When Octave was killed, its last Git can still be at work, and the lock is already free. All commands that make, move or remove have the token in their arguments. */
   async #waitForGit({ state, token }: WorktreeRecord) {
-    if (state === "ready" || state === "removed") return;
+    if (state === "ready" || state === "removed" || state === "discarded") return;
     const end = Date.now() + Math.min(this.#options.lockTimeoutMs ?? 10_000, 10_000);
     while (await isInArguments(token)) {
       if (Date.now() >= end) throw new WorktreeError("busy", "Git is still finishing an operation that was interrupted. Try again in a moment.");
@@ -574,7 +632,7 @@ export class Worktrees {
         return;
       }
       case "recreate":
-        if (record.state === "removing" || (record.state !== "removed" && issue?.code !== "checkout-missing")) throw notApplicable();
+        if (record.state === "removing" || record.state === "discarded" || (record.state !== "removed" && issue?.code !== "checkout-missing")) throw notApplicable();
         this.#requirePlaces(record);
         if (record.state === "creating" && !(await this.#hasOwnBranch(record))) throw problem("branch-collision", record);
         // Checked before anything is recorded, so a refusal leaves the old state.
@@ -618,14 +676,66 @@ export class Worktrees {
     });
   }
 
+  /** False when it may not go any more. Nothing was touched then. */
+  async #discardCheckout(record: WorktreeRecord, own: AdminFolder | undefined, mayRemove: () => boolean, report: Report) {
+    const { path } = record;
+    const aside = this.#asideFor(record);
+    const isAside = isPresent(aside);
+    const place = isAside ? aside : path;
+    if (own?.lockReason !== undefined && own.lockReason !== mark(record)) throw refuseCleanup([lockedByOthers]);
+    if (isAside) {
+      // Only Octave puts something there, and it notes the folder before.
+      if (!isRealFolder(aside) || record.inode !== inodeOf(aside)) throw problem("cleanup-leftover", { ...record, path: aside });
+    } else if (own?.checkout !== undefined && !isSamePath(own.checkout, path) && isPresent(own.checkout)) {
+      throw problem("checkout-moved", record);
+    } else if (isPresent(path)) {
+      if (!own || !isLinked(record, own)) throw problem("checkout-replaced", record);
+      if (record.inode !== null && record.inode !== inodeOf(path)) throw problem("checkout-unconfirmed", record);
+    }
+    if (isPresent(place)) {
+      const user = await this.#findUser(place);
+      if (user) throw refuseCleanup([user]);
+    }
+
+    if (!mayRemove()) return false;
+    // No wait from here until the folder is out of the way, so nobody can come back to half a checkout.
+    const before = record;
+    record = this.#records.update(record, { state: "removing", ...(own && { gitInode: inodeOf(own.folder) }), ...(!isAside && isPresent(path) && { inode: inodeOf(path) }) });
+    if (!isAside && isPresent(path)) {
+      try {
+        privateFolder(this.#root, "removing");
+        // Not with Git, which moves no checkout with submodules.
+        renameSync(path, aside);
+      } catch (error) {
+        this.#records.update(record, { state: before.state });
+        throw error;
+      }
+      writeFileSync(join(own!.folder, "gitdir"), `${join(aside, ".git")}\n`, { flush: true });
+    }
+    await report("checkout-set-aside");
+    try {
+      await rm(aside, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      throw problem("cleanup-leftover", { ...record, path: aside });
+    }
+    await this.#finishRemoval(record, report);
+    return true;
+  }
+
+  async #findUser(folder: string): Promise<CleanupBlocker | undefined> {
+    const processes = (await processesInside(folder))?.length;
+    if (processes === undefined) return { code: "use-unknown", message: "Octave cannot find out whether a program works in this checkout. Install lsof, then try again." };
+    if (processes > 0) return { code: "process-inside", count: processes, message: "A program works in this checkout, such as a terminal. Close it or change its folder." };
+    return undefined;
+  }
+
   async #findBlockers(record: WorktreeRecord, admin: AdminFolder): Promise<CleanupBlocker[]> {
     const blockers: CleanupBlocker[] = [];
     const writer = this.#writerState(record);
     if (writer !== "none") blockers.push(writerError(writer));
-    if (admin.lockReason !== undefined) blockers.push({ code: "checkout-locked", message: "Somebody locked this checkout. Run git worktree unlock when it is no longer needed." });
-    const processes = (await processesInside(record.path))?.length;
-    if (processes === undefined) blockers.push({ code: "use-unknown", message: "Octave cannot find out whether a program works in this checkout. Install lsof, then try again." });
-    else if (processes > 0) blockers.push({ code: "process-inside", count: processes, message: "A program works in this checkout, such as a terminal. Close it or change its folder." });
+    if (admin.lockReason !== undefined) blockers.push(lockedByOthers);
+    const user = await this.#findUser(record.path);
+    if (user) blockers.push(user);
     return [...blockers, ...(await findUnsavedWork(record.path, admin.folder))].map(({ code, message, count }) => ({ code, message, ...(count !== undefined && { count }) }));
   }
 
@@ -828,6 +938,8 @@ function writerError(state: "active" | "unconfirmed") {
     : new WorktreeError("writer-unconfirmed", "Octave ended while an agent worked in this checkout. Recover it. If a program is still inside, stop it, or confirm with writer-stopped that it is no agent.");
 }
 
+const lockedByOthers: CleanupBlocker = { code: "checkout-locked", message: "Somebody locked this checkout. Run git worktree unlock when it is no longer needed." };
+
 function refuseCleanup(blockers: readonly CleanupBlocker[]) {
   const plain = blockers.map(({ code, message, count }) => ({ code, message, ...(count !== undefined && { count }) }));
   return new WorktreeError("cleanup-refused", `The checkout stays. ${plain.map(({ message }) => message).join(" ")}`, { blockers: plain });
@@ -851,6 +963,7 @@ type RecordProblem = Extract<
   | "cleanup-unfinished"
   | "cleanup-leftover"
   | "removed"
+  | "discarded"
 >;
 
 function problem(code: RecordProblem, record: WorktreeRecord, gitOutput?: string) {
@@ -872,6 +985,7 @@ function problem(code: RecordProblem, record: WorktreeRecord, gitOutput?: string
     "cleanup-unfinished": () => `The cleanup of ${path} was interrupted. Recover it to finish.`,
     "cleanup-leftover": () => `The checkout was set aside at ${path}, but not everything in it could be deleted. Look at what is left, delete that folder, then recover. The branch ${branch} is safe.`,
     removed: () => `The checkout was cleaned up. Its work is on ${branch}. Use recreate to continue it, or a new implementation ID.`,
+    discarded: () => "This work was dropped, and its checkout and branch were deleted. Use a new implementation ID.",
   };
   return new WorktreeError(code, messages[code](), gitOutput === undefined ? {} : { gitOutput });
 }

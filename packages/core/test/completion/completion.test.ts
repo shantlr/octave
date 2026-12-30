@@ -184,7 +184,7 @@ test("an implementation from before the upgrade suggests where it started, and k
   database.exec("ALTER TABLE runs DROP COLUMN quick_replies;");
   database.exec("DROP TABLE brief_updates; ALTER TABLE briefs DROP COLUMN file_digest;");
   database.exec("DROP TRIGGER knowledge_dated; DROP TABLE knowledge_dates; DROP TRIGGER permission_started; DROP TRIGGER permission_changed; DROP TABLE run_events; ALTER TABLE runs DROP COLUMN recorded; ALTER TABLE runs DROP COLUMN context_prefix;");
-  database.exec("DROP TABLE feature_branches;");
+  database.exec("DROP TABLE feature_branches; DROP TABLE cleanup_dropped;");
   database.exec("DROP TABLE viewed_turn_files; DROP TABLE implementation_turns;");
   database.exec("DROP TABLE pinned_models; DROP TABLE reply_designs; DROP TABLE design_comments;");
   database.exec("DROP TABLE transcript_images; DROP TABLE discussion_archives;");

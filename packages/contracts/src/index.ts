@@ -184,6 +184,8 @@ export interface WorkspaceSnapshot {
   memorySettings: MemorySettings;
   /** For all projects without a choice of their own. */
   cleanupTiming: CleanupTiming;
+  /** The saved choice, also while merged branches are never deleted. */
+  cleansDropped: boolean;
 }
 
 export type WorkspaceChange =
@@ -302,14 +304,15 @@ export type CoreCommand =
 export const maxImageBytes = 10 * 1024 * 1024;
 
 export type StorageCommand = { type: "storage.inspect" } | { type: "storage.cleanup" };
-export type StorageUsage = { discussions: number; archives: number; database: number; eligible: number; /** Merged branches that a cleanup would delete now. */ branches: number };
-export type CleanupReport = StorageUsage & { deletedBranches: number };
+export type StorageUsage = { discussions: number; archives: number; database: number; eligible: number; /** Merged branches that a cleanup would delete now. */ branches: number; /** Dropped implementations that have waited long enough. */ dropped: number };
+export type CleanupReport = StorageUsage & { deletedBranches: number; /** Only those that are gone completely. */ deletedDropped: number };
 export type Command = StorageCommand | UpdateCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready" } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
 
 export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults {
   "storage.inspect": StorageUsage;
   "storage.cleanup": CleanupReport;
   "cleanup.save": ChangeResult;
+  "cleanup.include-dropped": ChangeResult;
   "workspace.get": WorkspaceSnapshot;
   "draft.get": LoadDraftResult;
   "draft.save": SaveDraftResult;
@@ -369,6 +372,7 @@ export interface OctaveBridge {
   storage(): Promise<StorageUsage>;
   cleanUpStorage(): Promise<CleanupReport>;
   saveCleanupTiming(kind: CleanupKind, wait: CleanupWait): Promise<CommandResults["cleanup.save"]>;
+  includeDropped(isIncluded: boolean): Promise<CommandResults["cleanup.include-dropped"]>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
   getDraft(discussionId: string): Promise<LoadDraftResult>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;

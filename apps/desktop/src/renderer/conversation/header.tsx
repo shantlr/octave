@@ -65,7 +65,7 @@ export function Header({ discussion, implementation, studio, panes, isWorking, c
                 Close discussion
               </button>
               {implementation ? (
-                <button disabled={coreStopped} title="Changes no file and no branch" onClick={() => onDrop(implementation)}>
+                <button disabled={coreStopped} title={implementation.isDropped ? "Changes no file and no branch" : "Changes no file and no branch now. Storage settings say what is deleted after the discussion closes."} onClick={() => onDrop(implementation)}>
                   {implementation.isDropped ? "Take this work up again" : "Drop this work"}
                 </button>
               ) : (

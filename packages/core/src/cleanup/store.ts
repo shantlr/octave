@@ -26,6 +26,15 @@ export class CleanupStore {
     this.#database.prepare("INSERT INTO cleanup_timing (kind, wait) VALUES (?, ?) ON CONFLICT (kind) DO UPDATE SET wait = excluded.wait").run(kind, wait);
   }
 
+  /** On until the person says otherwise. */
+  includesDropped() {
+    return this.#database.prepare("SELECT is_included AS isIncluded FROM cleanup_dropped").get()?.["isIncluded"] !== 0;
+  }
+
+  includeDropped(isIncluded: boolean) {
+    this.#database.prepare("INSERT INTO cleanup_dropped (id, is_included) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET is_included = excluded.is_included").run(Number(isIncluded));
+  }
+
   /** By project, and only those with a choice of their own. */
   overrides() {
     const overrides = new Map<string, CleanupOverride>();

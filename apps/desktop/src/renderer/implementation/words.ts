@@ -32,6 +32,7 @@ export function explainSilence({ status, issue, completion }: Implementation) {
   if (completion?.status === "merged") return `Merged into ${branchNameOf(completion.targetRef)}. Start a new implementation to go on.`;
   if (completion) return "The agent gets nothing until the merge is settled.";
   if (status !== "started") return "You can write to the agent after it has started.";
+  if (issue?.code === "discarded") return "Start a new implementation to go on.";
   return blocksPrompt(issue) ? "The agent gets nothing until the checkout is ready." : undefined;
 }
 
@@ -47,6 +48,7 @@ const titles: Record<string, string> = {
   "writer-unconfirmed": "Check the checkout before starting",
   "storage-unavailable": "There is no place for checkouts",
   removed: "The checkout was cleaned up",
+  discarded: "The worktree and branch were deleted",
 };
 
 /** The checkouts name their own words for a way out. Here, these are buttons. */

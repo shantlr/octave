@@ -10,8 +10,9 @@ import { WorktreeError } from "./errors.ts";
  * restoring   the person asked for the checkout again, and maybe not finished
  * removing    the person asked for cleanup, and maybe not finished
  * removed     the checkout is gone. The branch stays until its merged work has waited long enough
+ * discarded   the work was given up, and the checkout and the branch are gone. A branch of this name belongs to somebody else now
  */
-export type RecordState = "creating" | "ready" | "restoring" | "removing" | "removed";
+export type RecordState = "creating" | "ready" | "restoring" | "removing" | "removed" | "discarded";
 
 export interface ImplementationKey {
   repositoryId: string;

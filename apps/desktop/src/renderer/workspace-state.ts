@@ -256,6 +256,8 @@ function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: 
       return { ...next, memorySettings: event.settings };
     case "cleanup-timing.changed":
       return { ...next, cleanupTiming: event.timing };
+    case "cleanup-dropped.changed":
+      return { ...next, cleansDropped: event.isIncluded };
     case "default-agent.changed":
       return { ...next, defaultAgent: event.defaultAgent };
     case "pinned-models.changed":

@@ -14,11 +14,6 @@
   .mark { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: #eff2f8; color: #37455f; }
   .mark[data-agent="claude-code"] { background: #fff1e9; }
 
-  .switch { flex: none; width: 36px; height: 22px; padding: 3px; border: 0; border-radius: 20px; background: #bbbccd; transition: background-color 150ms var(--ease-out); }
-  .switch::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: white; transition: transform 150ms var(--ease-out); }
-  .switch[aria-checked="true"] { background: var(--accent); }
-  .switch[aria-checked="true"]::after { transform: translateX(14px); }
-
   .agent-fields { gap: 12px; }
   .field { grid-template-columns: minmax(0, 1fr) auto; font-size: 13px; }
   .field > .select { width: auto; min-width: 145px; max-width: 300px; }
@@ -29,5 +24,3 @@
   /* The status below the page says it. */
   .agent-fields .no-agents { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .agent-settings :is(.switch, .switch::after) { transition: none; } }
-@media (forced-colors: active) { .agent-settings .switch { border: 1px solid; } .agent-settings .switch::after { background: CanvasText; } }

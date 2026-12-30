@@ -2,16 +2,19 @@ import { expect, test } from "vitest";
 import { overrideCleanup, parseCommand } from "../src/index.ts";
 
 const save = { type: "cleanup.save", kind: "branches", wait: "30d" };
+const include = { type: "cleanup.include-dropped", isIncluded: false };
 const update = { type: "project.update", projectId: "p", name: "Shop", color: "#6d5bd0", agentOverride: null };
 
 test("reads the waiting times that a window may save", () => {
-  for (const command of [save, update, { ...update, cleanup: {} }, { ...update, cleanup: { discussions: "never" } }]) expect(parseCommand(command)).toEqual(command);
+  for (const command of [save, include, update, { ...update, cleanup: {} }, { ...update, cleanup: { discussions: "never" } }]) expect(parseCommand(command)).toEqual(command);
 });
 
 test.each([
   ["a time that is not offered", { ...save, wait: "1h" }],
   ["an unknown kind", { ...save, kind: "remotes" }],
   ["another field", { ...save, projectId: "p" }],
+  ["a choice that is neither on nor off", { ...include, isIncluded: "no" }],
+  ["a choice about dropped work with another field", { ...include, projectId: "p" }],
   ["a project with an unknown time", { ...update, cleanup: { branches: null } }],
   ["a project with an unknown kind", { ...update, cleanup: { remotes: "7d" } }],
 ])("refuses %s", (_name, command) => {

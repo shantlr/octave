@@ -1,9 +1,10 @@
-import type { CleanupKind, CleanupTiming, CleanupWait, StorageUsage } from "@octave/contracts";
+import type { CleanupKind, CleanupWait, StorageUsage, WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
-import { CleanupFields } from "./cleanup-fields.tsx";
+import { CleanupFields, DroppedField } from "./cleanup-fields.tsx";
 import "./storage-settings.css";
 
-export function StorageSettingsPage({ timing, disabled }: { timing: CleanupTiming; disabled: boolean }) {
+export function StorageSettingsPage({ workspace, disabled }: { workspace: Pick<WorkspaceSnapshot, "cleanupTiming" | "cleansDropped" | "projects">; disabled: boolean }) {
+  const { cleanupTiming: timing, cleansDropped, projects } = workspace;
   const [usage, setUsage] = useState<StorageUsage>();
   const [status, setStatus] = useState("");
   const [isCleaning, setIsCleaning] = useState(false);
@@ -18,25 +19,30 @@ export function StorageSettingsPage({ timing, disabled }: { timing: CleanupTimin
   useEffect(() => {
     if (!disabled) read(() => window.octave.storage()).catch(() => setStatus("Could not read storage."));
     return () => void latest.current++;
-  }, [timing, disabled]);
+  }, [timing, cleansDropped, disabled]);
 
-  const save = async (kind: CleanupKind, wait: CleanupWait) => {
+  const save = async (send: () => Promise<unknown>) => {
     setStatus("");
     try {
-      await window.octave.saveCleanupTiming(kind, wait);
+      await send();
       setStatus("Saved");
     } catch {
       setStatus("Could not save this. Try again.");
     }
   };
+  const saveTiming = (kind: CleanupKind, wait: CleanupWait) => save(() => window.octave.saveCleanupTiming(kind, wait));
   const clean = async () => {
     setIsCleaning(true);
     setStatus("Cleaning up…");
     try {
       await read(async () => {
-        const { deletedBranches, ...next } = await window.octave.cleanUpStorage();
-        const done = next.eligible > 0 || next.branches > 0 ? "Some items remain. Octave tries again while agents are idle." : "Cleanup complete.";
-        setStatus(deletedBranches > 0 ? `${done} ${deletedBranches} ${deletedBranches === 1 ? "branch" : "branches"} deleted.` : done);
+        const { deletedBranches, deletedDropped, ...next } = await window.octave.cleanUpStorage();
+        const done = next.eligible > 0 || next.branches > 0 || next.dropped > 0 ? "Some items remain. Octave tries again while agents are idle." : "Cleanup complete.";
+        const deleted = [
+          ...(deletedBranches > 0 ? [`${deletedBranches} ${deletedBranches === 1 ? "branch" : "branches"} deleted.`] : []),
+          ...(deletedDropped > 0 ? [`${deletedDropped} dropped ${deletedDropped === 1 ? "implementation" : "implementations"} deleted.`] : []),
+        ];
+        setStatus([done, ...deleted].join(" "));
         return next;
       });
     } catch {
@@ -52,7 +58,14 @@ export function StorageSettingsPage({ timing, disabled }: { timing: CleanupTimin
       <p className="lead">Octave cleans up in the background while agents are idle. Projects can use their own timing.</p>
       <h3>Automatic cleanup</h3>
       <section className="box" aria-label="Automatic cleanup">
-        <CleanupFields timing={timing} disabled={disabled || isCleaning} onChange={(kind, wait) => void save(kind, wait)} />
+        <CleanupFields timing={timing} disabled={disabled || isCleaning} onChange={(kind, wait) => void saveTiming(kind, wait)} />
+        <DroppedField
+          wait={timing.branches}
+          hasProjectTiming={projects.some(({ cleanup }) => cleanup?.branches !== undefined && cleanup.branches !== "never")}
+          isIncluded={cleansDropped}
+          disabled={disabled || isCleaning}
+          onChange={(isIncluded) => void save(() => window.octave.includeDropped(isIncluded))}
+        />
       </section>
       <h3>Usage</h3>
       <dl aria-label="Usage" aria-busy={!usage}>
@@ -61,9 +74,10 @@ export function StorageSettingsPage({ timing, disabled }: { timing: CleanupTimin
         <Row name="Archived discussions" value={usage && sizeLabel(usage.archives)} />
         <Row name="Eligible for compression" value={usage && sizeLabel(usage.eligible)} />
         <Row name="Merged branches ready to delete" value={usage && usage.branches.toLocaleString()} />
+        <Row name="Dropped implementations ready to delete" value={usage && usage.dropped.toLocaleString()} />
       </dl>
       <div className="storage-actions">
-        <button type="button" className="outline" disabled={disabled || isCleaning || !usage || (usage.eligible === 0 && usage.branches === 0)} onClick={() => void clean()}>
+        <button type="button" className="outline" disabled={disabled || isCleaning || !usage || (usage.eligible === 0 && usage.branches === 0 && usage.dropped === 0)} onClick={() => void clean()}>
           Clean up now
         </button>
         <span role="status">{status}</span>

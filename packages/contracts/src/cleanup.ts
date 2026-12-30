@@ -16,8 +16,11 @@ export const defaultCleanupTiming: Readonly<CleanupTiming> = { discussions: "24h
 /** What a project has chosen for itself. A missing kind follows the choice for all projects. */
 export type CleanupOverride = Partial<CleanupTiming>;
 
-export type CleanupCommand = { type: "cleanup.save"; kind: CleanupKind; wait: CleanupWait };
-export type CleanupChange = { type: "cleanup-timing.changed"; timing: CleanupTiming };
+export type CleanupCommand =
+  | { type: "cleanup.save"; kind: CleanupKind; wait: CleanupWait }
+  /** Whether dropped implementations go as well, with everything in them. They wait as long as merged branches do, from the closing of their discussion. */
+  | { type: "cleanup.include-dropped"; isIncluded: boolean };
+export type CleanupChange = { type: "cleanup-timing.changed"; timing: CleanupTiming } | { type: "cleanup-dropped.changed"; isIncluded: boolean };
 
 /** Undefined when nothing is left, so a project without a choice looks the same however it got there. */
 export function overrideCleanup(override: CleanupOverride | undefined, kind: CleanupKind, wait: CleanupWait | null): CleanupOverride | undefined {
@@ -35,6 +38,11 @@ export function parseCleanupOverride(value: unknown, read: CommandReader): Clean
 
 /** Undefined when the command belongs to another part of Octave. */
 export function parseCleanupCommand(input: Record<string, unknown>, read: CommandReader): CleanupCommand | undefined {
+  if (input["type"] === "cleanup.include-dropped") {
+    read.fields("isIncluded");
+    const isIncluded = input["isIncluded"];
+    return { type: "cleanup.include-dropped", isIncluded: typeof isIncluded === "boolean" ? isIncluded : read.refuse("Invalid isIncluded") };
+  }
   if (input["type"] !== "cleanup.save") return undefined;
   read.fields("kind", "wait");
   const kind = cleanupKinds.find((name) => name === input["kind"]) ?? read.refuse("Invalid kind");

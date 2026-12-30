@@ -239,9 +239,10 @@ test("the background asks shortly after the start and every six hours, and only 
   let isIdle = true;
   const archives = { run: vi.fn(async () => {}), close: vi.fn() };
   const branches = { clean: vi.fn(async () => 0) };
-  const cleanup = new Cleanup({ archives: archives as never, branches: branches as never, isIdle: () => isIdle, failed: () => {} });
+  const dropped = { clean: vi.fn(async () => 0) };
+  const cleanup = new Cleanup({ archives: archives as never, branches: branches as never, dropped: dropped as never, isIdle: () => isIdle, failed: () => {} });
   await vi.advanceTimersByTimeAsync(30_000);
-  expect([archives.run, branches.clean].map(({ mock }) => mock.calls.length)).toEqual([1, 1]);
+  expect([archives.run, branches.clean, dropped.clean].map(({ mock }) => mock.calls.length)).toEqual([1, 1, 1]);
   await vi.advanceTimersByTimeAsync(6 * 3_600_000);
   expect(branches.clean).toHaveBeenCalledTimes(2);
   isIdle = false;

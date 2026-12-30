@@ -35,6 +35,7 @@ export type WorktreeCode =
   | "cleanup-unfinished"
   | "cleanup-leftover"
   | "removed"
+  | "discarded"
   // Use and cleanup
   | "writer-active"
   | "writer-unconfirmed"

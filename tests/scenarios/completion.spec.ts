@@ -822,6 +822,123 @@ test("a merged branch goes after its time, which each project can choose, and co
   await octave.quit();
 });
 
+test("a dropped implementation goes for good after its discussion was closed, as long as Storage includes it", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const root = createShop(lab);
+  let octave = await open(lab, agents, root);
+  await openQuickFix(octave, "Raise the price");
+  await startImplementation(octave.page);
+  const { folder } = await work(agents, "Raise the price", (checkout) => {
+    commit(checkout, { "src/price.ts": "export const price = 2;\n" });
+    write(checkout, { "src/name.ts": "export const name = \"Not committed\";\n" });
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  const branch = (await implementationOf(octave)).branch!;
+  const isThere = () => [existsSync(folder), git(root, "for-each-ref", `refs/heads/${branch}`) !== ""];
+  for (const name of ["Drop this work", "Close discussion"]) {
+    await button(octave.page, "Discussion menu").click();
+    await button(octave.page, name).click();
+  }
+  await expect.poll(() => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace().then(({ implementations, discussions }) => {
+    const { isDropped, discussionId } = implementations.at(-1)!;
+    return isDropped && discussions.find(({ id }) => id === discussionId)!.closedAt !== null;
+  }))).toBe(true);
+  await octave.quit();
+
+  const database = new DatabaseSync(join(octave.launch.profile.root, "data", "octave.db"));
+  database.prepare("UPDATE discussions SET closed_at = ? WHERE closed_at IS NOT NULL").run(new Date(Date.now() - 8 * 86_400_000).toISOString());
+  database.close();
+
+  octave = await open(lab, agents);
+  let settings = octave.page.getByRole("dialog", { name: "Settings" });
+  const parts = () => ({
+    toggle: settings.getByRole("switch", { name: "Include dropped implementations" }),
+    ready: settings.getByText("Dropped implementations ready to delete").locator("xpath=following-sibling::dd"),
+    box: settings.getByRole("region", { name: "Automatic cleanup" }),
+    status: settings.getByRole("status"),
+  });
+  const openStorage = async () => {
+    await octave.page.keyboard.press("ControlOrMeta+,");
+    await settings.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Storage" }).click();
+  };
+  await test.step("it is on at first, and says what it deletes and when", async () => {
+    await openStorage();
+    const { toggle, ready, box } = parts();
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toHaveAccessibleDescription("Permanently delete the worktree and local branch 7 days after the discussion closes, including unmerged commits and uncommitted files.");
+    await expect(ready).toHaveText("1");
+    await shot(octave.page, "30-dropped-on");
+    await choose(settings, "Delete merged branches", "After 30 days");
+    await expect(box).toContainText("local branch 30 days after the discussion closes");
+    await expect(ready).toHaveText("0");
+    await choose(settings, "Delete merged branches", "After 7 days");
+    await expect(ready).toHaveText("1");
+  });
+
+  await test.step("off keeps everything, by a click on the words or a key", async () => {
+    const { toggle, ready, box, status } = parts();
+    await box.getByText("Include dropped implementations").click();
+    await expect(toggle).not.toBeChecked();
+    await expect(status).toHaveText("Saved");
+    await expect(ready).toHaveText("0");
+    await expect(button(settings, "Clean up now")).toBeDisabled();
+    await toggle.focus();
+    await octave.page.keyboard.press("Space");
+    await expect(toggle).toBeChecked();
+    await octave.page.keyboard.press("Space");
+    await expect(toggle).not.toBeChecked();
+    await shot(octave.page, "31-dropped-off");
+  });
+
+  await test.step("Never turns it off without changing the choice, also through a restart", async () => {
+    const { toggle, box } = parts();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await choose(settings, "Delete merged branches", "Never");
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toBeChecked();
+    await expect(box).toContainText("Branch cleanup is set to Never. Dropped worktrees and branches are kept.");
+    await shot(octave.page, "32-dropped-never");
+    await choose(settings, "Delete merged branches", "After 7 days");
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await octave.quit();
+    octave = await open(lab, agents);
+    settings = octave.page.getByRole("dialog", { name: "Settings" });
+    await openStorage();
+    await expect(parts().toggle).toBeEnabled();
+    await expect(parts().toggle).not.toBeChecked();
+    expect(isThere()).toEqual([true, true]);
+  });
+
+  await test.step("the cleanup deletes the worktree and the branch", async () => {
+    const { toggle, ready, status } = parts();
+    await toggle.click();
+    await expect(ready).toHaveText("1");
+    await button(settings, "Clean up now").click();
+    await expect(status).toHaveText("Cleanup complete. 1 dropped implementation deleted.");
+    await expect(ready).toHaveText("0");
+    expect(isThere()).toEqual([false, false]);
+    expect(worktrees(root)).toBe(1);
+    await shot(octave.page, "33-dropped-cleaned");
+    await octave.page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+  });
+
+  await test.step("the discussion still opens and says what happened", async () => {
+    await octave.page.evaluate(async () => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      await bridge.reopenDiscussion((await bridge.getWorkspace()).implementations.at(-1)!.discussionId);
+    });
+    await octave.row("Octave", "Raise the price").click();
+    const issue = octave.page.getByRole("region", { name: "Implementation needs you" });
+    await expect(issue).toContainText("The worktree and branch were deleted");
+    await expect(issue.getByRole("button")).toHaveCount(0);
+    await shot(octave.page, "34-dropped-reopened");
+  });
+  await octave.quit();
+});
+
 test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   test.setTimeout(300_000);
   agents.onAgent = (agent) => implementAlone(agent, 1000);

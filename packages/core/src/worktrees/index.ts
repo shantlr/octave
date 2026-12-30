@@ -2,6 +2,7 @@ export { WorktreeError, type CleanupBlocker, type CleanupBlockerCode, type Workt
 export type { ImplementationKey } from "./records.ts";
 export {
   Worktrees,
+  type DiscardChecks,
   type PrepareRequest,
   type Resolution,
   type WorktreeBinding,

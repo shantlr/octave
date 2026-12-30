@@ -82,7 +82,7 @@ export function stateOf(repository: string) {
 export interface Job {
   root: string;
   request: PrepareRequest;
-  action: "prepare" | "cleanup" | "recover" | "open-writer";
+  action: "prepare" | "cleanup" | "discard" | "recover" | "open-writer";
   resolution?: Resolution;
   /** The process kills itself here, so nothing can tidy up. */
   killAt?: WorktreeStep;

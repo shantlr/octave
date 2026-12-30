@@ -21,6 +21,7 @@ const bridge: OctaveBridge = {
   storage: () => send({ type: "storage.inspect" }),
   cleanUpStorage: () => send({ type: "storage.cleanup" }),
   saveCleanupTiming: (kind, wait) => send({ type: "cleanup.save", kind, wait }),
+  includeDropped: (isIncluded) => send({ type: "cleanup.include-dropped", isIncluded }),
   getWorkspace: () => send({ type: "workspace.get" }),
   getDraft: (discussionId) => send({ type: "draft.get", discussionId }),
   saveDraft: (discussionId, text) => send({ type: "draft.save", discussionId, text }),

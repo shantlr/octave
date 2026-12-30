@@ -27,6 +27,8 @@ async function run() {
       return worktrees.prepare(request);
     case "cleanup":
       return worktrees.cleanup(request);
+    case "discard":
+      return worktrees.discard(request, { mayRemove: () => true, mayDeleteBranch: () => true });
     case "recover":
       return worktrees.recover(request, resolution);
     case "open-writer":

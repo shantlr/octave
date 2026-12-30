@@ -94,11 +94,15 @@ The plan holds what is intended: the name of the branch, and whether the person 
 
 ## Background cleanup
 
-Half a minute after the start and then every six hours, Core compresses closed discussions and deletes merged branches, as long as no agent works. The Storage settings choose how long each of the two waits, and a project can override both. "Clean up now" does the same at once, with the same waiting times.
+Half a minute after the start and then every six hours, Core compresses closed discussions and deletes merged branches and dropped implementations, as long as no agent works. The Storage settings choose how long closed discussions and merged branches wait, and a project can override both. "Clean up now" does the same at once, with the same waiting times.
 
 - The cleanup starts from the recorded merges, never from branch names. Branches from elsewhere, remote branches and branches that were merged outside Octave stay.
 - A branch goes only when its worktree is gone, it has not moved since the merge, and the destination still contains the commit that the merge created. The commits of the branch itself may be missing there, as after a squash.
 - A branch also stays while a rebase or bisect uses it, or while an implementation without a checkout is to start from it. What cannot be read counts as a reason to keep it.
+- A dropped implementation goes with its worktree and its branch, once its own discussion has been closed for as long as merged branches wait. Unmerged commits and uncommitted files go too, and Octave keeps no copy. The Storage settings can leave dropped implementations out.
+- Right before each of the two steps, Core checks again that the discussion is closed and the work is dropped. Whoever comes back in between keeps the branch, and can make the worktree again.
+- A dropped worktree stays while a program works in it, while somebody has locked it, or when the folder is not the one that Octave made. Its branch stays while it is checked out elsewhere, or while other open work or a plan uses it. The next cleanup tries again.
+- The checkout is set aside before it is deleted, so an interrupted deletion never looks like a usable worktree. The record ends as `discarded`, so a later branch of the same name is left alone.
 - "Make it again" brings the worktree back, with its branch at the merged commit. It fails with a clear message when Git no longer has that commit.
 
 ## Later milestones

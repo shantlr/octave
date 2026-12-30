@@ -666,18 +666,21 @@ export class Implementations {
   }
 }
 
+/** The person gave it up, and the cleanup deleted what there was. */
+export const discardedIssue: ImplementationIssue = { code: "discarded", message: "This work was dropped, and its worktree and branch were deleted after the discussion was closed. Start a new implementation to go on." };
 const noStorage: ImplementationIssue = { code: "storage-unavailable", message: "This Octave has no place for checkouts." };
 const finished: ImplementationIssue = { code: "finished", message: "This work was merged. Start a new implementation to go on." };
 const unexpected: ImplementationIssue = { code: "unexpected", message: "Something went wrong that Octave does not know. Nothing was sent. Try again." };
 const processesLeft: ImplementationIssue = { code: "processes-left", message: "The agent has ended, but a program that it started still runs and could change files. Octave goes on as soon as it is gone." };
 
-const issueOf = ({ code, message }: { code: string; message: string }): ImplementationIssue => ({ code, message });
+const issueOf = ({ code, message }: { code: string; message: string }): ImplementationIssue => (code === discardedIssue.code ? discardedIssue : { code, message });
 const blocked = ({ code, message }: ImplementationIssue): ImplementationWorkspace => ({ status: "unavailable", reason: "blocked", code, message });
 const submissionIdOf = ({ id }: Pick<StoredImplementation, "id">) => `launch-${id}`;
 const keyOf = ({ id, worktreeRepositoryId }: StoredImplementation): ImplementationKey | undefined => (worktreeRepositoryId === null ? undefined : { repositoryId: worktreeRepositoryId, implementationId: id });
 
 /** Undefined when an agent may work there. */
 function problemOf({ state, issue, writer, binding, processes }: WorktreeInspection): ImplementationIssue | undefined {
+  if (state === "discarded") return discardedIssue;
   if (state === "removed") return { code: "removed", message: `The checkout was cleaned up. Its commits are on ${binding.branch}.` };
   if (state !== "ready") return issue ? issueOf(issue) : unexpected;
   if (writer === "unconfirmed") {

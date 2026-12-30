@@ -798,6 +798,7 @@ export class Store {
       pinnedModels: this.pinnedModels(),
       phoneSizes: this.designs.phoneSizes(),
       cleanupTiming: this.cleanup.timing(),
+      cleansDropped: this.cleanup.includesDropped(),
     };
   }
 

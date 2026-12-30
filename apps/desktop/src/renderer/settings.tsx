@@ -57,7 +57,7 @@ export function Settings(props: SettingsProps) {
         {props.revision && <small className="build-revision">Build {shortRevision(props.revision)}</small>}
       </nav>
       <div className="settings-page" key={page.section}>
-        {page.section === "storage" && <StorageSettingsPage timing={workspace.cleanupTiming} disabled={props.coreStopped} />}
+        {page.section === "storage" && <StorageSettingsPage workspace={workspace} disabled={props.coreStopped} />}
         {page.section === "updates" && updates && <UpdatesPage updates={updates} />}
         {page.section === "notifications" && <Notifications />}
         {page.section === "memory" && <MemorySettingsPage workspace={workspace} memoryVersion={props.memoryVersion} disabled={props.coreStopped} />}

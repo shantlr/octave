@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AgentFields } from "./agent-choice.tsx";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { Icon } from "./controls.tsx";
+import { Switch } from "./ui/switch.tsx";
 import "./agent-settings.css";
 
 type Ready = Record<string, boolean>;
@@ -93,7 +94,7 @@ export function AgentSettingsPage({ workspace, disabled, onDefaultAgent }: { wor
                 <b>{agent.name}</b>
                 <small>{describeState(agent)}</small>
               </div>
-              {isReady(agent) && <button type="button" role="switch" className="switch" aria-label={`Use ${agent.name}`} aria-checked={!agent.isOff} disabled={disabled} onClick={() => void toggle(agent)} />}
+              {isReady(agent) && <Switch label={`Use ${agent.name}`} isOn={!agent.isOff} disabled={disabled} onToggle={() => void toggle(agent)} />}
             </li>
           ))}
         </ul>

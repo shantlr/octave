@@ -72,6 +72,8 @@ const choicesByIssue: Record<string, ImplementationChoice[]> = {
   "processes-left": ["end-processes", "continue"],
   "checkout-missing": ["recreate", "continue"],
   removed: ["recreate", "continue"],
+  // Nothing is left that could come back.
+  discarded: [],
   "checkout-unconfirmed": ["accept-checkout", "continue"],
   "repository-replaced": ["accept-repository", "continue"],
   "writer-unconfirmed": ["continue", "writer-stopped"],

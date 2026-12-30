@@ -4,6 +4,7 @@ import { QuickReplies } from "./quick-replies.ts";
 import { watch } from "node:fs";
 import { Archives } from "./archives.ts";
 import { Cleanup } from "./cleanup/cleanup.ts";
+import { DroppedImplementations } from "./cleanup/dropped-implementations.ts";
 import { MergedBranches } from "./cleanup/merged-branches.ts";
 import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
 import { randomUUID } from "node:crypto";
@@ -340,6 +341,7 @@ export class Core {
       this.#cleanup = new Cleanup({
         archives: this.#archives,
         branches: new MergedBranches({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work) }),
+        dropped: new DroppedImplementations({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work) }),
         isIdle,
         failed: () => options.record("cleanup.failed"),
       });
@@ -549,6 +551,11 @@ export class Core {
           this.#store.cleanup.save(command.kind, command.wait);
           return [{ type: "cleanup-timing.changed", timing: this.#store.cleanup.timing() }];
         });
+      case "cleanup.include-dropped":
+        return this.#accept(() => {
+          this.#store.cleanup.includeDropped(command.isIncluded);
+          return [{ type: "cleanup-dropped.changed", isIncluded: command.isIncluded }];
+        });
       case "memory.save-settings":
         this.#memory.saveSettings(command.settings);
         return { status: "accepted" };
@@ -637,8 +644,8 @@ export class Core {
   async cleanUpStorage(): Promise<CleanupReport> {
     if (!this.#cleanup) throw new Error("No storage folder");
     this.#store.images.prune();
-    const deletedBranches = await this.#cleanup.run();
-    return { ...(await this.storage()), deletedBranches };
+    const { branches: deletedBranches, dropped: deletedDropped } = await this.#cleanup.run();
+    return { ...(await this.storage()), deletedBranches, deletedDropped };
   }
 
   /** Looks at the branches of all implementations now, instead of within a minute. */

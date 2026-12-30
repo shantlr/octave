@@ -11,3 +11,11 @@ export const cleanupMigration = `
     PRIMARY KEY (project_id, kind)
   ) STRICT;
 `;
+
+/** Whether the cleanup also deletes dropped implementations. Without a row, it does. */
+export const cleanupDroppedMigration = `
+  CREATE TABLE cleanup_dropped (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    is_included INTEGER NOT NULL CHECK (is_included IN (0, 1))
+  ) STRICT;
+`;

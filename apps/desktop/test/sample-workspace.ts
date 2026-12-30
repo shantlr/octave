@@ -30,4 +30,5 @@ export const workspace: WorkspaceSnapshot = {
   phoneSizes: [],
   memorySettings: { isCapturing: true, backgroundTokens: 0 },
   cleanupTiming: defaultCleanupTiming,
+  cleansDropped: true,
 };

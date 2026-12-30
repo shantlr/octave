@@ -1,4 +1,5 @@
 import type { Archives } from "../archives.ts";
+import type { DroppedImplementations } from "./dropped-implementations.ts";
 import type { MergedBranches } from "./merged-branches.ts";
 
 const hour = 3_600_000;
@@ -6,9 +7,16 @@ const hour = 3_600_000;
 interface Host {
   archives: Archives;
   branches: MergedBranches;
+  dropped: DroppedImplementations;
   /** No agent works. */
   isIdle: () => boolean;
   failed: () => void;
+}
+
+/** How much went with one cleanup. */
+interface Deleted {
+  branches: number;
+  dropped: number;
 }
 
 /** Tidies up in the background, shortly after the start and then at intervals, and only while no agent works. */
@@ -16,7 +24,7 @@ export class Cleanup {
   readonly #host: Host;
   readonly #startup: NodeJS.Timeout;
   readonly #timer: NodeJS.Timeout;
-  #running: Promise<number> | undefined;
+  #running: Promise<Deleted> | undefined;
   #isClosed = false;
 
   constructor(host: Host) {
@@ -39,22 +47,25 @@ export class Cleanup {
   }
 
   async usage(database: string) {
-    const { archives, branches } = this.#host;
+    const { archives, branches, dropped } = this.#host;
     const [folders, count] = await Promise.all([archives.usage(database), branches.count(Date.now())]);
-    return { ...folders, branches: count };
+    return { ...folders, branches: count, dropped: dropped.count(Date.now()) };
   }
 
-  /** Returns how many branches it deleted. One at a time, so whoever asks meanwhile gets the result of the one at work. */
+  /** One at a time, so whoever asks meanwhile gets the result of the one at work. */
   run() {
     this.#running ??= this.#runOnce().finally(() => (this.#running = undefined));
     return this.#running;
   }
 
-  async #runOnce() {
-    const { archives, branches, isIdle } = this.#host;
+  async #runOnce(): Promise<Deleted> {
+    const { archives, branches, dropped, isIdle } = this.#host;
     const mayGoOn = () => !this.#isClosed && isIdle();
-    if (!mayGoOn()) return 0;
+    const deleted = { branches: 0, dropped: 0 };
+    if (!mayGoOn()) return deleted;
     await archives.run();
-    return mayGoOn() ? branches.clean(Date.now(), mayGoOn) : 0;
+    if (mayGoOn()) deleted.branches = await branches.clean(Date.now(), mayGoOn);
+    if (mayGoOn()) deleted.dropped = await dropped.clean(Date.now(), mayGoOn);
+    return deleted;
   }
 }
