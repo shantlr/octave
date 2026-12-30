@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Dialog, DialogPresence } from "../controls.tsx";
+import { Dialog, DialogPresence, focusFirst } from "../controls.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { CommandEditor } from "./command-editor.tsx";
 import { answerPort, closeTab, dismissQuestion, keepTab, useTerminalEvents, useTerminalStore, type PortQuestion } from "./store.ts";
@@ -33,9 +33,6 @@ function Leaving<Value>({ value, children }: { value: Value | undefined; childre
     </DialogPresence>
   );
 }
-
-/** A dialog gives the focus to the first button, unless one has this attribute. React's `autoFocus` sets none. */
-const focusFirst = (button: HTMLButtonElement | null) => void button?.setAttribute("autofocus", "");
 
 function PortDialog({ start, port, holder, problem, isBusy }: PortQuestion) {
   const { name } = start;

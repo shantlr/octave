@@ -83,32 +83,64 @@
   .completion-row { padding-inline: 14px; gap: 6px 10px; }
 }
 
-.commit-merge { overflow-wrap: anywhere; }
-.commit-merge h2 { margin-right: 32px; }
-.commit-merge ul { max-height: 28vh; overflow: auto; margin: 12px 0; padding: 10px 12px; list-style: none; background: var(--side); border-radius: 8px; }
-.commit-merge li { white-space: pre-wrap; }
-
-/* Its sizes come from the approved mockup. */
-.dialog.squash-merge { width: 460px; border-radius: 15px; font-size: 13px; }
-.dialog.squash-merge .close { display: none; }
-.dialog.squash-merge form { padding: 22px; }
-.dialog.squash-merge h2 { margin: 0 0 5px; font-size: 18px; line-height: 1.5; letter-spacing: normal; }
-.dialog.squash-merge .summary { font-size: 12px; color: var(--sub); }
-.dialog.squash-merge .lead { margin: 12px 0 0; }
-.message-head { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+/* Both confirmations of a merge. Their sizes come from the approved mockups. */
+.dialog.commit-merge { width: 480px; border-radius: 15px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.dialog.commit-merge .close { display: none; }
+.dialog.commit-merge form { padding: 22px; }
+.dialog.commit-merge h2 { font-size: 18px; line-height: 1.5; letter-spacing: normal; }
+.dialog.commit-merge .summary { color: var(--sub); }
+.dialog.commit-merge .summary ~ [role="alert"] { margin-top: 14px; }
+.message-head { margin: 18px 0 6px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .message-head label { font-weight: 600; }
 .message-head button { padding: 4px; font-size: 12px; font-weight: 500; color: var(--accent); }
 .message-head button:hover:enabled { text-decoration: underline; }
-/* Has its height by itself, so an error takes its room from the field and the dialog stays where it is. The padding is for the light on the border. */
-.message-draft { display: flex; flex-direction: column; gap: 8px; height: 99px; min-height: 99px; margin: 4px -1px -1px; padding: 1px; overflow: hidden; resize: vertical; }
+/* Has its height by itself, so an error takes its room from the field and the dialog stays where it is. In a low window it leaves
+   room for the confirmation and the buttons. The padding is for the light on the border. */
+.message-draft { display: flex; flex-direction: column; gap: 8px; height: clamp(99px, 100vh - 354px, 170px); min-height: 99px; margin: -1px; padding: 1px; overflow: hidden; resize: vertical; }
 .message-draft:has([data-active="true"]) { resize: none; }
 .message-draft .generation-field { flex: 1; min-height: 0; }
 .message-draft [role="alert"] { flex: none; padding-right: 14px; }
-.dialog.squash-merge textarea { width: 100%; height: 100%; padding: 7px 11px; line-height: 1.55; }
-.dialog.squash-merge textarea:focus-visible { outline-offset: -1px; }
-.dialog.squash-merge footer { margin-top: 0; padding-top: 12px; border: 0; gap: 10px; }
-.dialog.squash-merge footer .primary { min-width: 0; max-width: 75%; }
-.dialog.squash-merge footer .primary span { display: block; font: inherit; color: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dialog.commit-merge textarea { width: 100%; height: 100%; padding: 10px 12px; line-height: 1.55; }
+.dialog.commit-merge textarea:focus-visible { outline-offset: -1px; }
+.dialog.commit-merge footer { margin-top: 18px; padding: 0; border: 0; gap: 10px; }
+.dialog.commit-merge footer .outline { padding: 0 14px; font-weight: 600; }
+.dialog.commit-merge footer .primary { min-width: 0; max-width: 75%; }
+.dialog.commit-merge footer .primary span { display: block; font: inherit; color: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* The files that a merge commits first. */
+.merge-files { margin-top: 14px; }
+.message-draft + .merge-files { margin-top: 8px; }
+.merge-files-toggle { display: flex; align-items: center; gap: 5px; padding: 3px 0; font-size: 12px; font-weight: 500; color: var(--sub); }
+.merge-files-toggle:hover { color: var(--ink); }
+.merge-files [aria-expanded] > [data-icon="disclosure"] { transition: transform 160ms; }
+.merge-files [aria-expanded="true"] > [data-icon="disclosure"] { transform: rotate(90deg); }
+.merge-fold { display: grid; grid-template: 1fr / minmax(0, 1fr); transition: grid-template-rows 250ms var(--ease-out), visibility 250ms; }
+.merge-fold[inert] { grid-template-rows: 0fr; visibility: hidden; }
+.merge-fold > div { min-height: 0; overflow: hidden; }
+.merge-files ul { list-style: none; margin: 0; padding: 0; }
+.merge-files .merge-areas { max-height: 216px; overflow: auto; margin-top: 5px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; scrollbar-width: thin; scrollbar-color: #cfd1e2 transparent; }
+.merge-area { width: 100%; height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px; text-align: left; border-radius: 6px; }
+.merge-area:hover { background: var(--side); }
+.merge-area:focus-visible { outline-offset: -2px; }
+.merge-area svg { flex: none; color: #8a8da6; }
+.merge-area span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.merge-area small { font-size: 12px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.merge-file { height: 26px; display: flex; align-items: center; padding: 0 10px 0 47px; white-space: pre; }
+.merge-file > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.merge-file small { font-size: 13px; color: var(--sub); }
+/* The folders give up their room first. */
+.merge-file span { flex: none; max-width: 100%; }
+.merge-more { height: 30px; display: flex; align-items: center; padding: 0 10px 0 8px; font-size: 12px; color: var(--sub); }
+.merge-files p { padding: 7px 0 4px; font-size: 12px; color: var(--sub); }
+.merge-files code { display: inline-block; max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font: 11px/18px ui-monospace, Menlo, monospace; }
+.merge-mixed { display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; color: var(--warning); }
+.merge-mixed .round-checkbox { margin-top: 2px; }
+.merge-note { margin-top: 4px; font-size: 12px; color: var(--sub); }
+.message-draft + .merge-note { margin-top: 8px; }
+.merge-mixed + .merge-note { margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .merge-fold, .merge-files [aria-expanded] > [data-icon="disclosure"] { transition: none; }
+}
 
 .completion .unfinished { padding-inline: 14px; gap: 8px 14px; color: #a64812; line-height: 1.45; }
 .completion .unfinished .outline { padding-inline: 10px; color: #20213b; border-color: #d8daea; box-shadow: 0 1px 2px #1919440a; }

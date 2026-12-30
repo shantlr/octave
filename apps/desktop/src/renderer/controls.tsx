@@ -92,6 +92,9 @@ function isOutside({ currentTarget, clientX, clientY }: ReactMouseEvent) {
   return clientX < left || clientX > right || clientY < top || clientY > bottom;
 }
 
+/** For the `ref` of a button. A dialog gives the focus to its first button, unless one has this attribute. React's `autoFocus` sets none. */
+export const focusFirst = (button: HTMLButtonElement | null) => void button?.setAttribute("autofocus", "");
+
 /**
  * Closes on Escape and on a click outside. Text selected by dragging out of the dialog does not count as one.
  * With `isChanged`, a click outside does nothing, because a slip would lose what was entered.

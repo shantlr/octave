@@ -1,7 +1,8 @@
 import type { MergePreview } from "@octave/contracts";
-import { Dialog } from "../controls.tsx";
+import { useState } from "react";
+import { Dialog, focusFirst } from "../controls.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
-import { UncommittedEdits } from "./uncommitted-edits.tsx";
+import { UncommittedEdits, WorktreeNote } from "./uncommitted-edits.tsx";
 
 interface CommitConfirmationProps {
   branch: string;
@@ -15,18 +16,25 @@ interface CommitConfirmationProps {
 }
 
 export function CommitConfirmation({ branch, name, uncommitted, removesCheckout, disabled, onClose, onConfirm }: CommitConfirmationProps) {
+  const [isAccepted, setIsAccepted] = useState(false);
+  const canConfirm = !disabled && !!uncommitted && (!uncommitted.hasMixedEdits || isAccepted);
   return (
-    <Dialog label="Commit and merge" className="editor commit-merge" onClose={onClose}>
+    <Dialog label="Commit and merge" className="commit-merge" onClose={onClose}>
       <form onSubmit={(event) => {
         event.preventDefault();
-        if (disabled || !uncommitted) return;
-        onConfirm();
+        if (canConfirm) onConfirm();
       }}>
         <h2>Commit and merge into {name}?</h2>
-        {uncommitted ? <UncommittedEdits branch={branch} uncommitted={uncommitted} removesCheckout={removesCheckout} /> : <p role="alert">The review changed. Cancel and check it again.</p>}
+        <p className="summary">Octave commits the remaining files on the branch first, then merges it.</p>
+        {uncommitted ? (
+          <>
+            <UncommittedEdits branch={branch} uncommitted={uncommitted} isAccepted={isAccepted} onAccept={setIsAccepted} />
+            {removesCheckout && <WorktreeNote />}
+          </>
+        ) : <p role="alert">The review changed. Cancel and check it again.</p>}
         <footer>
-          <button type="button" className="quiet" autoFocus onClick={onClose}>Cancel</button>
-          <SubmitButton disabled={disabled || !uncommitted}>Commit and merge</SubmitButton>
+          <button type="button" className="outline" ref={focusFirst} onClick={onClose}>Cancel</button>
+          <SubmitButton disabled={!canConfirm}>Commit and merge</SubmitButton>
         </footer>
       </form>
     </Dialog>

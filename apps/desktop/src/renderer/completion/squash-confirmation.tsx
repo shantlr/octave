@@ -1,11 +1,11 @@
 import type { MergePreview } from "@octave/contracts";
 import { useEffect, useId, useState } from "react";
-import { Dialog, Icon } from "../controls.tsx";
+import { Dialog, focusFirst, Icon } from "../controls.tsx";
 import { GenerationField } from "../ui/generation-field.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import type { Confirmation } from "./completion-rules.ts";
 import { useSquashMessage } from "./squash-message.ts";
-import { UncommittedEdits } from "./uncommitted-edits.tsx";
+import { UncommittedEdits, WorktreeNote } from "./uncommitted-edits.tsx";
 
 interface SquashConfirmationProps {
   discussionId: string;
@@ -35,18 +35,18 @@ export function SquashConfirmation({ discussionId, name, preview, confirmation, 
     return () => clearTimeout(timer);
   }, [isDrafting]);
   const isShownDrafting = isDrafting && isSlow;
-  const canConfirm = isCurrent && !disabled && !isDrafting && text.trim() !== "";
+  const [isAccepted, setIsAccepted] = useState(false);
   const { uncommitted } = preview;
+  const canConfirm = isCurrent && !disabled && !isDrafting && text.trim() !== "" && (!uncommitted?.hasMixedEdits || isAccepted);
 
   return (
-    <Dialog label="Squash and merge" className="commit-merge squash-merge" onClose={onClose}>
+    <Dialog label="Squash and merge" className="commit-merge" onClose={onClose}>
       <form onSubmit={(event) => {
         event.preventDefault();
         if (canConfirm) onConfirm(text);
       }}>
         <h2>Squash and merge</h2>
         <p className="summary">{amount ? `${count(amount.commits, "commit")} across ${count(amount.files, "file")}` : "This work"} will become one commit on {name}.</p>
-        {isCurrent && uncommitted && <UncommittedEdits branch={preview.branch} uncommitted={uncommitted} removesCheckout={confirmation.removesCheckout} />}
         <div className="message-head">
           <label htmlFor={field}>Commit message</label>
           <button type="button" disabled={isDrafting || disabled || !isCurrent} onClick={redraft}>{isShownDrafting ? "Drafting…" : <><Icon name="restart" small /> Regenerate</>}</button>
@@ -57,8 +57,10 @@ export function SquashConfirmation({ discussionId, name, preview, confirmation, 
           </GenerationField>
           {(problem || !isCurrent) && <p role="alert">{isCurrent ? problem : "The review changed. Cancel and check it again."}</p>}
         </div>
+        {isCurrent && uncommitted && <UncommittedEdits branch={preview.branch} uncommitted={uncommitted} isAccepted={isAccepted} onAccept={setIsAccepted} />}
+        {confirmation.removesCheckout && <WorktreeNote />}
         <footer>
-          <button type="button" className="outline" autoFocus onClick={onClose}>Cancel</button>
+          <button type="button" className="outline" ref={focusFirst} onClick={onClose}>Cancel</button>
           <SubmitButton disabled={!canConfirm}><span>Squash into {name}</span></SubmitButton>
         </footer>
       </form>

@@ -199,7 +199,7 @@ test("resize the review, cancel, then commit and merge the first edits", async (
   await page.keyboard.press("ControlOrMeta+Shift+M");
   expect(await presses()).toEqual(["M"]);
   const dialog = page.getByRole("dialog", { name: "Commit and merge" });
-  await expect(dialog).toContainText("src/price.ts");
+  await expect(button(dialog, "Includes 1 uncommitted file")).toHaveAttribute("aria-expanded", "false");
   await expect(button(page, "Cancel")).toBeFocused();
   await expect(button(dialog, "Commit and merge")).toHaveAttribute("aria-keyshortcuts", submitKeys);
   await octave.screenshot("commit-and-merge");
@@ -225,11 +225,11 @@ test("resize the review, cancel, then commit and merge the first edits", async (
   expect(git(folder, "show", ":src/price.ts")).toContain("price = 2");
   write(folder, { "src/price.ts": "export const price = 3;\n" });
   await merge.click();
+  await expect(button(dialog, "Commit and merge")).toBeDisabled();
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(dialog).toBeVisible();
   expect(head(folder)).toBe(start);
   const consent = dialog.getByRole("checkbox", { name: /Use the working copies/ });
-  await expect(consent).toBeFocused();
   await octave.screenshot("mixed-edits-required");
   await consent.check();
   await page.keyboard.press("ControlOrMeta+Enter");
@@ -1798,6 +1798,7 @@ test("the first diff waits for the merge controls, and then stays where it is", 
 
 const draft = (message: string) => (_: string, claude: FakeClaude) => claude.callTool("octave", "draft_squash_message", { message });
 const parentsOf = (root: string) => git(root, "rev-list", "--parents", "-1", "HEAD").trim().split(" ").slice(1);
+const worktreeNote = "After the merge, the worktree and its ignored files are removed.";
 const squashDialog = (page: Page) => page.getByRole("dialog", { name: "Squash and merge" });
 
 test("a squash is reviewed with the message of the agent, and becomes one commit", async ({ lab, agents }) => {
@@ -1843,9 +1844,11 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
     await expect(message).toHaveValue("feat(review): show line counts for changed files");
     await expect(dialog).toContainText("3 commits across 2 files will become one commit on main.");
     await expect(button(dialog, "Cancel")).toBeFocused();
-    await expect(dialog).toHaveCSS("width", "460px");
     // As in the approved mockup.
-    expect(Math.abs((await dialog.boundingBox())!.height - 280)).toBeLessThan(4);
+    await expect(dialog).toHaveCSS("width", "480px");
+    await expect(message).toHaveCSS("height", "168px");
+    await expect(dialog.getByRole("button", { name: /uncommitted/ })).toHaveCount(0);
+    await expect(dialog).toContainText(worktreeNote);
     await octave.screenshot("squash-02-dialog");
     await message.fill("");
     await expect(confirm).toBeDisabled();
@@ -1965,7 +1968,7 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
     await page.mouse.down();
     await page.mouse.move(x + width - 4, y + height + 36, { steps: 4 });
     await page.mouse.up();
-    expect((await message.boundingBox())!.height).toBeGreaterThan(110);
+    expect((await message.boundingBox())!.height).toBeGreaterThan(190);
     await area.evaluate((element) => element.removeAttribute("style"));
   });
 
@@ -1997,6 +2000,132 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
     expect(git(root, "status", "--porcelain")).toBe("");
     expect(existsSync(folder)).toBe(false);
     await octave.screenshot("squash-07-merged");
+  });
+  await octave.quit();
+});
+
+test("both merge dialogs fold the uncommitted files into one row", async ({ lab, agents }) => {
+  test.setTimeout(240_000);
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root, "squash");
+  const { page } = octave;
+  await openQuickFix(octave, "Add a basket");
+  await startImplementation(page);
+  const files = [
+    "apps/web/src/main/window.ts", "apps/web/src/renderer/basket.tsx", "apps/web/src/renderer/totals/total.css", "apps/web/src/renderer/totals/total.tsx",
+    "packages/prices/src/index.ts", "packages/prices/src/rounding.ts", "packages/prices/test/rounding.test.ts", "tools/check.ts", "tools/seed.ts", "NOTES.md",
+  ];
+  const { folder } = await work(agents, "Add a basket", async (checkout, claude) => {
+    write(checkout, Object.fromEntries(files.map((file) => [file, "new\n"])));
+    await draft("feat(basket): show the total of a basket\n\nRound prices once, at the end.")(checkout, claude);
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  await openReview(octave);
+  await button(page, "Direct local merge").click();
+
+  const list = (dialog: Locator) => dialog.getByRole("list", { name: "Uncommitted files by folder" });
+  const rows = (dialog: Locator) => list(dialog).getByRole("button");
+  const expectFolded = async (dialog: Locator, count: number) => {
+    const toggle = button(dialog, `Includes ${count} uncommitted files`);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(toggle).toHaveCSS("color", "rgb(99, 103, 127)");
+    await expect(toggle).toHaveCSS("border-top-width", "0px");
+    await expect(toggle).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(list(dialog)).toBeHidden();
+    await expect(dialog.getByText(worktreeNote)).toBeInViewport({ ratio: 1 });
+    return toggle;
+  };
+
+  const squash = squashDialog(page);
+  const confirm = button(squash, "Squash into main");
+  await test.step("the rows of the folders open to the rest of each path", async () => {
+    await button(page, "Squash and merge into main").click();
+    await expect(squash.getByRole("textbox", { name: "Commit message" })).toHaveCSS("height", "168px");
+    await expect(confirm).toBeEnabled();
+    const toggle = await expectFolded(squash, 10);
+    await expect(button(squash, "Cancel")).toBeFocused();
+    await octave.screenshot("merge-files-01-squash");
+    await toggle.click();
+    await expect(rows(squash)).toHaveText(["apps/web4", "packages/prices3", "tools2", "Top level1"]);
+    for (const row of await rows(squash).all()) await expect(row).toHaveAttribute("aria-expanded", "false");
+    await expect(squash.getByText("Includes staged, unstaged and new files, but no ignored ones. If the merge fails, their commit stays on")).toBeVisible();
+    await expect(squash.locator("code")).toHaveText(git(folder, "branch", "--show-current").trim());
+    await octave.screenshot("merge-files-02-open");
+    await rows(squash).first().click();
+    await expect(squash.getByRole("listitem").filter({ hasText: /^src/ }).filter({ visible: true })).toHaveText(["src/main/window.ts", "src/renderer/basket.tsx", "src/renderer/totals/total.css", "src/renderer/totals/total.tsx"]);
+    await octave.screenshot("merge-files-03-folder");
+  });
+
+  await test.step("an edit meanwhile needs another look, and mixed edits a confirmation", async () => {
+    git(folder, "add", "NOTES.md");
+    write(folder, { "NOTES.md": "newer\n" });
+    await expect(squash.getByRole("alert")).toContainText("The review changed.");
+    await expect(confirm).toBeDisabled();
+    await button(squash, "Cancel").click();
+    await button(page, "Squash and merge into main").click();
+    await expectFolded(squash, 10);
+    const consent = squash.getByRole("checkbox", { name: /Use the working copies/ });
+    await expect(consent).toBeInViewport({ ratio: 1 });
+    // The prepared message was for the files as they were.
+    await expect(squash.getByRole("status")).toHaveText("Drafting message…");
+    await octave.screenshot("merge-files-04-drafting");
+    const requests = () => agents.claudes.filter(({ received }) => received[0]?.text.includes("<approved-scope>"));
+    await expect.poll(() => requests().length).toBe(1);
+    const [claude] = requests();
+    const [request] = claude!.received;
+    claude!.takes(request!);
+    claude!.init();
+    claude!.says('{"message":"feat(basket): add notes about the total"}');
+    claude!.result([request!], 100);
+    claude!.idle();
+    await expect(squash.getByRole("textbox", { name: "Commit message" })).toHaveValue("feat(basket): add notes about the total");
+    await expect(button(squash, "Regenerate")).toBeEnabled();
+    await expect(confirm).toBeDisabled();
+    await octave.screenshot("merge-files-04-mixed");
+    await resize(octave, 760, 480);
+    await expect(consent).toBeInViewport({ ratio: 1 });
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("merge-files-05-smallest");
+    await resize(octave, 1340, 808);
+    await consent.check();
+    await expect(confirm).toBeEnabled();
+    await consent.uncheck();
+    await expect(confirm).toBeDisabled();
+    await button(squash, "Cancel").click();
+  });
+
+  await test.step("a merge that keeps all commits folds them in the same way, and says how many it does not name", async () => {
+    write(folder, Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`packages/samples/data/${String(index).padStart(3, "0")}.txt`, "sample\n"])));
+    await page.evaluate(async (delivery) => {
+      const { octave: bridge } = globalThis as unknown as Window;
+      await bridge.completion.saveDelivery((await bridge.getWorkspace()).repositories[0]!.id, delivery);
+    }, { ...defaultDelivery, mode: "local" as const, method: "merge" as const });
+    await expect(completion(page)).toContainText("110 files with uncommitted changes");
+    await button(page, "Merge into main").click();
+    const dialog = page.getByRole("dialog", { name: "Commit and merge" });
+    await expect(dialog).toHaveCSS("width", "480px");
+    const toggle = await expectFolded(dialog, 110);
+    await expect(dialog.getByRole("checkbox", { name: /Use the working copies/ })).toBeInViewport({ ratio: 1 });
+    await expect(button(dialog, "Commit and merge")).toBeDisabled();
+    await octave.screenshot("merge-files-06-commit");
+    await toggle.click();
+    await expect(list(dialog).getByRole("listitem").filter({ visible: true }).last()).toHaveText("And 10 more");
+    expect((await rows(dialog).locator("small").allTextContents()).reduce((sum, amount) => sum + Number(amount), 0)).toBe(100);
+    await octave.screenshot("merge-files-07-commit-open");
+    write(folder, { "NOTES.md": "newest\n" });
+    await expect(dialog.getByRole("alert")).toContainText("The review changed.");
+    await expect(button(dialog, "Commit and merge")).toBeDisabled();
+    await octave.screenshot("merge-files-08-changed");
+    await button(dialog, "Cancel").click();
+  });
+
+  await test.step("nothing says that a worktree goes when it stays", async () => {
+    await page.getByRole("checkbox", { name: "Remove the worktree after a merge" }).uncheck();
+    await button(page, "Merge into main").click();
+    const dialog = page.getByRole("dialog", { name: "Commit and merge" });
+    await expect(button(dialog, "Includes 110 uncommitted files")).toBeVisible();
+    await expect(dialog).not.toContainText(worktreeNote);
+    await button(dialog, "Cancel").click();
   });
   await octave.quit();
 });
@@ -2049,8 +2178,7 @@ test("each repository keeps its own merge method, and edits without a commit joi
   await button(page, "Squash and merge into main").click();
   const dialog = squashDialog(page);
   await expect(dialog.getByRole("textbox", { name: "Commit message" })).toHaveValue("Raise the price");
-  await expect(dialog).toContainText("Octave will commit the current contents of 1 file");
-  await expect(dialog).toContainText("src/price.ts");
+  await expect(button(dialog, "Includes 1 uncommitted file")).toHaveAttribute("aria-expanded", "false");
   await octave.screenshot("squash-12-uncommitted");
   await button(dialog, "Squash into main").click();
   await expect(completion(page)).toContainText("Merged into main");
