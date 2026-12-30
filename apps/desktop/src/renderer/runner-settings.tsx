@@ -3,6 +3,7 @@ import type { RunnerMachine, RunnerProbe } from "@octave/contracts";
 import { Icon } from "./controls.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import { MachineSetupGuide, RunnerSetupGuide } from "./runner-setup.tsx";
+import { RunnerStorageSetting } from "./runner-storage.tsx";
 import { Switch } from "./ui/switch.tsx";
 import "./runner-settings.css";
 
@@ -111,6 +112,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
                   recheck={() => { setUnconfirmed({ id, forClaude: requirements.forClaude }); void check(id); }} />}
                 {(!requirements || requirements.forClaude || result.codex) && <RunnerSetupGuide id={id} agent="codex" onContact={onContact} />}
                 {(!requirements || (!requirements.forClaude && result.claude)) && <RunnerSetupGuide id={id} agent="claude" onContact={onContact} />}
+                {!requirements?.missing.includes("python3") && <RunnerStorageSetting id={id} name={name} saved={machine.storage} />}
               </>}
             </>}
           </div>}

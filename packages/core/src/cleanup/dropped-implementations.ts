@@ -23,7 +23,7 @@ export class DroppedImplementations {
     this.#host = host;
   }
 
-  /** Those that a cleanup would work on now. One can still stay for a while, such as while a program works in its worktree. */
+  /** Those on this Mac that a cleanup would work on now. One can still stay for a while, such as while a program works in its worktree. */
   count(now: number) {
     return this.#candidates(now).length;
   }
@@ -37,14 +37,14 @@ export class DroppedImplementations {
       const access = implementations.accessTo(this.#host.store.implementations.find(id)!);
       if (!access) continue;
       // Asked again right before each step, because the person can reopen the discussion or take the work up again meanwhile.
-      const isDue = () => mayGoOn() && this.#isDue(this.#host.store.implementations.find(id)!, now);
+      const isDue = () => mayGoOn() && this.isDue(this.#host.store.implementations.find(id)!, now);
       try {
         const isGone = await access.worktrees.discard(access.key, { mayRemove: isDue, mayDeleteBranch: () => isDue() && !this.#isBranchNeeded(this.#host.store.implementations.find(id)!) });
         if (!isGone) continue;
         deleted++;
         record("dropped.deleted", { implementationId: id });
         // Otherwise the next start finds it out.
-        if (mayGoOn()) this.#tell(id);
+        if (mayGoOn()) this.tell(id);
       } catch (error) {
         if (!(error instanceof WorktreeError)) throw error;
         // One that cannot go now does not hold up the others. The next cleanup tries it again.
@@ -58,14 +58,15 @@ export class DroppedImplementations {
     const { store, implementations } = this.#host;
     if (!store.cleanup.includesDropped()) return [];
     return store.implementations.all().filter((implementation) => {
-      if (!this.#isDue(implementation, now)) return false;
+      if (!this.isDue(implementation, now)) return false;
       const access = implementations.accessTo(implementation);
       const left = access?.worktrees.leftOf(access.key) ?? "nothing";
       return left === "checkout" || (left === "branch" && !this.#isBranchNeeded(implementation));
     });
   }
 
-  #isDue({ discussionId, isDropped, completion }: StoredImplementation, now: number) {
+  /** Also for one on a runner. */
+  isDue({ discussionId, isDropped, completion }: StoredImplementation, now: number) {
     const { store, implementations } = this.#host;
     if (!isDropped || completion || !store.cleanup.includesDropped() || implementations.isBusy(discussionId)) return false;
     const { homeProjectId, closedAt } = store.findDiscussion(discussionId)!;
@@ -87,7 +88,7 @@ export class DroppedImplementations {
   }
 
   /** So the discussion says it when it is opened again. */
-  #tell(id: string) {
+  tell(id: string) {
     const { store, change } = this.#host;
     change(() => {
       const implementation = store.implementations.find(id)!;

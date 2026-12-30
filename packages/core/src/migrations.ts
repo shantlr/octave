@@ -1,4 +1,4 @@
-import { discussionRunnerMigration } from "./runners/discussions.ts";
+import { discussionRunnerMigration, runnerStorageMigration } from "./runners/discussions.ts";
 import { historyMigration } from "./session-history.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cleanupDroppedMigration, cleanupMigration } from "./cleanup/migration.ts";
@@ -433,6 +433,7 @@ export const migrations: readonly string[] = [
     connection TEXT REFERENCES discussion_launches(connection) ON DELETE CASCADE,
     call_id TEXT, response TEXT, PRIMARY KEY(connection, call_id)
   );`,
+  runnerStorageMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

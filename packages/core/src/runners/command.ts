@@ -62,7 +62,23 @@ export type SnapshotFiles = [path: string, mode: "100644" | "100755" | "120000",
 
 export type SharedFiles = Record<string, string>;
 
+/** Where a session is. Fixed when it begins, so a later change of the setting never moves or loses it. */
+export interface RunnerPlace {
+  runner: string;
+  session: string;
+  /** Null for the folder of the runner itself. */
+  storage: string | null;
+}
+
+export type DiscardRequest = { kind: "dropped" } | { kind: "brainstorm"; expected: SharedFiles };
+/**
+ * `false` while somebody uses the checkout. `changed` when the discussion has files that are not on the Mac. After `removal-failed`,
+ * the session is gone, but some of its files could not be deleted.
+ */
+export type DiscardAnswer = boolean | "changed" | "removal-running" | "removal-failed" | "process-inspection-denied";
+
 export interface CommandRunner {
+  discard?(session: string, request: DiscardRequest): Promise<DiscardAnswer>;
   handoff?(session: string, pages: string[]): Promise<boolean>;
   reply?(id: string, call: string, response: { text: string; isError: boolean }): Promise<boolean>;
   brainstorm?(session: string, change?: { expected: SharedFiles; next: SharedFiles }): Promise<SharedFiles | false>;

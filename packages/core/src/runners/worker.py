@@ -16,12 +16,18 @@ import tempfile
 import time
 import uuid
 import hashlib
+import pwd
+from contextlib import contextmanager
+from urllib.parse import quote
 
 os.umask(0o077)
-root = Path(__file__).parent
+# The worker and the agents stay here. Everything of a session is in its storage folder, which is this one by default.
+home = Path(__file__).resolve().parent
 version = Path(__file__).stem
-db = sqlite3.connect(root / "worker.sqlite", timeout=15)
-db.executescript("""
+root = home
+db = None
+
+schema = """
 CREATE TABLE IF NOT EXISTS repositories(id TEXT PRIMARY KEY, path TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS worktrees(session TEXT PRIMARY KEY, repo TEXT, base TEXT);
 CREATE TABLE IF NOT EXISTS implementations(session TEXT PRIMARY KEY REFERENCES worktrees(session));
@@ -46,7 +52,32 @@ CREATE TABLE IF NOT EXISTS tool_calls(
  run TEXT, id TEXT, name TEXT, arguments TEXT, sequence INTEGER, response TEXT,
  PRIMARY KEY(run,id)
 );
-""")
+CREATE TABLE IF NOT EXISTS removals(
+ session TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, bare TEXT NOT NULL, head TEXT
+);
+"""
+
+
+class StorageMissing(Exception):
+    pass
+
+
+def open_storage(folder):
+    # Only choosing a folder creates one. A disk that is not mounted must never be replaced by the folder below it.
+    global root, db
+    if folder is None:
+        db = sqlite3.connect(root / "worker.sqlite", timeout=15)
+    else:
+        root = Path(folder)
+        try:
+            db = sqlite3.connect("file:" + quote(str(root / "worker.sqlite")) + "?mode=rw", uri=True, timeout=15)
+        except sqlite3.OperationalError:
+            raise StorageMissing from None
+    db.executescript(schema)
+
+
+def own_storage():
+    return [] if root == home else ["--storage", str(root)]
 
 
 def journal(key, text):
@@ -158,7 +189,7 @@ class AgentTurn:
             if brainstorming:
                 args.append("--skip-git-repo-check")
         if "tools" in launch:
-            server = {"command": sys.executable, "args": [str(Path(__file__).resolve()), "--tools", launch["id"]]}
+            server = {"command": sys.executable, "args": [str(Path(__file__).resolve()), *own_storage(), "--tools", launch["id"]]}
             if self.agent == "claude":
                 args.extend(["--mcp-config", json.dumps({"mcpServers": {"octave": server}}),
                              "--allowedTools", "mcp__octave"])
@@ -229,6 +260,24 @@ class AgentTurn:
             elif self.confirmed and event.get("type") == "turn.completed":
                 self.usage(event.get("usage"))
                 self.finished = True
+
+
+def run_environment(folder):
+    # Package caches fill a disk as well. Name each one, because all of XDG_CACHE_HOME would also hide
+    # what the person has installed there, such as browsers. Octave never empties this folder.
+    cache = root / "cache"
+    cache.mkdir(exist_ok=True)
+    places = {
+        "npm_config_cache": "npm", "npm_config_store_dir": "pnpm", "pnpm_config_store_dir": "pnpm",
+        "YARN_GLOBAL_FOLDER": "yarn-berry", "BUN_INSTALL_CACHE_DIR": "bun", "PIP_CACHE_DIR": "pip",
+        "UV_CACHE_DIR": "uv", "POETRY_CACHE_DIR": "poetry", "GOMODCACHE": "go",
+    }
+    # Later versions of Yarn use this for a cache that belongs to the repository.
+    if not (Path(folder) / ".yarnrc.yml").exists():
+        places["YARN_CACHE_FOLDER"] = "yarn"
+    names = {name.lower() for name in places}
+    env = {name: value for name, value in os.environ.items() if name.lower() not in names}
+    return dict(env, **{name: str(cache / place) for name, place in places.items()})
 
 
 def start_child(key, args, **options):
@@ -318,16 +367,17 @@ def run_process(key, folder, launch):
             cli = executable(agent)
             turn = AgentTurn(launch)
             args = turn.arguments(cli, launch)
+            env = run_environment(folder)
             with tempfile.TemporaryFile(dir=root) as prompt:
                 prompt.write(launch["prompt"].encode())
                 prompt.seek(0)
                 child = start_child(key, args, cwd=folder, stdin=prompt, stdout=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL, start_new_session=True)
+                                         stderr=subprocess.DEVNULL, start_new_session=True, env=env)
         else:
             shell = "/bin/bash" if launch.get("setup") and Path("/bin/bash").exists() else "/bin/sh"
             child = start_child(key, [shell, "-c", launch["command"]], cwd=folder,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     start_new_session=True)
+                                     start_new_session=True, env=run_environment(folder))
         decoder = codecs.getincrementaldecoder("utf8")("replace")
         with selectors.DefaultSelector() as selector:
             selector.register(child.stdout, selectors.EVENT_READ)
@@ -379,6 +429,40 @@ def git(folder, *args, content=None, env=None):
                           stdout=subprocess.PIPE, env=env).stdout
 
 
+@contextmanager
+def session_lock(session, wait=True):
+    # Making and deleting the checkout of a session exclude each other, also across interrupted requests.
+    with open(root / ("checkout-" + session), "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            settle_removal(session)
+        except OSError:
+            # Files of another account, for example. They are aside, so they do not keep a new checkout from being made.
+            if not wait:
+                raise RemovalFailed from None
+        yield True
+
+
+class RemovalFailed(Exception):
+    pass
+
+
+def checkout_base(data):
+    session = identifier(data["session"])
+    with session_lock(session):
+        row = db.execute("SELECT repo,base FROM worktrees WHERE session=?", (session,)).fetchone()
+        if not row:
+            return None
+        writing = db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone()
+        if bool(writing) != bool(data.get("implementation")):
+            return ""
+        return row[1] if row[0] == data["repository"] and (root / ("session-" + session)).is_dir() else ""
+
+
 def checkout(data):
     session = identifier(data["session"])
     repo = identifier(data["repository"])
@@ -387,8 +471,7 @@ def checkout(data):
         raise ValueError("Expected a commit ID")
     bare = root / ("repo-" + repo)
     folder = root / ("session-" + session)
-    with open(root / ("checkout-" + session), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with session_lock(session):
         if db.execute("SELECT 1 FROM removed WHERE session=?", (session,)).fetchone():
             raise ValueError("Session already removed")
         row = db.execute("SELECT repo,base FROM worktrees WHERE session=?", (session,)).fetchone()
@@ -396,8 +479,7 @@ def checkout(data):
             if row != (repo, commit) or not folder.is_dir():
                 raise ValueError("Session already bound or missing")
             return commit
-        with open(root / ("repo-lock-" + repo), "a") as repo_lock:
-            fcntl.flock(repo_lock, fcntl.LOCK_EX)
+        with repository_lock(bare):
             bare.mkdir(exist_ok=True)
             git(bare, "init", "--bare", "-q")
             git(bare, "index-pack", "--stdin", "--strict",
@@ -415,6 +497,186 @@ def checkout(data):
                 if writing:
                     db.execute("INSERT INTO implementations VALUES(?)", (session,))
     return commit
+
+
+@contextmanager
+def repository_lock(bare):
+    with open(root / bare.name.replace("repo-", "repo-lock-", 1), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+# Deleting a checkout takes three steps, and a lost connection or a reboot can end each one:
+# "moving"    The folders are set aside, and somebody may still be inside. Undone when interrupted.
+# "deleting"  Nothing leads to the session any more. Repeated until everything is gone.
+# no row      Done.
+
+
+def places_of(session):
+    return {name: root / (name + "-" + session) for name in ("session", "brainstorm")}
+
+
+def aside_of(session):
+    return root / ("removed-" + session)
+
+
+def put_back(session):
+    for name, place in places_of(session).items():
+        kept = aside_of(session) / name
+        if kept.exists() and not place.exists():
+            kept.rename(place)
+    db.execute("DELETE FROM removals WHERE session=?", (session,))
+
+
+def settle_removal(session):
+    row = db.execute("SELECT state FROM removals WHERE session=?", (session,)).fetchone()
+    if row and row[0] == "moving":
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            put_back(session)
+        if aside_of(session).exists():
+            aside_of(session).rmdir()
+    elif row:
+        finish_removal(session)
+
+
+def set_aside(session):
+    aside = aside_of(session)
+    aside.mkdir(exist_ok=True)
+    denied = False
+    with db:
+        # Holds off new runs. Whoever is inside already follows the folder to its new place.
+        db.execute("BEGIN IMMEDIATE")
+        for name, place in places_of(session).items():
+            if place.exists():
+                place.rename(aside / name)
+        try:
+            free = inactive(session) and unused(aside)
+        except ProcessInspectionDenied:
+            free = False
+            denied = True
+        if free:
+            kind, head = db.execute("SELECT kind,head FROM removals WHERE session=?", (session,)).fetchone()
+            for table in ("handoff_files", "implementations", "worktrees"):
+                db.execute("DELETE FROM " + table + " WHERE session=?", (session,))
+            # A discussion can get its checkout again.
+            if kind != "brainstorm":
+                db.execute("INSERT INTO removed VALUES(?,?)", (session, head))
+            db.execute("UPDATE removals SET state='deleting' WHERE session=?", (session,))
+        else:
+            put_back(session)
+    if not free:
+        aside.rmdir()
+        if denied:
+            raise ProcessInspectionDenied
+        return False
+    try:
+        finish_removal(session)
+    except OSError:
+        raise RemovalFailed from None
+    return True
+
+
+def finish_removal(session):
+    kind, bare, head = db.execute("SELECT kind,bare,head FROM removals WHERE session=?", (session,)).fetchone()
+    bare = Path(bare)
+    with repository_lock(bare):
+        admin = admin_folder(bare, session)
+        if admin:
+            delete_tree(admin)
+        if kind != "brainstorm":
+            ref = "refs/heads/octave/" + session
+            found = git(bare, "for-each-ref", "--format=%(objectname)", ref).decode().strip()
+            # Dropped work goes with whatever its branch has. A merged branch that moved on is new work.
+            if found and (kind == "dropped" or found == head):
+                git(bare, "update-ref", "-d", ref, found)
+    delete_tree(aside_of(session))
+    with db:
+        db.execute("DELETE FROM removals WHERE session=?", (session,))
+
+
+def admin_folder(bare, session):
+    link = str(places_of(session)["session"] / ".git")
+    for entry in (bare / "worktrees").glob("*"):
+        try:
+            if (entry / "gitdir").read_text().strip() == link:
+                return entry
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    return None
+
+
+def delete_tree(folder):
+    def retry(remove, path, error):
+        # Some package managers leave folders without write permission.
+        if isinstance(error[1], FileNotFoundError):
+            return
+        for place in (Path(path).parent, Path(path)):
+            if not place.is_symlink() and place.is_dir():
+                place.chmod(0o700)
+        if remove in (os.unlink, os.rmdir):
+            remove(path)
+        else:
+            shutil.rmtree(path)
+    if folder.exists():
+        shutil.rmtree(folder, onerror=retry)
+
+
+def settle_runs(session):
+    # A reboot can leave runs behind that nobody has asked about since.
+    for key, in db.execute("SELECT id FROM runs WHERE session=? AND state='running'", (session,)).fetchall():
+        with open(root / ("lock-" + key), "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            db.execute("UPDATE runs SET state='interrupted' WHERE id=?", (key,))
+
+
+def discard(data):
+    """Deletes the checkout of a dropped implementation or a closed discussion, whatever is in it."""
+    session = identifier(data["session"])
+    kind = data["kind"]
+    if kind not in ("dropped", "brainstorm"):
+        raise ValueError("Invalid removal")
+    with session_lock(session, wait=False) as free:
+        if not free:
+            return "removal-running"
+        answer = may_discard(session, kind, data.get("expected"))
+        return set_aside(session) if answer is removing else answer
+
+
+removing = object()
+
+
+def may_discard(session, kind, expected):
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""SELECT path FROM worktrees JOIN repositories ON repo=repositories.id
+                                WHERE session=?""", (session,)).fetchone()
+            if not row:
+                return True
+            writing = db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone()
+            settle_runs(session)
+            if bool(writing) != (kind == "dropped") or not inactive(session):
+                return False
+            places = [place for place in places_of(session).values() if place.exists() or place.is_symlink()]
+            admin = admin_folder(Path(row[0]), session)
+            if any(place.is_symlink() or not place.is_dir() for place in places) or (admin and (admin / "locked").exists()):
+                return False
+            if kind == "brainstorm":
+                workspace = places_of(session)["brainstorm"]
+                if (shared_files(workspace) if workspace.exists() else {}) != expected:
+                    return "changed"
+            if not all(unused(place) for place in places):
+                return False
+            head = git(Path(row[0]), "for-each-ref", "--format=%(objectname)", "refs/heads/octave/" + session)
+            db.execute("INSERT INTO removals VALUES(?,?,'moving',?,?)", (session, kind, row[0], head.decode().strip()))
+            return removing
+    except (ValueError, OSError, subprocess.CalledProcessError):
+        # What cannot be read is a reason to keep it.
+        return False
 
 
 def review_side(folder, mode, oid):
@@ -529,7 +791,7 @@ def uses_folder(process, folder):
     except PermissionError:
         descriptors = []
         denied = True
-    for link in [process / "cwd", *descriptors]:
+    for link in [process / "cwd", process / "exe", *descriptors]:
         try:
             path = Path(os.readlink(link))
         except FileNotFoundError:
@@ -615,6 +877,23 @@ def intact(target, manifest):
 
 
 def delivery(data):
+    if data["operation"] != "remove":
+        return deliver(data)
+    session = identifier(data["session"])
+    with session_lock(session, wait=False) as free:
+        if not free:
+            return "removal-running"
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            settle_runs(session)
+        try:
+            answer = deliver(data)
+        except (ValueError, OSError, subprocess.CalledProcessError):
+            return False
+        return set_aside(session) if answer is removing else answer
+
+
+def deliver(data):
     session = identifier(data["session"])
     folder = root / ("session-" + session)
     action = data["operation"]
@@ -646,23 +925,15 @@ def delivery(data):
         if action == "remove":
             if head != data["head"] or not unused(folder):
                 return False
-            manifest = db.execute("SELECT manifest FROM handoff_files WHERE session=?", (session,)).fetchone()
-            exclusions = []
-            if manifest:
-                if not intact(folder / ".octave/mockups", manifest[0]):
-                    return False
-                exclusions = [":(exclude,literal).octave/mockups/" + name for name in json.loads(manifest[0])]
-            if git(folder, "status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none", "--", ".", *exclusions):
+            if (admin / "locked").exists() or (admin / "modules").exists():
+                return False
+            # Ignored files go with the worktree, as they do on the Mac.
+            if git(folder, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"):
                 return False
             if git(folder, "rev-parse", "HEAD").decode().strip() != head or not inactive(session) or not unused(folder):
                 return False
-            git(row[0], "worktree", "remove", str(folder))
-            git(row[0], "update-ref", "-d", ref, head)
-            db.execute("INSERT INTO removed VALUES(?,?)", (session, head))
-            db.execute("DELETE FROM handoff_files WHERE session=?", (session,))
-            db.execute("DELETE FROM implementations WHERE session=?", (session,))
-            db.execute("DELETE FROM worktrees WHERE session=?", (session,))
-            return True
+            db.execute("INSERT INTO removals VALUES(?,'merged','moving',?,?)", (session, row[0], head))
+            return removing
         index = git(folder, "write-tree").decode().strip()
         committed = git(folder, "rev-parse", head + "^{tree}").decode().strip()
         if action == "commit":
@@ -718,7 +989,7 @@ packages = {"codex": "@openai/codex", "claude": "@anthropic-ai/claude-code"}
 def executable(agent):
     if agent not in packages:
         raise ValueError("Unknown agent")
-    for path in (root / ("cli-" + agent) / "bin" / agent, Path.home() / ".local/bin" / agent):
+    for path in (home / ("cli-" + agent) / "bin" / agent, Path.home() / ".local/bin" / agent):
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
     return shutil.which(agent)
@@ -726,15 +997,15 @@ def executable(agent):
 
 def install_agent(agent):
     # One installer per agent. A disconnected installer cannot expose partial files.
-    with open(root / ("install-" + agent), "a") as lock:
+    with open(home / ("install-" + agent), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if executable(agent):
             return None
         if not shutil.which("npm"):
             return "needs-npm"
-        with tempfile.TemporaryDirectory(dir=root) as stage:
+        with tempfile.TemporaryDirectory(dir=home) as stage:
             prefix = Path(stage) / "new"
-            args = ["npm", "install", "--no-audit", "--no-fund", "--prefix", str(prefix), "-g"]
+            args = ["npm", "install", "--cache", str(Path(stage) / "cache"), "--no-audit", "--no-fund", "--prefix", str(prefix), "-g"]
             if agent == "codex":
                 args.append("--ignore-scripts")
             for command in [args + [packages[agent]], [str(prefix / "bin" / agent), "--version"]]:
@@ -742,7 +1013,7 @@ def install_agent(agent):
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=150)
                 if result.returncode:
                     return "install-failed"
-            prefix.rename(root / ("cli-" + agent))
+            prefix.rename(home / ("cli-" + agent))
     return None
 
 
@@ -847,6 +1118,8 @@ def discussion_folder(session):
     if not db.execute("SELECT 1 FROM worktrees WHERE session=?", (session,)).fetchone() or db.execute(
             "SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone():
         raise ValueError("Missing discussion checkout")
+    if db.execute("SELECT 1 FROM removals WHERE session=? AND state='moving'", (session,)).fetchone():
+        raise ValueError("Discussion checkout is being removed")
     workspace = root / ("brainstorm-" + session)
     workspace.mkdir(exist_ok=True)
     if workspace.is_symlink():
@@ -925,6 +1198,123 @@ def brainstorm(data):
         return shared_files(folder)
 
 
+default_storage = "~/.octave-runner"
+local_filesystems = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "bcachefs"}
+system_places = {"/boot", "/efi", "/etc", "/run", "/snap", "/tmp", "/usr", "/var", "/var/log",
+                 "/var/lib/docker", "/var/lib/containers", "/var/snap"}
+
+
+def mount_table():
+    """By mount point. A later mount hides an earlier one at the same place."""
+    table = {}
+    for line in Path("/proc/self/mountinfo").read_text(errors="surrogateescape").splitlines():
+        fields, _, source = line.partition(" - ")
+        kind, device = source.split(" ")[:2]
+        table[Path(unescape_mount(fields.split(" ")[4]))] = (kind, device)
+    return table
+
+
+def unescape_mount(text):
+    return re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), text)
+
+
+def mount_of(path, table):
+    while path not in table and path != path.parent:
+        path = path.parent
+    return path
+
+
+def free_space(path):
+    disk = os.statvfs(path)
+    return disk.f_bavail * disk.f_frsize
+
+
+def storage_state(current):
+    table = mount_table()
+    own = mount_of(home, table)
+    used = mount_of(Path(current), table) if current else own
+    label = lambda mount: None if mount == Path("/") else str(mount)
+    disks = [{"mount": label(own), "folder": default_storage, "free": free_space(home)}]
+    devices = {table.get(own, (None, None))[1]}
+    for mount, (kind, device) in sorted(table.items(), key=lambda item: len(str(item[0]))):
+        inside = [str(place) for place in (mount, *mount.parents)]
+        if (kind not in local_filesystems or device in devices or mount == Path("/")
+                or mount == Path("/var") or any(place in system_places - {"/var"} for place in inside)):
+            continue
+        try:
+            if not mount.is_dir() or os.statvfs(mount).f_flag & os.ST_RDONLY:
+                continue
+            free = free_space(mount)
+        except OSError:
+            continue
+        devices.add(device)
+        disks.append({"mount": str(mount), "folder": current if current and used == mount else str(mount / "octave"),
+                      "free": free})
+    try:
+        free = free_space(current or home) if not current or (Path(current) / "worker.sqlite").is_file() else None
+    except OSError:
+        free = None
+    return {"folder": current or default_storage, "mount": label(used), "free": free,
+            "disks": sorted(disks, key=lambda disk: -disk["free"])}
+
+
+def unmounted(path):
+    try:
+        lines = Path("/etc/fstab").read_text(errors="surrogateescape").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 2 or line.lstrip().startswith("#") or not fields[1].startswith("/"):
+            continue
+        place = Path(unescape_mount(fields[1]))
+        if place in (path, *path.parents) and not os.path.ismount(place):
+            return str(place)
+    return None
+
+
+def choose_storage(name):
+    """Returns the chosen folder, or what is in the way. Nothing uses the folder before all checks have passed."""
+    import errno
+    path = Path(name).expanduser()
+    if not path.is_absolute() or ".." in path.parts:
+        return {"problem": "invalid"}
+    try:
+        # Reaching for it lets the system mount a disk on demand.
+        path.exists()
+        missing = unmounted(path) or unmounted(path.resolve())
+        path = path.resolve()
+        if path == home:
+            return {"storage": storage_state(None)}
+        if missing:
+            return {"problem": "not-mounted", "detail": missing}
+        path.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path) as probe:
+            script = Path(probe) / "run"
+            script.write_text("#!/bin/sh\nexit 0\n")
+            script.chmod(0o700)
+            # A checkout needs links and programs, and some disks allow neither.
+            try:
+                (Path(probe) / "link").symlink_to("run")
+                subprocess.run([str(script)], check=True, timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                return {"problem": "unsupported"}
+        try:
+            with sqlite3.connect(path / "worker.sqlite", timeout=15) as records:
+                records.executescript(schema)
+        except sqlite3.Error:
+            return {"problem": "unsupported"}
+        return {"storage": storage_state(str(path))}
+    except (FileExistsError, NotADirectoryError):
+        return {"problem": "not-folder"}
+    except PermissionError:
+        return {"problem": "not-writable", "detail": pwd.getpwuid(os.getuid()).pw_name}
+    except OSError as error:
+        if error.errno in (errno.ENOSPC, errno.EDQUOT):
+            return {"problem": "full"}
+        return {"problem": "read-only" if error.errno == errno.EROFS else "unsupported"}
+
+
 def request(data):
     if data["action"] == "handoff":
         return handoff(data)
@@ -935,6 +1325,15 @@ def request(data):
             return delivery(data)
         except ProcessInspectionDenied:
             return "process-inspection-denied"
+        except RemovalFailed:
+            return "removal-failed"
+    if data["action"] == "discard":
+        try:
+            return discard(data)
+        except ProcessInspectionDenied:
+            return "process-inspection-denied"
+        except RemovalFailed:
+            return "removal-failed"
     if data["action"] == "probe":
         return {name: executable(name) is not None for name in packages}
     if data["action"] == "setup":
@@ -942,14 +1341,7 @@ def request(data):
     if data["action"] == "checkout":
         return checkout(data)
     if data["action"] == "base":
-        session = identifier(data["session"])
-        row = db.execute("SELECT repo,base FROM worktrees WHERE session=?", (session,)).fetchone()
-        if not row:
-            return None
-        writing = db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone()
-        if bool(writing) != bool(data.get("implementation")):
-            return ""
-        return row[1] if row[0] == data["repository"] and (root / ("session-" + session)).is_dir() else ""
+        return checkout_base(data)
     if data["action"] == "snapshot":
         session = identifier(data["session"])
         if not db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone():
@@ -993,6 +1385,8 @@ def request(data):
         if (not row and action == "start") or (row and row[0] == "waiting" and action == "answer"):
             session = identifier(data["session"])
             folder = root / ("session-" + session)
+            if db.execute("SELECT 1 FROM removals WHERE session=? AND state='moving'", (session,)).fetchone():
+                raise ValueError("Checkout is being removed")
             if data.get("setup") or data.get("implementation"):
                 if not folder.is_dir() or not db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone():
                     raise ValueError("Missing implementation")
@@ -1024,7 +1418,7 @@ def request(data):
             command_file = tempfile.TemporaryFile(dir=root)
             command_file.write(json.dumps(data).encode())
             command_file.seek(0)
-            subprocess.Popen([sys.executable, __file__, key, str(folder)],
+            subprocess.Popen([sys.executable, __file__, *own_storage(), key, str(folder)],
                              stdin=command_file, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True,
                              pass_fds=(lock.fileno(),))
@@ -1060,20 +1454,34 @@ def request(data):
                            for n, text, token in events]}
 
 
-if len(sys.argv) == 2 and sys.argv[1] in packages:
-    agent = sys.argv[1]
+arguments = sys.argv[1:]
+chosen = None
+if arguments[:1] == ["--storage"]:
+    chosen, arguments = arguments[1], arguments[2:]
+if len(arguments) == 1 and arguments[0] in packages:
+    agent = arguments[0]
     cli = executable(agent)
     if not cli or not sys.stdin.isatty():
         sys.exit(1)
     # The provider owns this short-lived PTY. Never send its output to run journals.
     os.execv(cli, [cli, "auth", "login"] if agent == "claude" else [cli, "login"])
-elif len(sys.argv) == 3 and sys.argv[1] == "--tools":
-    serve_tools(identifier(sys.argv[2]))
-elif len(sys.argv) == 3:
-    supervise(sys.argv[1], sys.argv[2], json.load(sys.stdin))
+elif len(arguments) == 2 and arguments[0] == "--tools":
+    open_storage(chosen)
+    serve_tools(identifier(arguments[1]))
+elif len(arguments) == 2:
+    open_storage(chosen)
+    supervise(arguments[0], arguments[1], json.load(sys.stdin))
 else:
     data = json.load(sys.stdin)
-    if data["action"] in ("checkout", "base", "handoff"):
+    try:
+        if data["action"] != "storage":
+            open_storage(data.get("storage"))
+    except StorageMissing:
+        print(json.dumps({"runnerSetupError": "folder"}))
+        sys.exit()
+    if data["action"] == "storage":
+        result = choose_storage(data["folder"]) if "folder" in data else storage_state(data.get("current"))
+    elif data["action"] in ("checkout", "base", "handoff"):
         try:
             result = request(data) if shutil.which("git") else {"runnerSetupError": "git"}
         except (ValueError, subprocess.CalledProcessError):

@@ -11,6 +11,13 @@ test("runner installation accepts only named prerequisites and keeps terminal in
   }
 });
 
+test("the storage folder of a runner is a full path or starts at home", () => {
+  const save = (folder: unknown) => parseCommand({ type: "runner.save-storage", id: "host", folder });
+  expect(parseCommand({ type: "runner.storage", id: "host" })).toEqual({ type: "runner.storage", id: "host" });
+  for (const folder of ["/data/octave", "/data", "~/work", "/mnt/two words"]) expect(save(folder)).toEqual({ type: "runner.save-storage", id: "host", folder });
+  for (const folder of ["", "/", "~", "~/", "work/octave", "~other/work", "//data", "/data\nnext", "/" + "a".repeat(1024), 1, null]) expect(() => save(folder)).toThrow(InvalidCommandError);
+});
+
 test("valid commands pass unchanged", () => {
   const commands = [
     { type: "workspace.get" },

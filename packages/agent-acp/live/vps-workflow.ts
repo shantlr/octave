@@ -126,8 +126,8 @@ print(result)
     databasePath: join(folder, "core.sqlite"), record() {}, onEvent() {},
     agent: new ScriptedAgent({ script: scenarios.empty.script }),
     scenario: { ...scenarios.empty, projects: scenarios["busy-workspace"].projects },
-    discussionRunners: { ...runners, pollMs: 200, prepare: (id, selection, prompt, session, source) =>
-      runners.prepare(id, { ...selection, backendId }, prompt, session, source) },
+    discussionRunners: { ...runners, pollMs: 200, prepare: (place, selection, prompt, source) =>
+      runners.prepare(place, { ...selection, backendId }, prompt, source) },
   });
   let core = open();
   const view = () => core.handle({ type: "workspace.get" });

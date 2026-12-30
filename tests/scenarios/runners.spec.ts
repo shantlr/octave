@@ -4,7 +4,7 @@ import type { SetupScript } from "../../apps/desktop/src/core/protocol.ts";
 import { join } from "node:path";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
-import type { OctaveBridge } from "@octave/contracts";
+import type { OctaveBridge, RunnerStorage } from "@octave/contracts";
 import { expect, test } from "../support/lab.ts";
 
 test("Claude sandbox setup keeps Codex available and rechecks after installation", async ({ lab }) => {
@@ -134,6 +134,109 @@ test("guided setup rechecks each provider after browser approval", async ({ lab 
     await expect(open).toHaveCount(0);
   }
   await dialog.screenshot({ path: "test-reports/screenshots/setup-signed-in.png", scale: "css", animations: "disabled" });
+});
+
+test("runner storage warns below 5 GB, offers its disks and keeps the setting when a folder does not work", async ({ lab }) => {
+  const instance = await lab.open("runner-storage");
+  const { page } = instance;
+  const id = await page.evaluate(async () => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.addRunner("Staging", "octave-worker-staging");
+    return (await bridge.getWorkspace()).runners![0]!.id;
+  });
+  const GB = 1024 ** 3;
+  const system = { mount: null, folder: "~/.octave-runner", free: 1.2 * GB + 1 };
+  const data = { mount: "/data", folder: "/data/octave", free: 20 * GB };
+  const on = (folder: string, mount: string | null, free: number | null, disks = [data, system]): RunnerStorage => ({ folder, mount, free, disks });
+  const verified = { action: "check", result: { state: "verified" }, ms: 0 } as const;
+  const start = (now: RunnerStorage) => instance.controlAgent({ type: "runner-script", id,
+    steps: { codex: [verified], claude: [verified] },
+    storage: { now, answers: {
+      "/data/octave": { status: "accepted", storage: on("/data/octave", "/data", data.free) },
+      "/home/sample/work": { status: "accepted", storage: on("/home/sample/work", null, system.free) },
+      "/mnt/work/octave": { status: "rejected", reason: "not-mounted", detail: "/mnt/work" },
+      "/srv/octave": { status: "rejected", reason: "not-writable", detail: "worker" },
+    } } });
+  await start(on("~/.octave-runner", null, system.free));
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Runners" }).click();
+  const machine = dialog.getByRole("button", { name: /Staging/ });
+  await machine.click();
+  const storage = dialog.getByRole("region", { name: "Storage" });
+  const warning = storage.locator(".low-space");
+  const shot = async (name: string) => {
+    await storage.scrollIntoViewIfNeeded();
+    await dialog.screenshot({ path: `test-reports/screenshots/runner-storage-${name}.png`, scale: "css", animations: "disabled" });
+  };
+  await expect(storage).toContainText(/~\/\.octave-runner · 1[.,]2 GB free/);
+  await expect(warning).toHaveText(/^Only 1[.,]2 GB left on this disk\. \/data has 20 GB free\.$/);
+  await expect(warning).toHaveCSS("background-color", "rgb(255, 243, 229)");
+  await shot("low");
+
+  const change = storage.getByRole("button", { name: "Change" });
+  const use = storage.getByRole("button", { name: "Use this folder" });
+  await change.click();
+  await expect(warning).toHaveCount(0);
+  const row = (name: RegExp) => storage.getByRole("radio", { name });
+  await expect(storage.getByRole("radio")).toHaveCount(3);
+  await expect(row(/^\/data/)).toBeChecked();
+  await expect(storage.locator(".disk").first()).toHaveCSS("padding", "12px");
+  await expect(storage.locator(".disk").nth(1)).toContainText(/System disk~\/\.octave-runner1[.,]2 GB free/);
+  await shot("disks");
+  await row(/Other folder/).check();
+  const path = storage.getByRole("textbox", { name: "Folder on Staging" });
+  await expect(path).toBeFocused();
+  await expect(path).toHaveCSS("padding", "9px");
+  await path.fill("work/octave");
+  await use.click();
+  await expect(storage.getByRole("status")).toHaveText("Enter a full path, such as /mnt/work/octave.");
+  await path.fill("/mnt/work/octave");
+  await use.click();
+  await expect(storage.getByRole("status")).toHaveText("/mnt/work is not mounted on Staging. Mount the disk, then try again.");
+  await shot("problem");
+  await path.fill("/srv/octave");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(storage.getByRole("status")).toContainText("worker cannot write to /srv/octave");
+  await expect(path).toHaveValue("/srv/octave");
+  const saved = () => page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).runners![0]!.storage);
+  expect(await saved()).toBeUndefined();
+  await storage.getByRole("button", { name: "Cancel" }).click();
+  await expect(warning).toBeVisible();
+  await expect(change).toBeVisible();
+
+  await change.click();
+  await use.click();
+  await expect(storage.getByRole("status")).toHaveText("New sessions on Staging use /data/octave.");
+  await expect(storage).toContainText("/data/octave · 20 GB free");
+  await expect(warning).toHaveCount(0);
+  expect(await saved()).toBe("/data/octave");
+  await shot("saved");
+  await change.click();
+  await expect(row(/^\/data/)).toBeChecked();
+  await row(/Other folder/).check();
+  await path.fill("/home/sample/work");
+  await use.click();
+  await expect(storage.getByRole("status")).toHaveText("New sessions on Staging use /home/sample/work, on the system disk.");
+  await change.click();
+  await expect(row(/Other folder/)).toBeChecked();
+  await expect(path).toHaveValue("/home/sample/work");
+
+  // Exactly 5 GB is enough, and nothing is named that has no more space.
+  const again = async (now: RunnerStorage) => {
+    await machine.click();
+    await start(now);
+    await machine.click();
+    await expect(storage).toContainText(now.free === null ? "Not available" : "free");
+  };
+  await again(on("~/.octave-runner", null, 5 * GB, [{ ...system, free: 5 * GB }]));
+  await expect(storage).toContainText("5 GB free");
+  await expect(warning).toHaveCount(0);
+  await again(on("~/.octave-runner", null, 5 * GB - 1, [{ ...system, free: 5 * GB - 1 }, { ...data, free: GB }]));
+  await expect(warning).toHaveText(/^Only 4[.,]9 GB left on this disk\.$/);
+  await again(on("/data/octave", "/data", null, [system]));
+  await expect(warning).toContainText("/data/octave is not available. Check that its disk is mounted.");
+  await shot("missing");
 });
 
 test("runner settings keep disabled hosts and show the add form", async ({ lab }) => {

@@ -105,6 +105,16 @@ Half a minute after the start and then every six hours, Core compresses closed d
 - The checkout is set aside before it is deleted, so an interrupted deletion never looks like a usable worktree. The record ends as `discarded`, so a later branch of the same name is left alone.
 - "Make it again" brings the worktree back, with its branch at the merged commit. It fails with a clear message when Git no longer has that commit.
 
+Checkouts on runners follow the same waiting times. This part runs beside the rest, with one queue for each runner and storage folder, so a runner that is away holds up nothing here.
+
+- A merged worktree goes with its ignored files. New commits and other uncommitted changes keep it.
+- A dropped implementation goes with its worktree and branch, under the same conditions as here.
+- The checkout of a closed discussion goes when the discussion is compressed. The worker compares its brief and Studio files with those that arrived here last. After a cut-off turn they differ, and Core fetches them first.
+- A follow-up in a reopened discussion makes the checkout again at its original commit, with the current brief and Studio files.
+- The worker keeps a checkout while a run, terminal or other program uses it, and when it cannot tell.
+- A runner that did not answer is asked again every five minutes. The worker records each deletion before it starts, so repeating a request finishes it and never fails.
+- Until an answer has arrived, Core treats the checkout as unsure. An empty one then gets the files from here, and never counts as files that somebody has deleted.
+
 ## Later milestones
 
 1. Use real discussions to generate a standalone design, comment on an element and approve a specific revision. Continue exploring while the exported brief and assets remain pinned.

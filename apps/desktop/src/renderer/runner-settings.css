@@ -35,3 +35,21 @@
 .runner-settings .machine-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
 .runner-settings form label { display: grid; gap: 6px; margin: 12px 0; font-weight: 550; }
 .runner-settings form input { min-width: 0; height: auto; font: inherit; font-weight: 400; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }
+.runner-settings .runner-storage { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; scroll-margin-bottom: 20px; }
+.runner-settings .runner-storage form { border: 0; border-radius: 0; margin: 0; padding: 0; overflow: visible; }
+.runner-settings .low-space { margin-top: 10px; padding: 9px 12px; border-radius: 9px; background: #fff3e5; color: #9a4a1c; }
+.runner-settings .runner-storage fieldset { border: 0; margin: 12px 0 10px; padding: 0; min-width: 0; }
+.runner-settings .runner-storage legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.runner-settings .disks { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.runner-settings .runner-storage .disk { display: flex; align-items: center; gap: 11px; margin: 0; padding: 12px; font-weight: 400; cursor: pointer; }
+.runner-settings .disk + .disk { border-top: 1px solid var(--line); }
+.runner-settings .disk:hover { background: #f8f8fd; }
+.runner-settings .disk:has(:checked) { background: var(--bubble); }
+.runner-settings .disk > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.runner-settings .disk input[type=radio] { flex: none; width: auto; margin: 0; padding: 0; accent-color: var(--accent); }
+.runner-settings .disk-tag { margin-left: 6px; color: var(--accent); font-size: 12px; font-weight: 600; }
+.runner-settings .disk-free { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.runner-settings .disk-free[data-low=true] { color: #9a4a1c; }
+.runner-settings .runner-storage .disk-path { display: block; width: 100%; margin-top: 8px; padding: 9px; border-color: #d9daea; border-radius: 8px; }
+.runner-settings .disk-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.runner-settings .storage-status { min-height: 20px; margin-top: 10px; color: var(--accent); }

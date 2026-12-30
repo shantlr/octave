@@ -199,6 +199,17 @@ export class Briefs {
     if (!this.#copies.has(mainId)) this.prepareFile(mainId);
   }
 
+  /** After a closed discussion got the files of a turn that was cut off. `folder` is open, and `base` is the brief that the turn began with. */
+  importThread(mainId: string, id: string, folder: string, runId: string, base: Brief) {
+    this.beginThread(mainId, id, folder, base);
+    if (id !== mainId) return this.refreshThread(id, folder, runId, true);
+    try {
+      this.#readFile(id, folder, runId);
+    } finally {
+      this.#copies.delete(id);
+    }
+  }
+
   /** Takes over what an agent wrote into the brief file. Without a change, nothing happens. */
   syncFile(discussionId: string, runId = this.#options.liveRunId(discussionId)) {
     try {

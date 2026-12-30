@@ -193,7 +193,7 @@ export class Review {
       const item = this.#store.implementations.findByDiscussion(discussionId);
       if (!item || item.repositoryId !== repositoryId) return { status: "rejected", reason: "unknown-repository" };
       try {
-        const host = await this.#runners?.resolve(remote.runner);
+        const host = await this.#runners?.resolve(remote);
         const snapshot = await host?.listing?.(remote.session, command.type === "review.file" ? command.path : undefined);
         if (!snapshot || snapshot.base !== item.base || this.#stop.signal.aborted) return { status: "rejected", reason: "workspace-unavailable" };
         const viewed = this.#review.viewed(discussionId, repositoryId);

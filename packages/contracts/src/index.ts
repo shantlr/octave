@@ -161,7 +161,34 @@ export interface RunnerMachine {
   name: string;
   host: string;
   enabled: boolean;
+  /** Where new sessions keep their data on the runner. Without it, they use the folder of the runner itself. */
+  storage?: string;
 }
+
+export interface RunnerDisk {
+  /** Null for the system disk. */
+  mount: string | null;
+  /** What Octave would use there. */
+  folder: string;
+  /** Bytes that the account of the runner can still use. */
+  free: number;
+}
+export interface RunnerStorage {
+  folder: string;
+  mount: string | null;
+  /** Null while the folder is not there, such as when its disk is not mounted. */
+  free: number | null;
+  /** The one with the most space first. */
+  disks: RunnerDisk[];
+}
+export type RunnerStorageProblem = "invalid" | "not-mounted" | "not-writable" | "not-folder" | "read-only" | "full" | "unsupported" | "offline";
+/** `detail` is the mount point of a missing disk, or the account that cannot write. */
+export type RunnerStorageAnswer = { status: "accepted"; storage: RunnerStorage } | { status: "rejected"; reason: RunnerStorageProblem; detail?: string };
+
+/** Below this, the storage setting of a runner warns. */
+export const lowRunnerSpace = 5 * 1024 ** 3;
+
+export const isRunnerFolder = (folder: string) => folder.length <= 1024 && /^(?:\/|~\/)[^/]/.test(folder) && !/\p{Cc}/u.test(folder);
 
 export type RunnerAgent = "codex" | "claude";
 export type RunnerSetupState = "missing" | "needs-npm" | "install-failed" | "check-failed" | "other-account" | "signed-out" | "signed-in" | "verified" | "timeout";
@@ -316,6 +343,8 @@ export type CoreCommand =
   | ({ type: "runner.prefer" } & RunnerPreference)
   | { type: "runner.enable"; id: string; enabled: boolean }
   | { type: "runner.check"; id: string }
+  | { type: "runner.storage"; id: string }
+  | { type: "runner.save-storage"; id: string; folder: string }
   | ({ type: "runner.setup" } & SetupRequest)
   | { type: "workspace.get" }
   | { type: "draft.get"; discussionId: string }
@@ -396,6 +425,8 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "runner.prefer": ChangeResult<"unknown-project" | "unknown-runner">;
   "runner.enable": ChangeResult<"unknown-runner">;
   "runner.check": RunnerProbe | null;
+  "runner.storage": RunnerStorage | null;
+  "runner.save-storage": RunnerStorageAnswer;
   "runner.setup": SetupReply;
   "request.answer": AnswerResult;
   "sidebar.order": null;
@@ -467,6 +498,8 @@ export interface OctaveBridge {
   preferRunner(preference: RunnerPreference): Promise<CommandResults["runner.prefer"]>;
   enableRunner(id: string, enabled: boolean): Promise<CommandResults["runner.enable"]>;
   checkRunner(id: string): Promise<CommandResults["runner.check"]>;
+  runnerStorage(id: string): Promise<CommandResults["runner.storage"]>;
+  saveRunnerStorage(id: string, folder: string): Promise<CommandResults["runner.save-storage"]>;
   setupRunner(request: SetupRequest): Promise<SetupReply>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
   saveSidebarOrder(projectId: string, discussionIds: string[]): Promise<null>;
@@ -715,8 +748,15 @@ export function parseCommand(value: unknown): Command {
       return { type: "runner.setup", id: id("id"), session: id("session"), agent, action, ...(typeof data === "string" && { input: data }) };
     }
     case "runner.check":
+    case "runner.storage":
       fields("id");
-      return { type: "runner.check", id: id("id") };
+      return { type: input["type"], id: id("id") };
+    case "runner.save-storage": {
+      fields("id", "folder");
+      const { folder } = input;
+      if (typeof folder !== "string" || !isRunnerFolder(folder)) throw new InvalidCommandError("Invalid runner folder");
+      return { type: "runner.save-storage", id: id("id"), folder };
+    }
     case "catalog.refresh":
       fields("force");
       if (input["force"] !== undefined && input["force"] !== true) throw new InvalidCommandError("Invalid check");

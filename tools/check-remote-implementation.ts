@@ -51,8 +51,8 @@ export async function checkRemoteImplementation(fixture: string, client: SshComm
     scenario: { ...scenarios.empty, projects: scenarios["busy-workspace"].projects },
     discussionRunners: {
       ...runners, pollMs: 80,
-      prepare: (id, selection, prompt, session, source) =>
-        runners.prepare(id, { ...selection, backendId: "codex" }, prompt, session, source),
+      prepare: (place, selection, prompt, source) =>
+        runners.prepare(place, { ...selection, backendId: "codex" }, prompt, source),
     },
   });
   let core = open();

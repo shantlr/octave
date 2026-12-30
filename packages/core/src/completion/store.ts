@@ -34,6 +34,9 @@ export interface SquashMessage {
   changes: string | null;
 }
 
+/** Octave tries this one again by itself. */
+export const runnerUnreachable = "runner-unreachable";
+
 type Progress = Pick<StoredCompletion, "status" | "issue" | "mergedAt" | "cleanup" | "cleanupIssue">;
 
 const columnOf: Record<keyof Progress, string> = { status: "status", issue: "issue", mergedAt: "merged_at", cleanup: "cleanup", cleanupIssue: "cleanup_issue" };
@@ -89,9 +92,9 @@ export class CompletionStore {
     return this.#read(`${select} WHERE implementation_id = ? AND status <> 'not-merged'`, implementationId)[0];
   }
 
-  /** What an earlier Octave did not finish. A cleanup with an issue waits for the person instead. */
+  /** What an earlier Octave did not finish. A cleanup with an issue waits for the person instead, unless only its runner was away. */
   unfinished() {
-    return this.#read(`${select} WHERE status = 'merging' OR (status = 'merged' AND cleanup = 'pending' AND cleanup_issue IS NULL) ORDER BY rowid`);
+    return this.#read(`${select} WHERE status = 'merging' OR (status = 'merged' AND cleanup = 'pending' AND (cleanup_issue IS NULL OR json_extract(cleanup_issue, '$.code') = '${runnerUnreachable}')) ORDER BY rowid`);
   }
 
   /** Those that Octave merged itself, with the project whose waiting time counts. */

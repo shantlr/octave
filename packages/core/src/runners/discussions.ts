@@ -2,20 +2,40 @@ import type { RunnerAgent, RunnerPreference } from "@octave/contracts";
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { syncBrainstorm } from "./brainstorm.ts";
+import type { SharedFiles } from "./command.ts";
 import type { AgentConnection, AgentMessage, AgentRun } from "../agent.ts";
-import { RunnerAccountError, RunnerSetupError, type CommandRunner, type Status } from "./command.ts";
+import { RunnerAccountError, RunnerSetupError, type CommandRunner, type RunnerPlace, type Status } from "./command.ts";
 
 export interface DiscussionSource { path: string; revision: string; implementation?: boolean }
 export class MissingSource extends Error {}
 
 export interface DiscussionRunners {
-  resolve(id: string): CommandRunner | Promise<CommandRunner>;
+  resolve(place: RunnerPlace): CommandRunner | Promise<CommandRunner>;
   pin?(paths: string[]): DiscussionSource | undefined;
   /** Prepare the pinned checkout only after confirming the launch is missing. */
-  prepare(id: string, selection: AgentRun["selection"], prompt: string, session: string, source?: DiscussionSource): Promise<string | { agent: RunnerAgent }>;
+  prepare(place: RunnerPlace, selection: AgentRun["selection"], prompt: string, source?: DiscussionSource): Promise<string | { agent: RunnerAgent }>;
   contact?(discussionId: string, connected: boolean): void;
   pollMs?: number;
+  /** How long a cleanup waits for a runner that it could not reach. */
+  retryMs?: number;
 }
+
+/**
+ * What the Mac knows about the checkout of a session. `unsure`: a removal was sent, and may have happened. Until the next run has
+ * started, an empty workspace on the runner then means a new checkout, and never that somebody deleted the files.
+ */
+type CheckoutState = "unsure" | "removed" | null;
+
+export interface RemoteCheckout extends RunnerPlace {
+  discussionId: string;
+  isImplementation: boolean;
+}
+
+export const runnerStorageMigration = `
+  ALTER TABLE runner_machines ADD COLUMN storage TEXT;
+  ALTER TABLE discussion_runners ADD COLUMN storage TEXT;
+  ALTER TABLE discussion_runners ADD COLUMN checkout TEXT CHECK (checkout IN ('unsure', 'removed'));
+`;
 
 export const discussionRunnerMigration = `
   CREATE TABLE runner_preferences(
@@ -43,7 +63,8 @@ export class DiscussionLaunches {
   }
 
   bind(discussion: string, runner: string) {
-    this.#db.prepare("INSERT INTO discussion_runners VALUES(?,?,?)").run(discussion, runner, randomUUID());
+    this.#db.prepare(`INSERT INTO discussion_runners(discussion,runner,session,storage)
+      VALUES(?1,?2,?3,(SELECT storage FROM runner_machines WHERE id=?2))`).run(discussion, runner, randomUUID());
   }
 
   bindImplementation(discussion: string, runner: string, path: string, revision: string) {
@@ -53,9 +74,45 @@ export class DiscussionLaunches {
   }
 
   implementation(discussion: string) {
-    return this.#db.prepare(`SELECT runner,session,attempt,stopping,confirmed FROM remote_setup
+    return this.#db.prepare(`SELECT runner,session,storage,attempt,stopping,confirmed FROM remote_setup
       JOIN discussion_runners USING(discussion) WHERE discussion=?`).get(discussion) as
-      { runner: string; session: string; attempt: string; stopping: number; confirmed: number } | undefined;
+      RunnerPlace & { attempt: string; stopping: number; confirmed: number } | undefined;
+  }
+
+  /** Those that can still be on a runner. */
+  checkouts(): RemoteCheckout[] {
+    return this.#db.prepare(`SELECT discussion,runner,session,storage,
+      EXISTS(SELECT 1 FROM remote_setup WHERE remote_setup.discussion=discussion_runners.discussion) AS implementation
+      FROM discussion_runners WHERE checkout IS NOT 'removed' ORDER BY rowid`).all().map(row => ({
+      discussionId: String(row.discussion), runner: String(row.runner), session: String(row.session),
+      storage: row.storage === null ? null : String(row.storage), isImplementation: !!row.implementation,
+    }));
+  }
+
+  /** The files that the Mac and the runner had in common last. */
+  sharedFiles(session: string): SharedFiles {
+    const row = this.#db.prepare("SELECT files FROM brainstorm_sync WHERE session=?").get(session);
+    return row ? JSON.parse(String(row.files)) : {};
+  }
+
+  /** Before a removal is sent. */
+  beginRemoval(session: string) {
+    this.#db.prepare("UPDATE discussion_runners SET checkout='unsure' WHERE session=?").run(session);
+  }
+
+  /** After an answer. A run that has started in the meantime has the last word. */
+  endRemoval(session: string, isRemoved: boolean) {
+    const ended = this.#db.prepare("UPDATE discussion_runners SET checkout=? WHERE session=? AND checkout='unsure'").run(isRemoved ? "removed" : null, session);
+    if (isRemoved && ended.changes) this.#db.prepare("DELETE FROM brainstorm_sync WHERE session=?").run(session);
+  }
+
+  #checkout(session: string) {
+    return this.#db.prepare("SELECT checkout FROM discussion_runners WHERE session=?").get(session)?.checkout as CheckoutState;
+  }
+
+  /** Copies what is only on the runner. Returns the files that are there now, all of which the Mac has as well. */
+  async collect({ session }: RunnerPlace, host: Pick<CommandRunner, "brainstorm">, workspace: string, current: () => boolean) {
+    return (await syncBrainstorm(this.#db, host, session, workspace, current))?.remote;
   }
 
   confirmSetup(discussion: string, attempt: string) {
@@ -90,6 +147,7 @@ export class DiscussionLaunches {
   machines() {
     return this.#db.prepare("SELECT * FROM runner_machines ORDER BY rowid").all().map(row => ({
       id: String(row.id), name: String(row.name), host: String(row.host), enabled: !!row.enabled,
+      ...(row.storage !== null && { storage: String(row.storage) }),
     }));
   }
 
@@ -99,6 +157,10 @@ export class DiscussionLaunches {
 
   enable(id: string, enabled: boolean) {
     this.#db.prepare("UPDATE runner_machines SET enabled=? WHERE id=?").run(Number(enabled), id);
+  }
+
+  saveStorage(id: string, storage: string | null) {
+    this.#db.prepare("UPDATE runner_machines SET storage=? WHERE id=?").run(storage, id);
   }
 
   stage(request: AgentRun, source: () => DiscussionSource | undefined) {
@@ -122,11 +184,11 @@ export class DiscussionLaunches {
     reportContact: (connected: boolean) => void): AgentConnection | undefined {
     const id = request.connectionId;
     if (!id) return;
-    const row = this.#db.prepare(`SELECT runner,session,confirmed,path,revision FROM discussion_launches
+    const row = this.#db.prepare(`SELECT runner,session,storage,confirmed,path,revision FROM discussion_launches
       JOIN discussion_runners USING(discussion) LEFT JOIN discussion_sources USING(discussion) WHERE connection=?`).get(id);
     if (!row) return;
-    const runner = String(row.runner);
     const session = String(row.session);
+    const place = { runner: String(row.runner), session, storage: row.storage === null ? null : String(row.storage) };
     const implementation = !!this.implementation(request.discussionId);
     const workspace = !implementation && request.brainstormFolder;
     const tools = [request.tool, ...(request.historyTools ?? []), request.coordinationTool, request.studioTool]
@@ -144,6 +206,8 @@ export class DiscussionLaunches {
     }
     let conflicts: string[] = [];
     let known = !!row.confirmed;
+    // Only then is a problem with the runner no reason to wait for the outcome of an earlier launch.
+    let isUnsent = !request.resume;
     let stopped = false;
     let closed = false;
     let cursor = 0;
@@ -163,9 +227,10 @@ export class DiscussionLaunches {
 
     const sync = async () => {
       if (!runners) throw Error("Runner unavailable");
-      const host = await runners.resolve(runner);
+      const host = await runners.resolve(place);
       if (closed) return;
       let result = await host.status(id, cursor);
+      if (!result) isUnsent = true;
       if (closed) return;
       if (stopped) {
         await host.cancel(id);
@@ -191,15 +256,18 @@ export class DiscussionLaunches {
         }
       } else if (!result && !known) {
         const source = row.path ? { path: String(row.path), revision: String(row.revision), implementation } : undefined;
-        const launch = await runners.prepare(runner, request.selection, request.prompt, session, source);
+        // From here on, a checkout that was removed can be there again.
+        this.#db.prepare("UPDATE discussion_runners SET checkout='unsure' WHERE session=? AND checkout='removed'").run(session);
+        const launch = await runners.prepare(place, request.selection, request.prompt, source);
         if (closed || stopped) return;
         if (typeof launch === "string") {
+          isUnsent = false;
           result = await host.start({ id, session, command: launch });
         } else {
           if (!host.startAgent) throw new RunnerAccountError("check-failed");
           let prompt = [request.briefEdit, request.prompt].filter(Boolean).join("\n\n");
           if (workspace) {
-            await syncBrainstorm(this.#db, host, session, workspace, () => !closed && !stopped);
+            await syncBrainstorm(this.#db, host, session, workspace, () => !closed && !stopped, this.#checkout(session) !== null);
             if (closed || stopped) return;
             prompt = ["Use brief/brief.md for the discussion brief. Keep the existing brief format. For a Studio mockup create studio/<design>/<version>/index.html and design.json with a title in the same folder.",
               request.briefEdit, request.studioNote, request.prompt].filter(Boolean).join("\n\n");
@@ -208,6 +276,7 @@ export class DiscussionLaunches {
             prompt = "Use Octave's request_decision tool when a user decision is required. Respect denials and keep sandbox restrictions.\n\n" + prompt;
             for (const tool of tools) tool.onOffered();
           }
+          isUnsent = false;
           result = await host.startAgent({ id, session, agent: launch.agent, prompt, implementation, brainstorm: !!workspace,
             ...(host.reply && { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }),
             conversation: request.session.id, resume: request.session.providerSessionId !== null,
@@ -217,7 +286,7 @@ export class DiscussionLaunches {
       if (!result) throw Error("Previously confirmed launch missing");
       if (!closed && workspace && host.brainstorm && !result.neverStarted &&
           ["completed", "failed", "cancelled"].includes(result.state)) {
-        conflicts = await syncBrainstorm(this.#db, host, session, workspace, () => !closed);
+        conflicts = (await syncBrainstorm(this.#db, host, session, workspace, () => !closed))?.conflicts ?? [];
       }
       return result;
     };
@@ -229,7 +298,7 @@ export class DiscussionLaunches {
         status = await sync();
       } catch (error) {
         if (closed) return;
-        if ((error instanceof MissingSource || error instanceof RunnerSetupError) && !known && !stopped) {
+        if ((error instanceof MissingSource || error instanceof RunnerSetupError) && !known && isUnsent && !stopped) {
           contact(true);
           return receive({ type: "failed", code: "start-failed", isUnsent: true, sequence: cursor + 1 });
         } else if (error instanceof RunnerAccountError) {
@@ -243,6 +312,8 @@ export class DiscussionLaunches {
         contact(true);
         if (!known) {
           this.#db.prepare("UPDATE discussion_launches SET confirmed=1 WHERE connection=?").run(id);
+          // The worker removes nothing that a run uses.
+          this.#db.prepare("UPDATE discussion_runners SET checkout=NULL WHERE session=?").run(session);
           known = true;
         }
         for (const { sequence, text, decision } of status.events) {

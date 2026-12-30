@@ -1,15 +1,20 @@
 import type { Archives } from "../archives.ts";
 import type { DroppedImplementations } from "./dropped-implementations.ts";
 import type { MergedBranches } from "./merged-branches.ts";
+import type { RemoteCheckouts } from "./remote-checkouts.ts";
 
 const hour = 3_600_000;
+/** How long "Clean up now" waits for runners. They go on in the background. */
+const runnerWait = 15_000;
 
 interface Host {
   snapshots?: (now: number, idle: () => boolean) => Promise<void>;
   archives: Archives;
   branches: MergedBranches;
   dropped: DroppedImplementations;
-  /** No agent works. */
+  /** Runs beside the rest, because a runner can take long or be away. */
+  remote?: RemoteCheckouts | undefined;
+  /** No agent works on this Mac or elsewhere. */
   isIdle: () => boolean;
   failed: () => void;
 }
@@ -43,6 +48,7 @@ export class Cleanup {
     clearTimeout(this.#startup);
     clearInterval(this.#timer);
     this.#host.archives.close();
+    this.#host.remote?.close();
   }
 
   /** After `close`: Git is not stopped in the middle. */
@@ -50,16 +56,31 @@ export class Cleanup {
     await this.#running?.catch(() => {});
   }
 
+  /** Something on a runner is due that could not be reached. */
+  runnerAway() {
+    this.#host.remote?.tryLater();
+  }
+
   async usage(database: string) {
-    const { archives, branches, dropped } = this.#host;
+    const { archives, branches, dropped, remote } = this.#host;
     const [folders, count] = await Promise.all([archives.usage(database), branches.count(Date.now())]);
-    return { ...folders, branches: count, dropped: dropped.count(Date.now()) };
+    return { ...folders, branches: count, dropped: dropped.count(Date.now()) + (remote?.count(Date.now()) ?? 0) };
   }
 
   /** One at a time, so whoever asks meanwhile gets the result of the one at work. */
   run() {
-    this.#running ??= this.#runOnce().finally(() => (this.#running = undefined));
+    this.#running ??= this.#runOnce().finally(() => {
+      this.#running = undefined;
+      void this.#host.remote?.run().catch(() => this.#isClosed || this.#host.failed());
+    });
     return this.#running;
+  }
+
+  /** The same for a person who waits for it, with what runners get done in a moment. */
+  async runNow() {
+    const deleted = await this.run();
+    const elsewhere = await Promise.race([this.#host.remote?.run(), new Promise<undefined>((resolve) => setTimeout(resolve, runnerWait, undefined).unref())]);
+    return { ...deleted, dropped: deleted.dropped + (elsewhere ?? 0) };
   }
 
   async #runOnce(): Promise<Deleted> {

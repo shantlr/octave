@@ -1,8 +1,8 @@
 import { claudePackages, machinePackages } from "@octave/contracts";
-import type { RunnerAgent, RunnerPackage, RunnerProbe, RunnerRequirements, RunnerSetupState } from "@octave/contracts";
+import type { RunnerAgent, RunnerPackage, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import type { DeliveryRequest, DeliveryResponse, SharedFiles, SnapshotFiles } from "./command.ts";
+import type { DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
 import { MissingSource, type DiscussionRunners } from "./discussions.ts";
 import { RunnerAccountError, RunnerSetupError, type CommandRunner, type Launch, type RemoteListing, type Status } from "./command.ts";
 
@@ -30,13 +30,16 @@ export class SshCommands implements CommandRunner {
   readonly #source: string;
   readonly #config: string | undefined;
   readonly #version: string;
+  readonly #storage: string | null;
   #ready: Promise<void> | undefined;
 
-  constructor(host: string, source: string, config?: string) {
+  /** `storage` holds the sessions that this one can reach. */
+  constructor(host: string, source: string, config?: string, storage: string | null = null) {
     if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$/.test(host)) throw new Error("Invalid SSH destination");
     this.#host = host;
     this.#source = source;
     this.#config = config;
+    this.#storage = storage;
     this.#version = createHash("sha256").update(source).digest("hex");
   }
 
@@ -75,11 +78,16 @@ export class SshCommands implements CommandRunner {
     if (digest.trim() !== this.#version) throw new RunnerSetupError("Worker verification failed. Check runner storage and retry.");
   }
 
+  #pack(data: object) {
+    return JSON.stringify(this.#storage === null ? data : { ...data, storage: this.#storage });
+  }
+
   async #request<T>(data: object, timeout?: number): Promise<T> {
     try {
       await (this.#ready ??= this.#install());
-      const result = await this.#ssh(`python3 ~/.octave-runner/${this.#version}.py`, JSON.stringify(data), timeout);
+      const result = await this.#ssh(`python3 ~/.octave-runner/${this.#version}.py`, this.#pack(data), timeout);
       const value = JSON.parse(result);
+      if (value?.runnerSetupError === "folder") throw new RunnerSetupError(`The storage folder ${this.#storage} is not available on the runner. Check that its disk is mounted and retry.`);
       if (value?.runnerSetupError === "git") throw new RunnerSetupError("Install Git on the runner and retry.");
       if (value?.runnerSetupError === "storage") throw new RunnerSetupError("Check free space and write permissions on the runner and retry.");
       if (value?.runnerSetupError === "checkout") throw new RunnerSetupError("Check the selected commit and the runner checkout before retrying.");
@@ -88,6 +96,18 @@ export class SshCommands implements CommandRunner {
       this.#ready = undefined;
       throw error;
     }
+  }
+
+  /** `current` is the setting, and not the folder of one session. */
+  storage(current: string | null) {
+    return this.#request<RunnerStorage>({ action: "storage", current });
+  }
+
+  /** Makes the folder when it can, and looks whether a session could work there. */
+  async chooseStorage(folder: string): Promise<RunnerStorageAnswer> {
+    const { storage, problem, detail } = await this.#request<{ storage?: RunnerStorage; problem?: RunnerStorageProblem; detail?: string }>({ action: "storage", folder });
+    if (storage) return { status: "accepted", storage };
+    return { status: "rejected", reason: problem ?? "unsupported", ...(detail !== undefined && { detail }) };
   }
 
   setup(agent: RunnerAgent, install = false) {
@@ -194,7 +214,7 @@ export class SshCommands implements CommandRunner {
     if (!pending || pending.state !== "waiting") return pending;
     if (!/^[a-f0-9]{64}$/.test(pending.version)) throw new Error("Invalid worker version");
     const response = await this.#ssh(`python3 ~/.octave-runner/${pending.version}.py`,
-      JSON.stringify({ action: "answer", id, allow }));
+      this.#pack({ action: "answer", id, allow }));
     return JSON.parse(response) as Status;
   }
 
@@ -233,6 +253,10 @@ export class SshCommands implements CommandRunner {
     return this.#request<DeliveryResponse>({ ...request, action: "delivery", session }, 120000);
   }
 
+  discard(session: string, request: DiscardRequest) {
+    return this.#request<DiscardAnswer>({ ...request, action: "discard", session }, 120000);
+  }
+
   review(session: string) {
     return this.#request<{ head: string; tree: string; patch: string }>({ action: "review", session });
   }
@@ -250,7 +274,10 @@ export class SshCommands implements CommandRunner {
   }
 }
 
-export function sshDiscussions(resolve: (id: string) => Promise<SshCommands>): DiscussionRunners {
+/** The folder of the runner itself, as the worker names it. */
+export const defaultRunnerFolder = "~/.octave-runner";
+
+export function sshDiscussions(resolve: (place: RunnerPlace) => Promise<SshCommands>): DiscussionRunners {
   return {
     resolve,
     pin(paths) {
@@ -264,14 +291,14 @@ export function sshDiscussions(resolve: (id: string) => Promise<SshCommands>): D
         return;
       }
     },
-    async prepare(id, selection, _prompt, session, source) {
+    async prepare(place, selection, _prompt, source) {
       if (!source) throw new MissingSource();
       const agent = selection.backendId === "claude-code" ? "claude" : selection.backendId;
       if (agent !== "codex" && agent !== "claude") throw new RunnerAccountError("missing");
-      const client = await resolve(id);
+      const client = await resolve(place);
       await client.requireSubscription(agent);
       const repository = createHash("sha256").update(source.path).digest("hex");
-      await client.checkout(repository, session, source.path, source.revision, source.implementation);
+      await client.checkout(repository, place.session, source.path, source.revision, source.implementation);
       return { agent };
     },
   };

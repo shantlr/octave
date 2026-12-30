@@ -24,7 +24,7 @@ import { toView, type StoredImplementation } from "../implementations/store.ts";
 import { RepositoryError } from "../review/git.ts";
 import { captureTree } from "../review/snapshot.ts";
 import type { DiscussionRunners } from "../runners/discussions.ts";
-import { RemoteSource, type Inspection } from "./remote.ts";
+import { RemoteSource, RunnerUnreachable, type Inspection } from "./remote.ts";
 import type { Store } from "../store.ts";
 import { findUnsavedWork } from "../worktrees/cleanup-checks.ts";
 import { commitOf, git } from "../worktrees/git.ts";
@@ -36,7 +36,7 @@ import { lookAtDestination, type Block, type Destination } from "./destination.t
 import { combine, countCommits, findIdentity, isAncestor, isIntegrated, makeCommit, markOf, mergeBase, moveDestination, parentsOf, treeOf, type Combined } from "./merge-git.ts";
 import { nameChanges, type SquashMessages } from "./squash-messages.ts";
 import { askForCheck, askForCommit, askForResolution } from "./messages.ts";
-import type { MergeIntent, StoredCompletion } from "./store.ts";
+import { runnerUnreachable, type MergeIntent, type StoredCompletion } from "./store.ts";
 import { bringsLargeFiles, compareTrees, listTreeChanges, readTreeChange } from "./tree-changes.ts";
 
 /** Tests stop Octave here, to see what the next start makes of it. */
@@ -48,6 +48,8 @@ interface Host {
   store: Store;
   record: RecordDiagnostic;
   implementations: Implementations;
+  /** A runner did not answer, so its cleanup has to be tried again. */
+  runnerAway: () => void;
   messages: SquashMessages;
   /** Resolves when the last turn was captured, so the message that it wrote belongs to its files. */
   captured: (implementationId: string) => Promise<void>;
@@ -673,13 +675,29 @@ export class Completions {
       }
     } catch (error) {
       if (this.#isClosed) return;
-      if (error instanceof WorktreeError) issue = { code: error.blockers[0]?.code ?? error.code, message: error.message };
+      if (error instanceof RunnerUnreachable) issue = { code: runnerUnreachable, message: error.message };
+      else if (error instanceof WorktreeError) issue = { code: error.blockers[0]?.code ?? error.code, message: error.message };
       else issue = { code: "unexpected", message: "Something went wrong that Octave does not know. The checkout may still be there. Try again." };
     }
     // The next start finds the checkout gone, and says so then.
     if (this.#isClosed) return;
+    if (issue?.code === runnerUnreachable) this.#host.runnerAway();
+    // Another try that found the same.
+    if (issue && JSON.stringify(issue) === JSON.stringify(stored.cleanupIssue)) return;
     this.#change(id, () => store.completions.update(stored.id, issue ? { cleanupIssue: issue } : { cleanup: "removed", cleanupIssue: null }));
     record("completion.cleaned", { implementationId: id, reason: issue?.code ?? "removed" });
+  }
+
+  /** Worktrees on runners that did not answer. Everything else that is in the way waits for the person. */
+  waitingForRunner() {
+    return this.#host.store.completions.unfinished().filter(({ status, cleanupIssue }) => status === "merged" && cleanupIssue?.code === runnerUnreachable).map(({ implementationId }) => implementationId);
+  }
+
+  /** Resolves to whether the runner answered. */
+  async retryCleanUp(id: string) {
+    if (!this.waitingForRunner().includes(id)) return true;
+    await this.#cleanUp(id);
+    return this.#isClosed || !this.waitingForRunner().includes(id);
   }
 
   // Asking the agent

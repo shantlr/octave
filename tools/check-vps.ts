@@ -168,7 +168,8 @@ await withVps(async ({ config, directory, restart }) => {
   await updated.start({ id: "edited-page", session: "pages", command: "echo edit >> .octave/mockups/approved.html" });
   await finished(updated, "edited-page");
   assert.equal(await updated.handoff("pages", pages), false);
-  assert.equal(await updated.delivery("pages", { operation: "remove", head: commit }), false);
+  // Git ignores the mockups, so an edited one does not keep a merged worktree, as on this Mac.
+  assert.equal(await updated.delivery("pages", { operation: "remove", head: commit }), true);
   assert.equal(await updated.handoff("work", pages), false);
   await updated.start({ id: "edit", session: "work", command:
     'test "$(cat tracked)" = original && test ! -e ignored && test ! -e untracked && rm tracked && echo new > added' });
@@ -236,4 +237,6 @@ await withVps(async ({ config, directory, restart }) => {
 // Use a fresh host for the simulated CLIs and account checks so the upgrade
 // and reboot fixtures cannot supply an existing session or installed agent.
 await import("./check-runner-setup.ts");
+await import("./check-runner-storage.ts");
+await import("./check-runner-cleanup.ts");
 await import("./check-machine-setup.ts");

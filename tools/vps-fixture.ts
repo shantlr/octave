@@ -7,15 +7,18 @@ interface Fixture {
   config: string;
   directory: string;
   restart(): void;
+  /** Runs a shell command in the container as its administrator. */
+  admin(command: string): string;
 }
 
 function docker(...args: string[]) {
   return execFileSync("docker", args, { encoding: "utf8" }).trim();
 }
 
-export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: boolean | "bootstrap" = false) {
+export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: boolean | "bootstrap" | "storage" = false) {
   const auth = mode === true;
   const bootstrap = mode === "bootstrap";
+  const storage = mode === "storage";
   docker("info", "--format", "{{.ServerVersion}}");
   const directory = mkdtempSync(join(tmpdir(), "octave-vps-"));
   const key = join(directory, "key");
@@ -27,7 +30,7 @@ export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: bo
     execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
     // Bound the credential lifetime even if the terminal is forcibly closed.
     const lifetime = auth ? "timeout -k 5s 30m " : "";
-    execFileSync("docker", ["build", "-q", "-t", tag, "-"], { input: `FROM ${auth || bootstrap ? "node:22-bookworm-slim" : "debian:bookworm-slim"}
+    execFileSync("docker", ["build", "-q", "-t", tag, "-"], { input: `FROM ${auth || bootstrap || storage ? "node:22-bookworm-slim" : "debian:bookworm-slim"}
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-server ${bootstrap ? "sudo" : "python3 git"} ca-certificates ${auth ? "bubblewrap socat ripgrep" : ""} && mkdir -p /run/sshd && useradd -u 11001 -m -s /bin/bash runner && passwd -d runner && rm /etc/ssh/ssh_host_*
 ${bootstrap ? "RUN echo 'runner ALL=(root) NOPASSWD: /usr/bin/apt-get update, /usr/bin/apt-get install --no-install-recommends --no-remove -y python3 git, /usr/bin/apt-get install --no-install-recommends --no-remove -y bubblewrap socat ripgrep' > /etc/sudoers.d/runner && chmod 440 /etc/sudoers.d/runner" : ""}
 CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no"]
@@ -35,7 +38,10 @@ CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o Passwor
     built = true;
     // Keep CLI state and its own diagnostics off the container's writable layer.
     const privacy = auth ? ["--tmpfs", "/home/runner:exec,nosuid,nodev,uid=11001,gid=11001,mode=0700", "--tmpfs", "/tmp", "--log-driver", "none"] : [];
-    container = docker("run", "-d", ...privacy, "-p", "127.0.0.1::22", tag);
+    // A second disk, and two that Octave has to refuse.
+    if (storage) docker("volume", "create", tag);
+    const disks = storage ? ["-v", tag + ":/data", "--tmpfs", "/noexec:noexec,uid=11001,mode=0700", "--tmpfs", "/full:size=64k,uid=11001,mode=0700"] : [];
+    container = docker("run", "-d", ...privacy, ...disks, "-p", "127.0.0.1::22", tag);
     docker("exec", container, "install", "-d", "-o", "runner", "-m", "700", "/home/runner/.ssh");
     execFileSync("docker", ["exec", "-i", "-u", "runner", container, "sh", "-c",
       "umask 077; cat > /home/runner/.ssh/authorized_keys"], { input: readFileSync(key + ".pub") });
@@ -55,7 +61,7 @@ CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o Passwor
 `);
     }
     configure();
-    await use({ directory, config, restart() {
+    await use({ directory, config, admin: command => docker("exec", container, "sh", "-c", command), restart() {
       docker("restart", "-t", "1", container);
       configure();
     } });
@@ -65,6 +71,7 @@ CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o Passwor
         if (container) docker("rm", "-f", container);
       } finally {
         if (built) docker("image", "rm", tag);
+        if (storage) docker("volume", "rm", "-f", tag);
       }
     } finally {
       rmSync(directory, { recursive: true, force: true });

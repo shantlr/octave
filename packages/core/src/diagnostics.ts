@@ -142,6 +142,8 @@ export type DiagnosticName =
   | "branch.delete-failed"
   | "dropped.deleted"
   | "dropped.delete-failed"
+  | "remote.deleted"
+  | "remote.delete-failed"
   | "workspace.opened"
   | "workspace.released"
   | "turn.capture-failed"

@@ -14,4 +14,4 @@ export { scenarios } from "./scenarios.ts";
 export { draftLimits } from "./brief/input.ts";
 export type { DiscussionRunners } from "./runners/discussions.ts";
 export { RunnerSetup } from "./runners/setup.ts";
-export { SshCommands, sshDiscussions } from "./runners/ssh.ts";
+export { defaultRunnerFolder, SshCommands, sshDiscussions } from "./runners/ssh.ts";

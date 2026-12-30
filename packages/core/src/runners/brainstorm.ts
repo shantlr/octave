@@ -75,14 +75,18 @@ function preserve(root: string, name: string, versions: (string | undefined)[]) 
   renameSync(temp, path);
 }
 
-/** Synchronize only at a turn boundary. The last common version survives either side going offline. */
-export async function syncBrainstorm(db: DatabaseSync, host: Pick<CommandRunner, "brainstorm">, session: string, root: string, current: () => boolean) {
+/**
+ * Synchronize only at a turn boundary. The last common version survives either side going offline. `mayBeNew`: the checkout can have
+ * been made again, and then an empty one gets everything from here. Undefined when it is not wanted any more.
+ */
+export async function syncBrainstorm(db: DatabaseSync, host: Pick<CommandRunner, "brainstorm">, session: string, root: string, current: () => boolean, mayBeNew = false) {
   if (!host.brainstorm) throw Error("Missing workspace support");
   const remote = await host.brainstorm(session);
-  if (!current()) return [];
+  if (!current()) return undefined;
   if (!remote || Object.keys(remote).some(k => !allowed(k))) throw Error("Invalid remote workspace");
   const row = db.prepare("SELECT files FROM brainstorm_sync WHERE session=?").get(session);
-  const base: SharedFiles = row ? JSON.parse(String(row.files)) : {};
+  const isNew = mayBeNew && Object.keys(remote).length === 0;
+  const base: SharedFiles = row && !isNew ? JSON.parse(String(row.files)) : {};
   const local = inventory(root);
   const next = { ...local };
   const upload = { ...remote };
@@ -109,7 +113,7 @@ export async function syncBrainstorm(db: DatabaseSync, host: Pick<CommandRunner,
     }
     if (!equal(remote, upload)) {
       const updated = await host.brainstorm(session, { expected: remote, next: upload });
-      if (!current()) return [];
+      if (!current()) return undefined;
       if (!updated || !equal(upload, updated)) throw Error("Remote files changed during sync");
     }
     if (!equal(local, inventory(root))) throw Error("Local files changed during sync");
@@ -125,7 +129,7 @@ export async function syncBrainstorm(db: DatabaseSync, host: Pick<CommandRunner,
       }
     }
     db.prepare("INSERT OR REPLACE INTO brainstorm_sync VALUES(?,?)").run(session, JSON.stringify(base));
-    return conflicts;
+    return { conflicts, remote: upload };
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

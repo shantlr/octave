@@ -1,5 +1,5 @@
 import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImplementationReadCommand, InspectCommand, MemorySettings, RepositoryPlaceAnswer, RepositoryPlaceQuestion, ReviewReadCommand, ScenarioName, StorageCommand, WorkspaceEvent } from "@octave/contracts";
-import type { RunnerAgent, RunnerRequirements, SetupReply, SetupRequest } from "@octave/contracts";
+import type { RunnerAgent, RunnerRequirements, RunnerStorage, RunnerStorageAnswer, SetupReply, SetupRequest } from "@octave/contracts";
 import type { TerminalPlaceAnswer, TerminalPlaceQuestion } from "@octave/contracts/terminal";
 import type { StartupErrorCode, StartupStage, Step } from "@octave/core";
 import type { AgentAccess } from "../main/launch.ts";
@@ -28,6 +28,7 @@ export interface SetupScript {
   type: "runner-script";
   id: string;
   requirements?: RunnerRequirements;
+  storage?: { now: RunnerStorage; answers: Record<string, RunnerStorageAnswer> };
   steps: Record<RunnerAgent, SetupStep[]> & { system?: SetupStep[] };
 }
 interface SetupStep {

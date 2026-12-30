@@ -7,6 +7,7 @@ import { Cleanup } from "./cleanup/cleanup.ts";
 import { Snapshots } from "./cleanup/snapshots.ts";
 import { DroppedImplementations } from "./cleanup/dropped-implementations.ts";
 import { MergedBranches } from "./cleanup/merged-branches.ts";
+import { RemoteCheckouts } from "./cleanup/remote-checkouts.ts";
 import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -122,7 +123,7 @@ export interface CoreOptions {
   afterFeatureStep?: (step: FeatureStep) => void | Promise<void>;
 }
 
-import { experimentOf, type ExperimentRequest, type RepositoryPlaceAnswer, type RepositoryPlaceQuestion } from "@octave/contracts";
+import { emptyBrief, experimentOf, type ExperimentRequest, type RepositoryPlaceAnswer, type RepositoryPlaceQuestion } from "@octave/contracts";
 import { toView } from "./implementations/store.ts";
 
 interface Submission {
@@ -374,6 +375,7 @@ export class Core {
       store: this.#store,
       record: options.record,
       implementations: this.#implementations,
+      runnerAway: () => this.#cleanup?.runnerAway(),
       messages: this.#squashMessages,
       captured: (implementationId) => this.#turns.settled(implementationId),
       catalog: () => this.#catalog,
@@ -388,11 +390,21 @@ export class Core {
       this.#archives = new Archives(this.#store, options.projectsFolder,
         isIdle,
         discussionId => options.record("discussion.archive-failed", { discussionId }));
+      const dropped = new DroppedImplementations({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work) });
       this.#cleanup = new Cleanup({
         snapshots: (now, idle) => this.#snapshots.clean(now, idle),
         archives: this.#archives,
         branches: new MergedBranches({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work) }),
-        dropped: new DroppedImplementations({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work) }),
+        dropped,
+        remote: options.discussionRunners && new RemoteCheckouts({
+          store: this.#store,
+          record: options.record,
+          runners: options.discussionRunners,
+          dropped,
+          isBusy: (discussionId) => this.#isBusy(discussionId),
+          merged: { waiting: () => this.#completions.waitingForRunner(), retry: (id) => this.#completions.retryCleanUp(id) },
+          bringHome: (discussionId, collect) => this.#bringHome(discussionId, collect),
+        }),
         isIdle,
         failed: () => options.record("cleanup.failed"),
       });
@@ -539,7 +551,10 @@ export class Core {
       case "runner.setup":
         return { state: "offline" };
       case "runner.check":
+      case "runner.storage":
         return null;
+      case "runner.save-storage":
+        return { status: "rejected", reason: "offline" };
       case "catalog.refresh":
         void this.refreshCatalog(command.force);
         return null;
@@ -823,7 +838,7 @@ export class Core {
   async cleanUpStorage(): Promise<CleanupReport> {
     if (!this.#cleanup) throw new Error("No storage folder");
     this.#store.images.prune();
-    const { branches: deletedBranches, dropped: deletedDropped } = await this.#cleanup.run();
+    const { branches: deletedBranches, dropped: deletedDropped } = await this.#cleanup.runNow();
     return { ...(await this.storage()), deletedBranches, deletedDropped };
   }
 
@@ -955,6 +970,34 @@ export class Core {
       this.#store.addProject(project);
       return [{ type: "project.changed", project }, this.#addDiscussion(discussionId, projectId)];
     });
+  }
+
+  /** After the runner has confirmed the folder. Sessions that exist stay where they are. */
+  saveRunnerStorage(id: string, storage: string | null) {
+    this.#change(() => {
+      this.#store.launches.saveStorage(id, storage);
+      return [{ type: "runners.changed", runners: this.#store.launches.machines() }];
+    });
+  }
+
+  runnerStorage(id: string) {
+    return this.#store.launches.machines().find((machine) => machine.id === id)?.storage ?? null;
+  }
+
+  /** Brief and Studio files of a turn that was cut off on a runner. The discussion stays closed. */
+  async #bringHome<Result>(discussionId: string, collect: (workspace: string) => Promise<Result>) {
+    const discussion = this.#store.findDiscussion(discussionId)!;
+    const mainId = discussion.focus?.mainId ?? discussionId;
+    const main = this.#store.findDiscussion(mainId)!;
+    if (main.closedAt) this.#archives!.restore(main);
+    const folder = openBrainstorm(this.#options.projectsFolder!, main.homeProjectId, mainId);
+    const result = await collect(folder);
+    const run = this.#store.findRun(this.#store.latestRunId(discussionId) ?? "");
+    if (this.#isClosed || !run) return result;
+    // A thread started from its own copy of the brief.
+    this.#briefs.importThread(mainId, discussionId, folder, run.id, this.#store.launches.resume(run.connectionId)?.threadBase ?? emptyBrief);
+    this.#designs.sync(mainId, scanStudio(folder), true, run.id);
+    return result;
   }
 
   runnerHost(id: string, enabledOnly = false) {

@@ -77,6 +77,7 @@ Individual commands are also available.
     pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, agent-settings, account-check, inventory, pinned-models, model-selector, drafts, session-notes, comments, ideas, memory, reply-sources, studio, canvas, flows, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
+    node --disable-warning=ExperimentalWarning tools/check-vps.ts   # runners over SSH, in Docker with a second disk
     pnpm baseline                                 # start time and memory of one and three instances
     pnpm measure:resize                           # frames, renders, layout and paint while each divider moves, see docs/resize-performance.md
 

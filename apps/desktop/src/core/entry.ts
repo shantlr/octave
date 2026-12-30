@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isCommitsCommand, isCompletionCommand, isFeatureCommand, isImplementationRead, isReviewRead } from "@octave/contracts";
-import { Core, downloadPrices, RunnerSetup, ScriptedAgent, SshCommands, sshDiscussions, StartupError, scenarios, type StartupStage } from "@octave/core";
+import { Core, defaultRunnerFolder, downloadPrices, RunnerSetup, ScriptedAgent, SshCommands, sshDiscussions, StartupError, scenarios, type StartupStage } from "@octave/core";
+import type { RunnerStorage, RunnerStorageAnswer } from "@octave/contracts";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { supervise, sweepJournals } from "./local-runs.ts";
 import { createAgents } from "./agents.ts";
@@ -10,14 +11,16 @@ import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, Se
 
 const setup = new RunnerSetup();
 const clients = new Map<string, SshCommands>();
-async function runner(id: string, enabledOnly = true) {
+/** `storage` only matters for sessions, and each one keeps the folder that it began in. */
+async function runner(id: string, enabledOnly = true, storage: string | null = null) {
   const host = getRunning().core.runnerHost(id, enabledOnly);
   if (!host) return undefined;
-  const existing = clients.get(host);
+  const key = JSON.stringify([host, storage]);
+  const existing = clients.get(key);
   if (existing) return existing;
   const source = await readFile(join(import.meta.dirname, "worker.py"), "utf8");
-  const client = new SshCommands(host, source);
-  clients.set(host, client);
+  const client = new SshCommands(host, source, undefined, storage);
+  clients.set(key, client);
   return client;
 }
 
@@ -66,9 +69,9 @@ async function start(settings: CoreSettings) {
       const current = stats();
       return { ...current, prompts: current.prompts + prompts() };
     };
-    const discussionRunners = sshDiscussions(async id => {
+    const discussionRunners = sshDiscussions(async place => {
       // Disabling a machine affects new discussions only.
-      const client = await runner(id, false);
+      const client = await runner(place.runner, false, place.storage);
       if (!client) throw Error("Runner unavailable");
       return client;
     });
@@ -118,6 +121,26 @@ function stop() {
 }
 
 let simulated: SetupScript | undefined;
+
+/** The setting changes only after the runner has said that the folder works. */
+async function runnerStorage(command: Extract<CoreQuestion, { type: "runner.storage" | "runner.save-storage" }>): Promise<RunnerStorage | RunnerStorageAnswer | null> {
+  const script = simulated?.id === command.id ? simulated.storage : undefined;
+  try {
+    const client = script ? undefined : await runner(command.id);
+    if (command.type === "runner.storage") return script ? script.now : (await client?.storage(getRunning().core.runnerStorage(command.id))) ?? null;
+    const answer = script ? script.answers[command.folder] : await client?.chooseStorage(command.folder);
+    if (!answer) return { status: "rejected", reason: "offline" };
+    if (answer.status === "accepted") {
+      const { folder } = answer.storage;
+      getRunning().core.saveRunnerStorage(command.id, folder === defaultRunnerFolder ? null : folder);
+      if (script) script.now = answer.storage;
+    }
+    return answer;
+  } catch {
+    return command.type === "runner.storage" ? null : { status: "rejected", reason: "offline" };
+  }
+}
+
 function control(action: AgentControl): AgentStats {
   const { agent, agents, allowAgentControl } = getRunning();
   if (!allowAgentControl) throw new Error("Only a test can control the agent");
@@ -164,6 +187,10 @@ function answer(id: number, command: CoreQuestion) {
   if (command.type === "runner.check") {
     void runner(command.id).then(client => client?.checkMachine() ?? null)
       .then(result => send({ type: "result", id, result }), () => send({ type: "result", id, result: null }));
+    return;
+  }
+  if (command.type === "runner.storage" || command.type === "runner.save-storage") {
+    void runnerStorage(command).then(result => send({ type: "result", id, result }));
     return;
   }
   if (command.type === "catalog.refresh") {

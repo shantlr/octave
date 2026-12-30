@@ -34,8 +34,8 @@ export async function checkDiscussion(databasePath: string, host: CommandRunner,
     ...(fixture && { projectsFolder: join(fixture.path, "discussion-projects") }),
     discussionRunners: {
       pin: () => fixture?.runners.pin?.([fixture.path]),
-      resolve(id) {
-        assert.equal(id, machine);
+      resolve({ runner }) {
+        assert.equal(runner, machine);
         if (!online) throw Error("Offline");
         return {
           status: host.status.bind(host), cancel: host.cancel.bind(host),
@@ -58,10 +58,10 @@ export async function checkDiscussion(databasePath: string, host: CommandRunner,
           return status;
         }
       },
-      async prepare(id, selection, prompt, session, source) {
+      async prepare(place, selection, prompt, source) {
         prepared++;
         if (fixture) {
-          return fixture.runners.prepare(id, { ...selection, backendId: "codex" }, prompt, session, source);
+          return fixture.runners.prepare(place, { ...selection, backendId: "codex" }, prompt, source);
         }
         if (prompt.endsWith("First")) return "printf first; sleep 1; printf ' reply'; echo saved > state";
         if (prompt.endsWith("Follow")) return "cat state";

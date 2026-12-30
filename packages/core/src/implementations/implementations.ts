@@ -1,6 +1,6 @@
 import { setupSuggestions } from "./setup-suggestions.ts";
 import { MissingSource, type DiscussionRunners } from "../runners/discussions.ts";
-import { RunnerAccountError, RunnerSetupError } from "../runners/command.ts";
+import { RunnerAccountError, RunnerSetupError, type RunnerPlace } from "../runners/command.ts";
 import { isAncestor } from "../completion/merge-git.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -456,7 +456,7 @@ export class Implementations {
     this.#start(id);
   }
 
-  async #prepareRemote(id: string, remote: { runner: string; session: string; attempt: string }) {
+  async #prepareRemote(id: string, remote: RunnerPlace & { attempt: string }) {
     const { store, remote: runners } = this.#host;
     const item = this.#find(id);
     const { discussionId, repositoryPath, base, baseRef, setupCommand, setup } = item;
@@ -468,7 +468,7 @@ export class Implementations {
       const current = await commitOfBranch(repositoryPath, baseRef);
       if (current !== undefined && current !== base) throw new Blocked(movedBase(baseRef, base, current));
     }
-    const { runner, session, attempt } = remote;
+    const { session, attempt } = remote;
     let prepared = setup.state === "running";
     let cursor = 0;
     let output = "";
@@ -476,11 +476,11 @@ export class Implementations {
       this.#requireOpen();
       try {
         if (!prepared) {
-          await runners.prepare(runner, item.agent, "", session, { path: repositoryPath, revision: base, implementation: true });
+          await runners.prepare(remote, item.agent, "", { path: repositoryPath, revision: base, implementation: true });
           this.#save(id, { branch: "octave/" + session });
           prepared = true;
         }
-        const host = await runners.resolve(runner);
+        const host = await runners.resolve(remote);
         if (!setupCommand || this.#find(id).setup.state === "done" || setup.state === "skipped") {
           const mockups = approvedMockup(store, item.scope);
           if (mockups) {

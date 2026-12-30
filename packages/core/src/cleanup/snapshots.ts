@@ -24,7 +24,7 @@ export class Snapshots {
     const remote = this.#store.launches.implementation(discussionId);
     const unavailable = { status: "rejected", reason: "unavailable" } as const;
     if (!remote || !this.#root || this.#closed) return unavailable;
-    const { runner, session } = remote;
+    const { session } = remote;
     if (this.#active.has(session)) return { status: "rejected", reason: "busy" };
     this.#active.add(session);
     try {
@@ -36,7 +36,7 @@ export class Snapshots {
         return item?.status === "started" && !item.completion && !this.#store.findDiscussion(discussionId)?.closedAt;
       };
       if (!allowed()) return unavailable;
-      const runnerClient = await this.#runners?.resolve(runner);
+      const runnerClient = await this.#runners?.resolve(remote);
       const files = await runnerClient?.snapshot?.(session);
       if (!files || !allowed()) return unavailable;
       if (typeof files === "string") return { status: "rejected", reason: files };

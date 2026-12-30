@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -21,7 +21,7 @@ const host = {
     return { ...files };
   },
 };
-const sync = () => syncBrainstorm(db, host, "remote", folder, () => true);
+const sync = async (mayBeNew = false) => (await syncBrainstorm(db, host, "remote", folder, () => true, mayBeNew))?.conflicts;
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "discussion-"));
@@ -80,4 +80,19 @@ test("shares only brief and Studio content and refuses traversal", async () => {
   files["studio/../private"] = encode("replace");
   await expect(sync()).rejects.toThrow("Invalid remote workspace");
   expect(readFileSync(join(folder, "private"), "utf8")).toBe("not needed");
+});
+
+test("a checkout that was made again gets the files, and never counts as deleted files", async () => {
+  mkdirSync(join(folder, "brief"));
+  const path = join(folder, "brief/brief.md");
+  writeFileSync(path, "Goal");
+  await sync();
+  files = {};
+  expect(await sync(true)).toEqual([]);
+  expect(files).toEqual({ "brief/brief.md": encode("Goal") });
+  expect(readFileSync(path, "utf8")).toBe("Goal");
+  // In one that is known to be the same, somebody has deleted them.
+  files = {};
+  await sync();
+  expect(existsSync(path)).toBe(false);
 });
