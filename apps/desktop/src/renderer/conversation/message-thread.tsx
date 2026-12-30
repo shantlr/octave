@@ -1,3 +1,4 @@
+import { RunDuration } from "./run-duration.tsx";
 import { TurnActivity } from "./turn-activity.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { FinishedThreads } from "./finished-threads.tsx";
@@ -53,10 +54,11 @@ export function MessageThread({ discussionId: id, activity, thread, comments, ag
                   <Permission key={request.id} request={request} disabled={coreStopped} onToggle={thread.preservePosition} />
                 ))}
                 {run.checks?.filter(check => check.afterEntryId === entry.id).map(check => (
-                  <Check key={check.id} check={check} run={run} canRetry={!live && !isSettling && !coreStopped && !blocked && run === runs.at(-1)} />
+                  <Check showDuration={run.status === "streaming" && !run.outage && check === run.checks?.find(item => !item.ended)} key={check.id} check={check} run={run} canRetry={!live && !isSettling && !coreStopped && !blocked && run === runs.at(-1)} />
                 ))}
               </Fragment>
             ))}
+            {run.status === "completed" && !entries.get(run.id)?.some(entry => entry.role === "agent") && run.timing?.ended !== undefined && <p className="status">Completed<RunDuration run={run} /></p>}
             {!isLive(run.status) && afterReply(run.id)}
             <GeneratedImages paths={pictures.get(run.id)} />
             {!isLive(run.status) && entries.get(run.id)?.some(({ role }) => role === "agent") && footer(run.id)}
@@ -104,6 +106,7 @@ const EntryView = memo(function EntryView({ entryId, run, isLast, onHold, commen
     <div className="reply" data-testid="reply" data-message={entry.id}>
       <div className="byline">
         <img src={icon} alt="" width="24" height="24" /> <strong>Octave</strong> <small>{agentName}</small>
+        {run.status === "completed" && isLast && <RunDuration run={run} />}
         {isFinished && isLast && <ReplyDetails run={run} backendName={backendName} onHold={onHold} />}
         {isLast && !!run.activityCount && <TurnActivity runId={run.id} count={run.activityCount} onHold={onHold} />}
       </div>
@@ -112,15 +115,17 @@ const EntryView = memo(function EntryView({ entryId, run, isLast, onHold, commen
   );
 });
 
-function Working({ activity }: { activity: Run["activity"] }) {
+function Working({ run }: { run: Run }) {
+  const { activity } = run;
   const current = activity?.find(({ status }) => status === "running");
   const label = <span className="working-label" role="status">{current?.title ?? "Working…"}</span>;
-  if (!activity?.length) return <p className="status working">{label}</p>;
+  if (!activity?.length) return <p className="status working">{label}<RunDuration run={run} /></p>;
 
   return (
     <details className="run-activity">
       <summary className="status working">
         {label}
+        <RunDuration run={run} />
         <span className="activity-toggle">Activity</span>
       </summary>
       <ul aria-label="Recent tool activity">
@@ -136,14 +141,14 @@ function Working({ activity }: { activity: Run["activity"] }) {
 }
 
 /** Octave keeps looking by itself, so there is nothing to press but Stop. */
-function Outage({ outage: { state, since }, agentName }: { outage: RunOutage; agentName: string }) {
-  if (state === "slow") return <p className="status working"><span className="working-label" role="status">{agentName} is slow to respond. Trying again…</span></p>;
+function Outage({ run, outage: { state, since }, agentName }: { run: Run; outage: RunOutage; agentName: string }) {
+  if (state === "slow") return <p className="status working"><span className="working-label" role="status">{agentName} is slow to respond. Trying again…</span><RunDuration run={run} /></p>;
   const time = new Date(since);
   const isToday = time.toDateString() === new Date().toDateString();
   const when = time.toLocaleString([], isToday ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
   return (
     <p className="status outage" role="status">
-      <strong>{state === "unsent" ? "Waiting for a connection" : "Connection lost"}</strong>
+      <span className="outage-heading"><strong>{state === "unsent" ? "Waiting for a connection" : "Connection lost"}</strong><RunDuration run={run} /></span>
       {state === "unsent"
         ? `${agentName} has been out of reach since ${when}. Your message has not been sent, and goes out when the connection is back.`
         : `${agentName} has been out of reach since ${when}. Octave keeps checking and goes on by itself.`}
@@ -172,8 +177,8 @@ function RunState({ run, hasWorked, isSettling, text, agent, agentName, coreStop
   const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
   const [problem, setProblem] = useState("");
   if (run.status === "completed") return null;
-  if (run.outage && run.status !== "stopping") return <Outage outage={run.outage} agentName={agentName} />;
-  if (run.status === "streaming") return run.checks?.some(check => !check.ended) ? null : <Working activity={run.activity} />;
+  if (run.outage && run.status !== "stopping") return <Outage run={run} outage={run.outage} agentName={agentName} />;
+  if (run.status === "streaming") return run.checks?.some(check => !check.ended) ? null : <Working run={run} />;
   const isProblem = run.status === "failed" || run.status === "interrupted";
   // After a doubtful action, the same words could cause it twice.
   const canRepeat = !isLive(run.status) && text !== undefined && !run.checks?.length && (!run.pause || run.pause.reason === "delivery-unknown");
@@ -187,6 +192,7 @@ function RunState({ run, hasWorked, isSettling, text, agent, agentName, coreStop
   return (
     <p className={`status ${isProblem ? "interrupted" : ""}`}>
       {problem || (run.status === "failed" ? explainFailure(run, agentName, hasWorked) : run.pause ? explainPause(run.pause, agentName) : outcomes[run.status])}
+      <RunDuration run={run} />
       {!problem && run.pause && run.pause.actions.length > 0 && <Uncertain actions={run.pause.actions} />}
       {canRepeat && (
         <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose an agent below first"} onClick={() => agent && void repeat(agent)}>

@@ -619,6 +619,11 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await expect(page.locator(".session-parent .discussion")).toContainText("Question");
     await toggle.click();
     await octave.screenshot("03-permission");
+    const timer = page.locator("article[data-run]").last().locator(".run-duration");
+    await expect(timer).toBeVisible();
+    const waiting = await timer.innerText();
+    await expect(timer).not.toHaveText(waiting);
+    await page.screenshot({ path: "test-reports/screenshots/duration-waiting.png" });
     await octave.permission.getByRole("button", { name: "Allow once" }).click();
     expect(await asked).toMatchObject({ behavior: "allow" });
     git(checkout, "add", "--all");

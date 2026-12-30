@@ -1,0 +1,36 @@
+button.run-duration, .status .run-duration {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  min-height: 24px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.run-duration::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: #989bb0; }
+.status .run-duration { font-weight: 500; }
+.working .run-duration { color: var(--accent); }
+button.run-duration:is(:hover, [aria-expanded=true]) { background: #f6f7fc; }
+.byline:has(.run-duration), .status:not(.working):has(.run-duration) { flex-wrap: wrap; }
+.outage-heading { display: flex; align-items: center; gap: 8px; }
+
+.popover.run-timing {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  width: min(260px, 90vw);
+  margin-block: 5px;
+  padding: 16px;
+  box-shadow: 0 6px 28px #20213918;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.run-timing > div { display: flex; justify-content: space-between; margin-top: 8px; }
+.run-timing small { display: block; margin-top: 12px; color: var(--sub); }

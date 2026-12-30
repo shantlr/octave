@@ -987,7 +987,7 @@ export class Core {
     const implementation = this.#implementations?.find(discussionId);
     const discussion = this.#store.findDiscussion(discussionId)!;
     const auto = implementation ? this.#store.findProject(discussion.homeProjectId)?.autoPermissions === true : undefined;
-    const run: Run = { id: runId, discussionId, submissionId, status: "streaming", failure: null, agent: selection, effectiveAgent: null, usage: null };
+    const run: Run = { id: runId, discussionId, submissionId, timing: { started: Date.now() }, status: "streaming", failure: null, agent: selection, effectiveAgent: null, usage: null };
     const link = createLink(discussionId, runId, origin, auto);
     this.#change(() => {
       const taken = this.#steers.takeOver(replaces, draft);
@@ -1258,7 +1258,7 @@ export class Core {
   #startFollowUp(link: Link, { id: submissionId, discussionId, text }: StoredSteer, sequence: number) {
     const { agent, sessionId, source } = this.#store.findRun(link.runId)!;
     const id = runIdFor(submissionId);
-    const run: Run = { id, discussionId, submissionId, status: "streaming", failure: null, agent, effectiveAgent: null, usage: null };
+    const run: Run = { id, discussionId, submissionId, timing: { started: Date.now() }, status: "streaming", failure: null, agent, effectiveAgent: null, usage: null };
     this.#change(() => {
       this.#store.addRun(run, { connectionId: link.id, sessionId, origin: link.origin });
       this.#store.setRunSource(id, source ?? "sample");
@@ -1599,8 +1599,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, activityCount, quickReplies, checks, outage, pause, accountProblem } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblem && { accountProblem }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, timing, activityCount, quickReplies, checks, outage, pause, accountProblem } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(timing && { timing }), ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblem && { accountProblem }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

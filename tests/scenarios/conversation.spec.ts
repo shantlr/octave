@@ -260,6 +260,38 @@ test("older pages keep the line, the draft and the focus while a reply grows", a
   await octave.quit();
 });
 
+test("reply duration follows one run from activity to its final byline", async ({ lab }) => {
+  const octave = await lab.open("duration");
+  const { page } = octave;
+  await octave.row("Octave", "Agent diagnostics").click();
+  await ask(octave, "Check the layout.");
+  const timer = page.locator("article[data-run]").last().locator(".run-duration");
+  const capture = (name: string) => page.screenshot({ path: `test-reports/screenshots/duration-${name}.png` });
+  await expect(timer).toHaveCSS("font-size", "12px");
+  await expect(timer).toHaveCSS("margin-left", "0px");
+  await expect(timer).toHaveText(/^[1-9]\d*s$/);
+  await capture("running");
+  await timer.click();
+  const panel = page.getByRole("dialog", { name: "Timing details" });
+  await expect(panel).toContainText("Running");
+  await capture("details");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await octave.finishLatest(4);
+  await expect(page.locator(".byline .run-duration").last()).toBeVisible();
+  const elapsed = await timer.innerText();
+  await capture("completed");
+  await page.reload();
+  await expect(timer).toHaveText(elapsed);
+  await ask(octave, "Check again.");
+  await expect(page.locator("article[data-run] .run-duration")).toHaveCount(2);
+  await expect(timer).toBeVisible();
+  await stop(octave).click();
+  await expect(page.locator(".status").last()).toContainText("Stopped");
+  await expect(timer).toBeVisible();
+  await capture("stopped");
+});
+
 test("the send shortcut sends, and Enter only adds lines", async ({ lab }) => {
   const octave = await lab.open("keys");
   const { page, message } = octave;

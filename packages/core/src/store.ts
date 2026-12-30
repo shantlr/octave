@@ -42,7 +42,7 @@ export interface StoredSession {
   providerSessionId: string | null;
 }
 
-const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, finished_ms AS finishedMs, outage, pause, account_problem AS accountProblemCode, activity_count AS actionCount`;
+const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, started_ms AS startedMs, finished_ms AS finishedMs, outage, pause, account_problem AS accountProblemCode, activity_count AS actionCount`;
 const liveStatuses = `('streaming', 'waiting', 'stopping')`;
 const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval`;
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
@@ -440,7 +440,7 @@ export class Store {
       details.origin,
       details.sessionId,
       JSON.stringify(run.agent),
-      Date.now(),
+      run.timing?.started ?? Date.now(),
       details.contextPrefix ?? null,
     );
   }
@@ -852,7 +852,7 @@ function readSteer<Row extends { hold: QueueHold | null }>({ hold, ...steer }: R
 }
 
 function readRun(row: unknown): Run {
-  const { actionCount, agent, effectiveAgent, usage, repliesJson, checksJson, finishedMs, outage: outageJson, pause: pauseJson, accountProblemCode, ...run } = row as { accountProblemCode: AccountProblem | null; actionCount: number | null; outage: string | null; pause: string | null; repliesJson: string | null; checksJson: string | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage" | "outage" | "pause"> & { agent: string; effectiveAgent: string | null; usage: string | null };
+  const { actionCount, agent, effectiveAgent, usage, repliesJson, checksJson, startedMs, finishedMs, outage: outageJson, pause: pauseJson, accountProblemCode, ...run } = row as { accountProblemCode: AccountProblem | null; actionCount: number | null; outage: string | null; pause: string | null; repliesJson: string | null; checksJson: string | null; startedMs: number | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage" | "outage" | "pause"> & { agent: string; effectiveAgent: string | null; usage: string | null };
   const quickReplies = parseJson<string[]>(repliesJson);
   const checks = parseJson<NonNullable<Run["checks"]>>(checksJson);
   if (checks && finishedMs !== null) {
@@ -860,7 +860,8 @@ function readRun(row: unknown): Run {
   }
   const outage = parseJson<RunOutage>(outageJson);
   const pause = parseJson<RunPause>(pauseJson);
-  return { ...run, ...(actionCount && { activityCount: actionCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblemCode && { accountProblem: accountProblemCode }), ...(quickReplies && { quickReplies }), ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
+  const timing = startedMs === null ? undefined : { started: startedMs, ...(finishedMs !== null && { ended: finishedMs }) };
+  return { ...run, ...(timing && { timing }), ...(actionCount && { activityCount: actionCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblemCode && { accountProblem: accountProblemCode }), ...(quickReplies && { quickReplies }), ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
 }
 
 /** Runs from before the breakdown was kept only have their totals. */

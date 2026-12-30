@@ -194,6 +194,7 @@ export interface RunPause {
 }
 
 export interface Run {
+  timing?: { started: number; ended?: number };
   /** Only while the run is live. */
   outage?: RunOutage;
   /** Only for `interrupted`. */
