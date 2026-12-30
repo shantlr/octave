@@ -10,6 +10,7 @@ import { Markdown } from "../markdown.tsx";
 import { DesignChoice } from "./design-choice.tsx";
 import { MockupNotice, useMockupChoice } from "./mockup-notice.tsx";
 import { designsToOffer, summaryOf } from "./mockups.ts";
+import { useLaunchRunner } from "../runner-choice.tsx";
 import type { Designs } from "../studio/studio-state.ts";
 import { lists, parkQuestion } from "./document.ts";
 import { QuestionNotice } from "./question-notice.tsx";
@@ -59,11 +60,14 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
   const empty = !brief.goal.trim();
   const mockups = useMockupChoice(designs);
   const locked = starting || pending || saving || disabled;
+  const runner = useLaunchRunner(workspace, project?.id ?? discussion.homeProjectId, "implementation", locked, { compact: true });
+  /** A draft does not run there, so the runner matters only for an implementation. */
+  const canImplement = !busy && !editing && !empty;
   const decisions = includedDecisions({ discussion, decisions: workspace.decisions, brief });
   const { approved } = designs;
   const openQuestions = briefLines(brief.openQuestions).length;
   // Without mockups, and before there is a brief that could leave one behind, there is nothing to say.
-  const canTellMockups = !busy && !editing && !empty && designs.screens.length > 0;
+  const canTellMockups = canImplement && designs.screens.length > 0;
   const offer = designsToOffer(designs, brief, decisions);
   const isNoticeShown = canTellMockups && (approved.length === 0 || approved.some(({ id }) => mockups.chosen.includes(id)));
   const listed = isNoticeShown ? approved.filter((page) => !offer.revisions.includes(page)) : approved;
@@ -74,10 +78,11 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
     draftProblem ? describeProblem(draftProblem) : latest?.failure ? describeFailure(latest.failure) :
     latest?.proposal ? "Review the draft in Decisions & brief history. Your saved text is unchanged." : "Generate a brief from this discussion or use the pen to write one."
   ));
-  const cannotSubmit = busy || locked || mockups.isPending || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing || openQuestions > 0);
-  const isBlockedByQuestions = !busy && !editing && !empty && openQuestions > 0;
+  const cannotSubmit = busy || locked || mockups.isPending || (editing ? !text.trim() : empty ? !drafting.inspected || !!draftProblem : refreshing || openQuestions > 0 || !!runner.problem);
+  const isBlockedByQuestions = canImplement && openQuestions > 0;
 
   const noticeId = useId();
+  const runnerNoteId = useId();
   const questions = useRef<HTMLHeadingElement>(null);
   const questionList = useRef<HTMLUListElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
@@ -139,7 +144,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
         if (!launch || !selection || configure) return setSetup(revision);
         setStarting(true);
         const result = await window.octave.implementations.launch({
-          launchId, source: { type: "brief", revisionId: revision.id }, ...launch, selection,
+          launchId, source: { type: "brief", revisionId: revision.id }, ...launch, selection, runner: runner.runner,
           ...(permissions !== undefined && { autoPermissions: permissions }), setupCommand: base?.setupCommand ?? null,
         }).catch(() => undefined);
         if (result?.status === "accepted") return onOpen(result.discussionId);
@@ -149,7 +154,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
     }
   };
 
-  if (setup) return <LaunchDialog intent={{ type: "brief", revision: setup, projectIds }} agent={selection} workspace={workspace} disabled={disabled} onLaunched={onOpen} onClose={onClose} initialPermissions={permissionChoice} />;
+  if (setup) return <LaunchDialog intent={{ type: "brief", revision: setup, projectIds }} agent={selection} workspace={workspace} disabled={disabled} onLaunched={onOpen} onClose={onClose} initialPermissions={permissionChoice} initialRunner={runner.chosen} />;
 
   return <Dialog label="Handoff" className="compact-brief" isChanged={editing} onClose={() => {
     if (editing) cancel();
@@ -189,11 +194,12 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
       {!editing && <fieldset><Settings catalog={workspace.catalog} pins={workspace.pinnedModels} agent={selection} disabled={locked} choose={(value) => {
         choose(value);
         if (empty && !busy) drafting.choose(value);
-      }} auto={permissions ?? !!project?.autoPermissions} permissions={(auto) => project && setPermissions({ projectId: project.id, auto })} /></fieldset>}
+      }} auto={permissions ?? !!project?.autoPermissions} permissions={(auto) => project && setPermissions({ projectId: project.id, auto })}>{runner.picker}</Settings></fieldset>}
+      {canImplement && (runner.problem || runner.note) && <p id={runnerNoteId} className="runner-note" role={runner.problem ? "alert" : "status"}>{runner.problem || runner.note}</p>}
       {busy ? <><small>Drafting…</small><button className="quiet" disabled={drafting.isStarting || latest?.status === "stopping"} onClick={() => void drafting.stop()}>Stop</button></> : <>
         {canTellMockups && <small className="handoff-summary" role="status" aria-label="Goes to Implementation">{summaryOf(approved.length)}</small>}
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}
-        <SubmitButton ref={submitButton} title={!editing && !empty ? `Implement “${discussion.title}”` : undefined} aria-describedby={isBlockedByQuestions ? noticeId : undefined} disabled={cannotSubmit} onClick={submit}>
+        <SubmitButton ref={submitButton} title={!editing && !empty ? `Implement “${discussion.title}”` : undefined} aria-describedby={isBlockedByQuestions ? noticeId : canImplement && runner.problem ? runnerNoteId : undefined} disabled={cannotSubmit} onClick={submit}>
           {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : configure && !ready ? "Approve & configure" : canTellMockups && approved.length === 0 ? "Start with brief only" : ready ? "Start implementation" : "Approve & start"}
         </SubmitButton>
       </>}

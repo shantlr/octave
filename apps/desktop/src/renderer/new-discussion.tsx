@@ -54,7 +54,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
   const attachments = useAttachments(input, place, prompt, maxMessageLength, draft.edit, saving || coreStopped, true);
   const repo = useLaunchRepository(workspace, implementation ? [projectId] : []);
   const tooLong = implementation && goal.length > maxGoalLength;
-  const runner = useLaunchRunner(workspace, projectId, place.type, saving || coreStopped, true);
+  const runner = useLaunchRunner(workspace, projectId, place.type, saving || coreStopped, { compact: true });
   const disabled = !!runner.problem || saving || attachments.saving || coreStopped || !project || (implementation && (!goal || tooLong || !repo.launch || !agent));
   const action = implementation ? "Start implementation"
     : !goal ? "Create discussion" : agent ? "Create and send" : "Create with draft";
@@ -138,10 +138,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
               value={attachments.body} onChange={(event) => attachments.edit(event.target.value)} />
             {implementation && project && <InlineSetup key={projectId} project={project} choice={repo} onChosen={() => input.current?.focus()} />}
             <div role="alert">{runner.problem || (tooLong ? attachments.hasFiles ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : (implementation ? launchError || draft.problem || explainRepository(repo) || (needsModel && (noAgents ?? "Choose a model to start.")) : problem || draft.problem || noAgents))}</div>
-            {!runner.problem && runner.runner !== "local" &&
-              <div className="runner-note">{implementation ?
-                "The runner receives the selected commit and its history. Setup, edits and tests run there." :
-                "The runner receives committed history for reading. Brief and Studio edits sync with this Mac."}</div>}
+            {runner.note && <div className="runner-note">{runner.note}</div>}
           </section>
           <div className="attachments">
             {attachments.list}

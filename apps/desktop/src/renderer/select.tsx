@@ -8,6 +8,8 @@ export interface SelectOption {
   value: string;
   label: string;
   description?: string | undefined;
+  /** Beside the name in the list. */
+  badge?: string;
   disabled?: boolean;
 }
 
@@ -24,8 +26,8 @@ interface CompactTrigger {
   icon?: ReactNode;
   /** Takes the place of the name of the chosen option. */
   text?: string;
-  /** Leaves the text to the tooltip. */
-  iconOnly?: boolean;
+  /** Repeats the text in the tooltip, for where the button has no room for all of it. */
+  namesChoice?: boolean;
   /** Shown as Command or Control with Shift and this letter. The dialog around the field handles the keys and clicks the button. */
   shortcut?: string;
 }
@@ -162,7 +164,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
         onPointerMove={() => !disabled && setActive(option.value)}
         onClick={() => choose(options[index])}
       >
-        <span>{option.label}{showDescriptions && option.description && <small>{option.description}</small>}</span>
+        <span>{option.label}{option.badge && <> <em className="default-badge">{option.badge}</em></>}{showDescriptions && option.description && <small>{option.description}</small>}</span>
         {option.value === value && <Icon name="check" small />}
       </div>
     );
@@ -176,9 +178,8 @@ export function Select({ hint: description, label, options: entries, compact, sh
         role="combobox"
         className={compact ? "select compact" : "select"}
         {...naming}
-        title={compact && `${label}${compact.iconOnly ? `: ${compact.text}` : ""}${hint ? ` (${hint})` : ""}`}
+        title={compact && `${label}${compact.namesChoice ? `: ${compact.text}` : ""}${hint ? ` (${hint})` : ""}`}
         data-shortcut={shortcut}
-        data-icon-only={compact?.iconOnly || undefined}
         aria-keyshortcuts={shortcut && shortcutKeys(shortcut)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}

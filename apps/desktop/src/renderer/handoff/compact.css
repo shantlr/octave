@@ -35,7 +35,7 @@
 .dialog.compact-brief footer { margin: 0; padding: 14px 18px; gap: 5px; flex-wrap: wrap; }
 .compact-brief footer button { font: 550 13px system-ui; height: auto; padding: 9px 12px; }
 .compact-brief kbd { font: 12px system-ui; border-radius: 4px; padding: 1px 5px; }
-.compact-brief fieldset { flex: 1 1 350px; padding: 0; border: 0; min-width: 0; }
+.compact-brief fieldset { flex: 1 1 100%; padding: 0; border: 0; min-width: 0; }
 .compact-brief section { gap: 1px; flex-wrap: wrap; }
 /* Wrap based on the space needed for the controls, then give spare room to the model name. */
 .compact-brief footer .select:first-child { flex: 1 1 120px; max-width: max-content; }
@@ -94,7 +94,12 @@
 .mockup-notice .outline { flex: none; height: 34px; padding: 0 12px; font: 550 13px system-ui; border-color: #dfe1ee; color: #5341bd; }
 .compact-brief .handoff-summary { margin-right: auto; padding-left: 4px; font-size: 13px; }
 /* The summary and the button share the last line, with the choices of the agent above them. */
-.compact-brief footer:has(.handoff-summary) fieldset { flex-basis: 100%; }
+.dialog.compact-brief footer .primary { margin-left: auto; }
+.compact-brief .runner-note { flex: 1 1 100%; margin: 0; padding: 0 6px 6px; font-size: 12px; color: var(--sub); }
+.compact-brief .runner-note[role="alert"] { font-size: 12px; color: var(--warning); }
+/* The heading of the list names the key. The row has no room for a second one. */
+.compact-brief footer [data-shortcut="E"] > kbd { display: none; }
+.compact-brief footer [data-shortcut="E"] + .options { width: 236px; position-area: top span-left; margin-block: 6px; }
 .mockup-preview:popover-open { margin: auto; width: 95vw; height: 92vh; padding: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); color: inherit; box-shadow: 0 12px 50px #20213b18; }
 .mockup-preview::backdrop { background: #14162d66; }
 .dialog.compact-brief .mockup-preview header { flex: none; padding: 16px 22px; gap: 10px; }

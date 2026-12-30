@@ -2118,7 +2118,7 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   await octave.screenshot("compact-configured");
   const footer = dialog(octave, "Handoff").locator("footer");
   await expect(footer.locator("kbd:visible")).toHaveCount(2);
-  const centers = await footer.locator("button:visible").evaluateAll((buttons) => buttons.map((button) => {
+  const centers = await footer.getByRole("region", { name: "Implementation settings" }).locator("button:visible").evaluateAll((buttons) => buttons.map((button) => {
     const rect = button.getBoundingClientRect();
     return rect.y + rect.height / 2;
   }));

@@ -1,11 +1,14 @@
 import { thinkingLevelsFor, type AgentCatalog, type AgentSelection, type ModelRef } from "@octave/contracts";
+import type { ReactNode } from "react";
 import { Icon } from "../controls.tsx";
 import { ModelPicker } from "../model-picker.tsx";
 import { Select } from "../select.tsx";
 
-export function Settings({ catalog, pins, agent, disabled, choose, auto, permissions }: {
+export function Settings({ catalog, pins, agent, disabled, choose, auto, permissions, children }: {
   catalog: AgentCatalog; pins: ModelRef[]; agent: AgentSelection | null; disabled: boolean; choose: (agent: AgentSelection) => void;
   auto: boolean; permissions: (auto: boolean) => void;
+  /** Further choices in the same row. */
+  children?: ReactNode;
 }) {
   const backend = catalog.backends.find((item) => item.id === agent?.backendId);
   const levels = backend ? thinkingLevelsFor(backend, agent?.modelId ?? null) : [];
@@ -38,5 +41,6 @@ export function Settings({ catalog, pins, agent, disabled, choose, auto, permiss
       options={[{ value: "ask", label: "Standard" }, { value: "auto", label: "Auto", description: "Allow actions without asking across this project" }]}
       onChange={(value) => permissions(value === "auto")}
     />
+    {children}
   </section>;
 }

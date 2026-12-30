@@ -21,6 +21,8 @@ export type LaunchIntent = { type: "brief"; revision: BriefRevision; projectIds:
 
 interface LaunchDialogProps {
   initialPermissions?: { projectId: string; auto: boolean } | undefined;
+  /** Chosen in Handoff. Undefined while the default applies. */
+  initialRunner?: string | undefined;
   intent: LaunchIntent;
   /** Applies unless another one is chosen here. */
   agent: AgentDefault;
@@ -31,7 +33,7 @@ interface LaunchDialogProps {
 }
 
 /** Everything that a launch needs. What is known already is only shown. */
-export function LaunchDialog({ initialPermissions, intent, agent, workspace, disabled, onLaunched, onClose }: LaunchDialogProps) {
+export function LaunchDialog({ initialPermissions, initialRunner, intent, agent, workspace, disabled, onLaunched, onClose }: LaunchDialogProps) {
   // One for each opening, so a second click or a lost answer cannot start a second implementation.
   const [launchId] = useState(() => `launch-${crypto.randomUUID()}`);
   /** An approved brief has no goal to write, and a quick fix keeps its own for the place where it was asked for. */
@@ -59,7 +61,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const [problem, setProblem] = useState("");
   const goalField = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments(goalField, place, goal, maxGoalLength, draft.edit, disabled || isStarting);
-  const runner = useLaunchRunner(workspace, project?.id ?? intent.projectIds[0]!, "implementation", disabled || isStarting);
+  const runner = useLaunchRunner(workspace, project?.id ?? intent.projectIds[0]!, "implementation", disabled || isStarting, { initial: initialRunner });
   const canStart = !runner.problem && (!planned || planned.isShared || (branch?.ref === planned.ref && target?.ref === planned.ref)) && !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
   const earlier = intent.type === "brief" ? workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === intent.revision.id) : [];
 

@@ -1,0 +1,4 @@
+/* The list of the machines above the footer of a dialog. */
+.compact[data-shortcut="E"] + .options { position-area: top; min-width: 212px; margin-block: 7px; }
+.compact[data-shortcut="E"] + .options .heading { display: flex; justify-content: space-between; }
+.compact[data-shortcut="E"] + .options [aria-selected=true] { color: var(--accent); }

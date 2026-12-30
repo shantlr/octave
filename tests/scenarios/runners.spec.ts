@@ -4,8 +4,76 @@ import type { SetupScript } from "../../apps/desktop/src/core/protocol.ts";
 import { join } from "node:path";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
-import type { OctaveBridge, RunnerStorage } from "@octave/contracts";
-import { expect, test } from "../support/lab.ts";
+import { emptyBrief, type OctaveBridge, type RunnerStorage } from "@octave/contracts";
+import type { Locator, Page } from "@playwright/test";
+import { openHandoff } from "../support/handoff.ts";
+import { expect, test, type Instance, type Lab } from "../support/lab.ts";
+import { choose, field } from "../support/select.ts";
+
+/** The list of the machines, as the person reads it. */
+const machines = (page: Page) => page.getByRole("listbox", { name: "Runner" }).getByRole("option");
+const centers = (buttons: Locator) => buttons.evaluateAll(all => all.map(button => {
+  const { y, height } = button.getBoundingClientRect();
+  return Math.round(y + height / 2);
+}));
+const isCutOff = (name: Locator) => name.evaluate(element => element.scrollWidth > element.clientWidth);
+const resize = (instance: Instance, width: number, height: number) => instance.app.evaluate(({ BrowserWindow }, [width, height]) => {
+  const [window] = BrowserWindow.getAllWindows();
+  window!.setMinimumSize(1, 1);
+  window!.setSize(width, height);
+}, [width, height] as const);
+
+/** A project with one repository, and the runners in this order. */
+async function openProject(lab: Lab, profile: string, runners: string[]) {
+  const instance = await lab.open(profile);
+  const path = createRepository(join(lab.root, "sample"), { "README.md": "# Sample\n" });
+  await instance.app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+  }, path);
+  const ids = await instance.page.evaluate(async ({ path, project, runners }) => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.review.chooseRepository();
+    await bridge.review.saveRepositories(project, [path]);
+    for (const [index, name] of runners.entries()) await bridge.addRunner(name, `sample-${index}`);
+    return (await bridge.getWorkspace()).runners!.map(({ id }) => id);
+  }, { path, project: fixtureIds.octave, runners });
+  return { ...instance, instance, page: instance.page, ids };
+}
+
+/** A brief that can be approved, in the Handoff of its discussion. */
+async function openReadyHandoff(instance: Instance) {
+  const { page } = instance;
+  await page.evaluate(async ([id, brief]) => {
+    await (globalThis as unknown as { octave: OctaveBridge }).octave.saveBrief(id, brief);
+  }, [fixtureIds.diagnostics, { ...emptyBrief, goal: "Show which sessions run on a runner, so that someone can tell them apart from the sessions on this Mac.", acceptanceChecks: "Both kinds of sessions show it.\nIt stays when the runner is disabled." }] as const);
+  // A window knows its own edits, but not those that go past it.
+  await page.reload();
+  await instance.row("Octave", "Agent diagnostics").click();
+  await openHandoff(page);
+  return page.getByRole("dialog", { name: "Handoff" });
+}
+
+/** Keeps each launch at the IPC boundary until the test answers it, so nothing starts on a machine that is not there. */
+async function holdLaunches(instance: Instance) {
+  await instance.app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    const shared = globalThis as unknown as { launches: unknown[]; answerLaunch: (answer: unknown) => void };
+    shared.launches = [];
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", (event, input) => {
+      if (input.type !== "implementation.launch") return original(event, input);
+      shared.launches.push(input);
+      return new Promise(resolve => { shared.answerLaunch = resolve; });
+    });
+  });
+  return {
+    sent: () => instance.app.evaluate(() => (globalThis as unknown as { launches: { runner?: string }[] }).launches.map(({ runner }) => runner)),
+    answer: (answer: object) => instance.app.evaluate((_, answer) => (globalThis as unknown as { answerLaunch: (answer: unknown) => void }).answerLaunch(answer), answer),
+  };
+}
+const preferences = (page: Page) => page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).runnerPreferences);
+const approvals = (page: Page) => page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).briefWork.revisions.length);
+const shoot = (target: Locator | Page, name: string) => target.screenshot({ path: `test-reports/screenshots/${name}.png`, scale: "css", animations: "disabled" });
 
 test("Claude sandbox setup keeps Codex available and rechecks after installation", async ({ lab }) => {
   const instance = await lab.open("claude-sandbox");
@@ -300,8 +368,7 @@ test("runner defaults, project inheritance and launch choices stay independent",
   await expect(field("Runner")).toHaveAttribute("aria-expanded", "false");
   await expect(draft).toHaveValue("Keep these words");
   await page.keyboard.press(shortcut);
-  await expect(page.getByRole("option", { name: "Default · This Mac" })).toBeVisible();
-  await page.keyboard.press("ArrowDown");
+  await expect(machines(page)).toHaveText(["This Mac Default", "Paris VPS", "Build VPS"]);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(field("Runner")).toContainText("Paris VPS");
@@ -313,8 +380,8 @@ test("runner defaults, project inheritance and launch choices stay independent",
   await expect(page.getByText(/Setup, edits and tests run there/)).toBeVisible();
   await page.locator(".discussion-start").screenshot({ path: "test-reports/screenshots/runners-implementation.png", scale: "css", animations: "disabled" });
   await page.keyboard.press(shortcut);
+  await expect(machines(page)).toHaveText(["This Mac", "Paris VPS Default", "Build VPS"]);
   await page.keyboard.press("Home");
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(field("Runner")).toContainText("This Mac");
 });
@@ -352,6 +419,8 @@ test("Handoff offers an independent implementation runner", async ({ lab }) => {
   await expect(launch.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
   await launch.screenshot({ path: "test-reports/screenshots/runners-handoff.png", scale: "css", animations: "disabled" });
   await picker.click();
+  await expect(machines(page)).toHaveText(["This Mac", "Paris VPS Default"]);
+  await shoot(page, "runners-implement-now-list");
   await page.getByRole("option", { name: "This Mac" }).click();
   await expect(picker).toContainText("This Mac");
   await page.keyboard.press("Escape");
@@ -363,4 +432,164 @@ test("Handoff offers an independent implementation runner", async ({ lab }) => {
   await expect(discussion.getByText(/Brief and Studio edits sync/)).toBeVisible();
   await expect(discussion.getByRole("button", { name: "Create and send" })).toBeEnabled();
   await discussion.screenshot({ path: "test-reports/screenshots/runners-brainstorm.png", scale: "css", animations: "disabled" });
+});
+
+test("Handoff starts on the runner shown and changes no default", async ({ lab }) => {
+  const { instance, page, ids } = await openProject(lab, "handoff-choice", ["data-box", "build-vps"]);
+  const [dataBox, buildVps] = ids as [string, string];
+  await page.evaluate(async ([runner, project]) => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.preferRunner({ mode: "implementation", runner, projectId: null });
+    await bridge.preferRunner({ mode: "implementation", runner: "local", projectId: project });
+    await bridge.enableRunner(runner, false);
+  }, [buildVps, fixtureIds.octave] as const);
+  const handoff = await openReadyHandoff(instance);
+  const picker = field(page, "Runner");
+  const start = handoff.getByRole("button", { name: "Approve & start" });
+  const note = handoff.getByText("The runner receives the selected commit and its history. Setup, edits and tests run there.");
+  await expect(start).toBeEnabled();
+  await expect(picker.locator("span")).toHaveText("This Mac");
+  await expect(picker).toHaveAttribute("title", /^Runner: This Mac \(/);
+  await expect(note).toHaveCount(0);
+  await shoot(handoff, "handoff-runner-local");
+
+  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await expect(picker).toHaveAttribute("aria-expanded", "true");
+  await expect(machines(page)).toHaveText(["This Mac Default", "data-box", "build-vps"]);
+  await expect(page.getByRole("option", { name: "build-vps" })).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("listbox", { name: "Runner" })).toBeInViewport({ ratio: 1 });
+  await shoot(page, "handoff-runner-list");
+  // The disabled one cannot be reached.
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(picker.locator("span")).toHaveText("data-box");
+  await expect(picker).toBeFocused();
+  await expect(note).toBeVisible();
+  await shoot(handoff, "handoff-runner-remote");
+
+  const before = await preferences(page);
+  const launches = await holdLaunches(instance);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(launches.sent).toEqual([dataBox]);
+  await expect(picker).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await shoot(handoff, "handoff-runner-starting");
+  await launches.answer({ status: "rejected", reason: "runner-unavailable" });
+  await expect(handoff.getByText("This runner is unavailable. Check Settings or choose another runner.")).toBeVisible();
+  await expect(picker.locator("span")).toHaveText("data-box");
+  await expect(picker).toBeEnabled();
+  await shoot(handoff, "handoff-runner-failed");
+  await handoff.getByRole("button", { name: "Start implementation" }).click();
+  await expect.poll(launches.sent).toEqual([dataBox, dataBox]);
+  await launches.answer({ status: "rejected", reason: "runner-unavailable" });
+  await expect(picker).toBeEnabled();
+  await choose(page, "Runner", { value: "local" });
+  await handoff.getByRole("button", { name: "Start implementation" }).click();
+  await expect.poll(launches.sent).toEqual([dataBox, dataBox, "local"]);
+  expect(await preferences(page)).toEqual(before);
+});
+
+test("Handoff asks for another runner while the default one is disabled, before it approves", async ({ lab }) => {
+  const { instance, page, ids } = await openProject(lab, "handoff-disabled", ["Machine for long integration runs", "build-vps"]);
+  await page.evaluate(async runner => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.preferRunner({ mode: "implementation", runner, projectId: null });
+    await bridge.enableRunner(runner, false);
+  }, ids[0]!);
+  const handoff = await openReadyHandoff(instance);
+  const picker = field(page, "Runner");
+  const start = handoff.getByRole("button", { name: "Approve & start" });
+  const problem = handoff.getByText("This runner is disabled. Choose another runner.");
+  await expect(picker).toContainText("Machine for long");
+  await expect(problem).toBeVisible();
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveAccessibleDescription("This runner is disabled. Choose another runner.");
+  await shoot(handoff, "handoff-runner-disabled");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  expect(await approvals(page)).toBe(0);
+
+  // Everything of one line stays on it, and a narrow window breaks lines instead of cutting off the picker.
+  const row = handoff.getByRole("region", { name: "Implementation settings" }).locator("button:visible");
+  expect(new Set(await centers(row)).size).toBe(1);
+  expect(await isCutOff(picker.locator("span"))).toBe(true);
+  await resize(instance, 380, 640);
+  const footer = handoff.locator("footer");
+  await expect.poll(() => footer.evaluate(element => element.clientWidth)).toBeLessThan(380);
+  expect(await footer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await shoot(page, "handoff-runner-narrow");
+  await picker.click();
+  await expect(page.getByRole("listbox", { name: "Runner" })).toBeInViewport({ ratio: 1 });
+  await expect(machines(page)).toHaveText(["This Mac", "Machine for long integration runs Default", "build-vps"]);
+  await shoot(page, "handoff-runner-narrow-list");
+  await page.getByRole("option", { name: "build-vps" }).click();
+  await expect(problem).toHaveCount(0);
+  await expect(start).toBeEnabled();
+});
+
+test("the runner chosen in Handoff stays when Implement now asks for the rest", async ({ lab }) => {
+  const instance = await lab.open("handoff-missing");
+  const { page } = instance;
+  await page.evaluate(async () => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.addRunner("data-box", "sample-0");
+  });
+  const handoff = await openReadyHandoff(instance);
+  await choose(page, "Runner", "data-box");
+  await handoff.getByRole("button", { name: "Approve & configure" }).click();
+  const launch = page.getByRole("dialog", { name: "Implement now" });
+  await expect(field(launch, "Runner")).toHaveText("data-box");
+  await field(launch, "Runner").click();
+  await expect(machines(page)).toHaveText(["This Mac Default", "data-box"]);
+  await page.getByRole("option", { name: "This Mac" }).click();
+  await expect(field(launch, "Runner")).toHaveText("This Mac");
+});
+
+test("New Discussion names This Mac and shortens a long model name", async ({ lab }) => {
+  const { instance, page } = await openProject(lab, "discussion-names", ["Machine for long integration runs"]);
+  await page.locator(".new-discussion").click();
+  const dialog = page.locator(".discussion-start");
+  await dialog.getByRole("button", { name: /^O?\s*Octave/ }).click();
+  const picker = field(page, "Runner");
+  const name = picker.locator("span");
+  const model = field(page, "Model").locator("span").first();
+  const footer = dialog.locator("footer");
+  /** Stands in for a model of an agent with a long name. */
+  const rename = (words: string) => model.evaluate((element, words) => { element.textContent = words; }, words);
+  const usual = (await model.textContent())!;
+  const heights = new Set<number>();
+  for (const mode of ["Discussion", "Implementation"]) {
+    await rename(usual);
+    await resize(instance, 1280, 840);
+    await dialog.getByRole("button", { name: mode, exact: true }).click();
+    if (mode === "Implementation") await expect(field(page, "Starting branch")).toHaveText("main");
+    await expect(name).toBeVisible();
+    await expect(picker).toHaveText(/^This Mac/);
+    expect(await isCutOff(name)).toBe(false);
+    // An ordinary name of a model fits beside it.
+    expect(await isCutOff(model)).toBe(false);
+    await shoot(dialog, `new-${mode.toLowerCase()}-this-mac`);
+    heights.add(await footer.evaluate(element => element.offsetHeight));
+    await rename("Luna extended context preview with a very long name");
+    expect(await isCutOff(model)).toBe(true);
+    expect(await isCutOff(name)).toBe(false);
+    expect(new Set(await centers(footer.locator("button:visible"))).size).toBe(1);
+    expect(await footer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await shoot(dialog, `new-${mode.toLowerCase()}-long-model`);
+    // Also beside a long name of a runner, which gives way as well.
+    await choose(page, "Runner", "Machine for long integration runs");
+    await rename("Luna extended context preview with a very long name");
+    expect((await model.boundingBox())!.width).toBeGreaterThan(30);
+    expect(new Set(await centers(footer.locator("button:visible"))).size).toBe(1);
+    expect(await footer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await shoot(dialog, `new-${mode.toLowerCase()}-long-names`);
+    await choose(page, "Runner", { value: "local" });
+    await resize(instance, 480, 700);
+    await expect(name).toBeHidden();
+    await expect(picker).toHaveAttribute("title", /^Runner: This Mac \(/);
+    await shoot(page, `new-${mode.toLowerCase()}-narrow`);
+  }
+  // The modes share one height, with or without the hint on the button.
+  expect(heights.size).toBe(1);
 });

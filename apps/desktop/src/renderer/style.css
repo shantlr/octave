@@ -570,6 +570,7 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .options { min-width: anchor-size(width); max-width: min(420px, 100vw - 24px); max-height: min(320px, 50vh - 28px); padding: 5px; overflow-y: auto; overscroll-behavior: contain; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; font-size: 13px; font-weight: 400; }
 .options [role="option"] { min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; line-height: 1.35; cursor: pointer; }
 .options [role="option"] span { flex: 1; min-width: 0; font: inherit; color: inherit; overflow-wrap: anywhere; }
+.options .default-badge { display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 5px; background: var(--selected); font: 500 11px/18px system-ui; color: var(--sub); }
 .options [role="option"] small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--sub); }
 .options .heading { padding: 8px 10px 4px; font-size: 12px; font-weight: 600; color: var(--sub); }
 /* Brings the heading into view together with the first option below it. */
