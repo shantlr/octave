@@ -42,7 +42,7 @@ export interface WorkspaceState {
 }
 
 export type Action =
-  | { type: "loaded"; workspace: WorkspaceSnapshot }
+  | { type: "loaded"; workspace: WorkspaceSnapshot; saved?: { mainId: string; threadId: string } | undefined }
   | { type: "event"; event: WorkspaceEvent }
   | { type: "thread"; mainId: string; id: string }
   | { type: "selected"; discussionId: string }
@@ -68,9 +68,18 @@ export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(
 /** The selected discussion is on screen, not covered by a page. */
 export const showsDiscussion = ({ projectAt, ideasAt, newProjectVisit }: WorkspaceState) => !projectAt && !ideasAt && newProjectVisit === undefined;
 
-export function visibleThread({ selectedId, tabs, workspace }: WorkspaceState) {
+export function activeThread({ selectedId, tabs, workspace }: {
+  selectedId: string | undefined;
+  tabs?: WorkspaceState["tabs"];
+  workspace: Pick<WorkspaceData, "discussions"> | undefined;
+}) {
   const tab = selectedId && tabs?.[selectedId];
-  return tab && isOpen(workspace, tab) ? tab : selectedId;
+  if (!tab || tab === selectedId) return undefined;
+  return workspace?.discussions.find(d => d.id === tab && d.focus?.mainId === selectedId && !d.closedAt);
+}
+
+export function visibleThread(state: WorkspaceState) {
+  return activeThread(state)?.id ?? state.selectedId;
 }
 
 /** Whatever is on screen counts as read. */
@@ -98,10 +107,16 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
           if (entry.role === "agent" && state.transcripts.get(id)?.byId.get(entry.id)?.text !== entry.text) unread.add(id);
         }
       }
+      const saved = state.workspace ? undefined : action.saved;
+      const selectedId = openDiscussion(workspace, saved?.mainId ?? state.selectedId);
       const loaded = {
         ...state, unread, sequence, transcripts: addEntries(new Map(), entries), drafts, runs, requests, workspace,
-        isStale: false, memoryVersion: state.memoryVersion + 1, selectedId: openDiscussion(workspace, state.selectedId),
+        isStale: false, memoryVersion: state.memoryVersion + 1, selectedId,
       };
+      if (saved && selectedId === saved.mainId) {
+        const tabs = { [selectedId]: saved.threadId };
+        if (activeThread({ ...loaded, tabs })) loaded.tabs = tabs;
+      }
       // A missed creation event can be the one that would have completed navigation.
       if (state.awaitedId && isOpen(workspace, state.awaitedId)) return reduce(loaded, { type: "selected", discussionId: state.awaitedId });
       return loaded;
@@ -293,7 +308,7 @@ function isOpen(workspace: WorkspaceData | undefined, discussionId: string | und
 
 /** Keeps the selection while it is open. After a close, a neighbour in the same project comes next. */
 function openDiscussion({ discussions }: WorkspaceData, selectedId: string | undefined) {
-  const selected = discussions.find(({ id }) => id === selectedId);
+  const selected = discussions.find(({ id, focus }) => id === selectedId && !focus);
   if (selected?.closedAt === null) return selectedId;
   const open = discussions.filter(({ closedAt, focus }) => !focus && closedAt === null);
   return (open.find(({ homeProjectId }) => homeProjectId === selected?.homeProjectId) ?? open[0])?.id;

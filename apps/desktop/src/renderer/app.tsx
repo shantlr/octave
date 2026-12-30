@@ -1,4 +1,4 @@
-import type { WorkspaceData } from "./workspace-state.ts";
+import { activeThread, type WorkspaceData } from "./workspace-state.ts";
 import { useProjectChanges } from "./project-changes.ts";
 import { ProjectPage } from "./project-page.tsx";
 import { NewProjectPage, useNewProject } from "./new-project-page.tsx";
@@ -184,7 +184,7 @@ export function App() {
   const knowledge = useKnowledge(panes);
   const replyKnowledge = useReplyKnowledge(selectedId, state.memoryVersion);
   const brief = useBrief(panes);
-  const active = workspace?.discussions.find(d => d.focus && d.focus.mainId === selectedId && !d.closedAt && d.id === state.tabs?.[d.focus.mainId]);
+  const active = activeThread(state);
   const studio = useStudio({ panes, active });
   const ideas = useIdeas({ panes, onProblem: setProblem, onShow: showNew, onReopen: reopen });
 

@@ -10,6 +10,33 @@ import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
 import { updateCheckout } from "../support/update-demo.ts";
 
 const shortReply = 4;
+
+test("restores the selected session and thread across reload and restart", async ({ lab }) => {
+  const octave = await lab.open("restore-thread");
+  await octave.openRow("Octave", "Agent diagnostics");
+  await octave.page.evaluate(async ([projectId, mainId]) => {
+    const { octave } = globalThis as unknown as { octave: OctaveBridge };
+    await octave.createDiscussion(crypto.randomUUID(), projectId, "Sizes", { mainId, question: "Which size?" });
+  }, [fixtureIds.octave, fixtureIds.diagnostics] as const);
+  const tab = (instance: Instance, name: string) => instance.page.locator(".focus-tabs").getByRole("button", { name });
+  const check = async (instance: Instance, name: string) => {
+    await expect(instance.row("Octave", "Agent diagnostics")).toHaveAttribute("aria-current", "true");
+    await expect(tab(instance, name)).toHaveAttribute("aria-pressed", "true");
+  };
+  await tab(octave, "Sizes").click();
+  await octave.page.reload();
+  await check(octave, "Sizes");
+  await octave.quit();
+  const again = await lab.open("restore-thread");
+  await check(again, "Sizes");
+  await again.page.screenshot({ path: "test-reports/screenshots/restored-thread.png", animations: "disabled" });
+  await tab(again, "Main").click();
+  await again.quit();
+  const main = await lab.open("restore-thread");
+  await check(main, "Main");
+  await main.page.screenshot({ path: "test-reports/screenshots/restored-main.png", animations: "disabled" });
+});
+
 const menu = (octave: Instance, name: string, item: string) => async () => {
   const button = octave.page.getByRole("button", { name, exact: true });
   await button.hover();

@@ -1,7 +1,39 @@
 import { workspace, discussion } from "./sample-workspace.ts";
 import type { HistoryPage, WorkspaceChange } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { initialState, reduce, type Action, type WorkspaceState } from "../src/renderer/workspace-state.ts";
+import { initialState, reduce, visibleThread, type Action, type WorkspaceState } from "../src/renderer/workspace-state.ts";
+
+test("background replies and snapshot repairs keep the current thread", () => {
+  const detail = discussion("detail", { focus: { mainId: "c", question: "Which size?" } });
+  const snapshot = { ...workspace, discussions: [...workspace.discussions, detail] };
+  const saved = { mainId: "c", threadId: "detail" };
+  let state = reduce(initialState, { type: "loaded", workspace: snapshot, saved });
+  for (const discussionId of ["a", "c"]) {
+    const entry = { ...workspace.entries[0]!, role: "agent" as const, id: discussionId, discussionId };
+    state = reduce(state, { type: "event", event: { type: "entry.added", sequence: state.sequence + 1, entry } });
+    expect(visibleThread(state)).toBe("detail");
+  }
+  state = reduce(state, { type: "thread", mainId: "c", id: "c" });
+  expect(visibleThread(reduce(state, { type: "loaded", workspace: snapshot, saved }))).toBe("c");
+});
+
+test("the first snapshot restores only an open thread of the saved session", () => {
+  const saved = { mainId: "c", threadId: "detail" };
+  const restore = (...discussions: typeof workspace.discussions) =>
+    reduce(initialState, { type: "loaded", workspace: { ...workspace, discussions }, saved });
+  const focus = { mainId: "c", question: "Which size?" };
+  const detail = discussion("detail", { focus });
+  const sessions = workspace.discussions;
+  const restored = restore(...sessions, detail);
+  expect(restored.selectedId).toBe("c");
+  expect(visibleThread(restored)).toBe("detail");
+  expect(visibleThread(restore(...sessions))).toBe("c");
+  expect(visibleThread(restore(...sessions, { ...detail, closedAt: "2026-12-25" }))).toBe("c");
+  expect(visibleThread(restore(...sessions, discussion("detail", { focus: { ...focus, mainId: "a" } })))).toBe("c");
+  expect(visibleThread(restore(discussion("b"), detail))).toBe("b");
+  expect(visibleThread(restore(discussion("b", { homeProjectId: "q" }), discussion("a"), discussion("c", { closedAt: "2026-12-25" })))).toBe("a");
+  expect(visibleThread(restore())).toBeUndefined();
+});
 
 function play(...actions: (Action | WorkspaceChange)[]) {
   let sequence = 0;

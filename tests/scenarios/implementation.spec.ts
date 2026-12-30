@@ -39,6 +39,20 @@ const hint = (octave: Instance) => octave.page.locator(".composer [role=status]"
 /** The row of an implementation, with the status in it. */
 const row = (octave: Instance, title: string) => octave.row("Octave", title);
 
+test("restores the selected implementation across reload and restart", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "restore-implementation", createApp(lab));
+  await openQuickFix(octave, "Adjust the price");
+  await start(octave);
+  const selected = (instance: Instance) => expect(row(instance, "Adjust the price")).toHaveAttribute("aria-current", "true");
+  await selected(octave);
+  await octave.page.reload();
+  await selected(octave);
+  await octave.quit();
+  const again = await lab.open("restore-implementation", { agents: agents.access });
+  await selected(again);
+  await again.page.screenshot({ path: "test-reports/screenshots/restored-implementation.png", animations: "disabled" });
+});
+
 /** What belongs to the person. Git keeps its records of the other checkouts below `.git`, so those are looked at one by one. */
 function original(root: string) {
   const files = Object.fromEntries(Object.entries(fingerprint(root)).filter(([path]) => path !== ".git" && !path.startsWith(".git/")));
