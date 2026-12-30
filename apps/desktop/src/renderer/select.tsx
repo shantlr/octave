@@ -24,6 +24,8 @@ interface CompactTrigger {
   icon?: ReactNode;
   /** Takes the place of the name of the chosen option. */
   text?: string;
+  /** Leaves the text to the tooltip. */
+  iconOnly?: boolean;
   /** Shown as Command or Control with Shift and this letter. The dialog around the field handles the keys and clicks the button. */
   shortcut?: string;
 }
@@ -174,8 +176,9 @@ export function Select({ hint: description, label, options: entries, compact, sh
         role="combobox"
         className={compact ? "select compact" : "select"}
         {...naming}
-        title={compact && (hint ? `${label} (${hint})` : label)}
+        title={compact && `${label}${compact.iconOnly ? `: ${compact.text}` : ""}${hint ? ` (${hint})` : ""}`}
         data-shortcut={shortcut}
+        data-icon-only={compact?.iconOnly || undefined}
         aria-keyshortcuts={shortcut && shortcutKeys(shortcut)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}

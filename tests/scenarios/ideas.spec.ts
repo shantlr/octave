@@ -758,7 +758,7 @@ test("the smallest window has room for everything", async ({ lab }) => {
   await resize(octave, 760, 480);
   const isInside = (selector: string) =>
     page.locator(selector).evaluate((element: any) => element.scrollWidth <= element.clientWidth && [...element.querySelectorAll("button")].every((child: any) => child.getBoundingClientRect().right <= (globalThis as any).innerWidth));
-  await expect.poll(() => isInside(".conversation header")).toBe(true);
+  await expect.poll(() => isInside(".conversation > header")).toBe(true);
   await octave.screenshot("62-narrow-chat");
   await openIdeas(octave);
   await button(octave, "1 suggestion").click();

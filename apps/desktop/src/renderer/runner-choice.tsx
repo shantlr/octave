@@ -56,7 +56,7 @@ export function useLaunchRunner(workspace: WorkspaceData, projectId: string, mod
   const defaultName = machines.find(item => item.value === inherited)?.label ?? "Unavailable";
   const picker = <Select label="Runner" value={choice} disabled={disabled}
     options={[{ value: "inherit", label: "Default · " + defaultName }, ...machines]}
-    {...(compact ? { compact: { icon: <Icon name="runner" />, text: machine?.label ?? "Unavailable", shortcut: "E", showHeading: true } } : {})}
+    {...(compact ? { compact: { icon: <Icon name="runner" />, text: machine?.label ?? "Unavailable", iconOnly: runner === "local", shortcut: "E", showHeading: true } } : {})}
     onChange={value => set(previous => ({ ...previous, [key]: value }))} />;
   return { picker, problem, runner };
 }

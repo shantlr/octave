@@ -246,7 +246,7 @@ for (const player of [claude, codex]) {
       unrelated.completes();
       await expect(octave.reply.last()).toHaveText("All of them.");
       await expect(outage(octave)).toHaveCount(0);
-      expect((await lastRun(octave, fixtureIds.checkout))?.status).toBe("completed");
+      await expect.poll(async () => (await lastRun(octave, fixtureIds.checkout))?.status).toBe("completed");
       await octave.screenshot(`outage-${player.backendId}-3-other-run`);
 
       // The night passes, and the person looks in between.

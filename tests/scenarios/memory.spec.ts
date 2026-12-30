@@ -5,7 +5,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { choose } from "../support/select.ts";
-import { StandInAgents } from "../support/stand-ins.ts";
+import { StandInAgents, withoutContext } from "../support/stand-ins.ts";
 
 /** The real window, core, adapters and storage. Played: the agents below their adapters. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -92,7 +92,7 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
 
   await test.step("the first message carries exactly that", async () => {
     const { prompt } = await throughClaude(octave, agents, "Redesign the sidebar with History and the order of bookings", "Here is a plan");
-    expect(prompt).toBe(`${shown.before}Redesign the sidebar with History and the order of bookings${shown.after}`);
+    expect(withoutContext(prompt)).toBe(`${shown.before}Redesign the sidebar with History and the order of bookings${shown.after}`);
     expect(prompt).not.toMatch(/PRIVATE|eginald|by activity|Needs you|project-/);
     await expect(entry(octave, /^Keep History reachable/)).toContainText("The agent has it");
   });
@@ -321,9 +321,9 @@ test("agents report without any choice, the preview shows that too, and what is 
 
   await test.step("the message goes out as the preview said, and what the agent reports is there for other discussions", async () => {
     await send(octave, rule);
-    const claude = await agents.claude((text) => text.startsWith(rule));
+    const claude = await agents.claude((text) => withoutContext(text).startsWith(rule));
     const message = await claude.message(1);
-    expect(message.text).toBe(`${rule}${shown}`);
+    expect(withoutContext(message.text)).toBe(`${rule}${shown}`);
     claude.takes(message);
     claude.init();
     const report = { message: /m-[0-9a-f]{10}/.exec(message.text)![0], quote: rule, kind: "decision", status: "settled", reach: "project", topic: "Header", statement: rule, corrects: null, sharedWith: [] };

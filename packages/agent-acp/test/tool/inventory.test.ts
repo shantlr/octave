@@ -71,10 +71,11 @@ async function open(backendId: BackendId, role: Role) {
       mcpServers: [server.register(connection.agent, () => sessionId)],
     });
     ({ sessionId } = created);
-    const inventory = takeInventory({ provider, skills: suppliedSkills[role], tools: [tool], hasLoadedTools, commands: created.availableCommands });
     isPrompted = true;
     await connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "Hello" }] });
     await idle.promise;
+    // The agent can ask for the tools only after its session is open. Octave reports the inventory again then.
+    const inventory = takeInventory({ provider, skills: suppliedSkills[role], tools: [tool], hasLoadedTools, commands: created.availableCommands });
     const sent = model.requests.map((request) => JSON.stringify(request)).find((request) => request.includes("Hello"))!;
     return { inventory, sent, commands: created.availableCommands!.map(({ name }) => name), offered: [...model.offered()] };
   } finally {

@@ -72,11 +72,14 @@
   .primary kbd { background: #ffffff20; padding: 2px 5px; color: white; font-size: 13px; letter-spacing: 1px; }
 
   footer [data-shortcut="E"] { max-width: 150px; gap: 5px; padding-inline: 6px; }
+  /* The usual place needs no name. A long model name needs the room. */
+  footer [data-icon-only] span { display: none; }
   footer .select:is([data-shortcut="M"], [data-shortcut="L"]) kbd { display: none; }
   footer:has(.starting-branch) .select kbd { display: none; }
   @container (max-width: 500px) {
     footer .select kbd, footer [data-shortcut="E"] span { display: none; }
   }
+  @container (max-width: 400px) { footer .primary kbd { display: none; } }
   @container (max-width: 450px) {
     .mode-row [role=group] button { padding: 6px; }
     .mode-row svg { display: none; }

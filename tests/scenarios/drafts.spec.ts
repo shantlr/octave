@@ -170,6 +170,8 @@ test("a cleared prompt stays empty when an earlier save is answered late", async
   await letGo(octave);
   await expect(first(octave)).toHaveValue("");
   await page.reload();
+  // The shortcut does nothing before the workspace is there.
+  await expect(octave.row("Octave", "Agent diagnostics")).toBeVisible();
   await openNew(octave, "Octave", "Discussion");
   await expect(first(octave)).toHaveValue("");
 });

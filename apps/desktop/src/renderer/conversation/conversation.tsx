@@ -7,6 +7,7 @@ import { MessageColumn } from "../file-preview.tsx";
 import { ExperimentWorkspace } from "../implementation/experiment.tsx";
 import { experimentOf, isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Icon } from "../controls.tsx";
 import { BriefNotice } from "../brief/brief-notice.tsx";
 import type { BriefControl } from "../brief/use-brief.ts";
 import { CommentChips, useCommenting } from "../comments.tsx";
@@ -99,7 +100,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   return <ExperimentWorkspace work={implementation} discussionId={id} open={onPlanning} launch={actions.onExperiment} agent={agent}>{(show, close, visible) => {
   const actionRow = (end?: ReactNode) => (
     <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} message={message} onOpenIdea={onOpenIdea} end={end}>
-      {!implementation && !discussion.focus && <button className="quiet" onClick={() => show({ mode: "brief" })}>Experiment Handoff…</button>}
+      {!implementation && !discussion.focus && <button type="button" className="quiet" aria-label="Experiment Handoff…" title="Experiment Handoff…" onClick={() => show({ mode: "brief" })}><Icon name="experiment" /> <span>Experiment Handoff…</span></button>}
       {implementation && <StudioButton discussion={main} control={studio} />}
     </ConversationTools>
   );
