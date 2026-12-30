@@ -4,6 +4,7 @@ import { useDraft, useWorkspaceStore } from "../workspace.ts";
 import { branchNameOf, findSelectionProblem, maxGoalLength, maxSetupLength, type AgentDefault, type BriefRevision, type LaunchSource } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { explainNoAgents, problems } from "../agent-choice.tsx";
+import { useLaunchRunner } from "../runner-choice.tsx";
 import { ModelFields } from "../model-choice.tsx";
 import { ModelPicker } from "../model-picker.tsx";
 import { Dialog, Icon } from "../controls.tsx";
@@ -58,14 +59,15 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
   const [problem, setProblem] = useState("");
   const goalField = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments(goalField, place, goal, maxGoalLength, draft.edit, disabled || isStarting);
-  const canStart = (!planned || planned.isShared || (branch?.ref === planned.ref && target?.ref === planned.ref)) && !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
+  const runner = useLaunchRunner(workspace, project?.id ?? intent.projectIds[0]!, "implementation", disabled || isStarting);
+  const canStart = !runner.problem && (!planned || planned.isShared || (branch?.ref === planned.ref && target?.ref === planned.ref)) && !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
   const earlier = intent.type === "brief" ? workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === intent.revision.id) : [];
 
   const start = async () => {
     if (!canStart) return;
     setSubmitted(goal);
     const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), ...(experiment && { experiment: true as const }), discussionId: intent.discussionId };
-    const result = await window.octave.implementations.launch({ launchId, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" ? base?.setupCommand ?? null : setup.value.trim() || null }, intent.type === "goal" && !experiment ? { place, text: goal } : undefined).catch(() => undefined);
+    const result = await window.octave.implementations.launch({ launchId, runner: runner.runner, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" && runner.runner === "local" ? base?.setupCommand ?? null : setup.value.trim() || null }, intent.type === "goal" && !experiment ? { place, text: goal } : undefined).catch(() => undefined);
     if (result?.status === "accepted") {
       if (intent.type === "goal" && !experiment) clearSubmitted(place, goal);
       return onLaunched(result.discussionId);
@@ -123,7 +125,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
         {earlier.length > 0 && <StartedFrom implementations={earlier} workspace={workspace} onOpen={onLaunched} />}
 
         <div className="launch-fields">
-          <LaunchRepositoryFields brief={intent.type === "brief"} choice={choice} projectId={intent.projectIds[0]!} />
+          <LaunchRepositoryFields remote={runner.runner !== "local"} brief={intent.type === "brief"} choice={choice} projectId={intent.projectIds[0]!} />
           {intent.type === "brief" && <div className="field">
             <span>Model</span>
             <div className="launch-model">
@@ -131,9 +133,10 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
                 value={selection} disabled={disabled || isStarting} onChange={(model) => setSelection({ ...model, thinkingId: null })} />
             </div>
           </div>}
+          {runner.picker}
           {project && <Permissions key={project.id} project={project} draft={autoPermissions} onDraft={(auto) => setPermissions({ projectId: project.id, auto })} disabled={disabled || isStarting} />}
           {intent.type === "goal" && <ModelFields label="Model" catalog={workspace.catalog} pins={workspace.pinnedModels} value={selection} disabled={disabled || isStarting} onChange={setSelection} />}
-          {intent.type === "goal" && (setup.visible ? (
+          {(intent.type === "goal" || (runner.runner !== "local" && !project?.setupCommand)) && (setup.visible ? (
             <div>
               <div className="field">
                 <label htmlFor="launch-setup">Setup command</label>
@@ -148,7 +151,7 @@ export function LaunchDialog({ initialPermissions, intent, agent, workspace, dis
           ))}
         </div>
         <footer>
-          <span role="alert">{missing()}</span>
+          <span role="alert">{runner.problem || missing()}</span>
           <button type="button" className="quiet" onClick={onClose}>
             Cancel
           </button>

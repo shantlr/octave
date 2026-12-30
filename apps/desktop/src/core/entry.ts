@@ -1,11 +1,25 @@
+import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isCommitsCommand, isCompletionCommand, isFeatureCommand, isImplementationRead, isReviewRead } from "@octave/contracts";
-import { Core, downloadPrices, ScriptedAgent, StartupError, scenarios, type StartupStage } from "@octave/core";
+import { Core, downloadPrices, RunnerSetup, ScriptedAgent, SshCommands, sshDiscussions, StartupError, scenarios, type StartupStage } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { supervise, sweepJournals } from "./local-runs.ts";
 import { createAgents } from "./agents.ts";
 import { cleanAttachments, listAttachments } from "./attachments.ts";
-import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, ToCore } from "./protocol.ts";
+import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, SetupScript, ToCore } from "./protocol.ts";
+
+const setup = new RunnerSetup();
+const clients = new Map<string, SshCommands>();
+async function runner(id: string, enabledOnly = true) {
+  const host = getRunning().core.runnerHost(id, enabledOnly);
+  if (!host) return undefined;
+  const existing = clients.get(host);
+  if (existing) return existing;
+  const source = await readFile(join(import.meta.dirname, "worker.py"), "utf8");
+  const client = new SshCommands(host, source);
+  clients.set(host, client);
+  return client;
+}
 
 const port = process.parentPort;
 const send = (message: FromCore) => port.postMessage(message);
@@ -52,7 +66,13 @@ async function start(settings: CoreSettings) {
       const current = stats();
       return { ...current, prompts: current.prompts + prompts() };
     };
-    const core: Core = Core.open({ onProgress, databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices }) });
+    const discussionRunners = sshDiscussions(async id => {
+      // Disabling a machine affects new discussions only.
+      const client = await runner(id, false);
+      if (!client) throw Error("Runner unavailable");
+      return client;
+    });
+    const core: Core = Core.open({ onProgress, databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices, discussionRunners }) });
     core.recover();
     onProgress(undefined);
     const quotaChecks = new AbortController();
@@ -87,6 +107,7 @@ async function start(settings: CoreSettings) {
 const settleTime = 2000;
 
 function stop() {
+  setup.close();
   if (!running) process.exit(0);
   const { core, record } = running;
   running.quotaChecks.abort();
@@ -96,9 +117,11 @@ function stop() {
   void core.settle(settleTime).finally(() => process.exit(0));
 }
 
+let simulated: SetupScript | undefined;
 function control(action: AgentControl): AgentStats {
   const { agent, agents, allowAgentControl } = getRunning();
   if (!allowAgentControl) throw new Error("Only a test can control the agent");
+  if (action.type === "runner-script") simulated = action;
   if (action.type === "deliver") agent.deliver(action.runId);
   else if (action.type === "disconnect") agent.disconnect(action.runId);
   else if (action.type === "replay-last") agent.replayLast(action.runId);
@@ -121,6 +144,26 @@ function answer(id: number, command: CoreQuestion) {
       result => send({ type: "result", id, result }),
       () => send({ type: "error", id, message: "Could not read the file" }),
     );
+    return;
+  }
+  if (simulated && (command.type === "runner.check" || command.type === "runner.setup") && simulated.id === command.id) {
+    if (command.type === "runner.check") return send({ type: "result", id, result: { codex: false, claude: false, ...(simulated.requirements && { requirements: simulated.requirements }) } });
+    const steps = simulated.steps[command.agent];
+    if (command.action === "close") return send({ type: "result", id, result: { state: "closed" } });
+    const step = steps?.shift();
+    if (command.agent === "system" && step?.result.state === "closed") delete simulated.requirements;
+    if (!step || step.action !== command.action) return send({ type: "result", id, result: { state: "check-failed" } });
+    setTimeout(() => send({ type: "result", id, result: step.result }), step.ms);
+    return;
+  }
+  if (command.type === "runner.setup") {
+    void runner(command.id).then(client => setup.handle(command, client))
+      .then(result => send({ type: "result", id, result }), () => send({ type: "result", id, result: { state: "offline" } }));
+    return;
+  }
+  if (command.type === "runner.check") {
+    void runner(command.id).then(client => client?.checkMachine() ?? null)
+      .then(result => send({ type: "result", id, result }), () => send({ type: "result", id, result: null }));
     return;
   }
   if (command.type === "catalog.refresh") {

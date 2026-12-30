@@ -21,6 +21,7 @@ export const submitsNothing = {
   "implementation/implementation-view.tsx": ["nameChoice(choice, implementation)"],
   "implementation/process-warning.tsx": ["View {count}"],
   "markdown.tsx": ["Open in browser"],
+  "runner-setup.tsx": ["Open in browser"],
   "session-selection.tsx": ["Close {count} sessions"],
   "studio/studio.tsx": ["Ask for a mockup", "Approve ${label}"],
   "updates/updates-page.tsx": ["Rebuild &amp; Restart"],

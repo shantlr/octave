@@ -1,6 +1,7 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { configurableAgents, type AgentBackend, type AgentCatalog, type AgentDefault } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
+import { RunnerDefaults } from "./runner-choice.tsx";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { Icon } from "./controls.tsx";
 import { ModelFields } from "./model-choice.tsx";
@@ -114,7 +115,9 @@ export function AgentSettingsPage({ workspace, disabled, onDefaultAgent }: { wor
           others={[{ name: "Ask each time", agent: null, isChosen: defaultAgent === null, onChoose: () => choose(null) }]}
           value={defaultAgent}
           onChange={choose}
-        />
+        >
+          <RunnerDefaults workspace={workspace} disabled={disabled} />
+        </ModelFields>
       </section>
       <p role="status">{text()}</p>
     </div>

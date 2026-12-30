@@ -112,4 +112,3 @@ export function FolderProblem(props: FolderProblemProps) {
     </div>
   );
 }
-

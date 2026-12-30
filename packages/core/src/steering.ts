@@ -65,6 +65,7 @@ export interface Link {
   state: "open" | "closing" | "closed";
   /** The person stopped it. Whatever it may still start has to end at once. */
   readonly isStopped: boolean;
+  remoteStopping?: boolean;
   stopTimer: NodeJS.Timeout | undefined;
 }
 
@@ -72,7 +73,7 @@ export function createLink(discussionId: string, runId: string, origin: AgentRun
   return {
     id, discussionId, origin, ...(autoPermissions !== undefined && { autoPermissions }),
     runId, part: 1, connection: undefined, state: "open", stopTimer: undefined,
-    get isStopped() { return this.stopTimer !== undefined; },
+    get isStopped() { return !!this.remoteStopping || this.stopTimer !== undefined; },
   };
 }
 

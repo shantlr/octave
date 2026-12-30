@@ -1,6 +1,7 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { useEffect, useState } from "react";
 import { type NotificationSettings, type AgentDefault, type Discussion, type Project } from "@octave/contracts";
+import { RunnerSettings } from "./runner-settings.tsx";
 import { AgentSettingsPage } from "./agent-settings.tsx";
 import { Checkbox, Dialog, Icon, Tile } from "./controls.tsx";
 import { EditorSetting } from "./editors/editor-setting.tsx";
@@ -10,7 +11,7 @@ import { isUpdateAvailable, shortRevision } from "./updates/update-words.ts";
 import { UpdatesPage } from "./updates/updates-page.tsx";
 import type { UpdatesControl } from "./updates/use-updates.ts";
 
-export type SettingsPage = { section: "storage" } | { section: "notifications" } | { section: "agents" } | { section: "memory" } | { section: "updates" } | { section: "projects" };
+export type SettingsPage = { section: "storage" } | { section: "notifications" } | { section: "agents" } | { section: "runners" } | { section: "memory" } | { section: "updates" } | { section: "projects" };
 
 interface SettingsProps {
   revision: string | undefined;
@@ -37,6 +38,9 @@ export function Settings(props: SettingsProps) {
         <button aria-current={page.section === "agents"} onClick={() => onPage({ section: "agents" })}>
           <Icon name="agents" /> Agents
         </button>
+        <button aria-current={page.section === "runners"} onClick={() => onPage({ section: "runners" })}>
+          <Icon name="terminal" /> Runners
+        </button>
         <button aria-current={page.section === "projects"} onClick={() => onPage({ section: "projects" })}>
           <Icon name="projects" /> Projects
         </button>
@@ -62,6 +66,7 @@ export function Settings(props: SettingsProps) {
         {page.section === "updates" && updates && <UpdatesPage updates={updates} />}
         {page.section === "notifications" && <Notifications />}
         {page.section === "memory" && <MemorySettingsPage workspace={workspace} memoryVersion={props.memoryVersion} disabled={props.coreStopped} />}
+        {page.section === "runners" && <RunnerSettings machines={workspace.runners ?? []} disabled={props.coreStopped} />}
         {page.section === "agents" && <AgentSettingsPage workspace={workspace} disabled={props.coreStopped} onDefaultAgent={onDefaultAgent} />}
         {page.section === "projects" && <ProjectList {...props} />}
         <p role="alert">{problem}</p>

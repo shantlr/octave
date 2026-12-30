@@ -1,3 +1,4 @@
+import { discussionRunnerMigration } from "./runners/discussions.ts";
 import { historyMigration } from "./session-history.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cleanupDroppedMigration, cleanupMigration } from "./cleanup/migration.ts";
@@ -412,6 +413,26 @@ export const migrations: readonly string[] = [
   `ALTER TABLE implementations ADD COLUMN experiment TEXT;`,
   `-- JSON. The tools and skills that the session last confirmed. NULL when it never did.
    ALTER TABLE agent_sessions ADD COLUMN inventory TEXT;`,
+  discussionRunnerMigration,
+  `CREATE TABLE discussion_sources(
+     discussion TEXT PRIMARY KEY REFERENCES discussion_runners(discussion) ON DELETE CASCADE,
+     path TEXT NOT NULL, revision TEXT NOT NULL
+   );`,
+  `CREATE TABLE remote_setup(
+     discussion TEXT PRIMARY KEY REFERENCES discussion_runners(discussion) ON DELETE CASCADE,
+     attempt TEXT NOT NULL, stopping INTEGER NOT NULL DEFAULT 0, confirmed INTEGER NOT NULL DEFAULT 0
+   );`,
+  // An older intent may already have handed off to Git. Only new records
+  // can prove that Octave stopped before it attempted the branch move.
+  `ALTER TABLE implementation_completions ADD COLUMN git_started INTEGER NOT NULL DEFAULT 1;`,
+  `CREATE TABLE brainstorm_sync(
+    session TEXT PRIMARY KEY REFERENCES discussion_runners(session) ON DELETE CASCADE,
+    files TEXT NOT NULL
+  );`,
+  `CREATE TABLE remote_tool_results(
+    connection TEXT REFERENCES discussion_launches(connection) ON DELETE CASCADE,
+    call_id TEXT, response TEXT, PRIMARY KEY(connection, call_id)
+  );`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

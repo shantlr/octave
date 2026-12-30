@@ -1,0 +1,38 @@
+.runner-settings .machine-actions > span { flex: 1; }
+.runner-settings .setup-guide { padding: 12px; margin-top: 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.runner-settings .setup-guide .setup-step { margin-right: 6px; }
+.runner-settings .setup-guide p { margin-top: 5px; }
+.runner-settings .setup-guide .primary { margin: 10px 0 2px; }
+.runner-settings .setup-guide summary { color: var(--accent); }
+.runner-settings .runner-agent { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; scroll-margin-bottom: 20px; }
+.runner-settings .setup-line { display: flex; align-items: center; gap: 10px; }
+.runner-settings .setup-line > div { flex: 1; }
+.runner-settings .setup-line small { margin-top: 3px; }
+.runner-settings .setup-step { color: var(--accent); font-size: 12px; font-variant-numeric: tabular-nums; }
+.runner-settings .runner-agent summary { cursor: pointer; margin: 8px 0; }
+.runner-settings .login-terminal { background: #202139; border-radius: 8px; padding: 8px; overflow-x: auto; }
+.runner-settings .login-terminal .xterm { width: max-content; }
+.runner-settings { font-size: 13px; }
+.runner-settings :is(p, small, dt) { color: var(--sub); font-size: 13px; }
+.runner-settings > p { margin: 5px 25px 26px 0; }
+.runner-settings :is(header, .machine, .machine-actions) { display: flex; align-items: center; gap: 12px; }
+.runner-settings header { justify-content: space-between; }
+.runner-settings header h3 { margin: 0; color: var(--ink); font-size: 14px; }
+.runner-settings :is(.machines, form) { border: 1px solid var(--line); border-radius: 12px; margin-top: 10px; overflow: hidden; }
+.runner-settings .machine { width: 100%; text-align: left; border-radius: 0; padding: 16px; }
+.runner-settings .machine:hover { background: #f8f8fd; }
+.runner-settings .machines > * + * { border-top: 1px solid var(--line); }
+.runner-settings .machine span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.runner-settings small { display: block; margin-top: 2px; }
+.runner-settings .machine i { background: #eff2f8; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: #37455f; }
+.runner-settings .machine svg { width: 20px; height: 20px; }
+.runner-settings .machine-state { color: var(--sub); font-size: 12px; font-weight: 550; white-space: nowrap; }
+.runner-settings .machine-state[data-connected=true] { color: #287453; }
+.runner-settings .machine-state::before { content: ''; display: inline-block; background: currentColor; border-radius: 50%; width: 7px; height: 7px; margin-right: 6px; vertical-align: 1px; }
+.runner-settings :is(.machine-detail, form) { padding: 18px; }
+.runner-settings .machine-detail { background: #fafafe; }
+.runner-settings dl { display: grid; grid-template-columns: 110px 1fr; gap: 10px; margin: 12px 0 18px; }
+.runner-settings dd { margin: 0; overflow-wrap: anywhere; }
+.runner-settings .machine-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.runner-settings form label { display: grid; gap: 6px; margin: 12px 0; font-weight: 550; }
+.runner-settings form input { min-width: 0; height: auto; font: inherit; font-weight: 400; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }

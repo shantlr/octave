@@ -76,6 +76,8 @@ export interface Focus {
 }
 
 export interface Discussion {
+  /** Omitted for discussions that execute on this Mac. */
+  runnerId?: string;
   focus?: Focus;
   /** Written before comments on questions went into the draft. They are only shown. */
   questionNotes?: { question: string; text: string }[];
@@ -143,7 +145,53 @@ export interface HistoryPage {
 }
 
 /** Everything a window needs. Events with a higher sequence continue from here. */
+export interface RunnerPreference {
+  projectId: string | null;
+  mode: "discussion" | "implementation";
+  runner: string;
+}
+
+export function effectiveRunner(preferences: RunnerPreference[] = [], projectId: string | null, mode: RunnerPreference["mode"], override?: string) {
+  const choice = (project: string | null) => preferences.find(item => item.projectId === project && item.mode === mode)?.runner;
+  return override ?? choice(projectId) ?? choice(null) ?? "local";
+}
+
+export interface RunnerMachine {
+  id: string;
+  name: string;
+  host: string;
+  enabled: boolean;
+}
+
+export type RunnerAgent = "codex" | "claude";
+export type RunnerSetupState = "missing" | "needs-npm" | "install-failed" | "check-failed" | "other-account" | "signed-out" | "signed-in" | "verified" | "timeout";
+export type SetupReply = { state: RunnerSetupState | "offline" | "terminal" | "closed"; output?: string };
+export interface SetupRequest {
+  id: string;
+  agent: RunnerAgent | "system";
+  packages?: RunnerPackage[];
+  session: string;
+  action: "check" | "install" | "login" | "read" | "input" | "close";
+  input?: string;
+}
+
+export const machinePackages = ["python3", "git", "npm"] as const;
+export const claudePackages = ["bubblewrap", "socat", "ripgrep"] as const;
+export type RunnerPackage = typeof machinePackages[number] | typeof claudePackages[number];
+export interface RunnerRequirements {
+  forClaude?: boolean;
+  missing: RunnerPackage[];
+  installer: "apt" | "no-sudo" | "manual";
+}
+export interface RunnerProbe {
+  requirements?: RunnerRequirements;
+  codex: boolean;
+  claude: boolean;
+}
+
 export interface WorkspaceSnapshot {
+  runners?: RunnerMachine[];
+  runnerPreferences?: RunnerPreference[];
   sequence: number;
   projects: Project[];
   discussions: Discussion[];
@@ -195,6 +243,8 @@ export interface WorkspaceSnapshot {
 }
 
 export type WorkspaceChange =
+  | { type: "runners.changed"; runners: RunnerMachine[] }
+  | { type: "runner-preferences.changed"; preferences: RunnerPreference[] }
   | { type: "entry.added"; entry: Entry }
   | { type: "entry.appended"; entryId: string; discussionId: string; text: string }
   | { type: "run.changed"; run: Run }
@@ -262,6 +312,11 @@ export type UsageResult = { status: "loaded"; usage: ReplyUsage } | { status: "r
 export type SaveDraftResult = { status: "saved" } | { status: "rejected"; reason: "unknown-discussion" };
 
 export type CoreCommand =
+  | { type: "runner.add"; name: string; host: string }
+  | ({ type: "runner.prefer" } & RunnerPreference)
+  | { type: "runner.enable"; id: string; enabled: boolean }
+  | { type: "runner.check"; id: string }
+  | ({ type: "runner.setup" } & SetupRequest)
   | { type: "workspace.get" }
   | { type: "draft.get"; discussionId: string }
   | { type: "draft.save"; discussionId: string; text: string }
@@ -287,7 +342,7 @@ export type CoreCommand =
   | { type: "project.create"; projectId: string; discussionId: string; name: string; color: string; agentOverride: ProjectAgentOverride }
   | { type: "project.permissions"; projectId: string; auto: boolean; runId?: string }
   | { type: "project.update"; projectId: string; name: string; color: string; agentOverride: ProjectAgentOverride; setupCommand?: string; /** Replaces the choices of the project. Without it, they stay. */ cleanup?: CleanupOverride }
-  | { type: "discussion.create"; focus?: Focus; discussionId: string; projectId: string; title?: string }
+  | { type: "discussion.create"; focus?: Focus; discussionId: string; projectId: string; title?: string; runner?: string }
   | { type: "discussion.rename"; discussionId: string; title: string }
   /** Replaces the note. Empty text removes it. */
   | { type: "discussion.note"; discussionId: string; note: string }
@@ -337,6 +392,11 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "steer.resend": ResendSteerResult;
   "run.cancel": CancelResult;
   "catalog.refresh": null;
+  "runner.add": ChangeResult<"duplicate-runner">;
+  "runner.prefer": ChangeResult<"unknown-project" | "unknown-runner">;
+  "runner.enable": ChangeResult<"unknown-runner">;
+  "runner.check": RunnerProbe | null;
+  "runner.setup": SetupReply;
   "request.answer": AnswerResult;
   "sidebar.order": null;
   "sidebar.resize": null;
@@ -349,7 +409,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "project.create": ChangeResult<"id-conflict">;
   "project.permissions": ChangeResult<"unknown-project">;
   "project.update": ChangeResult<"unknown-project">;
-  "discussion.create": ChangeResult<"unknown-project" | "id-conflict">;
+  "discussion.create": ChangeResult<"unknown-project" | "id-conflict" | "runner-unavailable">;
   "discussion.rename": ChangeResult<"unknown-discussion">;
   "discussion.note": ChangeResult<"unknown-discussion">;
   "discussion.close": ChangeResult<"unknown-discussion" | "run-active" | "draft-active">;
@@ -403,6 +463,11 @@ export interface OctaveBridge {
   cancelRun(runId: string): Promise<CancelResult>;
   /** Resolves when every agent has been checked. Relies on a recent check that found an agent available, unless `force` is set. */
   refreshCatalog(force?: true): Promise<null>;
+  addRunner(name: string, host: string): Promise<CommandResults["runner.add"]>;
+  preferRunner(preference: RunnerPreference): Promise<CommandResults["runner.prefer"]>;
+  enableRunner(id: string, enabled: boolean): Promise<CommandResults["runner.enable"]>;
+  checkRunner(id: string): Promise<CommandResults["runner.check"]>;
+  setupRunner(request: SetupRequest): Promise<SetupReply>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
   saveSidebarOrder(projectId: string, discussionIds: string[]): Promise<null>;
   saveSidebarWidth(width: number): Promise<null>;
@@ -415,7 +480,7 @@ export interface OctaveBridge {
   createProject(project: Project, discussionId: string): Promise<CommandResults["project.create"]>;
   setProjectPermissions(projectId: string, auto: boolean, runId?: string): Promise<CommandResults["project.permissions"]>;
   updateProject(project: Project): Promise<CommandResults["project.update"]>;
-  createDiscussion(discussionId: string, projectId: string, title?: string, focus?: Focus): Promise<CommandResults["discussion.create"]>;
+  createDiscussion(discussionId: string, projectId: string, title?: string, focus?: Focus, runner?: string): Promise<CommandResults["discussion.create"]>;
   renameDiscussion(discussionId: string, title: string): Promise<CommandResults["discussion.rename"]>;
   saveSessionNote(discussionId: string, note: string): Promise<CommandResults["discussion.note"]>;
   closeDiscussion(discussionId: string, childIds?: string[]): Promise<CommandResults["discussion.close"]>;
@@ -615,6 +680,43 @@ export function parseCommand(value: unknown): Command {
     case "update.open-log":
       fields();
       return { type: input["type"] };
+    case "runner.prefer": {
+      fields("projectId", "mode", "runner");
+      const mode = input["mode"];
+      if (mode !== "discussion" && mode !== "implementation") throw new InvalidCommandError("Invalid mode");
+      return { type: "runner.prefer", mode, projectId: input["projectId"] === null ? null : id("projectId"), runner: id("runner") };
+    }
+    case "runner.add": {
+      fields("name", "host");
+      const host = parseTitle(input["host"], "host");
+      if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$/.test(host)) throw new InvalidCommandError("Invalid SSH host");
+      return { type: "runner.add", name: parseTitle(input["name"], "name"), host };
+    }
+    case "runner.enable":
+      fields("id", "enabled");
+      if (typeof input["enabled"] !== "boolean") throw new InvalidCommandError("Invalid enabled flag");
+      return { type: "runner.enable", id: id("id"), enabled: input["enabled"] };
+    case "runner.setup": {
+      fields("id", "agent", "session", "action", "input", "packages");
+      const { agent, action, input: data, packages } = input;
+      if (agent === "system" && action === "install") {
+        if (data !== undefined || !Array.isArray(packages) || !packages.length || new Set(packages).size !== packages.length ||
+          ![machinePackages, claudePackages].some((group: readonly string[]) => packages.every(pkg => group.includes(pkg)))) {
+          throw new InvalidCommandError("Invalid system packages");
+        }
+        return { type: "runner.setup", id: id("id"), session: id("session"), agent, action, packages };
+      }
+      if (agent !== "system" && agent !== "codex" && agent !== "claude") throw new InvalidCommandError("Invalid agent");
+      if (packages !== undefined || (agent === "system" && action !== "read" && action !== "input" && action !== "close")) {
+        throw new InvalidCommandError("Invalid machine setup step");
+      }
+      if (action !== "check" && action !== "install" && action !== "login" && action !== "read" && action !== "input" && action !== "close") throw new InvalidCommandError("Invalid setup step");
+      if (action === "input" ? typeof data !== "string" || data.length > 8192 : data !== undefined) throw new InvalidCommandError("Invalid terminal input");
+      return { type: "runner.setup", id: id("id"), session: id("session"), agent, action, ...(typeof data === "string" && { input: data }) };
+    }
+    case "runner.check":
+      fields("id");
+      return { type: "runner.check", id: id("id") };
     case "catalog.refresh":
       fields("force");
       if (input["force"] !== undefined && input["force"] !== true) throw new InvalidCommandError("Invalid check");
@@ -691,8 +793,8 @@ export function parseCommand(value: unknown): Command {
       fields("projectId", "name", "color", "agentOverride", "cleanup", "setupCommand");
       return { type: "project.update", ...project(), ...(input["setupCommand"] !== undefined && { setupCommand: parseSetup(input["setupCommand"], reader()) ?? "" }), ...(input["cleanup"] !== undefined && { cleanup: parseCleanupOverride(input["cleanup"], reader()) }) };
     case "discussion.create":
-      fields("discussionId", "projectId", "title", "mainId", "question");
-      return { type: "discussion.create", ...("mainId" in input && { focus: { mainId: id("mainId"), question: parseText(input["question"], "question") } }), discussionId: id("discussionId"), projectId: id("projectId"), ...("title" in input && { title: parseTitle(input["title"], "title") }) };
+      fields("discussionId", "projectId", "title", "mainId", "question", "runner");
+      return { type: "discussion.create", ...("runner" in input && { runner: id("runner") }), ...("mainId" in input && { focus: { mainId: id("mainId"), question: parseText(input["question"], "question") } }), discussionId: id("discussionId"), projectId: id("projectId"), ...("title" in input && { title: parseTitle(input["title"], "title") }) };
     case "discussion.rename":
       fields("discussionId", "title");
       return { type: "discussion.rename", discussionId: id("discussionId"), title: parseTitle(input["title"], "title") };

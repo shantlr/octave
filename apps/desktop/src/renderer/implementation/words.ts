@@ -126,6 +126,7 @@ const refusals: Partial<Record<Extract<LaunchResult, { status: "rejected" }>["re
   "feature-merging": "The shared branch is on its way into main. Try again in a moment.",
   "launch-conflict": "This was started already. You find it in the project.",
   "storage-unavailable": "Octave cannot use its folder for checkouts. Look at the free space of the disk, then start Octave again.",
+  "runner-unavailable": "This runner is unavailable. Check Settings or choose another runner.",
 };
 
 export function explainLaunch(result: LaunchResult | undefined) {

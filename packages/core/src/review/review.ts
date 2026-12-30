@@ -1,7 +1,9 @@
 import { tmpdir } from "node:os";
 import { imageReferences } from "./image-references.ts";
 import { isSvg, localImage } from "./local-image.ts";
-import type { SourceReader } from "./files.ts";
+import { describeContent, type SourceReader } from "./files.ts";
+import type { RemoteSide } from "../runners/command.ts";
+import type { DiscussionRunners } from "../runners/discussions.ts";
 import { generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
 import { isRepositoryPath, type ImageRequest, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
@@ -30,7 +32,10 @@ export class Review {
   readonly #picked = new Set<string>();
   readonly #stop = new AbortController();
 
-  constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }, resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>, projectsFolder?: string, turns?: Turns) {
+  readonly #runners: DiscussionRunners | undefined;
+
+  constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }, resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>, projectsFolder?: string, turns?: Turns, runners?: DiscussionRunners) {
+    this.#runners = runners;
     this.#store = store;
     this.#turns = turns;
     this.#projectsFolder = projectsFolder;
@@ -183,6 +188,34 @@ export class Review {
     const repository = this.#find(discussionId, repositoryId);
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
     if (runId !== undefined) return this.#turns?.read({ discussionId, runId, ...(command.type === "review.file" && { path: command.path }) }) ?? { status: "rejected", reason: "unknown-turn" };
+    const remote = this.#store.launches.implementation(discussionId);
+    if (remote) {
+      const item = this.#store.implementations.findByDiscussion(discussionId);
+      if (!item || item.repositoryId !== repositoryId) return { status: "rejected", reason: "unknown-repository" };
+      try {
+        const host = await this.#runners?.resolve(remote.runner);
+        const snapshot = await host?.listing?.(remote.session, command.type === "review.file" ? command.path : undefined);
+        if (!snapshot || snapshot.base !== item.base || this.#stop.signal.aborted) return { status: "rejected", reason: "workspace-unavailable" };
+        const viewed = this.#review.viewed(discussionId, repositoryId);
+        const { head, base, tree } = snapshot;
+        if (command.type === "review.files") {
+          const files = snapshot.files.map(({ path, status, version }) => {
+            const versions = viewed.get(path);
+            return { path, oldPath: null, status, version, viewed: !versions ? "no" as const : versions.has(version) ? "yes" as const : "changed" as const };
+          });
+          return { status: "loaded", listingId: tree, changes: { head, base: { name: branchNameOf(item.baseRef), commit: base }, branch: item.branch, files, omitted: 0 } };
+        }
+        const file = snapshot.files.find(entry => entry.path === command.path);
+        if (!file || command.listingId && command.listingId !== tree) return { status: "rejected", reason: "not-changed" };
+        const side = (part: RemoteSide | undefined) => part ?
+          { ...describeContent(part.mode, part.size, part.bytes === undefined ? undefined : Buffer.from(part.bytes, "base64")).content, version: part.oid } :
+          { type: "absent" as const, version: null };
+        return { status: "loaded", file: { ...file, head, base, oldPath: null, notices: [],
+          original: side(file.original), current: side(file.current), isViewed: !!viewed.get(file.path)?.has(file.version) } };
+      } catch {
+        return { status: "rejected", reason: "workspace-unavailable" };
+      }
+    }
     try {
       if (command.type === "review.files") {
         const listingId = crypto.randomUUID();
@@ -291,7 +324,10 @@ export class Review {
     if (!discussion) return [];
     const implementation = this.#store.implementations.findByDiscussion(discussionId);
     if (implementation) {
-      const { repositoryId: id, repositoryName: name, path } = implementation;
+      const { repositoryId: id, repositoryName: name } = implementation;
+      const remote = this.#store.launches.implementation(discussionId);
+      const path = remote && implementation.branch ? "Runner · " +
+        (this.#store.launches.machines().find(machine => machine.id === remote.runner)?.name ?? name) : implementation.path;
       // The place is only for the person to read. Each look asks for it again.
       return path === null ? [] : [{ id, projectId: discussion.homeProjectId, path, name, projectName: this.#store.findProject(discussion.homeProjectId)!.name }];
     }

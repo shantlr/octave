@@ -41,6 +41,7 @@ export type AgentMessage =
   | { type: "disconnected" };
 
 export interface AgentConnection {
+  waitsForRemoteStop?: boolean;
   /** Without it, the run counts as a sample. Only `live` runs are ever priced. */
   source?: UsageSource;
   setAutoPermissions?(auto: boolean): Promise<boolean>;

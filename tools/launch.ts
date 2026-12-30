@@ -1,11 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { launchVariable, type AgentAccess, type Launch } from "../apps/desktop/src/main/launch.ts";
+import { developmentProfileId } from "../apps/desktop/src/main/profile.ts";
 import { isScenarioName, scenarioNames, type ScenarioName } from "../packages/contracts/src/index.ts";
+
+export { developmentProfileId };
 
 export const repositoryRoot = realpathSync(resolve(import.meta.dirname, ".."));
 export const desktopRoot = join(repositoryRoot, "apps", "desktop");
@@ -62,21 +65,9 @@ export function launchEnvironment(launch: Launch, lifetime: "temporary" | "persi
   } as Record<string, string>;
 }
 
-/** The same worktree always gets the same profile. A name adds a separate one. */
-export function developmentProfileId(worktree: string, name?: string) {
-  const path = realpathSync(worktree);
-  const slug = slugify(basename(path)).slice(0, 40).replace(/-$/, "") || "worktree";
-  const hash = createHash("sha256").update(path).digest("hex").slice(0, 10);
-  return [slug, hash, ...(name === undefined ? [] : [name])].join("-");
-}
-
 /** Names are never shortened or rewritten, because two names could then share one profile. */
 export function isProfileName(name: string) {
   return /^[a-z0-9][a-z0-9-]{0,27}$/.test(name);
-}
-
-function slugify(text: string) {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 /** Separate from any folder a daily Octave uses. */

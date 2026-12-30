@@ -4,11 +4,13 @@ import { QuickReplies } from "./quick-replies.ts";
 import { watch } from "node:fs";
 import { Archives } from "./archives.ts";
 import { Cleanup } from "./cleanup/cleanup.ts";
+import { Snapshots } from "./cleanup/snapshots.ts";
 import { DroppedImplementations } from "./cleanup/dropped-implementations.ts";
 import { MergedBranches } from "./cleanup/merged-branches.ts";
 import { openBrainstorm, scanStudio } from "./designs/workspace.ts";
 import { randomUUID } from "node:crypto";
 import {
+  effectiveRunner,
   findSelectionProblem,
   resolveAgent,
   unlessOff,
@@ -57,6 +59,7 @@ import {
   splittingRule,
   type FeatureCommand,
 } from "@octave/contracts";
+import type { DiscussionRunners } from "./runners/discussions.ts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import { FeatureBranches, type FeatureStep } from "./features/features.ts";
@@ -92,6 +95,7 @@ import { Store, type StoredRun, type StoredSteer } from "./store.ts";
 import { Turns } from "./turns/turns.ts";
 
 export interface CoreOptions {
+  discussionRunners?: DiscussionRunners;
   databasePath: string;
   backupBeforeMigration?: boolean;
   scenario: Scenario;
@@ -176,6 +180,7 @@ export class Core {
   readonly #briefs: Briefs;
   readonly #archives?: Archives;
   readonly #cleanup?: Cleanup;
+  readonly #snapshots: Snapshots;
   readonly #designs: Designs;
   readonly #implementations: Implementations;
   readonly #memory: Capture;
@@ -252,7 +257,7 @@ export class Core {
       },
       captured: (turn) => this.#squashMessages.captured(turn),
     });
-    this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId), options.projectsFolder, this.#turns);
+    this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId), options.projectsFolder, this.#turns, options.discussionRunners);
     this.commits = new Commits((projectId) => this.#store.review.repositories(projectId));
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     this.#links = new RunLinks({
@@ -260,7 +265,11 @@ export class Core {
       steers: this.#steers,
       record: options.record,
       restore: (id) => this.#restore(id),
-      survivor: options.agent.survivor && ((connectionId) => options.agent.survivor!(connectionId)),
+      survivor: options.agent.survivor && ((connectionId) => {
+        // Only its runner knows, so it must not count as gone here.
+        if (store.launches.resume(connectionId)) throw new Error("The agent works on a runner");
+        return options.agent.survivor!(connectionId);
+      }),
       changed: (id) => this.#change(() => [this.#runChanged(id)]),
       cancelTimeout: options.cancelTimeout ?? 5000,
       stopping: (id) => this.#change(() => [...this.#expireRequests(id), this.#setRunStatus(id, "stopping")]),
@@ -348,6 +357,7 @@ export class Core {
       cancelTimeout: options.cancelTimeout ?? 5000,
     });
     this.#implementations = new Implementations({
+      remote: options.discussionRunners,
       store: this.#store,
       record: options.record,
       catalog: () => this.#catalog,
@@ -357,7 +367,10 @@ export class Core {
       countEdits: (path) => this.review.countChanges(path),
       folder: options.implementationFolder,
     });
+    this.#snapshots = new Snapshots(this.#store, options.implementationFolder, options.discussionRunners);
     this.#completions = new Completions({
+      snapshots: this.#snapshots,
+      runners: options.discussionRunners,
       store: this.#store,
       record: options.record,
       implementations: this.#implementations,
@@ -376,6 +389,7 @@ export class Core {
         isIdle,
         discussionId => options.record("discussion.archive-failed", { discussionId }));
       this.#cleanup = new Cleanup({
+        snapshots: (now, idle) => this.#snapshots.clean(now, idle),
         archives: this.#archives,
         branches: new MergedBranches({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work) }),
         dropped: new DroppedImplementations({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work) }),
@@ -495,6 +509,37 @@ export class Core {
         return this.#resend(command.steerId, command.selection);
       case "run.cancel":
         return this.#links.cancel(command.runId);
+      case "runner.prefer": {
+        const { runner, projectId } = command;
+        if (projectId && !this.#store.findProject(projectId)) return { status: "rejected", reason: "unknown-project" };
+        if (runner !== "local" && !(runner === "inherit" && projectId) && !this.#store.launches.machines().some(m => m.id === runner && m.enabled)) {
+          return { status: "rejected", reason: "unknown-runner" };
+        }
+        return this.#accept(() => {
+          this.#store.launches.prefer(command);
+          return [{ type: "runner-preferences.changed", preferences: this.#store.launches.preferences() }];
+        });
+      }
+      case "runner.add": {
+        const machines = this.#store.launches.machines();
+        if (machines.some(m => m.name.toLowerCase() === command.name.toLowerCase() || m.host === command.host)) {
+          return { status: "rejected", reason: "duplicate-runner" };
+        }
+        return this.#accept(() => {
+          this.#store.launches.add(command.name, command.host);
+          return [{ type: "runners.changed", runners: this.#store.launches.machines() }];
+        });
+      }
+      case "runner.enable":
+        if (!this.runnerHost(command.id)) return { status: "rejected", reason: "unknown-runner" };
+        return this.#accept(() => {
+          this.#store.launches.enable(command.id, command.enabled);
+          return [{ type: "runners.changed", runners: this.#store.launches.machines() }];
+        });
+      case "runner.setup":
+        return { state: "offline" };
+      case "runner.check":
+        return null;
       case "catalog.refresh":
         void this.refreshCatalog(command.force);
         return null;
@@ -580,7 +625,11 @@ export class Core {
             isTitleProvisional: false, closedAt: null, agent: main.agent,
           }, "last"), ...this.#moveQuestionComments(mainId, question)]);
         }
-        return this.#accept(() => [this.#addDiscussion(command.discussionId, command.projectId, command.title)]);
+        const runner = effectiveRunner(this.#store.launches.preferences(), command.projectId, "discussion", command.runner);
+        if (runner !== "local" && (!this.#options.discussionRunners || !this.#store.launches.machines().some(m => m.id === runner && m.enabled))) {
+          return { status: "rejected", reason: "runner-unavailable" };
+        }
+        return this.#accept(() => [this.#addDiscussion(command.discussionId, command.projectId, command.title, runner)]);
       }
       case "discussion.rename":
         return this.#changeDiscussion(command.discussionId, ({ id }) => this.#store.renameDiscussion(id, command.title));
@@ -874,6 +923,7 @@ export class Core {
   close() {
     this.#isClosed = true;
     this.#cleanup?.close();
+    this.#snapshots.close();
     this.#memory.close();
     this.#lifecycle.close();
     this.review.close();
@@ -907,9 +957,18 @@ export class Core {
     });
   }
 
-  #addDiscussion(id: string, homeProjectId: string, title?: string): WorkspaceChange {
+  runnerHost(id: string, enabledOnly = false) {
+    return this.#store.launches.machines().find(machine => machine.id === id && (!enabledOnly || machine.enabled))?.host;
+  }
+
+  #addDiscussion(id: string, homeProjectId: string, title?: string, runner = "local"): WorkspaceChange {
     const discussion: Discussion = { id, title: title ?? "New discussion", isTitleProvisional: title === undefined, homeProjectId, linkedProjectIds: [], closedAt: null, agent: null };
-    return this.#store.createDiscussion(discussion);
+    const change = this.#store.createDiscussion(discussion);
+    if (runner !== "local") {
+      this.#store.launches.bind(id, runner);
+      discussion.runnerId = runner;
+    }
+    return change;
   }
 
   #changeDiscussion(id: string, work: (discussion: Discussion) => WorkspaceChange[] | void): ChangeResult<"unknown-discussion"> {
@@ -1191,14 +1250,18 @@ export class Core {
     const auto = implementation ? this.#store.findProject(discussion.homeProjectId)?.autoPermissions === true : undefined;
     const run: Run = { id: runId, discussionId, submissionId, timing: { started: Date.now() }, status: "streaming", failure: null, agent: selection, effectiveAgent: null, usage: null };
     const link = createLink(discussionId, runId, origin, auto);
+    const request: AgentRun = { connectionId: link.id, runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
+    if (!implementation && discussion.isTitleProvisional) request.titleMode = "first";
     this.#change(() => {
       const taken = this.#steers.takeOver(replaces, draft);
       if (!previous) this.#store.addSession(session.id, discussionId, selection.backendId);
       this.#store.addRun(run, { connectionId: link.id, sessionId: session.id, origin, contextPrefix: prompt.slice(0, prompt.length - text.length) });
+      if (origin === "user") this.#store.launches.stage(request, () =>
+        this.#options.discussionRunners?.pin?.(this.#store.review.repositories(discussion.homeProjectId).map(repo => repo.path)));
       this.#recall.stage(context, { discussionId, sessionId: session.id, runId });
       const peer = submissionId.startsWith("peer-question-") || submissionId.startsWith("peer-reply-");
-      const request = { id: `${runId}-request`, discussionId, runId, role: peer ? "peer" as const : "user" as const, text };
-      this.#store.addEntry(request);
+      const entry = { id: `${runId}-request`, discussionId, runId, role: peer ? "peer" as const : "user" as const, text };
+      this.#store.addEntry(entry);
       if (!peer && !replaces) this.#store.clearSubmittedDraft(discussionId, draft.text);
       for (const commit of taken.commits) this.#store.designs.commit(commit, null);
       const commentIds = this.#store.markCommentsSent(discussionId, taken.commentIds, runId);
@@ -1210,7 +1273,7 @@ export class Core {
         ...(taken.commits.length > 0 ? [designsChanged(this.#store)] : []),
         ...(isFirst ? [{ type: "discussion.changed" as const, discussion: this.#store.findDiscussion(discussionId)! }] : []),
         { type: "run.changed", run: this.#withLiveDetails(run, link) },
-        { type: "entry.added", entry: request },
+        { type: "entry.added", entry },
         ...(commentIds.length > 0 ? [{ type: "comments.removed" as const, commentIds }] : []),
       ];
     });
@@ -1218,9 +1281,10 @@ export class Core {
     try {
       this.#runStarted(run);
       this.#links.track(link);
-      const request: AgentRun = { connectionId: link.id, runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
       const receive = (message: SteerableMessage) => this.#receive(link, message);
-      if (implementation) {
+      if (implementation && discussion.runnerId) {
+        link.connection = this.#connect(request, receive);
+      } else if (implementation) {
         link.connection = connectInWorkspace({
           initialMode: auto,
           open: async () => {
@@ -1295,7 +1359,7 @@ export class Core {
 
   #restore(id: string) {
     const run = this.#store.findRun(id)!;
-    const request = this.#options.agent.resume?.(run.connectionId);
+    const request = this.#store.launches.resume(run.connectionId) ?? this.#options.agent.resume?.(run.connectionId);
     if (!request) return false;
     const { discussionId, lastSequence } = run;
     if (request.discussionId !== discussionId) throw Error("Runner discussion mismatch");
@@ -1395,6 +1459,19 @@ export class Core {
         offered.coordinationTool = planningTool(this.#store, mainId, (plan, version) => this.#briefs.savePlan(mainId, plan, version, request.runId), available);
         offered.studioTool = this.#designs.tool(mainId, request.discussionId, () => link.state === "open" && !link.isStopped && !this.#isClosed);
       }
+    }
+    const remote = this.#store.launches.connect(offered, this.#options.discussionRunners, onMessage, connected => {
+      const run = this.#store.findRun(request.runId);
+      if (!run || !isLive(run.status) || Boolean(run.outage) === !connected) return;
+      this.#change(() => {
+        this.#store.setOutage(run.id, connected ? null : { state: "lost", since: new Date().toISOString() });
+        return [this.#runChanged(run.id)];
+      });
+    });
+    if (remote) {
+      // Reuse the core's proof-of-delivery rule. The actual provider ID stays on the worker.
+      this.#unprovenSessions.set(request.runId, "remote:" + request.session.id);
+      return remote;
     }
     const connection = agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage);
     // Known from here on, so it can be let go when something below fails.

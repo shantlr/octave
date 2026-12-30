@@ -5,6 +5,7 @@ import { explainNoAgents } from "./agent-choice.tsx";
 import { useAttachments } from "./attachments.tsx";
 import { useDraft, useWorkspaceStore } from "./workspace.ts";
 import { Dialog } from "./controls.tsx";
+import { useLaunchRunner } from "./runner-choice.tsx";
 import { ModelChoice } from "./model-choice.tsx";
 import { DiscussionProjects, modifier } from "./discussion-projects.tsx";
 import { InlineSetup, StartingBranch, explainRepository } from "./implementation/inline-setup.tsx";
@@ -21,7 +22,7 @@ interface Props {
   initialProjectId: string;
   problem: string;
   coreStopped: boolean;
-  onStart: (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean) => Promise<boolean>;
+  onStart: (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean, runner: string) => Promise<boolean>;
   onLaunched: (discussionId: string) => void;
   onClose: () => void;
 }
@@ -53,7 +54,8 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
   const attachments = useAttachments(input, place, prompt, maxMessageLength, draft.edit, saving || coreStopped, true);
   const repo = useLaunchRepository(workspace, implementation ? [projectId] : []);
   const tooLong = implementation && goal.length > maxGoalLength;
-  const disabled = saving || attachments.saving || coreStopped || !project || (implementation && (!goal || tooLong || !repo.launch || !agent));
+  const runner = useLaunchRunner(workspace, projectId, place.type, saving || coreStopped, true);
+  const disabled = !!runner.problem || saving || attachments.saving || coreStopped || !project || (implementation && (!goal || tooLong || !repo.launch || !agent));
   const action = implementation ? "Start implementation"
     : !goal ? "Create discussion" : agent ? "Create and send" : "Create with draft";
 
@@ -80,11 +82,11 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
     setSubmitted(prompt);
     let isDone = false;
     try {
-      if (!implementation) return void (isDone = await onStart(projectId, goal ? prompt : "", agent, choice !== undefined));
+      if (!implementation) return void (isDone = await onStart(projectId, goal ? prompt : "", agent, choice !== undefined, runner.runner));
       if (!agent || !repo.launch) return;
       const result = await window.octave.implementations.launch({
         launchId, source: { type: "goal", goal, discussionId: null }, ...repo.launch,
-        selection: agent, setupCommand: repo.base?.setupCommand ?? null,
+        selection: agent, runner: runner.runner, setupCommand: repo.base?.setupCommand ?? null,
       }, { place, text: prompt }).catch(() => undefined);
       isDone = result?.status === "accepted";
       if (result?.status === "accepted") {
@@ -135,7 +137,11 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
               placeholder={implementation ? "What should change?" : "What would you like to discuss?"}
               value={attachments.body} onChange={(event) => attachments.edit(event.target.value)} />
             {implementation && project && <InlineSetup key={projectId} project={project} choice={repo} onChosen={() => input.current?.focus()} />}
-            <div role="alert">{tooLong ? attachments.hasFiles ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : (implementation ? launchError || draft.problem || explainRepository(repo) || (needsModel && (noAgents ?? "Choose a model to start.")) : problem || draft.problem || noAgents)}</div>
+            <div role="alert">{runner.problem || (tooLong ? attachments.hasFiles ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : (implementation ? launchError || draft.problem || explainRepository(repo) || (needsModel && (noAgents ?? "Choose a model to start.")) : problem || draft.problem || noAgents))}</div>
+            {!runner.problem && runner.runner !== "local" &&
+              <div className="runner-note">{implementation ?
+                "The runner receives the selected commit and its history. Setup, edits and tests run there." :
+                "The runner receives committed history for reading. Brief and Studio edits sync with this Mac."}</div>}
           </section>
           <div className="attachments">
             {attachments.list}
@@ -147,6 +153,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
               setChoice(value ?? undefined);
               input.current?.focus();
             }} />
+            {runner.picker}
             {implementation && repo.repositories.length === 1 && <StartingBranch choice={repo} onChosen={() => input.current?.focus()} />}
             <SubmitButton disabled={disabled}>{action}</SubmitButton>
           </footer>

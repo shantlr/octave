@@ -81,6 +81,7 @@ function processConfigs(outDir: string, watch: boolean) {
 function prepare(outDir: string) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
+  copyFileSync(join(repositoryRoot, "packages/core/src/runners/worker.py"), join(outDir, "worker.py"));
   copyFileSync(join(repositoryRoot, "docs/brand/octave-app-icon.png"), join(outDir, "icon.png"));
 }
 

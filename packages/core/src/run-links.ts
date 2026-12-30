@@ -185,7 +185,8 @@ export class RunLinks {
     // Its cancellation only writes the durable stop flag. Local agents can answer synchronously.
     const independent = !!link.connection.detach;
     if (independent) link.connection.cancel();
-    link.stopTimer = setTimeout(() => this.#timeout(link), cancelTimeout);
+    if (link.connection.waitsForRemoteStop) link.remoteStopping = true;
+    else link.stopTimer = setTimeout(() => this.#timeout(link), cancelTimeout);
     if (isLive(current.status)) stopping(current.id);
     if (!independent) link.connection.cancel();
     return { status: "accepted" };

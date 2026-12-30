@@ -155,6 +155,7 @@ export interface LaunchBase {
 export type LaunchSource = { type: "brief"; revisionId: string } | { type: "goal"; experiment?: true; goal: string; /** Where the wish came from. */ discussionId: string | null };
 
 export interface LaunchRequest {
+  runner?: string;
   /** Made once by the window for each launch that a person means, so a repeated command never starts a second one. */
   launchId: string;
   /** A change to the repository project's default, saved only on a successful launch. */
@@ -200,7 +201,7 @@ export type SharedBranchProblem = "branch-unsaved" | "branch-taken" | "branch-mi
 
 export type LaunchResult =
   | { status: "accepted"; discussionId: string; duplicate: boolean }
-  | { status: "rejected"; reason: "unknown-brief" | "unknown-discussion" | "unknown-repository" | "launch-conflict" | "storage-unavailable" | SharedBranchProblem | SelectionProblem };
+  | { status: "rejected"; reason: "unknown-brief" | "unknown-discussion" | "unknown-repository" | "launch-conflict" | "storage-unavailable" | "runner-unavailable" | SharedBranchProblem | SelectionProblem };
 
 export interface ImplementationResults {
   "implementation.experiment": { status: "saved" | "stale" | "blocked" };
@@ -265,14 +266,14 @@ export function parseImplementationCommand(input: Record<string, unknown>, read:
       return { type: "implementation.drop", implementationId: id("implementationId"), isDropped: typeof isDropped === "boolean" ? isDropped : read.refuse("Invalid isDropped") };
     }
     case "implementation.launch": {
-      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "targetRef", "selection", "setupCommand", "autoPermissions", "prompt");
+      read.fields("launchId", "source", "repositoryId", "baseRef", "base", "targetRef", "selection", "setupCommand", "autoPermissions", "prompt", "runner");
       const autoPermissions = input["autoPermissions"];
       if (autoPermissions !== undefined && typeof autoPermissions !== "boolean") return read.refuse("Invalid autoPermissions");
       const { baseRef, base, targetRef } = input;
       if (!isBranchRef(baseRef)) return read.refuse("Invalid baseRef");
       if (targetRef !== undefined && !isBranchRef(targetRef)) return read.refuse("Invalid targetRef");
       if (typeof base !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base)) return read.refuse("Invalid base");
-      return { type: "implementation.launch", launchId: id("launchId"), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, ...(targetRef !== undefined && { targetRef }), selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read), ...(autoPermissions !== undefined && { autoPermissions }), ...(input["prompt"] !== undefined && { prompt: parseSubmittedPrompt(input["prompt"], read) }) };
+      return { type: "implementation.launch", launchId: id("launchId"), ...(input["runner"] !== undefined && { runner: id("runner") }), source: parseSource(input["source"], read), repositoryId: id("repositoryId"), baseRef, base, ...(targetRef !== undefined && { targetRef }), selection: parseSelection(input["selection"]), setupCommand: parseSetup(input["setupCommand"], read), ...(autoPermissions !== undefined && { autoPermissions }), ...(input["prompt"] !== undefined && { prompt: parseSubmittedPrompt(input["prompt"], read) }) };
     }
     default:
       return undefined;

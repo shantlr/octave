@@ -1,8 +1,30 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize } from "node:path";
 import type { ProfileKind } from "@octave/contracts";
 import { LaunchError, type Launch } from "./launch.ts";
+import { installedApp } from "./update-record.ts";
+
+/** The same worktree always gets the same profile. A name adds a separate one. */
+export function developmentProfileId(worktree: string, name?: string) {
+  const path = realpathOrUndefined(worktree) ?? worktree;
+  const slug = basename(path).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "") || "worktree";
+  const hash = createHash("sha256").update(path).digest("hex").slice(0, 10);
+  return [slug, hash, ...(name === undefined ? [] : [name])].join("-");
+}
+
+/**
+ * A packaged build that is not installed can come from a branch with a database of its own. In the personal profile it would
+ * upgrade the data to something that the installed app cannot open.
+ */
+export function packagedLaunch(appData: string, executable: string, checkout: string): Launch {
+  if (executable.startsWith(`${installedApp}/`)) return personalLaunch(appData);
+  mkdirSync(appData, { recursive: true, mode: 0o700 });
+  const folder = join(realpathSync(appData), "Octave Development", "profiles");
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const id = developmentProfileId(checkout, "packaged");
+  return { profile: { id, kind: "development", root: join(folder, id) }, launchId: randomUUID(), branch: "", scenario: "empty", hidden: false, agents: { mode: "live" } };
+}
 
 /** Only the installed desktop app selects this profile. Development overrides never enter here. */
 export function personalLaunch(appData: string): Launch {

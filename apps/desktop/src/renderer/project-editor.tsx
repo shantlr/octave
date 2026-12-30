@@ -1,6 +1,7 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { projectColors, thinkingLevelsFor, unlessOff, type Discussion, type Project } from "@octave/contracts";
 import { useState } from "react";
+import { RunnerDefaults } from "./runner-choice.tsx";
 import { Checkbox, Dialog, Tile } from "./controls.tsx";
 import { ModelFields } from "./model-choice.tsx";
 import { defaultName } from "./model-options.ts";
@@ -11,7 +12,7 @@ const palette = {
   Green: "#70a152", Orange: projectColors[2], Red: "#cc5869", Pink: projectColors[5],
 };
 
-export function ProjectOptions({ project, workspace, onChange, children }: { project: Project; workspace: WorkspaceData; onChange: (project: Project) => void; children?: React.ReactNode }) {
+export function ProjectOptions({ project, workspace, onChange, children, creating }: { creating?: boolean; project: Project; workspace: WorkspaceData; onChange: (project: Project) => void; children?: React.ReactNode }) {
   const { color, agentOverride } = project;
   return (
     <>
@@ -39,7 +40,9 @@ export function ProjectOptions({ project, workspace, onChange, children }: { pro
         ]}
         value={agentOverride?.selection ?? null}
         onChange={(selection) => onChange({ ...project, agentOverride: { selection } })}
-      />
+      >
+        {!creating && <RunnerDefaults workspace={workspace} projectId={project.id} />}
+      </ModelFields>
     </>
   );
 }

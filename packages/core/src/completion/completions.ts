@@ -17,11 +17,14 @@ import {
   type SubmitResult,
   type WorkspaceChange,
 } from "@octave/contracts";
+import type { Snapshots } from "../cleanup/snapshots.ts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
 import type { Implementations } from "../implementations/implementations.ts";
 import { toView, type StoredImplementation } from "../implementations/store.ts";
 import { RepositoryError } from "../review/git.ts";
 import { captureTree } from "../review/snapshot.ts";
+import type { DiscussionRunners } from "../runners/discussions.ts";
+import { RemoteSource, type Inspection } from "./remote.ts";
 import type { Store } from "../store.ts";
 import { findUnsavedWork } from "../worktrees/cleanup-checks.ts";
 import { commitOf, git } from "../worktrees/git.ts";
@@ -40,6 +43,8 @@ import { bringsLargeFiles, compareTrees, listTreeChanges, readTreeChange } from 
 export type CompletionStep = "recorded" | "moved" | "settled";
 
 interface Host {
+  snapshots: Snapshots;
+  runners: DiscussionRunners | undefined;
   store: Store;
   record: RecordDiagnostic;
   implementations: Implementations;
@@ -117,6 +122,9 @@ export class Completions {
     if (command.type === "completion.files" || command.type === "completion.file") return this.#readChanges(implementation, command);
     if (!implementation) return { status: "rejected", reason: "unknown-implementation" };
     switch (command.type) {
+      case "completion.snapshot":
+      case "completion.snapshot-status":
+        return this.#host.snapshots.access(implementation.discussionId, command.type === "completion.snapshot");
       case "completion.choose-mode": {
         const { repositoryId } = implementation;
         const known = this.#host.store.completions.delivery(repositoryId) ?? defaultDelivery;
@@ -210,10 +218,14 @@ export class Completions {
 
   async #look(implementation: StoredImplementation): Promise<CompletionResults["completion.look"]> {
     const { completion, branch } = implementation;
-    const access = this.#accessTo(implementation);
+    const access = this.#source(implementation);
     if (!access || branch === null) return { status: "rejected", reason: "not-prepared" };
     if (completion) return { status: "found", look: { status: "started", branch, targetRef: completion.targetRef, completion } };
-    const inspection = await access.worktrees.inspect(access.key);
+    const inspection = await access.inspect().catch((error: unknown) => {
+      if (access instanceof RemoteSource && error instanceof WorktreeError) return undefined;
+      throw error;
+    });
+    if (!inspection) return { status: "rejected", reason: "not-prepared" };
     const { preview, outcome } = await this.#examine(implementation, inspection);
     if (outcome) this.#shown.set(implementation.id, outcome);
     else this.#shown.delete(implementation.id);
@@ -221,7 +233,7 @@ export class Completions {
   }
 
   /** Reads everything again. The token covers all that a person agrees to, so a merge can tell whether anything is different. */
-  async #examine(implementation: StoredImplementation, inspection: WorktreeInspection): Promise<Examined> {
+  async #examine(implementation: StoredImplementation, inspection: Inspection): Promise<Examined> {
     const { store, isBusy } = this.#host;
     const { id, discussionId, baseRef, repositoryId } = implementation;
     const { binding, head } = inspection;
@@ -231,7 +243,9 @@ export class Completions {
     const targetName = branchNameOf(targetRef);
     const delivery = store.completions.delivery(repositoryId);
     const { method } = delivery ?? defaultDelivery;
-    const own = store.implementations.branchRefs(binding.repository.id);
+    const path = "remote" in inspection ? commonDir : inspection.binding.path;
+    const own = "remote" in inspection ? await this.#host.implementations.ownBranches(implementation.repositoryPath) : store.implementations.branchRefs(inspection.binding.repository.id);
+    if (!own) throw new WorktreeError("records-unreadable", "Octave cannot confirm which branches belong to implementations.");
     const isReachable = !["repository-missing", "repository-replaced", "root-moved"].includes(inspection.issue?.code ?? "");
     const target = isReachable ? await commitOf(commonDir, targetRef) : undefined;
     const branches = isReachable ? (await git(commonDir, ["for-each-ref", "--sort=-committerdate", "--count=1000", "--format=%(refname)", "refs/heads"])).output.split("\n").filter((ref) => ref !== "" && !own.has(ref)) : [];
@@ -246,7 +260,7 @@ export class Completions {
       blocked: null,
       token: null,
       uncommitted: null,
-      checkout: inspection.state === "ready" ? binding.path : null,
+      checkout: !("remote" in inspection) && inspection.state === "ready" ? path : null,
     };
     let outcome: Examined["outcome"];
     let destination: Destination | undefined;
@@ -259,7 +273,13 @@ export class Completions {
       return { preview, outcome, destination };
     }
 
-    await this.#examineCheckout(binding, preview, block);
+    if ("remote" in inspection) {
+      const { files, tree, index, mixed } = inspection.snapshot;
+      if (files.length || mixed) {
+        preview.uncommitted = { files: files.slice(0, maxNames), count: files.length, version: tokenOf([head, tree, index]), hasMixedEdits: mixed, commitToken: null };
+        if (mixed) block({ code: "staged-only", message: "Commit the staged changes separately or update the staging area on the runner first." });
+      }
+    } else await this.#examineCheckout(inspection.binding, preview, block);
     if (!preview.uncommitted && head === binding.base) block({ code: "no-commits", message: "There is no commit yet, so there is nothing to merge." });
     if (delivery?.mode === "manual") block({ code: "manual", message: `This repository is merged by hand, for example with a pull request. Octave changes nothing in ${targetName}.` });
     if (own.has(targetRef)) block({ code: "target-is-implementation", message: `${targetName} belongs to another implementation. Choose another destination.` });
@@ -276,7 +296,7 @@ export class Completions {
     else if (!preview.uncommitted) {
       const isAhead = base === target;
       const kind = method === "squash" ? "squash" : isAhead ? "fast-forward" : "merge";
-      const combined = isAhead ? { tree: await treeOf(commonDir, head) } : await this.#combine(binding.path, target, head);
+      const combined = isAhead ? { tree: await treeOf(commonDir, head) } : await this.#combine(path, target, head);
       if ("isUnsupported" in combined) block({ code: "git-unsupported", message: `${targetName} has moved on, and this version of Git cannot show the result before a merge. Update Git to 2.38 or later.` });
       else if ("conflicts" in combined) block({ code: "conflicts", message: `${targetName} and this branch changed the same places. Nothing was merged.`, files: combined.conflicts.slice(0, maxNames), count: combined.conflicts.length });
       else {
@@ -299,12 +319,12 @@ export class Completions {
     if (preview.uncommitted) {
       const edits = preview.uncommitted;
       if (!preview.blocked && destination) {
-        if (!(await findIdentity(binding.path))) block(missingIdentity);
-        else edits.commitToken = tokenOf(["commit", id, binding.path, inodeOf(binding.path), binding.branch, head, targetRef, target, destination, edits.version, method]);
+        if (!(await findIdentity(path))) block(missingIdentity);
+        else edits.commitToken = tokenOf(["commit", id, path, inodeOf(path), binding.branch, head, targetRef, target, destination, edits.version, method]);
       }
       block({ code: "uncommitted", message: edits.count === 1 ? "One file has changes that are not committed." : `${edits.count} files have changes that are not committed.`, files: edits.files, count: edits.count });
     }
-    if (!preview.blocked && outcome && destination) preview.token = tokenOf([id, binding.path, inodeOf(binding.path), binding.branch, targetRef, outcome, destination]);
+    if (!preview.blocked && outcome && destination) preview.token = tokenOf([id, path, inodeOf(path), binding.branch, targetRef, outcome, destination]);
     return { preview, outcome, destination };
   }
 
@@ -351,7 +371,7 @@ export class Completions {
 
   /** The files of the destination before and after. Comes from Git alone, so it is still there when the checkout is not. */
   async #readChanges(implementation: StoredImplementation | undefined, command: Extract<CompletionCommand, { type: "completion.files" | "completion.file" }>): Promise<CompletionResults["completion.files"] | CompletionResults["completion.file"]> {
-    const access = implementation && this.#accessTo(implementation);
+    const access = implementation && this.#source(implementation);
     if (!access) return { status: "rejected", reason: "unknown-repository" };
     const { id, completion, branch, targetRef, baseRef } = implementation;
     try {
@@ -359,7 +379,7 @@ export class Completions {
       if (!stored && !this.#shown.has(id)) await this.#look(implementation);
       const compared = stored ?? this.#shown.get(id);
       if (!compared) return { status: "rejected", reason: "failed" };
-      const { commonDir } = (await access.worktrees.inspect(access.key)).binding.repository;
+      const commonDir = access instanceof RemoteSource ? await access.commonDir() : (await access.inspect()).binding.repository.commonDir;
       const { target, source, tree } = compared;
       const changes = await this.#compare(commonDir, target, tree);
       if (command.type === "completion.files") return { status: "loaded", changes: { head: source, base: { name: branchNameOf(completion?.targetRef ?? targetRef ?? baseRef), commit: target }, branch, ...listTreeChanges(changes) } };
@@ -375,12 +395,12 @@ export class Completions {
   // The message of a squash
 
   async #message(implementation: StoredImplementation, { token, isRefresh }: Extract<CompletionCommand, { type: "completion.message" }>): Promise<CompletionResults["completion.message"]> {
-    const access = this.#accessTo(implementation);
+    const access = this.#source(implementation);
     if (!access || implementation.completion) return notApplicable;
     await this.#host.captured(implementation.id);
     const stale = { status: "rejected", reason: "stale" } as const;
     try {
-      const { preview, tree, commonDir } = await this.#squashed(implementation, await access.worktrees.inspect(access.key), token) ?? {};
+      const { preview, tree, commonDir } = await this.#squashed(implementation, await access.inspect(), token) ?? {};
       if (!preview) return stale;
       const { source, target, result } = preview;
       const changes = await nameChanges(commonDir!, target.commit!, source!, tree!);
@@ -397,12 +417,12 @@ export class Completions {
   }
 
   /** What a squash with this token would bring, with the files that are not committed yet. Undefined when something is different by now. */
-  async #squashed(implementation: StoredImplementation, inspection: WorktreeInspection, token: string) {
+  async #squashed(implementation: StoredImplementation, inspection: Inspection, token: string) {
     const { preview } = await this.#examine(implementation, inspection);
-    const { path, repository: { commonDir } } = inspection.binding;
+    const { commonDir } = inspection.binding.repository;
     if (preview.method !== "squash" || !preview.source || !preview.target.commit) return undefined;
     if (preview.token === token) return { preview, commonDir, tree: await treeOf(commonDir, preview.source) };
-    return preview.uncommitted?.commitToken === token ? { preview, commonDir, tree: await captureTree(path) } : undefined;
+    return preview.uncommitted?.commitToken === token ? { preview, commonDir, tree: "remote" in inspection ? inspection.snapshot.tree : await captureTree(inspection.binding.path) } : undefined;
   }
 
   // Merging
@@ -429,11 +449,12 @@ export class Completions {
     await this.#begun.promise;
     // One that was cut off can still be changing the same repository.
     await Promise.all([implementations.recovered(id), ...[...this.#recoveries.values()].filter(({ repositoryId }) => repositoryId === implementation.repositoryId).map(({ work }) => work)]);
-    const access = this.#accessTo(implementation);
+    const access = this.#source(implementation);
     if (!access) return { status: "rejected", reason: "unknown-implementation" };
     const stale = { status: "rejected", reason: "stale" } as const;
     try {
-      const answer = await access.worktrees.exclusively(access.key, async (inspection): Promise<CompletionResults["completion.merge"]> => {
+      const merge = async (inspection: Inspection): Promise<CompletionResults["completion.merge"]> => {
+        let current = inspection;
         this.#requireOpen();
         if (this.#current(id)) return { status: "rejected", reason: "already-started" };
         let examined = await this.#examine(implementations.find(discussionId)!, inspection);
@@ -445,9 +466,10 @@ export class Completions {
             this.#requireOpen();
             return !isBusy(discussionId) && !implementations.isBusy(discussionId) && !this.#current(id);
           };
-          const committed = await commitEdits(inspection.binding.path, before.branch, before.source, before.uncommitted.version, scope.title, canCommit);
+          const committed = "remote" in inspection ? await inspection.remote.commit(inspection.snapshot, scope.title, canCommit) : await commitEdits(inspection.binding.path, before.branch, before.source, before.uncommitted.version, scope.title, canCommit);
           if (!committed) return stale;
-          const fresh = await access.worktrees.inspect(access.key);
+          const fresh = await access.inspect();
+          current = fresh;
           const next = await this.#examine(implementations.find(discussionId)!, fresh);
           if (!next.preview.token || next.preview.source !== committed || next.preview.target.ref !== before.target.ref || next.preview.target.commit !== before.target.commit || tokenOf(next.destination) !== tokenOf(examined.destination)) {
             return { status: "rejected", reason: "not-merged", ...(next.preview.conflict && { conflict: next.preview.conflict }), message: `Changes committed on ${before.branch}. ${next.preview.blocked?.message ?? "Review the updated branches."}` };
@@ -463,7 +485,8 @@ export class Completions {
           kind === "fast-forward" ? source
           : kind === "squash" ? await makeCommit(commonDir, tree, [target], `${message!.trim()}\n`)
           : await makeCommit(commonDir, tree, [target, source], `Merge branch '${preview.branch}' into ${branchNameOf(targetRef)}\n\n${scope.title}\n`);
-        if (result === undefined) return stale;
+        if (result === undefined || ("remote" in current && !(await current.remote.unchanged(current.snapshot)))) return stale;
+        if (this.#current(id)) return stale;
         this.#requireOpen();
         // Nothing can come between this look and the next save. From there on, the discussion takes no message.
         if (isBusy(discussionId) || implementations.isBusy(discussionId)) return stale;
@@ -476,6 +499,8 @@ export class Completions {
         });
         this.#host.record("completion.started", { implementationId: id, discussionId, reason: kind });
         await this.#host.afterStep?.("recorded");
+        this.#requireOpen();
+        store.completions.markGitStarted(operationId);
         let refusal: string | undefined;
         try {
           await moveDestination(intent, commonDir, destination.path);
@@ -484,10 +509,11 @@ export class Completions {
         }
         await this.#host.afterStep?.("moved");
         // Whatever Git said, only what is there now counts.
-        await this.#settleMerge(intent, commonDir);
+        await this.#settleMerge(intent, commonDir, "finished");
         const settled = this.#answer(operationId);
         return settled.status === "rejected" && refusal !== undefined ? { ...settled, message: refusal } : settled;
-      });
+      };
+      const answer = access instanceof RemoteSource ? await merge(await access.inspect()) : await access.exclusive(merge);
       if (answer.status === "merged" && removesCheckout) {
         await this.#host.afterStep?.("settled");
         void this.#cleanUp(id);
@@ -509,10 +535,10 @@ export class Completions {
   }
 
   /** Asks Git what became of a merge, and never repeats it. Only runs while nothing else happens to the repository. */
-  async #settleMerge(intent: MergeIntent, commonDir: string) {
+  async #settleMerge(intent: MergeIntent, commonDir: string, process: "finished" | "unknown") {
     const { id, implementationId, kind, source, targetRef, target, result, tree } = intent;
     const name = branchNameOf(targetRef);
-    const found = await this.#findOutcome(intent, commonDir, name).catch((error: unknown): Outcome => {
+    const found = await this.#findOutcome(intent, commonDir, name, process).catch((error: unknown): Outcome => {
       if (!(error instanceof WorktreeError)) throw error;
       return { status: "uncertain", issue: { code: "unreadable", message: `Octave cannot read the repository, so it does not know whether ${name} has the change. Bring the repository back, then check again.` } };
     });
@@ -528,11 +554,19 @@ export class Completions {
     this.#host.record("completion.settled", { implementationId, reason: found.issue?.code ?? found.status });
   }
 
-  async #findOutcome({ id, targetRef, target, result }: MergeIntent, commonDir: string, name: string): Promise<Outcome> {
-    const end = Date.now() + gitWait;
-    while (await isInArguments(markOf(id))) {
-      if (Date.now() > end) return { status: "uncertain", issue: { code: "still-running", message: `Git is still working on ${name}. Check again in a moment.` } };
-      await sleep(100);
+  async #findOutcome({ id, targetRef, target, result }: MergeIntent, commonDir: string, name: string, process: "finished" | "unknown"): Promise<Outcome> {
+    // Only a restart can leave an outstanding Git child. A confirmed move is
+    // conclusive even when the runner has since disconnected.
+    if (process === "unknown" && !(await isIntegrated(commonDir, { targetRef, result }))) {
+      const end = Date.now() + gitWait;
+      try {
+        while (await isInArguments(markOf(id))) {
+          if (Date.now() > end) return { status: "uncertain", issue: { code: "still-running", message: `Git is still working on ${name}. Check again in a moment.` } };
+          await sleep(100);
+        }
+      } catch {
+        return { status: "uncertain", issue: { code: "unreadable", message: `Octave could not check whether Git is still working on ${name}. Check again before retrying.` } };
+      }
     }
     const current = await commitOf(commonDir, targetRef);
     if (current === undefined) return { status: "uncertain", issue: { code: "target-missing", message: `The branch ${name} is not there any more, so Octave cannot tell whether it got the change.` } };
@@ -552,10 +586,12 @@ export class Completions {
 
   async #reconcile(stored: StoredCompletion) {
     const { implementationId: id } = stored;
-    const access = this.#accessTo(this.#host.store.implementations.find(id)!);
+    const access = this.#source(this.#host.store.implementations.find(id)!);
     try {
       if (!access) throw new WorktreeError("records-unreadable", "The records are not there.");
-      await access.worktrees.exclusively(access.key, ({ binding }) => this.#settleMerge(stored, binding.repository.commonDir));
+      const process = stored.gitStarted === 0 ? "finished" : "unknown";
+      if (access instanceof RemoteSource) await this.#settleMerge(stored, await access.commonDir(), process);
+      else await access.exclusive(({ binding }) => this.#settleMerge(stored, binding.repository.commonDir, process));
     } catch (error) {
       if (!(error instanceof WorktreeError)) throw error;
       this.#requireOpen();
@@ -626,10 +662,15 @@ export class Completions {
     const stored = this.#current(id)!;
     let issue: CompletionIssue | null = null;
     try {
-      const access = this.#accessTo(store.implementations.find(id)!);
-      if (!access) throw new WorktreeError("records-unreadable", "Octave cannot use its folder for checkouts.");
-      await implementations.free(id);
-      await access.worktrees.cleanup(access.key, (binding) => requireDelivered(stored, binding));
+      const item = store.implementations.find(id)!;
+      const remote = this.#remote(item);
+      if (remote) await remote.cleanup(stored);
+      else {
+        const access = this.#accessTo(item);
+        if (!access) throw new WorktreeError("records-unreadable", "Octave cannot use its folder for checkouts.");
+        await implementations.free(id);
+        await access.worktrees.cleanup(access.key, (binding) => requireDelivered(stored, binding));
+      }
     } catch (error) {
       if (this.#isClosed) return;
       if (error instanceof WorktreeError) issue = { code: error.blockers[0]?.code ?? error.code, message: error.message };
@@ -645,13 +686,13 @@ export class Completions {
 
   async #askAgent(implementation: StoredImplementation, { type, submissionId, version }: Extract<CompletionCommand, { type: "completion.ask-check" | "completion.ask-commit" | "completion.ask-resolution" }>): Promise<CompletionResults["completion.ask-commit"]> {
     const { store, submit } = this.#host;
-    const access = this.#accessTo(implementation);
+    const access = this.#source(implementation);
     if (!access || implementation.completion) return notApplicable;
     const { discussionId } = implementation;
     // The answer to the first command can have been lost.
     const sent = store.findRunBySubmission(submissionId);
     if (sent) return sent.discussionId === discussionId ? { status: "accepted", runId: sent.id, duplicate: true } : { status: "rejected", reason: "submission-conflict" };
-    const inspection = await access.worktrees.inspect(access.key);
+    const inspection = await access.inspect();
     const { preview } = await this.#examine(implementation, inspection);
     const { uncommitted, blocked, target } = preview;
     let text: string;
@@ -665,6 +706,7 @@ export class Completions {
     } else {
       if (blocked?.code !== "conflicts" || !target.commit) return notApplicable;
       if (preview.conflict?.version !== version) return { status: "rejected", reason: "stale" };
+      if ("remote" in inspection && !(await inspection.remote.sendTarget(inspection.head, target.commit))) return { status: "rejected", reason: "stale" };
       text = askForResolution(target.commit);
     }
     this.#requireOpen();
@@ -689,6 +731,21 @@ export class Completions {
   }
 
   // Saving
+
+  #remote(item: StoredImplementation) {
+    const pinned = this.#host.store.launches.implementation(item.discussionId);
+    return pinned && new RemoteSource(item, pinned, this.#host.runners);
+  }
+
+  #source(item: StoredImplementation) {
+    const remote = this.#remote(item);
+    if (remote) return remote;
+    const access = this.#accessTo(item);
+    return access && {
+      inspect: () => access.worktrees.inspect(access.key),
+      exclusive: <T>(work: (inspection: WorktreeInspection) => Promise<T>) => access.worktrees.exclusively(access.key, work),
+    };
+  }
 
   #accessTo(implementation: StoredImplementation) {
     return this.#host.implementations.accessTo(implementation);

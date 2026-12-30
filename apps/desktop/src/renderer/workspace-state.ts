@@ -290,6 +290,10 @@ function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: 
       return { ...next, cleanupTiming: event.timing };
     case "cleanup-dropped.changed":
       return { ...next, cleansDropped: event.isIncluded };
+    case "runner-preferences.changed":
+      return { ...next, runnerPreferences: event.preferences };
+    case "runners.changed":
+      return { ...next, runners: event.runners };
     case "default-agent.changed":
       return { ...next, defaultAgent: event.defaultAgent };
     case "pinned-models.changed":

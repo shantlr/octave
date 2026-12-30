@@ -19,7 +19,7 @@ import { Editors } from "./editors.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch, type UpdateSource } from "./launch.ts";
 import { macMenu, rebuildItem } from "./menu.ts";
-import { personalLaunch, prepareProfile, type ProfilePaths } from "./profile.ts";
+import { packagedLaunch, prepareProfile, type ProfilePaths } from "./profile.ts";
 import { CheckoutGuard, countPrograms, describePrograms, reportLeft } from "./terminal-host.ts";
 import { registerTerminalIpc, Terminals, type RunningProgram } from "./terminal/index.ts";
 import { installedApp, readUpdate } from "./update-record.ts";
@@ -40,7 +40,7 @@ const giveUpLimit = 8000;
 function start() {
   // Standard URL resolution lets Chromium resolve images created after the page loads.
   protocol.registerSchemesAsPrivileged([{ scheme: "octave-video", privileges: { standard: true, stream: true, secure: true } }, { scheme: "octave-studio", privileges: { standard: true } }]);
-  const launch = app.isPackaged ? personalLaunch(app.getPath("appData")) : parseLaunch(process.env[launchVariable]);
+  const launch = app.isPackaged ? packagedLaunch(app.getPath("appData"), app.getPath("exe"), packagedCheckout() ?? app.getAppPath()) : parseLaunch(process.env[launchVariable]);
   const paths = prepareProfile(launch.profile);
 
   app.setName("Octave");
@@ -65,14 +65,20 @@ function start() {
   run(launch, paths);
 }
 
+/** Where this build comes from. */
+function packagedCheckout() {
+  const { checkout } = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as { checkout?: unknown };
+  return typeof checkout === "string" ? checkout : undefined;
+}
+
 const packagedRevision = () => app.getVersion().split("+").at(-1)!;
 
 /** A copy elsewhere, as in a test, must never replace the installed app. */
 function updateSource(launch: Launch): UpdateSource | undefined {
   if (!app.isPackaged) return launch.updates;
   if (process.platform !== "darwin" || !app.getPath("exe").startsWith(`${installedApp}/`)) return undefined;
-  const { checkout } = JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")) as { checkout?: unknown };
-  return typeof checkout === "string" ? { checkout, revision: packagedRevision() } : undefined;
+  const checkout = packagedCheckout();
+  return checkout === undefined ? undefined : { checkout, revision: packagedRevision() };
 }
 
 function run(launch: Launch, paths: ProfilePaths) {

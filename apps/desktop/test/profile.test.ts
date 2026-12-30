@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { LaunchError, parseLaunch } from "../src/main/launch.ts";
 import { developmentProfileId, isProfileName, launchEnvironment } from "../../../tools/launch.ts";
-import { personalLaunch, prepareProfile } from "../src/main/profile.ts";
+import { packagedLaunch, personalLaunch, prepareProfile } from "../src/main/profile.ts";
 
 let parent: string;
 beforeEach(() => {
@@ -123,6 +123,21 @@ test("the installed app has one persistent profile that development launchers ca
   expect(prepareProfile(personalLaunch(parent).profile)).toEqual(paths);
   expect(() => prepareProfile({ ...daily.profile, kind: "development" })).toThrow(LaunchError);
   expect(() => parseLaunch(JSON.stringify({ ...daily, agents: undefined }))).toThrow(LaunchError);
+});
+
+test("a packaged build opens the personal profile only from Applications", () => {
+  const checkout = join(parent, "Feature Branch");
+  mkdirSync(checkout);
+  const launch = (executable: string) => packagedLaunch(parent, executable, checkout).profile;
+  expect(launch("/Applications/Octave.app/Contents/MacOS/Octave")).toEqual(personalLaunch(parent).profile);
+  for (const app of [join(checkout, "out/Octave.app"), "/Applications/Octave.app.old", "/Applications/Copies/Octave.app"]) {
+    const own = launch(join(app, "Contents/MacOS/Octave"));
+    const id = developmentProfileId(checkout, "packaged");
+    expect(own).toEqual({ id, kind: "development", root: join(parent, "Octave Development", "profiles", id) });
+    expect(prepareProfile(own).data).toBe(join(own.root, "data"));
+  }
+  // Not the one of `pnpm dev`, which can be open at the same time.
+  expect(launch("/tmp/Octave").id).not.toBe(developmentProfileId(checkout));
 });
 
 test("a hidden dev launcher owns its window but only a temporary launch owns its agents", () => {

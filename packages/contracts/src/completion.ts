@@ -124,6 +124,8 @@ export type CompletionCommand =
   /** The first choice, made beside a review. It keeps everything else of the settings. */
   | { type: "completion.choose-mode"; discussionId: string; mode: DeliveryMode }
   | { type: "completion.choose-target"; discussionId: string; targetRef: string }
+  | { type: "completion.snapshot"; discussionId: string }
+  | { type: "completion.snapshot-status"; discussionId: string }
   | { type: "completion.look"; discussionId: string }
   /** What the destination would get, or got. */
   | { type: "completion.files"; discussionId: string }
@@ -155,6 +157,8 @@ export type MessageProblem = "no-agent" | "backend-unavailable" | "drafting-unsu
 type NoCompletion = "unknown-implementation" | "not-applicable";
 
 export interface CompletionResults {
+  "completion.snapshot": { status: "snapshot"; path: string | null } | Refused<"unavailable" | "busy" | "edited" | "too-large" | "unsupported">;
+  "completion.snapshot-status": CompletionResults["completion.snapshot"];
   "delivery.save": Changed<"unknown-repository" | "unknown-branch">;
   "completion.choose-mode": Changed<"unknown-implementation">;
   "completion.choose-target": Changed<NoCompletion | "unknown-branch">;
@@ -186,6 +190,8 @@ export interface CompletionBridge {
   saveDelivery(repositoryId: string, delivery: RepositoryDelivery): Promise<CompletionResults["delivery.save"]>;
   chooseMode(discussionId: string, mode: DeliveryMode): Promise<CompletionResults["completion.choose-mode"]>;
   chooseTarget(discussionId: string, targetRef: string): Promise<CompletionResults["completion.choose-target"]>;
+  snapshot(discussionId: string): Promise<CompletionResults["completion.snapshot"]>;
+  snapshotStatus(discussionId: string): Promise<CompletionResults["completion.snapshot"]>;
   look(discussionId: string): Promise<CompletionResults["completion.look"]>;
   getFiles(discussionId: string): Promise<CompletionResults["completion.files"]>;
   getFile(discussionId: string, path: string): Promise<CompletionResults["completion.file"]>;
@@ -230,6 +236,8 @@ export function parseCompletionCommand(input: Record<string, unknown>, read: Com
     case "completion.choose-target":
       read.fields("discussionId", "targetRef");
       return { type: "completion.choose-target", discussionId: id("discussionId"), targetRef: ref(input["targetRef"]) };
+    case "completion.snapshot":
+    case "completion.snapshot-status":
     case "completion.look":
     case "completion.files":
     case "completion.check":

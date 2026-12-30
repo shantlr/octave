@@ -74,6 +74,20 @@ test("a profile from the first version upgrades and keeps its data", () => {
   again.close();
 });
 
+test("a database of main before the runners gets their tables", () => {
+  // Main had 59 migrations by then. A version means the same migrations on every branch only when new ones go after them.
+  expect(migrations[58]).toContain("ALTER TABLE agent_sessions ADD COLUMN inventory");
+  const before = new Store(path, migrations.slice(0, 59));
+  before.close();
+  const store = new Store(path);
+  expect(store.snapshot()).toMatchObject({ runners: [], runnerPreferences: [] });
+  store.close();
+  const database = new DatabaseSync(path);
+  expect(database.prepare("PRAGMA user_version").get()).toEqual({ user_version: migrations.length });
+  expect(database.prepare("SELECT count(*) AS count FROM sqlite_schema WHERE name IN ('discussion_runners', 'discussion_sources')").get()).toEqual({ count: 2 });
+  database.close();
+});
+
 test("only migrations that are new to a database run", () => {
   createStore().close();
   const next = [...migrations, "ALTER TABLE discussions ADD COLUMN remark TEXT"];

@@ -1,3 +1,6 @@
+.discussion-start [data-shortcut="E"] + .options { position-area: top; min-width: 212px; margin-block: 7px; }
+.discussion-start [data-shortcut="E"] + .options .heading { display: flex; justify-content: space-between; }
+.discussion-start [data-shortcut="E"] + .options [aria-selected=true] { color: var(--accent); }
 .dialog.discussion-start {
   width: 736px;
   max-width: calc(100vw - 28px);
@@ -24,6 +27,7 @@
 
   .writing { display: flex; flex: 1; flex-direction: column; container-type: inline-size; }
   section { padding: 20px 24px 12px; }
+  .runner-note { color: var(--sub); font-size: 13px; line-height: 1.45; }
   .mode-row { display: flex; align-items: center; gap: 8px; }
   .mode-row svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
   .mode-row > button { padding: 0; }
@@ -69,7 +73,12 @@
   .primary { margin-left: auto; height: auto; padding: 9px 10px; border-radius: 10px; white-space: nowrap; }
   .primary kbd { background: #ffffff20; padding: 2px 5px; color: white; font-size: 13px; letter-spacing: 1px; }
 
-  @container (max-width: 500px) { footer .select kbd { display: none; } }
+  footer [data-shortcut="E"] { max-width: 150px; gap: 5px; padding-inline: 6px; }
+  footer .select:is([data-shortcut="M"], [data-shortcut="L"]) kbd { display: none; }
+  footer:has(.starting-branch) .select kbd { display: none; }
+  @container (max-width: 500px) {
+    footer .select kbd, footer [data-shortcut="E"] span { display: none; }
+  }
   @container (max-width: 450px) {
     .mode-row [role=group] button { padding: 6px; }
     .mode-row svg { display: none; }

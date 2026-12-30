@@ -178,6 +178,7 @@ test("a problem stays below the project until it is dismissed, and leads on", as
     await choose(page, "Open folders in", "Zed");
     await expect(field(page, "Open folders in")).toHaveText("Zed");
     await page.keyboard.press("Escape");
+    await expect(page.locator("dialog")).toHaveCount(0);
     editors.remove("Zed");
     const before = editors.opened().length;
     await start("Zed");
@@ -281,6 +282,7 @@ test("an implementation opens its own worktree, also while its agent works", asy
     await expect(field(page, "Open folders in")).toHaveText("Zed");
     await choose(page, "Open folders in", "Zed");
     await page.keyboard.press("Escape");
+    await expect(page.locator("dialog")).toHaveCount(0);
     await expect(action).toHaveText("Open in Zed");
     editors.remove("Zed");
     editors.install("Visual Studio Code");

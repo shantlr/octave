@@ -13,7 +13,7 @@ export const closeKey = { key: "c" };
 export const send = { key: "Enter", mod: true };
 const modShift = (key: string) => ({ key, mod: true, shift: true });
 export const openIdeasKey = modShift("I");
-export const pickerKeys = ["M", "L"].map(modShift);
+export const pickerKeys = ["M", "L", "E"].map(modShift);
 /** The buttons in the header of a conversation. Goal takes the place of Brief. */
 export const paneKeys = { brief: modShift("B"), studio: modShift("S"), goal: modShift("G"), memory: modShift("K"), review: modShift("D"), terminal: modShift("T") };
 /** The buttons at the top of a review, while the focus is in it. There, they come before the picker with the same key. */

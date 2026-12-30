@@ -17,6 +17,7 @@ export interface MergeIntent {
 }
 
 export interface StoredCompletion extends MergeIntent {
+  gitStarted: number;
   status: Completion["status"] | "not-merged";
   issue: CompletionIssue | null;
   mergedAt: string | null;
@@ -37,7 +38,7 @@ type Progress = Pick<StoredCompletion, "status" | "issue" | "mergedAt" | "cleanu
 
 const columnOf: Record<keyof Progress, string> = { status: "status", issue: "issue", mergedAt: "merged_at", cleanup: "cleanup", cleanupIssue: "cleanup_issue" };
 const select = `SELECT id, implementation_id AS implementationId, kind, source_ref AS sourceRef, source, target_ref AS targetRef, target, result, tree, status, issue, merged_at AS mergedAt,
-  cleanup, cleanup_issue AS cleanupIssue FROM implementation_completions`;
+  cleanup, cleanup_issue AS cleanupIssue, git_started AS gitStarted FROM implementation_completions`;
 
 /** The merges of a profile and the settings for them. The connection belongs to the store of the core. */
 export class CompletionStore {
@@ -61,10 +62,15 @@ export class CompletionStore {
   add({ id, implementationId, kind, sourceRef, source, targetRef, target, result, tree }: MergeIntent, cleanup: CleanupState) {
     this.#database
       .prepare(
-        `INSERT INTO implementation_completions (id, implementation_id, kind, source_ref, source, target_ref, target, result, tree, created_at, status, cleanup)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'merging', ?)`,
+        `INSERT INTO implementation_completions (id, implementation_id, kind, source_ref, source, target_ref, target, result, tree, created_at, status, cleanup, git_started)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'merging', ?, 0)`,
       )
       .run(id, implementationId, kind, sourceRef, source, targetRef, target, result, tree, new Date().toISOString(), cleanup);
+  }
+
+  markGitStarted(id: string) {
+    const updated = this.#database.prepare("UPDATE implementation_completions SET git_started=1 WHERE id=? AND status='merging' AND git_started=0").run(id);
+    if (updated.changes !== 1) throw new Error("Merge intent is no longer pending");
   }
 
   update(id: string, changes: Partial<Progress>) {

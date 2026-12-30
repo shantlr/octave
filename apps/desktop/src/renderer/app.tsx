@@ -142,11 +142,11 @@ export function App() {
     setProblem("");
     setPanel({ type: "discussion", projectId });
   };
-  const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean) => {
+  const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean, runner: string) => {
     const { workspace: current, clearSubmitted, editDraft, holdDraft } = useWorkspaceStore.getState();
-    const unused = current ? await findUnused(current, projectId) : undefined;
+    const unused = current && runner === "local" ? await findUnused(current, projectId) : undefined;
     const discussionId = unused?.id ?? `discussion-${crypto.randomUUID()}`;
-    if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId)))) return false;
+    if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId, undefined, undefined, runner)))) return false;
     if (explicit && agent && !(await attempt(() => window.octave.chooseAgent(discussionId, agent)))) return false;
     if (prompt) {
       // Moved first, because the core removes the draft together with accepting the message. Afterwards, a sent prompt could come back as a draft.
@@ -468,7 +468,8 @@ function launchAgent(workspace: WorkspaceData, intent: LaunchIntent) {
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
 async function findUnused({ discussions, codeComments, designComments, ideas, designs, implementations, briefs, briefWork, decisions }: WorkspaceData, projectId: string) {
   const { runs, readDraft } = useWorkspaceStore.getState();
-  const candidates = discussions.filter(({ id, homeProjectId, closedAt, isTitleProvisional, agent, linkedProjectIds }) => {
+  const candidates = discussions.filter(({ id, homeProjectId, closedAt, isTitleProvisional, agent, linkedProjectIds, runnerId }) => {
+    if (runnerId) return false;
     if (homeProjectId !== projectId || closedAt !== null || !isTitleProvisional || agent || linkedProjectIds.length) return false;
     if (briefs[id]) return false;
     const belongsToDiscussion = (item: { discussionId: string }) => item.discussionId === id;

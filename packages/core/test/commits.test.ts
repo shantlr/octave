@@ -58,6 +58,7 @@ test("publishes only to the chosen remote and refuses a name taken since review"
   const api = open(root).commits;
   const second = join(folder, "second.git");
   git(root, "init", "--bare", second);
+  git(second, "config", "receive.autogc", "false");
   git(root, "remote", "add", "second", second);
   const request = { type: "commits.push", projectId: "p", repositoryId: "r", branch: "sidebar", tip: commits["keyboard"]!, remote: "second", review: null } as const;
   const plan = await api.handle(request);

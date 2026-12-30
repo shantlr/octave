@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { repositoryRoot } from "../../tools/launch.ts";
+import { giveOwnUuid } from "../../tools/executable-id.ts";
+import { developmentProfileId, repositoryRoot } from "../../tools/launch.ts";
 
 /**
- * Runs before the main file of the packaged app, which would otherwise open the personal profile. Everything the app keeps goes below `appData`, and
+ * Runs before the main file of the packaged app, which would otherwise open the profile of builds that are not installed. Everything the app keeps goes below `appData`, and
  * nothing appears on screen. Without a sure redirect, it ends before any code of Octave is loaded. The keychain is the one other thing it leaves alone.
  */
 const startFile = (appData: string) => `
@@ -38,6 +39,8 @@ export function copyPackagedApp(folder: string) {
   const description = JSON.parse(readFileSync(join(payload, "package.json"), "utf8")) as Record<string, unknown>;
   writeFileSync(join(payload, "package.json"), JSON.stringify({ ...description, main: "start-copy.js" }));
   writeFileSync(join(payload, "start-copy.js"), startFile(appData));
+  // Otherwise macOS could take this copy for the installed app.
+  giveOwnUuid(join(copy, "Contents", "MacOS", "Octave"), "local.octave.test");
   run("codesign", "--force", "--sign", "-", copy);
-  return { executable: join(copy, "Contents", "MacOS", "Octave"), profileRoot: join(appData, "Octave", "personal") };
+  return { executable: join(copy, "Contents", "MacOS", "Octave"), profileRoot: join(appData, "Octave Development", "profiles", developmentProfileId(repositoryRoot, "packaged")) };
 }

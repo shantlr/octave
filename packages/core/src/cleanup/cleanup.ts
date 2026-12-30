@@ -5,6 +5,7 @@ import type { MergedBranches } from "./merged-branches.ts";
 const hour = 3_600_000;
 
 interface Host {
+  snapshots?: (now: number, idle: () => boolean) => Promise<void>;
   archives: Archives;
   branches: MergedBranches;
   dropped: DroppedImplementations;
@@ -67,6 +68,7 @@ export class Cleanup {
     const deleted = { branches: 0, dropped: 0 };
     if (!mayGoOn()) return deleted;
     await archives.run();
+    if (mayGoOn()) await this.#host.snapshots?.(Date.now(), mayGoOn);
     if (mayGoOn()) deleted.branches = await branches.clean(Date.now(), mayGoOn);
     if (mayGoOn()) deleted.dropped = await dropped.clean(Date.now(), mayGoOn);
     return deleted;

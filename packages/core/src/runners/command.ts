@@ -1,0 +1,129 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import type { AccountProblem, RunnerAgent, RunnerSetupState } from "@octave/contracts";
+
+/** A confirmed setup failure. Transport loss and uncertain launches must remain retryable. */
+export class RunnerSetupError extends Error {}
+
+export class RunnerAccountError extends Error {
+  readonly problem: AccountProblem;
+  constructor(state: Exclude<RunnerSetupState, "verified">) {
+    super("Subscription check: " + state + ". Nothing was sent.");
+    this.problem = state === "signed-out" ? "account-signed-out" :
+      state === "other-account" ? "account-not-subscription" :
+      state === "signed-in" ? "account-unknown-kind" :
+      state === "timeout" ? "account-no-status" : "account-request-failed";
+  }
+}
+
+export interface Launch {
+  id: string;
+  session: string;
+  command: string;
+  setup?: boolean;
+}
+
+export interface Status {
+  tokens?: number;
+  neverStarted?: boolean;
+  state: "waiting" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  request?: string;
+  exitCode?: number | null;
+  events: { sequence: number; text: string; decision?: string }[];
+  calls?: { id: string; name: string; input: unknown }[];
+  version: string;
+}
+
+export type RemoteSide = { mode: string; oid: string; size: number; bytes?: string } | null;
+export interface RemoteListing {
+  head: string;
+  tree: string;
+  base: string;
+  files: { path: string; version: string; status: "new" | "changed" | "deleted"; original?: RemoteSide; current?: RemoteSide }[];
+}
+
+export interface DeliverySnapshot {
+  head: string;
+  base: string;
+  tree: string;
+  index: string;
+  files: string[];
+  mixed: boolean;
+}
+
+export type DeliveryRequest =
+  | { operation: "export" | "inspect" }
+  | { operation: "commit"; head: string; tree: string; index: string; author: { name: string; email: string }; message: string }
+  | { operation: "target"; head: string; target: string; pack: string }
+  | { operation: "remove"; head: string };
+
+export type DeliveryResponse = (DeliverySnapshot & { pack?: string }) | string | boolean | null;
+
+export type SnapshotFiles = [path: string, mode: "100644" | "100755" | "120000", base64: string][];
+
+export type SharedFiles = Record<string, string>;
+
+export interface CommandRunner {
+  handoff?(session: string, pages: string[]): Promise<boolean>;
+  reply?(id: string, call: string, response: { text: string; isError: boolean }): Promise<boolean>;
+  brainstorm?(session: string, change?: { expected: SharedFiles; next: SharedFiles }): Promise<SharedFiles | false>;
+  snapshot?(session: string): Promise<SnapshotFiles | "too-large" | "unsupported">;
+  delivery?(session: string, request: DeliveryRequest): Promise<DeliveryResponse>;
+  listing?(session: string, path?: string): Promise<RemoteListing>;
+  start(request: Launch): Promise<Status>;
+  startAgent?(request: { id: string; session: string; agent: RunnerAgent; prompt: string; conversation?: string;
+    tools?: { name: string; description: string; inputSchema: Record<string, unknown> }[];
+    implementation?: boolean; brainstorm?: boolean; resume?: boolean; model?: string | null; effort?: string | null }): Promise<Status>;
+  status(id: string, after?: number): Promise<Status | null>;
+  cancel(id: string): Promise<Status>;
+}
+
+function empty(state: Status["state"]): Status {
+  return { state, version: "local", events: [] };
+}
+
+export class LocalCommands implements CommandRunner {
+  readonly #runs = new Map<string, { status: Status; child?: ChildProcess }>();
+  readonly #cwd: string;
+
+  constructor(cwd: string) {
+    this.#cwd = cwd;
+  }
+
+  async start({ id, command }: Launch) {
+    const existing = this.#runs.get(id);
+    if (existing) return structuredClone(existing.status);
+    const status = empty("running");
+    const child = spawn("/bin/sh", ["-c", command], { cwd: this.#cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    this.#runs.set(id, { child, status });
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.setEncoding("utf8").on("data", (text: string) => {
+        status.events.push({ sequence: status.events.length + 1, text });
+      });
+    }
+    child.once("error", () => { status.state = "failed"; });
+    child.once("close", (code) => {
+      if (status.state === "running") status.state = code === 0 ? "completed" : "failed";
+      this.#runs.set(id, { status });
+    });
+    return structuredClone(status);
+  }
+
+  async status(id: string, after = 0) {
+    const run = this.#runs.get(id);
+    return run ? { ...run.status, events: structuredClone(run.status.events.slice(after)) } : null;
+  }
+
+  async cancel(id: string) {
+    const run = this.#runs.get(id);
+    if (!run) this.#runs.set(id, { status: empty("cancelled") });
+    else if (run.status.state === "running" && run.child?.pid) {
+      try {
+        process.kill(-run.child.pid, "SIGKILL");
+        run.status.state = "cancelled";
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    }
+    return structuredClone(this.#runs.get(id)!.status);
+  }
+}

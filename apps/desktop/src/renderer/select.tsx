@@ -20,6 +20,7 @@ export interface SelectGroup {
 
 /** A button only as wide as its text. The label is read aloud and shown as a tooltip. */
 interface CompactTrigger {
+  showHeading?: boolean;
   icon?: ReactNode;
   /** Takes the place of the name of the chosen option. */
   text?: string;
@@ -214,6 +215,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
         // Keeps the focus on the button.
         onMouseDown={(event) => event.preventDefault()}
       >
+        {compact?.showHeading && <div role="presentation" className="heading">{label} {hint && <kbd>{hint}</kbd>}</div>}
         {entries.map((entry, index) =>
           "options" in entry ? (
             <div key={`group-${index}`} role="group" aria-labelledby={`${id}-group-${index}`}>

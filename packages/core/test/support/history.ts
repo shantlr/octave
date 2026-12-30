@@ -57,6 +57,8 @@ export function createHistory(root: string, remote: string) {
   git(root, "reset", "--quiet", "--hard");
   mkdirSync(remote, { recursive: true });
   git(remote, "init", "--quiet", "--bare", "--initial-branch=main");
+  // A push would start maintenance here in the background, still writing when the test deletes the folder. The settings of `git` do not reach this side.
+  git(remote, "config", "receive.autogc", "false");
   git(root, "remote", "add", "origin", remote);
   git(root, "push", "--quiet", "origin", `${known["merge"]}:refs/heads/main`);
   git(root, "update-ref", "refs/remotes/origin/main", known["merge"]!);

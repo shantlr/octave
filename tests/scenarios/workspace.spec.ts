@@ -514,7 +514,7 @@ test("Settings uses the room of a large window, and keeps every section and its 
   const sidebar = dialog.getByRole("navigation", { name: "Settings" });
   const content = dialog.locator(".settings-page");
   const close = dialog.getByRole("button", { name: "Close", exact: true });
-  const sections = ["Agents", "Projects", "Memory", "Notifications", "Storage", "Updates"];
+  const sections = ["Agents", "Runners", "Projects", "Memory", "Notifications", "Storage", "Updates"];
   await expect(sidebar.getByRole("button")).toHaveCount(sections.length);
 
   // Layout sizes, because the dialog is still scaled while it fades in.

@@ -1,6 +1,16 @@
 import { expect, test } from "vitest";
 import { InvalidCommandError, maxDesignLength, maxMessageLength, maxNoteLength, parseCommand } from "../src/index.ts";
 
+test("runner installation accepts only named prerequisites and keeps terminal input separate", () => {
+  const request = { type: "runner.setup", id: "host", session: "setup", agent: "system", action: "install" };
+  const install = { ...request, packages: ["python3", "git", "npm"] };
+  expect(parseCommand(install)).toEqual(install);
+  for (const invalid of [request, { ...install, packages: ["other"] }, { ...install, input: "yes" },
+    { ...install, agent: "codex" }, { ...request, action: "login" }]) {
+    expect(() => parseCommand(invalid)).toThrow(InvalidCommandError);
+  }
+});
+
 test("valid commands pass unchanged", () => {
   const commands = [
     { type: "workspace.get" },

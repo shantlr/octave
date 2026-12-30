@@ -8,6 +8,7 @@ import { RightPane } from "../right-pane.tsx";
 import { Select } from "../select.tsx";
 import { useSlow } from "../use-slow.ts";
 import { FileTree } from "./file-tree.tsx";
+import { LocalSnapshot } from "./local-snapshot.tsx";
 import { useNotes } from "./notes.tsx";
 import { OpenFile } from "./open-file.tsx";
 import { nameBase, repositoryProblems, viewNames } from "./review-text.ts";
@@ -89,6 +90,9 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   })));
   const states = useCommentStates(discussionId, look?.changes, review.comments);
   const preview = completion.look?.status === "open" ? completion.look.preview : undefined;
+  const runnerId = useWorkspaceStore(state => state.workspace?.discussions.find(d => d.id === discussionId)?.runnerId);
+  const runner = useWorkspaceStore(state => state.workspace?.runners?.find(r => r.id === runnerId));
+  const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(i => i.discussionId === discussionId));
   const changes = look?.changes;
   const head = isTurn ? undefined : changes && (changes.head?.slice(0, 7) ?? "no commit yet") +
     (changes.base ? ` · ${isStarted ? "compared with" : isResult ? "into" : "since"} ${nameBase(changes.base)}` : "");
@@ -127,6 +131,10 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   return (
     <div ref={root} className="review">
       {header}
+      {runnerId && implementation?.branch && !isTurn && <LocalSnapshot key={discussionId} discussionId={discussionId}
+        runner={runner?.name ?? "Remote runner"} branch={implementation.branch}
+        count={preview?.uncommitted?.count} merged={implementation.completion?.status === "merged"}
+        disabled={isStopped || !!implementation.completion || review.discussion.isClosed} />}
       {head && !preview && <span className="head">{changes?.branch ?? "no branch"} · {head}</span>}
       {preview && <CompletionBar discussionId={discussionId} head={head} preview={preview} source={source} disabled={isStopped} onSource={navigation.chooseSource} onReport={setReport} onChanged={completion.lookNow} />}
       <span className="report" role="status">

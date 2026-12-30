@@ -63,11 +63,13 @@ interface ModelFieldsProps {
   others?: OtherChoice[];
   none?: string;
   disabled?: boolean;
+  /** Rows below, such as where the agent runs. */
+  children?: ReactNode;
   onChange: (agent: AgentSelection) => void;
 }
 
 /** The same as rows of a form. */
-export function ModelFields({ label, hint, catalog, pins, value, others, none, disabled = false, onChange }: ModelFieldsProps) {
+export function ModelFields({ label, hint, catalog, pins, value, others, none, disabled = false, children, onChange }: ModelFieldsProps) {
   const control = useRef<HTMLDivElement>(null);
   const noAgents = explainNoAgents(catalog);
   // The row says what is ready before its list is opened.
@@ -94,6 +96,7 @@ export function ModelFields({ label, hint, catalog, pins, value, others, none, d
       </div>
       {noAgents && <p className="no-agents" role="status">{noAgents}</p>}
       {value && <ThinkingLevel catalog={catalog} agent={value} disabled={disabled} onChange={(thinkingId) => onChange({ ...value, thinkingId })} />}
+      {children}
     </div>
   );
 }

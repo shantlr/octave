@@ -37,7 +37,7 @@ export function useLaunchRepository(workspace: WorkspaceData, projectIds: string
   return { repositories, repository, look, base, planned, shared, lookAgain, ...branches, refreshing, launch, hasChosenStart: chosen?.start !== undefined, isChanged: chosenIds.size > 0 || choices.size > 0, setChosenId, choose };
 }
 
-export function LaunchRepositoryFields({ choice, projectId, brief = false }: { brief?: boolean; choice: ReturnType<typeof useLaunchRepository>; projectId: string }) {
+export function LaunchRepositoryFields({ choice, projectId, brief = false, remote = false }: { remote?: boolean; brief?: boolean; choice: ReturnType<typeof useLaunchRepository>; projectId: string }) {
   const { repositories, repository, look, base, planned, shared, branch, targets, target, setChosenId, choose } = choice;
   return (
     <>
@@ -104,7 +104,9 @@ export function LaunchRepositoryFields({ choice, projectId, brief = false }: { b
           onChange={(ref) => choose({ destination: ref })}
         />
       )}
-      {brief && repository && base && (branch || planned?.isShared) && <p className="launch-note">{describeEdits(base.editedFiles, repository.name)}</p>}
+      {brief && repository && base && (branch || planned?.isShared) && <p className="launch-note">{remote ?
+        "The runner receives the selected commit and its history. Setup, edits and tests run there. Local edits stay on this Mac." :
+        describeEdits(base.editedFiles, repository.name)}</p>}
     </>
   );
 }

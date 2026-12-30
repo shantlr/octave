@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { buildDesktop } from "./build.ts";
+import { giveOwnUuid } from "./executable-id.ts";
 import { electronPath, repositoryRoot } from "./launch.ts";
 
 if (process.platform !== "darwin") throw new Error("Build the macOS app on a Mac.");
@@ -20,6 +21,7 @@ try {
   for (const [key, value] of Object.entries({
     CFBundleExecutable: "Octave", CFBundleName: "Octave", CFBundleDisplayName: "Octave",
     CFBundleIdentifier: "local.octave.desktop",
+    NSLocalNetworkUsageDescription: "Octave uses SSH to connect to runners you choose on your local network.",
   })) run("plutil", "-replace", key, "-string", value, join(contents, "Info.plist"));
   rmSync(join(resources, "default_app.asar"));
   const icons = join(staging, "Octave.iconset");
@@ -40,8 +42,10 @@ try {
   const modules = join(payload, "node_modules");
   run("cp", "-Rc", join(deploy, "node_modules"), modules);
   chmodSync(join(modules, "node-pty/prebuilds", "darwin-" + process.arch, "spawn-helper"), 0o755);
+  giveOwnUuid(join(contents, "MacOS/Octave"), "local.octave.desktop");
   run("codesign", "--force", "--sign", "-", app);
   run("codesign", "--verify", app);
+  run("plutil", "-type", "NSLocalNetworkUsageDescription", "-expect", "string", "-s", join(contents, "Info.plist"));
   const destination = join(out, "Octave.app");
   rmSync(destination, { recursive: true, force: true });
   renameSync(app, destination);

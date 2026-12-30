@@ -1,3 +1,4 @@
+import { DiscussionLaunches } from "./runners/discussions.ts";
 import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -55,7 +56,8 @@ const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, dis
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
   text || coalesce((SELECT group_concat(chunk.text, '' ORDER BY chunk.position) FROM entry_chunks AS chunk WHERE chunk.entry_id = entries.id), '') AS text`;
 
-const discussionColumns = `id, title, title_is_provisional AS isTitleProvisional, home_project_id AS homeProjectId, closed_at AS closedAt, agent, note, focus AS focusJson, question_notes AS notesJson`;
+const discussionColumns = `id, title, title_is_provisional AS isTitleProvisional, home_project_id AS homeProjectId, closed_at AS closedAt, agent, note, focus AS focusJson, question_notes AS notesJson,
+  (SELECT runner FROM discussion_runners WHERE discussion=discussions.id) AS runnerId`;
 const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS sourceEntryId, text, rationale, status`;
 
 const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, start_offset AS start, end_offset AS "end", quote, place, places, text, is_question AS isQuestion`;
@@ -79,6 +81,7 @@ export const historyPageSize = 30;
 export class Store {
   readonly #database: DatabaseSync;
   readonly images: TranscriptImages;
+  readonly launches: DiscussionLaunches;
   readonly briefs: BriefStore;
   readonly ideas: IdeaStore;
   readonly designs: DesignStore;
@@ -119,6 +122,7 @@ export class Store {
       throw error;
     }
     this.images = new TranscriptImages(this.#database, path);
+    this.launches = new DiscussionLaunches(this.#database);
     this.briefs = new BriefStore(this.#database);
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
@@ -642,7 +646,8 @@ export class Store {
     return this.#all(
       `SELECT s.provider_session_id AS sessionId, r.id AS runId, r.started_ms AS started, r.finished_ms AS finished
        FROM runs r JOIN agent_sessions s ON r.session_id = s.id
-       WHERE r.discussion_id = ? AND s.backend_id = 'codex' AND s.provider_session_id IS NOT NULL`,
+       WHERE r.discussion_id = ? AND s.backend_id = 'codex' AND s.provider_session_id IS NOT NULL
+         AND s.provider_session_id NOT LIKE 'remote:%'`,
       discussionId,
     ) as { sessionId: string; runId: string; started: number | null; finished: number | null }[];
   }
@@ -903,6 +908,8 @@ export class Store {
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       commitDetailsWidth: commits?.width ?? null,
       defaultAgent: this.defaultAgent(),
+      runners: this.launches.machines(),
+      runnerPreferences: this.launches.preferences(),
       pinnedModels: this.pinnedModels(),
       phoneSizes: this.designs.phoneSizes(),
       cleanupTiming: this.cleanup.timing(),
@@ -927,12 +934,13 @@ export class Store {
   #discussions(where = "", ...values: SQLInputValue[]) {
     const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as DiscussionRow[];
     const links = Map.groupBy(this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId, research FROM discussion_links ORDER BY rowid`) as { discussionId: string; projectId: string; research: number }[], ({ discussionId }) => discussionId);
-    return rows.map(({ note, focusJson, notesJson, ...row }): Discussion => {
+    return rows.map(({ note, focusJson, notesJson, runnerId, ...row }): Discussion => {
       const linked = links.get(row.id) ?? [];
       const researchProjectIds = linked.filter(({ research }) => research).map(({ projectId }) => projectId);
       return {
         ...row, ...readOr<Pick<Discussion, "questionNotes">>(notesJson, (questionNotes) => ({ questionNotes })), ...readOr<Pick<Discussion, "focus">>(focusJson, (focus) => ({ focus })), isTitleProvisional: Boolean(row.isTitleProvisional), agent: readOr<AgentSelection>(row.agent) ?? null,
         linkedProjectIds: linked.map(({ projectId }) => projectId),
+        ...(runnerId && { runnerId }),
         ...(researchProjectIds.length && { researchProjectIds }),
         ...(note !== null && { note }),
       };

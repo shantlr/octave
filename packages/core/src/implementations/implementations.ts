@@ -1,4 +1,6 @@
 import { setupSuggestions } from "./setup-suggestions.ts";
+import { MissingSource, type DiscussionRunners } from "../runners/discussions.ts";
+import { RunnerAccountError, RunnerSetupError } from "../runners/command.ts";
 import { isAncestor } from "../completion/merge-git.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -7,6 +9,7 @@ import {
   branchNameOf,
   choicesFor,
   findSelectionProblem,
+  effectiveRunner,
   isPreparing,
   resolveAgent,
   type AgentCatalog,
@@ -49,6 +52,7 @@ export type ImplementationWorkspace =
 type LaunchCommand = Extract<ImplementationCommand, { type: "implementation.launch" }>;
 
 interface Host {
+  remote?: DiscussionRunners | undefined;
   runner?: (discussionId: string) => Promise<void> | undefined;
   store: Store;
   record: RecordDiagnostic;
@@ -124,6 +128,13 @@ export class Implementations {
     this.#settleInterrupted();
     if (this.#worktrees) this.#recoverAll(this.#worktrees);
     this.#begun.resolve();
+    // A runner prepares its own checkout, so this only waits until the rest of the start is done.
+    void this.#begun.promise.then(() => {
+      if (this.#isClosed) return;
+      for (const item of this.#host.store.implementations.all()) {
+        if (isPreparing(item) && this.#host.store.launches.implementation(item.discussionId)) this.#work(item.id);
+      }
+    });
   }
 
   /** Resolves when this checkout was looked at after the start. Until then, nobody may work in it. */
@@ -136,13 +147,13 @@ export class Implementations {
     return command.type === "implementation.launch" ? this.#launch(command) : this.#decide(command.implementationId, command.choice);
   }
 
+  async ownBranches(path: string) {
+    if (!this.#worktrees) return undefined;
+    return this.#host.store.implementations.branchRefs(await this.#worktrees.repositoryIdFor(path));
+  }
+
   branches(path: string) {
-    return listBranches(path, async () => {
-      // Without checkout storage we can still show the starting branches, but cannot verify ownership.
-      if (!this.#worktrees) return undefined;
-      const id = await this.#worktrees.repositoryIdFor(path);
-      return this.#host.store.implementations.branchRefs(id);
-    });
+    return listBranches(path, () => this.ownBranches(path));
   }
 
   async read(command: ImplementationReadCommand): Promise<ImplementationResults[ImplementationReadCommand["type"]]> {
@@ -164,6 +175,7 @@ export class Implementations {
   async resolve(discussionId: string): Promise<ImplementationWorkspace> {
     const implementation = this.#host.store.implementations.findByDiscussion(discussionId);
     if (!implementation) return { status: "unavailable", reason: "not-an-implementation" };
+    if (this.#host.store.launches.implementation(discussionId)) return blocked({ code: "remote", message: "This checkout is on the remote runner." });
     const key = keyOf(implementation);
     if (!this.#worktrees) return blocked(this.#storageIssue ?? noStorage);
     if (!key || implementation.branch === null) return { status: "unavailable", reason: "not-prepared" };
@@ -295,11 +307,15 @@ export class Implementations {
     const { store, catalog } = this.#host;
     const known = store.implementations.findByLaunch(request.launchId);
     if (known) return JSON.stringify(known.request) === JSON.stringify(request) ? { status: "accepted", discussionId: known.discussionId, duplicate: true } : { status: "rejected", reason: "launch-conflict" };
-    if (!this.#worktrees) return { status: "rejected", reason: "storage-unavailable" };
 
     const { source, selection } = request;
     const repository = store.review.repositories().find(({ id }) => id === request.repositoryId);
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
+    const runner = effectiveRunner(store.launches.preferences(), repository.projectId, "implementation", request.runner);
+    if (runner === "local" && !this.#worktrees) return { status: "rejected", reason: "storage-unavailable" };
+    if (runner !== "local" && (!this.#host.remote || !store.launches.machines().some(m => m.id === runner && m.enabled))) {
+      return { status: "rejected", reason: "runner-unavailable" };
+    }
     let scope: ImplementationScope;
     if (source.type === "brief") {
       const revision = store.briefs.findRevision(source.revisionId);
@@ -335,6 +351,7 @@ export class Implementations {
     const examined = this.#examineLaunch(request);
     if ("status" in examined) return examined;
     const { repository, scope } = examined;
+    const runner = effectiveRunner(store.launches.preferences(), repository.projectId, "implementation", request.runner);
     const { source, selection } = request;
     const planningDiscussionId = source.type === "brief" ? store.briefs.findRevision(source.revisionId)!.discussionId : source.discussionId;
     const plan = source.type === "brief" && store.briefs.find(planningDiscussionId!)?.plan;
@@ -343,6 +360,10 @@ export class Implementations {
     const discussion: Discussion = { id: `discussion-${randomUUID()}`, title: scope.title, isTitleProvisional: false, homeProjectId: repository.projectId, linkedProjectIds: [], closedAt: null, agent: selection };
     change(() => {
       const created = store.createDiscussion(discussion, planningDiscussionId === null ? "first" : "last");
+      if (runner !== "local") {
+        discussion.runnerId = runner;
+        store.launches.bindImplementation(discussion.id, runner, repository.path, request.base);
+      }
       store.setDiscussionAgent(discussion.id, selection);
       store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: (scope.type === "brief" ? store.findProject(repository.projectId)?.setupCommand ?? request.setupCommand : request.setupCommand) || null, base: request.base, targetRef: request.targetRef ?? null });
       if (prompt) store.clearSubmittedPrompt(prompt);
@@ -372,10 +393,12 @@ export class Implementations {
     if (!choicesFor(implementation).includes(choice) || (this.#jobs.has(id) && choice !== "stop-setup")) return { status: "rejected", reason: "not-applicable" };
     switch (choice) {
       case "stop-setup":
+        this.#host.store.launches.stopSetup(implementation.discussionId);
         this.#setups.get(id)?.stop();
         break;
       case "retry-setup":
-        this.#save(id, { setupState: "waiting", setupExitCode: null, setupOutput: "" });
+        this.#save(id, { setupState: "waiting", setupExitCode: null, setupOutput: "" },
+          () => this.#host.store.launches.retrySetup(implementation.discussionId));
         this.#work(id);
         break;
       case "skip-setup":
@@ -383,7 +406,8 @@ export class Implementations {
         this.#work(id);
         break;
       case "accept-base":
-        this.#save(id, { base: implementation.issue!.base! });
+        this.#save(id, { base: implementation.issue!.base! },
+          () => this.#host.store.launches.updateRevision(implementation.discussionId, implementation.issue!.base!));
         this.#work(id);
         break;
       case "end-processes":
@@ -409,6 +433,8 @@ export class Implementations {
   }
 
   async #goOn(id: string, resolution: Resolution | undefined) {
+    const remote = this.#host.store.launches.implementation(this.#find(id).discussionId);
+    if (remote) return this.#prepareRemote(id, remote);
     const { status, setup } = this.#find(id);
     // A new checkout has only what was committed, so the setup belongs to it again. Until then, no agent gets it.
     const needsSetup = resolution === "recreate" && setup.state === "done";
@@ -430,6 +456,92 @@ export class Implementations {
     this.#start(id);
   }
 
+  async #prepareRemote(id: string, remote: { runner: string; session: string; attempt: string }) {
+    const { store, remote: runners } = this.#host;
+    const item = this.#find(id);
+    const { discussionId, repositoryPath, base, baseRef, setupCommand, setup } = item;
+    if (!runners) throw new Blocked({ code: "runner-unavailable", message: "Reconnect the original runner." });
+    if (item.status === "started") return;
+    if (setup.state !== "running") this.#save(id, { status: "preparing", issue: null });
+    if (!item.branch) {
+      await this.#checkPrerequisites(item);
+      const current = await commitOfBranch(repositoryPath, baseRef);
+      if (current !== undefined && current !== base) throw new Blocked(movedBase(baseRef, base, current));
+    }
+    const { runner, session, attempt } = remote;
+    let prepared = setup.state === "running";
+    let cursor = 0;
+    let output = "";
+    while (true) {
+      this.#requireOpen();
+      try {
+        if (!prepared) {
+          await runners.prepare(runner, item.agent, "", session, { path: repositoryPath, revision: base, implementation: true });
+          this.#save(id, { branch: "octave/" + session });
+          prepared = true;
+        }
+        const host = await runners.resolve(runner);
+        if (!setupCommand || this.#find(id).setup.state === "done" || setup.state === "skipped") {
+          const mockups = approvedMockup(store, item.scope);
+          if (mockups) {
+            const pages = mockups.map(page => page.html);
+            const exported = pages.length > 0 && pages.every((page): page is string => !!page) &&
+              await host.handoff?.(session, pages);
+            this.#requireOpen();
+            this.#save(id, { mockupExported: exported ? 1 : 0 });
+          }
+          break;
+        }
+        this.#requireOpen();
+        if (this.#find(id).setup.state === "waiting") this.#save(id, { status: "setting-up", setupState: "running" });
+        let result = await host.status(attempt, cursor);
+        this.#requireOpen();
+        const saved = store.launches.implementation(discussionId)!;
+        if (!result && saved.confirmed) {
+          return this.#save(id, { status: "setup-uncertain", setupState: "uncertain" });
+        }
+        if (saved.stopping) {
+          if (!result || result.state === "running") await host.cancel(attempt);
+          result = await host.status(attempt, cursor);
+        } else if (!result) {
+          result = await host.start({ id: attempt, session, command: setupCommand, setup: true });
+        }
+        this.#requireOpen();
+        if (result) {
+          if (!saved.confirmed) store.launches.confirmSetup(discussionId, attempt);
+          for (const event of result.events) {
+            if (event.sequence !== cursor + 1) throw Error("Incomplete setup output");
+            output = (output + event.text).slice(-8000);
+            cursor++;
+          }
+          if (result.state === "completed") {
+            this.#save(id, { setupState: "done", setupOutput: output, setupExitCode: 0 });
+            continue;
+          }
+          if (result.state !== "running") {
+            const uncertain = result.state === "interrupted";
+            return this.#save(id, { status: uncertain ? "setup-uncertain" : "setup-failed",
+              setupState: uncertain ? "uncertain" : "failed", setupOutput: output, setupExitCode: result.exitCode ?? null });
+          }
+          if (result.events.length) this.#save(id, { setupOutput: output });
+        }
+      } catch (error) {
+        this.#requireOpen();
+        if (error instanceof RunnerSetupError && !store.launches.implementation(discussionId)?.confirmed) {
+          throw new Blocked({ code: "remote-setup", message: error.message });
+        }
+        if (error instanceof RunnerAccountError || error instanceof MissingSource) {
+          throw new Blocked({ code: "remote-setup", message: error instanceof RunnerAccountError ?
+            "Check the agent subscription in Settings → Runners and retry." : "Check the selected repository and starting commit." });
+        }
+        await sleep(runners.pollMs ?? 4000);
+      }
+      await sleep(runners.pollMs ?? 800);
+    }
+    this.#requireOpen();
+    this.#start(id);
+  }
+
   /** Makes the checkout, or finds out whether the one that is there can be used. */
   async #checkOut(id: string, resolution: Resolution | undefined, onUnchanged: () => void): Promise<WorktreeBinding> {
     const worktrees = this.#worktrees;
@@ -438,6 +550,19 @@ export class Implementations {
     if (this.#left.has(id)) throw new Blocked(processesLeft);
     const implementation = this.#find(id);
     const { repositoryPath: location, baseRef, base } = implementation;
+    await this.#checkPrerequisites(implementation);
+    let key = keyOf(implementation);
+    if (!key) {
+      const repositoryId = await worktrees.repositoryIdFor(location);
+      this.#save(id, { worktreeRepositoryId: repositoryId });
+      key = { repositoryId, implementationId: id };
+    }
+
+    return this.#prepareLocal(worktrees, key, location, baseRef, base, resolution, onUnchanged);
+  }
+
+  async #checkPrerequisites(implementation: StoredImplementation) {
+    const { repositoryPath: location, base, id } = implementation;
     const source = implementation.planningDiscussionId;
     const plan = source && this.#host.store.briefs.find(source)?.plan;
     if (plan && implementation.status !== "started") {
@@ -448,13 +573,11 @@ export class Implementations {
         }
       }
     }
-    let key = keyOf(implementation);
-    if (!key) {
-      const repositoryId = await worktrees.repositoryIdFor(location);
-      this.#save(id, { worktreeRepositoryId: repositoryId });
-      key = { repositoryId, implementationId: id };
-    }
+  }
 
+  async #prepareLocal(worktrees: Worktrees, key: ImplementationKey, location: string, baseRef: string, base: string,
+    resolution: Resolution | undefined, onUnchanged: () => void) {
+    const id = key.implementationId;
     let inspection = await this.#recover(worktrees, key, resolution, onUnchanged);
     if (!inspection) {
       // The branch can have moved since it was on screen.
@@ -620,6 +743,7 @@ export class Implementations {
     const { store } = this.#host;
     for (const implementation of store.implementations.all()) {
       const { id, status, setup, issue } = implementation;
+      if (store.launches.implementation(implementation.discussionId)) continue;
       // Those programs were ours, and the records of the checkouts know whether something is still inside.
       if (issue?.code === processesLeft.code) store.implementations.update(id, { issue: null, ...(status === "blocked" && { status: "interrupted" }) });
       if (setup.state === "running") store.implementations.update(id, { setupState: "uncertain", status: "setup-uncertain" });
@@ -677,9 +801,10 @@ export class Implementations {
     return { type: "implementation.changed", implementation: toView(this.#host.store.implementations.find(id)!) };
   }
 
-  #save(id: string, changes: Partial<Progress>) {
+  #save(id: string, changes: Partial<Progress>, alongside?: () => void) {
     this.#requireOpen();
     this.#host.change(() => {
+      alongside?.();
       this.#host.store.implementations.update(id, changes);
       return [this.#changed(id)];
     });
