@@ -6,14 +6,15 @@ import { repositoryProblems } from "./review-text.ts";
 
 export type RepositoryChoice = Pick<ProjectRepository, "path" | "name"> & Partial<Pick<ProjectRepository, "id" | "delivery">>;
 
-/** The local checkouts of a project. Nothing is saved here. The form around it does that. */
+/** The local checkouts of a new project. Nothing is saved here. The form around it does that. */
 export function RepositoriesField({ repositories, onChange }: { repositories: RepositoryChoice[]; onChange: (repositories: RepositoryChoice[]) => void }) {
   const [problem, setProblem] = useState("");
   const [isChoosing, setIsChoosing] = useState(false);
   const add = async () => {
     setProblem("");
     setIsChoosing(true);
-    const result = await window.octave.review.chooseRepository().catch(() => ({ status: "rejected", reason: "failed" }) as const);
+    // Without a path, the system dialog opens where the person last browsed.
+    const result = await window.octave.review.chooseRepository("~/").catch(() => ({ status: "rejected", reason: "failed" }) as const);
     setIsChoosing(false);
     if (result.status === "rejected") setProblem(repositoryProblems[result.reason]);
     else if (result.status === "found" && repositories.some(({ path }) => path === result.path)) setProblem("This repository is in the list already.");

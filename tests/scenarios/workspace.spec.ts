@@ -2389,6 +2389,64 @@ test.describe("New project page", () => {
     await octave.quit();
   });
 
+  test("the folder picker starts in the home folder, and other pickers keep their start", async ({ lab }) => {
+    const octave = await lab.open("new-project-picker");
+    const { page } = octave;
+    const { form, plus, projects } = parts(octave);
+    const before = await projects.allTextContents();
+    const home = await octave.app.evaluate(({ app }) => app.getPath("home"));
+    /** Answers the next dialog with this folder, or cancels it, and returns where the dialog started. */
+    const startOf = async (folder: string | undefined, open: () => Promise<void>) => {
+      await octave.app.evaluate(({ dialog }, picked) => {
+        const state = globalThis as unknown as { pickerOptions?: object };
+        delete state.pickerOptions;
+        dialog.showOpenDialog = (...args: object[]) => {
+          state.pickerOptions = args.at(-1)!;
+          return Promise.resolve({ canceled: picked === undefined, filePaths: picked === undefined ? [] : [picked] });
+        };
+      }, folder);
+      await open();
+      const options = () => octave.app.evaluate(() => (globalThis as unknown as { pickerOptions?: { defaultPath?: string } }).pickerOptions);
+      await expect.poll(options).toBeDefined();
+      return (await options())!.defaultPath;
+    };
+
+    await plus.click();
+    const add = form.getByRole("button", { name: "Add repository…" });
+    const remove = form.getByRole("button", { name: /^Remove repository/ });
+    expect(await startOf(undefined, () => add.click())).toBe(home);
+    await expect(add).toBeEnabled();
+    await expect(remove).toHaveCount(0);
+    const problem = form.getByRole("region", { name: "Repositories" }).getByRole("alert");
+    await expect(problem).toHaveCount(0);
+    expect(await projects.allTextContents()).toEqual(before);
+
+    expect(await startOf(lab.root, () => add.click())).toBe(home);
+    await expect(problem).toContainText("not a Git working tree");
+    await expect(remove).toHaveCount(0);
+
+    // A folder was picked elsewhere, and the next dialog still starts at home.
+    const path = createRepository(join(lab.root, "jetty"), { "README.md": "# Jetty\n" });
+    expect(await startOf(path, () => add.click())).toBe(home);
+    await expect(form.getByRole("button", { name: "Remove repository jetty" })).toBeVisible();
+    expect(await startOf(undefined, () => add.click())).toBe(home);
+    await expect(remove).toHaveCount(1);
+    await octave.screenshot("new-project-picker");
+
+    await page.getByRole("button", { name: "Octave", exact: true }).click();
+    const settings = page.getByRole("form", { name: "Project settings" });
+    const addPath = settings.getByRole("button", { name: "Add repository", exact: true });
+    expect(await startOf(path, () => addPath.click())).toBeUndefined();
+    const field = settings.getByLabel("Repository path");
+    await expect(field).toHaveValue(path);
+    expect(await startOf(undefined, () => settings.getByRole("button", { name: "Browse…" }).click())).toBe(path);
+    await expect(field).toBeEnabled();
+    await field.fill("~/work/example");
+    expect(await startOf(undefined, () => field.press("Enter"))).toBe(join(home, "work/example"));
+    await expect(field).toHaveValue(path);
+    await octave.quit();
+  });
+
   test("a failed save keeps what was entered, also after leaving, and a retry creates one project", async ({ lab }) => {
     const octave = await lab.open("new-project-failure");
     const { form, name, plus, cancel, create, projects } = parts(octave);
