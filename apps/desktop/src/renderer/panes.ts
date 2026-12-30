@@ -14,7 +14,7 @@ export interface ReadyBrief {
   revisionId: string;
   number: number;
 }
-type Pane = { type: Exclude<TogglePane, "terminal"> } | { type: "terminal"; /** The repository in which a command was started, so it needs no shell. */ commandIn?: string } | { type: "file"; target: string; image?: ImageTarget | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief };
+type Pane = { type: Exclude<TogglePane, "terminal"> } | { type: "terminal"; /** The repository in which a command was started, so it needs no shell. */ commandIn?: string } | { type: "file"; target: string; image?: ImageTarget | undefined; /** Picked in the tree, when the target is a folder. */ selected?: string | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief };
 type OpenPane = Pane & {
   /** It slides out, and counts as closed. */
   isLeaving?: true;
@@ -58,6 +58,11 @@ export function useDiscussionPanes() {
     close: (discussionId: string) => setOpen((current) => {
       const pane = current[discussionId];
       return pane && !pane.isLeaving ? { ...current, [discussionId]: { ...pane, isLeaving: true } } : current;
+    }),
+    /** The target stays the folder. */
+    selectFile: (discussionId: string, selected: string | undefined) => setOpen((current) => {
+      const pane = current[discussionId];
+      return pane?.type === "file" ? { ...current, [discussionId]: { ...pane, selected } } : current;
     }),
     /** It has slid out. Does nothing when something else took its place. */
     gone: (discussionId: string) => setOpen((current) => (current[discussionId]?.isLeaving ? { ...current, [discussionId]: undefined } : current)),

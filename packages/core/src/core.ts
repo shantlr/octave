@@ -569,6 +569,9 @@ export class Core {
       case "commit-details.resize":
         this.#store.saveCommitDetailsWidth(command.width);
         return null;
+      case "file-pane.resize":
+        this.#store.saveFilePaneWidth(command.part, command.width);
+        return null;
       case "history.get": {
         const { discussionId, before } = command;
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };

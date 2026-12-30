@@ -1,7 +1,7 @@
-import { realpath, readdir, stat } from "node:fs/promises";
+import { lstat, realpath, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { isRepositoryPath, type ProjectRepository, type ReviewResults } from "@octave/contracts";
+import { isRepositoryPath, type FileContent, type ProjectRepository, type ReviewResults } from "@octave/contracts";
 import { brainstormPath } from "../designs/workspace.ts";
 import { verifyRepository } from "./git.ts";
 import { describeContent, maxImageBytes, type SourceReader, WorkingTree } from "./files.ts";
@@ -9,6 +9,8 @@ import { describeContent, maxImageBytes, type SourceReader, WorkingTree } from "
 const generated = ".codex/generated_images";
 const sessionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const picture = /^[\w-]+\.(?:png|webp|jpe?g)$/i;
+
+const absent = { type: "absent" } as const;
 
 interface CodexRun {
   sessionId: string;
@@ -42,22 +44,67 @@ export async function generatedImages(runs: CodexRun[], home = homedir()): Promi
   return paths;
 }
 
-export async function previewBrainstorm(projects: string, discussion: { homeProjectId: string; id: string }, path: string, source?: SourceReader) {
-  const absent = { type: "absent" } as const;
-  const root = await realpath(dirname(projects)).catch(() => undefined);
-  if (!root) return absent;
-  const parts = brainstormPath(projects, discussion.homeProjectId, discussion.id);
-  if (!parts) return absent;
-  const workspace = join(...parts);
-  const prefix = join(root, workspace) + "/";
-  const file = path.startsWith(prefix) ? path.slice(prefix.length) : path.replace(/^\.\//, "");
-  if (!isRepositoryPath(file)) return absent;
-  // Include the workspace itself in the reader's checks for redirected directories.
-  return read(root, join(workspace, file), true, source);
+/** The own folder of a Brainstorm. It is named from the root, so that a redirected folder on the way is noticed. */
+export interface Workspace {
+  root: string;
+  folder: string;
 }
 
-export async function previewFile(path: string, repositories: Pick<ProjectRepository, "path" | "name">[], sessions: string[], home = homedir(), signal?: AbortSignal, source?: SourceReader): Promise<ReviewResults["review.preview"]> {
-  const absent = { type: "absent" } as const;
+export async function findWorkspace(projects: string, discussion: { homeProjectId: string; id: string }): Promise<Workspace | undefined> {
+  const root = await realpath(dirname(projects)).catch(() => undefined);
+  const parts = brainstormPath(projects, discussion.homeProjectId, discussion.id);
+  return root && parts ? { root, folder: join(...parts) } : undefined;
+}
+
+/** Below the root of the workspace. Undefined for a path that leads out of it. */
+export function pathInWorkspace({ root, folder }: Workspace, path: string) {
+  const top = join(root, folder);
+  if (path === top || path === ".") return folder;
+  const file = path.startsWith(top + "/") ? path.slice(top.length + 1) : path.replace(/^\.\//, "");
+  return isRepositoryPath(file) ? join(folder, file) : undefined;
+}
+
+export async function previewBrainstorm(workspace: Workspace, path: string, source?: SourceReader): Promise<FileContent> {
+  const file = pathInWorkspace(workspace, path);
+  // Include the workspace itself in the reader's checks for redirected directories.
+  return file === undefined ? absent : read(workspace.root, file, true, source);
+}
+
+export type RepositoryPlace = Pick<ProjectRepository, "path" | "name">;
+
+/** Asks `look` about each place that a path can mean. The path can also start with the name of its repository. */
+export async function findInRepositories<Found>(path: string, repositories: RepositoryPlace[], look: (repository: string, file: string) => Promise<Found | undefined>, signal?: AbortSignal): Promise<Found | "ambiguous" | undefined> {
+  const absolute = path.startsWith("/");
+  const relative = path === "." ? "" : path.replace(/^\.\//, "");
+  async function lookup(qualified: boolean) {
+    let found: Found | undefined;
+    for (const { path: root, name } of repositories) {
+      const start = absolute ? root : qualified ? name : undefined;
+      if (start !== undefined && relative !== start && !relative.startsWith(start + "/")) continue;
+      const file = start === undefined ? relative : relative.slice(start.length + 1);
+      if (file !== "" && !isRepositoryPath(file)) continue;
+      // Git is only asked about a repository that has something there.
+      if (await isMissing(join(root, file))) continue;
+      try {
+        await verifyRepository(root, signal);
+      } catch {
+        continue;
+      }
+      const next = await look(root, file);
+      if (next === undefined) continue;
+      if (found !== undefined) return "ambiguous" as const;
+      found = next;
+    }
+    return found;
+  }
+  // A folder inside a checkout may have the same name as the checkout itself.
+  const direct = await lookup(false);
+  return direct === undefined && !absolute && !path.startsWith("./") ? lookup(true) : direct;
+}
+
+const isMissing = (path: string) => lstat(path).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT" || error.code === "ENOTDIR");
+
+export async function previewFile(path: string, repositories: RepositoryPlace[], sessions: string[], home = homedir(), signal?: AbortSignal, source?: SourceReader): Promise<ReviewResults["review.preview"]> {
   const prefix = join(home, generated) + "/";
   if (path.startsWith(prefix)) {
     const [id, name, extra] = path.slice(prefix.length).split("/");
@@ -65,35 +112,14 @@ export async function previewFile(path: string, repositories: Pick<ProjectReposi
     const image = await read(home, path.slice(home.length + 1), false, source, true);
     return image.type === "image" ? image : absent;
   }
-
-  const relative = path.replace(/^\.\//, "");
-  const absolute = path.startsWith("/");
-  const candidates = repositories.filter((repo) => !absolute || path.startsWith(repo.path + "/"));
-  async function lookup(qualified: boolean) {
-    let found: ReviewResults["review.preview"] = absent;
-    for (const repo of candidates) {
-      if (qualified && !relative.startsWith(repo.name + "/")) continue;
-      const file = absolute ? path.slice(repo.path.length + 1) : qualified ? relative.slice(repo.name.length + 1) : relative;
-      if (!isRepositoryPath(file)) continue;
-      try {
-        await verifyRepository(repo.path, signal);
-      } catch {
-        continue;
-      }
-      const content = await read(repo.path, file, false, source);
-      if (content.type === "absent") continue;
-      if (found.type !== "absent") return { type: "ambiguous" } as const;
-      found = content;
-    }
-    return found;
-  }
-
-  // A folder inside a checkout may have the same name as the checkout itself.
-  const direct = await lookup(false);
-  return direct.type === "absent" && !absolute && !path.startsWith("./") && isRepositoryPath(relative) ? lookup(true) : direct;
+  const found = await findInRepositories(path, repositories, async (root, file) => {
+    const content = file === "" ? absent : await read(root, file, false, source);
+    return content.type === "absent" ? undefined : content;
+  }, signal);
+  return found === "ambiguous" ? { type: "ambiguous" } : (found ?? absent);
 }
 
-async function read(root: string, path: string, privateWorkspace = false, source?: SourceReader, imageOnly = false) {
+async function read(root: string, path: string, privateWorkspace = false, source?: SourceReader, imageOnly = false): Promise<FileContent> {
   const file = await new WorkingTree(root, 40, new Map()).read(path, { ...(source && { source, imageOnly }), withBytes: true, maxBytes: maxImageBytes, privateWorkspace });
   return file.type === "file" ? describeContent(file.mode, file.size, file.bytes).content : file;
 }

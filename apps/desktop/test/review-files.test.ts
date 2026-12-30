@@ -1,6 +1,7 @@
 import type { ChangedFile } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { levelsOf, reviewFiles } from "../src/renderer/review/review-files.ts";
+import { levelsOf } from "../src/renderer/file-tree/tree.ts";
+import { reviewFiles } from "../src/renderer/review/review-files.ts";
 
 const changed = (path: string, oldPath: string | null = null): ChangedFile => ({
   path, oldPath, status: oldPath ? "renamed" : "changed", version: "v1", viewed: "no",

@@ -40,7 +40,7 @@ function explain(error: unknown): WorkingFile {
 }
 
 /** Whether a link is among the folders that lead to the file. Behind it could be any place on this computer. */
-async function isBehindLink(root: string, path: string) {
+export async function isBehindLink(root: string, path: string) {
   let folder = root;
   for (const part of path.split("/").slice(0, -1)) {
     folder = join(folder, part);

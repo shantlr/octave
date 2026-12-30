@@ -2,7 +2,7 @@ import { DiscussionLaunches } from "./runners/discussions.ts";
 import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { isLive, sidebarWidths, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { filePaneWidths, isLive, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -777,6 +777,15 @@ export class Store {
     this.#run(`INSERT INTO commit_settings (only_row, details_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET details_width = excluded.details_width`, width);
   }
 
+  saveFilePaneWidth(part: FilePanePart, width: number) {
+    this.#run(`INSERT INTO file_pane_widths (part, width) VALUES (?, ?) ON CONFLICT (part) DO UPDATE SET width = excluded.width`, part, width);
+  }
+
+  #filePaneWidths(): WorkspaceSnapshot["filePaneWidths"] {
+    const rows = this.#all(`SELECT part, width FROM file_pane_widths`) as { part: FilePanePart; width: number }[];
+    return { pane: null, tree: filePaneWidths.tree.initial, ...Object.fromEntries(rows.map(({ part, width }) => [part, width])) };
+  }
+
   defaultAgent(): AgentDefault {
     const row = this.#get(`SELECT default_agent AS agent FROM workspace_settings`) as { agent: string | null } | undefined;
     return parseJson<AgentSelection>(row?.agent ?? null);
@@ -907,6 +916,7 @@ export class Store {
       ...(orders.length && { sidebarOrders: Object.fromEntries(orders.flatMap(({ id, sidebar_order }) => { const order = readSidebarOrder(sidebar_order); return order ? [[id, order]] : []; })) }),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       commitDetailsWidth: commits?.width ?? null,
+      filePaneWidths: this.#filePaneWidths(),
       defaultAgent: this.defaultAgent(),
       runners: this.launches.machines(),
       runnerPreferences: this.launches.preferences(),

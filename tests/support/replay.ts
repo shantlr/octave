@@ -7,8 +7,8 @@ import { writeMarkdownRecordings } from "./markdown.ts";
 type Window = { octave: OctaveBridge };
 
 /** Agent diagnostics, with Claude Code answering from recordings with made-up text. No process, network or subscription is involved. */
-export async function openReplay(lab: Lab, profile: string, reply?: string) {
-  const octave = await lab.open(profile, { agents: { mode: "replay", recordings: writeMarkdownRecordings(join(lab.root, "recordings"), reply) } });
+export async function openReplay(lab: Lab, profile: string, reply?: string, options: { home?: string } = {}) {
+  const octave = await lab.open(profile, { ...options, agents: { mode: "replay", recordings: writeMarkdownRecordings(join(lab.root, "recordings"), reply) } });
   await octave.row("Octave", "Agent diagnostics").click();
   // This only starts the check. An agent chosen before it ends cannot get a message yet.
   await octave.page.evaluate(() => (globalThis as unknown as Window).octave.refreshCatalog());

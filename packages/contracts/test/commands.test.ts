@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { InvalidCommandError, maxDesignLength, maxMessageLength, maxNoteLength, parseCommand } from "../src/index.ts";
+import { InvalidCommandError, maxDesignLength, maxMessageLength, maxNoteLength, parseCommand, pathPattern } from "../src/index.ts";
 
 test("runner installation accepts only named prerequisites and keeps terminal input separate", () => {
   const request = { type: "runner.setup", id: "host", session: "setup", agent: "system", action: "install" };
@@ -105,6 +105,11 @@ test.each([
   { type: "sidebar.resize", width: 199 },
   { type: "sidebar.resize", width: 250.5 },
   { type: "commit-details.resize", width: 241 },
+  { type: "file-pane.resize", part: "pane", width: 279 },
+  { type: "file-pane.resize", part: "tree", width: 481 },
+  { type: "file-pane.resize", part: "other", width: 300 },
+  { type: "review.locate", discussionId: "d", path: "" },
+  { type: "review.folder", discussionId: "d", path: "a\0b" },
   { type: "commit-details.resize", width: 1201 },
   { type: "commit-details.resize", width: 300.5 },
   { type: "idea.save", ideaId: "i", projectId: "p", text: "x" },
@@ -144,4 +149,13 @@ test("only a check that the user asked for leaves out a recent one", () => {
 test("a window says what its first screen shows", () => {
   for (const shows of ["workspace", "error"]) expect(parseCommand({ type: "window.ready", shows })).toEqual({ type: "window.ready", shows });
   for (const command of [{ type: "window.ready" }, { type: "window.ready", shows: "nothing" }, { type: "window.ready", shows: "workspace", more: 1 }]) expect(() => parseCommand(command)).toThrow(InvalidCommandError);
+});
+
+test("paths in prose start at the home folder or the root where they are written so", () => {
+  const paths = (text: string) => [...text.matchAll(pathPattern)].map(([path]) => path);
+  expect(paths("Saved to ~/Downloads/backup.sql and /tmp/a.log, see ./src/a.ts:4.")).toEqual(["~/Downloads/backup.sql", "/tmp/a.log", "./src/a.ts:4"]);
+  expect(paths("I changed total.test.ts:3 and src/app.config.json.")).toEqual(["total.test.ts:3", "src/app.config.json"]);
+  expect(paths("Use version 1.2.3 of www.example.com.")).toEqual([]);
+  // Never a part that means another place.
+  expect(paths("old~/Downloads/backup.sql")).toEqual([]);
 });

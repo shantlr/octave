@@ -3,7 +3,7 @@ import { upsert } from "./upsert.ts";
 import { applyIdeasChange, type IdeasPlace } from "./ideas/ideas-state.ts";
 import { applyBriefChange } from "./handoff/brief-state.ts";
 import { applyDesignsChange } from "./studio/studio-state.ts";
-import { returnToDraft, type Brief, type HistoryPage, type WorkspaceEvent, type WorkspaceSnapshot } from "@octave/contracts";
+import { returnToDraft, type Brief, type FilePanePart, type HistoryPage, type WorkspaceEvent, type WorkspaceSnapshot } from "@octave/contracts";
 
 export type ProjectPlace = { projectId: string; tab: "Settings" | "Knowledge" | "History" | "Git" };
 
@@ -50,6 +50,7 @@ export type Action =
   | { type: "selected"; discussionId: string }
   | { type: "project-opened"; place: ProjectPlace }
   | { type: "commit-details-resized"; width: number }
+  | { type: "file-pane-resized"; part: FilePanePart; width: number }
   | { type: "ideas-opened"; place: IdeasPlace }
   | { type: "ideas-closed" }
   | { type: "new-project-opened" }
@@ -141,6 +142,8 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
     case "commit-details-resized":
       // The page of each project starts anew, and the next one begins with this width.
       return state.workspace ? { ...state, workspace: { ...state.workspace, commitDetailsWidth: action.width } } : state;
+    case "file-pane-resized":
+      return state.workspace ? { ...state, workspace: { ...state.workspace, filePaneWidths: { ...state.workspace.filePaneWidths, [action.part]: action.width } } } : state;
     case "ideas-opened":
       return { ...state, projectAt: undefined, ideasAt: action.place, newProjectVisit: undefined, awaitedId: undefined };
     case "ideas-closed":

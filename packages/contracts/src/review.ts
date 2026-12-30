@@ -110,6 +110,29 @@ export interface ImplementationTurn extends LineCounts {
   files: number;
 }
 
+/** How a path in a reply is to be understood on this Mac. The content is not read for it. */
+export type PathPlace =
+  | {
+      status: "found";
+      kind: "file" | "folder";
+      /** From the top of the disk. */
+      path: string;
+      /** The same, with `~` for the home folder. */
+      shown: string;
+      /** Neither in a repository of the discussion nor in its own folder. */
+      isOutside: boolean;
+    }
+  | { status: "missing" }
+  /** Several repositories have it. */
+  | { status: "ambiguous" }
+  /** The discussion runs on another machine, so nothing on this Mac is meant. */
+  | { status: "remote" };
+
+/** What is directly in a folder, by name. */
+export type FolderContents =
+  | { status: "loaded"; files: string[]; folders: string[]; /** Entries beyond the limit. */ omitted: number }
+  | { status: "unavailable"; reason: "missing" | "no-permission" | "behind-link" };
+
 export type FileProblem = "no-permission" | "behind-link" | "special-file" | "repository" | "missing-object" | "unreadable-name" | "changing";
 
 export type FileContent =
@@ -174,6 +197,8 @@ export type ImageRequest = "inline" | "open" | "retry";
 
 export type ReviewReadCommand =
   | { type: "review.preview"; discussionId: string; path: string; entryId?: string; image?: ImageRequest }
+  | { type: "review.locate"; discussionId: string; path: string }
+  | { type: "review.folder"; discussionId: string; path: string }
   | { type: "review.generated"; discussionId: string }
   /** With `runId`, only what that turn of an implementation changed. */
   | { type: "review.files"; discussionId: string; repositoryId: string; runId?: string }
@@ -197,7 +222,9 @@ export interface ReviewResults {
   "review.resize": null;
   "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent"> | { status: "recovered" };
   "code-comment.remove": Accepted<"unknown-discussion">;
-  "review.preview": FileContent | { type: "ambiguous" } | { type: "temporary-missing" };
+  "review.preview": FileContent | { type: "ambiguous" } | { type: "temporary-missing" } | { type: "remote" };
+  "review.locate": PathPlace;
+  "review.folder": FolderContents;
   "review.generated": { path: string; runId: string | null }[];
   "review.files": { status: "loaded"; listingId?: string; changes: RepositoryChanges } | { status: "rejected"; reason: "unknown-repository" | "unknown-turn" | RepositoryProblem };
   /** `not-changed`: it is like the original, or not there at all. */
@@ -214,7 +241,12 @@ export interface ReviewBridge {
   saveRepositories(projectId: string, paths: string[]): Promise<ReviewResults["repositories.save"]>;
   get(discussionId: string): Promise<ReviewResults["review.get"]>;
   choose(discussionId: string, repositoryId: string, view: ReviewView, path: string | null): Promise<ReviewResults["review.choose"]>;
+  /** Without `image`, this is for a path that the person opened, and also reads files outside the project. */
   preview(discussionId: string, path: string, entryId?: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]>;
+  /** Looks where a path leads, without reading what is there. */
+  locate(discussionId: string, path: string): Promise<PathPlace>;
+  /** One level of a folder in the project. */
+  folder(discussionId: string, path: string): Promise<FolderContents>;
   generated(discussionId: string): Promise<ReviewResults["review.generated"]>;
   getFiles(discussionId: string, repositoryId: string, runId?: string): Promise<ReviewResults["review.files"]>;
   getFile(discussionId: string, repositoryId: string, path: string, listingId?: string, runId?: string): Promise<ReviewResults["review.file"]>;
@@ -232,7 +264,7 @@ const maxPathLength = 4096;
 const maxRepositories = 100;
 
 const storedCommands: readonly string[] = ["repositories.save", "review.get", "review.choose", "review.mark-viewed", "review.resize", "code-comment.save", "code-comment.remove"] satisfies ReviewCommand["type"][];
-const readCommands: readonly string[] = ["review.generated", "review.preview", "review.files", "review.file", "review.check", "repository.inspect"] satisfies (ReviewReadCommand | InspectCommand)["type"][];
+const readCommands: readonly string[] = ["review.generated", "review.preview", "review.locate", "review.folder", "review.files", "review.file", "review.check", "repository.inspect"] satisfies (ReviewReadCommand | InspectCommand)["type"][];
 
 export function isReviewCommand<Command extends { type: string }>(command: Command): command is Extract<Command, ReviewCommand> {
   return storedCommands.includes(command.type);
@@ -324,10 +356,12 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
       read.fields("discussionId", "path", "entryId", "image");
       const image = input["image"];
       if (image !== undefined && image !== "inline" && image !== "open" && image !== "retry") return read.refuse("Invalid image request");
-      const path = input["path"];
-      if (typeof path !== "string" || !path || path.length > maxPathLength || path.includes("\0")) return read.refuse("Invalid path");
-      return { type: "review.preview", discussionId: id("discussionId"), path, ...(image && { image }), ...("entryId" in input && { entryId: id("entryId") }) };
+      return { type: "review.preview", discussionId: id("discussionId"), path: parseDiskPath(input["path"], read), ...(image && { image }), ...("entryId" in input && { entryId: id("entryId") }) };
     }
+    case "review.locate":
+    case "review.folder":
+      read.fields("discussionId", "path");
+      return { type: input["type"], discussionId: id("discussionId"), path: parseDiskPath(input["path"], read) };
     case "review.generated":
     case "review.get":
     case "review.check":
@@ -374,6 +408,11 @@ function parsePath(value: unknown, read: CommandReader) {
   return typeof value === "string" && isRepositoryPath(value) ? value : read.refuse("Invalid path");
 }
 
+/** As an agent wrote it, so it can lead anywhere. */
+function parseDiskPath(value: unknown, read: CommandReader) {
+  return typeof value === "string" && value !== "" && value.length <= maxPathLength && !value.includes("\0") ? value : read.refuse("Invalid path");
+}
+
 function parseCodeComment(value: unknown, read: CommandReader, flag: (value: unknown, name: string) => boolean): CodeComment {
   const input = read.object(value, "id", "discussionId", "repositoryId", "repositoryName", "path", "side", "start", "end", "excerpt", "revision", "text", "isAdded");
   const revision = read.object(input["revision"], "head", "version", "base");
@@ -399,4 +438,4 @@ function parseCodeComment(value: unknown, read: CommandReader, flag: (value: unk
 }
 
 /** Local file references recognised in prose and inline code. */
-export const pathPattern = /(?<![\w/.:])(?:\.?\/)?(?:[\w@.-]+\/)*[\w-]+\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|swift|kt|cpp|h|c|css|scss|html|vue|svelte|mdx?|txt|json|ya?ml|toml|xml|sh|sql|log|csv|pdf|png|jpe?g|gif|webp|svg|avif|ico|bmp)(?:(?:#L|:)\d+(?:C\d+|:\d+|[-–]L?\d+)?)?(?![\w/-])/gi;
+export const pathPattern = /(?<![\w/.:])(?<!~(?=\/))(?:[.~]?\/)?(?:[\w@.-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|swift|kt|cpp|h|c|css|scss|html|vue|svelte|mdx?|txt|json|ya?ml|toml|xml|sh|sql|log|csv|pdf|png|jpe?g|gif|webp|svg|avif|ico|bmp)(?:(?:#L|:)\d+(?:C\d+|:\d+|[-–]L?\d+)?)?(?![\w/-])/gi;

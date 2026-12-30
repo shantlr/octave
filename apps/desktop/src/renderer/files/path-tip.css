@@ -1,0 +1,11 @@
+/* Not a popover: while one is open, it takes every shortcut of the window, and this one only follows the pointer. */
+.path-tip { position: fixed; top: 0; left: 0; z-index: 20; width: max-content; max-width: min(430px, 100vw - 24px); padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); box-shadow: 0 4px 16px #22244a24; font-size: 12px; line-height: 1.55; transition: opacity 120ms; }
+@starting-style { .path-tip { opacity: 0; } }
+.path-tip .where { overflow-wrap: anywhere; user-select: text; }
+.path-tip .where span { color: var(--sub); }
+.path-tip .where b { font-weight: 600; }
+.path-tip .hint { margin-top: 3px; color: var(--sub); }
+.path-tip .actions { display: flex; align-items: center; gap: 4px; margin: 7px -5px -3px; }
+.path-tip button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; font-weight: 550; }
+.path-tip button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.path-tip kbd { margin-left: 4px; color: var(--sub); }

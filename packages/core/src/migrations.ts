@@ -447,6 +447,10 @@ export const migrations: readonly string[] = [
    DROP TABLE prompt_drafts;
    ALTER TABLE new_prompt_drafts RENAME TO prompt_drafts;
    CREATE UNIQUE INDEX one_prompt_per_place ON prompt_drafts (project_id, type, ifnull(discussion_id, ''));`,
+  `CREATE TABLE file_pane_widths (
+     part TEXT PRIMARY KEY CHECK (part IN ('pane', 'tree')),
+     width INTEGER NOT NULL
+   ) STRICT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

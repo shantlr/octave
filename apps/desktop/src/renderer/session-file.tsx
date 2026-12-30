@@ -3,26 +3,38 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "./controls.tsx";
 
 export function Download({ file }: { file: SessionFile }) {
+  return <FileActions file={file} canDownload />;
+}
+
+/** What a person can do with a file that is open. Both buttons report in one place. */
+export function FileActions({ file, canReveal = false, canDownload = false }: { file: SessionFile; canReveal?: boolean; canDownload?: boolean }) {
   const name = file.type === "attachment.load" ? file.name : file.path.split("/").at(-1);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  async function save() {
+  async function run(action: "download" | "reveal", failure: string) {
     setStatus("");
     setBusy(true);
     try {
-      const result = await window.octave.sessionFile(file, "download");
+      const result = await window.octave.sessionFile(file, action);
       setStatus("error" in result ? result.error : "saved" in result && result.saved ? "Saved" : "");
     } catch {
-      setStatus("Could not save this file.");
+      setStatus(failure);
     } finally {
       setBusy(false);
     }
   }
   return <>
     {status && <span className="download-status" role="status">{status}</span>}
-    <button className="download" type="button" aria-label={`Download ${name}`} title={`Download ${name}`} disabled={busy} onClick={() => void save()}>
-      <Icon name="download" />
-    </button>
+    {canReveal && (
+      <button className="download" type="button" aria-label="Show in Finder" title="Show in Finder" disabled={busy} onClick={() => void run("reveal", "Finder could not be opened.")}>
+        <Icon name="folder" />
+      </button>
+    )}
+    {canDownload && (
+      <button className="download" type="button" aria-label={`Download ${name}`} title={`Download ${name}`} disabled={busy} onClick={() => void run("download", "Could not save this file.")}>
+        <Icon name="download" />
+      </button>
+    )}
   </>;
 }
 

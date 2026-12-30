@@ -1,0 +1,51 @@
+/*
+ * A tree of files beside the content of one. The review and the file pane share it.
+ * Whoever has the pane sets `--tree-over: 1` while that is too narrow for both.
+ */
+.tree-split { flex: 1; min-height: 0; display: flex; position: relative; overflow: clip; }
+/* Slides out as a whole, so its rows keep their width. What is beside it takes the place at the same pace. */
+.tree-split > .tree-slot { --slot: calc(min(var(--tree-width), 60%) + 1px); flex: none; width: var(--slot); display: flex; transition: margin-left 250ms var(--ease-out), transform 250ms var(--ease-out), visibility 250ms; }
+.tree-split > .tree-slot[data-open="false"] { margin-left: calc(-1 * var(--slot)); visibility: hidden; }
+.tree-slot > .divider::after { inset-inline: -5px; }
+.tree-slot > .tree-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--side); }
+.tree-slot .tree { container-type: inline-size; flex: 1; min-height: 0; overflow: hidden auto; padding: 6px; }
+/* A row never gets wider than the pane. The first three levels keep their step. Deeper ones share what is left beside --content, the place for the start of a name and its statuses. */
+.tree-slot .tree > ul { --content: 160px; --step: clamp(10px, 5cqi, 14px); --deep-step: clamp(0px, (100cqi - var(--content) - 3 * var(--step)) / max(1, var(--levels) - 3), var(--step)); --gap: clamp(4px, 2.4cqi, 7px); --row: 27px; }
+.tree-slot .tree ul { --indent: calc(min(var(--depth), 3) * var(--step) + max(0, var(--depth) - 3) * var(--deep-step)); }
+.tree-slot .tree button { width: 100%; height: var(--row); display: flex; align-items: center; gap: var(--gap); padding: 0 6px 0 calc(6px + var(--indent)); border-radius: 5px; text-align: left; font-size: 13px; }
+.tree-slot .tree .folder:hover, .tree-slot .file-row:hover .file[aria-current="false"] { background: var(--bubble); }
+.tree-slot .tree button:focus-visible { outline-offset: -2px; }
+.tree-slot .folder { color: #454962; font-weight: 550; }
+.tree-slot .folder small { margin-left: auto; padding-right: 2px; font-weight: 400; color: var(--sub); }
+.tree-slot .folder span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-slot .folder svg:first-child { color: var(--sub); transition: transform 180ms ease-out; }
+.tree-slot .folder[aria-expanded="false"] svg:first-child { transform: rotate(-90deg); }
+.tree-slot .folder svg + svg { width: 13px; color: #8187a3; transition: width 160ms ease-out, opacity 120ms, margin-right 160ms ease-out; }
+@container (max-width: 200px) {
+  .tree-slot .folder svg + svg { width: 0; opacity: 0; margin-right: calc(-1 * var(--gap)); }
+}
+.tree-slot .folder-files { position: relative; display: grid; grid-template: 1fr / minmax(0, 1fr); transition: grid-template-rows 200ms var(--ease-out), opacity 160ms, visibility 200ms; }
+.tree-slot .folder-files[data-open="false"] { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.tree-slot .folder-files::before { content: ""; position: absolute; inset: 0 auto 0 calc(12px + var(--indent)); border-left: 1px solid #dedfec; pointer-events: none; }
+/* Lines this close together would run through the icons. */
+.tree-slot .folder-files[data-deep="true"]::before { border-left-width: clamp(0px, (var(--deep-step) - 9px) * 99, 1px); }
+.tree-slot .folder-files > ul { min-height: 0; overflow: clip; }
+/* The browser skips the rows that are out of view. Each change of the width would otherwise lay out every file. */
+.tree-slot .file-row { position: relative; content-visibility: auto; contain-intrinsic-block-size: var(--row); }
+.tree-slot .tree .file { padding-left: calc(5px + var(--indent)); font-size: 12px; }
+.tree-slot .file-row .file > svg { color: #9397ad; }
+.tree-slot .file-row .file[aria-current="true"] > svg { color: inherit; }
+@media (hover: none) {
+  .tree-slot .tree > ul { --row: 32px; }
+}
+.tree-slot .file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-slot .tree .folder[data-active="true"], .tree-slot .file[aria-current="true"] { background: var(--selected); color: var(--accent); font-weight: 570; }
+@container (max-width: 200px) {
+  .tree-slot .tree > ul { --content: 112px; }
+}
+.tree-pane > .omitted { margin: 0; padding: 10px 16px; font-size: 12px; color: var(--sub); border-top: 1px solid var(--line); }
+@container style(--tree-over: 1) {
+  .tree-split > .tree-slot { position: absolute; inset: 0 auto 0 0; z-index: 3; --slot: min(calc(var(--tree-width) + 1px), 85%); box-shadow: 12px 0 32px #20213918; }
+  /* The shadow goes along, or it would still lie over the content. */
+  .tree-split > .tree-slot[data-open="false"] { margin-left: 0; transform: translateX(calc(-100% - 48px)); }
+}

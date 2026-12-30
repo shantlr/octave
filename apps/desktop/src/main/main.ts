@@ -428,10 +428,13 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (command.type === "repository.choose") return chooseRepository(command.defaultPath);
     if (!core) throw new Error("The core has not started");
     if (command.type === "workspace.get") launchWatch?.progress("workspace");
-    if (command.type === "session.file") return sessionFile(core, paths.data, command.file, command.action, async name => {
-      const options = { defaultPath: join(app.getPath("downloads"), name) };
-      const result = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
-      return result.canceled ? undefined : result.filePath;
+    if (command.type === "session.file") return sessionFile(core, paths.data, command.file, command.action, {
+      pick: async (name) => {
+        const options = { defaultPath: join(app.getPath("downloads"), name) };
+        const result = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
+        return result.canceled ? undefined : result.filePath;
+      },
+      reveal: (path) => shell.showItemInFolder(path),
     });
     if (command.type === "image.export") {
       // Save the bytes being displayed, even if the agent has replaced the file.

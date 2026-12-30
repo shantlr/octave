@@ -272,7 +272,7 @@ test("a profile from before reviews keeps everything", () => {
   store.close();
 });
 
-test("previews existing Brainstorm files only inside the current discussion", async () => {
+test("relative paths of a Brainstorm never leave its own folder", async () => {
   const discussions = join(folder, "projects", octaveProject, "discussions");
   const workspace = join(discussions, diagnostics, "workspace");
   const other = join(discussions, "other", "workspace");
@@ -292,8 +292,9 @@ test("previews existing Brainstorm files only inside the current discussion", as
     symlinkSync(secret, join(workspace, "link.md"));
     linkSync(secret, join(workspace, "hard.md"));
     symlinkSync(other, join(workspace, "redirect"));
-    for (const path of [secret, "../../other/workspace/private.md", workspace + "/../../other/workspace/private.md", "link.md", "hard.md"]) {
+    for (const path of ["../../other/workspace/private.md", "link.md", "hard.md"]) {
       expect(await preview(path)).toEqual({ type: "absent" });
+      expect(await octave.core.review.read({ type: "review.locate", discussionId: diagnostics, path })).toEqual({ status: "missing" });
     }
     expect(await preview("redirect/private.md")).toMatchObject({ type: "unavailable" });
     renameSync(workspace, workspace + "-old");
@@ -315,20 +316,20 @@ test("previews resolve unchanged files within the discussion and refuse ambiguou
     const source = (path: string) => octave.core.review.source(diagnostics, path);
     expect(await source("a.ts")).toEqual({ error: expect.stringContaining("Several") });
     expect(await source("app/a.ts")).toMatchObject({ path: join(one, "a.ts") });
+    expect(await source(join(folder, "app/../site/a.ts"))).toMatchObject({ path: join(two, "a.ts") });
     for (const path of [".git/config", "../site/a.ts", "missing.txt"]) expect(await source(path)).toHaveProperty("error");
     expect(await preview("app/a.ts")).toEqual({ type: "text", text: "a\n" });
     expect(await preview(join(two, "a.ts"))).toEqual({ type: "text", text: "other" });
-    for (const path of ["../site/a.ts", ".git/config", join(folder, "octave.db"), one + "/../site/a.ts"]) expect(await preview(path)).toEqual({ type: "absent" });
+    for (const path of ["../site/a.ts", ".git/config"]) expect(await preview(path)).toEqual({ type: "absent" });
     const other = createRepository(join(folder, "other"), { "b.ts": "unrelated" });
     await octave.add(oes, other);
-    expect(await preview(join(other, "b.ts"))).toEqual({ type: "absent" });
+    expect(await preview("b.ts")).toEqual({ type: "absent" });
     write(one, { "app/a.ts": "nested" });
     for (const path of ["./app/a.ts", "app/a.ts", join(one, "app/a.ts")]) {
       expect(await preview(path)).toEqual({ type: "text", text: "nested" });
     }
     renameSync(one, join(folder, "previous"));
     symlinkSync(other, one);
-    expect(await preview(join(one, "b.ts"))).toEqual({ type: "absent" });
     expect(await preview("b.ts")).toEqual({ type: "absent" });
   } finally {
     octave.core.close();

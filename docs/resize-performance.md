@@ -1,6 +1,6 @@
 # Resize performance
 
-Four dividers change the width of a pane: the sidebar, every right pane, the file tree in Review and the project list in New discussion. All of them are a [`ResizeHandle`](../apps/desktop/src/renderer/resize-handle.tsx). This page says how a drag is measured, what made it slow and what changed.
+Four dividers change the width of a pane: the sidebar, every right pane, the file tree in Review and in the file pane, and the project list in New discussion. All of them are a [`ResizeHandle`](../apps/desktop/src/renderer/resize-handle.tsx). This page says how a drag is measured, what made it slow and what changed.
 
 ## Measure
 

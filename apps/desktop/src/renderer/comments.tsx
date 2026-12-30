@@ -11,7 +11,7 @@ import { SubmitButton } from "./ui/submit-button.tsx";
 const painted = new Map<AbstractRange, PassageComment>();
 
 /** Marks the passages of one reply. A passage that is not exactly where it was stays unmarked. */
-export function usePassageHighlights(reply: RefObject<HTMLElement | null>, comments: PassageComment[] | undefined, text: string) {
+export function usePassageHighlights(reply: RefObject<HTMLElement | null>, comments: PassageComment[] | undefined, text: string, redraws: number) {
   useLayoutEffect(() => {
     if (!comments) return;
     const rendered = readText(reply.current!);
@@ -35,7 +35,8 @@ export function usePassageHighlights(reply: RefObject<HTMLElement | null>, comme
       for (const work of clear) work();
       for (const { range } of found) painted.delete(range);
     };
-  }, [reply, comments, text]);
+    // A part that is drawn again has other nodes, and a range stays with the old ones.
+  }, [reply, comments, text, redraws]);
 }
 
 const commentsAt = (x: number, y: number) => [...new Set(paintedAt(x, y).flatMap((range) => (range && painted.get(range)) ?? []))];

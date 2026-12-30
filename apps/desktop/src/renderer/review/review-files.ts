@@ -1,4 +1,5 @@
 import type { ChangedFile, CodeComment } from "@octave/contracts";
+import { nameOf, type TreeFolder } from "../file-tree/tree.ts";
 
 /** A file with changes, or one that only has comments left. */
 export interface TreeFile {
@@ -7,13 +8,9 @@ export interface TreeFile {
   commentCount: number;
 }
 
-export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-
-export interface Folder {
-  path: string;
+export interface Folder extends TreeFolder<TreeFile> {
   files: TreeFile[];
   folders: Folder[];
-  count: number;
 }
 
 const compare = (a: string, b: string) => a.localeCompare(b, "en") || (a < b ? -1 : a > b ? 1 : 0);
@@ -35,9 +32,6 @@ function buildTree(rows: TreeFile[], path = ""): Folder {
   const folders = [...children.keys()].sort(compare).map((child) => buildTree(children.get(child)!, child));
   return { path, files, folders, count: rows.length };
 }
-
-/** How many folders lie inside each other at the deepest place. */
-export const levelsOf = (folder: Folder): number => Math.max(0, ...folder.folders.map((child) => 1 + levelsOf(child)));
 
 /** Navigation visits direct files first, then each subtree, including collapsed folders. */
 function treeOrder(folder: Folder): TreeFile[] {

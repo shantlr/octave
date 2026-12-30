@@ -9,7 +9,7 @@ import type { CoreProcess } from "./core-process.ts";
 type Disk = { path: string; identity: string };
 const identity = (stats: BigIntStats) => [stats.dev, stats.ino, stats.ctimeNs].join(":");
 
-async function resolveFile(core: CoreProcess, data: string, file: SessionFile) {
+async function resolveFile(core: Pick<CoreProcess, "handle">, data: string, file: SessionFile) {
   if (file.type === "review.preview") return core.handle({ ...file, type: "session.source" });
   const root = join(data, "attachments");
   const folder = join(root, file.attachmentId);
@@ -30,6 +30,28 @@ async function verified(source: Disk) {
     throw error;
   }
 }
+
+/** Selects a file or a folder in Finder, and never opens it. Without it, Finder would show another place, so it is looked up at the click. */
+export async function revealFile(core: Pick<CoreProcess, "handle">, data: string, file: SessionFile, show: (path: string) => void) {
+  let path: string;
+  if (file.type === "attachment.load") {
+    const source = await resolveFile(core, data, file).catch(() => undefined);
+    if (!source || !("path" in source)) return { error: "The original is not there any more." };
+    path = source.path;
+  } else {
+    const place = await core.handle({ type: "review.locate", discussionId: file.discussionId, path: file.path });
+    if (place.status !== "found") return { error: placeProblems[place.status] };
+    path = place.path;
+  }
+  show(path);
+  return { revealed: true as const };
+}
+
+const placeProblems = {
+  missing: "The original is not there any more.",
+  ambiguous: "Several repositories have this file. Include the repository name.",
+  remote: "This is on the remote runner.",
+};
 
 /** Publish only a complete copy. Keep the existing destination until the last rename. */
 export async function saveCopy(source: Disk | { data: string; original: string }, destination: string) {
@@ -65,7 +87,8 @@ export async function saveCopy(source: Disk | { data: string; original: string }
 
 const media = new Map<string, SessionFile>();
 
-export async function sessionFile(core: CoreProcess, data: string, file: SessionFile, action: "video" | "download", pick: (name: string) => Promise<string | undefined>) {
+export async function sessionFile(core: CoreProcess, data: string, file: SessionFile, action: "video" | "download" | "reveal", { pick, reveal }: { pick: (name: string) => Promise<string | undefined>; reveal: (path: string) => void }) {
+  if (action === "reveal") return revealFile(core, data, file, reveal);
   if (action === "video") {
     const url = "octave-video://preview/" + randomUUID();
     if (media.size >= 16) media.delete(media.keys().next().value!);

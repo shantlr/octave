@@ -1,13 +1,13 @@
 import { useShortcuts } from "../ui/keys.ts";
 import { maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
-import { ResizeHandle } from "../resize-handle.tsx";
+import { TreePanel, useIsNarrow } from "../file-tree/tree-panel.tsx";
 import { RightPane } from "../right-pane.tsx";
 import { Select } from "../select.tsx";
 import { useSlow } from "../use-slow.ts";
-import { FileTree } from "./file-tree.tsx";
+import { ChangedFiles } from "./changed-files.tsx";
 import { LocalSnapshot } from "./local-snapshot.tsx";
 import { useNotes } from "./notes.tsx";
 import { OpenFile } from "./open-file.tsx";
@@ -36,15 +36,7 @@ export function ReviewPane(props: PaneProps) {
   useLayoutEffect(() => {
     if (props.focusOnOpen) pane.current?.focus({ preventScroll: true });
   }, [props.focusOnOpen]);
-  const [narrow, setNarrow] = useState<boolean>();
-  useLayoutEffect(() => {
-    const element = pane.current!;
-    const measure = () => setNarrow(element.clientWidth <= 700);
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    measure();
-    return () => observer.disconnect();
-  }, []);
+  const narrow = useIsNarrow(pane, 700);
 
   useShortcuts("workspace", [{ key: "w", mod: true, editing: true, run: props.onClose }]);
 
@@ -69,7 +61,6 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   const [report, setReport] = useState("");
   // Kept here, because the tree goes away while there is nothing to list.
   const treeWidth = useRef(review.treeWidth);
-  const treeSlot = useRef<HTMLDivElement>(null);
 
   const notes = useNotes({ reload, onReport: setReport, onAdded: () => {
     setReport(`Added to the draft of “${review.discussion.title}”. Nothing was sent.`);
@@ -176,34 +167,20 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
               {changes && !isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
             </span>
           </div>
-          <div className={loading ? "workspace loading-line" : "workspace"} aria-busy={loading}>
-            {/* Always there, so it can slide in and out, and it keeps its place and its closed folders. */}
-            <div ref={treeSlot} className="tree-slot" data-open={navigation.isTreeOpen} style={{ "--tree-width": `${treeWidth.current}px` } as CSSProperties}>
-              <div className="tree-pane">
-                <FileTree
-                  root={navigation.rootFolder}
-                  path={path}
-                  onOpen={navigation.openFile}
-                  stalePath={navigation.stalePath}
-                  onViewed={isResult ? undefined : (file, isViewed) => navigation.markViewed(file, isViewed, async () => {
-                    const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed, shownTurnId).catch(() => undefined);
-                    if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
-                  })}
-                />
-                {look?.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
-              </div>
-              <ResizeHandle
-                className="divider"
-                label="Resize files"
-                width={treeWidth}
-                pane={treeSlot}
-                property="--tree-width"
-                limits={reviewTreeWidths}
-                side="left"
-                room={() => Math.floor(root.current!.clientWidth * (narrow ? 0.85 : 0.6))}
-                save={(next) => window.octave.review.saveTreeWidth(next)}
+          <div className={`workspace tree-split ${loading ? "loading-line" : ""}`} aria-busy={loading}>
+            <TreePanel isOpen={navigation.isTreeOpen} width={treeWidth} limits={reviewTreeWidths} isOver={narrow} onWidth={(next) => window.octave.review.saveTreeWidth(next)}>
+              <ChangedFiles
+                root={navigation.rootFolder}
+                path={path}
+                onOpen={navigation.openFile}
+                stalePath={navigation.stalePath}
+                onViewed={isResult ? undefined : (file, isViewed) => navigation.markViewed(file, isViewed, async () => {
+                  const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed, shownTurnId).catch(() => undefined);
+                  if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
+                })}
               />
-            </div>
+              {look?.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
+            </TreePanel>
             {loading && (
               <div className="review-loading">
                 {path && <strong title={path}>{path}</strong>}

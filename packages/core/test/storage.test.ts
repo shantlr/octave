@@ -119,8 +119,6 @@ test("external images load without a click, use their actual format and survive 
     const path = join(folder, name, "draft.jpg");
     writeFileSync(path, bytes);
     const request = { type: "review.preview", discussionId: "d", entryId: "m", path } as const;
-    // Without an image request, a path outside the project shows nothing.
-    expect(await review().read(request)).toEqual({ type: "absent" });
     const image = await review().read({ ...request, image: "inline" });
     expect(image).toMatchObject({ type: "image", mediaType: "image/png", data: bytes.toString("base64") });
     rmSync(path);

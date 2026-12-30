@@ -4,7 +4,7 @@ import { CodeView, linesOfFile } from "./code-view.tsx";
 import { buildRows, countChanges, type LineRange } from "./diff.ts";
 import { ImagePreview } from "./image-view.tsx";
 import type { Notes } from "./notes.tsx";
-import { nameOf } from "./review-files.ts";
+import { nameOf } from "../file-tree/tree.ts";
 import { explainContent, notices, repositoryProblems, statuses } from "./review-text.ts";
 import type { ShownFile, useCommentStates } from "./use-review.ts";
 

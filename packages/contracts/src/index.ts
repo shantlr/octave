@@ -134,6 +134,9 @@ export interface PermissionRequest {
 export const sidebarWidths = { min: 200, max: 420, initial: 246 } as const;
 /** Beside the commits of a project. Without a chosen width, it depends on the room there is. */
 export const commitDetailsWidths = { min: 242, max: 1200 } as const;
+/** The file pane, and the tree that it has for a folder. */
+export const filePaneWidths = { pane: { min: 280, max: 4096 }, tree: { min: 140, max: 480, initial: 200 } } as const;
+export type FilePanePart = keyof typeof filePaneWidths;
 
 /** Whole runs, oldest first, so a question is never separated from its reply. */
 export interface HistoryPage {
@@ -255,6 +258,8 @@ export interface WorkspaceSnapshot {
   sidebarWidth: number;
   /** One for all projects. Null until the person chooses one. */
   commitDetailsWidth: number | null;
+  /** Without a chosen width, the pane depends on the window. */
+  filePaneWidths: { pane: number | null; tree: number };
   sidebarOrders?: Record<string, string[]>;
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
@@ -361,6 +366,7 @@ export type CoreCommand =
   | { type: "sidebar.order"; projectId: string; discussionIds: string[] }
   | { type: "sidebar.resize"; width: number }
   | { type: "commit-details.resize"; width: number }
+  | { type: "file-pane.resize"; part: FilePanePart; width: number }
   | { type: "history.get"; discussionId: string; before: number | null }
   | { type: "activity.list"; runId: string }
   | { type: "activity.detail"; runId: string; actionId: string }
@@ -401,7 +407,7 @@ export type StorageCommand = { type: "storage.inspect" } | { type: "storage.clea
 export type StorageUsage = { discussions: number; archives: number; database: number; eligible: number; /** Merged branches that a cleanup would delete now. */ branches: number; /** Dropped implementations that have waited long enough. */ dropped: number };
 export type CleanupReport = StorageUsage & { deletedBranches: number; /** Only those that are gone completely. */ deletedDropped: number };
 export type SessionFile = Extract<ReviewReadCommand, { type: "review.preview" }> | { type: "attachment.load"; attachmentId: string; name: string };
-type FileAction = { type: "session.file"; action: "download" | "video"; file: SessionFile };
+type FileAction = { type: "session.file"; action: "download" | "video" | "reveal"; file: SessionFile };
 /** What the first complete screen of a window is. */
 export type WindowContent = "workspace" | "error";
 
@@ -432,6 +438,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "sidebar.order": null;
   "sidebar.resize": null;
   "commit-details.resize": null;
+  "file-pane.resize": null;
   "history.get": HistoryResult;
   "activity.list": NonNullable<Run["activity"]>;
   "activity.detail": string | null;
@@ -456,7 +463,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "instance.summary": InstanceSummary;
   "window.ready": null;
   "attachment.save": Attachment;
-  "session.file": { error: string } | { url: string } | { saved: boolean };
+  "session.file": { error: string } | { url: string } | { saved: boolean } | { revealed: true };
   "attachment.load": FileContent;
   "text.copy": null;
   "link.open": { status: "opened" | "failed" };
@@ -505,6 +512,7 @@ export interface OctaveBridge {
   saveSidebarOrder(projectId: string, discussionIds: string[]): Promise<null>;
   saveSidebarWidth(width: number): Promise<null>;
   saveCommitDetailsWidth(width: number): Promise<null>;
+  saveFilePaneWidth(part: FilePanePart, width: number): Promise<null>;
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
   listActivity(runId: string): Promise<NonNullable<Run["activity"]>>;
   activityDetail(runId: string, actionId: string): Promise<string | null>;
@@ -535,8 +543,9 @@ export interface OctaveBridge {
   memory: MemoryBridge;
   implementations: ImplementationBridge;
   saveAttachment(name: string, bytes: Uint8Array): Promise<Attachment>;
-  /** The stored copy as a picture. Any other file gives no content. */
+  /** `reveal` selects it in Finder, and never opens it. */
   sessionFile(file: SessionFile, action: FileAction["action"]): Promise<CommandResults["session.file"]>;
+  /** The stored copy as a picture. Any other file gives no content. */
   loadAttachment(id: string, name: string): Promise<FileContent>;
   completion: CompletionBridge;
   features: FeatureBridge;
@@ -816,6 +825,14 @@ export function parseCommand(value: unknown): Command {
       if (typeof width !== "number" || !Number.isInteger(width) || width < min || width > max) throw new InvalidCommandError("Invalid width");
       return { type, width };
     }
+    case "file-pane.resize": {
+      fields("part", "width");
+      const { part, width } = input;
+      if (part !== "pane" && part !== "tree") throw new InvalidCommandError("Invalid part");
+      const { min, max } = filePaneWidths[part];
+      if (typeof width !== "number" || !Number.isInteger(width) || width < min || width > max) throw new InvalidCommandError("Invalid width");
+      return { type: "file-pane.resize", part, width };
+    }
     case "history.get": {
       fields("discussionId", "before");
       const before = input["before"];
@@ -888,7 +905,7 @@ export function parseCommand(value: unknown): Command {
     case "session.file": {
       fields("file", "action");
       const { action, file } = input;
-      if (action !== "download" && action !== "video") throw new InvalidCommandError("Invalid action");
+      if (action !== "download" && action !== "video" && action !== "reveal") throw new InvalidCommandError("Invalid action");
       if (!file || typeof file !== "object" || !("type" in file) || (file.type !== "attachment.load" && file.type !== "review.preview")) throw new InvalidCommandError("Invalid source");
       const source = parseCommand(file);
       if (source.type !== "attachment.load" && source.type !== "review.preview") throw new InvalidCommandError("Invalid source");

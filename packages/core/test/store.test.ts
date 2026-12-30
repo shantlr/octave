@@ -65,12 +65,15 @@ test("a profile from the first version upgrades and keeps its data", () => {
   database.close();
   const store = new Store(path);
   store.saveSidebarWidth(300);
-  expect(store.snapshot()).toMatchObject({ projects: [project], sidebarWidth: 300, commitDetailsWidth: null });
+  expect(store.snapshot()).toMatchObject({ projects: [project], sidebarWidth: 300, commitDetailsWidth: null, filePaneWidths: { pane: null, tree: 200 } });
   store.saveCommitDetailsWidth(420);
   store.saveCommitDetailsWidth(480);
+  store.saveFilePaneWidth("tree", 260);
+  store.saveFilePaneWidth("pane", 500);
+  store.saveFilePaneWidth("pane", 640);
   store.close();
   const again = new Store(path);
-  expect(again.snapshot()).toMatchObject({ sidebarWidth: 300, commitDetailsWidth: 480 });
+  expect(again.snapshot()).toMatchObject({ sidebarWidth: 300, commitDetailsWidth: 480, filePaneWidths: { pane: 640, tree: 260 } });
   again.close();
 });
 

@@ -800,7 +800,10 @@ test("external image references explain temporary cleanup and retry into the dis
   await ask(octave, "Show me the draft");
   const pane = octave.page.getByRole("complementary", { name: "File preview" });
   const missing = octave.reply.getByRole("button", { name: "Draft (image unavailable)" });
-  await expect(missing).toHaveAttribute("title", path);
+  await missing.hover();
+  const tip = octave.page.getByRole("group", { name: "File location" });
+  await expect(tip).toContainText("draft image.png");
+  await expect(tip).toContainText("Nothing found at this path.");
   await octave.screenshot("external-unavailable");
   await missing.click();
   await expect(pane.locator("code")).toHaveText(path);

@@ -2,12 +2,11 @@ import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "./workspace.ts";
 import { entriesOf } from "./conversation/selectors.ts";
 import type { ImageTarget } from "./panes.ts";
-import { maxImageBytes, type SessionFile, type ImageRequest, type ReviewResults } from "@octave/contracts";
+import { maxImageBytes, type ImageRequest, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Download, Video } from "./session-file.tsx";
-import { Icon } from "./controls.tsx";
+import { PathTips, usePathTip } from "./files/path-tip.tsx";
+import { Download } from "./session-file.tsx";
 import { ImageDialog } from "./image-dialog.tsx";
-import { RightPane } from "./right-pane.tsx";
 import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
 
@@ -16,11 +15,17 @@ export const ImageEntry = createContext<string | undefined>(undefined);
 export const IsGrowing = createContext(false);
 export const Files = createContext<{ discussionId: string; open: (target: string, image?: ImageTarget) => void } | null>(null);
 export function MessageColumn({ discussionId, open, children }: { discussionId: string; open: (target: string, image?: ImageTarget) => void; children: ReactNode }) {
-  return <Files value={{ discussionId, open }}><div className="column">{children}</div></Files>;
+  return <Files value={{ discussionId, open }}><PathTips discussionId={discussionId}><div className="column">{children}</div></PathTips></Files>;
 }
 
 const location = /(?:#L|:)(\d+)(?:C\d+|:\d+|[-–]L?\d+)?$/i;
 const isImage = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|svg)$/i;
+
+/** A path as an agent wrote it, and the line that it points to. */
+export function withoutLine(target: string) {
+  const line = location.exec(target)?.[1];
+  return { path: target.replace(location, ""), line: line === undefined ? undefined : Number(line) };
+}
 
 export function localTarget(href: string) {
   try {
@@ -66,9 +71,34 @@ function useFile(discussionId: string, path: string, entryId?: string, image?: I
 export function FileLink({ target, children, image = false }: { target: string; children: ReactNode; image?: boolean }) {
   const files = useContext(Files);
   if (!files) return children;
-  const path = target.replace(location, "");
+  const { path, line } = withoutLine(target);
   if (image || isImage.test(path)) return <Thumbnail key={path} discussionId={files.discussionId} path={path}>{children}</Thumbnail>;
-  return <button className="file-link" title={target} onClick={() => files.open(target)}>{children}</button>;
+  return <PathButton path={path} line={line} onOpen={() => files.open(target)}>{children}</PathButton>;
+}
+
+function PathButton({ path, line, onOpen, children }: { path: string; line?: number | undefined; onOpen: () => void; children: ReactNode }) {
+  return <button className="file-link" {...usePathTip(path, line)} onClick={onOpen}>{children}</button>;
+}
+
+/** Tells the text around it that some of its parts were drawn again. */
+export const Redrawn = createContext(() => {});
+
+/** Code with spaces is more often a command than a path, so it only becomes a link when something is there. */
+export function PossibleFileLink({ target, children }: { target: string; children: ReactNode }) {
+  const discussionId = useContext(Files)?.discussionId;
+  const isGrowing = useContext(IsGrowing);
+  const onRedrawn = useContext(Redrawn);
+  const [isThere, setIsThere] = useState(false);
+  const { path } = withoutLine(target);
+  // An agent can name a file before it creates it, so the end of the reply is the time to look once more.
+  useEffect(() => {
+    if (discussionId === undefined || isThere) return;
+    let current = true;
+    window.octave.review.locate(discussionId, path).then(({ status }) => { if (current && (status === "found" || status === "ambiguous")) setIsThere(true); }, () => {});
+    return () => { current = false; };
+  }, [discussionId, path, isGrowing, isThere]);
+  useEffect(() => { if (isThere) onRedrawn(); }, [isThere, onRedrawn]);
+  return isThere ? <FileLink target={target}>{children}</FileLink> : children;
 }
 
 function Thumbnail({ discussionId, path, children }: { discussionId: string; path: string; children: ReactNode }) {
@@ -86,9 +116,9 @@ function Thumbnail({ discussionId, path, children }: { discussionId: string; pat
   }, [isGrowing, mayAppear, content]);
   if (!content) return <span title="Loading image…">{children}</span>;
   const fallback = (
-    <button className="file-link" title={path} onClick={() => files.open(path, { entryId })}>
+    <PathButton path={path} onOpen={() => files.open(path, { entryId })}>
       {children} <small>(image unavailable)</small>
-    </button>
+    </PathButton>
   );
   return content.type === "image" ? <Picture discussionId={discussionId} entryId={entryId} path={path} image={content} fallback={fallback} /> : fallback;
 }
@@ -98,10 +128,11 @@ function Picture({ discussionId, entryId, path, image, fallback }: { discussionI
   const [broken, setBroken] = useState<Image>();
   const [open, setOpen] = useState(false);
   const name = path.split("/").at(-1)!;
+  const tip = usePathTip(path);
   if (broken === image) return fallback;
   return (
     <>
-      <button className="file-thumbnail" onClick={() => setOpen(true)} title={path} aria-label={`Enlarge ${name}`}>
+      <button className="file-thumbnail" {...tip} onClick={() => setOpen(true)} aria-label={`Enlarge ${name}`}>
         <img src={address} alt={name} onError={() => setBroken(image)} />
       </button>
       {open && (
@@ -148,23 +179,8 @@ export function GeneratedImages({ paths, unassigned = false }: { paths: string[]
   );
 }
 
-export function FilePane({ discussionId, target, image, onClose }: { image: ImageTarget | undefined; discussionId: string; target: string; onClose: () => void }) {
-  const path = image?.attachmentId ? target : target.replace(location, "");
-  const file = useMemo<SessionFile>(() => image?.attachmentId
-    ? { type: "attachment.load", attachmentId: image.attachmentId, name: path }
-    : { type: "review.preview", discussionId, path, ...(image?.entryId && { entryId: image.entryId }) }, [discussionId, path, image?.entryId, image?.attachmentId]);
-  const key = JSON.stringify([discussionId, target, image]);
-  return (
-    <RightPane className="reference-pane" label="File preview" resizeLabel="Resize file preview" initialWidth={Math.round(window.innerWidth * 0.44)} limits={{ min: 280, max: 4096 }} onWidth={async () => {}} onClose={onClose}>
-      <header><strong title={path}><bdi>{path.split("/").at(-1)}</bdi></strong><Download key={key} file={file} /><button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button></header>
-      {/\.(mp4|m4v|mov|webm|ogv|ogg|mkv)$/i.test(path) ? <Video key={key} file={file} /> :
-        image?.attachmentId ? <p>Preview unavailable for this file type.</p> :
-        <FileBody key={key} image={image} discussionId={discussionId} path={path} line={Number(location.exec(target)?.[1])} />}
-    </RightPane>
-  );
-}
-
-function FileBody({ discussionId, path, line, image }: { image: ImageTarget | undefined; discussionId: string; path: string; line: number }) {
+/** The content of a file in the pane beside the discussion. */
+export function FileBody({ discussionId, path, line = 0, image }: { image: ImageTarget | undefined; discussionId: string; path: string; line: number | undefined }) {
   const [attempt, retry] = useState(0);
   const content = useFile(discussionId, path, image?.entryId, image && (attempt ? "retry" : "open"), attempt);
   const mark = useRef<HTMLElement>(null);
@@ -180,7 +196,7 @@ function FileBody({ discussionId, path, line, image }: { image: ImageTarget | un
     );
     return content.type === "image" ? <Picture discussionId={discussionId} entryId={image?.entryId} path={path} image={content} fallback={failure} /> : failure;
   }
-  if (content.type === "ambiguous" || content.type === "temporary-missing") return <p>{imageProblem(content)}</p>;
+  if (content.type === "ambiguous" || content.type === "temporary-missing" || content.type === "remote") return <p>{imageProblem(content)}</p>;
   if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion."}</p>;
   const lines = content.text.split("\n");
   if (!(line > 0 && line <= lines.length)) return <pre>{content.text || "Empty file"}</pre>;
@@ -192,6 +208,7 @@ function FileBody({ discussionId, path, line, image }: { image: ImageTarget | un
 function imageProblem(content: Preview) {
   switch (content.type) {
     case "ambiguous": return "Several repositories have this file. Include the repository name in the path.";
+    case "remote": return "This file is on the remote runner, so it can’t be opened on this Mac.";
     case "temporary-missing": return "This temporary image may have been removed automatically. Try generating it again.";
     case "absent": return "The image could not be found at this path.";
     case "large": return `This image exceeds the ${maxImageBytes / 1024 / 1024} MB preview limit.`;

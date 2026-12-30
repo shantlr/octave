@@ -44,7 +44,9 @@ Identify the smallest owner that survives every transition the user expects. Sto
 
 | State | Owner and lifetime |
 | --- | --- |
-| [File pane](../apps/desktop/src/renderer/panes.ts) | The discussion owns its active pane. Only a file pane carries a file target. |
+| [File pane](../apps/desktop/src/renderer/panes.ts) | The discussion owns its active pane. Only a file pane carries a file target, and the file that was picked in the folder of that target. |
+| [File tree](../apps/desktop/src/renderer/file-tree/file-tree.tsx) | The tree keeps which folders are open, and each pane keeps which file is selected. Review knows all files at once. The file pane reads a folder when somebody opens it. |
+| [Where a path leads](../packages/core/src/review/places.ts) | The core looks it up when somebody points at the path or clicks it, and again before Finder comes up. Nothing about it is stored. |
 | [Right pane](../apps/desktop/src/renderer/right-pane.tsx) | Every pane beside a discussion uses it. It alone decides width, motion and whether the pane stands beside the discussion or over it. The sidebar and the message field stay where they are. |
 | [Pane width](../apps/desktop/src/renderer/resize-handle.tsx) | The pane that has the width keeps it in a ref. `ResizeHandle` changes it, shows it and saves it, so a drag renders only the handle. |
 | [Setup command](../apps/desktop/src/renderer/implementation/launch-dialog.tsx) | The open dialog keeps edits by repository. Switching back restores the edit, including an explicit empty command. |

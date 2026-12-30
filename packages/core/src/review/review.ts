@@ -1,10 +1,11 @@
 import { tmpdir } from "node:os";
 import { imageReferences } from "./image-references.ts";
-import { isSvg, localImage } from "./local-image.ts";
+import { isSvg, localFile, localImage } from "./local-image.ts";
 import { describeContent, type SourceReader } from "./files.ts";
 import type { RemoteSide } from "../runners/command.ts";
 import type { DiscussionRunners } from "../runners/discussions.ts";
-import { generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
+import { locate, outsideSource, readFolder, readPath, type Scope } from "./places.ts";
+import { findWorkspace, generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
 import { isRepositoryPath, type ImageRequest, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
 import type { Store } from "../store.ts";
@@ -113,16 +114,19 @@ export class Review {
     if (saved) return !image && saved.mediaType === "image/svg+xml"
       ? { type: "text" as const, text: Buffer.from(saved.data, "base64").toString() }
       : saved;
-    let content = await this.#original(discussionId, path);
+    const full = readPath(path);
+    const absolute = full.startsWith("/");
+    let content = this.#isRemote(discussionId) ? await this.#synchronized(discussionId, full, image) : await this.#original(discussionId, full);
+    // The person opened this path, wherever it leads.
+    if (!image && absolute && content.type === "absent") content = await localFile(full);
     if (image && content.type === "absent") {
-      const absolute = path.startsWith("/");
       if (!isRepositoryPath(path.replace(/^\.?\//, "")) || path.includes("/.codex/generated_images/") || !this.#store.hasDiscussion(discussionId)) {
         return { type: "unavailable", reason: "special-file" };
       }
       if (!absolute) return content;
       // Outside the project, only the content decides. Anything but an image stays unread by the window.
-      content = await localImage(path);
-      if (content.type === "absent" && (path.startsWith(tmpdir() + "/") || /^\/(?:private\/)?(?:tmp|var\/tmp|var\/folders)\//.test(path))) {
+      content = await localImage(full);
+      if (content.type === "absent" && (full.startsWith(tmpdir() + "/") || /^\/(?:private\/)?(?:tmp|var\/tmp|var\/folders)\//.test(full))) {
         return { type: "temporary-missing" };
       }
     }
@@ -136,33 +140,52 @@ export class Review {
     return image ? picture : content;
   }
 
-  /** Only the main process can request a disk location. Keep transcript snapshots and
-   * outside-project images subject to the same image-only rules as the preview. */
+  /** On another machine, a path never means a file of this Mac. Only the images of the own folder are kept the same on both. */
+  async #synchronized(discussionId: string, path: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]> {
+    const { workspace } = image ? await this.#scopeOf(discussionId) : {};
+    const content = workspace && (await previewBrainstorm(workspace, path));
+    return content?.type === "image" || (content?.type === "text" && /\.svg$/i.test(path)) ? content : { type: "remote" };
+  }
+
+  #isRemote(discussionId: string) {
+    return this.#store.findDiscussion(discussionId)?.runnerId !== undefined;
+  }
+
+  /** Only the main process can request a disk location, for a file that the person wants to copy or play. A saved image goes before the file. */
   async source(discussionId: string, path: string, entryId?: string) {
     const generated = this.#store.images.generated(discussionId).find(file => file.path === path);
     const message = generated ? "generated:" + (generated.runId ?? "") : entryId;
     const saved = message && this.#store.images.read(discussionId, message, path);
+    if (this.#isRemote(discussionId)) {
+      const image = saved || (await this.#synchronized(discussionId, readPath(path), "open"));
+      return image.type === "image" ? { data: image.data, original: path } : { error: "This file is on the remote runner." };
+    }
     let disk: { path: string; identity: string } | undefined;
-    const result = await this.#original(discussionId, path, (full, stats) => {
-      disk = { path: full, identity: [stats.dev, stats.ino, stats.ctimeNs].join(":") };
+    const full = readPath(path);
+    const result = await this.#original(discussionId, full, (found, stats) => {
+      disk = { path: found, identity: [stats.dev, stats.ino, stats.ctimeNs].join(":") };
     });
+    if (result.type === "absent") disk = await outsideSource(full);
     if (saved) return { data: saved.data, original: disk?.path ?? path };
     if (result.type === "ambiguous") return { error: "Several repositories have this file. Include the repository name." };
-    if (disk) return disk;
-    const image = result.type === "absent" ? await this.#preview(discussionId, path, message, "open") : result;
-    if (image.type === "image") return { data: image.data, original: path };
-    return { error: "File missing or access restricted." };
+    return disk ?? { error: "File missing or access restricted." };
+  }
+
+  /** An implementation works in its checkout, and everything else in a folder of its own beside the repositories. */
+  async #scopeOf(discussionId: string): Promise<Scope> {
+    const repositories = this.#repositoriesOf(discussionId);
+    if (this.#store.implementations.findByDiscussion(discussionId)) {
+      const workspace = await this.#resolveWorkspace(discussionId);
+      return { repositories: workspace.status === "ready" ? repositories.filter((repo) => repo.path === workspace.binding.path) : [] };
+    }
+    const discussion = this.#store.findDiscussion(discussionId);
+    return { repositories, workspace: discussion && this.#projectsFolder ? await findWorkspace(this.#projectsFolder, discussion) : undefined };
   }
 
   async #original(discussionId: string, path: string, source?: SourceReader) {
-    let repositories = this.#repositoriesOf(discussionId);
-    if (this.#store.implementations.findByDiscussion(discussionId)) {
-      const workspace = await this.#resolveWorkspace(discussionId);
-      repositories = workspace.status === "ready" ? repositories.filter((repo) => repo.path === workspace.binding.path) : [];
-    } else if (this.#projectsFolder) {
-      const discussion = this.#store.findDiscussion(discussionId);
-      if (!discussion) return { type: "absent" } as const;
-      const content = await previewBrainstorm(this.#projectsFolder, discussion, path, source);
+    const { workspace, repositories } = await this.#scopeOf(discussionId);
+    if (workspace) {
+      const content = await previewBrainstorm(workspace, path, source);
       if (content.type !== "absent") return content;
     }
     return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal, source);
@@ -174,6 +197,8 @@ export class Review {
       if (result.status === "found") this.#picked.add(result.path);
       return result;
     }
+    if (command.type === "review.locate") return this.#isRemote(command.discussionId) ? { status: "remote" } : locate(command.path, await this.#scopeOf(command.discussionId), this.#stop.signal);
+    if (command.type === "review.folder") return this.#isRemote(command.discussionId) ? { status: "unavailable", reason: "missing" } : readFolder(command.path, await this.#scopeOf(command.discussionId), this.#stop.signal);
     if (command.type === "review.generated") return this.#generated(command.discussionId);
     if (command.type === "review.preview") {
       const { discussionId, path, entryId } = command;

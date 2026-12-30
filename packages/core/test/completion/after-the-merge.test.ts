@@ -26,6 +26,17 @@ test("removes the checkout after the merge and keeps the branch, the history and
   expect(existsSync(checkout)).toBe(false);
 });
 
+test("a path of an implementation leads into its checkout, and nowhere else once that is gone", async () => {
+  const { octave, root, checkout, discussionId } = await prepared();
+  const find = (path: string) => octave.core.review.read({ type: "review.locate", discussionId, path });
+  for (const path of ["price.txt", join(checkout, "price.txt")]) expect(await find(path)).toMatchObject({ status: "found", kind: "file", path: join(checkout, "price.txt"), isOutside: false });
+  expect(await find("src/")).toMatchObject({ kind: "folder", path: join(checkout, "src") });
+  expect(await find(join(root, "price.txt"))).toMatchObject({ path: join(root, "price.txt"), isOutside: true });
+  await merge(octave, discussionId, { removesCheckout: true });
+  await cleaned(octave, discussionId);
+  for (const path of ["price.txt", join(checkout, "price.txt")]) expect(await find(path)).toEqual({ status: "missing" });
+});
+
 test("a preserved screenshot survives cleanup", async () => {
   const { octave, checkout, discussionId } = await prepared({ change: { ".gitignore": "evidence/\n" } });
   const path = join(checkout, "evidence/panel.png");

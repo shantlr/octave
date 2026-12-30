@@ -24,6 +24,7 @@ export const workspace: WorkspaceSnapshot = {
   designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 },
   sidebarWidth: 246,
   commitDetailsWidth: null,
+  filePaneWidths: { pane: null, tree: 200 },
   catalog: { backends: [] },
   defaultAgent: null,
   pinnedModels: [],

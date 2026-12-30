@@ -1,5 +1,5 @@
 import { Popover } from "./ui/popover.tsx";
-import { ImageEntry, FileLink, localTarget } from "./file-preview.tsx";
+import { ImageEntry, FileLink, localTarget, PossibleFileLink, Redrawn } from "./file-preview.tsx";
 import { pathPattern, webAddress, type PassageComment } from "@octave/contracts";
 import { Component, createContext, createElement, Fragment, memo, useContext, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
@@ -18,7 +18,7 @@ const components: Components = {
   h3: "h4",
   h4: "h5",
   h5: "h6",
-  a: function Link({ href, children }) {
+  a: function Link({ href, children, node }) {
     const open = useContext(OpenSession);
     const session = href?.match(/^#session-([\w-]+)$/)?.[1];
     if (session && open) return (
@@ -30,6 +30,7 @@ const components: Components = {
       </IsInLink>
     );
     const target = href && localTarget(href);
+    if (target && node?.properties["dataPossible"]) return <PossibleFileLink target={target}>{children}</PossibleFileLink>;
     if (target) return <FileLink target={target}><IsInLink value={true}>{children}</IsInLink></FileLink>;
     const address = href === undefined ? undefined : webAddress(href);
     return (
@@ -70,6 +71,7 @@ interface Block {
   value?: string;
   url?: string;
   spread?: boolean | null;
+  data?: { hProperties: Record<string, string> };
   children?: Block[];
 }
 
@@ -95,6 +97,10 @@ function linkPaths(node: Block) {
   node.children = node.children.flatMap((child): Block[] => {
     if (child.type === "inlineCode" && child.value && !/\s/.test(child.value) && localTarget(child.value) && (child.value.includes("/") || child.value.match(pathPattern)?.[0] === child.value)) {
       return [{ type: "link", url: child.value, children: [child] }];
+    }
+    // Only the disk can tell a path with spaces from a command.
+    if (child.type === "inlineCode" && child.value && /\s/.test(child.value) && localTarget(child.value) && /\/|\.\w{1,10}(?::\d+)?$/.test(child.value)) {
+      return [{ type: "link", url: child.value, data: { hProperties: { dataPossible: "yes" } }, children: [child] }];
     }
     if (child.type !== "text" || !child.value) {
       linkPaths(child);
@@ -205,7 +211,9 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
     };
   }, [selecting]);
   const reply = useRef<HTMLDivElement>(null);
-  usePassageHighlights(reply, comments, shown);
+  const [redraws, setRedraws] = useState(0);
+  const [redrawn] = useState(() => () => setRedraws((count) => count + 1));
+  usePassageHighlights(reply, comments, shown, redraws);
   const link = useLinkAddress();
 
   return (
@@ -223,7 +231,7 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
         {(entryId === null ? [shown] : splitParts(shown)).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && "\n"}
-            <ImageEntry value={entryId ?? undefined}><Rendered text={part} brief={entryId === null} before={before} /></ImageEntry>
+            <ImageEntry value={entryId ?? undefined}><Redrawn value={redrawn}><Rendered text={part} brief={entryId === null} before={before} /></Redrawn></ImageEntry>
           </Fragment>
         ))}
       </div>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { experimentOf, resolveAgent, type Brief, type Discussion, type Project } from "@octave/contracts";
 import { BriefPane } from "./brief/brief-pane.tsx";
 import type { BriefControl } from "./brief/use-brief.ts";
-import { FilePane } from "./file-preview.tsx";
+import { FilePane } from "./files/file-pane.tsx";
 import { LinkedNotes } from "./ideas/linked-notes.tsx";
 import type { IdeasControl } from "./ideas/use-ideas.ts";
 import { MockupPane } from "./implementation/mockup-pane.tsx";
@@ -49,7 +49,7 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       content = <LinkedNotes discussion={discussion} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
       break;
     case "file":
-      content = <FilePane discussionId={id} target={pane.target} image={pane.image} onClose={close} />;
+      content = <FilePane discussionId={id} target={pane.target} image={pane.image} selected={pane.selected} onSelect={(path) => panes.selectFile(id, path)} onClose={close} />;
       break;
     case "source":
       content = <SourcePane discussionId={id} source={pane.source} isLeaving={pane.isLeaving === true} knowledge={replyKnowledge.get(pane.source.runId)} panes={panes} />;
