@@ -656,7 +656,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
   await expect(page.getByRole("group", { name: "Claude Code subscription" })).toContainText("62% left");
   await expect(page.getByRole("group", { name: "Codex subscription" })).toContainText("91% left");
   // The smallest window. Everything can still be reached.
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 480));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(760, 480));
   const popover = page.locator(".model-picker:popover-open");
   await expect.poll(async () => { const box = (await popover.boundingBox())!; return box.y >= 0 && box.y + box.height <= 480 && box.x + box.width <= 760; }).toBe(true);
   await octave.screenshot("10-small-window");

@@ -1,6 +1,6 @@
 import { drawingLoop } from "./drawing-loop.ts";
 import type { DesignTarget, Drawing } from "@octave/contracts";
-import type { Box, InspectorReply, InspectorRequest, Place, WatchedComment } from "./inspector-messages.ts";
+import type { Box, FollowedPart, InspectorReply, InspectorRequest, Place, WatchedComment } from "./inspector-messages.ts";
 
 /**
  * Finds and follows the parts of a mockup that someone can point at.
@@ -34,6 +34,7 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
   let watched: WatchedComment[] = [];
   let timer = 0;
   let sent = { selected: "", places: "" };
+  let followed: { parts: FollowedPart[]; timer: number; sent: string } = { parts: [], timer: 0, sent: "" };
 
   const clean = (text: string | null | undefined) => (text ?? "").replace(/[\s\0]+/g, " ").trim();
   const cut = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text);
@@ -294,7 +295,7 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
   }
 
   function find({ target, isChanged }: WatchedComment): Part | undefined {
-    if ("points" in target) return undefined;
+    if (!("selector" in target)) return undefined;
     const { selector, words, snippet } = target;
     let element: Element | null = null;
     try {
@@ -318,6 +319,8 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
       if (right < 0 || bottom < 0 || x > view.innerWidth || y > view.innerHeight) return "hidden";
       return { x, y, width: right - x, height: bottom - y };
     }
+    // A place on the map is on no page.
+    if (!("selector" in comment.target)) return "lost";
     const part = find(comment);
     if (!part) return "lost";
     const box = visiblePart(part);
@@ -357,6 +360,27 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
       if (element.scrollLeft !== before[0] || element.scrollTop !== before[1]) return;
     }
     view.scrollBy({ left: dx, top: dy, behavior: "instant" });
+  }
+
+  /** Undefined for a selector that no page understands. */
+  function first(selector: string) {
+    try {
+      return page.querySelector(selector) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function follow() {
+    if (followed.parts.length === 0) return;
+    followed.timer = requestAnimationFrame(follow);
+    const places = Object.fromEntries(followed.parts.map(({ id, selector }): [string, Place] => {
+      const element = first(selector);
+      return [id, element ? (visiblePart({ element, text: null }) ?? "hidden") : "lost"];
+    }));
+    const now = JSON.stringify(places);
+    if (now !== followed.sent) reply({ type: "followed", places });
+    followed.sent = now;
   }
 
   /** Otherwise an icon that lets the pointer through could not be found. The pointer itself never gets here meanwhile. */
@@ -403,6 +427,14 @@ export function createInspector(view: Window, reply: (message: InspectorReply) =
         scroll(request);
         if (pointer) point(request);
         break;
+      case "follow":
+        cancelAnimationFrame(followed.timer);
+        followed = { parts: request.parts, timer: 0, sent: "" };
+        follow();
+        return;
+      case "show":
+        first(request.selector)?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        return;
       case "watch":
         watched = request.comments;
         break;

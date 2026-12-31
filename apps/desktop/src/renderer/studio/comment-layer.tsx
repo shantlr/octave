@@ -1,4 +1,4 @@
-import { maxMessageLength, markName, marksOf, targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
+import { isWholeScreen, maxMessageLength, markName, marksOf, targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { receiverOf, receiversOf, type ThreadChoice } from "../conversation/threads.ts";
 import { Icon } from "../controls.tsx";
@@ -32,18 +32,35 @@ interface CommentLayerProps extends FrameView {
   control: DesignCommentsControl;
   disabled: boolean;
   onSend: () => void;
+  /** Set on the map, where the page is one of many and the person can point at any of them. */
+  map?: MapLayer;
+}
+
+interface MapLayer {
+  /** Whether the pointer is over this page, and close enough to hit its parts. */
+  onPoint: (event: { clientX: number; clientY: number }) => boolean;
+  /** Counts the comments of the whole map. */
+  numbers: ReadonlyMap<string, number>;
+  /** A click from before the page was there, in its pixels. */
+  clicked: { x: number; y: number } | undefined;
+  onClicked: () => void;
+  hasPage: boolean;
+  /** The open note is about a part of a page. The map shows any other. */
+  isPageNote: boolean;
 }
 
 const steps = { ArrowUp: "parent", ArrowDown: "child", ArrowRight: "next", ArrowLeft: "previous" } as const;
 
 /** Lies over the page while someone comments. The page gets no pointer then, so nothing in it is pressed by accident. */
-export function CommentLayer({ revision, comments, control, disabled, onSend, frame, hasScripts, loads, scale, screen, area }: CommentLayerProps) {
+export function CommentLayer({ revision, comments, control, disabled, onSend, map, frame, hasScripts, loads, scale, screen, area }: CommentLayerProps) {
   const { discussionId } = revision;
   const isOn = control.isOn(discussionId) && !disabled;
-  const own = comments.filter(({ revisionId }) => revisionId === revision.id);
+  // A place on the map is on no page. A comment on the whole screen is one here, but the map has its own pin for it.
+  const own = comments.filter(({ revisionId, target }) => revisionId === revision.id && !("spot" in target) && !(map && isWholeScreen(target)));
   const discussions = useWorkspaceStore((state) => state.workspace!.discussions);
   const open = control.note(discussionId);
-  const note = open?.comment.revisionId === revision.id ? open : undefined;
+  const note = open?.comment.revisionId === revision.id && !("spot" in open.comment.target) && (!map || map.isPageNote) ? open : undefined;
+  const numberOf = (id: string, index: number) => map?.numbers.get(id) ?? index + 1;
   const surface = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<{ trail: string[]; box: Box }>();
   const [places, setPlaces] = useState<Record<string, Place>>({});
@@ -93,12 +110,12 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
     void control.comment(revision, drawing, inspectDrawing(drawing));
   });
   const cancel = () => {
-    const drafting = note || gesture.drag.current || pendingPick.current;
+    const drafting = open || gesture.drag.current || pendingPick.current;
     gesture.cancel();
     ask({ type: "leave" });
     pendingPick.current = undefined;
     if (!drafting) toggle(false);
-    else if (!note?.isSaving) control.cancel(discussionId);
+    else if (!open?.isSaving) control.cancel(discussionId);
   };
 
   useShortcuts("workspace", disabled ? [] : [
@@ -133,6 +150,20 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
   // The pane or the discussion goes away. The words are saved as with a click elsewhere.
   const leave = useRef(() => {});
   leave.current = () => void control.keep(discussionId);
+  // On the map, the same layer goes on with another page.
+  useEffect(() => {
+    setSelected(undefined);
+    setPlaces({});
+    pendingPick.current = undefined;
+  }, [revision.id]);
+  const isLoaded = map?.hasPage && places.viewport !== undefined;
+  const { x: clickedX, y: clickedY } = map?.clicked ?? {};
+  useEffect(() => {
+    if (!isOn || !isLoaded || clickedX === undefined || clickedY === undefined) return;
+    ask({ type: "point", x: clickedX, y: clickedY });
+    pick();
+    map!.onClicked();
+  }, [isOn, isLoaded, clickedX, clickedY]);
   useEffect(() => () => leave.current(), []);
 
   if (!isOn) return null;
@@ -174,10 +205,13 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
         tabIndex={0}
         onKeyDown={press}
         onPointerDown={event => {
+          if (map && !map.onPoint(event)) return;
           gesture.down(event);
+          // Everywhere else a drag moves the map.
+          if (map && gesture.drag.current) event.stopPropagation();
           if (gesture.drag.current?.id === event.pointerId) ask({ type: "point", ...at(event) });
         }}
-        onPointerMove={(event: PointerEvent) => gesture.drag.current ? gesture.move(event) : ask({ type: "point", ...at(event) })}
+        onPointerMove={(event: PointerEvent) => gesture.drag.current ? gesture.move(event) : map && !map.onPoint(event) ? ask({ type: "leave" }) : ask({ type: "point", ...at(event) })}
         onPointerLeave={() => ask({ type: "leave" })}
         onPointerUp={gesture.up}
         onLostPointerCapture={event => {
@@ -185,6 +219,7 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
         }}
         onPointerCancel={event => { if (gesture.drag.current?.id === event.pointerId) gesture.cancel(); }}
         onWheel={(event) => {
+          if (map) return;
           if (!gesture.drag.current && !event.ctrlKey) ask({ type: "scroll", ...at(event), dx: event.deltaX / scale, dy: event.deltaY / scale });
         }}
       />
@@ -211,12 +246,12 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
               type="button"
               className="comment-pin"
               style={{ left: pin.x, top: pin.y }}
-              aria-label={`Comment ${index + 1} on ${targetName(comment.target)}: ${comment.text}`}
+              aria-label={`Comment ${numberOf(comment.id, index)} on ${targetName(comment.target)}: ${comment.text}`}
               aria-current={comment.id === note?.comment.id}
               title={comment.text}
               onClick={() => void control.open(comment)}
             >
-              {index + 1}
+              {numberOf(comment.id, index)}
             </button>
           )
         );
@@ -225,7 +260,7 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, fr
         <NoteEditor
           key={note.comment.id}
           note={note}
-          number={note.isNew ? own.length + 1 : own.findIndex(({ id }) => id === note.comment.id) + 1}
+          number={note.isNew ? (map?.numbers.size ?? own.length) + 1 : numberOf(note.comment.id, own.findIndex(({ id }) => id === note.comment.id))}
           isLost={activePlaces.includes("lost")}
           box={noteBox}
           area={area}
@@ -266,6 +301,8 @@ interface NoteEditorProps {
   number: number;
   isLost: boolean;
   box: Box | undefined;
+  /** Beside this point, instead of the usual place. */
+  at?: { x: number; y: number };
   area: FrameView["area"];
   /** Where the comment can go. */
   threads: [ThreadChoice, ...ThreadChoice[]];
@@ -273,13 +310,14 @@ interface NoteEditorProps {
   onWrite: (words: string) => void;
   onSave: () => void;
   onCancel: () => void;
-  onDetach: (i: number) => void;
+  /** Missing for a place that is all that the comment is about. */
+  onDetach: ((i: number) => void) | undefined;
   onUndo: () => void;
   onLeave: () => void;
   onDelete: () => void;
 }
 
-function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrite, onSave, onCancel, onDetach, onUndo, onLeave, onDelete }: NoteEditorProps) {
+export function NoteEditor({ note, number, isLost, box, at, area, threads, onThread, onWrite, onSave, onCancel, onDetach, onUndo, onLeave, onDelete }: NoteEditorProps) {
   const { marks, isNew, words, problem, isSaving } = note;
   const card = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -291,7 +329,8 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
     observer.observe(card.current!);
     return () => observer.disconnect();
   }, []);
-  const { x, y } = besideBox(box && box.y + box.height > area.height - size.height - 16 ? box : undefined, size, area);
+  const within = (value: number, size: number, room: number) => Math.max(8, Math.min(value, room - size - 8));
+  const { x, y } = at ? { x: within(at.x, size.width, area.width), y: within(at.y, size.height, area.height) } : besideBox(box && box.y + box.height > area.height - size.height - 16 ? box : undefined, size, area);
   const isEmpty = !marks.length || words.trim() === "";
   return (
     <form
@@ -325,8 +364,8 @@ function NoteEditor({ note, number, isLost, box, area, threads, onThread, onWrit
       </header>
       <div className="comment-targets">
         {marks.map((mark, i) => (
-          <button key={i} type="button" disabled={isSaving} title={"trail" in mark ? mark.trail.join(" › ") : `Drawing ${i + 1}`} aria-label={`Remove ${markName(mark)}`} onClick={() => onDetach(i)}>
-            <span>{markName(mark)}</span> <Icon name="close" small />
+          <button key={i} type="button" disabled={isSaving || !onDetach} title={"trail" in mark ? mark.trail.join(" › ") : "spot" in mark ? mark.name : `Drawing ${i + 1}`} aria-label={`Remove ${markName(mark)}`} onClick={() => onDetach?.(i)}>
+            <span>{markName(mark)}</span> {onDetach && <Icon name="close" small />}
           </button>
         ))}
       </div>

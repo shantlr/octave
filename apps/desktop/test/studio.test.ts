@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { hasPage } from "../src/renderer/draft-message.ts";
 import { askInDraft } from "../src/renderer/studio/ask.ts";
 import { pastedHtml } from "../src/renderer/studio/fenced-html.ts";
+import { mapOf } from "../src/renderer/studio/map/map-model.ts";
 import { applyDesignsChange, designsOf, lookAt } from "../src/renderer/studio/studio-state.ts";
 
 test.each<[string, string, string[]]>([
@@ -54,12 +55,15 @@ test("another request takes the place of the first, and only the words stay", ()
 const revision = (id: string, change: Partial<DesignRevision> = {}): DesignRevision => ({ id, directionId: "a", discussionId: "d", number: 1, parentId: null, title: id, source: { kind: "paste" }, createdAt: "", ...change });
 const start: DesignsSnapshot = { directions: [], revisions: [], approvals: [], paneWidth: 620 };
 
+/** The person put it there, so nothing about it is new. */
+const added = ({ revision, direction }: { revision: DesignRevision; direction: DesignsSnapshot["directions"][number] | null }) => ({ type: "design.added" as const, revision, direction, reviewed: { revisionId: revision.id, directionId: revision.directionId, number: revision.number, digest: null, title: revision.title } });
+
 test("designs are grouped by discussion and direction", () => {
   const direction = (id: string, position: number, discussionId = "d") => ({ id, discussionId, position });
-  let designs = applyDesignsChange(start, { type: "design.added", revision: revision("one"), direction: direction("a", 0) });
-  designs = applyDesignsChange(designs, { type: "design.added", revision: revision("two", { number: 2, parentId: "one" }), direction: null });
-  designs = applyDesignsChange(designs, { type: "design.added", revision: revision("copy", { directionId: "b", parentId: "two" }), direction: direction("b", 1) });
-  designs = applyDesignsChange(designs, { type: "design.added", revision: revision("else", { directionId: "x", discussionId: "e" }), direction: direction("x", 0, "e") });
+  let designs = applyDesignsChange(start, added({ revision: revision("one"), direction: direction("a", 0) }));
+  designs = applyDesignsChange(designs, added({ revision: revision("two", { number: 2, parentId: "one" }), direction: null }));
+  designs = applyDesignsChange(designs, added({ revision: revision("copy", { directionId: "b", parentId: "two" }), direction: direction("b", 1) }));
+  designs = applyDesignsChange(designs, added({ revision: revision("else", { directionId: "x", discussionId: "e" }), direction: direction("x", 0, "e") }));
   designs = applyDesignsChange(designs, { type: "design.approved", approval: { id: "p", discussionId: "d", revisionId: "one", afterRunId: null, createdAt: "" } });
   const own = designsOf(designs, "d");
   expect(own.directions.map(({ letter, revisions, origin }) => [letter, revisions.map(own.label), origin && own.label(origin)])).toEqual([
@@ -94,19 +98,22 @@ darker`);
   expect(read("Reply with one short sentence.")).toBe("Reply with one short sentence.");
 });
 
-test("a message is about the revision on screen, and on the canvas only about one that was opened", () => {
+test("a message is about the revision on screen, and on the map only about a screen that someone moved close to", () => {
   const direction = (id: string, position: number) => ({ id, discussionId: "d", position });
-  const one = applyDesignsChange(start, { type: "design.added", revision: revision("one"), direction: direction("a", 0) });
-  const two = applyDesignsChange(one, { type: "design.added", revision: revision("two", { directionId: "b" }), direction: direction("b", 1) });
-  const selected = (designs: DesignsSnapshot, look: Parameters<typeof lookAt>[1]) => lookAt(designsOf(designs, "d"), look).selected?.id;
+  const one = applyDesignsChange(start, added({ revision: revision("one"), direction: direction("a", 0) }));
+  const two = applyDesignsChange(one, added({ revision: revision("two", { directionId: "b" }), direction: direction("b", 1) }));
+  const selected = (snapshot: DesignsSnapshot, look: Parameters<typeof lookAt>[1]) => {
+    const designs = designsOf(snapshot, "d");
+    return lookAt(designs, look, mapOf(designs)).selected?.id;
+  };
   expect(selected(start, {})).toBeUndefined();
   expect(selected(start, { screen: "revision" })).toBeUndefined();
   expect(selected(one, {})).toBe("one");
-  // Two directions open side by side, and nobody chose one yet.
+  // Two screens open on the map, and nobody chose one yet.
   expect(selected(two, {})).toBeUndefined();
-  expect(selected(two, { screen: "canvas", revisionId: "one" })).toBe("one");
+  expect(selected(two, { focus: { screenId: "a" } })).toBe("one");
   expect(selected(two, { screen: "revision" })).toBe("two");
-  expect(selected(two, { screen: "canvas", revisionId: "gone" })).toBeUndefined();
+  expect(selected(two, { focus: { screenId: "gone" } })).toBeUndefined();
   expect(selected(two, { screen: "paste", revisionId: "one" })).toBeUndefined();
 });
 

@@ -1,7 +1,8 @@
 import type { DesignsSnapshot } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
+import { mapOf } from "./map/map-model.ts";
 import { Preview } from "./preview.tsx";
-import { designsOf } from "./studio-state.ts";
+import { designsOf, lookAt } from "./studio-state.ts";
 import type { StudioControl } from "./use-studio.ts";
 
 interface ReplyDesignsProps {
@@ -16,9 +17,9 @@ export function ReplyDesigns({ runId, discussionId, designs, control }: ReplyDes
   if (!changes?.length) return null;
   const collection = designsOf(designs, discussionId);
   const view = control.view(discussionId);
-  const selected = collection.find(view.revisionId) ?? collection.newest;
+  const { selected } = lookAt(collection, view, mapOf(collection, view));
   const activeRun = view.replyRunId ?? designs.replyDesigns?.findLast(change => change.revisionId === selected?.id)?.runId;
-  const showing = activeRun === runId && control.isOpen(discussionId) && (view.screen === "revision" || (!view.screen && collection.directions.length === 1));
+  const showing = activeRun === runId && control.isOpen(discussionId);
 
   return (
     <section className="reply-designs" aria-label="Mockups in this reply">

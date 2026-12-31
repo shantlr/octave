@@ -38,7 +38,7 @@ async function open(lab: Lab, profile: string, { agents, names = ["shop"], width
 }
 
 async function resize({ app, page }: Instance, width: number, height = 900) {
-  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size[0]!, size[1]!), [width, height]);
   await expect.poll(() => page.evaluate<number>("innerWidth")).toBe(width);
 }
 

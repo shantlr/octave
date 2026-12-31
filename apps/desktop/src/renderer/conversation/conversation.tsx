@@ -22,8 +22,9 @@ import type { DiscussionPanes } from "../panes.ts";
 import { ReplySources } from "../reply-sources/reply-sources.tsx";
 import type { KnowledgeByReply } from "../reply-sources/use-reply-knowledge.ts";
 import { Approvals } from "../studio/approvals.tsx";
-import { DesignCommentChips } from "../studio/comment-chips.tsx";
+import { DesignCommentChips, StudioLineChips } from "../studio/comment-chips.tsx";
 import { ReplyDesigns } from "../studio/reply-designs.tsx";
+import { LatestReply } from "../studio/latest-reply.tsx";
 import { StudioButton, useStudioCursor } from "../studio/studio-button.tsx";
 import { designsOf } from "../studio/studio-state.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
@@ -83,6 +84,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   const designComments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   const designs = useMemo(() => designsOf(workspace.designs, main.id), [workspace.designs, main.id]);
   const selected = studio.selected(designs, main.id);
+  const studioLines = studio.lines(designs, main.id);
   const commenting = useCommenting({
     discussionId: id, comments, thread, message, coreStopped,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
@@ -120,6 +122,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
         selectProblem={selectProblem}
         actions={experiment ? { ...actions, onScope: () => visible ? close() : show({ mode: "results" }) } : actions}
       />
+      {studio.view(main.id).isWide && studio.view(main.id).isTalking && <div className="talk-head"><span>Conversation</span><button type="button" className="outline" title="Back to the map (Esc)" onClick={() => studio.update(main.id, () => ({ isTalking: false }))}>Close</button></div>}
       {!implementation && onThread && <ThreadTabs main={main} active={discussion} select={onThread} />}
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <MessageColumn discussionId={id} open={(target, image) => panes.show(id, { type: "file", target, image })}>
@@ -184,10 +187,13 @@ export function Conversation({ discussion, main = discussion, onThread, project,
         </MessageColumn>
       </div>
       <div className="message-area">
+        {studio.view(main.id).isWide && <LatestReply discussionId={id} onOpen={() => studio.update(main.id, () => ({ isTalking: true }))} />}
+        {studio.view(main.id).isWide && <p className="review-end" role="status">{studio.view(main.id).after}</p>}
         <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={openComment} onRemove={removeComment}>
-          {codeComments.length + designComments.length > 0 && (
+          {codeComments.length + designComments.length + studioLines.length > 0 && (
             <>
               <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />
+              <StudioLineChips lines={studioLines} discussionId={main.id} control={studio} disabled={coreStopped} />
               {codeComments.length > 0 && <CodeCommentChips onOpen={(commentId) => panes.showComment(id, commentId)} discussionId={id} comments={codeComments} disabled={coreStopped} />}
             </>
           )}
@@ -205,6 +211,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
           quotas={workspace.quotas}
           passageDraft={passageDraft}
           codeComments={codeComments}
+          studio={{ commentCount: designComments.length, choiceCount: studioLines.length, collect: () => studio.collect(main.id) }}
           selected={selected?.design}
           withSelected={async (text, backendId) => (selected ? studio.withSelected(selected, text, backendId) : text)}
           message={message}

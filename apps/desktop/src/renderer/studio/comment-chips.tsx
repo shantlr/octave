@@ -1,5 +1,6 @@
 import { targetTrail, targetName, type DesignComment, type DesignRevision } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
+import type { ReplyLine } from "./map/review-items.ts";
 import type { StudioControl } from "./use-studio.ts";
 
 /** Stand in one row with the comments on replies. */
@@ -27,4 +28,19 @@ export function DesignCommentChips({ comments, revisions, control, disabled }: {
       </li>
     );
   });
+}
+
+/** Answers and choices of a review, until they are sent. */
+export function StudioLineChips({ lines, discussionId, control, disabled }: { lines: ReplyLine[]; discussionId: string; control: StudioControl; disabled: boolean }) {
+  return lines.map(({ key, screenId, label }) => (
+    <li key={key} className="design-chip">
+      <button type="button" aria-label={`Show ${label}`} title={label} disabled={disabled} onClick={() => control.reveal(discussionId, screenId)}>
+        <Icon name="check" small />
+        <span>{label}</span>
+      </button>
+      <button type="button" aria-label={`Remove ${label}`} title="Take it back" disabled={disabled} onClick={() => control.dropLine(discussionId, key)}>
+        <Icon name="close" small />
+      </button>
+    </li>
+  ));
 }

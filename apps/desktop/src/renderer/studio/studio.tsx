@@ -8,11 +8,12 @@ import { Icon, Menu } from "../controls.tsx";
 import { RightPane } from "../right-pane.tsx";
 import { DeviceControl } from "./device-control.tsx";
 import { AsideButton } from "./aside-button.tsx";
-import { Canvas } from "./canvas.tsx";
 import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
-import { CanvasButton, CloseButton, type ScreenProps } from "./studio-parts.tsx";
-import { designsOf, lookAt } from "./studio-state.ts";
+import { CloseButton, ExpandButton, type ScreenProps } from "./studio-parts.tsx";
+import { mapOf } from "./map/map-model.ts";
+import { MapView } from "./map/map-view.tsx";
+import { designsOf, hasMap, lookAt } from "./studio-state.ts";
 import { TweakPalette } from "./tweak-palette.tsx";
 import type { StudioControl } from "./use-studio.ts";
 import { VersionTabs } from "./version-tabs.tsx";
@@ -25,39 +26,39 @@ interface StudioProps {
 }
 
 /** Mockups beside their discussion. */
-export function Studio({ discussion: { id, title }, control, coreStopped }: StudioProps) {
+export function Studio({ discussion: { id }, control, coreStopped }: StudioProps) {
   const workspace = useWorkspaceFields(({ designs, designComments }) => ({ designs, designComments }));
   const pane = useRef<HTMLElement>(null);
   const designs = useMemo(() => designsOf(workspace.designs, id), [workspace.designs, id]);
   const invalid = workspace.designs.invalidStudioPaths?.[id];
   const view = control.view(id);
-  const { base, screen, selected } = lookAt(designs, view);
+  const { base, screen } = lookAt(designs, view, mapOf(designs, view));
   const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
   /** The composer decides whether and what it sends, as with its own button. */
   const sendDraft = () => pane.current!.closest(".stage")!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
-  const toggleCanvas = () => {
-    if (!base || screen === "paste") return false;
-    if (screen === "canvas") control.showRevision(id);
-    else control.showCanvas(id);
-    return true;
-  };
-  useShortcuts("workspace", screen !== "canvas" && base && screen !== "paste" ? [{ key: "v", run: toggleCanvas }] : []);
+  const isAlone = !hasMap(designs);
+  // Once it was there, the map stays behind the focused mode as it is, with everything that was done in its pages.
+  const hadMap = useRef(false);
+  if (screen === "map") hadMap.current = true;
+  const backToMap = () => control.showMap(id);
+  useShortcuts("workspace", screen === "revision" && (hadMap.current || !isAlone) ? [{ key: "v", run: backToMap }, ...(isAlone ? [] : [{ key: "Escape", run: backToMap }])] : []);
 
   // The button that had the focus goes away with its screen. Without this, the keyboard would start again at the top of the window.
   const lastScreen = useRef(screen);
-  /** The canvas takes the focus itself, once its cards are in place. */
-  const canvasWantsFocus = useRef(false);
+  /** The map takes the focus itself, once its screens are in place. */
+  const mapWantsFocus = useRef(false);
   useLayoutEffect(() => {
     const [from, isChanged] = [lastScreen.current, lastScreen.current !== screen];
     lastScreen.current = screen;
-    canvasWantsFocus.current = isChanged && screen === "canvas";
-    if (isChanged && from === "canvas" && document.activeElement === document.body) pane.current!.querySelector<HTMLElement>(".canvas-toggle")?.focus();
+    if (isChanged && from === "map" && document.activeElement === document.body) pane.current!.querySelector<HTMLElement>(".map-back")?.focus();
   }, [screen]);
+  if (lastScreen.current !== screen) mapWantsFocus.current = screen === "map";
 
   return (
-    <RightPane ref={pane} className="studio" label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDown={ignoreHeldEnter}>
-      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : !base ? <Start {...shared} /> : screen === "canvas" ? <Canvas {...shared} title={title} base={base} selected={selected} wantsFocus={canvasWantsFocus} onBack={toggleCanvas} /> : <Revision {...shared} revision={base} comments={workspace.designComments} onCanvas={toggleCanvas} onSend={sendDraft} />}
-      {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check design.json, its parent and the referenced files.</p>}
+    <RightPane ref={pane} className="studio" data-wide={view.isWide || undefined} data-talking={(view.isWide && view.isTalking) || undefined} label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDown={ignoreHeldEnter}>
+      {(screen === "map" || (hadMap.current && base)) && <MapView {...shared} comments={workspace.designComments} isHidden={screen !== "map"} wantsFocus={mapWantsFocus} onSend={sendDraft} />}
+      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : screen === "map" ? null : !base ? <Start {...shared} /> : <Revision {...shared} revision={base} comments={workspace.designComments} onMap={hadMap.current || !isAlone ? backToMap : undefined} onSend={sendDraft} />}
+      {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check {invalid.some((path) => path !== "map.json") && "design.json, its parent and the referenced files"}{invalid.length > 1 && invalid.includes("map.json") && ", and "}{invalid.includes("map.json") && "the planned screens in map.json"}.</p>}
       {view.notice && (
         <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
           {view.notice.text}
@@ -67,7 +68,7 @@ export function Studio({ discussion: { id, title }, control, coreStopped }: Stud
   );
 }
 
-/** A held Enter clicks again and again. The focus moves on with the canvas, so the next click would land on something else. */
+/** A held Enter clicks again and again. The focus moves on with the map, so the next click would land on something else. */
 function ignoreHeldEnter(event: KeyboardEvent) {
   if (event.key === "Enter" && event.repeat && event.target instanceof HTMLButtonElement) event.preventDefault();
 }
@@ -96,7 +97,7 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
   );
 }
 
-function Revision({ discussionId, designs, revision, control, disabled, comments, onCanvas, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onCanvas: () => void; onSend: () => void }) {
+function Revision({ discussionId, designs, revision, control, disabled, comments, onMap, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onMap: (() => void) | undefined; onSend: () => void }) {
   const isCommenting = control.comments.isOn(discussionId) && !disabled;
   const commentTip = useId();
   const approvalState = useId();
@@ -107,12 +108,14 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
   const isApproved = designs.approvedIds.has(revision.id);
   const group = designs.screens.find(s => s.options.includes(revision))!;
   const replaces = group.approved;
+  const onAside = (isSetAside: boolean) => isSetAside && onMap && control.showAside(revision, group.id);
   // The number before it is what everyone expects, so only another parent is worth a word.
   const isUnusual = parent && (parent.directionId !== revision.directionId || parent.number !== revision.number - 1);
 
   return (
     <>
       <header>
+        {onMap && <button type="button" className="outline map-back" aria-keyshortcuts="V" title="Back to the same place on the map (Esc or V)" onClick={onMap}>← Map</button>}
         <h2 title={revision.title}>{revision.title}</h2>
         {revision.isSetAside && <small className="aside-state">· Set aside</small>}
         <WidthControl control={control} />
@@ -121,20 +124,31 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
           <Icon name="comment" /> <span>Comment</span>
         </button>
         <div className="comment-tip" role="tooltip" id={commentTip}>Click an element. Click again to deselect. Drag to draw freehand. <kbd>↑</kbd> <kbd>↓</kbd> Select parent or child. <kbd>Esc</kbd> Cancel or exit.</div>
-        <CanvasButton onClick={onCanvas} />
+        <ExpandButton discussionId={discussionId} control={control} />
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
           <button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && void control.branch(revision)}>Branch {label}</button>
           {isApproved && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "remove")}>Remove {label} from selection</button>}
-          {!revision.isSetAside && <AsideButton className="menu-aside" revision={revision} designs={designs} control={control} disabled={disabled} />}
+          {!revision.isSetAside && <AsideButton className="menu-aside" onDone={onAside} revision={revision} designs={designs} control={control} disabled={disabled} />}
           {group.current !== revision && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "try")}>Try {label} in flow</button>}
           {group.id !== revision.directionId && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", revision.directionId)}>Make {label} a separate screen</button>}
+          {designs.flows.flatMap(({ name, steps }) => {
+            const at = steps.findIndex(({ id }) => id === group.id);
+            if (at < 0 || steps.length < 2) return [];
+            const where = designs.flows.length > 1 ? ` in “${name}”` : "";
+            return ([[-1, "earlier"], [1, "later"]] as const).filter(([by]) => steps[at + by]).map(([, word]) => (
+              <button key={`${name} ${word}`} type="button" disabled={disabled} onClick={() => void control.organize(group.current, word, name)}>Move {word}{where}</button>
+            ));
+          })}
           {designs.screens.filter(s => s !== group).map(s => <button key={s.id} type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", s.id)}>Group with {designs.label(s.root)} · {s.root.title}</button>)}
           <button type="button" title={`Save ${label} as one HTML file`} disabled={disabled} onClick={() => void control.exportHtml(revision, label)}>
             Export
           </button>
+          {/* The map has these, and there is none for a single mockup. */}
+          {!onMap && <button type="button" disabled={disabled} onClick={() => void control.ask(discussionId, { type: "directions" })}>Ask for three directions</button>}
+          {!onMap && <button type="button" disabled={disabled} onClick={() => control.startPaste(discussionId)}>Paste HTML…</button>}
         </Menu>
         <div className="approval-state" data-aside={revision.isSetAside}>
-          <AsideButton revision={revision} designs={designs} control={control} disabled={disabled} />
+          <AsideButton onDone={onAside} revision={revision} designs={designs} control={control} disabled={disabled} />
           {(isApproved || !revision.isSetAside) && (
             <button
               type="button"
@@ -170,7 +184,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
             <div className="studio-facts">
               <span>{facts.join(" ")}</span>
               {newest !== revision && (
-                <button type="button" className="quiet" onClick={() => control.open(newest)}>
+                <button type="button" className="quiet" onClick={() => control.showRevision(newest)}>
                   Go to {designs.label(newest)}, the newest
                 </button>
               )}

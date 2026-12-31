@@ -24,7 +24,7 @@ const stop = (octave: Instance) => octave.page.getByRole("button", { name: "Stop
 const fromEnd = (octave: Instance) => thread(octave).evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
 const section = (octave: Instance, number: number) => octave.page.getByRole("heading", { name: `Section ${number}`, exact: true });
 const top = async (octave: Instance, number: number) => (await section(octave, number).boundingBox())!.y;
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height]);
 
 test("a reply is readable Markdown, and nothing in it runs or loads", async ({ lab }) => {
   const octave = await openReplay(lab, "markdown");
@@ -32,7 +32,7 @@ test("a reply is readable Markdown, and nothing in it runs or loads", async ({ l
   // Remembers every address the page asks for, before the content policy could hide the attempt.
   await octave.app.evaluate(({ BrowserWindow, shell }) => {
     const state = Object.assign(globalThis, { requests: [] as string[], opened: [] as string[] });
-    BrowserWindow.getAllWindows()[0]!.webContents.session.webRequest.onBeforeRequest(({ url }, answer) => {
+    BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.webContents.session.webRequest.onBeforeRequest(({ url }, answer) => {
       state.requests.push(url);
       answer({});
     });

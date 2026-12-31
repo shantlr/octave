@@ -32,7 +32,7 @@
 .approvals .quiet { font-weight: 550; color: var(--accent); }
 
 .studio { display: flex; flex-direction: column; background: var(--side); }
-.studio > header, .paste > header { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; }
+.studio > header, .paste > header, .map-root > header { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px; white-space: nowrap; }
 .studio h2 { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 620; }
 .studio header > :is(button, .viewports, .width-menu, .approval-state) { flex: none; }
 .approval-state { position: relative; display: flex; }
@@ -141,3 +141,28 @@
 @container (max-width: 430px) {
   .pane-switcher span { display: none; }
 }
+
+.studio [aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.studio { container: studio / inline-size; position: relative; }
+@container studio (max-width: 570px) {
+  .studio > header:has(.width-menu) { gap: 5px; }
+  .studio header > .viewports:not(.map-distance) { display: none; }
+  .studio header > .width-menu { display: block; }
+}
+@container studio (max-width: 380px) {
+  /* The title and the way out get the first line, and the other controls the second. One line would leave nothing of the title. */
+  .studio > header:has(.width-menu) { height: auto; padding-block: 9px 10px; flex-wrap: wrap; }
+  .studio > header:has(.width-menu) h2 { flex: 1 0 calc(100% - 80px); }
+  .studio > header:has(.width-menu) > :not(h2, .map-back, .expand, :last-child) { order: 1; }
+  .studio > header:has(.width-menu):has(.map-back) h2 { flex-basis: calc(100% - 160px); }
+  .studio header > .approval-state { margin-left: auto; }
+  /* Otherwise the button would go onto a third line. */
+  .studio > header:has(.approval-state) { column-gap: 3px; }
+  .studio header .approve { min-width: 0; padding-inline: 8px; }
+}
+@container studio (max-width: 310px) {
+  /* The longer label takes two lines inside the button, so all controls stay beside each other. */
+  .approved > span:last-child { width: min-content; white-space: normal; text-align: center; font-size: 11px; line-height: 13px; }
+}
+/* Over the map, so its size does not change with a message. */
+.map-root:not([hidden]) ~ .studio-notice { position: absolute; z-index: 4; inset: auto 12px 60px; padding: 8px 12px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 4px 16px #20213924; }

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
-import { studioFolder } from "../support/flow-pages.ts";
+import { studioFolder } from "../support/map-pages.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { openPane, paneSettled } from "../support/right-pane.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
@@ -25,14 +25,11 @@ const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku",
 
 const studio = (octave: Instance) => octave.page.getByRole("complementary", { name: "Design Studio" });
 const inStudio = (octave: Instance, name: string | RegExp) => studio(octave).getByRole("button", { name, exact: true });
-const card = (octave: Instance, label: string) => studio(octave).getByRole("article", { name: label, exact: true });
-const inHistory = (octave: Instance, label: string) => studio(octave).getByRole("article", { name: `${label} in the history`, exact: true });
+const map = (octave: Instance) => studio(octave).getByRole("region", { name: "Map of the feature" });
 const tab = (octave: Instance, name: string) => studio(octave).getByRole("navigation", { name: "Design versions" }).getByRole("button", { name, exact: true });
-const modal = (octave: Instance, label: string) => octave.page.getByRole("dialog", { name: `Preview of ${label}`, exact: true });
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size[0]!, size[1]!), [width, height]);
 const designs = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace().then((workspace) => workspace.designs));
 const asideTitles = async (octave: Instance) => (await designs(octave)).revisions.filter(({ isSetAside }) => isSetAside).map(({ title }) => title);
-const opacity = (octave: Instance, label: string) => card(octave, label).locator("iframe").evaluate((frame) => (globalThis as any).getComputedStyle(frame).opacity as string);
 
 function write(octave: Instance, pages: { path: string; html: string; title: string; parent?: string }[]) {
   const folder = studioFolder(join(octave.launch.profile.root, "../.."), basename(octave.launch.profile.root));
@@ -62,8 +59,7 @@ async function withPages(octave: Instance, pages: Parameters<typeof write>[1]) {
 /** The camera glides there. */
 async function fitAll(octave: Instance) {
   await inStudio(octave, "Fit all").click();
-  await expect.poll(() => studio(octave).locator(".canvas-tree").evaluate((tree) => tree.getAnimations().length)).toBe(0);
-  await octave.page.waitForTimeout(250);
+  await octave.page.waitForTimeout(750);
 }
 
 const strip = (octave: Instance) => studio(octave).getByRole("navigation", { name: "Design versions" });
@@ -261,57 +257,68 @@ test("a set-aside version leaves its group while it is chosen, also with the key
   });
 });
 
-test("a person sets variants aside and brings them back from cards, previews and the full preview", async ({ lab }) => {
+test("a person sets variants aside and brings them back from the map and from the focused mode", async ({ lab }) => {
   const octave = await lab.open("aside");
-  await withPages(octave, separatePages);
-  await fitAll(octave);
-  const before = await card(octave, "A1").boundingBox();
-  await octave.screenshot("aside-1-canvas");
+  await withPages(octave, variantPages);
+  const screen = map(octave).getByRole("group", { name: "Wide image", exact: true });
+  const small = (label: string) => screen.getByRole("button", { name: `Open Wide image ${label}, which was set aside` });
+  await expect(screen.locator(".card")).toHaveCount(3);
 
-  await test.step("one card is dimmed in its place, and the others say nothing about a winner", async () => {
-    await inStudio(octave, "Set aside C1").click();
-    await expect(card(octave, "C1").getByText("Set aside", { exact: true })).toBeVisible();
-    await inStudio(octave, "Bring back C1").press("Enter");
-    await expect(inStudio(octave, "Set aside C1")).toBeFocused();
-    await inStudio(octave, "Set aside A1").dblclick();
-    await expect(inStudio(octave, "Bring back A1")).toBeVisible();
-    expect(await asideTitles(octave)).toEqual(["Wide image"]);
-    expect(await opacity(octave, "A1")).toBe("0.52");
-    expect(await opacity(octave, "B1")).toBe("1");
-    expect(await card(octave, "A1").boundingBox()).toEqual(before);
-    await expect(inStudio(octave, "Approve A1")).toHaveCount(0);
-    await expect(inStudio(octave, "Approve B1")).toBeVisible();
-    await expect(studio(octave).getByText("2 in consideration · 1 set aside")).toBeVisible();
+  await test.step("a version becomes a small picture beneath its screen, without a message", async () => {
+    await fitAll(octave);
+    await screen.getByRole("button", { name: "Set aside Wide image C1" }).click();
+    await expect(small("C1")).toBeVisible();
+    await expect(screen.locator(".card")).toHaveCount(2);
+    expect(await asideTitles(octave)).toEqual(["Centered"]);
     expect((await designs(octave)).approvals).toEqual([]);
-    await octave.screenshot("aside-2-card");
+    await expect(octave.message).toHaveValue("");
+    await octave.page.waitForTimeout(500);
+    await octave.screenshot("aside-1-small");
   });
 
-  await test.step("a card opens the preview, which has the same action", async () => {
-    await card(octave, "A1").getByRole("button", { name: /^Open A1,/ }).click();
-    const dialog = modal(octave, "A1");
-    await expect(dialog).toContainText("A1 · Set aside");
-    await octave.page.waitForTimeout(300);
-    await octave.screenshot("aside-3-modal");
-    await dialog.getByRole("button", { name: "Bring back A1" }).click();
-    await expect(dialog.getByRole("button", { name: "Set aside A1" })).toBeVisible();
-    expect(await asideTitles(octave)).toEqual([]);
-    await dialog.getByRole("button", { name: "Set aside A1" }).click();
-    await expect(dialog.getByRole("button", { name: "Bring back A1" })).toBeVisible();
-    await dialog.getByRole("button", { name: "Full preview ↗" }).click();
-    await expect(dialog).toHaveCount(0);
+  await test.step("a click shows it at its full size, and from there it becomes small again or returns to the comparison", async () => {
+    await small("C1").click();
+    await expect(screen.locator(".card")).toHaveCount(3);
+    await octave.page.waitForTimeout(800);
+    expect(await screen.locator(".version[data-aside] .card").evaluate((card) => card.ownerDocument.defaultView!.getComputedStyle(card).opacity)).toBe("1");
+    await expect(small("C1")).toHaveCount(0);
+    expect(await asideTitles(octave)).toEqual(["Centered"]);
+    await octave.screenshot("aside-2-opened");
+    await screen.getByRole("button", { name: "Make small", exact: true }).click();
+    await expect(small("C1")).toBeVisible();
+    await small("C1").click();
+    await screen.getByRole("button", { name: "Bring back", exact: true }).click();
+    await expect.poll(() => asideTitles(octave)).toEqual([]);
+    await expect(screen.locator(".card")).toHaveCount(3);
   });
 
-  await test.step("the versions keep a muted tab that opens the full preview and restores nothing", async () => {
-    await expect(tab(octave, "A1, set aside")).toHaveAttribute("aria-current", "true");
-    await octave.screenshot("aside-4-full");
-    await tab(octave, "B1").click();
-    await expect(inStudio(octave, "Set aside B1")).toBeVisible();
-    await octave.page.waitForTimeout(300);
-    await octave.screenshot("aside-5-full-active");
-    await tab(octave, "A1, set aside").click();
-    await expect(octave.page.getByRole("dialog")).toHaveCount(0);
-    await expect(octave.page.frameLocator('iframe[title="Preview of A1"]').getByRole("heading")).toHaveText("Out here");
-    expect(await asideTitles(octave)).toEqual(["Wide image"]);
+  await test.step("the header decides about the version that is named there", async () => {
+    await screen.getByRole("button", { name: "Move closer to Wide image B1" }).dispatchEvent("click", { detail: 1 });
+    await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Wide image B1");
+    await studio(octave).getByRole("group", { name: "This screen" }).getByRole("button", { name: "Set aside" }).click();
+    await expect.poll(() => asideTitles(octave)).toEqual(["Split layout"]);
+  });
+
+  await test.step("setting aside in focused mode leads back to the map, where it is small", async () => {
+    await openCard(octave, "C1");
+    await inStudio(octave, "Set aside C1").click();
+    await expect(map(octave)).toBeVisible();
+    await expect(small("C1")).toBeInViewport();
+    await expect(small("B1")).toBeInViewport();
+    await octave.page.waitForTimeout(700);
+    await octave.screenshot("aside-3-back");
+  });
+
+  await test.step("an approved one cannot be set aside before its approval is gone", async () => {
+    await openCard(octave, "A1");
+    await inStudio(octave, "Approve A1").click();
+    await expect(inStudio(octave, "Set aside A1")).toHaveCount(0);
+    await inStudio(octave, "← Map").click();
+    await screen.getByRole("button", { name: "Wide image", exact: true }).click();
+    const decisions = studio(octave).getByRole("group", { name: "This screen" });
+    await expect(decisions.getByRole("button", { name: "Set aside" })).toBeDisabled();
+    await decisions.getByRole("button", { name: "Approved" }).click();
+    await expect(decisions.getByRole("button", { name: "Set aside" })).toBeEnabled();
   });
 
   await test.step("it stays like that after a restart, and comes back from the full preview", async () => {
@@ -319,52 +326,53 @@ test("a person sets variants aside and brings them back from cards, previews and
     await resize(again, 1600, 900);
     await again.row("Octave", "Agent diagnostics").click();
     await openStudio(again);
-    await expect(inStudio(again, "Bring back A1")).toBeVisible();
     await openCard(again, "A1");
-    await inStudio(again, "Bring back A1").click();
-    await expect(tab(again, "A1")).toBeVisible();
-    await expect(inStudio(again, "Approve A1")).toBeVisible();
-    await inStudio(again, "Canvas").click();
-    await expect(inStudio(again, "Set aside A1")).toBeVisible();
-    expect(await asideTitles(again)).toEqual([]);
-
-    await inStudio(again, "Set aside A1").click();
-    await inStudio(again, "Approve B1").click();
-    await expect(inStudio(again, "B1 approved, remove from Handoff")).toBeVisible();
-    await expect(inStudio(again, "Set aside B1")).toHaveCount(0);
+    await tab(again, "2 set aside, B1 through C1").click();
+    await popup(again).getByRole("button", { name: /^B1/ }).click();
+    await inStudio(again, "Bring back B1").click();
+    await expect(tab(again, "B1")).toBeVisible();
+    await expect(inStudio(again, "Approve B1")).toBeVisible();
+    expect(await asideTitles(again)).toEqual(["Centered"]);
   });
 });
 
-test("alternatives of one screen have the action in their history, and a narrow pane in its menu", async ({ lab }) => {
-  const octave = await lab.open("aside-history");
-  await withPages(octave, variantPages);
-  await inStudio(octave, "Show designs of A1").click();
+test("six small pictures stay within their screen, and all of them cover nothing else", async ({ lab }) => {
+  const octave = await lab.open("aside-many");
+  const [first] = variantPages;
+  await withPages(octave, [first!, ..."bcdefg".split("").map((letter) => ({ path: `${letter}/v1`, title: `Idea ${letter}`, parent: "a-wide/v1", html: first!.html }))]);
+  await setAside(octave, "bcdefg".split("").map((letter) => `Idea ${letter}`));
   await fitAll(octave);
-  await inHistory(octave, "C1").getByRole("button", { name: "Set aside C1" }).click();
-  await card(octave, "A1").getByRole("button", { name: "Set aside A1" }).click();
-  await expect(inHistory(octave, "C1").getByText("Set aside", { exact: true })).toBeVisible();
-  await expect(inHistory(octave, "A1").getByRole("button", { name: "Bring back A1" })).toBeVisible();
-  await inHistory(octave, "A1").getByRole("button", { name: "Bring back A1" }).click();
-  await fitAll(octave);
-  await octave.screenshot("aside-6-history");
-  // Nothing sticks out of its card.
-  for (const row of await studio(octave).locator(".card-actions").all()) expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  const screen = map(octave).getByRole("group", { name: "Wide image", exact: true });
+  const card = (await screen.locator(".card").boundingBox())!;
+  await expect(screen.locator(".thumb:not(.more)")).toHaveText(["G1", "F1", "E1"]);
+  const more = screen.getByRole("button", { name: "Show 3 more that were set aside" });
+  await expect(more).toHaveText("+3");
+  const last = (await more.boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual(card.x + card.width + 1);
+  await octave.screenshot("aside-4-six");
+  await more.click();
+  await expect(screen.locator(".thumb:not(.more)")).toHaveCount(6);
+});
 
+test("in a narrow pane, setting aside is in the menu of the focused mode", async ({ lab }) => {
+  const octave = await lab.open("aside-narrow");
+  await withPages(octave, separatePages);
   await octave.page.evaluate(() => (globalThis as unknown as Window).octave.designs.savePaneWidth(460));
   await octave.page.reload();
   await octave.row("Octave", "Agent diagnostics").click();
   await openStudio(octave);
   await paneSettled(octave.page);
-  await inStudio(octave, "Preview").click();
-  await tab(octave, "B1").click();
+  await openCard(octave, "B1");
   await expect(inStudio(octave, "Set aside B1")).toHaveCount(0);
   await inStudio(octave, "More actions").click();
   await octave.screenshot("aside-7-menu");
   await inStudio(octave, "Set aside B1").click();
-  await expect(inStudio(octave, "Bring back B1")).toBeVisible();
-  await octave.screenshot("aside-8-narrow");
-  expect((await asideTitles(octave)).toSorted()).toEqual(["Centered", "Split layout"]);
+  await expect(map(octave)).toBeVisible();
+  expect(await asideTitles(octave)).toEqual(["Split layout"]);
 });
+
+const asidePages = { A1: "Wide image", B1: "Split layout", C1: "Centered" } as const;
+const isAside = async (octave: Instance, label: keyof typeof asidePages) => (await asideTitles(octave)).includes(asidePages[label]);
 
 test("the agent sets variants aside from the discussion, and respects a restoration until there is new feedback", async ({ lab, agents }) => {
   const octave = await lab.open("aside-agent", { agents: agents.access });
@@ -400,20 +408,21 @@ test("the agent sets variants aside from the discussion, and respects a restorat
     expect(prompt).toContain("A1 · ./studio/a-wide/v1");
     expect(await call({ setAside: ["A1"] })).toContain("Set aside now: A1. In consideration: B1, C1.");
     // While the agent still works.
-    await expect(inStudio(octave, "Bring back A1")).toBeVisible();
+    await expect.poll(() => isAside(octave, "A1")).toBe(true);
+    await openCard(octave, "A1");
     await inStudio(octave, "Bring back A1").click();
-    await expect(inStudio(octave, "Set aside A1")).toBeVisible();
+    await expect.poll(() => isAside(octave, "A1")).toBe(false);
     expect(await call({ setAside: ["A1"] })).toContain("The person brought A1 back");
   });
-  await expect(inStudio(octave, "Set aside A1")).toBeVisible();
+  await expect.poll(() => isAside(octave, "A1")).toBe(false);
   expect((await designs(octave)).approvals).toEqual([]);
   await answer("A is out after all, and give B a larger heading.", "Done.", async (call, prompt) => {
     expect(prompt).toContain("brought back by the person");
     expect(await call({ setAside: ["A1", "C1"] })).toContain("Set aside now: C1.");
     expect(await call({ setAside: ["A1"], newFeedback: "A is out after all" })).toContain("Set aside now: A1, C1.");
   });
-  await expect(inStudio(octave, "Bring back A1")).toBeVisible();
-  await expect(inStudio(octave, "Bring back C1")).toBeVisible();
-  await expect(inStudio(octave, "Set aside B1")).toBeVisible();
+  await expect.poll(() => isAside(octave, "A1")).toBe(true);
+  await expect.poll(() => isAside(octave, "C1")).toBe(true);
+  await expect.poll(() => isAside(octave, "B1")).toBe(false);
   await octave.screenshot("aside-9-agent");
 });

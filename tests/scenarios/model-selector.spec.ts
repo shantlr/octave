@@ -43,7 +43,7 @@ async function openProject(octave: Instance) {
 
 const resize = async (octave: Instance, width: number, height = 760) => {
   await octave.app.evaluate(({ BrowserWindow }, size) => {
-    const [window] = BrowserWindow.getAllWindows();
+    const window = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
     window!.setMinimumSize(1, 1);
     window!.setSize(size[0]!, size[1]!);
   }, [width, height]);

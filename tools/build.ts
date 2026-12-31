@@ -25,27 +25,34 @@ function contentSecurityPolicy(): Plugin {
       // A preview of a mockup takes over this policy and adds its own. Fonts are only for those.
       // Hot reload needs an inline script, inline styles and a socket to its own server.
       const content = server
-        ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:*"
-        : "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:";
+        ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: octave-studio:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:*"
+        : "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: octave-studio:; font-src data:";
       return [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: content + "; media-src octave-video:; frame-src octave-studio: 'self'" }, injectTo: "head-prepend" }];
     },
   };
 }
 
-/** The script that finds elements inside a mockup, as text. The main process adds it to a page, and never runs it itself. */
-function studioInspector(): Plugin {
-  const name = "virtual:studio-inspector";
+/** Scripts for the inside of a mockup, as text. The main process gives them to a page, and never runs them itself. */
+const pageScripts = {
+  /** Finds elements while someone comments. */
+  "virtual:studio-inspector": { entry: "inspector-frame.ts", files: ["inspector.ts", "drawing-loop.ts", "page-tweaks.ts", "inspector-frame.ts"], global: "octaveStudioInspector" },
+  /** Lists what is on a page when its picture is taken. */
+  "virtual:studio-outline": { entry: "outline-collector.ts", files: ["outline-collector.ts"], global: "octaveStudioOutline" },
+};
+
+function studioScripts(): Plugin {
   const folder = join(source, "renderer/studio");
   return {
-    name: "octave-studio-inspector",
-    resolveId: (id) => (id === name ? `\0${name}` : undefined),
+    name: "octave-studio-scripts",
+    resolveId: (id) => (Object.hasOwn(pageScripts, id) ? `\0${id}` : undefined),
     async load(id) {
-      if (id !== `\0${name}`) return undefined;
-      for (const file of ["inspector.ts", "drawing-loop.ts", "page-tweaks.ts", "inspector-frame.ts"]) this.addWatchFile(join(folder, file));
+      const script = pageScripts[id.slice(1) as keyof typeof pageScripts];
+      if (!id.startsWith("\0") || !script) return undefined;
+      for (const file of script.files) this.addWatchFile(join(folder, file));
       const built = (await build({
         configFile: false,
         logLevel: "warn",
-        build: { write: false, minify: false, target: "chrome140", lib: { entry: join(folder, "inspector-frame.ts"), formats: ["iife"], name: "octaveStudioInspector" } },
+        build: { write: false, minify: false, target: "chrome140", lib: { entry: join(folder, script.entry), formats: ["iife"], name: script.global } },
       })) as Rolldown.RolldownOutput[];
       return `export default ${JSON.stringify(built[0]!.output[0].code)};`;
     },
@@ -57,7 +64,7 @@ function processConfig(outDir: string, watch: boolean, input: Record<string, str
     configFile: false,
     root: desktopRoot,
     logLevel: "warn",
-    plugins: [studioInspector()],
+    plugins: [studioScripts()],
     ssr: { noExternal: true },
     build: {
       ssr: true,

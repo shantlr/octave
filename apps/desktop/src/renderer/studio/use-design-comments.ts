@@ -1,4 +1,4 @@
-import { groupMarks, isSameTarget, marksOf, maxMarks, type CommentMark, type DesignComment, type DesignRevision, type Drawing, type NewDesignComment } from "@octave/contracts";
+import { groupMarks, isWholeScreen, isSameTarget, marksOf, maxMarks, type CommentMark, type DesignComment, type DesignRevision, type Drawing, type NewDesignComment } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 
 /** The one note that is being written in a Studio. */
@@ -147,13 +147,15 @@ export function useDesignComments({ comments, mainOf, activeThread, receiver, sh
     comment: ({ id: revisionId, discussionId, studio }: DesignRevision, mark: CommentMark, inspected?: Promise<Drawing>) => {
       if ("points" in mark && inspected) context.current.set(mark, inspected);
       const note = latest.current[discussionId];
-      if (note?.comment.revisionId === revisionId) {
+      // A place on the map, or a whole screen, is all that one comment is about.
+      const isAlone = (item: CommentMark) => "spot" in item || ("selector" in item && isWholeScreen(item));
+      if (note?.comment.revisionId === revisionId && !isAlone(mark) && !note.marks.some(isAlone)) {
         const sameKind = note.marks.filter(item => ("points" in mark) === ("points" in item));
         const found = sameKind.findIndex(item => "selector" in mark && "selector" in item && isSameTarget(mark, item));
         return change(discussionId, note, found < 0 ? [...sameKind, mark] : sameKind.filter((_, i) => i !== found));
       }
       const target = groupMarks([mark])!;
-      const existing = known.current?.find((comment) => comment.revisionId === revisionId && "selector" in comment.target && "selector" in target && isSameTarget(comment.target, target));
+      const existing = known.current?.find((comment) => ("spot" in target ? "spot" in comment.target && target.spot === "planned" && comment.target.name === target.name : comment.revisionId === revisionId && "selector" in comment.target && "selector" in target && isWholeScreen(comment.target) === isWholeScreen(target) && isSameTarget(comment.target, target)));
       return existing ? open(discussionId, existing, false) : open(discussionId, { id: `design-comment-${crypto.randomUUID()}`, discussionId: activeThread(discussionId), revisionId, digest: studio?.digest ?? null, target, text: "" }, true);
     },
     open: (comment: DesignComment) => open(mainOf(comment.discussionId), comment, false),

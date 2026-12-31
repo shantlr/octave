@@ -12,6 +12,7 @@ import { sendDraft } from "../submissions.ts";
 import { Subscriptions } from "../subscriptions.tsx";
 import type { PassageDraft } from "../use-comment-draft.ts";
 import type { DiscussionActivity } from "./activity.ts";
+import type { StudioReply } from "../studio/use-studio.ts";
 import { QuickReplies, SelectedReplies } from "./quick-replies.tsx";
 import { withReplies } from "./selected-replies.ts";
 import { useSelectedReplies } from "./selectors.ts";
@@ -26,6 +27,8 @@ interface ComposerProps {
   pins: ModelRef[];
   passageDraft: PassageDraft;
   codeComments: CodeComment[];
+  /** What waits in the Studio: comments on mockups, and what was answered and chosen there. */
+  studio: { commentCount: number; choiceCount: number; collect: () => Promise<StudioReply | string> };
   /** Goes along with every message. */
   selected: SelectedDesign | undefined;
   /** The message as the agent of this backend gets it. Undefined when the selected page could not be read. */
@@ -41,7 +44,7 @@ interface ComposerProps {
   isNew: boolean;
 }
 
-export function Composer({ replySlot, permissions, discussion, agent, projectAgent, catalog, pins, quotas, passageDraft, codeComments, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew }: ComposerProps) {
+export function Composer({ replySlot, permissions, discussion, agent, projectAgent, catalog, pins, quotas, passageDraft, codeComments, studio, selected, withSelected, message, activity, isEditing, blocked, placeholder, coreStopped, isNew }: ComposerProps) {
   const discussionId = discussion.id;
   const written = useDraft(discussionId);
   const draft = written.text;
@@ -75,7 +78,8 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   const hasReceiver = live ? live.status !== "stopping" : blocked === undefined && !isSettling && agent !== null && !selectionProblem;
   const available = !attachments.saving && !coreStopped && !isEditing && hasReceiver;
   const ready = available && comments !== undefined && !isTooLong;
-  const canSend = ready && whole.trim() !== "";
+  const studioCount = studio.commentCount + studio.choiceCount;
+  const canSend = ready && (whole.trim() !== "" || studioCount > 0);
   const latest = activity.runs.at(-1);
   const suggested = !live && latest?.status === "completed" && latest.id === replySlot?.dataset.reply ? latest.quickReplies : undefined;
   const choices = discussion.focus ? suggested?.filter(choice => choice !== "Finish thread" && choice !== "Keep discussing") : suggested;
@@ -87,9 +91,15 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     const backendId = (live?.agent ?? agent)?.backendId;
     if (!canSend || isSending.current || backendId === undefined) return;
     isSending.current = true;
-    const parts = { text: draft, ...(selectedReplies.length > 0 && { returned: own }), commentIds: [...comments, ...codeComments].map((comment) => comment.id) };
     try {
-      const text = await withSelected(whole, backendId);
+      // A comment can still be open there, and goes along as well.
+      const extra = await studio.collect();
+      if (typeof extra === "string") return setProblem(extra);
+      const words = [own, extra.text].filter((part) => part.trim() !== "").join("\n\n");
+      const message = renderMessage(words, comments, codeComments, extra.comments);
+      if (message.trim() === "") return;
+      const parts = { text: draft, ...(words !== draft && { returned: words }), commentIds: [...comments, ...codeComments, ...extra.comments].map((comment) => comment.id) };
+      const text = await withSelected(message, backendId);
       if (text === undefined) return setProblem("The selected mockup could not be read, so nothing was sent. Try again.");
       if (text.length > maxMessageLength) return setProblem("Too long to send. Shorten it or remove a comment.");
       if (live) {
@@ -101,6 +111,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
       } else return;
       setProblem("");
       clearSubmitted(discussionId, draft);
+      void extra.accepted();
       // One that was selected while this was on its way belongs to the next message.
       const current = useWorkspaceStore.getState().selectedReplies[discussionId] ?? [];
       dispatch({ type: "replies-selected", discussionId, labels: current.filter((label) => !selectedReplies.includes(label)) });
@@ -128,8 +139,9 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     if (!live && !agent) return "Choose a model to send";
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";
-    const count = comments.length + codeComments.length;
-    const what = count === 0 ? "" : `Sends ${own.trim() ? "with " : ""}${count} ${count === 1 ? "comment" : "comments"}`;
+    const count = comments.length + codeComments.length + studio.commentCount;
+    const extras = [count > 0 && `${count} ${count === 1 ? "comment" : "comments"}`, studio.choiceCount > 0 && `${studio.choiceCount} ${studio.choiceCount === 1 ? "answer" : "answers"}`].filter(Boolean).join(" and ");
+    const what = extras === "" ? "" : `Sends ${own.trim() ? "with " : ""}${extras}`;
     if (live?.outage || hasEarlier) return `${what || "Goes"} into the queue`;
     if (live?.status === "waiting") return `${what && `${what}. `}The request still needs its own answer.`;
     return live ? "" : what;

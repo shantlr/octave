@@ -8,7 +8,7 @@ import { designReference, emptyBrief, type OctaveBridge } from "@octave/contract
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Page } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
-import { approvedState } from "../support/studio.ts";
+import { approvedState, startPaste } from "../support/studio.ts";
 
 type Window = { octave: OctaveBridge };
 const { diagnostics, checkout } = fixtureIds;
@@ -21,7 +21,7 @@ const design = (octave: Instance) => octave.page.getByRole("group", { name: "Des
 const text = (octave: Instance) => octave.page.getByLabel("Brief preview");
 const approved = (octave: Instance) => octave.page.getByRole("group", { name: "Approved brief" });
 const status = (octave: Instance, words: string) => octave.page.getByRole("status").filter({ hasText: words });
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height] as const);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height] as const);
 
 /** A look that a picture can tell apart, and things that must neither run nor load. */
 const page = (title: string, color: string, address = "http://127.0.0.1:9") => `<!doctype html><!-- One --><html lang="en"><!-- Two --><head><title>${title}</title><style>body{margin:0;padding:48px;background:${color};font:28px system-ui}</style><script>document.title = "It ran"; fetch("${address}/script")</script></head><body onload="document.title = 'It ran'"><h1>${title}</h1><p>Last event: tool call</p><img src="${address}/picture.png" alt=""></body></html>`;
@@ -56,12 +56,7 @@ async function approveNew(octave: Instance, label: string, html: string) {
   if ((await studio(octave).count()) === 0) await octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   const start = studio(octave).getByRole("button", { name: "Paste HTML", exact: true });
   if ((await start.count()) > 0) await start.click();
-  else {
-    const toCanvas = studio(octave).getByRole("button", { name: "Canvas", exact: true });
-    if ((await toCanvas.count()) > 0) await toCanvas.click();
-    await studio(octave).getByRole("button", { name: "Add a design" }).click();
-    await studio(octave).getByRole("button", { name: "Paste HTML…" }).click();
-  }
+  else await startPaste(octave);
   await studio(octave).getByRole("textbox", { name: "HTML" }).fill(html);
   const separate = studio(octave).getByRole("radio", { name: "New direction on its own" });
   if ((await separate.count()) > 0) await separate.check();

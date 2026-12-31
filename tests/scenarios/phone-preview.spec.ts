@@ -21,7 +21,7 @@ const screenOf = (octave: Instance) => studio(octave).locator(".preview iframe")
 const body = (octave: Instance) => studio(octave).locator(".phone-body");
 const app = (octave: Instance) => octave.page.frameLocator('iframe[title="Preview of A1"]');
 const box = async (target: Locator) => (await target.boundingBox())!;
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height]);
 /** What the page itself is told, which decides how a responsive page looks. */
 const viewport = (octave: Instance) => app(octave).locator("html").evaluate(() => { const { innerWidth, innerHeight } = globalThis as unknown as { innerWidth: number; innerHeight: number }; return [innerWidth, innerHeight]; });
 /** Grows when the page loads again. */

@@ -39,7 +39,7 @@ const send = (octave: Instance) => octave.page.getByRole("button", { name: "Send
 const stop = (octave: Instance) => octave.page.getByRole("button", { name: "Stop", exact: true });
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
 const selection = (octave: Instance) => octave.page.evaluate(() => String((globalThis as unknown as { getSelection(): unknown }).getSelection()));
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height]);
 /** Where the note comes to rest. It moves a little while it appears. */
 async function boxOf(octave: Instance) {
   await card(octave).evaluate((element) => Promise.all(element.getAnimations().map(({ finished }: { finished: Promise<unknown> }) => finished)));

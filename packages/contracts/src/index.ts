@@ -11,6 +11,8 @@ export * from "./comments.ts";
 export * from "./commits.ts";
 export * from "./completion.ts";
 export * from "./design-comments.ts";
+export * from "./design-map.ts";
+export * from "./design-outline.ts";
 export * from "./design-request.ts";
 export * from "./design-tweaks.ts";
 export * from "./designs.ts";
@@ -34,7 +36,7 @@ import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import { parseCommitsCommand, type CommitsBridge, type CommitsCommand, type CommitsResults } from "./commits.ts";
 import type { DesignComment } from "./design-comments.ts";
 import { parseCompletionCommand, type CompletionBridge, type CompletionCommand, type CompletionResults } from "./completion.ts";
-import { maxExportLength, parseDesignsCommand, parseMarkup, type DesignCommentChange, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot, type PhoneSize, type PhoneSizesChange } from "./designs.ts";
+import { maxExportLength, parseDesignsCommand, parseMarkup, parseWantedPicture, type PictureResult, type WantedPicture, type DesignCommentChange, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot, type PhoneSize, type PhoneSizesChange } from "./designs.ts";
 import { parseFeatureCommand, type FeatureBranch, type FeatureBridge, type FeatureCommand, type FeatureEvent, type FeatureResults } from "./feature.ts";
 import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
 import { parseSetup, parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
@@ -411,7 +413,7 @@ type FileAction = { type: "session.file"; action: "download" | "video" | "reveal
 /** What the first complete screen of a window is. */
 export type WindowContent = "workspace" | "error";
 
-export type Command = FileAction | StorageCommand | UpdateCommand | EditorCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | BriefExportCommand;
+export type Command = FileAction | StorageCommand | UpdateCommand | EditorCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | { type: "design.picture"; wanted: WantedPicture } | BriefExportCommand;
 
 export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults, EditorResults {
   "storage.inspect": StorageUsage;
@@ -470,6 +472,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "image.export": { status: "saved" | "cancelled" | "failed" };
   "brief.export": { status: "saved" | "cancelled" | "failed" };
   "design.export": { status: "saved" | "cancelled" | "failed" };
+  "design.picture": PictureResult;
 }
 
 /** The only object the renderer receives from the preload script. */
@@ -950,6 +953,9 @@ export function parseCommand(value: unknown): Command {
       if (html === undefined) throw new InvalidCommandError("Invalid html");
       return { type: "design.export", fileName, html };
     }
+    case "design.picture":
+      fields("wanted");
+      return { type: "design.picture", wanted: parseWantedPicture(input["wanted"], reader()) };
     default: {
       const read = reader();
       return parseBriefCommand(input, read, parseSelection) ?? parsePromptCommand(input, read) ?? parseIdeasCommand(input, read) ?? parseDesignsCommand(input, read) ?? parseReviewCommand(input, read) ?? parseCommitsCommand(input, read) ?? parseMemoryCommand(input, read, parseAgent) ?? parseImplementationCommand(input, read, parseSelection) ?? parseCompletionCommand(input, read) ?? parseFeatureCommand(input, read) ?? parseCleanupCommand(input, read) ?? parseEditorCommand(input, read) ?? refuse("Unknown command");

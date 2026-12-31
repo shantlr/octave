@@ -452,7 +452,7 @@ test("nothing moves when a reply ends or the pointer passes over it", async ({ l
   const octave = await lab.open("still");
   const { page } = octave;
   // Without room for all of it, the thread has to move once the request folds up.
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 900));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1280, 900));
   await octave.deliver(6);
   await expect(octave.permission).toBeVisible();
   await expect.poll(() => page.getByTestId("thread").evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
@@ -478,7 +478,7 @@ test("long names stay inside a narrow window", async ({ lab }) => {
   const octave = await lab.open("names");
   const { page } = octave;
   const long = "Donaudampfschifffahrtsgesellschaftskapitän".repeat(3).slice(0, 120);
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 600));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(760, 600));
   await page.getByRole("button", { name: "New project" }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("textbox", { name: "Project name" }).fill(long);
@@ -530,7 +530,7 @@ test("Settings uses the room of a large window, and keeps every section and its 
   // The smallest window, and the room it has left at 150%.
   for (const [width, height] of [[760, 480], [507, 320]] as const) {
     await octave.app.evaluate(({ BrowserWindow }, [w, h]) => {
-      const [window] = BrowserWindow.getAllWindows();
+      const window = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
       window!.setMinimumSize(1, 1);
       window!.setContentSize(w, h);
     }, [width, height] as const);
@@ -915,7 +915,7 @@ test("the lists of a new discussion stay in view and within reach in the smalles
   // The smallest window, and the room it has left at 150%. Screenshots are cut off when the page itself is zoomed.
   for (const [width, height] of [[760, 480], [507, 320]] as const) {
     await octave.app.evaluate(({ BrowserWindow }, size) => {
-      const [window] = BrowserWindow.getAllWindows();
+      const window = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
       window!.setMinimumSize(1, 1);
       window!.setSize(size[0]!, size[1]!);
     }, [width, height]);
@@ -1256,7 +1256,7 @@ test("notification clicks wait for the user to finish with a dialog", async ({ l
   await page.locator(".new-discussion").click();
   await page.locator("#discussion-prompt").fill("Unsaved work");
   await octave.app.evaluate(({ BrowserWindow }, { channel, id }) => {
-    BrowserWindow.getAllWindows()[0]!.webContents.send(channel, id);
+    BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.webContents.send(channel, id);
   }, { channel: channels.notificationClicked, id: fixtureIds.diagnostics });
   await expect(page.locator("#discussion-prompt")).toHaveValue("Unsaved work");
   await expect(original).toHaveAttribute("aria-current", "true");
@@ -1641,7 +1641,7 @@ test("the system prompt moves messages with it and reverses without scrolling", 
 test("bulk close floats over the list and clears without closing sessions", async ({ lab }) => {
   const families = Array.from({ length: 28 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
   const { octave, page, row, openTitles } = await openFamilies(lab, families);
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(1000, 594));
   const projects = page.locator(".projects");
   const sessions = projects.locator(".discussion:visible");
   const pill = page.locator(".selection-actions");
@@ -2035,7 +2035,7 @@ test("a brainstorm is selected, counted and deselected with its implementation s
 test("the sidebar fades to the divider only while more discussions remain below", async ({ lab }) => {
   const families = Array.from({ length: 20 }, (_, index) => ({ title: `Discussion ${index + 1}`, children: [] }));
   const { octave, page } = await openFamilies(lab, families);
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(1000, 594));
   const projects = page.locator(".projects");
   const divider = page.locator(".instance");
   const before = (await divider.boundingBox())!;
@@ -2056,7 +2056,7 @@ test("the sidebar fades to the divider only while more discussions remain below"
 test("dropping a session down the scrolled sidebar preserves neighbor motion", async ({ lab }) => {
   const families = Array.from({ length: 20 }, (_, index) => ({ title: `Topic ${index + 1}`, children: [] }));
   const { octave, page, row } = await openFamilies(lab, families);
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 594));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(1000, 594));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const projects = page.locator(".projects");
   await projects.evaluate(node => { node.scrollTop = 120; });
@@ -2457,7 +2457,7 @@ for (const focused of [true, false]) {
     const { page, app } = octave;
     // The test window stays hidden. Capture notifications without sending them to the OS.
     await app.evaluate(({ BrowserWindow, Notification }, focused) => {
-      BrowserWindow.getAllWindows()[0]!.isFocused = () => focused;
+      BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.isFocused = () => focused;
       Notification.isSupported = () => true;
       const notices: string[] = [];
       Object.assign(globalThis, { notices });
@@ -2526,7 +2526,7 @@ for (const focused of [true, false]) {
     const run = snapshot.runs.find(run => run.id === checkoutRun)!;
     const change = async (status: string) => {
       await app.evaluate(({ BrowserWindow }, { channel, event }) => {
-        BrowserWindow.getAllWindows()[0]!.webContents.send(channel, event);
+        BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.webContents.send(channel, event);
       }, { channel: channels.workspaceEvent, event: { type: "run.changed", sequence: ++snapshot.sequence, run: { ...run, status } } });
     };
     await change("failed");
@@ -2651,7 +2651,7 @@ test.describe("New project page", () => {
     await form.getByRole("button", { name: "Add repository…" }).click();
     await expect(form.getByRole("button", { name: "Remove repository lighthouse" })).toBeVisible();
     await octave.screenshot("new-project-filled");
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 600));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(760, 600));
     await create.scrollIntoViewIfNeeded();
     expect(await page.locator(".project-page").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await octave.screenshot("new-project-narrow");

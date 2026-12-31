@@ -1,6 +1,8 @@
 # Design Studio V2-A results
 
-> Changed later: the canvas shows each flow with its screens in order, and revisions and alternatives beneath their step. The rows, "Current" and "Branch" on the card described here are gone. See the `flows` scenario.
+> Changed later: a [map of the whole feature](discussion-instructions.md#map-and-review) took the place of the canvas.
+>
+> Changed later: the canvas shows each flow with its screens in order, and revisions and alternatives beneath their step. The rows, "Current" and "Branch" on the card described here are gone.
 >
 > Changed later: replies no longer offer their HTML as designs. Agents write [Studio files](discussion-instructions.md#studio-files), which appear by themselves. The steps below that open a design from a reply describe the earlier behavior.
 

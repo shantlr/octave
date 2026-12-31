@@ -44,8 +44,20 @@ export interface Drawing {
   circled?: DesignTarget[];
 }
 
-export type CommentTarget = DesignTarget | { elements: DesignTarget[] } | { drawings: Drawing[] };
-export type CommentMark = DesignTarget | Drawing;
+/** A place on the map of all screens that is on no page. It is kept relative to the corner of the nearest screen, because the space between them changes. */
+export interface MapSpot {
+  spot: "missing" | "planned" | "step";
+  /** What stands there, or what is near. */
+  name: string;
+  x: number;
+  y: number;
+}
+
+export type CommentTarget = DesignTarget | { elements: DesignTarget[] } | { drawings: Drawing[] } | MapSpot;
+export type CommentMark = DesignTarget | Drawing | MapSpot;
+/** A comment from so far away that no part of the page can be meant. */
+export const wholeScreen: DesignTarget = { trail: ["Whole screen"], selector: "body", words: null, point: null, snippet: "<body>" };
+export const isWholeScreen = (target: CommentTarget) => "selector" in target && target.selector === "body" && target.trail.at(-1) === "Whole screen";
 export const maxMarks = 24;
 export const maxPoints = 512;
 
@@ -55,12 +67,14 @@ export function marksOf(target: CommentTarget): CommentMark[] {
 
 export function groupMarks(marks: CommentMark[]): CommentTarget | undefined {
   if (!marks.length) return undefined;
+  if (marks.length === 1 && "spot" in marks[0]!) return marks[0];
   if (marks.every(mark => "points" in mark)) return { drawings: marks };
   if (marks.every(mark => "selector" in mark)) return marks.length === 1 ? marks[0] : { elements: marks };
   return undefined;
 }
 
 function parseGroup(value: unknown): CommentTarget | undefined {
+  if (value && typeof value === "object" && "spot" in value) return parseSpot(value);
   if (!value || typeof value !== "object" || Object.keys(value).length !== 1) return parseTarget(value);
   const elements = "elements" in value;
   const items = elements ? value.elements : "drawings" in value ? value.drawings : null;
@@ -72,6 +86,14 @@ function parseGroup(value: unknown): CommentTarget | undefined {
     marks.push(mark);
   }
   return groupMarks(marks);
+}
+
+function parseSpot(value: object): MapSpot | undefined {
+  const { spot, name, x, y, ...rest } = value as Record<string, unknown>;
+  const isPlace = (place: unknown): place is number => typeof place === "number" && Number.isInteger(place) && Math.abs(place) <= 1e6;
+  if (Object.keys(rest).length > 0 || (spot !== "missing" && spot !== "planned" && spot !== "step") || !isPlace(x) || !isPlace(y)) return undefined;
+  if (typeof name !== "string" || name.trim() === "" || name.length > 200 || name.includes("\0")) return undefined;
+  return { spot, name: oneLine(name), x, y };
 }
 
 export function parseCircled(value: unknown): DesignTarget[] | undefined {
@@ -149,22 +171,30 @@ export function isSameTarget(one: DesignTarget, other: DesignTarget) {
   return one.selector === other.selector && one.words?.index === other.words?.index && one.words?.text === other.words?.text && one.point?.x === other.point?.x && one.point?.y === other.point?.y;
 }
 
-export const markName = (mark: CommentMark) => "points" in mark ? "Drawing" : mark.trail.at(-1)!;
+export const markName = (mark: CommentMark) => "points" in mark ? "Drawing" : "spot" in mark ? mark.name : mark.trail.at(-1)!;
 export const targetName = (target: CommentTarget) => marksOf(target).map(markName).join(" + ");
 export function targetTrail(target: CommentTarget) {
   return marksOf(target).map(mark => {
     if ("trail" in mark) return mark.trail.join(" › ");
+    if ("spot" in mark) return mark.name;
     const xs = mark.points.map(([x]) => x);
     const ys = mark.points.map(([, y]) => y);
     return `Drawing [${Math.min(...xs)},${Math.min(...ys)} to ${Math.max(...xs)},${Math.max(...ys)} px]`;
   }).join(" + ");
 }
 
+const spotNotes = {
+  missing: "<!-- An empty place on the map of all screens. The mockup above is only the nearest one. The person says what is missing there. -->",
+  planned: "<!-- A planned screen from studio/map.json that has no page yet. The mockup above is only the nearest one. -->",
+  step: "<!-- The way from one screen to the next, as flows in design.json describe it. The mockup above is where it leads. -->",
+};
+
 /** As the agent gets it. The path and the selector say where to look, and the HTML what to look for. */
 export function renderDesignComment({ label, title, path, target, text }: Pick<DesignComment, "label" | "title" | "path" | "target" | "text">) {
   const marks = marksOf(target);
-  const selector = marks.map(mark => "points" in mark ? "document" : mark.selector).join(", ");
+  const selector = marks.map(mark => "points" in mark ? "document" : "spot" in mark ? "map" : mark.selector).join(", ");
   const snippet = marks.map(mark => {
+    if ("spot" in mark) return spotNotes[mark.spot];
     if ("points" in mark) {
       const stroke = `<!-- Freehand, document coordinates in CSS pixels from top left, viewport ${mark.width}×${mark.height} -->\n<polyline points="${mark.points.join(" ")}" />`;
       const context = mark.circled?.map(part => `<!-- Likely circled: ${part.trail.join(" › ")} | Selector: ${part.selector} -->\n${part.snippet}`);
@@ -179,7 +209,7 @@ export function renderDesignComment({ label, title, path, target, text }: Pick<D
   const part = words ? ", only its own text" : point ? `, at ${point.x}% from the left and ${point.y}% from the top` : "";
   const mark = codeFence(selector, 1);
   const fence = codeFence(snippet, 3);
-  const kind = "drawings" in target ? "freehand" : "elements" in target ? "elements" : "element";
+  const kind = "spot" in target ? "map" : "drawings" in target ? "freehand" : "elements" in target ? "elements" : "element";
   return `Mockup ${label} “${title}”${file}, ${kind} “${targetTrail(target)}”${part}\nSelector: ${mark} ${selector} ${mark}\n\n${fence}html\n${snippet}\n${fence}\n\n${text}`;
 }
 
@@ -190,7 +220,7 @@ export interface SentDesignComment extends Pick<DesignComment, "label" | "title"
   snippet: string;
 }
 
-const sentComment = String.raw`Mockup ([A-Z]+\d+) “([^\r\n]*)”(?: \(\./studio/([\w/-]+)/index\.html\))?, (?:elements?|freehand) “([^\r\n]*)”(?:, only its own text|, at \d+% from the left and \d+% from the top)?\nSelector: (\x60+) ([^\r\n]+) \5\n\n(\x60{3,})html\n([\s\S]*?)\n\7\n\n`;
+const sentComment = String.raw`Mockup ([A-Z]+\d+) “([^\r\n]*)”(?: \(\./studio/([\w/-]+)/index\.html\))?, (?:elements?|freehand|map) “([^\r\n]*)”(?:, only its own text|, at \d+% from the left and \d+% from the top)?\nSelector: (\x60+) ([^\r\n]+) \5\n\n(\x60{3,})html\n([\s\S]*?)\n\7\n\n`;
 
 /** The counterpart of `readCodeComments`, for the part of a message that stands before the comments on code. */
 export function readDesignComments(message: string): { before: string; comments: SentDesignComment[]; text: string } | undefined {

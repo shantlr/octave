@@ -99,7 +99,7 @@ test("opening the details moves nothing, and works with the keyboard", async ({ 
     await same();
   });
   await test.step("they stay inside of a small window", async () => {
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 560));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(760, 560));
     await show(octave, "gaps");
     const { width, height: view } = await page.evaluate(() => ({ width: (globalThis as any).innerWidth as number, height: (globalThis as any).innerHeight as number }));
     const card = (await details(octave).boundingBox())!;

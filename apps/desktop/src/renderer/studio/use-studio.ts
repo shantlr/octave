@@ -1,10 +1,13 @@
 import { useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
 import { mainOf, receiverOf, receiversOf } from "../conversation/threads.ts";
-import { isLive, renderMessage, resolveAgent, maxMessageLength, renderTweak, withSelectedDesign, type DesignPlace, type DesignRevision, type SelectedDesign, type SubmittedDraft, type TweakAction, type TweakPart, type TweakSettings, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, renderMessage, resolveAgent, maxMessageLength, renderTweak, withSelectedDesign, type DesignComment, type DesignPlace, type DesignRevision, type SelectedDesign, type SubmittedDraft, type TweakAction, type TweakPart, type TweakSettings, type WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { askInDraft, type Ask } from "./ask.ts";
-import type { CanvasMemory } from "./canvas-layout.ts";
+import type { CameraMemory } from "./map/map-camera.ts";
+import { mapOf, versionsOf } from "./map/map-model.ts";
+import { leftOut, pageOf, replyLines, replyText, type ReplyParts, type ReviewItem } from "./map/review-items.ts";
+import { useStopNotes } from "./map/use-stop-notes.ts";
 import { useDesignComments } from "./use-design-comments.ts";
 import { useTweaks } from "./use-tweaks.ts";
 import { explainRejection, explainSteer } from "../agent-choice.tsx";
@@ -13,15 +16,45 @@ import { designFileName, designTitle, prepareDesign } from "./preview-document.t
 import { sendDraft } from "../submissions.ts";
 import { hasPage } from "../draft-message.ts";
 import { firstDevice, type Device } from "./devices.ts";
-import { lookAt, type Designs, type Look } from "./studio-state.ts";
+import { designsOf, hasMap, lookAt, type Designs, type Focus, type Look } from "./studio-state.ts";
 
 export type Viewport = "auto" | "desktop" | "phone";
 
-interface View extends Look {
-  horizontal?: boolean;
+/** A review of what is new and open, one screen after the other. */
+export interface Tour {
+  stops: readonly string[];
+  at: number;
+  /** It came with a screen that someone moved close to, and goes away with it. */
+  isAuto: boolean;
+  /** Only one line. */
+  isFolded: boolean;
+  /** Someone looks around on the map meanwhile. */
+  isLoose: boolean;
+  look: "before" | "after" | "both" | "all";
+  /** The version to look at. Without it, the one that goes on. */
+  revisionId?: string | undefined;
+  /** The change that is shown on the page. */
+  mark?: string | undefined;
+  /** What each stop was about when it was first seen. Passing it or commenting on it makes that old for everyone else. */
+  items: Readonly<Record<string, ReviewItem | undefined>>;
+}
+
+export interface StudioView extends Look, ReplyParts {
+  focus?: Focus | undefined;
   flow?: string | undefined;
-  /** The steps of the canvas whose designs are all shown. */
-  openHistories?: readonly string[];
+  /** By screen, the version that was set aside and is open at full size. */
+  unfolded?: Readonly<Record<string, string | undefined>>;
+  /** Screens that show everything that was set aside. */
+  opened?: readonly string[];
+  tour?: Tour | undefined;
+  /** Screens whose question was left open. */
+  skipped?: readonly string[];
+  /** What the end of a review says. */
+  after?: string | undefined;
+  /** The Studio fills the window. */
+  isWide?: boolean;
+  /** The conversation lies over it then. */
+  isTalking?: boolean;
   replyRunId?: string | undefined;
   /** Kept while another pane or discussion is open. */
   pasted?: string;
@@ -33,6 +66,14 @@ interface View extends Look {
 export interface Selected {
   revision: DesignRevision;
   design: SelectedDesign;
+}
+
+/** What the Studio adds to a message. */
+export interface StudioReply {
+  text: string;
+  comments: DesignComment[];
+  /** Once the message was taken. */
+  accepted: () => Promise<void>;
 }
 
 interface StudioOptions {
@@ -69,7 +110,7 @@ export function useMarkup(revisionId: string | undefined, digest?: string) {
 export function useStudio({ panes, active }: StudioOptions) {
   const viewId = (id: string) => active?.focus?.mainId === id ? active.id : id;
   const changeDraft = useWorkspaceStore(state => state.changeDraft);
-  const [views, setViews] = useState<Readonly<Record<string, View>>>({});
+  const [views, setViews] = useState<Readonly<Record<string, StudioView>>>({});
   const [viewport, setViewport] = useState<Viewport>("auto");
   const [device, setDevice] = useState<Device>(firstDevice);
   const [hasFrame, setHasFrame] = useState(true);
@@ -77,9 +118,13 @@ export function useStudio({ panes, active }: StudioOptions) {
   /** Where writing goes on after a request was put into the draft. The composer takes it once. */
   const [cursor, setCursor] = useState<{ discussionId: string; at: number }>();
   /** Changes with every move of the pointer, so it is not part of the state. */
-  const [canvases] = useState(() => new Map<string, CanvasMemory>());
+  const [cameras] = useState(() => new Map<string, CameraMemory>());
+  /** A screen that the map moves to once it is there. */
+  const [wanted, setWanted] = useState<Focus & { discussionId: string; isAside?: boolean }>();
+  const viewsNow = useRef(views);
+  viewsNow.current = views;
   const isBusy = useRef(false);
-  const change = (discussionId: string, next: View) => setViews((current) => ({ ...current, [viewId(discussionId)]: { ...current[viewId(discussionId)], notice: undefined, ...next } }));
+  const change = (discussionId: string, next: StudioView) => setViews((current) => ({ ...current, [viewId(discussionId)]: { ...current[viewId(discussionId)], notice: undefined, ...next } }));
   const problem = (discussionId: string, text: string) => change(discussionId, { notice: { text, isProblem: true } });
   /** A second click while the first is being saved would make the same design twice. */
   const once = async <Result,>(work: () => Promise<Result>) => {
@@ -91,7 +136,12 @@ export function useStudio({ panes, active }: StudioOptions) {
       isBusy.current = false;
     }
   };
-  const show = (discussionId: string, view: View) => {
+  /** Several changes can follow each other before anything is drawn again. */
+  const update = (discussionId: string, next: (view: StudioView) => StudioView) => setViews((current) => {
+    const id = viewId(discussionId);
+    return { ...current, [id]: { ...current[id], ...next(current[id] ?? {}) } };
+  });
+  const show = (discussionId: string, view: StudioView) => {
     change(discussionId, view);
     panes.show(discussionId, { type: "studio" });
   };
@@ -153,42 +203,69 @@ export function useStudio({ panes, active }: StudioOptions) {
     mainOf: (threadId) => mainOf(discussionsNow(), threadId),
     activeThread: viewId,
     receiver: (discussionId, threadId) => receiverOf(receiversOf(discussionsNow(), discussionId), threadId).id,
-    show: (revisionId, discussionId) => show(discussionId, { revisionId, screen: "revision" }),
+    show: (revisionId, discussionId) => {
+      const { designs } = useWorkspaceStore.getState().workspace!;
+      const revision = designs.revisions.find(({ id }) => id === revisionId);
+      if (revision) open(revision);
+      else show(discussionId, {});
+    },
     send: sendComment,
   });
+  const notes = useStopNotes({ comments: designComments, threadOf: viewId });
+  /** On the map when it is there, and otherwise as it was. */
+  const open = (revision: DesignRevision, replyRunId?: string) => {
+    const { discussionId } = revision;
+    const designs = designsOf(useWorkspaceStore.getState().workspace!.designs, discussionId);
+    const view = views[viewId(discussionId)] ?? {};
+    const screen = mapOf(designs, view).screenOf(revision.id);
+    const isAside = screen?.aside.some(({ id }) => id === revision.id);
+    if (!hasMap(designs) || !screen || !(isAside || versionsOf(screen).some(({ id }) => id === revision.id))) return show(discussionId, { revisionId: revision.id, replyRunId, screen: "revision" });
+    show(discussionId, { screen: "map", replyRunId, ...(isAside && { unfolded: { ...view.unfolded, [screen.id]: revision.id } }) });
+    setWanted({ discussionId, screenId: screen.id, revisionId: revision.id });
+  };
   const add = async (discussionId: string, html: string, place: DesignPlace) => {
     const result = await window.octave.designs.add({ revisionId: `design-${crypto.randomUUID()}`, discussionId, title: designTitle(html), html, source: { kind: "paste" }, place }).catch(() => undefined);
     return result?.status === "accepted" ? result.revisionId : undefined;
   };
 
   return {
-    view: (discussionId: string): View => views[viewId(discussionId)] ?? {},
+    view: (discussionId: string): StudioView => views[viewId(discussionId)] ?? {},
     isOpen: (discussionId: string) => panes.isOpen(discussionId, "studio"),
     close: panes.close,
     toggle: (discussionId: string) => panes.toggle(discussionId, "studio"),
     /** What the next message is about. */
     selected: (designs: Designs, discussionId: string): Selected | undefined => {
       if (!panes.isOpen(discussionId, "studio")) return undefined;
-      const { selected } = lookAt(designs, views[viewId(discussionId)] ?? {});
+      const view = views[viewId(discussionId)] ?? {};
+      // A full review is about many screens.
+      const { selected } = lookAt(designs, view.tour && !view.tour.isAuto ? { ...view, focus: undefined } : view, mapOf(designs, view));
       return selected && { revision: selected, design: { label: designs.label(selected), title: selected.title, path: selected.studio?.path ?? null } };
     },
     /** The message with the selected revision in front. A page without a file goes along once for each agent. Undefined when it could not be read. */
     withSelected: ({ revision, design }: Selected, message: string, backendId: string) => withRevision(revision.id, design, message, backendId, viewId(revision.discussionId)),
-    /** Shows a revision as it was, whatever came after it. */
-    open: (revision: DesignRevision, replyRunId?: string) => show(revision.discussionId, { revisionId: revision.id, replyRunId, screen: "revision" }),
-    showCanvas: (discussionId: string) => change(discussionId, { screen: "canvas" }),
-    showRevision: (discussionId: string) => change(discussionId, { screen: "revision" }),
-    /** What each discussion looked at in its canvas, until the window reloads. */
-    canvases,
-    /** What the next message is about, without leaving the canvas. */
-    select: (revision: DesignRevision) => change(revision.discussionId, { revisionId: revision.id }),
-    setHistories: (discussionId: string, change: (open: readonly string[]) => readonly string[]) =>
-      setViews((current) => {
-        const id = viewId(discussionId);
-        return { ...current, [id]: { ...current[id], openHistories: change(current[id]?.openHistories ?? []) } };
-      }),
-    setHorizontal: (discussionId: string, horizontal: boolean) => change(discussionId, { horizontal }),
-    focusFlow: (discussionId: string, flow?: string) => change(discussionId, { flow }),
+    /** Shows a revision in focused mode, as it was, whatever came after it. */
+    showRevision: (revision: DesignRevision, replyRunId?: string) => show(revision.discussionId, { revisionId: revision.id, replyRunId, screen: "revision" }),
+    open,
+    /** The screen itself, wherever the person is now. */
+    reveal: (discussionId: string, screenId: string) => {
+      show(discussionId, { screen: "map" });
+      setWanted({ discussionId, screenId });
+    },
+    showMap: (discussionId: string) => change(discussionId, { screen: "map" }),
+    update,
+    wanted,
+    want: (discussionId: string, screenId: string, revisionId: string) => setWanted({ discussionId, screenId, revisionId }),
+    /** Back on the map, where a mockup that was just set aside is small now. */
+    showAside: ({ discussionId, id: revisionId }: DesignRevision, screenId: string) => {
+      change(discussionId, { screen: "map" });
+      setWanted({ discussionId, screenId, revisionId, isAside: true });
+    },
+    /** Writing goes on in the message. */
+    focusMessage: (discussionId: string) => setCursor({ discussionId, at: Number.MAX_SAFE_INTEGER }),
+    clearWanted: () => setWanted(undefined),
+    /** Where each discussion looked at its map, until the window reloads. */
+    cameras,
+    notes,
     organize: (revision: DesignRevision, operation: string, target = "") =>
       once(async () => {
         const result = await window.octave.designs.organize(revision.id, operation, target).catch(() => undefined);
@@ -200,6 +277,7 @@ export function useStudio({ panes, active }: StudioOptions) {
     setAside: async (revision: DesignRevision, isSetAside: boolean) => {
       const result = await window.octave.designs.setAside(revision.id, isSetAside).catch(() => undefined);
       if (result?.status !== "accepted") problem(revision.discussionId, result?.reason === "approved" ? "An approved mockup goes along to Handoff. Remove its approval first." : `The mockup was not ${isSetAside ? "set aside" : "brought back"}. Try again.`);
+      return result?.status === "accepted";
     },
     startPaste: (discussionId: string) => change(discussionId, { screen: "paste" }),
     setPasted: (discussionId: string, pasted: string) => change(discussionId, { pasted }),
@@ -226,21 +304,12 @@ export function useStudio({ panes, active }: StudioOptions) {
         if (revisionId === undefined) return problem(discussionId, "The design was not saved. Your text is still here, so you can try again.");
         show(discussionId, { revisionId, screen: "revision", pasted: "" });
       }),
-    /** The copy becomes the current revision. The canvas stays open and shows it there. */
-    branch: (from: DesignRevision, isOnCanvas = false) =>
+    /** The copy becomes the current revision. */
+    branch: (from: DesignRevision) =>
       once(async () => {
-        const selectedId = views[viewId(from.discussionId)]?.revisionId;
         const result = await window.octave.designs.branch(`design-${crypto.randomUUID()}`, from.id).catch(() => undefined);
         if (result?.status !== "accepted") return problem(from.discussionId, "The new direction was not saved. Try again.");
-        const { revisionId } = result;
-        if (!isOnCanvas) change(from.discussionId, { revisionId, screen: "revision" });
-        // Someone may have opened a card while the copy was saved. Then that stays, and the copy waits on the canvas.
-        else setViews((current) => {
-          const now = current[viewId(from.discussionId)];
-          const hasStayed = now?.screen !== "revision" && now?.screen !== "paste" && now?.revisionId === selectedId;
-          return hasStayed ? { ...current, [viewId(from.discussionId)]: { ...now, notice: undefined, revisionId } } : current;
-        });
-        return revisionId;
+        change(from.discussionId, { revisionId: result.revisionId, screen: "revision" });
       }),
     approve: (revision: DesignRevision) =>
       once(async () => {
@@ -268,6 +337,49 @@ export function useStudio({ panes, active }: StudioOptions) {
         if (asksForText) change(discussionId, { notice: { text: "The agent will reply with HTML. Paste it here to see it.", isProblem: false } });
         return text;
       }).catch(() => problem(discussionId, "Your message could not be read. Try again."));
+    },
+    /** What was answered and chosen in the Studio, and goes out with the next message. */
+    lines: (designs: Designs, discussionId: string) => {
+      const view = views[viewId(discussionId)] ?? {};
+      return replyLines(mapOf(designs, view), designs, view);
+    },
+    dropLine: (discussionId: string, key: string) => update(discussionId, ({ answers, picks, drafts }) => {
+      const [kind, id] = [key.slice(0, key.indexOf(" ")), key.slice(key.indexOf(" ") + 1)];
+      return kind === "answer" ? { answers: { ...answers, [id]: undefined } } : kind === "pick" ? { picks: { ...picks, [id]: undefined } } : { drafts: { ...drafts, [id]: undefined } };
+    }),
+    /** Everything that waits in the Studio, with whatever is still being written. A string says why that did not work. */
+    collect: async (discussionId: string): Promise<StudioReply | string> => {
+      const id = viewId(discussionId);
+      const [isKept, areSaved] = [await comments.keep(discussionId), await notes.flush(discussionId)];
+      if (!isKept || !areSaved) return "A comment in the Studio was not saved, so nothing was sent. Try again.";
+      const workspace = useWorkspaceStore.getState().workspace!;
+      const designs = designsOf(workspace.designs, discussionId);
+      const sent = viewsNow.current[id] ?? {};
+      const model = mapOf(designs, sent);
+      return {
+        text: replyText(replyLines(model, designs, sent)),
+        comments: workspace.designComments.filter((comment) => comment.discussionId === id),
+        accepted: async () => {
+          // What was chosen while the message was on its way belongs to the next one.
+          const without = <Value,>(now: Readonly<Record<string, Value | undefined>> = {}, before: Readonly<Record<string, Value | undefined>> = {}) => Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== undefined && before[key] !== value));
+          update(discussionId, ({ answers, picks, drafts }) => ({ answers: without(answers, sent.answers), picks: without(picks, sent.picks), drafts: without(drafts, sent.drafts), tour: undefined, after: undefined }));
+          const questions = Object.entries(sent.answers ?? {}).flatMap(([question, answer]) => (answer ? [question] : []));
+          const failed: string[] = [];
+          if (questions.length > 0 && (await window.octave.designs.answer(discussionId, questions).catch(() => undefined))?.status !== "accepted") failed.push("An answer");
+          for (const [screenId, pick] of Object.entries(sent.picks ?? {})) {
+            const screen = model.find(screenId);
+            if (!pick || !screen) continue;
+            const versions = versionsOf(screen).filter(({ isSetAside }) => !isSetAside);
+            const chosen = versions.find((revision) => revision.id === pick.revisionId);
+            if (!chosen) continue;
+            // Whoever chose between them has seen them all.
+            await window.octave.designs.review(versions.map(pageOf)).catch(() => undefined);
+            if (designs.screens.find(({ id: own }) => own === screenId)?.current !== chosen) await window.octave.designs.organize(chosen.id, "try", "").catch(() => undefined);
+            for (const other of leftOut(screen, pick, designs.approvedIds)) if ((await window.octave.designs.setAside(other.id, true).catch(() => undefined))?.status !== "accepted") failed.push(`${designs.label(other)}, which should be set aside,`);
+          }
+          if (failed.length > 0) problem(discussionId, `Your message was sent, but ${failed.join(" and ")} could not be saved.`);
+        },
+      };
     },
     comments,
     tweaks,

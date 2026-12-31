@@ -56,6 +56,10 @@ const paths = {
   download: "M8 2v8M4.75 6.75 8 10l3.25-3.25M2.5 11q0 2.5 2 2.5h7q2 0 2-2.5",
   leave: "M6.5 3H4.25q-2 0-2 2v6.75q0 2 2 2H11q2 0 2-2V9.5M9.25 2.25h4.5v4.5M13.75 2.25 7.5 8.5",
   send: "M8 13V3M3.5 7.5 8 3l4.5 4.5",
+  /** More room for a pane, and back. `whole` gives all of it to one thing. */
+  expand: "M9.5 6.5 13.75 2.25M9.75 2.25h4v4M6.5 9.5 2.25 13.75M2.25 9.75v4h4",
+  shrink: "M13.75 2.25 9.5 6.5M9.5 2.75V6.5h3.75M2.25 13.75 6.5 9.5M2.75 9.5H6.5v3.75",
+  whole: "M6 2.25H4.25q-2 0-2 2V6M10 2.25h1.75q2 0 2 2V6M13.75 10v1.75q0 2-2 2H10M6 13.75H4.25q-2 0-2-2V10",
   arrow: "M2 8h12m-4-4 4 4-4 4",
   back: "M10 3 5 8l5 5",
   /** `--chevron-down` and `--chevron-right` in style.css are these two, for arrows that only CSS draws. */

@@ -63,7 +63,7 @@ export function useInspector({ frame, hasScripts, isOn, loads, watched, onReply 
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
-  }, [hasScripts]);
+  }, [hasScripts, frame]);
 
   useEffect(() => {
     if (!isOn) return;
@@ -78,11 +78,12 @@ export function useInspector({ frame, hasScripts, isOn, loads, watched, onReply 
       direct.current = undefined;
     };
     // A static page needs a new inspector for each document. One with scripts says by itself when it is ready.
-  }, [isOn, hasScripts, hasScripts ? 0 : loads]);
+    // On the map, the same layer goes on with the frame of another page.
+  }, [isOn, frame, hasScripts, hasScripts ? 0 : loads]);
 
   const list = JSON.stringify(watched);
   useEffect(() => {
     if (isOn) ask({ type: "watch", comments: watched });
-  }, [isOn, list]);
+  }, [isOn, frame, list]);
   return { ask, inspectDrawing };
 }

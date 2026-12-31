@@ -60,5 +60,9 @@
 @container studio (max-width: 380px) {
   /* It takes the first line, beside the way out, and the other controls keep theirs. */
   .studio > header:has(.width-menu) > .phone-tools.phone-tools { order: 0; flex: 1 0 calc(100% - 40px); }
+  .studio > header:has(.phone-tools):has(.map-back) > .phone-tools.phone-tools { flex-basis: calc(100% - 85px); }
+  /* Its arrow says enough here. */
+  .studio > header:has(.phone-tools) > .map-back { width: 30px; padding: 0; overflow: hidden; text-indent: 7px; justify-content: flex-start; }
+  .studio > header:has(.phone-tools) > .expand { order: 1; }
   .studio header > .width-menu:has(+ .phone-tools) { margin-right: 0; }
 }

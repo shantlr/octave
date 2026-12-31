@@ -54,7 +54,7 @@ async function open(lab: Lab, profile: string) {
     { id: "document", subject: "Document project settings", parents: ["setup"], age: 60, files: ["settings.md"] },
   ], { "refs/heads/main": "document" });
   const octave = await lab.open(profile);
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 860));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(1440, 860));
   await addRepositories(octave, sample.root, docs);
   await octave.page.getByRole("button", { name: "Octave", exact: true }).click();
   return { octave, page: octave.page, ...sample };
@@ -264,7 +264,7 @@ test("repositories switch as a whole, a manual fetch reports failures, and Histo
   });
 
   await test.step("a small window has the details below the list", async () => {
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(760, 700));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(760, 700));
     await subjects(page).last().click();
     const boxes = async () => [(await page.locator(".commit-list").boundingBox())!, (await details(page).boundingBox())!] as const;
     await expect.poll(async () => { const [list, below] = await boxes(); return below.y >= list.y + list.height - 1; }).toBe(true);
@@ -340,7 +340,7 @@ test("scrolling near the end loads older commits once, in place, and never for a
   }
   const octave = await lab.open("git-scroll");
   const { page } = octave;
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1194, 760));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(1194, 760));
   await addRepositories(octave, root, other);
   // Notes every question for commits. It can hold their answers, or let them fail.
   await octave.app.evaluate(({ ipcMain }) => {
@@ -501,7 +501,7 @@ test("scrolling near the end loads older commits once, in place, and never for a
   });
 
   await test.step("a small window keeps the end centered below the list", async () => {
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(760, 700));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(760, 700));
     await hold();
     await scrollTo(page, "end");
     await expect(listEnd(page)).toHaveText("Loading older commits…");
@@ -514,7 +514,7 @@ test("scrolling near the end loads older commits once, in place, and never for a
 
 test("the details keep their width in every project and after a restart, and the tabs stay in place", async ({ lab }) => {
   const { octave, page } = await open(lab, "git-width");
-  const resize = (instance: Instance, width: number, height: number) => instance.app.evaluate(({ BrowserWindow }, [x, y]) => BrowserWindow.getAllWindows()[0]!.setContentSize(x!, y!), [width, height]);
+  const resize = (instance: Instance, width: number, height: number) => instance.app.evaluate(({ BrowserWindow }, [x, y]) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(x!, y!), [width, height]);
   const divider = (on: Page) => on.getByRole("separator", { name: "Resize commit details" });
   const width = async (on: Page) => Math.round((await details(on).boundingBox())!.width);
   await tab(page, "Git").click();
@@ -634,7 +634,7 @@ test("long branch names can be read in a list wider than its button, inside the 
   const menu = page.locator(".branch-menu");
 
   for (const [width, height] of [[1340, 840], [760, 480]] as const) {
-    await octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0], size[1]), [width, height] as const);
+    await octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size[0], size[1]), [width, height] as const);
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(width);
     await trigger.click();
     await expect(page.getByRole("option")).toHaveCount(1 + local.length + names.length);

@@ -1,4 +1,5 @@
 import { designFlows, currentApproval, directionLetter, type DesignRevision, type DesignsChange, type DesignsSnapshot } from "@octave/contracts";
+import { versionsOf, type MapModel } from "./map/map-model.ts";
 import { upsert } from "../upsert.ts";
 
 export function applyDesignsChange(designs: DesignsSnapshot, change: DesignsChange): DesignsSnapshot {
@@ -6,7 +7,7 @@ export function applyDesignsChange(designs: DesignsSnapshot, change: DesignsChan
     case "design.synced":
       return change.designs;
     case "design.added":
-      return { ...designs, directions: change.direction ? upsert(designs.directions, change.direction) : designs.directions, revisions: upsert(designs.revisions, change.revision) };
+      return { ...designs, directions: change.direction ? upsert(designs.directions, change.direction) : designs.directions, revisions: upsert(designs.revisions, change.revision), reviewed: [...(designs.reviewed ?? []).filter(({ revisionId }) => revisionId !== change.reviewed.revisionId), change.reviewed] };
     case "design.approved":
       return { ...designs, approvals: upsert(designs.approvals, change.approval) };
   }
@@ -41,6 +42,11 @@ export function designsOf(designs: DesignsSnapshot, discussionId: string) {
     nextLabel: (revision: DesignRevision) => `${directionOf(revision).letter}${directionOf(revision).revisions.at(-1)!.number + 1}`,
     find: (id: string | undefined) => revisions.find((revision) => revision.id === id),
     newest: revisions.at(-1),
+    /** Screens of the feature that have no page yet. */
+    planned: designs.maps?.[discussionId]?.planned ?? [],
+    reviewed: designs.reviewed ?? [],
+    /** The words of questions that were answered with a message. */
+    answered: new Set((designs.answered ?? []).filter((answer) => answer.discussionId === discussionId).map(({ question }) => question)),
     approvals: designs.approvals.filter((approval) => approval.discussionId === discussionId),
     approvedId: currentApproval(designs.approvals, discussionId)?.revisionId,
   };
@@ -52,15 +58,29 @@ export type Designs = ReturnType<typeof designsOf>;
 export interface Look {
   /** The next revision continues from here. Without a choice, that is the newest one. */
   revisionId?: string;
-  screen?: "canvas" | "revision" | "paste" | undefined;
+  screen?: "map" | "revision" | "paste" | undefined;
 }
 
+/** One mockup alone is easier to look at than on a map. */
+export const hasMap = (designs: Designs) => designs.directions.length > 1 || designs.planned.length > 0;
+
 /** What the Studio shows for it. */
-export function lookAt(designs: Designs, { revisionId, screen: wanted }: Look) {
-  const chosen = designs.find(revisionId);
-  const base = chosen ?? designs.newest;
-  const screen = wanted === "paste" || !base ? wanted : (wanted ?? (designs.directions.length > 1 ? "canvas" : "revision"));
-  // Several new directions open side by side. Until the person opens one of them, a message is about none in particular.
-  const selected = screen === "revision" ? base : screen === "canvas" ? chosen : undefined;
+export function lookAt(designs: Designs, { revisionId, screen: wanted, focus }: Look & { focus?: Focus | undefined }, model: MapModel) {
+  const base = designs.find(revisionId) ?? designs.newest;
+  const screen = wanted === "paste" || (!base && designs.planned.length === 0) ? wanted : wanted === "revision" && base ? wanted : wanted === "map" || hasMap(designs) ? "map" : "revision";
+  // On the map, a message is about the screen that someone moved close to, and otherwise about none in particular.
+  const selected = screen === "revision" ? base : screen === "map" ? focusedVersion(model, focus) : undefined;
   return { base, screen, selected };
+}
+
+/** A screen that someone moved close to. */
+export interface Focus {
+  screenId: string;
+  /** One of its versions. Without it, the one that goes on. */
+  revisionId?: string | undefined;
+}
+
+export function focusedVersion(model: MapModel, focus: Focus | undefined) {
+  const screen = model.find(focus?.screenId);
+  return screen && (versionsOf(screen).find(({ id }) => id === focus?.revisionId) ?? screen.main);
 }

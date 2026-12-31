@@ -32,7 +32,7 @@ async function offer(octave: Instance, label: string, pins: ModelRef[], models =
     const next = Math.max(sequence, last);
     await page.evaluate((value) => { (globalThis as any).lastFake = value; }, next + 2);
     await octave.app.evaluate(({ BrowserWindow }, { channel, events }) => {
-      for (const event of events) BrowserWindow.getAllWindows()[0]!.webContents.send(channel, event);
+      for (const event of events) BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.webContents.send(channel, event);
     }, { channel: channels.workspaceEvent, events: [
       { type: "catalog.changed", catalog: models, sequence: next + 1 },
       { type: "pinned-models.changed", pinnedModels: pins, sequence: next + 2 },

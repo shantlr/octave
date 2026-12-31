@@ -223,7 +223,10 @@ test("parts of a component and the whole of it take comments, which can be sent 
     await send(octave);
     const next = (await workspace(octave)).entries.findLast(({ role }) => role === "user")!.text;
     expect(next).toContain("Keep the colors.");
-    expect(next).not.toMatch(/Show cents|Half the padding|This corner/);
+    // Whatever still waits goes along with the message, and nothing twice.
+    expect(next).toMatch(/Half the padding[^]*This corner is empty/);
+    expect(next).not.toContain("Show cents");
+    await expect(chips(octave)).toHaveCount(0);
     await octave.screenshot("84-sent");
   });
 
@@ -312,7 +315,7 @@ test("a pasted page without scripts takes comments and still runs nothing", asyn
   });
 
   await test.step("a click elsewhere keeps the words, and the narrowest pane still has room for the note", async () => {
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(840, 480));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(840, 480));
     await hover(octave, "h1");
     // The empty layer over the whole page is not in the way.
     await expect(trail(octave).last()).toHaveText("Cash flow");
@@ -390,7 +393,7 @@ test("comment mode keeps the preview and the version tabs in place, and its butt
   };
 
   const clean = page.replace(/<script.*<\/script>/, "");
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1440, 900));
   await octave.row("Octave", "Agent diagnostics").click();
   await add("first", clean);
   await add("clean", clean, "first");
@@ -468,7 +471,6 @@ test("words that could not be saved wait in the note, also in another discussion
   await octave.row("Octave", "Agent diagnostics").click();
   await expect(field(octave)).toHaveValue("Say which month");
   await expect(card(octave).getByRole("alert")).toHaveText("Not saved. Try again.");
-  await expect(octave.page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await octave.screenshot("87-not-saved");
   await inStudio(octave, /^Send comment/).click();
   await expect(card(octave)).toHaveCount(0);
@@ -516,7 +518,7 @@ test("a comment goes to the thread that is chosen for it, and the conversation o
   const { keyboard } = octave.page;
   const main = fixtureIds.diagnostics;
   const requests = async (discussionId: string) => (await workspace(octave)).entries.filter((entry) => entry.discussionId === discussionId && entry.role === "user").map(({ text }) => text);
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1440, 900));
   await paneSettled(octave.page);
 
   await test.step("with Main alone there is nothing to choose, and the comment goes to Main", async () => {

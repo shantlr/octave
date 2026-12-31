@@ -17,6 +17,11 @@ export interface WatchedComment {
   isChanged: boolean;
 }
 
+export interface FollowedPart {
+  id: string;
+  selector: string;
+}
+
 export type InspectorRequest =
   | { type: "start" }
   | { type: "stop" }
@@ -28,6 +33,9 @@ export type InspectorRequest =
   | { type: "scroll"; x: number; y: number; dx: number; dy: number }
   | { type: "watch"; comments: WatchedComment[] }
   | { type: "reveal"; id: string }
+  /** Also while nobody comments: says where these parts are, for as long as there are any. */
+  | { type: "follow"; parts: FollowedPart[] }
+  | { type: "show"; selector: string }
   /** Also while nobody comments. Only a page with scripts can be adjusted. */
   | { type: "tweak"; tweaks: PageTweaks };
 
@@ -41,5 +49,8 @@ export type InspectorReply =
   | { type: "circled"; requestId: string; parts: DesignTarget[] }
   | { type: "picked"; requestId: string; target: DesignTarget | null }
   | { type: "places"; places: Record<string, Place> }
+  | { type: "followed"; places: Record<string, Place> }
+  /** The page has no use for this turn of the wheel, so it moves what is around the page. `isZoom` for a pinch. */
+  | { type: "wheel"; x: number; y: number; dx: number; dy: number; isZoom: boolean }
   /** Someone pressed C while the page had the focus. */
   | { type: "toggle" };

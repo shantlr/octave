@@ -45,6 +45,38 @@ export const setAsideMigration = `
   ALTER TABLE design_revisions ADD COLUMN person_choice TEXT;
 `;
 
+/** The map of a discussion, and the pages as the person last saw them. */
+export const studioMapMigration = `
+  -- JSON. What design.json says beyond the title and the flows, and what agents told since the last review.
+  ALTER TABLE design_revisions ADD COLUMN about TEXT;
+  ALTER TABLE design_revisions ADD COLUMN named TEXT;
+
+  CREATE TABLE studio_maps (
+    discussion_id TEXT PRIMARY KEY REFERENCES discussions (id),
+    map TEXT NOT NULL
+  ) STRICT;
+
+  -- Without a reference to the revision: an earlier page can leave the workspace while a later one is still compared with it.
+  CREATE TABLE design_reviews (
+    revision_id TEXT PRIMARY KEY,
+    direction_id TEXT NOT NULL REFERENCES design_directions (id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    digest TEXT,
+    title TEXT NOT NULL,
+    -- Empty while the revision still has this page.
+    html TEXT
+  ) STRICT;
+  CREATE INDEX design_reviews_by_direction ON design_reviews (direction_id);
+  -- Whatever was there before nobody has to go through.
+  INSERT INTO design_reviews (revision_id, direction_id, number, digest, title) SELECT id, direction_id, number, studio_digest, title FROM design_revisions;
+
+  CREATE TABLE answered_questions (
+    discussion_id TEXT NOT NULL REFERENCES discussions (id),
+    question TEXT NOT NULL,
+    PRIMARY KEY (discussion_id, question)
+  ) STRICT;
+`;
+
 /** Screens that the person named for phone previews, for all projects. */
 export const phoneSizesMigration = `
   CREATE TABLE phone_sizes (

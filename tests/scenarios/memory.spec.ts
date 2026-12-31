@@ -31,7 +31,7 @@ const act = async (octave: Instance, text: string | RegExp, action: string | Reg
   await entry(octave, text).getByRole("button", { name: /^Actions for/ }).click();
   await octave.page.getByRole("button", { name: action }).filter({ visible: true }).click();
 };
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height]);
 const chooseAgent = (octave: Instance, agent: AgentSelection) => octave.page.evaluate(([id, choice]) => (globalThis as unknown as Window).octave.chooseAgent(id, choice), [fixtureIds.diagnostics, agent] as const);
 
 /** The other discussion, with Claude Code chosen and nothing in its draft. */

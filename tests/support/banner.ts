@@ -4,7 +4,7 @@ import { expect, type Instance } from "./lab.ts";
 /** A banner above the message field has its edges, at every width of the window, and keeps its content inside. */
 export async function expectBannerAligned(octave: Instance, banner: Locator, name: string) {
   const { page } = octave;
-  const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
+  const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size[0]!, size[1]!), [width, height]);
   const edges = async (locator: Locator) => {
     const { x, width } = (await locator.boundingBox())!;
     return { left: x, right: x + width };

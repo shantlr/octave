@@ -1042,7 +1042,7 @@ test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
 });
 
 async function resize(octave: Instance, width: number, height: number) {
-  await octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(...size), [width, height] as [number, number]);
+  await octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(...size), [width, height] as [number, number]);
 }
 
 test("ask about an unfinished Git operation without enabling merge", async ({ lab, agents }) => {

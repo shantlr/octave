@@ -62,11 +62,11 @@ export function VersionTabs({ designs, revision, control }: Pick<ScreenProps, "d
       {count > 1 && <nav ref={row} className="viewports" aria-label="Design versions">
         {places.map((place) => Array.isArray(place)
           ? (
-            <AsideGroup key={`from ${place[0]!.id}`} versions={place} label={designs.label} onOpen={(version) => { wantsFocus.current = true; control.open(version); }}>
+            <AsideGroup key={`from ${place[0]!.id}`} versions={place} label={designs.label} onOpen={(version) => { wantsFocus.current = true; control.showRevision(version); }}>
               {tab}
             </AsideGroup>
           )
-          : tab(place, () => control.open(place)))}
+          : tab(place, () => control.showRevision(place)))}
       </nav>}
       {parts.length > 0 && (
         <div className="tweak-actions">

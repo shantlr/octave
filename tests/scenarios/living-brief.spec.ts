@@ -15,7 +15,7 @@ const text = (octave: Instance) => pane(octave).locator("[data-brief]");
 const note = (octave: Instance) => pane(octave).getByRole("textbox", { name: "Comment", exact: true });
 const chips = (octave: Instance) => octave.page.getByRole("list", { name: "Comments in this draft" }).getByRole("listitem");
 const editor = (octave: Instance) => pane(octave).getByRole("textbox", { name: "Edit brief" });
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height] as const);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height] as const);
 const marked = (octave: Instance) => octave.page.evaluate(() => [...((globalThis as unknown as { CSS: { highlights: Map<string, Set<unknown>> } }).CSS.highlights.get("comment") ?? [])].map(String));
 
 const first = `Let people widen the file tree in Review to read long paths while keeping the diff visible.
@@ -510,7 +510,7 @@ test("a handoff says which open questions block the approval, and leads to them"
   await test.step("a low window keeps the notice in view as well", async () => {
     await edit((words) => `${words}\n\n## Open questions\n- ${questions[2]}\n`);
     await octave.app.evaluate(({ BrowserWindow }) => {
-      const [window] = BrowserWindow.getAllWindows();
+      const window = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
       window!.setMinimumSize(1, 1);
       window!.setSize(507, 420);
     });

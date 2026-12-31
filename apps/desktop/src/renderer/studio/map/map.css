@@ -1,0 +1,198 @@
+/* The map of all screens. `--s` is the scale. Pages lie on it in their own size, and what surrounds them keeps its size on the window. */
+.map-root { flex: 1; min-height: 0; display: flex; flex-direction: column; container: map / inline-size; }
+.map-root[hidden] { display: none; }
+.studio .map-header { height: auto; background: var(--paper); min-height: 60px; flex-wrap: wrap; gap: 8px; padding: 9px 12px; }
+.studio .map-header h2 { flex: 1 1 60px; }
+/* A second line takes what is about the view, so the way out keeps its corner. */
+@container map (max-width: 700px) {
+  .map-header:has(.map-distance)::before, .map-header:has(.map-distance) :is(.map-distance, .map-distance ~ :not(:last-child)) { order: 1; }
+  .map-header:has(.map-distance)::before { content: ""; flex-basis: 100%; }
+  .studio .map-header:has(.map-distance) { row-gap: 5px; }
+}
+@container map (max-width: 430px) {
+  .map-header:has(.map-distance) .comment-toggle { order: 1; }
+  .map-header:has(.map-decisions)::before, .map-header :is(.map-decisions, .map-decisions ~ :not(:last-child)) { order: 1; }
+  .map-header:has(.map-decisions)::before { content: ""; flex-basis: 100%; }
+  .studio .map-header:has(.map-decisions) { row-gap: 5px; }
+}
+.map-header .outline { height: 30px; padding: 0 10px; font-size: 13px; }
+.map-header .map-review { height: 30px; padding: 0 11px; }
+.map-decisions { display: flex; gap: 6px; }
+.map-decisions .outline { font-weight: 600; }
+.map-approve[aria-pressed="true"], .map-approve[aria-pressed="true"]:hover:enabled { color: #236b45; border-color: #bfe0cb; background: #e4f3ea; }
+.map-approve svg { flex: none; }
+.map-back { height: 30px; padding: 0 10px; font-size: 13px; }
+
+.map-area { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.map { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: clip; outline: 0; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; background: var(--side) radial-gradient(#d9dbea 1px, transparent 1.5px) 0 0 / 20px 20px; }
+.map:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.map[data-panning], .map[data-panning] * { cursor: grabbing; }
+/* A page would keep the pointer to itself. */
+.map[data-panning] iframe { pointer-events: none; }
+.world, .world .node, .world .version { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.world .version { width: 0; }
+.world > svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.world button { cursor: pointer; }
+.world .way { fill: none; stroke: #a49acf; stroke-width: calc(2px / var(--s)); stroke-linejoin: round; }
+.world .way[data-planned] { stroke-dasharray: calc(6px / var(--s)); }
+#map-tip path { fill: #a49acf; }
+/* The name of a step lies below its arrow, or beside one that goes down. */
+.world .link { position: absolute; transform: translate(-50%, 0); width: max-content; padding: 0 2px; border-radius: 12px; color: var(--accent); font-size: calc(12px / var(--s)); font-weight: 600; line-height: 1.25; text-align: center; }
+.world .link[data-beside] { transform: translate(0, -50%); text-align: left; }
+.world .link:hover { text-decoration: underline; }
+.world[data-tiny] .link { font-size: calc(10px / var(--s)); }
+.world[data-bare] .link { visibility: hidden; }
+
+.world .card { position: absolute; margin: 0; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 0 0 calc(1px / var(--s)) #d9dae8, 0 10px 40px #20213914; }
+.world .card[data-new] { box-shadow: 0 0 0 calc(3px / var(--s)) #dcd5fb; }
+.world .card[data-used] { box-shadow: 0 0 0 calc(3px / var(--s)) var(--accent), 0 10px 40px #20213914; }
+.world .card.before { filter: saturate(0.75); }
+.world .card.planned { background: #fafafd; box-shadow: none; border: calc(1.5px / var(--s)) dashed #b7b0dc; }
+.world .card > :is(.picture, .live) { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.world .card .picture { object-fit: cover; object-position: 0 0; }
+.world .card .live { opacity: 0; pointer-events: none; color-scheme: light; background: #fff; }
+.world .card .live[data-ready] { opacity: 1; }
+.world .card .live[data-ready][data-used] { pointer-events: auto; }
+.world .card .hit { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; }
+.world[data-tiny] .card .hit { cursor: zoom-in; }
+.world .card .stale { position: absolute; left: 0; bottom: 0; padding: 0.3em 0.7em; border-radius: 0 0.6em 0 0; font-size: calc(12px / var(--s)); color: var(--accent); background: #e6e2fc; }
+.world .card .blank { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.8em; padding: 5%; text-align: center; font-size: min(58px, calc(13px / var(--s))); pointer-events: none; }
+.world .card .blank span { color: var(--sub); }
+.world .card .blank .outline { height: auto; padding: 0.4em 0.8em; border-width: calc(1px / var(--s)); border-radius: 0.6em; font-size: 0.92em; pointer-events: auto; }
+.world .card .blank [aria-pressed="true"] { color: var(--accent); border-color: #c9c1ef; background: #efecff; }
+.world[data-tiny] .card .blank { font-size: min(calc(11px / var(--s)), 190px); line-height: 1.2; }
+.world[data-tiny] .card .blank.phone { font-size: min(calc(11px / var(--s)), 80px); }
+.world[data-tiny] .card .blank :is(span, button) { display: none; }
+
+/* Names keep their size, and each row leaves room for them. Far out they say less. */
+.world .cap { --button: 30px; position: absolute; width: calc(var(--room) * var(--s) - var(--button)); display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; padding-bottom: 9px; transform: translateY(-100%) scale(calc(1 / var(--s))); transform-origin: 0 100%; line-height: 1.3; }
+.world .cap .title { min-width: 0; padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border-radius: 4px; font-size: 15px; font-weight: 650; }
+.world .cap .title:hover { color: var(--accent); }
+.world .cap .state { max-width: 100%; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1.45; color: var(--accent); background: #e6e2fc; }
+.world .cap .state svg { vertical-align: -2px; }
+.world .cap button.state:hover { background: #d9d3fa; }
+.world .cap small { flex-basis: 100%; max-width: 440px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; color: var(--sub); }
+.world .cap p { flex-basis: 100%; max-width: 440px; margin: 7px 0 3px; font-size: 13px; line-height: 1.5; }
+.world .cap p { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
+.world .cap p b { display: block; font-weight: 600; }
+/* A phone is too narrow for a sentence, so its words go on beside it, above the button at its corner. */
+.world .node[data-wide] > .cap { --button: 0px; width: calc(var(--wide) * var(--s)); padding-bottom: 40px; }
+.world[data-tiny] .node[data-wide] > .cap { padding-bottom: 28px; }
+.world[data-small] .node[data-wide] > .cap { padding-bottom: 20px; }
+.world .node[data-wide] > .planned-cap.cap { padding-bottom: 9px; }
+.world .flow { padding: 0; border-radius: 4px; text-align: left; font-size: 13px; font-weight: 600; color: var(--accent); }
+.world .cap .flow { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.flow:is(:hover, [aria-pressed="true"]) { text-decoration: underline; text-underline-offset: 3px; }
+.world[data-tiny] .cap { --button: 24px; }
+.world[data-small] .cap { --button: 17px; }
+/* No button here, but an arrow from above can end beside the words. */
+.world[data-tiny] .planned-cap { --button: 12px; }
+.world[data-tiny] .cap .title { flex-basis: 100%; font-size: 13px; }
+.world[data-tiny] .cap small { font-size: 11px; }
+.world[data-tiny] .cap :is(p, .shared, .kind:has(~ button.state)) { display: none; }
+.world[data-small] .cap :is(small, .state) { display: none; }
+.world[data-small] .cap .flow { font-size: 11px; white-space: normal; }
+
+/* Each flow has its name where it begins. A screen that two flows share is there once. */
+.world .lane { position: absolute; width: calc(var(--room) * var(--s)); transform: translateY(-50%) scale(calc(1 / var(--s))); transform-origin: 0 50%; line-height: 1.3; }
+.world .lane .flow { font-size: 15px; }
+.world .lane small { display: block; margin-top: 3px; font-size: 13px; color: var(--sub); }
+.world .lane small button { padding: 0; border-radius: 4px; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.world[data-tiny] .lane .flow { font-size: 12px; }
+.world[data-tiny] .lane small { display: none; }
+
+/* Versions of one screen share a frame and one name above it. Each has its letter at the side and a line beneath, which goes away far out. */
+.world .group { position: absolute; border-radius: 44px; pointer-events: none; background: #e9e6fb; }
+.world .letter { position: absolute; left: -115px; top: 0; width: 100px; text-align: center; pointer-events: none; font-size: min(60px, calc(20px / var(--s))); font-weight: 700; line-height: 1.1; color: var(--accent); }
+.world .version[data-aside] > .letter { opacity: 0.5; }
+.world .version-line { position: absolute; left: 0; width: calc(var(--room) * var(--s)); display: flex; align-items: baseline; gap: 8px; padding-top: 5px; transform: scale(calc(1 / var(--s))); transform-origin: 0 0; white-space: nowrap; font-size: 13px; line-height: 1.3; color: var(--sub); }
+.world .version-line :is(span, div) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.world .version-line .quiet { flex: none; height: 20px; padding: 0 7px; font-size: 12px; background: #fffa; }
+.world .version-line span + .quiet { margin-left: auto; }
+.world .version-line .quiet:hover:enabled { color: var(--accent); background: var(--paper); }
+.world .version-line.beside { display: block; padding: 0; }
+.world[data-tiny] .version-line { display: none; }
+
+/* What was set aside is a small picture beneath its screen. Opened, it is as clear as any other. */
+.world .thumb { position: absolute; padding: 0; overflow: hidden; border-radius: 12px; background: var(--paper); box-shadow: 0 0 0 calc(1px / var(--s)) #d3d5e3; opacity: 0.6; }
+.world .thumb { cursor: zoom-in; }
+.world .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+.world .thumb b { position: absolute; left: 0; bottom: 0; padding: 0.1em 0.45em; border-radius: 0 0.5em 0 0; font-size: min(56px, calc(12px / var(--s))); line-height: 1.3; background: var(--paper); }
+.world .thumb.more { display: grid; place-items: center; font-size: min(56px, calc(12px / var(--s))); font-weight: 600; color: var(--sub); background: #eceef4; box-shadow: none; }
+.world .thumb.more { cursor: pointer; }
+.world .thumb:is(:hover, :focus-visible) { opacity: 1; box-shadow: 0 0 0 calc(2px / var(--s)) var(--accent); }
+.world .node[data-lone] .card { opacity: 0.45; }
+
+/* Above the corner, so it covers nothing on the page. */
+.world .enter.outline { position: absolute; width: 26px; height: 26px; margin-top: calc(-6px / var(--s)); padding: 0; justify-content: center; color: var(--sub); transform: translate(-100%, -100%) scale(calc(1 / var(--s))); transform-origin: 100% 100%; }
+.world .enter.outline:hover { color: var(--accent); }
+/* Smaller than the screen that it belongs to. */
+.world[data-tiny] .enter.outline { width: 20px; height: 20px; margin-top: calc(-3px / var(--s)); }
+.world[data-tiny] .enter svg { width: 11px; }
+.world[data-small] .enter.outline { width: 14px; height: 14px; border-radius: 4px; }
+.world[data-small] .enter svg { width: 8px; }
+
+.world .map-pin { position: absolute; z-index: 2; width: 26px; height: 26px; padding: 0; border: 2px solid #fff; border-radius: 50% 50% 50% 4px; color: #fff; background: var(--accent); font-size: 12px; font-weight: 650; transform: translate(-50%, -50%) scale(calc(1 / var(--s))); box-shadow: 0 2px 7px #20213940; }
+
+/* Where a review is, everything else steps back. */
+.world :is(.node > *, .version > *, .link, .way, .lane) { transition: opacity 300ms ease; }
+.world[data-touring] :is(.node:not([data-on]), .link, .way, .lane) { opacity: 0.4; }
+.world[data-touring] .node[data-on] > .version:not([data-on]) { opacity: 0.4; }
+.world[data-touring] .cap p { display: none; }
+/* Its earlier version lies where the name was, and the header says it as well. */
+.world .node[data-both] > .cap { visibility: hidden; }
+.world :is(.node, .link, .way, .lane)[data-off] { opacity: 0.16; }
+.world .which { position: absolute; padding: 3px 8px; margin-top: calc(-8px / var(--s)); transform: translate(-100%, -100%) scale(calc(1 / var(--s))); transform-origin: 100% 100%; border-radius: 7px; white-space: nowrap; font-size: 12px; font-weight: 600; color: #555568; background: #e4e5ee; }
+.world .which[data-now] { margin-left: calc(-34px / var(--s)); color: var(--accent); background: #e6e2fc; }
+.world .marks { position: absolute; inset: 0; overflow: hidden; border-radius: 14px; pointer-events: none; }
+.world .mark { position: absolute; border-radius: 8px; }
+.world .mark > b { position: absolute; right: -0.7em; top: -0.9em; width: 1.8em; border-radius: 50%; font-size: calc(12px / var(--s)); font-weight: 600; line-height: 1.8; text-align: center; color: #fff; background: var(--accent); }
+/* The change that someone picked. Everything else on the page steps back. */
+.world .mark[data-shown] { z-index: 1; outline: calc(3px / var(--s)) solid var(--accent); outline-offset: 6px; box-shadow: 0 0 0 6px #fff0, 0 0 0 2400px #20213952; }
+
+.map-zoom { position: absolute; z-index: 3; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; cursor: default; background: var(--paper); box-shadow: 0 0 0 1px var(--line); }
+.map-zoom .outline { height: 28px; padding: 0 9px; font-size: 12px; }
+.map-zoom output { width: 40px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.outline.map-return { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); font-weight: 600; color: #fff; border-color: transparent; background: var(--accent); }
+.outline.map-return:hover:enabled { background: #46359c; }
+.map .comment-layer { z-index: 2; }
+.map .comment-surface { cursor: default; }
+/* The note can need their corner. The wheel and the keys still work. */
+.map:has(.comment-note) .map-zoom { visibility: hidden; }
+
+.review-end { flex: none; margin: 0; padding: 0 14px 10px; font-size: 13px; color: var(--sub); }
+.message-area .review-end { width: min(810px, 100% - 48px); margin-inline: auto; padding: 0 0 8px; }
+.message-area .review-end:empty { display: none; }
+
+/* What Handoff takes along. */
+.dialog.handoff-preview { width: min(590px, 96vw); padding: 18px; border-radius: 15px; font-size: 13px; }
+.handoff-preview header { min-height: 34px; padding-right: 40px; display: flex; align-items: center; font-size: 14px; }
+.handoff-preview p { color: var(--sub); }
+.dialog.handoff-preview h3 { margin: 19px 0 7px; font-size: 14px; color: inherit; }
+.handoff-preview ol { margin: 0; padding: 0; list-style: none; }
+.handoff-preview li { min-height: 46px; padding: 8px 0; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
+.handoff-preview li i { flex: none; width: 22px; border-radius: 50%; font-style: normal; font-size: 12px; font-weight: 600; line-height: 22px; text-align: center; color: var(--accent); background: #e6e2fc; }
+.handoff-preview li strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.handoff-preview li small { flex: none; font-size: 12px; color: var(--warning); }
+
+/* The Studio in the whole window, with the message below it. The conversation comes over the map when someone asks for it. */
+.stage:has(> .right-pane > .studio[data-wide]) { position: fixed; z-index: 10; inset: 0; flex-direction: column; background: var(--paper); }
+.stage:has(> .right-pane > .studio[data-wide]) > .right-pane { position: static; order: 0; flex: 1; min-height: 0; max-width: none; border: 0; border-radius: 0; box-shadow: none; animation: none; }
+.stage:has(> .right-pane > .studio[data-wide]) > .right-pane > aside { flex: 1; width: auto; border-radius: 0; }
+.stage:has(> .right-pane > .studio[data-wide]) > .right-pane > .divider { display: none; }
+.stage:has(> .right-pane > .studio[data-wide]) > .conversation { display: contents; }
+.stage:has(> .right-pane > .studio[data-wide]) > .conversation > :not(.message-area, .thread, .talk-head) { display: none; }
+.stage:has(> .right-pane > .studio[data-wide]) > .conversation > .message-area { order: 1; padding-top: 10px; border-top: 1px solid var(--line); }
+.stage:has(> .right-pane > .studio[data-wide]) .comments { height: auto; }
+.stage:has(> .right-pane > .studio[data-wide]) .comments .chips { position: static; margin-bottom: 8px; }
+.stage:has(> .right-pane > .studio[data-wide]) .composer { margin-bottom: 12px; padding-block: 8px; }
+.stage:has(> .right-pane > .studio[data-wide]) .composer textarea { height: 40px; }
+.stage:has(> .right-pane > .studio[data-wide]) .message-area > * { width: calc(100% - 32px); }
+/* It keeps its size while nobody sees it, and with that its place. */
+.stage:has(> .right-pane > .studio[data-wide]) > .conversation > .thread { position: absolute; z-index: 6; inset: 52px auto 0 0; width: min(400px, 88%); visibility: hidden; background: var(--paper); box-shadow: 0 0 40px #21194c30; }
+.stage:has(> .right-pane > .studio[data-talking]) > .conversation > .thread { visibility: visible; }
+.talk-head { position: absolute; z-index: 7; top: 0; left: 0; width: min(400px, 88%); height: 52px; padding: 0 12px 0 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--paper); font-weight: 600; }
+.talk-head .outline { height: 30px; padding: 0 10px; font-size: 13px; }
+.latest-reply { width: min(810px, 100% - 48px); margin: 0 auto 8px; padding: 0; display: flex; gap: 8px; text-align: left; font-size: 13px; color: var(--sub); }
+.latest-reply b { flex: none; font-weight: 600; color: var(--accent); }
+.latest-reply span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

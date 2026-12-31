@@ -1265,7 +1265,7 @@ test("each header button shows its shortcut, which opens and closes the same pan
   await expect(pane).toHaveCount(0);
   const buttons = [["Goal", "g", "Goal"], ["Memory", "k", "Knowledge"], ["Review", "d", "Review code"], ["Terminal", "t", "Terminal"]] as const;
   const resize = async (width: number, height: number) => {
-    await octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
+    await octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(w!, h!), [width, height]);
     await expect.poll(() => page.evaluate<number>("innerWidth")).toBe(width);
   };
   const thread = page.getByTestId("thread");
@@ -1439,7 +1439,7 @@ test("a failed setup waits for the person, and the agent starts only after that"
   await expect(button(octave, "Send")).toBeDisabled();
   await octave.screenshot("11-setup-failed");
   await test.step("the smallest window has everything in reach", async () => {
-    const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [width, height]);
+    const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(w!, h!), [width, height]);
     await resize(720, 480);
     for (const name of ["Goal", "Memory", "Review"]) await expect(button(octave, name)).toBeInViewport({ ratio: 1 });
     const proceed = button(octave, "Continue without setup");
@@ -2033,7 +2033,7 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
   });
 
   await test.step("folding it from below keeps its button in view", async () => {
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 480));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(760, 480));
     await toggle.scrollIntoViewIfNeeded();
     await toggle.click();
     await expect.poll(async () => (await rest.boundingBox())!.height).toBe(0);
@@ -2045,7 +2045,7 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
     await expect(page.frameLocator(".mockup-pane iframe").getByText("As approved")).toBeVisible();
     await octave.screenshot("inline-brief-narrow-mockup");
     await button(octave, "Close mockup").click();
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1340, 840));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1340, 840));
   });
 
   await test.step("without motion, it opens at once", async () => {
@@ -2085,9 +2085,9 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
     await button(octave, "Brief").click();
     await expect(pane).toHaveCount(0);
     await button(octave, "Brief").click();
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 600));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(760, 600));
     await octave.screenshot("brief-pane-narrow");
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1340, 840));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1340, 840));
     await pane.getByRole("button", { name: "Resume work" }).click();
     await expect(pane).toHaveCount(0);
     await expect(page.frameLocator(".mockup-pane iframe").getByText("As approved")).toBeVisible();
@@ -2125,7 +2125,7 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   expect(centers).toHaveLength(4);
   expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
   await octave.app.evaluate(({ BrowserWindow }) => {
-    const [window] = BrowserWindow.getAllWindows();
+    const window = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
     window!.setMinimumSize(1, 1);
     window!.setSize(380, 640);
   });
@@ -2391,7 +2391,7 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
 
   await test.step("in a small window, everything stays in reach", async () => {
     await octave.app.evaluate(({ BrowserWindow }) => {
-      const [window] = BrowserWindow.getAllWindows();
+      const window = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
       window!.setMinimumSize(1, 1);
       window!.setSize(420, 860);
     });

@@ -6,7 +6,7 @@ import { featureBranchesMigration } from "./features/migration.ts";
 import { turnsMigration } from "./turns/migration.ts";
 import { completionMigration, squashMigration } from "./completion/migration.ts";
 import { designCommentsMigration } from "./designs/comment-store.ts";
-import { designsMigration, phoneSizesMigration, setAsideMigration } from "./designs/migration.ts";
+import { designsMigration, phoneSizesMigration, setAsideMigration, studioMapMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
 import { briefsMigration, livingBriefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
@@ -452,6 +452,7 @@ export const migrations: readonly string[] = [
      width INTEGER NOT NULL
    ) STRICT;`,
   `ALTER TABLE runs ADD COLUMN undelivered TEXT;`,
+  studioMapMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

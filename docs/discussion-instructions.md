@@ -46,9 +46,20 @@ Project knowledge can name approved briefs of other discussions. The skill keeps
 
 For a design, create `studio/<direction>/v1/index.html` and sibling `design.json` with a `title`. Use a new directory and set `parent` to a Studio-relative directory such as `meter/v1` for a related design. Reuse the directory for in-place edits. While the agent works, Octave watches Studio and indexes the latest renderable bundle in SQLite. It scans once more when the connection closes. Invalid or incomplete edits leave the last working preview visible and Studio flags the affected paths. A missing parent or a cycle also leaves the last valid relationship in place. The final scan removes a revision and its approval records when both index.html and design.json are gone.
 
-Branch copies the revision files into a separate direction and records the original path as the parent. Shared assets outside the direction remain shared. Changing the parent in design.json updates the canvas on the next scan.
+Branch copies the revision files into a separate direction and records the original path as the parent. Shared assets outside the direction remain shared. Changing the parent in design.json updates the map on the next scan.
 
-The open preview can run vanilla JavaScript in a sandbox. Relative stylesheets, scripts and images resolve inside Studio. Thumbnails, pasted HTML and exported HTML remain static, and so do designs that older versions saved from replies.
+The open preview can run vanilla JavaScript in a sandbox. Relative stylesheets, scripts and images resolve inside Studio. Pasted HTML and exported HTML remain static, and so do designs that older versions saved from replies.
+
+### Map and review
+
+The Studio shows a feature as one map ([model](../apps/desktop/src/renderer/studio/map/map-model.ts), [layout](../apps/desktop/src/renderer/studio/map/map-layout.ts)). What it cannot see in the pages comes from the agent. [design-map.ts](../packages/contracts/src/design-map.ts) reads it, cuts long texts and leaves out whatever is wrong, so a mistake never hides a page:
+
+- `design.json` has the name of the `screen`, its `purpose` and `device`, and for a branch `after` and `via` in its flow. `review` says what the last reply changed and why, and can ask a question or offer up to two ideas.
+- `studio/map.json` lists the `planned` screens without a page. A planned screen goes once a page has its slug.
+
+The core keeps the page that the person last reviewed, and what agents told since then. Several replies are one set of changes. [design-outline.ts](../packages/contracts/src/design-outline.ts) compares the outlines of both pages and adds what the agent left out. For a redesigned screen, that is only what disappeared or works differently. Passing a stop, commenting on a page and approving it count as reviewing. Pages from before this feature count as reviewed.
+
+The map shows pictures. The main process takes them in a hidden window with the limits of the preview, once for each version of a page. A page that hangs or fails gets no picture and can still be opened. Live pages are only the focused screen, the stop of the review and the one under the pointer in comment mode. The last three stay loaded.
 
 ### Tweaks
 

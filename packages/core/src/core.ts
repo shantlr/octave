@@ -784,6 +784,8 @@ export class Core {
       case "design.organize":
       case "design.approve":
       case "design.set-aside":
+      case "design.review":
+      case "design.answer":
       case "design.get":
       case "design-comment.save":
       case "design-comment.remove":

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, renameSync, rmSync, writeFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse, serialize, type DefaultTreeAdapterMap } from "parse5";
-import { maxDesignTitleLength, maxExportLength, parseTweaks, type TweakPart } from "@octave/contracts";
+import { maxDesignTitleLength, maxExportLength, parseAbout, parseFlows, parseMap, parseTweaks, type FlowStep, type ScreenAbout, type StudioMap, type TweakPart } from "@octave/contracts";
 
 export function brainstormPath(projects: string, project: string, discussion: string) {
   const parts = [basename(projects), project, "discussions", discussion, "workspace"];
@@ -29,7 +29,8 @@ export interface StudioPage {
   path: string;
   title: string;
   parent?: string;
-  flows?: import("@octave/contracts").FlowStep[];
+  flows?: FlowStep[];
+  about?: ScreenAbout;
   tweaks?: TweakPart[];
   html: string;
   digest: string;
@@ -75,18 +76,17 @@ export function scanStudio(workspace: string) {
     present.add(path);
     if (!/^[\w-]+(?:\/[\w-]+)*$/.test(path) || basename(file) !== "design.json") continue;
     try {
-      const { title, parent, flows, tweaks } = JSON.parse(read(file).toString());
+      const metadata = JSON.parse(read(file).toString());
+      const { title, parent, tweaks } = metadata;
       if (typeof title !== "string" || !title.trim() || title.length > maxDesignTitleLength || (parent !== undefined && typeof parent !== "string")) continue;
       const html = bundle(dir, read);
       if (html.length > maxExportLength) continue;
-      const valid = Array.isArray(flows) && flows.length && flows.length <= 20
-        && flows.every(step => step && Number.isFinite(step.order) && typeof step.name === "string" && step.name.trim()
-          && [step.name, step.action ?? "", step.change ?? ""].every(value => typeof value === "string" && value.length <= 240))
-        && new Set(flows.map(step => step.name)).size === flows.length;
+      const flows = parseFlows(metadata.flows);
+      const about = parseAbout(metadata);
       const parts = parseTweaks(tweaks);
       // The page still shows, so the notice has to say what is missing.
       if (!parts) unusable.push(`${path} (tweaks)`);
-      pages.push({ ...(parts?.length && { tweaks: parts }), ...(valid && { flows: flows.map(({ name, order, action = "", change = "" }) => ({ name, order, action, change })) }), path, title: title.trim(), parent, html, digest: createHash("sha256").update(html).digest("hex") });
+      pages.push({ ...(parts?.length && { tweaks: parts }), ...(flows && { flows }), ...(about && { about }), path, title: title.trim(), parent, html, digest: createHash("sha256").update(html).digest("hex") });
     } catch {
       // Editors can replace a set of files in any order. Keep the last working preview until complete.
     }
@@ -94,7 +94,21 @@ export function scanStudio(workspace: string) {
   for (const path of present) invalid.add(path);
   for (const page of pages) invalid.delete(page.path);
   for (const path of unusable) invalid.add(path);
-  return { pages, present, invalid };
+  return { pages, present, invalid, map: readMap() };
+
+  /** `null` when there is none. Undefined while it cannot be read, so that the last one stays. */
+  function readMap(): StudioMap | null | undefined {
+    const file = join(root, "map.json");
+    if (!files.has(file)) return null;
+    try {
+      const map = parseMap(JSON.parse(read(file).toString()));
+      if (map) return map;
+    } catch {
+      // An agent may still be writing it.
+    }
+    invalid.add("map.json");
+    return undefined;
+  }
 }
 
 function readImage(path: string, read: (path: string) => Buffer<ArrayBuffer>) {

@@ -22,6 +22,7 @@ export const submitsNothing = {
   "implementation/process-warning.tsx": ["View {count}"],
   "markdown.tsx": ["Open in browser"],
   "runner-setup.tsx": ["Open in browser"],
+  "studio/map/map-header.tsx": ["reviewLabel(items)"],
   "session-selection.tsx": ["Close {count} sessions"],
   "studio/studio.tsx": ["Ask for a mockup", "Approve ${label}"],
   "updates/updates-page.tsx": ["Rebuild &amp; Restart"],

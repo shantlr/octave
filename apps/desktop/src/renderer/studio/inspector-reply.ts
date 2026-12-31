@@ -33,6 +33,11 @@ export function readReply(data: unknown): InspectorReply | undefined {
       const isTrail = Array.isArray(trail) && trail.length > 0 && trail.length <= targetLimits.trail && trail.every((name) => typeof name === "string" && name.length <= targetLimits.name);
       return { type: "selected", trail: box && isTrail ? (trail as string[]) : null, box: isTrail && box ? box : null };
     }
+    case "wheel": {
+      const [x, y, dx, dy] = [message["x"], message["y"], message["dx"], message["dy"]];
+      return isNumber(x) && isNumber(y) && isNumber(dx) && isNumber(dy) ? { type: "wheel", x, y, dx, dy, isZoom: message["isZoom"] === true } : undefined;
+    }
+    case "followed":
     case "places": {
       const { places } = message;
       if (typeof places !== "object" || places === null) return undefined;
@@ -40,7 +45,7 @@ export function readReply(data: unknown): InspectorReply | undefined {
         const place = value === "hidden" || value === "lost" ? value : readBox(value);
         return place ? [[id, place]] : [];
       });
-      return { type: "places", places: Object.fromEntries(read) };
+      return { type: message["type"], places: Object.fromEntries(read) };
     }
     default:
       return undefined;

@@ -19,7 +19,7 @@ const centers = (buttons: Locator) => buttons.evaluateAll(all => all.map(button 
 }));
 const isCutOff = (name: Locator) => name.evaluate(element => element.scrollWidth > element.clientWidth);
 const resize = (instance: Instance, width: number, height: number) => instance.app.evaluate(({ BrowserWindow }, [width, height]) => {
-  const [window] = BrowserWindow.getAllWindows();
+  const window = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
   window!.setMinimumSize(1, 1);
   window!.setSize(width, height);
 }, [width, height] as const);

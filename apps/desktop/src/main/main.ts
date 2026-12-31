@@ -15,6 +15,7 @@ import type { AgentControl } from "../core/protocol.ts";
 import { sessionFile, videoResponse } from "./session-files.ts";
 import { CoreProcess } from "./core-process.ts";
 import { mockupResource, readMockupResource } from "./mockup-pages.ts";
+import { StudioPictures } from "./studio-pictures.ts";
 import { Editors } from "./editors.ts";
 import { writeHandoffFolder } from "./handoff-folder.ts";
 import { launchVariable, parseLaunch, type Launch, type UpdateSource } from "./launch.ts";
@@ -252,9 +253,71 @@ function run(launch: Launch, paths: ProfilePaths) {
       else liveRuns.delete(id);
     }
     if (event.type === "discussion.changed" && event.discussion.closedAt !== null) void terminals.endDiscussion(event.discussion.id);
+    // While an agent draws, so most pictures are there before anyone looks.
+    if (event.type === "design.synced") {
+      const drawn = new Set(event.designs.replyDesigns?.filter(({ runId }) => liveRuns.has(runId)).map(({ revisionId }) => revisionId));
+      for (const { id, studio, about } of event.designs.revisions) if (studio && drawn.has(id)) void pictures.get({ revisionId: id, digest: studio.digest, device: about?.device ?? "desktop" });
+    }
     guard.receive(event);
     window?.webContents.send(channels.workspaceEvent, event);
   };
+
+  /** A page of a mockup or an image in it. Scripts run in an opaque sandbox, and nothing outside of the page can be reached. */
+  const studioResponse = async (url: string) => {
+    const wanted = mockupResource(url);
+    if (!core || !wanted) return new Response(null, { status: 404 });
+    const result = await readMockupResource(core, wanted).catch(() => null);
+    if (result == null) return new Response(null, { status: 404 });
+    if (typeof result !== "string") {
+      return new Response(result.data, { headers: {
+        "Content-Type": `image/${result.type}`,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "no-store",
+      } });
+    }
+    const policy = wanted.type === "design"
+      ? designPolicy.replace("img-src data:", `img-src data: octave-studio://preview/${wanted.revisionId}/${wanted.digest}/`)
+      : designPolicy;
+    // At the end, so the page has the same structure as without it. The script removes its own element.
+    const page = `${result}<script>${studioInspector.replaceAll("</script", "<\\/script")}</script>`;
+    return new Response(page, { headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": policy + "; sandbox allow-scripts; script-src 'unsafe-inline' data:; worker-src 'none'; frame-src 'none'",
+      "Cache-Control": "no-store",
+      "X-DNS-Prefetch-Control": "off",
+    } });
+  };
+
+  /** A page without files never had scripts in the preview. Here, too, none of its own may run. */
+  const staticResponse = async (revisionId: string) => {
+    const result = await core?.handle({ type: "design.get", revisionId }).catch(() => undefined);
+    if (result?.status !== "loaded") return new Response(null, { status: 404 });
+    return new Response(result.design.html.replace(/<\/?noscript[^>]*>/gi, ""), { headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": `${designPolicy}; sandbox allow-scripts; script-src 'none'; frame-src 'none'`,
+      "Cache-Control": "no-store",
+      "X-DNS-Prefetch-Control": "off",
+    } });
+  };
+
+  const pictures = new StudioPictures({
+    folder: join(paths.data, "studio-pictures"),
+    respond: async (url) => {
+      const page = /^octave-studio:\/\/static\/([\w-]+)$/.exec(url);
+      return page ? staticResponse(page[1]!) : studioResponse(url);
+    },
+    addressOf: async ({ revisionId, digest }) => {
+      const result = await core?.handle({ type: "design.get", revisionId }).catch(() => undefined);
+      if (result?.status !== "loaded") return undefined;
+      const { studio } = result.design;
+      if (!studio) return digest === null ? `octave-studio://static/${revisionId}` : undefined;
+      const path = `${studio.path}/index.html`;
+      // The page can also be the one that was last reviewed.
+      return digest !== null && (await core?.studioPreview(revisionId, digest, path)) != null ? `octave-studio://preview/${revisionId}/${digest}/${path}` : undefined;
+    },
+    onFailed: () => record("studio.picture-failed"),
+  });
 
   /** This and the folder below are the only writes outside the profile. The person picks the file in a system dialog. */
   const exportFile = async (fileName: string, data: string | Buffer, filter = { name: "Markdown", extensions: ["md"] }) => {
@@ -334,6 +397,7 @@ function run(launch: Launch, paths: ProfilePaths) {
   const stopCore = async () => {
     isStopping = true;
     launchWatch?.close();
+    pictures.close();
     // Give pagehide a chance to save the last edit before the core stops.
     // A renderer that hangs must not block quitting.
     const opened = window;
@@ -424,6 +488,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     if (command.type === "update.open-log") return shell.openPath(join(paths.logs, "update.log")).then((problem) => ({ status: problem ? ("failed" as const) : ("opened" as const) }));
     if (command.type === "brief.export") return exportFile(command.fileName, command.text);
     if (command.type === "brief.export-folder") return exportHandoff(command);
+    if (command.type === "design.picture") return pictures.get(command.wanted);
     if (command.type === "design.export") return exportFile(command.fileName, command.html, { name: "HTML", extensions: ["html"] });
     if (command.type === "repository.choose") return chooseRepository(command.defaultPath);
     if (!core) throw new Error("The core has not started");
@@ -513,29 +578,10 @@ function run(launch: Launch, paths: ProfilePaths) {
       : new Response(null, { status: 503 }));
     // A separate response policy allows scripts in an opaque sandbox without relaxing the app's script policy.
     protocol.handle("octave-studio", async ({ url }) => {
-      const wanted = mockupResource(url);
-      if (!core || !wanted) return new Response(null, { status: 404 });
-      const result = await readMockupResource(core, wanted).catch(() => null);
-      if (result == null) return new Response(null, { status: 404 });
-      if (typeof result !== "string") {
-        return new Response(result.data, { headers: {
-          "Content-Type": `image/${result.type}`,
-          "X-Content-Type-Options": "nosniff",
-          "Content-Security-Policy": "default-src 'none'; sandbox",
-          "Cache-Control": "no-store",
-        } });
-      }
-      const policy = wanted.type === "design"
-        ? designPolicy.replace("img-src data:", `img-src data: octave-studio://preview/${wanted.revisionId}/${wanted.digest}/`)
-        : designPolicy;
-      // At the end, so the page has the same structure as without it. The script removes its own element.
-      const page = `${result}<script>${studioInspector.replaceAll("</script", "<\\/script")}</script>`;
-      return new Response(page, { headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Content-Security-Policy": policy + "; sandbox allow-scripts; script-src 'unsafe-inline' data:; worker-src 'none'; frame-src 'none'",
-        "Cache-Control": "no-store",
-        "X-DNS-Prefetch-Control": "off",
-      } });
+      const picture = /^octave-studio:\/\/picture\/([a-f0-9]{64})$/.exec(url);
+      if (!picture) return studioResponse(url);
+      const data = await pictures.read(picture[1]!);
+      return new Response(data ? new Uint8Array(data) : null, { status: data ? 200 : 404, headers: { "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "max-age=31536000, immutable" } });
     });
     if (process.platform === "darwin") {
       Menu.setApplicationMenu(macMenu({

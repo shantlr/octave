@@ -54,7 +54,7 @@ test("working reactions yield to requests, stops and failures", async ({ lab }) 
   const change = async (patch: Partial<Run>) => {
     await app.evaluate(
       ({ BrowserWindow }, { channel, event }) => {
-        BrowserWindow.getAllWindows()[0]!.webContents.send(channel, event);
+        BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.webContents.send(channel, event);
       },
       { channel: channels.workspaceEvent, event: { type: "run.changed", sequence: ++snapshot.sequence, run: { ...run, ...patch } } },
     );

@@ -48,7 +48,7 @@ async function open(lab: Lab, agents: StandInAgents, count: number, branch = "fe
   if (await stop.isVisible()) await stop.click();
   await app.evaluate(({ dialog, BrowserWindow }, folder) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
-    BrowserWindow.getAllWindows()[0]!.setContentSize(1700, 760);
+    BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(1700, 760);
   }, root);
   const saved = await page.evaluate(async ([projectId, id, agent, path, empty, plan]) => {
     const { octave: bridge } = globalThis as unknown as Window;

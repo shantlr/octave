@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize, type TweakCommit, type TweakSettings } from "@octave/contracts";
+import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize, type ReviewedDesign, type StudioMap, type TweakCommit, type TweakSettings } from "@octave/contracts";
 
 /** When the person decided about a mockup. What they had written before that is no new feedback. */
 interface PersonChoice {
@@ -9,10 +9,10 @@ interface PersonChoice {
   waiting: string[];
 }
 
-type RevisionRow = { setAside: number; membershipJson: string | null; flowJson: string | null; tweakJson: string | null; orderJson: string | null; groupId: string | null; tried: string | null; path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
+type RevisionRow = { aboutJson: string | null; namedJson: string | null; setAside: number; membershipJson: string | null; flowJson: string | null; tweakJson: string | null; orderJson: string | null; groupId: string | null; tried: string | null; path: string | null; digest: string | null } & Omit<DesignRevision, "source"> & { sourceKind: DesignRevision["source"]["kind"]; entryId: string | null; block: number | null };
 
 const revisions = `
-  SELECT membership AS membershipJson, screen AS groupId, flows AS flowJson, tweaks AS tweakJson, orders AS orderJson, trial AS tried, is_set_aside AS setAside, studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
+  SELECT about AS aboutJson, named AS namedJson, membership AS membershipJson, screen AS groupId, flows AS flowJson, tweaks AS tweakJson, orders AS orderJson, trial AS tried, is_set_aside AS setAside, studio_path AS path, studio_digest AS digest, revision.id, direction_id AS directionId, discussion_id AS discussionId, number, parent_id AS parentId, title, source_kind AS sourceKind, source_entry_id AS entryId, source_block AS block, created_at AS createdAt
   FROM design_revisions AS revision JOIN design_directions AS direction ON direction.id = direction_id`;
 const approvals = `
   SELECT approval.ended, approval.id, discussion_id AS discussionId, revision_id AS revisionId, after_run_id AS afterRunId, approval.created_at AS createdAt
@@ -87,8 +87,51 @@ export class DesignStore {
     this.#run("UPDATE design_approvals SET ended = ? WHERE id = ?", reason, id);
   }
 
-  refresh(id: string, title: string, html: string, path: string, digest: string, { flows, tweaks }: Pick<DesignRevision, "flows" | "tweaks"> = {}) {
-    this.#run("UPDATE design_revisions SET title = ?, html = ?, studio_path = ?, studio_digest = ?, flows = ?, tweaks = ? WHERE id = ?", title, html, path, digest, flows ? JSON.stringify(flows) : null, tweaks ? JSON.stringify(tweaks) : null, id);
+  refresh(id: string, title: string, html: string, path: string, digest: string, { flows, tweaks, about, named }: Pick<DesignRevision, "flows" | "tweaks" | "about" | "named"> = {}) {
+    if (this.find(id)?.studio?.digest !== digest) this.#keepReviewed(id);
+    const json = (value: unknown) => (value ? JSON.stringify(value) : null);
+    this.#run("UPDATE design_revisions SET title = ?, html = ?, studio_path = ?, studio_digest = ?, flows = ?, tweaks = ?, about = ?, named = ? WHERE id = ?", title, html, path, digest, json(flows), json(tweaks), json(about), json(named), id);
+  }
+
+  /** Before the page changes or goes away. What the person last saw is what a review compares with. */
+  #keepReviewed(id: string) {
+    this.#run("UPDATE design_reviews SET html = (SELECT html FROM design_revisions WHERE id = revision_id) WHERE revision_id = ? AND html IS NULL", id);
+  }
+
+  /** The person has seen the revision and everything that it replaced. */
+  review({ id, directionId, number }: DesignRevision) {
+    this.#run(
+      `INSERT INTO design_reviews (revision_id, direction_id, number, digest, title)
+         SELECT id, direction_id, number, studio_digest, title FROM design_revisions WHERE direction_id = ? AND number <= ?
+       ON CONFLICT (revision_id) DO UPDATE SET direction_id = excluded.direction_id, number = excluded.number, digest = excluded.digest, title = excluded.title, html = NULL`,
+      directionId,
+      number,
+    );
+    this.#run("UPDATE design_revisions SET named = NULL WHERE direction_id = ? AND number <= (SELECT number FROM design_revisions WHERE id = ?)", directionId, id);
+  }
+
+  reviewed(id: string) {
+    return this.#all("SELECT revision_id AS revisionId, direction_id AS directionId, number, digest, title FROM design_reviews WHERE revision_id = ?", id)[0] as ReviewedDesign | undefined;
+  }
+
+  /** The page as it was at the last review. */
+  reviewedHtml(id: string) {
+    return (this.#all("SELECT coalesce(html, (SELECT html FROM design_revisions WHERE id = revision_id)) AS html FROM design_reviews WHERE revision_id = ?", id)[0] as { html: string | null } | undefined)?.html ?? undefined;
+  }
+
+  /** The person tried this direction in the flow, so its next version goes on there. */
+  followTrial(directionId: string, id: string) {
+    this.#run("UPDATE design_directions SET trial = ? WHERE trial IN (SELECT id FROM design_revisions WHERE direction_id = ?)", id, directionId);
+  }
+
+  /** Returns whether it is another one than before. */
+  saveMap(discussionId: string, map: StudioMap | null) {
+    if (!map) return this.#all("DELETE FROM studio_maps WHERE discussion_id = ? RETURNING 1", discussionId).length > 0;
+    return this.#all("INSERT INTO studio_maps (discussion_id, map) VALUES (?, ?) ON CONFLICT (discussion_id) DO UPDATE SET map = excluded.map WHERE map IS NOT excluded.map RETURNING 1", discussionId, JSON.stringify(map)).length > 0;
+  }
+
+  answer(discussionId: string, question: string) {
+    this.#run("INSERT INTO answered_questions (discussion_id, question) VALUES (?, ?) ON CONFLICT DO NOTHING", discussionId, question);
   }
 
   workspaceRevisions(discussionId: string) {
@@ -97,9 +140,11 @@ export class DesignStore {
 
   move(id: string, parent: string | null, direction: string, number: number) {
     this.#run("UPDATE design_revisions SET parent_id = ?, direction_id = ?, number = ? WHERE id = ?", parent, direction, number, id);
+    this.#run("UPDATE design_reviews SET direction_id = ?, number = ? WHERE revision_id = ?", direction, number, id);
   }
 
   remove(id: string) {
+    this.#keepReviewed(id);
     this.#run("UPDATE design_revisions SET parent_id = NULL WHERE parent_id = ?", id);
     this.#run("DELETE FROM design_approvals WHERE revision_id = ?", id);
     this.#run("DELETE FROM design_revisions WHERE id = ? AND studio_path IS NOT NULL", id);
@@ -194,12 +239,15 @@ export class DesignStore {
       ...(this.invalid.size && { invalidStudioPaths: Object.fromEntries(this.invalid) }),
       commits: this.#commits(this.#all(`SELECT revision_id AS revisionId, part, settings FROM design_commits ORDER BY rowid`)),
       paneWidth: settings?.paneWidth ?? studioWidths.initial,
+      reviewed: this.#all("SELECT revision_id AS revisionId, direction_id AS directionId, number, digest, title FROM design_reviews ORDER BY rowid") as ReviewedDesign[],
+      maps: Object.fromEntries((this.#all("SELECT discussion_id AS id, map FROM studio_maps") as { id: string; map: string }[]).map(({ id, map }) => [id, JSON.parse(map) as StudioMap])),
+      answered: this.#all("SELECT discussion_id AS discussionId, question FROM answered_questions ORDER BY rowid") as { discussionId: string; question: string }[],
     };
   }
 
   #revisions(where: string, ...values: SQLInputValue[]) {
     const rows = this.#all(`${revisions} ${where} ORDER BY revision.rowid`, ...values) as RevisionRow[];
-    return rows.map(({ membershipJson, flowJson, tweakJson, orderJson, groupId, tried, setAside, sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(membershipJson && { membership: JSON.parse(membershipJson) }), ...(flowJson && { flows: JSON.parse(flowJson) }), ...(tweakJson && { tweaks: JSON.parse(tweakJson) }), ...(orderJson && { orders: JSON.parse(orderJson) }), ...(groupId && { screen: groupId }), ...(tried && { trial: tried }), ...(setAside === 1 && { isSetAside: true as const }), ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
+    return rows.map(({ aboutJson, namedJson, membershipJson, flowJson, tweakJson, orderJson, groupId, tried, setAside, sourceKind, entryId, block, path, digest, ...row }): DesignRevision => ({ ...row, ...(aboutJson && { about: JSON.parse(aboutJson) }), ...(namedJson && namedJson !== "[]" && { named: JSON.parse(namedJson) }), ...(membershipJson && { membership: JSON.parse(membershipJson) }), ...(flowJson && { flows: JSON.parse(flowJson) }), ...(tweakJson && { tweaks: JSON.parse(tweakJson) }), ...(orderJson && { orders: JSON.parse(orderJson) }), ...(groupId && { screen: groupId }), ...(tried && { trial: tried }), ...(setAside === 1 && { isSetAside: true as const }), ...(path && digest && { studio: { path, digest } }), source: sourceKind === "reply" ? { kind: "reply", entryId: entryId!, block: block! } : { kind: sourceKind } }));
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {

@@ -8,7 +8,7 @@ import { openPane, paneSettled } from "../support/right-pane.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 
 /** Every pane beside a discussion behaves the same. A new one belongs in `panes`. */
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size[0]!, size[1]!), [width, height]);
 const pane = (octave: Instance) => octave.page.locator(".right-pane > aside");
 type Window = { octave: OctaveBridge };
 

@@ -25,7 +25,7 @@ const suggestion = (octave: Instance, name: string) => suggestions(octave).getBy
 const bubbles = (octave: Instance) => octave.page.locator(".bubble");
 /** The words that are marked after a jump to a source. */
 const marked = (octave: Instance) => octave.page.evaluate(() => [...((globalThis as unknown as { CSS: { highlights: Map<string, Set<unknown>> } }).CSS.highlights.get("source") ?? [])].map(String));
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height]);
 
 const shot = (octave: Instance, name: string) => octave.page.screenshot({ path: `test-reports/screenshots/${name}.png`, animations: "disabled" });
 

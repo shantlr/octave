@@ -1,4 +1,4 @@
-import { designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type TweakCommit, type WorkspaceChange, withoutSelectedDesign } from "@octave/contracts";
+import { withAccount, designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type TweakCommit, type WorkspaceChange, withoutSelectedDesign } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -11,6 +11,9 @@ import type { DesignStore } from "./store.ts";
 
 const studioId = (discussionId: string, path: string) => "studio-" + createHash("sha256").update(JSON.stringify([discussionId, path])).digest("hex");
 const directionOf = (path: string) => /\/v[0-9]+$/.test(path) ? dirname(path) : path;
+
+/** Live pages of the map, those that are being photographed and the one in the preview. */
+const maxPreviews = 16;
 
 interface DesignsOptions {
   projectsFolder?: string | undefined;
@@ -31,7 +34,7 @@ export class Designs {
 
   /** Reconcile one complete inventory. During saves, wait for the final scan before removing missing revisions. */
   sync(discussionId: string, scan: ReturnType<typeof scanStudio>, final = true, runId?: string) {
-    const { pages, present, invalid } = scan;
+    const { pages, present, invalid, map } = scan;
     const store = this.#designs;
     const byPath = new Map(pages.map(page => [page.path, page]));
     const ordered: StudioPage[] = [];
@@ -58,9 +61,11 @@ export class Designs {
     const removed = final ? previous.filter(row => !present.has(row.studio!.path)) : [];
     const errors = [...invalid];
     const changedErrors = final && JSON.stringify(store.invalid.get(discussionId) ?? []) !== JSON.stringify(errors);
-    if (!ordered.length && !removed.length && !changedErrors) return;
+    if (!ordered.length && !removed.length && !changedErrors && map === undefined) return;
     this.#options.accept(() => {
       let changed = changedErrors || removed.length > 0;
+      // While files are being written, a missing one can still come back.
+      if (map !== undefined && (map !== null || final) && store.saveMap(discussionId, map)) changed = true;
       for (const row of removed) store.remove(row.id);
       for (const page of ordered) {
         const id = studioId(discussionId, page.path);
@@ -75,14 +80,18 @@ export class Designs {
           store.addDirection({ id: directionId, discussionId, position: store.nextPosition(discussionId) });
         }
         const sameDirection = existing?.directionId === directionId;
-        if (sameDirection && existing.parentId === parentId && existing.studio?.digest === page.digest && existing.title === page.title && JSON.stringify([existing.flows, existing.tweaks]) === JSON.stringify([page.flows, page.tweaks])) continue;
+        if (sameDirection && existing.parentId === parentId && existing.studio?.digest === page.digest && existing.title === page.title && JSON.stringify([existing.flows, existing.tweaks, existing.about]) === JSON.stringify([page.flows, page.tweaks, page.about])) continue;
         const number = sameDirection ? existing.number : store.lastNumber(directionId) + 1;
         if (existing) {
           store.move(id, parentId, directionId, number);
         } else {
           store.add({ id, discussionId, directionId, number, parentId, title: page.title, source: { kind: "paste" }, createdAt: new Date().toISOString() }, page.html);
         }
-        store.refresh(id, page.title, page.html, page.path, page.digest, page);
+        if (!existing && iterate) store.followTrial(directionId, id);
+        const isTold = JSON.stringify(existing?.about?.review) !== JSON.stringify(page.about?.review);
+        const isSeen = store.reviewed(id)?.digest === page.digest;
+        const named = isSeen ? [] : isTold ? withAccount(existing?.named ?? [], page.about?.review, runId ?? null) : existing?.named;
+        store.refresh(id, page.title, page.html, page.path, page.digest, { ...page, ...(named?.length && { named }) });
         if (runId) store.recordChange(runId, id, !existing);
         changed = true;
       }
@@ -112,7 +121,15 @@ export class Designs {
             const path = branchStudio(workspace, from.studio.path, revisionId);
             this.sync(discussion.id, scanStudio(workspace), false);
             const id = studioId(discussion.id, path);
-            if (this.#designs.find(id)?.parentId === fromId) return { status: "accepted", revisionId: id };
+            const copy = this.#designs.find(id);
+            if (copy?.parentId === fromId) {
+              // The person knows a copy that they made.
+              if (this.#isNew(copy)) this.#options.accept(() => {
+                this.#designs.review(copy);
+                return [{ type: "design.synced", designs: this.#designs.snapshot() }];
+              });
+              return { status: "accepted", revisionId: id };
+            }
           } catch {
             // A missing source or an incomplete copy must not create a static fallback.
           }
@@ -128,6 +145,26 @@ export class Designs {
         return this.#approve(command);
       case "design.set-aside":
         return this.#setAside(command);
+      case "design.review": {
+        const seen = command.pages.flatMap(({ revisionId, digest }) => {
+          const revision = this.#designs.find(revisionId);
+          const known = this.#designs.reviewed(revisionId);
+          const isCurrent = revision !== undefined && (revision.studio?.digest ?? null) === digest;
+          return isCurrent && (known === undefined || known.digest !== digest) ? [revision] : [];
+        });
+        return this.#options.accept(() => {
+          for (const revision of seen) this.#designs.review(revision);
+          return seen.length > 0 ? [{ type: "design.synced", designs: this.#designs.snapshot() }] : [];
+        });
+      }
+      case "design.answer": {
+        const { discussionId, questions } = command;
+        if (!this.#options.store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        return this.#options.accept(() => {
+          for (const question of questions) this.#designs.answer(discussionId, question);
+          return [{ type: "design.synced", designs: this.#designs.snapshot() }];
+        });
+      }
       case "design.get": {
         const design = this.find(command.revisionId);
         return design ? { status: "loaded", design } : { status: "rejected", reason: "unknown-revision" };
@@ -160,19 +197,26 @@ export class Designs {
     });
   }
 
-  #preview?: { revisionId: string; digest: string; htmlLength: number; images?: ReturnType<typeof studioImages> };
+  readonly #previews = new Map<string, { htmlLength: number; images?: ReturnType<typeof studioImages> }>();
 
-  /** Only the open interactive frame may request images. Thumbnails use design.get. */
+  /** The page as it is, or as it was at the last review. Only an open interactive frame may request images. Lists use design.get. */
   preview(revisionId: string, digest: string, path: string) {
     const revision = this.#designs.find(revisionId);
-    if (revision?.studio?.digest !== digest) return null;
+    if (!revision?.studio) return null;
+    const isCurrent = revision.studio.digest === digest;
+    if (!isCurrent && this.#designs.reviewed(revisionId)?.digest !== digest) return null;
+    const key = `${revisionId}/${digest}`;
     if (path === revision.studio.path + "/index.html") {
-      const html = this.#designs.html(revisionId)!;
-      this.#preview = { revisionId, digest, htmlLength: html.length };
+      const html = isCurrent ? this.#designs.html(revisionId)! : this.#designs.reviewedHtml(revisionId);
+      if (html === undefined) return null;
+      // The newest one last. The map has several pages open at once.
+      this.#previews.delete(key);
+      this.#previews.set(key, { htmlLength: html.length });
+      if (this.#previews.size > maxPreviews) this.#previews.delete(this.#previews.keys().next().value!);
       return html;
     }
-    const current = this.#preview;
-    if (current?.revisionId !== revisionId || current.digest !== digest) return null;
+    const current = this.#previews.get(key);
+    if (!current) return null;
     if (!current.images) {
       const { store, projectsFolder } = this.#options;
       const discussion = store.findDiscussion(revision.discussionId);
@@ -228,7 +272,9 @@ export class Designs {
       const directionId = direction?.id ?? base!.directionId;
       const revision: DesignRevision = { ...added, directionId, number: this.#designs.lastNumber(directionId) + 1, parentId: base?.id ?? null, createdAt: new Date().toISOString() };
       this.#designs.add(revision, html);
-      return [{ type: "design.added", revision, direction }];
+      // The person put it there.
+      this.#designs.review(revision);
+      return [{ type: "design.added", revision, direction, reviewed: this.#designs.reviewed(revision.id)! }];
     });
     return { status: "accepted", revisionId: added.id };
   }
@@ -256,10 +302,18 @@ export class Designs {
     if (receiver?.focus && receiver.closedAt !== null) return { status: "rejected", reason: "discussion-closed" };
     const { previousTarget: _previous, ...current } = comment;
     const saved: DesignComment = existing ? { ...existing.comment, target: comment.target, discussionId: comment.discussionId, text: comment.text } : { ...current, label: this.#label(revision!), title: revision!.title.replace(/\s+/g, " "), path: revision!.studio?.path ?? null };
+    // Whoever comments on a page has seen it. A comment beside the pages is about none of them.
+    const isSeen = !existing && !("spot" in saved.target) && (revision!.studio?.digest ?? null) === saved.digest && this.#isNew(revision!);
     return this.#options.accept(() => {
       designComments.save(saved);
-      return [{ type: "design-comment.changed", comment: saved }];
+      if (isSeen) this.#designs.review(revision!);
+      return [{ type: "design-comment.changed", comment: saved }, ...(isSeen ? [{ type: "design.synced" as const, designs: this.#designs.snapshot() }] : [])];
     });
+  }
+
+  #isNew({ id, studio }: DesignRevision) {
+    const seen = this.#designs.reviewed(id);
+    return seen === undefined || seen.digest !== (studio?.digest ?? null);
   }
 
   #organize({ revisionId, operation, target }: Extract<DesignsCommand, { type: "design.organize" }>): DesignsResults["design.organize"] {
@@ -387,6 +441,7 @@ export class Designs {
       }
       if (screen.root.trial) this.#designs.organize(screen.root.directionId, "trial", revisionId);
       this.#designs.approve(approval);
+      this.#designs.review(revision);
       this.#bringBack(revision);
       return [{ type: "design.synced", designs: this.#designs.snapshot() }];
     });

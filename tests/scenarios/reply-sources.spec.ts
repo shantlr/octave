@@ -24,7 +24,7 @@ const lastRun = (octave: Instance) => octave.page.locator("article[data-run]").l
 const chips = (octave: Instance) => lastRun(octave).locator(".reply-sources");
 const chip = (octave: Instance, name: string | RegExp) => chips(octave).getByRole("button", { name });
 const pane = (octave: Instance) => octave.page.locator(".source-pane");
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size[0]!, size[1]!), [width, height]);
 
 async function prepare(octave: Instance) {
   await octave.page.evaluate(async ([id, agent]) => {

@@ -1,5 +1,7 @@
 import { parseDesignComment, type DesignComment, type NewDesignComment } from "./design-comments.ts";
 import type { TweakCommit, TweakPart } from "./design-tweaks.ts";
+import type { NamedChanges, ScreenAbout, StudioMap } from "./design-map.ts";
+import type { PageOutline } from "./design-outline.ts";
 import type { CommandReader } from "./ideas.ts";
 
 /** Where the markup of a revision came from. It never changes. */
@@ -18,14 +20,18 @@ export interface DesignDirection {
   position: number;
 }
 
-/** Workspace revisions can change in place. Its ID can be kept anywhere, also outside of the discussion. */
 export interface FlowStep {
   name: string;
   order: number;
   action: string;
   change: string;
+  /** The folder of the screen that this one branches off from. Missing for the next screen in the order. */
+  after?: string;
+  /** The action that leads here from there. */
+  via?: string;
 }
 
+/** Workspace revisions can change in place. Its ID can be kept anywhere, also outside of the discussion. */
 export interface DesignRevision {
   flows?: FlowStep[];
   membership?: FlowStep[];
@@ -44,6 +50,9 @@ export interface DesignRevision {
   studio?: { path: string; digest: string };
   /** What the person can adjust in the preview. Missing when there is nothing. */
   tweaks?: TweakPart[];
+  about?: ScreenAbout;
+  /** What agents told about it since the person last reviewed it, oldest first. */
+  named?: NamedChanges[];
   /** Out of consideration for now. It stays where it is, and an approved one never has it. */
   isSetAside?: true;
   /** ISO time. */
@@ -62,6 +71,16 @@ export interface DesignApproval {
   createdAt: string;
 }
 
+/** A revision as the person last saw it. Core keeps that page while the revision goes on. */
+export interface ReviewedDesign {
+  revisionId: string;
+  directionId: string;
+  number: number;
+  /** `null` for a page that never changes. */
+  digest: string | null;
+  title: string;
+}
+
 /** Everything except the markup, which is read for one revision at a time. */
 export interface DesignsSnapshot {
   directions: DesignDirection[];
@@ -74,6 +93,12 @@ export interface DesignsSnapshot {
   /** A workspace revision can be edited in place by many runs. */
   replyDesigns?: { runId: string; revisionId: string; change: "Created" | "Updated" }[];
   invalidStudioPaths?: Record<string, string[]>;
+  /** Everything else is new to the person. */
+  reviewed?: ReviewedDesign[];
+  /** By discussion. */
+  maps?: Record<string, StudioMap>;
+  /** Questions about screens that were answered with a message, by their words. */
+  answered?: { discussionId: string; question: string }[];
 }
 
 /** What a later handoff needs. The letters and numbers in `label` are for people, and `id` is for programs. */
@@ -118,7 +143,7 @@ export const maxPhoneSide = 10_000;
 /** Whether two sizes would look the same in the list. */
 export const isSamePhoneName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 
-export type DesignsChange = { type: "design.synced"; designs: DesignsSnapshot } | { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null } | { type: "design.approved"; approval: DesignApproval };
+export type DesignsChange = { type: "design.synced"; designs: DesignsSnapshot } | { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null; reviewed: ReviewedDesign } | { type: "design.approved"; approval: DesignApproval };
 
 /** All that are left, newest first. */
 export type PhoneSizesChange = { type: "phone-sizes.changed"; sizes: PhoneSize[] };
@@ -133,6 +158,9 @@ export type DesignsCommand =
   | { type: "design.organize"; revisionId: string; operation: string; target: string }
   | { type: "design.approve"; approvalId: string; revisionId: string }
   | { type: "design.set-aside"; revisionId: string; isSetAside: boolean }
+  /** The person has seen these pages. One that has changed since then stays new. */
+  | { type: "design.review"; pages: { revisionId: string; digest: string | null }[] }
+  | { type: "design.answer"; discussionId: string; questions: string[] }
   | { type: "design.get"; revisionId: string }
   | { type: "design-comment.save"; comment: NewDesignComment }
   | { type: "design-comment.remove"; discussionId: string; commentId: string }
@@ -149,6 +177,8 @@ export interface DesignsResults {
   "design.organize": DesignsResults["design.approve"];
   "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
   "design.set-aside": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "approved" };
+  "design.review": { status: "accepted" };
+  "design.answer": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
   "design.get": { status: "loaded"; design: DesignDocument } | { status: "rejected"; reason: "unknown-revision" };
   "design-comment.save": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "unknown-source" | "already-sent" | "discussion-closed" };
   "design-comment.remove": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
@@ -163,6 +193,10 @@ export interface DesignsBridge {
   organize(revisionId: string, operation: string, target: string): Promise<DesignsResults["design.organize"]>;
   approve(approvalId: string, revisionId: string): Promise<DesignsResults["design.approve"]>;
   setAside(revisionId: string, isSetAside: boolean): Promise<DesignsResults["design.set-aside"]>;
+  review(pages: { revisionId: string; digest: string | null }[]): Promise<DesignsResults["design.review"]>;
+  answer(discussionId: string, questions: string[]): Promise<DesignsResults["design.answer"]>;
+  /** A picture of the whole screen at the top of its page. Takes one when there is none yet. */
+  picture(wanted: WantedPicture): Promise<PictureResult>;
   /** The only way to the markup. */
   get(revisionId: string): Promise<DesignsResults["design.get"]>;
   /** The person picks the file in a system dialog. */
@@ -173,6 +207,17 @@ export interface DesignsBridge {
   savePhoneSize(size: PhoneSize): Promise<DesignsResults["phone-size.save"]>;
   removePhoneSize(sizeId: string): Promise<DesignsResults["phone-size.remove"]>;
 }
+
+/** `digest` can be that of the page as it was last reviewed. */
+export interface WantedPicture {
+  revisionId: string;
+  digest: string | null;
+  device: "desktop" | "phone";
+}
+export type PictureResult = { status: "ready"; address: string; outline: PageOutline } | { status: "failed" };
+
+/** The size of a screen on the map, in CSS pixels. */
+export const screenSizes = { desktop: { width: 1040, height: 660 }, phone: { width: 390, height: 844 } } as const;
 
 /** A, B … Z, AA, AB … */
 export function directionLetter(position: number): string {
@@ -206,6 +251,14 @@ function parsePhoneSize(value: unknown, read: CommandReader): PhoneSize {
     return pixels > maxPhoneSide ? read.refuse(`Invalid ${key}`) : pixels;
   };
   return { id: read.id(input["id"], "id"), name, width: side("width"), height: side("height") };
+}
+
+const parseDigest = (value: unknown, read: CommandReader) => (value === null || (typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) ? value : read.refuse("Invalid digest"));
+
+export function parseWantedPicture(value: unknown, read: CommandReader): WantedPicture {
+  const { revisionId, digest, device } = read.object(value, "revisionId", "digest", "device");
+  if (device !== "desktop" && device !== "phone") return read.refuse("Invalid device");
+  return { revisionId: read.id(revisionId, "revisionId"), digest: parseDigest(digest, read), device };
 }
 
 /** Undefined when it is not markup of a size that is kept. */
@@ -252,6 +305,21 @@ export function parseDesignsCommand(input: Record<string, unknown>, read: Comman
     case "design.set-aside":
       read.fields("revisionId", "isSetAside");
       return { type: "design.set-aside", revisionId: read.id(input["revisionId"], "revisionId"), isSetAside: typeof input["isSetAside"] === "boolean" ? input["isSetAside"] : read.refuse("Invalid isSetAside") };
+    case "design.review": {
+      read.fields("pages");
+      const pages = input["pages"];
+      if (!Array.isArray(pages) || pages.length > 500) return read.refuse("Invalid pages");
+      return { type: "design.review", pages: pages.map((page) => {
+        const { revisionId, digest } = read.object(page, "revisionId", "digest");
+        return { revisionId: read.id(revisionId, "revisionId"), digest: parseDigest(digest, read) };
+      }) };
+    }
+    case "design.answer": {
+      read.fields("discussionId", "questions");
+      const questions = input["questions"];
+      if (!Array.isArray(questions) || questions.length > 100) return read.refuse("Invalid questions");
+      return { type: "design.answer", discussionId: read.id(input["discussionId"], "discussionId"), questions: questions.map((question) => read.text(question, "question")) };
+    }
     case "design.get":
       read.fields("revisionId");
       return { type: "design.get", revisionId: read.id(input["revisionId"], "revisionId") };

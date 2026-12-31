@@ -326,7 +326,7 @@ test("a draft that fails, stops or gets lost leaves the brief usable, and is nev
   await expect(bar(octave)).toContainText("The reply was not a brief that Octave can read. Your brief did not change.");
   await octave.screenshot("76-unreadable-reply");
   await test.step("a small window has room for it", async () => {
-    const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height] as const);
+    const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height] as const);
     await resize(760, 480);
     await expect.poll(() => page.getByRole("dialog").evaluate((element: any) => element.getBoundingClientRect().right <= 760 && [...element.querySelectorAll("footer button, .brief-tabs button, .draft-actions button")].every((child: any) => child.getBoundingClientRect().right <= element.getBoundingClientRect().right && child.scrollWidth <= child.clientWidth) && [...element.querySelectorAll(".brief-preview, .brief-side")].every((part: any) => part.scrollWidth <= part.clientWidth))).toBe(true);
     await octave.screenshot("79-small-window");
@@ -508,7 +508,7 @@ test("compact handoff keeps its lists in view in a narrow window, and locks an o
   await say(octave, Object.values(words).join(" "));
   await openHandoff(octave.page);
   await octave.app.evaluate(({ BrowserWindow }) => {
-    const [window] = BrowserWindow.getAllWindows();
+    const window = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
     // The room that the smallest window has left at 150%.
     window!.setMinimumSize(1, 1);
     window!.setSize(507, 320);
@@ -802,7 +802,7 @@ test("a pin that cannot be saved says so in the list", async ({ lab }) => {
 
 test("open questions support simultaneous threads beside Studio", async ({ lab }) => {
   const octave = await lab.open("questions");
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1340, 808));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1340, 808));
   const { page } = octave;
   await openDiagnostics(octave);
   await openRecords(octave);
@@ -815,11 +815,14 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
   await octave.message.press("ControlOrMeta+Enter");
   await expect(page.locator(".bubble")).toHaveCount(1);
   await octave.finishLatest(3);
-  const a = button(octave, "Open A1, Calm list");
-  const b = button(octave, "Open B1, Bold cards");
-  await a.click();
-  await expect(page.getByRole("dialog", { name: "Preview of A1" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  // Each thread keeps the screen that someone moved close to.
+  const shown = page.getByRole("complementary", { name: "Design Studio" }).getByRole("heading", { level: 2 });
+  const closer = async (name: string) => {
+    if (await button(octave, "Fit all").isVisible()) await button(octave, "Fit all").click();
+    await page.getByRole("region", { name: "Map of the feature" }).getByRole("group", { name, exact: true }).getByRole("button", { name, exact: true }).click();
+  };
+  await closer("Calm list");
+  await expect(shown).toHaveText("Calm list");
   const tray = button(octave, "3 open questions");
   const list = page.getByRole("dialog", { name: "Open questions" });
   const rows = page.locator(".question-panel summary");
@@ -849,7 +852,7 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
   });
 
   await test.step("the narrowest conversation has room for the count beside a receipt", async () => {
-    const resize = (...size: [number, number]) => octave.app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0]!.setSize(width, height), size);
+    const resize = (...size: [number, number]) => octave.app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(width, height), size);
     await page.keyboard.press("Escape");
     await resize(1060, 700);
     // The window takes its new size in more than one step.
@@ -905,25 +908,25 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
     expect(between(await heights(0), 0)).toBeGreaterThan(2);
     const change = await heights(1);
     for (const item of [0, 1]) expect(between(change, item)).toBeGreaterThan(2);
-    await expect(button(octave, "Comment")).toHaveCount(1);
+    await expect(list.getByRole("button", { name: "Comment", exact: true })).toHaveCount(1);
     expect(between(await heights(1), 1)).toBeGreaterThan(2);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await heights(0);
     const still = await heights(1);
     for (const item of [0, 1]) expect(between(still, item)).toBe(0);
     await heights(1);
-    await expect(button(octave, "Comment")).toHaveCount(0);
+    await expect(list.getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
     await page.emulateMedia({ reducedMotion: null });
   });
 
   await rows.first().click();
-  await button(octave, "Comment").click();
+  await list.getByRole("button", { name: "Comment", exact: true }).click();
   await field(octave, "Comment").fill("Weekly");
   await page.keyboard.press("Escape");
   await expect(field(octave, "Comment")).toBeHidden();
   await expect(list).toBeVisible();
   const before = (await workspace(octave)).runs.length;
-  await button(octave, "Comment").click();
+  await list.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(field(octave, "Comment")).toHaveValue("Weekly");
   await button(octave, "Cancel").click();
   expect((await workspace(octave)).runs.length).toBe(before);
@@ -933,19 +936,17 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
   await rows.nth(1).click();
   await button(octave, "Start thread").click();
   await expect(page.locator(".focus-tabs i[data-state=Thinking]")).toHaveCount(2);
-  await b.click();
-  await expect(page.getByRole("dialog", { name: "Preview of B1" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await closer("Bold cards");
   await button(octave, "Main").click();
-  await expect(a).toHaveAttribute("aria-current", "true");
+  await expect(shown).toHaveText("Calm list");
   await button(octave, "Template").click();
-  await expect(b).toHaveAttribute("aria-current", "true");
+  await expect(shown).toHaveText("Bold cards");
   await octave.finishLatest(4);
   await tray.click();
   await rows.first().click();
   await expect.poll(() => page.locator(".question-panel").evaluate(panel => panel.getAnimations({ subtree: true }).length)).toBe(0);
   await page.screenshot({ path: "test-reports/screenshots/questions.png", animations: "disabled" });
-  await button(octave, "Comment").click();
+  await list.getByRole("button", { name: "Comment", exact: true }).click();
   await field(octave, "Comment").fill("Could we use a weekly reminder?");
   await page.screenshot({ path: "test-reports/screenshots/question-comment.png", animations: "disabled" });
   await octave.finishLatest(4);
@@ -976,7 +977,7 @@ test("open questions support simultaneous threads beside Studio", async ({ lab }
 
 test("answers to several open questions go out in one message, each from the thread of its question", async ({ lab }) => {
   const octave = await lab.open("answers");
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1060, 808));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1060, 808));
   const { page } = octave;
   await openDiagnostics(octave);
   await openRecords(octave);
@@ -1099,7 +1100,7 @@ test("answers to several open questions go out in one message, each from the thr
 
 test("with several briefs, the open questions are those of each brief under its title", async ({ lab }) => {
   let octave = await lab.open("brief-questions");
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1440, 900));
   await openDiagnostics(octave);
   const save = (brief: Brief) => octave.page.evaluate(([id, next]) => (globalThis as unknown as Window).octave.saveBrief(id, next), [diagnostics, brief] as const);
   const saved = async () => (await workspace(octave)).briefs[diagnostics]!;
@@ -1152,7 +1153,7 @@ test("with several briefs, the open questions are those of each brief under its 
   });
 
   await test.step("the band stays at the top while its questions scroll, until the next one takes its place", async () => {
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 700));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1440, 700));
     await row(questions[0]![0]!).locator("summary").click();
     await inRow(questions[0]![0]!, "Comment").click();
     const top = (index: number) => section(index).getByRole("heading").evaluate((band: any) => Math.round(band.getBoundingClientRect().top - band.closest(".question-panel").getBoundingClientRect().top));
@@ -1163,7 +1164,7 @@ test("with several briefs, the open questions are those of each brief under its 
     await shot("brief-questions-scrolled");
     await octave.page.keyboard.press("Escape");
     await row(questions[0]![0]!).locator("summary").click();
-    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 900));
+    await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1440, 900));
   });
 
   await test.step("a queued comment and a parked question stay with their brief", async () => {

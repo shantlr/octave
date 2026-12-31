@@ -47,7 +47,7 @@ test("another window cannot use the bridge", async ({ lab }) => {
   const octave = await lab.open("sender");
   const preload = fileURLToPath(new URL("../preload.cjs", octave.page.url()));
   const error = await octave.app.evaluate(async ({ BrowserWindow }, preload) => {
-    const [trusted] = BrowserWindow.getAllWindows();
+    const trusted = BrowserWindow.getAllWindows().find((each) => !each.webContents.isOffscreen());
     const other = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true } });
     await other.loadURL(trusted!.webContents.getURL());
     const result = await other.webContents.executeJavaScript("octave.getWorkspace().then(() => 'allowed', (error) => error.message)");
@@ -61,7 +61,7 @@ test("another window cannot use the bridge", async ({ lab }) => {
 test("the page can reload itself, but cannot go anywhere else", async ({ lab }) => {
   const octave = await lab.open("navigate");
   const address = octave.page.url();
-  const go = (script: string) => octave.app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(code), script);
+  const go = (script: string) => octave.app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.webContents.executeJavaScript(code), script);
   await go("void (location.href = 'data:text/html,elsewhere')");
   await go("window.open('about:blank') === null").then((isBlocked) => expect(isBlocked).toBe(true));
   await expect(octave.page.getByTestId("profile")).toBeVisible();
@@ -107,7 +107,7 @@ test("the resized sidebar stays with its profile", async ({ lab }) => {
 test("a crashed page is replaced, and a crash loop ends", async ({ lab }) => {
   const octave = await lab.open("page-crash");
   await octave.message.fill("Written before the crash");
-  const crash = () => octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.forcefullyCrashRenderer());
+  const crash = () => octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.webContents.forcefullyCrashRenderer());
   const count = (name: string) => octave.diagnostics().filter((event) => event.name === name).length;
 
   const replacement = octave.app.waitForEvent("window");

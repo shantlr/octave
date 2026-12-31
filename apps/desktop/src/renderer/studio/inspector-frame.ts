@@ -1,6 +1,7 @@
 import type { InspectorReply, InspectorRequest } from "./inspector-messages.ts";
 import { createInspector } from "./inspector.ts";
 import { createTweaker } from "./page-tweaks.ts";
+import { relayWheel } from "./wheel-relay.ts";
 
 /**
  * The part of the Studio inside a mockup that has scripts. The app adds it to the end of the page.
@@ -11,6 +12,7 @@ const outside = window.parent;
 const say = (message: InspectorReply) => outside.postMessage({ octaveStudio: message }, "*");
 const inspect = createInspector(window, say);
 const tweak = createTweaker(window);
+relayWheel(window, say);
 
 window.addEventListener("message", ({ source, data }: MessageEvent<{ octaveStudio?: InspectorRequest }>) => {
   if (source !== outside || !data?.octaveStudio) return;

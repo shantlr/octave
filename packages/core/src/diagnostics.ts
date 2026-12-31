@@ -67,6 +67,7 @@ export type DiagnosticName =
   | "discussion.archive-failed"
   | "images.capture-failed"
   | "studio.scan-failed"
+  | "studio.picture-failed"
   | "brief.file-failed"
   | "brief.file-unreadable"
   | "memory.stale"

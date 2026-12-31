@@ -7,7 +7,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { openPane, paneSettled } from "../support/right-pane.ts";
-import { approvedButton, approvedState, branch as branchCard, cards, openCard } from "../support/studio.ts";
+import { approvedButton, approvedState, branch, cards, clickInPage, mapDrawn, openCard, screens, startPaste, toMap } from "../support/studio.ts";
 
 type Window = { octave: OctaveBridge };
 /** The parts of a page that these tests read. The types of a browser are not part of this project. */
@@ -40,16 +40,13 @@ async function clickInFrame(target: Locator) {
   await target.click();
 }
 const approvals = (octave: Instance) => octave.page.getByRole("list", { name: "Approved designs" }).getByRole("listitem");
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height]);
 const width = (octave: Instance, selector: string) => octave.page.locator(selector).evaluate((element) => element.getBoundingClientRect().width);
 const page = (title: string, body = "", head = "") => `<!doctype html><html><head><title>${title}</title>${head}</head><body><h1>${title}</h1>${body}</body></html>`;
 
-/** A frame draws a moment after its card, so a picture taken at once would show it empty. */
-async function pictureOfCanvas(octave: Instance, name: string) {
-  // Only cards in sight have a picture.
+async function pictureOfMap(octave: Instance, name: string) {
   await inStudio(octave, "Fit all").click();
-  for (const card of await cards(octave).all()) await expect(card.frameLocator("iframe").getByRole("heading", { includeHidden: true })).toBeVisible();
-  await octave.page.waitForTimeout(150);
+  await mapDrawn(octave);
   await octave.screenshot(name);
 }
 
@@ -75,18 +72,10 @@ async function paste(octave: Instance, html: string, place?: string | RegExp) {
 const versions = (octave: Instance) => studio(octave).getByRole("navigation", { name: "Design versions" }).getByRole("button");
 const activeVersion = (octave: Instance) => studio(octave).getByRole("navigation", { name: "Design versions" }).locator('[aria-current="true"]');
 
-/** The preview itself has no way to paste, so this goes through the canvas. */
-async function startPaste(octave: Instance) {
-  await inStudio(octave, "Canvas").click();
-  await inStudio(octave, "Add a design").click();
-  await inStudio(octave, "Paste HTML…").click();
-}
-
-/** The canvas opens once there are several directions. Its last card is the newest one here. */
+/** The last one on the map is the newest one here. */
 async function chooseLatest(octave: Instance) {
-  if (await inStudio(octave, "Canvas").count()) await inStudio(octave, "Canvas").click();
-  await cards(octave).last().getByRole("button", { name: /^Open/ }).click();
-  await octave.page.getByRole("dialog").getByRole("button", { name: "Full preview ↗" }).click();
+  await toMap(octave);
+  await studio(octave).locator(".version .enter").last().dispatchEvent("click", { detail: 1 });
 }
 
 /** What the agent got last. */
@@ -127,15 +116,8 @@ test("a discussion goes from a request to directions, a branch, an approval and 
   await test.step("the files of the agent appear side by side by themselves", async () => {
     await send(octave, designSteps);
     await expect(window.locator(".reply-designs button")).toHaveText([/Created · A1/, /Created · B1/, /Created · C1/]);
-    await expect(cards(octave)).toHaveText([/A1.*Calm list/, /B1.*Bold cards/, /C1.*Dense table/]);
-    await expect(studio(octave).frameLocator("iframe").nth(1).locator("h1")).toHaveText("Bold cards");
-    // Each picture shows the whole width of its page, and stays inside its card.
-    for (const card of await cards(octave).all()) {
-      const [outer, inner] = [(await card.boundingBox())!, (await card.locator("iframe").boundingBox())!];
-      expect(inner.x).toBeGreaterThanOrEqual(outer.x);
-      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
-    }
-    await pictureOfCanvas(octave, "62-directions");
+    expect(await screens(octave)).toEqual(["Calm list", "Bold cards", "Dense table"]);
+    await pictureOfMap(octave, "62-directions");
   });
 
   await test.step("a change becomes the next revision of the same direction", async () => {
@@ -157,8 +139,10 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await inStudio(octave, "Go to A2, the newest").click();
     await expect(preview(octave, "A2").getByRole("heading")).toHaveText("Calm list, warmer");
     await octave.screenshot("63-revision");
-    await inStudio(octave, "Canvas").click();
-    await expect(cards(octave)).toHaveText([/A2.*Calm list, warmer/, /B1/, /C1/]);
+    await toMap(octave);
+    await expect.poll(() => screens(octave)).toEqual(["Calm list", "Bold cards", "Dense table"]);
+    // The screen keeps its name and shows its newest version.
+    await expect(studio(octave).locator(".node").first().locator("article")).toHaveAttribute("data-revision", (await workspace(octave)).designs.revisions.find(({ title }) => title === "Calm list, warmer")!.id);
   });
 
   await test.step("an older revision can be approved and branched, and stays as it was", async () => {
@@ -169,17 +153,15 @@ test("a discussion goes from a request to directions, a branch, an approval and 
     await expect(approvals(octave)).toHaveText([/You approved A1 · Calm list/]);
     await expect(approvedState(octave)).toHaveText(/ is approved$/);
     await octave.screenshot("63b-approved");
-    await inStudio(octave, "Canvas").click();
-    await branchCard(octave, "A1");
-    await openCard(octave, "D1");
+    await branch(octave, "A1");
     await expect(studio(octave)).toContainText("Made from A1.");
     await expect(preview(octave, "D1").getByRole("heading")).toHaveText("Calm list");
     await startPaste(octave);
     await paste(octave, page("Branch goes on"));
     await expect(preview(octave, "D2").getByRole("heading")).toHaveText("Branch goes on");
-    await inStudio(octave, "Canvas").click();
-    await expect(cards(octave)).toHaveText([/A1.*Approved/, /D2.*Branch goes on/, /D1/, /A2/, /A1.*In flow/, /B1/, /C1/]);
-    await pictureOfCanvas(octave, "64-branch");
+    await toMap(octave);
+    await expect(cards(octave)).toHaveCount(4);
+    await pictureOfMap(octave, "64-branch");
   });
 
   await test.step("the line in the discussion leads back to the approved revision after further edits", async () => {
@@ -280,16 +262,16 @@ test("two discussions keep their own designs, panes and drafts, also beside a li
     await expect(octave.message).toHaveValue("Half a\nthought");
     await startPaste(octave);
     await paste(octave, page("Another way"), "New direction from A1");
-    await inStudio(octave, "Canvas").click();
-    await expect(cards(octave)).toHaveText([/A1.*Diagnostics one/]);
-    await inStudio(octave, "Show history").click();
-    await expect(studio(octave)).toContainText("Alternative from A1");
-    await expect(cards(octave)).toHaveText([/A1.*Diagnostics one/, /B1.*Another way/, /A1.*In flow/]);
+    await expect(preview(octave, "B1").getByRole("heading")).toHaveText("Another way");
+    await toMap(octave);
+    // Both are versions of one screen.
+    await expect(cards(octave)).toHaveCount(2);
+    expect(await screens(octave)).toEqual(["Diagnostics one"]);
     await ideaToggle.click();
     await expect(linked).toBeVisible();
     await toggle(octave).click();
-    await expect(cards(octave)).toHaveCount(3);
-    await pictureOfCanvas(octave, "69-beside-linked-idea");
+    await expect(cards(octave)).toHaveCount(2);
+    await pictureOfMap(octave, "69-beside-linked-idea");
     await expect(octave.message).toHaveValue("Half a\nthought");
   });
   await octave.quit();
@@ -298,7 +280,7 @@ test("two discussions keep their own designs, panes and drafts, also beside a li
   await openDiagnostics(again);
   await expect(again.message).toHaveValue("Half a\nthought");
   await toggle(again).click();
-  await expect(cards(again)).toHaveCount(1);
+  await expect(cards(again)).toHaveCount(2);
   await again.row("OES", "Passenger types").click();
   await expect(again.message).toHaveValue("Something else");
   await expect(approvals(again)).toHaveCount(1);
@@ -448,9 +430,6 @@ test("the smallest window has room for the chat and the preview", async ({ lab }
     await expect(inStudio(octave, "Export")).toBeInViewport({ ratio: 1 });
     await octave.screenshot("67b-menu");
     await window.keyboard.press("Escape");
-    await inStudio(octave, "Canvas").click();
-    await expect(cards(octave)).toHaveCount(1);
-    await pictureOfCanvas(octave, "68-small-directions");
     await octave.row("OES", "Passenger types").click();
     await expect(window.getByRole("heading", { name: "Passenger types", level: 1 })).toBeVisible();
     await expect(studio(octave)).toHaveCount(0);
@@ -554,7 +533,7 @@ test("tabs below the preview switch versions, and the width controls stay compac
     }
     await inStudio(octave, "More actions").click();
     await expect(inStudio(octave, "Export")).toBeVisible();
-    await expect(studio(octave).getByText("Paste HTML")).toHaveCount(0);
+    await expect(studio(octave).getByText("Paste HTML").filter({ visible: true })).toHaveCount(0);
     await window.keyboard.press("Escape");
   });
 
@@ -566,13 +545,12 @@ test("tabs below the preview switch versions, and the width controls stay compac
       const [row, tab, pane] = [(await studio(octave).locator(".versions .viewports").boundingBox())!, (await inStudio(octave, label).boundingBox())!, (await studio(octave).boundingBox())!];
       return row.x >= pane.x && row.x + row.width <= pane.x + pane.width && tab.x >= row.x && tab.x + tab.width <= row.x + row.width;
     };
-    await inStudio(octave, "Canvas").click();
-    await inStudio(octave, "Open Q1, More 14").press("Enter");
-    await button(octave, "Full preview ↗").click();
+    await toMap(octave);
+    await openCard(octave, "Q1");
     await expect(activeVersion(octave)).toHaveText("Q1");
     await expect.poll(isSeen("Q1")).toBe(true);
     const pane = (await studio(octave).boundingBox())!;
-    for (const control of await studio(octave).locator("header > button, header > .width-menu > button").all()) {
+    for (const control of await studio(octave).locator("header > button, header > .width-menu > button").filter({ visible: true }).all()) {
       const box = (await control.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(pane.x);
       expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width);
@@ -581,12 +559,10 @@ test("tabs below the preview switch versions, and the width controls stay compac
     const middle = async (target: Locator) => { const box = (await target.boundingBox())!; return box.y + box.height / 2; };
     await inStudio(octave, "Close Design Studio").focus();
     expect(Math.abs((await middle(inStudio(octave, "Close Design Studio"))) - (await middle(studio(octave).getByRole("heading", { name: "More 14" }))))).toBeLessThanOrEqual(2);
-    for (const name of ["Comment", "Canvas", "More actions", "Approve Q1"]) expect(Math.abs((await middle(inStudio(octave, name))) - (await middle(inStudio(octave, "Preview width, Auto"))))).toBeLessThanOrEqual(2);
+    for (const name of ["Comment", "More actions", "Approve Q1"]) expect(Math.abs((await middle(inStudio(octave, name))) - (await middle(inStudio(octave, "Preview width, Auto"))))).toBeLessThanOrEqual(2);
     await octave.screenshot("84-narrowest");
-    await inStudio(octave, "Canvas").click();
-    await inStudio(octave, "Show designs of A2").press("Enter");
-    await inStudio(octave, "Open A1, Calm list").press("Enter");
-    await button(octave, "Full preview ↗").click();
+    await toMap(octave);
+    await openCard(octave, "A1");
     await expect.poll(isSeen("A1")).toBe(true);
     expect(await window.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#root').scrollLeft === 0")).toBe(true);
   });
@@ -953,21 +929,19 @@ test("Brainstorm discovers interactive files and edits the approved revision in 
   const { designs } = await workspace(octave);
   expect(designs.revisions).toHaveLength(1);
   expect(designs.approvals[0]?.revisionId).toBe(designs.revisions[0]?.id);
-  await inStudio(octave, "Canvas").click();
-  await branchCard(octave, "A1");
-  await openCard(octave, "B1");
+  await branch(octave, "A1");
   const copy = preview(octave, "B1");
   await expect(copy.locator("img")).toHaveJSProperty("naturalWidth", 12);
   await clickInFrame(copy.locator("button"));
   await expect(copy.locator("button")).toHaveText("Second undefined");
   const path = (await workspace(octave)).designs.revisions.at(-1)!.studio!.path;
-  const branch = join(dir, "..", "..", path);
-  writeFileSync(join(branch, "design.json"), "{");
+  const folder = join(dir, "..", "..", path);
+  writeFileSync(join(folder, "design.json"), "{");
   await octave.message.fill("Review the metadata");
   await send(octave, 4);
   await expect(studio(octave).getByRole("alert")).toContainText(path);
   await expect(copy.locator("button")).toHaveText("Second undefined");
-  rmSync(branch, { recursive: true });
+  rmSync(folder, { recursive: true });
   await octave.message.fill("Remove the copy");
   await send(octave, 4);
   await expect(approvedState(octave)).toHaveText(/ is approved$/);
@@ -1004,11 +978,13 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   for (const row of await rows.all()) await expect(row.frameLocator("iframe").locator("main")).toBeVisible();
   await octave.screenshot("mockups-closed");
   await rows.last().click();
-  await expect(preview(octave, "B1").locator("input")).toHaveValue("Panel");
+  const onMap = (name: string) => octave.page.frameLocator(`iframe[title="${name}"]`);
+  await expect(onMap("Discussion side panel · B1").locator("input")).toHaveValue("Panel");
+  await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Discussion side panel");
   await expect(rows.last()).toHaveAttribute("aria-current", "true");
   await octave.screenshot("mockups-split");
   await rows.nth(1).click();
-  const field = preview(octave, "A1").locator("input");
+  const field = onMap("New discussion modal · A1").locator("input");
   await expect(field).toHaveValue("Second");
   await field.fill("Kept");
   await expect(window.locator(".reply-designs [aria-current]")).toHaveCount(1);
@@ -1023,43 +999,48 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   await expect(field).toHaveValue("Kept");
   await octave.screenshot("mockups-overlay");
   // Exercise the same narrow viewport as the design reference in this disposable window.
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setMinimumSize(640, 480));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setMinimumSize(640, 480));
   await resize(octave, 640, 600);
   await expect.poll(isOver).toBe(true);
-  for (const name of ["Approve A1", "More actions", "Close Design Studio"]) await expect(inStudio(octave, name)).toBeInViewport({ ratio: 1 });
+  for (const name of ["Approve", "More actions", "Close Design Studio"]) await expect(inStudio(octave, name)).toBeInViewport({ ratio: 1 });
   await octave.screenshot("mockups-small");
   await resize(octave, 1440, 900);
   await expect.poll(isOver).toBe(false);
   await expect(field).toHaveValue("Kept");
+  /** First the screen, then the Studio. */
+  const leave = async () => {
+    await window.keyboard.press("Escape");
+    await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Studio");
+    await window.keyboard.press("Escape");
+    await expect(studio(octave)).toHaveCount(0);
+  };
   await test.step("a dialog of the page closes first", async () => {
-    await clickInFrame(field);
+    await clickInPage(octave, "New discussion modal · A1", "input");
     await field.evaluate((element: any) => {
       const dialog = element.ownerDocument.createElement("dialog");
       element.after(dialog);
       dialog.showModal();
     });
-    const dialog = preview(octave, "A1").locator("dialog[open]");
+    const dialog = onMap("New discussion modal · A1").locator("dialog[open]");
     await expect(dialog).toHaveCount(1);
     await window.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(openPane(window)).toHaveCount(1);
-    await window.keyboard.press("Escape");
-    await expect(studio(octave)).toHaveCount(0);
+    await leave();
   });
   await rows.nth(1).click();
   await expect(field).toBeVisible();
   await resize(octave, 760, 600);
   await expect.poll(isOver).toBe(true);
-  await clickInFrame(field);
+  await clickInPage(octave, "New discussion modal · A1", "input");
   await expect(field).toBeFocused();
-  await window.keyboard.press("Escape");
-  await expect(studio(octave)).toHaveCount(0);
+  await leave();
   for (const width of [1440, 760]) {
     await resize(octave, width, 700);
     await rows.first().click();
     await expect.poll(isOver).toBe(width === 760);
-    await inStudio(octave, "Close Design Studio").press("Escape");
-    await expect(studio(octave)).toHaveCount(0);
+    await inStudio(octave, "Close Design Studio").focus();
+    await leave();
     await expect(rows.first()).toBeFocused();
   }
   await rows.last().click();
@@ -1217,7 +1198,7 @@ test("quick replies stay visible with comments and send them with the reply", as
 
 /** A key as the system sends it. The one of the test driver goes past the main process. */
 const pressEscape = (octave: Instance) => octave.app.evaluate(({ BrowserWindow }) => {
-  const { webContents } = BrowserWindow.getAllWindows()[0]!;
+  const { webContents } = BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!;
   for (const type of ["keyDown", "keyUp"] as const) webContents.sendInputEvent({ type, keyCode: "Escape" });
 });
 

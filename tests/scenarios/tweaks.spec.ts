@@ -19,7 +19,7 @@ const page = (octave: Instance, label = "A1") => octave.page.frameLocator(`ifram
 const sections = (octave: Instance) => palette(octave).locator(".tweak-parts");
 const bubbles = (octave: Instance) => octave.page.locator(".bubble");
 const css = (octave: Instance, selector: string, property: string) => page(octave).locator(selector).first().evaluate((element, name) => (globalThis as any).getComputedStyle(element)[name] as string, property);
-const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height]);
+const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height]);
 const messages = (octave: Instance) => octave.page.evaluate((id) => (globalThis as unknown as Window).octave.getWorkspace().then(({ entries }) => entries.filter((entry) => entry.discussionId === id && entry.role === "user").map(({ text }) => text)), fixtureIds.diagnostics);
 
 async function send(octave: Instance, text: string) {

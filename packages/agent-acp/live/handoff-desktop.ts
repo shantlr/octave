@@ -68,7 +68,7 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
   await button("Create discussion").click();
   await button("Create discussion").waitFor({ state: "hidden" });
   await chooseAgent(page, "Model for this discussion", { backendId, modelId, thinkingId });
-  await page.getByRole("group", { name: "Beside the discussion" }).getByRole("button", { name: "Design Studio" }).click();
+  await page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
 }
 
 /** Sends the draft that the Studio wrote. A permission request means that the agent does more than answer, so it is stopped. */

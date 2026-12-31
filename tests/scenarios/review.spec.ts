@@ -864,7 +864,7 @@ test("the file tree never scrolls sideways, and long names leave the statuses in
 
 test("a narrow window has everything within reach", async ({ lab }) => {
   const { octave, page } = await start(lab, "narrow");
-  const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size[0]!, size[1]!), [width, height]);
+  const resize = (width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size[0]!, size[1]!), [width, height]);
   await openFile(page, "ApprovalCard.tsx");
   await resize(760, 480);
   await expect(tree(page)).toHaveCount(0);
@@ -918,7 +918,7 @@ test("a narrow window has everything within reach", async ({ lab }) => {
   await expect(page.locator(".file-heading")).toContainText("src/lib/expiry.ts");
 
   // The Design Studio over the discussion in a small window.
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(800, 480));
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(800, 480));
   await octave.page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   const studio = octave.page.getByRole("complementary", { name: "Design Studio" });
   await expect(studio).toBeVisible();
