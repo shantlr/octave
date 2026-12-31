@@ -1,5 +1,5 @@
-import { isWholeScreen, marksOf, targetName, wholeScreen, type DesignComment, type DesignRevision, type MapSpot, type OutlineBox } from "@octave/contracts";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from "react";
+import { isWholeScreen, marksOf, questionPaneSizes, targetName, wholeScreen, type DesignComment, type DesignRevision, type MapSpot, type OutlineBox } from "@octave/contracts";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useShortcuts } from "../../ui/keys.ts";
 import { CommentLayer, NoteEditor, type FrameView } from "../comment-layer.tsx";
 import { mapBindings } from "./map-keys.ts";
@@ -14,6 +14,7 @@ import { MapHeader, ZoomControls } from "./map-header.tsx";
 import { levelOf, placeLink, scales, versionTop, type Camera, type Layout, type Level, type Point, type Size } from "./map-layout.ts";
 import { mapOf, versionsOf, type MapModel, type MapScreen } from "./map-model.ts";
 import { usePicture } from "./pictures.ts";
+import { QuestionDividers } from "./question-dividers.tsx";
 import { ReviewPanel } from "./review-panel.tsx";
 import { pageOf, wordsOf } from "./review-items.ts";
 import { FlowName, ScreenNode, type MapActions, type NodePin, type NodeTour } from "./screen-node.tsx";
@@ -38,6 +39,8 @@ interface MapViewProps extends Omit<ScreenProps, "base"> {
   isHidden: boolean;
   wantsFocus: RefObject<boolean>;
   onSend: () => void;
+  /** Lies over the map. */
+  children: ReactNode;
 }
 
 interface Hit {
@@ -48,12 +51,13 @@ interface Hit {
 }
 
 /** Every screen of the feature in its flows, and a review of what is new. */
-export function MapView({ discussionId, designs, control, disabled, comments, isHidden, wantsFocus, onSend }: MapViewProps) {
+export function MapView({ discussionId, designs, control, waiting: unsent, disabled, comments, isHidden, wantsFocus, onSend, children }: MapViewProps) {
   const view = control.view(discussionId);
   const { opened = nothing, flow: chosenFlow, answers = {}, picks = {}, drafts = {} } = view;
   const model = mapOf(designs, view);
   const flow = model.lanes.some(({ name, isFlow }) => isFlow && name === chosenFlow) ? chosenFlow : undefined;
   const root = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const [store] = useState(() => new CameraStore());
@@ -154,12 +158,13 @@ export function MapView({ discussionId, designs, control, disabled, comments, is
     };
   }, []);
 
-  // A screen that was asked for from the conversation.
+  // A screen that was asked for from the conversation, or the question that the Studio opens with.
   const { wanted } = control;
   useEffect(() => {
     if (wanted?.discussionId !== discussionId || isHidden) return;
     control.clearWanted();
-    if (!wanted.isAside) return review.focusOn(wanted.screenId, wanted.revisionId);
+    if (wanted.opensWith === "question") return review.start(wanted.screenId);
+    if (!wanted.isAside) return review.focusOn(wanted.screenId, wanted.revisionId, wanted.opensWith === "screen");
     if (tour) return review.aimAgain();
     control.update(discussionId, () => ({ focus: undefined }));
     after((map) => map.showFoot(wanted.screenId));
@@ -253,7 +258,7 @@ export function MapView({ discussionId, designs, control, disabled, comments, is
     const near = nearestDesigned(screen);
     return near && { discussionId, screenId: screen.id, revision: near.main!, spot: { spot: "planned", name: screen.name, ...offset(near, screen) } };
   };
-  const placeOf = (id: string) => (size ? camera.current.layoutAt(camera.current.shown.scale).at.get(id) : undefined) ?? { x: 0, y: 0 };
+  const placeOf = (id: string) => (camera.current.isReady ? camera.current.layoutAt(camera.current.shown.scale).at.get(id) : undefined) ?? { x: 0, y: 0 };
   const nearestDesigned = (screen: MapScreen) => {
     const own = placeOf(screen.id);
     const distance = (other: MapScreen) => Math.hypot(placeOf(other.id).x - own.x, placeOf(other.id).y - own.y);
@@ -334,7 +339,7 @@ export function MapView({ discussionId, designs, control, disabled, comments, is
     return { x: clientX - x, y: clientY - y };
   };
   const drag = useRef<{ pointerId: number; from: Point; last: Point; isMoving: boolean }>(undefined);
-  const isOverMap = (target: EventTarget | null) => target instanceof Element && !target.closest(".map-zoom, .map-return, .comment-note, [popover]");
+  const isOverMap = (target: EventTarget | null) => target instanceof Element && !target.closest(".map-zoom, .map-return, .comment-note, .studio-notice, [popover]");
   const panProps = {
     onPointerDown: ({ pointerId, isPrimary, button, clientX: x, clientY: y, target }: PointerEvent) => {
       if (isPrimary && button === 0 && isOverMap(target)) drag.current = { pointerId, from: { x, y }, last: { x, y }, isMoving: false };
@@ -388,9 +393,6 @@ export function MapView({ discussionId, designs, control, disabled, comments, is
     } else if (command === "fit") showFlow(undefined);
     else zoom(command === "in" ? 1.25 : 0.8);
   }));
-  const escape = view.isWide && view.isTalking ? () => control.update(discussionId, () => ({ isTalking: false })) : tour?.mark ? review.clearMark : tour?.isAuto && tour.isFolded ? review.release : tour && !tour.isLoose ? review.close : tour?.isAuto || (!tour && view.focus) ? review.release : tour ? review.close : flow ? () => showFlow(undefined) : undefined;
-  // In comment mode, the layer has this key.
-  useShortcuts("workspace", escape && !isCommenting && !isHidden ? [{ key: "Escape", editing: true, run: escape }] : []);
 
   /** Tabbing to something that is out of sight brings it in. */
   const revealFocused = ({ target }: { target: Element }) => {
@@ -417,6 +419,17 @@ export function MapView({ discussionId, designs, control, disabled, comments, is
     (card?.parentElement?.querySelector<HTMLElement>(".enter") ?? pane.current!).focus({ preventScroll: true });
   }, [isHidden, wantsFocus, view.revisionId]);
 
+  // The button that closed the pane went away with it. Where the message is in sight, writing goes on there.
+  const hasPane = tour !== undefined;
+  const hadPane = useRef(hasPane);
+  useLayoutEffect(() => {
+    if (hadPane.current && !hasPane && !isHidden && document.activeElement === document.body) pane.current!.focus({ preventScroll: true });
+    hadPane.current = hasPane;
+  }, [hasPane, isHidden]);
+
+  const isWide = control.isWide(discussionId);
+  const isPaneOpen = tour !== undefined && !tour.isFolded;
+  const questionPane = { ...designs.questionPane, ...control.questionPane };
   const tourNode = (screen: MapScreen): NodeTour | undefined => {
     if (!isAtStop || !tour || stopScreen !== screen) return undefined;
     const { fresh, points, mark, viewed } = review;
@@ -439,7 +452,8 @@ export function MapView({ discussionId, designs, control, disabled, comments, is
   return (
     <div ref={root} className="map-root" hidden={isHidden}>
       <MapHeader
-        discussionId={discussionId} designs={designs} control={control} disabled={disabled}
+        discussionId={discussionId} designs={designs} control={control} waiting={unsent} disabled={disabled}
+        hasSendKey={!isHidden && !isPaneOpen}
         screen={focusedScreen} version={current} blocked={blocked} items={items} isReviewing={tour !== undefined} store={store}
         onReview={() => review.start(focusedScreen?.id)}
         onApprove={(revision) => {
@@ -458,8 +472,8 @@ export function MapView({ discussionId, designs, control, disabled, comments, is
         }}
         onHandoff={() => setIsPreviewing(true)}
       />
-      {view.after && !view.isWide && <p className="review-end" role="status">{view.after}</p>}
-      <div className="map-area" data-folded={tour?.isFolded || undefined}>
+      {view.after && <p className="review-end" role="status">{view.after}</p>}
+      <div ref={area} className="map-area" data-folded={tour?.isFolded || undefined} style={{ "--question-width": `${questionPane.width ?? questionPaneSizes.width.initial}px`, ...(questionPane.height !== undefined && { "--question-height": `${questionPane.height}px` }) } as CSSProperties}>
         <div ref={pane} className="map" role="region" aria-label="Map of the feature" tabIndex={-1} data-panning={isPanning || undefined} {...panProps} onFocus={revealFocused}>
           <div ref={world} className="world" data-touring={isAtStop || undefined} style={size ? undefined : { visibility: "hidden" }}>
             <svg width="1" height="1" aria-hidden>
@@ -509,12 +523,19 @@ export function MapView({ discussionId, designs, control, disabled, comments, is
             />
           )}
           <ZoomControls store={store} onFit={() => showFlow(undefined)} onZoom={zoom} />
+          {children}
         </div>
+        {isPaneOpen && size && <QuestionDividers area={area} saved={questionPane} onSize={control.saveQuestionPane} />}
         {tour && review.item && stopScreen && (
           <ReviewPanel
             tour={tour} model={model} designs={designs} screen={stopScreen} item={review.item} fresh={review.fresh} points={review.points} parts={view} said={said} disabled={disabled}
             note={stopNote && control.notes.textOf(stopNote)}
-            actions={{ fold: review.fold, close: review.close, go: review.go, next: review.next, look: review.look, mark: review.toggleMark, answer: review.answer, pick: review.pick, write: (text) => stopNote && control.notes.write(stopNote, text) }}
+            onSend={isWide && unsent.count > 0 ? () => void control.send(discussionId) : undefined} hasSendKey={!isHidden}
+            actions={{ fold: review.fold, close: review.close, go: review.go, next: review.next, look: review.look, mark: review.toggleMark, answer: review.answer, pick: review.pick, write: (text) => {
+              // Found again, because nothing had a place yet when the Studio opened with this stop.
+              const place = noteFor(stopScreen);
+              if (place) control.notes.write(place, text);
+            } }}
           />
         )}
       </div>

@@ -87,11 +87,11 @@ export function useReview({ discussionId, designs, model, view, control, camera,
     update(() => ({ flow, after: undefined, focus: { screenId: id, revisionId }, tour: { ...now, at, look, revisionId, mark: undefined, isLoose: false } }));
     aim(id, look, revisionId ?? model.find(id)?.main?.id);
   };
-  const start = (from: string | undefined, isAuto = false, revisionId?: string) => {
+  const start = (from: string | undefined, { isAuto = false, isFolded = isAuto, revisionId }: { isAuto?: boolean; isFolded?: boolean; revisionId?: string | undefined } = {}) => {
     const due = inReviewOrder(items, new Set(view.skipped));
     if (due.length === 0) return;
     const stops = due.map(({ screenId }) => screenId);
-    visit({ stops, at: 0, isAuto, isFolded: isAuto, isLoose: false, look: "after", items: Object.fromEntries(due.map((each) => [each.screenId, each])) }, Math.max(0, stops.indexOf(from ?? "")), revisionId);
+    visit({ stops, at: 0, isAuto, isFolded, isLoose: false, look: "after", items: Object.fromEntries(due.map((each) => [each.screenId, each])) }, Math.max(0, stops.indexOf(from ?? "")), revisionId);
   };
   /** The person moved on from the stop at hand. */
   const pass = () => {
@@ -106,8 +106,8 @@ export function useReview({ discussionId, designs, model, view, control, camera,
     items, tour, stopId, screen, item, fresh, points, mark, viewed, isAtStop, focusedScreen, current, used,
     change,
     start,
-    /** Shows a screen up close. What is new or open there comes along in one line, and nothing counts as reviewed. */
-    focusOn: (id: string, revisionId?: string) => {
+    /** Shows a screen up close. What is new or open there comes along in one line, or in full when the Studio opens with its question. Nothing counts as reviewed. */
+    focusOn: (id: string, revisionId?: string, isOpening = false) => {
       const shown = model.find(id);
       if (!shown) return;
       const version = versionsOf(shown).find((revision) => revision.id === revisionId) ?? shown.main;
@@ -115,7 +115,8 @@ export function useReview({ discussionId, designs, model, view, control, camera,
       if (!version?.isSetAside) {
         const at = tour?.stops.indexOf(id) ?? -1;
         if (tour && at >= 0) return visit(tour, at, version?.id);
-        if (!tour && liveOf(id)) return start(id, true, version?.id);
+        const live = liveOf(id);
+        if (!tour && live) return start(id, { isAuto: true, isFolded: !(isOpening && (live.question || live.isChoice)), revisionId: version?.id });
       }
       update((now) => ({ ...flow, focus: { screenId: id, revisionId: version?.id }, after: undefined, tour: now.tour?.isAuto ? undefined : now.tour && { ...now.tour, isLoose: true } }));
       after((map) => map.show(id, Math.max(0, versionsOf(shown).findIndex((revision) => revision === version))));
@@ -168,7 +169,6 @@ export function useReview({ discussionId, designs, model, view, control, camera,
       change({ mark: point?.key, look, isLoose: false });
       if (tour.isLoose) aim(stopId, look, viewed?.id);
     },
-    clearMark: () => change({ mark: undefined, look: tour?.look === "before" ? "after" : (tour?.look ?? "after") }),
     comeBack: () => {
       if (!tour || !stopId) return;
       update(() => ({ flow: undefined, focus: { screenId: stopId, revisionId: viewed?.id }, tour: { ...tour, isLoose: false } }));

@@ -86,3 +86,11 @@ export const phoneSizesMigration = `
     height INTEGER NOT NULL
   ) STRICT;
 `;
+
+/** How large the person made the questions of a review: the width beside the map, and the height beneath it. */
+export const questionPaneMigration = `
+  CREATE TABLE question_pane_sizes (
+    side TEXT PRIMARY KEY CHECK (side IN ('width', 'height')),
+    size INTEGER NOT NULL
+  ) STRICT;
+`;

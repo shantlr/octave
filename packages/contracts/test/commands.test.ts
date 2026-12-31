@@ -49,6 +49,8 @@ test("valid commands pass unchanged", () => {
     { type: "design.add", revisionId: "r", discussionId: "d", title: "T", html: "<p>", source: { kind: "paste" }, place: { type: "separate" } },
     { type: "phone-size.save", size: { id: "s", name: "Small phone", width: 1, height: 10_000 } },
     { type: "phone-size.remove", sizeId: "s" },
+    { type: "question-pane.resize", side: "width", size: 300 },
+    { type: "question-pane.resize", side: "height", size: 170 },
     { type: "design.set-aside", revisionId: "r", isSetAside: true },
     { type: "design.export", fileName: "Prices-A2.html", html: "<p>" },
     // The exported page of a design at the limit is longer than the design.
@@ -129,6 +131,9 @@ test.each([
   { type: "design.export", fileName: "../a.html", html: "<p>" },
   { type: "design.export", fileName: "a.app", html: "<p>" },
   { type: "studio.resize", width: 10 },
+  { type: "question-pane.resize", side: "width", size: 299 },
+  { type: "question-pane.resize", side: "height", size: 1601 },
+  { type: "question-pane.resize", side: "depth", size: 300 },
   { type: "phone-size.save", size: { id: "s", name: "  ", width: 390, height: 844 } },
   { type: "phone-size.save", size: { id: "s", name: "x".repeat(61), width: 390, height: 844 } },
   { type: "phone-size.save", size: { id: "s", name: "Phone", width: 0, height: 844 } },

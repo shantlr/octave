@@ -11,6 +11,7 @@ import { AsideButton } from "./aside-button.tsx";
 import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
 import { CloseButton, ExpandButton, type ScreenProps } from "./studio-parts.tsx";
+import { ConversationButton, SendWaiting } from "./wide-tools.tsx";
 import { mapOf } from "./map/map-model.ts";
 import { MapView } from "./map/map-view.tsx";
 import { designsOf, hasMap, lookAt } from "./studio-state.ts";
@@ -33,15 +34,16 @@ export function Studio({ discussion: { id }, control, coreStopped }: StudioProps
   const invalid = workspace.designs.invalidStudioPaths?.[id];
   const view = control.view(id);
   const { base, screen } = lookAt(designs, view, mapOf(designs, view));
-  const shared: ScreenProps = { discussionId: id, designs, base, control, disabled: coreStopped };
-  /** The composer decides whether and what it sends, as with its own button. */
-  const sendDraft = () => pane.current!.closest(".stage")!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
+  const isWide = control.isWide(id);
+  const shared: ScreenProps = { discussionId: id, designs, base, control, waiting: control.waiting(designs, id), disabled: coreStopped };
+  /** The composer decides whether and what it sends, as with its own button. The expanded Studio has none. */
+  const sendDraft = () => isWide ? void control.send(id) : pane.current!.closest(".stage")!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
   const isAlone = !hasMap(designs);
   // Once it was there, the map stays behind the focused mode as it is, with everything that was done in its pages.
   const hadMap = useRef(false);
   if (screen === "map") hadMap.current = true;
   const backToMap = () => control.showMap(id);
-  useShortcuts("workspace", screen === "revision" && (hadMap.current || !isAlone) ? [{ key: "v", run: backToMap }, ...(isAlone ? [] : [{ key: "Escape", run: backToMap }])] : []);
+  useShortcuts("workspace", screen === "revision" && (hadMap.current || !isAlone) ? [{ key: "v", run: backToMap }] : []);
 
   // The button that had the focus goes away with its screen. Without this, the keyboard would start again at the top of the window.
   const lastScreen = useRef(screen);
@@ -53,17 +55,28 @@ export function Studio({ discussion: { id }, control, coreStopped }: StudioProps
     if (isChanged && from === "map" && document.activeElement === document.body) pane.current!.querySelector<HTMLElement>(".map-back")?.focus();
   }, [screen]);
   if (lastScreen.current !== screen) mapWantsFocus.current = screen === "map";
-
-  return (
-    <RightPane ref={pane} className="studio" data-wide={view.isWide || undefined} data-talking={(view.isWide && view.isTalking) || undefined} label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDown={ignoreHeldEnter}>
-      {(screen === "map" || (hadMap.current && base)) && <MapView {...shared} comments={workspace.designComments} isHidden={screen !== "map"} wantsFocus={mapWantsFocus} onSend={sendDraft} />}
-      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : screen === "map" ? null : !base ? <Start {...shared} /> : <Revision {...shared} revision={base} comments={workspace.designComments} onMap={hadMap.current || !isAlone ? backToMap : undefined} onSend={sendDraft} />}
+  const wasWide = useRef(isWide);
+  useLayoutEffect(() => {
+    const hasGrown = isWide && !wasWide.current;
+    wasWide.current = isWide;
+    if (hasGrown && document.activeElement === document.body) pane.current!.querySelector<HTMLElement>(":scope > header .talk-button, .map-root:not([hidden]) .talk-button")?.focus();
+  }, [isWide]);
+  const notices = (
+    <>
       {!!invalid?.length && <p className="studio-notice" role="alert">Couldn’t load {invalid.join(", ")}. Check {invalid.some((path) => path !== "map.json") && "design.json, its parent and the referenced files"}{invalid.length > 1 && invalid.includes("map.json") && ", and "}{invalid.includes("map.json") && "the planned screens in map.json"}.</p>}
       {view.notice && (
         <p className="studio-notice" role={view.notice.isProblem ? "alert" : "status"}>
           {view.notice.text}
         </p>
       )}
+    </>
+  );
+
+  return (
+    <RightPane ref={pane} className="studio" data-wide={view.isWide || undefined} label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDown={ignoreHeldEnter}>
+      {(screen === "map" || (hadMap.current && base)) && <MapView {...shared} comments={workspace.designComments} isHidden={screen !== "map"} wantsFocus={mapWantsFocus} onSend={sendDraft}>{screen === "map" && notices}</MapView>}
+      {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : screen === "map" ? null : !base ? <Start {...shared} /> : <Revision {...shared} revision={base} comments={workspace.designComments} onMap={hadMap.current || !isAlone ? backToMap : undefined} onSend={sendDraft} />}
+      {screen !== "map" && notices}
     </RightPane>
   );
 }
@@ -73,11 +86,14 @@ function ignoreHeldEnter(event: KeyboardEvent) {
   if (event.key === "Enter" && event.repeat && event.target instanceof HTMLButtonElement) event.preventDefault();
 }
 
-function Start({ discussionId, control, disabled }: ScreenProps) {
+function Start(props: ScreenProps) {
+  const { discussionId, control, disabled } = props;
   return (
     <>
       <header>
+        <ConversationButton discussionId={discussionId} control={control} />
         <h2>Design Studio</h2>
+        <SendWaiting {...props} />
         <CloseButton discussionId={discussionId} control={control} />
       </header>
       <div className="studio-start">
@@ -97,7 +113,7 @@ function Start({ discussionId, control, disabled }: ScreenProps) {
   );
 }
 
-function Revision({ discussionId, designs, revision, control, disabled, comments, onMap, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onMap: (() => void) | undefined; onSend: () => void }) {
+function Revision({ discussionId, designs, revision, control, waiting, disabled, comments, onMap, onSend }: ScreenProps & { revision: DesignRevision; comments: DesignComment[]; onMap: (() => void) | undefined; onSend: () => void }) {
   const isCommenting = control.comments.isOn(discussionId) && !disabled;
   const commentTip = useId();
   const approvalState = useId();
@@ -115,7 +131,8 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
   return (
     <>
       <header>
-        {onMap && <button type="button" className="outline map-back" aria-keyshortcuts="V" title="Back to the same place on the map (Esc or V)" onClick={onMap}>← Map</button>}
+        {onMap && <button type="button" className="outline map-back" aria-keyshortcuts="V" title="Back to the same place on the map (V)" onClick={onMap}>← Map</button>}
+        <ConversationButton discussionId={discussionId} control={control} />
         <h2 title={revision.title}>{revision.title}</h2>
         {revision.isSetAside && <small className="aside-state">· Set aside</small>}
         <WidthControl control={control} />
@@ -124,6 +141,7 @@ function Revision({ discussionId, designs, revision, control, disabled, comments
           <Icon name="comment" /> <span>Comment</span>
         </button>
         <div className="comment-tip" role="tooltip" id={commentTip}>Click an element. Click again to deselect. Drag to draw freehand. <kbd>↑</kbd> <kbd>↓</kbd> Select parent or child. <kbd>Esc</kbd> Cancel or exit.</div>
+        <SendWaiting discussionId={discussionId} control={control} waiting={waiting} disabled={disabled} />
         <ExpandButton discussionId={discussionId} control={control} />
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
           <button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && void control.branch(revision)}>Branch {label}</button>
@@ -202,7 +220,8 @@ function missingText({ scripts, files }: { scripts: number; files: number }) {
   return parts.length === 0 ? "" : `Left out ${parts.join(" and ")}.`;
 }
 
-function Paste({ discussionId, designs, base, control, disabled, pasted }: ScreenProps & { pasted: string }) {
+function Paste({ pasted, ...props }: ScreenProps & { pasted: string }) {
+  const { discussionId, designs, base, control, disabled } = props;
   const [type, setType] = useState<DesignPlace["type"]>(base ? "iterate" : "separate");
   const html = pastedHtml(pasted);
   const isTooLong = pasted.length > maxDesignLength;
@@ -225,7 +244,10 @@ function Paste({ discussionId, designs, base, control, disabled, pasted }: Scree
       }}
     >
       <header>
+        <ConversationButton discussionId={discussionId} control={control} />
         <h2>Paste HTML</h2>
+        {/* The page that is pasted here has the shortcut. */}
+        <SendWaiting {...props} shortcut={false} />
         <CloseButton discussionId={discussionId} control={control} />
       </header>
       <textarea aria-label="HTML" autoFocus spellCheck={false} placeholder="<!doctype html>…" value={pasted} disabled={disabled} onChange={({ target }) => control.setPasted(discussionId, target.value)} />

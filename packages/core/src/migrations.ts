@@ -6,7 +6,7 @@ import { featureBranchesMigration } from "./features/migration.ts";
 import { turnsMigration } from "./turns/migration.ts";
 import { completionMigration, squashMigration } from "./completion/migration.ts";
 import { designCommentsMigration } from "./designs/comment-store.ts";
-import { designsMigration, phoneSizesMigration, setAsideMigration, studioMapMigration } from "./designs/migration.ts";
+import { designsMigration, phoneSizesMigration, questionPaneMigration, setAsideMigration, studioMapMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
 import { briefsMigration, livingBriefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
@@ -480,6 +480,7 @@ export const migrations: readonly string[] = [
   remoteRunMigration,
   `ALTER TABLE runs ADD COLUMN runner_setup TEXT;
    ALTER TABLE steers ADD COLUMN undelivered TEXT;`,
+  questionPaneMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

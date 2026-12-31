@@ -161,8 +161,6 @@ button.flow:is(:hover, [aria-pressed="true"]) { text-decoration: underline; text
 .map:has(.comment-note) .map-zoom { visibility: hidden; }
 
 .review-end { flex: none; margin: 0; padding: 0 14px 10px; font-size: 13px; color: var(--sub); }
-.message-area .review-end { width: min(810px, 100% - 48px); margin-inline: auto; padding: 0 0 8px; }
-.message-area .review-end:empty { display: none; }
 
 /* What Handoff takes along. */
 .dialog.handoff-preview { width: min(590px, 96vw); padding: 18px; border-radius: 15px; font-size: 13px; }
@@ -175,25 +173,8 @@ button.flow:is(:hover, [aria-pressed="true"]) { text-decoration: underline; text
 .handoff-preview li strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .handoff-preview li small { flex: none; font-size: 12px; color: var(--warning); }
 
-/* The Studio in the whole window, with the message below it. The conversation comes over the map when someone asks for it. */
-.stage:has(> .right-pane > .studio[data-wide]) { position: fixed; z-index: 10; inset: 0; flex-direction: column; background: var(--paper); }
-.stage:has(> .right-pane > .studio[data-wide]) > .right-pane { position: static; order: 0; flex: 1; min-height: 0; max-width: none; border: 0; border-radius: 0; box-shadow: none; animation: none; }
-.stage:has(> .right-pane > .studio[data-wide]) > .right-pane > aside { flex: 1; width: auto; border-radius: 0; }
-.stage:has(> .right-pane > .studio[data-wide]) > .right-pane > .divider { display: none; }
-.stage:has(> .right-pane > .studio[data-wide]) > .experiment-pane { display: none; }
-.stage:has(> .right-pane > .studio[data-wide]) > .conversation { display: contents; }
-.stage:has(> .right-pane > .studio[data-wide]) > .conversation > :not(.message-area, .thread, .talk-head) { display: none; }
-.stage:has(> .right-pane > .studio[data-wide]) > .conversation > .message-area { order: 1; padding-top: 10px; border-top: 1px solid var(--line); }
-.stage:has(> .right-pane > .studio[data-wide]) .comments { height: auto; }
-.stage:has(> .right-pane > .studio[data-wide]) .comments .chips { position: static; margin-bottom: 8px; }
-.stage:has(> .right-pane > .studio[data-wide]) .composer { margin-bottom: 12px; padding-block: 8px; }
-.stage:has(> .right-pane > .studio[data-wide]) .composer textarea { height: 40px; }
-.stage:has(> .right-pane > .studio[data-wide]) .message-area > * { width: calc(100% - 32px); }
-/* It keeps its size while nobody sees it, and with that its place. */
-.stage:has(> .right-pane > .studio[data-wide]) > .conversation > .thread { position: absolute; z-index: 6; inset: 52px auto 0 0; width: min(400px, 88%); visibility: hidden; background: var(--paper); box-shadow: 0 0 40px #21194c30; }
-.stage:has(> .right-pane > .studio[data-talking]) > .conversation > .thread { visibility: visible; }
-.talk-head { position: absolute; z-index: 7; top: 0; left: 0; width: min(400px, 88%); height: 52px; padding: 0 12px 0 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--paper); font-weight: 600; }
-.talk-head .outline { height: 30px; padding: 0 10px; font-size: 13px; }
-.latest-reply { width: min(810px, 100% - 48px); margin: 0 auto 8px; padding: 0; display: flex; gap: 8px; text-align: left; font-size: 13px; color: var(--sub); }
-.latest-reply b { flex: none; font-weight: 600; color: var(--accent); }
-.latest-reply span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The Studio in the whole window. The conversation keeps its place behind it, and nobody can reach it there. */
+.stage > .right-pane:has(> .studio[data-wide]) { position: fixed; z-index: 10; inset: 0; min-height: 0; max-width: none; border: 0; border-radius: 0; box-shadow: none; background: var(--paper); animation: none; }
+.stage > .right-pane:has(> .studio[data-wide]) > aside { flex: 1; width: auto; border-radius: 0; }
+.stage > .right-pane:has(> .studio[data-wide]) > .divider { display: none; }
+.stage:has(> .right-pane:not([data-leaving]) > .studio[data-wide]) > :not(.right-pane) { visibility: hidden; }

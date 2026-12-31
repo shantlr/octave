@@ -20,6 +20,9 @@ interface PaneMotion {
   onGone: () => void;
 }
 
+/** Whether a pane and the conversation fit beside each other. The styles decide the same with a container query. */
+export const hasRoomBeside = () => (document.querySelector(".stage")?.clientWidth ?? 0) >= 800;
+
 /** Comes from what keeps the open pane, so that no pane has to pass it on. */
 export const PaneMotion = createContext<PaneMotion>({ isStill: false, isLeaving: false, onGone: () => {} });
 

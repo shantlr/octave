@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { Icon } from "../../controls.tsx";
+import { sendKey } from "../../shortcuts.ts";
 import { SubmitButton } from "../../ui/submit-button.tsx";
 import type { Designs } from "../studio-state.ts";
 import type { Tour } from "../use-studio.ts";
@@ -33,6 +34,9 @@ interface ReviewPanelProps {
   /** Stops with a note or an answer. */
   said: ReadonlySet<string>;
   disabled: boolean;
+  /** Missing where the message is in sight, and while nothing waits. */
+  onSend: (() => void) | undefined;
+  hasSendKey: boolean;
   actions: PanelActions;
 }
 
@@ -44,12 +48,13 @@ export function withIdea(note: string, idea: string) {
 }
 
 export function ReviewPanel(props: ReviewPanelProps) {
-  const { tour, designs, screen, item, points, parts, note, said, disabled, actions, model, fresh } = props;
+  const { tour, designs, screen, item, points, parts, note, said, disabled, onSend, hasSendKey, actions, model, fresh } = props;
   const panel = useRef<HTMLElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const stop = tour.stops[tour.at]!;
   // Another stop starts at its top. An answer leaves the panel where it is.
   useLayoutEffect(() => {
-    panel.current!.scrollTop = 0;
+    if (scroll.current) scroll.current.scrollTop = 0;
   }, [stop, tour.isFolded]);
   /** The button under the pointer or the focus is another one afterwards. */
   const focusAfter = (selector: string) => requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }));
@@ -61,6 +66,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const viewed = versions.find(({ id }) => id === tour.revisionId) ?? screen.main;
 
   if (tour.isFolded) {
+    const isAnswered = (question && parts.answers?.[question.text]) !== undefined || (isChoice && parts.picks?.[screen.id] !== undefined);
     const open = { ...item, isChoice: isChoice && parts.picks?.[screen.id] === undefined };
     return (
       <section ref={panel} className="review-panel" data-folded aria-label="Review">
@@ -68,10 +74,10 @@ export function ReviewPanel(props: ReviewPanelProps) {
           actions.fold(false);
           focusAfter('[aria-expanded="true"]');
         }}>
-          <span><b>{screen.name}{versions.length > 1 && viewed && ` ${designs.label(viewed)}`}</b> · {summaryOf(open, versions.length, points)}</span>
+          <span><b>{screen.name}{versions.length > 1 && viewed && ` ${designs.label(viewed)}`}</b> · {summaryOf(open, versions.length, points, isAnswered)}</span>
           <em>Show</em>
         </button>
-        <button type="button" className="quiet" aria-label="Close review" title="Close. Everything stays new. (Esc)" onClick={actions.close}><Icon name="close" /></button>
+        <button type="button" className="quiet" aria-label="Close review" title="Close. Everything stays new." onClick={actions.close}><Icon name="close" /></button>
       </section>
     );
   }
@@ -102,83 +108,86 @@ export function ReviewPanel(props: ReviewPanelProps) {
 
   return (
     <section ref={panel} className="review-panel" aria-label="Review">
-      <div className="review-close">
-        <button type="button" className="quiet" aria-expanded aria-label="Show only one line" title="Show only one line" onClick={() => {
-          actions.fold(true);
-          focusAfter('[aria-expanded="false"]');
-        }}><Icon name="down" /></button>
-        <button type="button" className="quiet" aria-label="Close review" title="Close. What you did not pass stays new. (Esc)" onClick={actions.close}><Icon name="close" /></button>
-      </div>
-      <div className="review-top">
-        <nav aria-label="Screens in this review">
-          {tour.stops.map((id, at) => (
-            <button key={id} type="button" aria-current={at === tour.at ? "step" : undefined} data-said={said.has(id) || undefined} aria-label={said.has(id) ? `${model.find(id)?.name}, with your words` : undefined} onClick={() => actions.go(at)}>{model.find(id)?.name}</button>
-          ))}
-        </nav>
-        {looks.length > 1 && (
-          <div className="viewports" role="group" aria-label="Version">
-            {looks.map(([name, show, isShown]) => <button key={name} type="button" aria-pressed={isShown} onClick={show}>{name}</button>)}
+      <div ref={scroll} className="review-scroll">
+        <div className="review-close">
+          <button type="button" className="quiet" aria-expanded aria-label="Show only one line" title="Show only one line" onClick={() => {
+            actions.fold(true);
+            focusAfter('[aria-expanded="false"]');
+          }}><Icon name="down" /></button>
+          <button type="button" className="quiet" aria-label="Close review" title="Close. What you did not pass stays new." onClick={actions.close}><Icon name="close" /></button>
+        </div>
+        <div className="review-top">
+          <nav aria-label="Screens in this review">
+            {tour.stops.map((id, at) => (
+              <button key={id} type="button" aria-current={at === tour.at ? "step" : undefined} data-said={said.has(id) || undefined} aria-label={said.has(id) ? `${model.find(id)?.name}, with your words` : undefined} onClick={() => actions.go(at)}>{model.find(id)?.name}</button>
+            ))}
+          </nav>
+          {looks.length > 1 && (
+            <div className="viewports" role="group" aria-label="Version">
+              {looks.map(([name, show, isShown]) => <button key={name} type="button" aria-pressed={isShown} onClick={show}>{name}</button>)}
+            </div>
+          )}
+        </div>
+        <h3>{screen.name} · {headline}</h3>
+        {sentence && <p>{sentence}</p>}
+
+        {isChoice && (
+          <div className="review-part" role="group" aria-label="Choose a version">
+            <h4>Which one should go on?</h4>
+            {versions.map((version) => (
+              <button key={version.id} type="button" className="review-version" aria-pressed={pick === version.id} disabled={disabled} onClick={() => actions.pick(version.id)}>
+                <b>Go on with {designs.label(version)}</b>{version === best && <em>Octave’s pick</em>}
+                <small>{version.about?.review?.tradeoff ?? version.title}</small>
+              </button>
+            ))}
+            {best && <small>{best.about?.review?.recommended}</small>}
           </div>
         )}
-      </div>
-      <h3>{screen.name} · {headline}</h3>
-      {sentence && <p>{sentence}</p>}
 
-      {isChoice && (
-        <div className="review-part" role="group" aria-label="Choose a version">
-          <h4>Which one should go on?</h4>
-          {versions.map((version) => (
-            <button key={version.id} type="button" className="review-version" aria-pressed={pick === version.id} disabled={disabled} onClick={() => actions.pick(version.id)}>
-              <b>Go on with {designs.label(version)}</b>{version === best && <em>Octave’s pick</em>}
-              <small>{version.about?.review?.tradeoff ?? version.title}</small>
-            </button>
-          ))}
-          {best && <small>{best.about?.review?.recommended}</small>}
-        </div>
-      )}
-
-      {isChanged && (points === undefined ? <div className="review-part"><h4>What changed</h4><small role="status">Comparing it with what you saw last…</small></div> : (
-        <div className="review-part" role="group" aria-label="What changed">
-          <h4>{fresh.before ? "What changed" : "What is new"}{versions.length > 1 && viewed && ` in ${designs.label(viewed)}`}</h4>
-          {[...points.told, ...points.untold].map((point) => (
-            <button key={point.key} type="button" className="review-point" data-untold={point.number === undefined || undefined} aria-pressed={tour.mark === point.key} disabled={!point.place} title={!point.place ? undefined : point.on === "before" ? "Show where it was" : "Show it on the screen"} onClick={() => actions.mark(point.key)}>
-              {point.number !== undefined && <b>{point.number}</b>}
-              <span>{point.text}{point.number === undefined && <small>Not mentioned by the agent</small>}</span>
-            </button>
-          ))}
-          {points.more > 0 && <small>And {points.more} smaller {points.more === 1 ? "difference" : "differences"} nobody mentioned.</small>}
-          {points.told.length + points.untold.length === 0 && <small>{fresh.before ? "The page is another one, and nothing you can see or use differs." : "This screen has no earlier version."}</small>}
-        </div>
-      ))}
-
-      {isAsking && (
-        <div className="review-part" role="group" aria-label="Question">
-          <h4>Octave needs to know</h4>
-          <strong>{question.text}</strong>
-          <div className="review-options">
-            {question.options.map((option) => (
-              <button key={option} type="button" className="outline" aria-pressed={answer === option} disabled={disabled} onClick={() => actions.answer(question.text, option)}>{option}{question.preferred === option && <em>Octave’s pick</em>}</button>
-            ))}
+        {isAsking && (
+          <div className="review-part" role="group" aria-label="Question">
+            <h4>Octave needs to know</h4>
+            <strong>{question.text}</strong>
+            <div className="review-options">
+              {question.options.map((option) => (
+                <button key={option} type="button" className="outline" aria-pressed={answer === option} disabled={disabled} onClick={() => actions.answer(question.text, option)}>{option}{question.preferred === option && <em>Octave’s pick</em>}</button>
+              ))}
+            </div>
+            {question.reason && <small>{question.reason}</small>}
           </div>
-          {question.reason && <small>{question.reason}</small>}
-        </div>
-      )}
+        )}
 
-      {ideas.length > 0 && note !== undefined && (
-        <div className="review-part" role="group" aria-label="Ideas">
-          <h4>Ideas from Octave</h4>
-          {ideas.map((idea) => {
-            const isIn = note.split(separator).includes(idea);
-            return <button key={idea} type="button" className="review-idea" aria-pressed={isIn} disabled={disabled} onClick={() => actions.write(withIdea(note, idea))}><Icon name={isIn ? "check" : "plus"} small />{idea}</button>;
-          })}
-        </div>
-      )}
+        {isChanged && (points === undefined ? <div className="review-part"><h4>What changed</h4><small role="status">Comparing it with what you saw last…</small></div> : (
+          <div className="review-part" role="group" aria-label="What changed">
+            <h4>{fresh.before ? "What changed" : "What is new"}{versions.length > 1 && viewed && ` in ${designs.label(viewed)}`}</h4>
+            {[...points.told, ...points.untold].map((point) => (
+              <button key={point.key} type="button" className="review-point" data-untold={point.number === undefined || undefined} aria-pressed={tour.mark === point.key} disabled={!point.place} title={!point.place ? undefined : point.on === "before" ? "Show where it was" : "Show it on the screen"} onClick={() => actions.mark(point.key)}>
+                {point.number !== undefined && <b>{point.number}</b>}
+                <span>{point.text}{point.number === undefined && <small>Not mentioned by the agent</small>}</span>
+              </button>
+            ))}
+            {points.more > 0 && <small>And {points.more} smaller {points.more === 1 ? "difference" : "differences"} nobody mentioned.</small>}
+            {points.told.length + points.untold.length === 0 && <small>{fresh.before ? "The page is another one, and nothing you can see or use differs." : "This screen has no earlier version."}</small>}
+          </div>
+        ))}
 
-      {note !== undefined && <input aria-label="Note" placeholder={`Anything to change on ${screen.name}?`} value={note} readOnly={disabled} onChange={({ target }) => actions.write(target.value)} onKeyDown={advance} />}
+        {ideas.length > 0 && note !== undefined && (
+          <div className="review-part" role="group" aria-label="Ideas">
+            <h4>Ideas from Octave</h4>
+            {ideas.map((idea) => {
+              const isIn = note.split(separator).includes(idea);
+              return <button key={idea} type="button" className="review-idea" aria-pressed={isIn} disabled={disabled} onClick={() => actions.write(withIdea(note, idea))}><Icon name={isIn ? "check" : "plus"} small />{idea}</button>;
+            })}
+          </div>
+        )}
+
+        {note !== undefined && <input aria-label="Note" placeholder={`Anything to change on ${screen.name}?`} value={note} readOnly={disabled} onChange={({ target }) => actions.write(target.value)} onKeyDown={advance} />}
+      </div>
       <footer>
-        <button type="button" className="outline" disabled={tour.at === 0} onClick={() => actions.go(tour.at - 1)}>Back</button>
         <small role="status">{means}</small>
-        <SubmitButton type="button" shortcut={false} onClick={actions.next}>{next ? `Next: ${next.name} →` : "Finish review"}</SubmitButton>
+        <button type="button" className="outline" disabled={tour.at === 0} onClick={() => actions.go(tour.at - 1)}>Back</button>
+        <button type="button" className="outline review-next" onClick={actions.next}>{next ? `Next: ${next.name} →` : "Finish review"}</button>
+        {onSend && <SubmitButton type="button" shortcut={hasSendKey} disabled={disabled} title={`Send your answers, notes and comments (${sendKey})`} onClick={onSend}>Send</SubmitButton>}
       </footer>
     </section>
   );

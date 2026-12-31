@@ -88,6 +88,8 @@ export interface DesignsSnapshot {
   revisions: DesignRevision[];
   approvals: DesignApproval[];
   paneWidth: number;
+  /** What the person chose for the questions of a review. */
+  questionPane?: Partial<Record<QuestionPaneSide, number>>;
   /** Parts that were settled with a message. */
   commits?: TweakCommit[];
   /** A workspace revision can be edited in place by many runs. */
@@ -120,6 +122,9 @@ export type DesignPlace =
   | { type: "separate" };
 
 export const studioWidths = { min: 280, max: 1600, initial: 620 } as const;
+/** Its width counts beside the map, and its height beneath it. */
+export const questionPaneSizes = { width: { min: 300, max: 1600, initial: 380 }, height: { min: 170, max: 1600 } } as const;
+export type QuestionPaneSide = keyof typeof questionPaneSizes;
 export const maxDesignLength = 1_000_000;
 /** For every page that Octave shows or exports. Markup can add policies but never lift this one. */
 export const designPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'";
@@ -165,6 +170,7 @@ export type DesignsCommand =
   | { type: "design-comment.save"; comment: NewDesignComment }
   | { type: "design-comment.remove"; discussionId: string; commentId: string }
   | { type: "studio.resize"; width: number }
+  | { type: "question-pane.resize"; side: QuestionPaneSide; size: number }
   /** The same ID again replaces the size, so a repeated command cannot add a second one. */
   | { type: "phone-size.save"; size: PhoneSize }
   | { type: "phone-size.remove"; sizeId: string };
@@ -183,6 +189,7 @@ export interface DesignsResults {
   "design-comment.save": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "unknown-source" | "already-sent" | "discussion-closed" };
   "design-comment.remove": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
   "studio.resize": null;
+  "question-pane.resize": null;
   "phone-size.save": { status: "accepted" } | { status: "rejected"; reason: "name-taken" };
   "phone-size.remove": { status: "accepted" };
 }
@@ -204,6 +211,7 @@ export interface DesignsBridge {
   saveComment(comment: NewDesignComment): Promise<DesignsResults["design-comment.save"]>;
   removeComment(discussionId: string, commentId: string): Promise<DesignsResults["design-comment.remove"]>;
   savePaneWidth(width: number): Promise<null>;
+  saveQuestionPane(side: QuestionPaneSide, size: number): Promise<null>;
   savePhoneSize(size: PhoneSize): Promise<DesignsResults["phone-size.save"]>;
   removePhoneSize(sizeId: string): Promise<DesignsResults["phone-size.remove"]>;
 }
@@ -334,6 +342,15 @@ export function parseDesignsCommand(input: Record<string, unknown>, read: Comman
       const width = read.count(input["width"], "width", studioWidths.min);
       if (width > studioWidths.max) read.refuse("Invalid width");
       return { type: "studio.resize", width };
+    }
+    case "question-pane.resize": {
+      read.fields("side", "size");
+      const { side } = input;
+      if (side !== "width" && side !== "height") return read.refuse("Invalid side");
+      const { min, max } = questionPaneSizes[side];
+      const size = read.count(input["size"], "size", min);
+      if (size > max) read.refuse("Invalid size");
+      return { type: "question-pane.resize", side, size };
     }
     case "phone-size.save":
       read.fields("size");

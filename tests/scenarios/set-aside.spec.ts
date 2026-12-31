@@ -250,6 +250,8 @@ test("a person sets variants aside and brings them back from the map and from th
   await withPages(octave, variantPages);
   const screen = map(octave).getByRole("group", { name: "Wide image", exact: true });
   const small = (label: string) => screen.getByRole("button", { name: `Open Wide image ${label}, which was set aside` });
+  // The choice between the versions is open, so the Studio opens with it.
+  await studio(octave).getByRole("region", { name: "Review", exact: true }).getByRole("button", { name: "Close review" }).click();
   await expect(screen.locator(".card")).toHaveCount(3);
 
   await test.step("a version becomes a small picture beneath its screen, without a message", async () => {

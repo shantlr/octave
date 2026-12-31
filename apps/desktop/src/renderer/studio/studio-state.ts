@@ -47,6 +47,7 @@ export function designsOf(designs: DesignsSnapshot, discussionId: string) {
     reviewed: designs.reviewed ?? [],
     /** The words of questions that were answered with a message. */
     answered: new Set((designs.answered ?? []).filter((answer) => answer.discussionId === discussionId).map(({ question }) => question)),
+    questionPane: designs.questionPane,
     approvals: designs.approvals.filter((approval) => approval.discussionId === discussionId),
     approvedId: currentApproval(designs.approvals, discussionId)?.revisionId,
   };

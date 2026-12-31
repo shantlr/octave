@@ -120,7 +120,8 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, ma
 
   useShortcuts("workspace", disabled ? [] : [
     { key: "c", run: () => toggle(!isOn) },
-    ...(isOn ? [{ key: "Escape", run: cancel }] : []),
+    // From a text field elsewhere, it ends the mode, but never throws away a comment that is open.
+    ...(isOn ? [{ key: "Escape", editing: !open, run: cancel }] : []),
   ]);
   // A stroke goes before everything else that Escape could end.
   useShortcuts("interaction", gesture.ink ? [{ key: "Escape", editing: true, run: cancel }] : []);

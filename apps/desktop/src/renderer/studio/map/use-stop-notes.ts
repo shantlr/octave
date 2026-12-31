@@ -74,6 +74,8 @@ export function useStopNotes({ comments, threadOf }: StopNotesOptions) {
       put(key, words);
       waiting.current.set(key, { place, timer: window.setTimeout(() => void run(key), patience) });
     },
+    /** Notes that are only in this window: still being written, or not saved because something failed. */
+    unsaved: (discussionId: string) => [...waiting.current].filter(([key, { place }]) => key.startsWith(`${threadOf(discussionId)} `) && written[key]?.trim() && !saved(place)).length,
     /** Saves everything that is written in a discussion. False when some of it could not be saved. */
     flush: async (discussionId: string) => {
       const own = [...waiting.current.keys()].filter((key) => key.startsWith(`${threadOf(discussionId)} `));

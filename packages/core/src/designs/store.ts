@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize, type ReviewedDesign, type StudioMap, type TweakCommit, type TweakSettings } from "@octave/contracts";
+import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize, type QuestionPaneSide, type ReviewedDesign, type StudioMap, type TweakCommit, type TweakSettings } from "@octave/contracts";
 
 /** When the person decided about a mockup. What they had written before that is no new feedback. */
 interface PersonChoice {
@@ -194,6 +194,10 @@ export class DesignStore {
     this.#run(`INSERT INTO design_settings (only_row, pane_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET pane_width = excluded.pane_width`, width);
   }
 
+  saveQuestionPane(side: QuestionPaneSide, size: number) {
+    this.#run(`INSERT INTO question_pane_sizes (side, size) VALUES (?, ?) ON CONFLICT (side) DO UPDATE SET size = excluded.size`, side, size);
+  }
+
   phoneSizes() {
     return this.#all(`SELECT id, name, width, height FROM phone_sizes ORDER BY rowid DESC`) as PhoneSize[];
   }
@@ -239,6 +243,7 @@ export class DesignStore {
       ...(this.invalid.size && { invalidStudioPaths: Object.fromEntries(this.invalid) }),
       commits: this.#commits(this.#all(`SELECT revision_id AS revisionId, part, settings FROM design_commits ORDER BY rowid`)),
       paneWidth: settings?.paneWidth ?? studioWidths.initial,
+      questionPane: Object.fromEntries((this.#all(`SELECT side, size FROM question_pane_sizes`) as { side: QuestionPaneSide; size: number }[]).map(({ side, size }) => [side, size])),
       reviewed: this.#all("SELECT revision_id AS revisionId, direction_id AS directionId, number, digest, title FROM design_reviews ORDER BY rowid") as ReviewedDesign[],
       maps: Object.fromEntries((this.#all("SELECT discussion_id AS id, map FROM studio_maps") as { id: string; map: string }[]).map(({ id, map }) => [id, JSON.parse(map) as StudioMap])),
       answered: this.#all("SELECT discussion_id AS discussionId, question FROM answered_questions ORDER BY rowid") as { discussionId: string; question: string }[],

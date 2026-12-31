@@ -800,6 +800,7 @@ export class Core {
       case "design-comment.save":
       case "design-comment.remove":
       case "studio.resize":
+      case "question-pane.resize":
       case "phone-size.save":
       case "phone-size.remove":
         return this.#designs.handle(command);

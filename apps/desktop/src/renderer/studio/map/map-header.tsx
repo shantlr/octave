@@ -2,6 +2,7 @@ import type { DesignRevision } from "@octave/contracts";
 import { useId } from "react";
 import { Icon, Menu } from "../../controls.tsx";
 import { CloseButton, ExpandButton, type ScreenProps } from "../studio-parts.tsx";
+import { ConversationButton, SendWaiting } from "../wide-tools.tsx";
 import { useCameraValue, type CameraStore } from "./camera-store.ts";
 import { levelOf, type Level } from "./map-layout.ts";
 import type { MapScreen } from "./map-model.ts";
@@ -15,6 +16,8 @@ interface MapHeaderProps extends Omit<ScreenProps, "base"> {
   blocked: string;
   items: ReviewItem[];
   isReviewing: boolean;
+  /** Whether Cmd+Enter belongs to the button here. */
+  hasSendKey: boolean;
   store: CameraStore;
   onReview: () => void;
   onApprove: (revision: DesignRevision) => void;
@@ -26,15 +29,14 @@ interface MapHeaderProps extends Omit<ScreenProps, "base"> {
 const distances: [Level, string][] = [["far", "Feature"], ["mid", "Screens"], ["near", "Detail"]];
 
 /** It is about the focused screen, and about the whole feature without one. */
-export function MapHeader({ discussionId, designs, control, disabled, screen, version, blocked, items, isReviewing, store, onReview, onApprove, onAside, onDistance, onHandoff }: MapHeaderProps) {
+export function MapHeader({ discussionId, designs, control, waiting, disabled, screen, version, blocked, items, isReviewing, hasSendKey, store, onReview, onApprove, onAside, onDistance, onHandoff }: MapHeaderProps) {
   const tip = useId();
   const isCommenting = control.comments.isOn(discussionId) && !disabled;
   const isApproved = version !== undefined && designs.approvedIds.has(version.id);
   const count = screen ? [screen.main, ...screen.variants].length : 0;
-  const { isWide } = control.view(discussionId);
   return (
     <header className="map-header">
-      {isWide && <button type="button" className="outline" onClick={() => control.update(discussionId, () => ({ isTalking: true }))}>Conversation</button>}
+      <ConversationButton discussionId={discussionId} control={control} />
       <h2>{screen ? `${screen.name}${count > 1 && version ? ` ${designs.label(version)}` : ""}` : "Studio"}</h2>
       {screen && (
         <div className="map-decisions" role="group" aria-label="This screen">
@@ -52,6 +54,7 @@ export function MapHeader({ discussionId, designs, control, disabled, screen, ve
       </button>
       <div className="comment-tip" role="tooltip" id={tip}>Click an element. Click again to deselect. Drag to draw freehand. Click empty space to say what’s missing there. <kbd>Esc</kbd> Cancel or exit.</div>
       {!screen && <Distance store={store} onDistance={onDistance} />}
+      <SendWaiting discussionId={discussionId} control={control} waiting={waiting} disabled={disabled} shortcut={hasSendKey} />
       <ExpandButton discussionId={discussionId} control={control} />
       <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
         <button type="button" disabled={disabled} onClick={() => void control.ask(discussionId, { type: "directions" })}>Ask for three directions</button>

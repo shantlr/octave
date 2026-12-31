@@ -5,8 +5,8 @@ import { instructions } from "@octave/agent-acp/instructions";
 import { useThreadScroll } from "./use-thread-scroll.ts";
 import { MessageColumn } from "../file-preview.tsx";
 import { ExperimentWorkspace } from "../implementation/experiment.tsx";
-import { experimentOf, isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { experimentOf, isLive, isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../controls.tsx";
 import { BriefNotice } from "../brief/brief-notice.tsx";
 import type { BriefControl } from "../brief/use-brief.ts";
@@ -24,7 +24,6 @@ import type { KnowledgeByReply } from "../reply-sources/use-reply-knowledge.ts";
 import { Approvals } from "../studio/approvals.tsx";
 import { DesignCommentChips, StudioLineChips } from "../studio/comment-chips.tsx";
 import { ReplyDesigns } from "../studio/reply-designs.tsx";
-import { LatestReply } from "../studio/latest-reply.tsx";
 import { StudioButton, useStudioCursor } from "../studio/studio-button.tsx";
 import { designsOf } from "../studio/studio-state.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
@@ -80,6 +79,12 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   const comments = useMemo(() => commentsOf(workspace.comments, ids, id), [workspace.comments, ids, id]);
   const codeComments = useDraftCodeComments(id, workspace.codeComments);
   const { message } = brief;
+  // The expanded Studio says what came since someone could last see it here.
+  const ended = runs.findLast(({ status }) => !isLive(status))?.id;
+  const isInSight = !studio.isWide(main.id);
+  useEffect(() => {
+    if (isInSight) studio.hear(id, ended);
+  }, [isInSight, id, ended]);
   useStudioCursor({ discussion: main, control: studio, message });
   const designComments = useMemo(() => workspace.designComments.filter(({ discussionId }) => discussionId === id), [workspace.designComments, id]);
   const designs = useMemo(() => designsOf(workspace.designs, main.id), [workspace.designs, main.id]);
@@ -103,8 +108,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
 
   const experiment = experimentOf(implementation);
   return <ExperimentWorkspace work={implementation} discussionId={id} open={onPlanning} launch={actions.onExperiment} agent={agent} comments={comments} message={message} coreStopped={coreStopped} onNoteProblem={setFindingsProblem} onFile={(from, target, image) => panes.show(id, { type: "file", target, image, ...(from !== id && { from }) })}>{({ show, close, visible, reveal }) => {
-  // The expanded Studio covers the pane.
-  const openComment = (comment: PassageComment) => { if (studio.view(main.id).isWide || !reveal(comment)) openInConversation(comment); };
+  const openComment = (comment: PassageComment) => { if (!reveal(comment)) openInConversation(comment); };
   const actionRow = (end?: ReactNode) => (
     <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} onNewIdea={onNewIdea} onOpenIdea={onOpenIdea} end={end}>
       {!implementation && !discussion.focus && <button type="button" className="quiet" aria-label="Experiment Handoff…" title="Experiment Handoff…" onClick={() => show({ mode: "brief" })}><Icon name="experiment" /> <span>Experiment Handoff…</span></button>}
@@ -125,7 +129,6 @@ export function Conversation({ discussion, main = discussion, onThread, project,
         selectProblem={selectProblem}
         actions={experiment ? { ...actions, onScope: () => visible ? close() : show({ mode: "results" }) } : actions}
       />
-      {studio.view(main.id).isWide && studio.view(main.id).isTalking && <div className="talk-head"><span>Conversation</span><button type="button" className="outline" title="Back to the map (Esc)" onClick={() => studio.update(main.id, () => ({ isTalking: false }))}>Close</button></div>}
       {!implementation && onThread && <ThreadTabs main={main} active={discussion} select={onThread} />}
       <div className="thread" data-testid="thread" role="region" aria-label="Messages" tabIndex={0} ref={thread.ref} onScroll={thread.onScroll} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
         <MessageColumn discussionId={id} open={(target, image) => panes.show(id, { type: "file", target, image })}>
@@ -190,8 +193,6 @@ export function Conversation({ discussion, main = discussion, onThread, project,
         </MessageColumn>
       </div>
       <div className="message-area">
-        {studio.view(main.id).isWide && <LatestReply discussionId={id} onOpen={() => studio.update(main.id, () => ({ isTalking: true }))} />}
-        {studio.view(main.id).isWide && <p className="review-end" role="status">{studio.view(main.id).after}</p>}
         <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!unsaved} onOpen={openComment} onRemove={removeComment}>
           {codeComments.length + designComments.length + studioLines.length > 0 && (
             <>

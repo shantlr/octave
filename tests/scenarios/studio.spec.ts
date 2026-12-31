@@ -991,10 +991,8 @@ test("reply mockups open on demand and keep the preview across layout changes", 
   await resize(octave, 1440, 900);
   await expect.poll(isOver).toBe(false);
   await expect(field).toHaveValue("Kept");
-  /** First the screen, then the Studio. */
+  /** One press closes the Studio, also from a single mockup. */
   const leave = async () => {
-    await window.keyboard.press("Escape");
-    await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Studio");
     await window.keyboard.press("Escape");
     await expect(studio(octave)).toHaveCount(0);
   };

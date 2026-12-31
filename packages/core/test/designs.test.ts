@@ -128,6 +128,8 @@ test("an approval names one revision for good, and the newest approval counts", 
   expect(first.core.designOf("one")!.isApproved).toBe(true);
   first.handle({ type: "design.approve", approvalId: "d", revisionId: "three" });
   first.handle({ type: "studio.resize", width: 700 });
+  first.handle({ type: "question-pane.resize", side: "width", size: 400 });
+  first.handle({ type: "question-pane.resize", side: "width", size: 460 });
   const before = first.designs();
   first.core.close();
 
@@ -138,6 +140,8 @@ test("an approval names one revision for good, and the newest approval counts", 
     { id: "d", revisionId: "three", afterRunId: runIdFor("s") },
   ]);
   expect(before.paneWidth).toBe(700);
+  // The height was never chosen, so the window decides about it.
+  expect(before.questionPane).toEqual({ width: 460 });
   expect(again.handle({ type: "design.get", revisionId: "one" })).toMatchObject({ status: "loaded", design: { id: "one", label: "A1", html: "<p>one</p>", isApproved: false } });
   expect(again.handle({ type: "design.get", revisionId: "missing" })).toEqual({ status: "rejected", reason: "unknown-revision" });
 });

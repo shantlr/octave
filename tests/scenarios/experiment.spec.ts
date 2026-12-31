@@ -323,9 +323,10 @@ test("a comment on the findings goes to the agent of the experiment once", async
   await page.locator(".conversation").getByRole("button", { name: "Design Studio" }).first().click();
   await button(octave, "Expand Studio").click();
   await expect(pane(octave)).toBeHidden();
-  await expect(octave.message).toBeVisible();
+  await expect(octave.message).toBeHidden();
   await shot(octave, "studio-expanded");
-  await button(octave, "Shrink Studio").click();
+  await button(octave, "Conversation").click();
+  await expect(octave.message).toBeFocused();
   await expect(pane(octave)).toBeVisible();
   await octave.quit();
 });

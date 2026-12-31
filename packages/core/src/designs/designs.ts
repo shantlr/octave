@@ -180,6 +180,9 @@ export class Designs {
       case "studio.resize":
         this.#designs.savePaneWidth(command.width);
         return null;
+      case "question-pane.resize":
+        this.#designs.saveQuestionPane(command.side, command.size);
+        return null;
       case "phone-size.save": {
         const { size } = command;
         if (this.#designs.phoneSizes().some(({ id, name }) => id !== size.id && isSamePhoneName(name, size.name))) return { status: "rejected", reason: "name-taken" };

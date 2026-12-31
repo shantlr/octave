@@ -54,6 +54,10 @@ export class MapCamera {
     this.#options = options;
   }
 
+  /** Nothing has a place before the first update. */
+  get isReady() {
+    return this.#model !== undefined;
+  }
   get shown() {
     return this.#shown;
   }

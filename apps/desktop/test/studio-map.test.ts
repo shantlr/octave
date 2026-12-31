@@ -2,7 +2,7 @@ import type { DesignRevision, DesignsSnapshot, FlowStep, PageOutline, PlannedScr
 import { expect, test } from "vitest";
 import { boundsOf, footOf, isGrouped, layoutMap, placeLink, thumbsOf } from "../src/renderer/studio/map/map-layout.ts";
 import { mapOf, versionsOf } from "../src/renderer/studio/map/map-model.ts";
-import { inReviewOrder, pointsOf, replyLines, reviewItems, reviewLabel, summaryOf, withNewer } from "../src/renderer/studio/map/review-items.ts";
+import { firstQuestion, inReviewOrder, pointsOf, replyLines, reviewItems, reviewLabel, summaryOf, withNewer } from "../src/renderer/studio/map/review-items.ts";
 import { designsOf } from "../src/renderer/studio/studio-state.ts";
 
 interface Page {
@@ -117,7 +117,11 @@ test("a review has one stop for each screen, and nothing that was seen", () => {
   expect([fresh.fresh.length, fresh.isChoice, fresh.fresh[0]!.before]).toEqual([2, true, undefined]);
   expect(reviewLabel(items)).toBe("Show me what changed · 4 screens");
   expect(summaryOf(fresh, 2, undefined)).toBe("New · 2 versions to choose from");
+  expect(summaryOf(fresh, 2, undefined, true)).toBe("Answered · New · 2 versions to choose from");
   expect(inReviewOrder(items, new Set(["asks"])).at(-1)!.screenId).toBe("asks");
+  // What only changed is no question. A choice between versions is one, and so is one that was left open.
+  const only = (id: string) => firstQuestion(items.filter(({ screenId }) => screenId === id), new Set(["asks"]))?.screenId;
+  expect([only("edited"), only("new"), only("asks")]).toEqual([undefined, "new", "asks"]);
   expect(reviewLabel([])).toBe("Nothing new");
 
   const answers = { "Which?": { screenId: "asks", screen: "asks", option: "No" } };

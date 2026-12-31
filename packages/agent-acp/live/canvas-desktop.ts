@@ -27,7 +27,7 @@ import { forget, settle } from "./agents.ts";
  * A second comment goes to a side thread, whose own session has to find the same file, while Main stays on screen.
  * `--aside` has three start pages and only talks about them, and checks which of them the agent sets aside by itself, and which it leaves.
  * `--pasted` selects a page that has no file, asks for a change without naming it, and then asks about it again without sending it twice.
- * `--map` has a small feature designed with a branch, and then changes two of its screens in one message. The map and the review get what they show from the files of the agent.
+ * `--map` has a small feature designed with a branch, and then changes two of its screens in one message. The map and the review get what they show from the files of the agent. The answer to its question goes out from the expanded Studio.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
 const { values } = parseArgs({ options: { map: { type: "boolean" }, flows: { type: "boolean" }, alternatives: { type: "boolean" }, quick: { type: "boolean" }, brainstorm: { type: "boolean" }, comments: { type: "boolean" }, aside: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
@@ -513,6 +513,29 @@ async function feature(who: string, selection: AgentSelection) {
   const labels = changed.flatMap(({ named }) => named?.flatMap(({ changes }) => changes.map(({ part }) => part)) ?? []);
   const htmls = (await Promise.all(changed.map(({ id }) => page.evaluate((revision) => (globalThis as unknown as Global).octave.designs.get(revision), id)))).map((result) => (result.status === "loaded" ? result.design.html : "")).join();
   console.log(`     parts ${labels.map((part) => `${part}: ${htmls.includes(`data-label="${part}"`)}`).join(", ")}`);
+
+  // The answer goes out from the expanded Studio, and the message that someone started stays where it is.
+  const asking = changed.concat(revisions).find(({ about }) => about?.review?.question)?.about?.review?.question;
+  if (!asking) return;
+  await inStudio("Close Design Studio").click();
+  await message().fill("An unfinished thought");
+  await page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
+  const review = studio().getByRole("region", { name: "Review", exact: true });
+  await review.getByText(asking.text, { exact: true }).last().waitFor();
+  await inStudio("Expand Studio").click();
+  const option = asking.options.at(-1)!;
+  await review.locator(".review-options button").filter({ hasText: option }).last().click();
+  await shoot(`${who}-map-4-answered`);
+  await send(who, "an answer from the expanded Studio", selection, async () => {
+    if (values.rehearse) return;
+    await inStudio("Conversation").locator(".working").waitFor({ timeout: 8000 });
+  }, () => studio().locator(".map-header").getByRole("button", { name: /^Send \d/ }).click());
+  const answered = await lastRequest(discussionId);
+  check(`the answer went out without the unfinished message: ${JSON.stringify(answered.slice(0, 300))}`, answered.includes(option) && !answered.includes("unfinished"));
+  console.log("     conversation button:", await inStudio("Conversation").getAttribute("title"));
+  await inStudio("Conversation").click();
+  check("the unfinished message is still there", (await message().inputValue()) === "An unfinished thought");
+  await shoot(`${who}-map-5-back`);
 }
 /** The page goes along once, and the change arrives as a file. */
 async function pastedPage(who: string, selection: AgentSelection) {

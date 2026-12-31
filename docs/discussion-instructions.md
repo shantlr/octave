@@ -67,6 +67,10 @@ The core keeps the page that the person last reviewed, and what agents told sinc
 
 The map shows pictures. The main process takes them in a hidden window with the limits of the preview, once for each version of a page. A page that hangs or fails gets no picture and can still be opened. Live pages are only the focused screen, the stop of the review and the one under the pointer in comment mode. The last three stay loaded.
 
+Opening the Studio with an open question shows it in the question pane and moves the map there. A choice between versions counts as one. Opening a particular mockup shows that mockup, and a question that arrives later moves nothing. The pane marks nothing as reviewed by itself.
+
+The expanded Studio has no message. Its Send delivers the answers, notes and comments that wait, and leaves an unfinished message in the conversation. If that fails, everything stays and the Studio says so. **Conversation** shows the conversation beside the Studio, or closes the Studio where both have no room. Escape closes whatever lies on top, and otherwise the Studio.
+
 ### Tweaks
 
 `tweaks` in design.json names the parts of a page that a person can adjust. Each part has named alternatives, sliders or both. [parseTweaks](../packages/contracts/src/design-tweaks.ts) checks them. A wrong description leaves the page without a palette, and the Studio names its path. The open preview gets `data-tweak-<part>` attributes and custom properties on its root element through the script that also finds elements for comments. A page that draws with a script can listen for the window event `tweak`.

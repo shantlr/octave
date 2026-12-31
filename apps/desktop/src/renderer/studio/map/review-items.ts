@@ -141,10 +141,11 @@ export function wordsOf(item: ReviewItem | undefined): [string, string] | undefi
 }
 
 /** The one line about a screen. */
-export function summaryOf(item: ReviewItem, versions: number, points: ReviewPoints | undefined) {
+export function summaryOf(item: ReviewItem, versions: number, points: ReviewPoints | undefined, isAnswered = false) {
   const changes = points ? points.told.length + points.untold.length + points.more : 0;
   const isNew = item.fresh.length > 0 && item.fresh.every(({ before }) => !before);
   return [
+    isAnswered && "Answered",
     changes > 0 ? count(changes, "change") : isNew ? "New" : item.fresh.length > 0 ? "Changed" : "",
     item.isChoice && `${versions} versions to choose from`,
     item.question && "1 question",
@@ -156,6 +157,9 @@ export const inReviewOrder = (items: readonly ReviewItem[], skipped: ReadonlySet
   const isLate = ({ fresh, screenId }: ReviewItem) => fresh.length === 0 && skipped.has(screenId);
   return [...items.filter((item) => !isLate(item)), ...items.filter(isLate)];
 };
+
+/** Where a review finds the first question that is still open, or several versions to choose from. */
+export const firstQuestion = (items: readonly ReviewItem[], skipped: ReadonlySet<string>) => inReviewOrder(items, skipped).find(({ question, isChoice }) => question || isChoice);
 
 export function reviewLabel(items: readonly ReviewItem[]) {
   const fresh = items.filter((item) => item.fresh.length > 0).length;

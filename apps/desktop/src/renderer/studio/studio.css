@@ -164,5 +164,41 @@
   /* The longer label takes two lines inside the button, so all controls stay beside each other. */
   .approved > span:last-child { width: min-content; white-space: normal; text-align: center; font-size: 11px; line-height: 13px; }
 }
-/* Over the map, so its size does not change with a message. */
-.map-root:not([hidden]) ~ .studio-notice { position: absolute; z-index: 4; inset: auto 12px 60px; padding: 8px 12px; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 4px 16px #20213924; }
+/* With the way back and Send, one line no longer fits. The first one says where someone is, and the second has the tools. */
+@container studio (max-width: 900px) {
+  .studio > header:has(.talk-button):has(.approval-state) { height: auto; padding-block: 9px 10px; flex-wrap: wrap; }
+  .studio > header:has(.talk-button):has(.approval-state) h2 { flex: 1 0 calc(100% - 170px); }
+  .studio > header:has(.talk-button):has(.approval-state) > .map-back ~ h2 { flex-basis: calc(100% - 250px); }
+  .studio > header:has(.talk-button):has(.approval-state) > :not(h2, .map-back, .talk-button, :last-child) { order: 1; }
+  .studio > header:has(.talk-button):has(.approval-state) > .approval-state { margin-left: auto; }
+  .studio > header:has(.talk-button):has(.phone-tools) .comment-toggle span { display: none; }
+}
+@container studio (max-width: 1140px) {
+  .studio > header:has(.talk-button):has(.phone-tools) { height: auto; padding-block: 9px 10px; flex-wrap: wrap; }
+  .studio > header:has(.talk-button):has(.phone-tools) h2 { flex: 1 0 calc(100% - 170px); }
+  .studio > header:has(.talk-button):has(.phone-tools) > .map-back ~ h2 { flex-basis: calc(100% - 250px); }
+  .studio > header:has(.talk-button):has(.phone-tools) > :not(h2, .map-back, .talk-button, :last-child) { order: 1; }
+  .studio > header:has(.talk-button):has(.phone-tools) > .approval-state { margin-left: auto; }
+}
+/* Over the map, so its size does not change with a message, and beside the questions. */
+.map > .studio-notice { position: absolute; z-index: 4; left: 12px; bottom: 60px; max-width: calc(100% - 24px); margin: 0; padding: 8px 12px; border-radius: 10px; cursor: default; background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 4px 16px #20213924; }
+.map > .studio-notice + .studio-notice { bottom: 104px; }
+
+/* What the expanded Studio has instead of the message. */
+.talk-button .news { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.studio header > .send-waiting { flex: none; display: flex; }
+.studio header > .talk-button, .send-waiting > .outline { height: 30px; padding: 0 10px; font-size: 13px; }
+.send-waiting > .submit { border-radius: 8px 0 0 8px; }
+.send-waiting > .submit + .outline { padding: 0 6px; border-left: 0; border-radius: 0 8px 8px 0; }
+.send-waiting b { min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; color: #fff; background: var(--accent); }
+/* The tooltip has it. The header would change its width with the pane. */
+.send-waiting kbd { display: none; }
+.waiting-list { width: 320px; padding: 6px; position-area: bottom span-left; position-try-fallbacks: flip-inline; font-size: 13px; }
+.waiting-list p { margin: 0; padding: 6px 8px; color: var(--sub); }
+.waiting-list ul { max-height: 50vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.waiting-list li { display: flex; align-items: center; gap: 2px; }
+.waiting-list button { min-height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 7px; }
+.waiting-list li > button:first-child { flex: 1; min-width: 0; text-align: left; }
+.waiting-list button:hover:enabled { background: var(--bubble); }
+.waiting-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waiting-list svg { flex: none; color: var(--accent); }

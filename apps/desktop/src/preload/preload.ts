@@ -106,6 +106,7 @@ const bridge: OctaveBridge = {
     saveComment: (comment) => send({ type: "design-comment.save", comment }),
     removeComment: (discussionId, commentId) => send({ type: "design-comment.remove", discussionId, commentId }),
     savePaneWidth: (width) => send({ type: "studio.resize", width }),
+    saveQuestionPane: (side, size) => send({ type: "question-pane.resize", side, size }),
     savePhoneSize: (size) => send({ type: "phone-size.save", size }),
     removePhoneSize: (sizeId) => send({ type: "phone-size.remove", sizeId }),
   },
