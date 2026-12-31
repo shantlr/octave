@@ -4,8 +4,8 @@ import type { AgentTool, SteerableMessage, ToolReply } from "@octave/core";
 const longestQuestion = 4000;
 
 /**
- * The questions of an agent that nobody watches. It cannot ask for a permission there, so it asks with a tool and waits in its turn,
- * for any time. A message that comes meanwhile is no answer, and the agent reads it after the tool.
+ * The questions of an agent on a runner that are not about one command or address. It asks with a tool and waits in its turn, for any
+ * time. A message that comes meanwhile is no answer, and the agent reads it after the tool.
  */
 export class Decisions {
   readonly #open = new Map<string, (reply: ToolReply) => void>();

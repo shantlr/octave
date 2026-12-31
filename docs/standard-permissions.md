@@ -24,3 +24,39 @@ Codex keeps its sandbox. Its explicit process retry includes a shell invocation 
 In Implementation, Git, outbound requests and local HTTP checks have no automatic grants from Standard. In Brainstorm, Git runs in the sandbox like any other command, where it can read an attached repository and cannot change it. Outbound requests fail there. Run `pnpm live:permissions --rehearse` for the harness and `pnpm live:permissions` for both agents.
 
 One boundary remains unverified for Claude Implementation. During an edit and commit in a linked worktree, the original repository acquired an empty `.claude/.cc-writes` directory. The native Bash deny-write rule and file-tool write restriction did not prevent that provider metadata. The live test still compares the complete original fingerprint, including empty directories. An explicit outside write was denied.
+
+## On a runner
+
+An agent on a runner works in its sandbox without a question. The person is asked about the rest, and the agent waits for any time:
+
+| Request | Claude Code | Codex |
+| --- | --- | --- |
+| A command | When Claude Code warns about it, or an `ask` rule of the person on that machine names it. It stays in the sandbox. | When it has to leave the sandbox, with the warning. |
+| A network address | Once for each host in a run. Every command can reach it until the run ends. | Each request |
+| An edit outside the workspace | Each edit | Each edit |
+| A read or search of the file tools outside the workspace | Each read | Reads are free in its sandbox |
+| More permissions for the sandbox | Does not exist | For one command, or until its current turn ends |
+
+An answer counts for one request, unless the table says otherwise, and nothing is remembered for the session. The request names every path, and where a link leads.
+
+Octave refuses the rest itself, and notes it as "Blocked by Octave", once for each thing in a run:
+
+- edits of protected files in the workspace, such as those in `.git` and `.claude`
+- edits of the project from a discussion, also through a link or through more permissions
+- other tools, and requests that do not say clearly what they want
+
+The rules are in `packages/agent-acp/src/runner-question.ts`.
+
+Codex 0.179.0 asks for more permissions only when `exec_permission_approvals` or `request_permissions_tool` is on in its settings on that machine, and both are off by default. Without them it asks to run the whole command outside its sandbox. Its requests for a single address are covered by tests only: with `network_proxy` on, a real Codex refused an unknown address itself.
+
+Until December 2026 Octave refused every request on a runner at once and only counted it.
+
+**Why Claude Code asked about scripts in its sandbox.** `autoAllowBashIfSandboxed` lets a command run without a question, but only after Claude Code has read the command. When a variable or a nested command names a file, it cannot tell which file that is, and asks: "A file named by a variable or nested command can't be checked before it runs", or "A variable in this command can't be checked before it runs". This hit a script saved as `"$TMPDIR/s/core.py"` and loops over files. Plain redirects, `sed -i` and a script on standard input ran. `tools/check-runner-permissions.ts` repeats this on Linux with the real Claude Code.
+
+The rule `allow: ["Bash"]` for implementations answers these questions. The sandbox decides what a command can change, so it is as strict as before, also with `dangerouslyDisableSandbox`. Warnings such as "Dangerous rm operation" and the `ask` and `deny` rules of the person still count.
+
+**Addresses in Claude Code.** A program can open many connections, and tries again after a denial. One question covers all of them, and a denial holds until the agent starts another command. A command that takes too long goes on in the background while the question is open. When the program gives up by itself before the answer, the agent does not notice an "Allow", so Octave tells it in another turn of the same run.
+
+**Who refused.** Both adapters report every refusal as one by the person. `runnerRules` goes along with each message and says which kinds the person decides about. Codex often offers only a refusal that ends its turn, and then goes on in another turn that names who refused. After refusals by Octave alone, this happens at most 20 times in a run.
+
+On a Mac, the sandbox of Claude Code keeps `curl` from the service that knows its certificates, so an allowed `https` address can still fail there. Linux does not have this problem.

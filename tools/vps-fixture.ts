@@ -15,8 +15,8 @@ function docker(...args: string[]) {
   return execFileSync("docker", args, { encoding: "utf8" }).trim();
 }
 
-export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: boolean | "bootstrap" | "storage" | "old-node" = false) {
-  const auth = mode === true;
+export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: boolean | "sandbox" | "bootstrap" | "storage" | "old-node" = false) {
+  const auth = mode === true || mode === "sandbox";
   const bootstrap = mode === "bootstrap";
   const storage = mode === "storage";
   docker("info", "--format", "{{.ServerVersion}}");
@@ -43,7 +43,9 @@ CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o Passwor
     const disks = storage ? ["-v", tag + ":/data", "--tmpfs", "/noexec:noexec,uid=11001,mode=0700", "--tmpfs", "/full:size=64k,uid=11001,mode=0700", "--tmpfs", "/small:size=48m,exec,uid=11001,mode=0700"] : [];
     // What Octave installs for its agents is large, so later checks take it from the first one.
     const runtime = auth ? [] : ["-v", "octave-test-runtime:/runtime"];
-    container = docker("run", "-d", ...privacy, ...disks, ...runtime, "-p", "127.0.0.1::22", tag);
+    // Docker keeps the sandbox of an agent from starting. Only for a container in which no account is signed in.
+    const nested = mode === "sandbox" ? ["seccomp", "apparmor", "systempaths"].flatMap((name) => ["--security-opt", `${name}=unconfined`]) : [];
+    container = docker("run", "-d", ...nested, ...privacy, ...disks, ...runtime, "-p", "127.0.0.1::22", tag);
     docker("exec", container, "install", "-d", "-o", "runner", "-m", "700", "/home/runner/.ssh");
     execFileSync("docker", ["exec", "-i", "-u", "runner", container, "sh", "-c",
       "umask 077; cat > /home/runner/.ssh/authorized_keys"], { input: readFileSync(key + ".pub") });

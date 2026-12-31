@@ -79,12 +79,13 @@ Individual commands are also available.
     pnpm measure:agents                           # storage and duplicates, from recordings
     node --disable-warning=ExperimentalWarning tools/check-vps.ts   # runners over SSH, in Docker with a second disk
     node --disable-warning=ExperimentalWarning tools/check-runner-agents.ts   # only the agents on a runner, or one part: install, steering, outages, updates, older, patches
+    node --disable-warning=ExperimentalWarning tools/check-runner-permissions.ts   # which commands of the real Claude Code run or ask on a Linux runner, `--show` prints its results
     pnpm baseline                                 # start time and memory of one and three instances
     pnpm measure:resize                           # frames, renders, layout and paint while each divider moves, see docs/resize-performance.md
 
 `pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Electron runs can overlap because each has its own temporary folder. Runs in one checkout, including the live tests, share the last finished build and say whether they reused it. They build again when the content of the source, a copied file, a dependency or the build script has changed, or the Node version. At the end, a run lists its slowest tests and writes the time of every test to `test-reports/<run>/times.txt`. A full `pnpm test` or `pnpm test:integration` runs alone across worktrees. Runs enter in queue order, so later Electron jobs wait behind a queued full suite. All participating worktrees need the queue update for this ordering. The runner reports [queue and execution times](test-timing.md) separately. Fast and targeted Vitest checks can run at any time. When the Mac slept during a run, the run says so at its end, see [sleep during a run](test-timing.md#sleep-during-a-run). A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
 
-The Docker checks play the agents on this Mac, below the real adapters in the container. `check-remote-access.ts` uses the real Claude Code with a scripted model. None of them needs an account. The volume `octave-test-runtime` keeps Node and the adapters for later checks, about 1 GB. `docker volume rm octave-test-runtime` removes it.
+The Docker checks play the agents on this Mac, below the real adapters in the container. `check-remote-access.ts` and `check-runner-permissions.ts` use the real Claude Code with a scripted model. The second one takes the restrictions of Docker off its container, because the sandbox of Claude Code cannot start inside of them. None of them needs an account. The volume `octave-test-runtime` keeps Node and the adapters for later checks, about 1 GB. `docker volume rm octave-test-runtime` removes it.
 
 `tools/record-claude.ts` and `tools/record-codex.ts` test real agents on a runner in a disposable container. Both need a sign-in in the browser, so only a person can run them live: `--live --smoke`, `--live --decision` with a correction during the reply, or `--live --workflow`. Use `--rehearse` with the same option first.
 
@@ -94,6 +95,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:desktop                                          # four short messages in a hidden Octave
     pnpm live:steering                                         # three replies, with a message in the middle of each
     pnpm live:runner                                           # both agents with the program and settings of a remote runner, on this Mac
+    pnpm live:runner-permissions                               # what both agents ask there, and what they say about a denial and about what Octave blocked, supports --rehearse
     pnpm live:all desktop memory "implementation --auto"       # several of these side by side, `--rehearse` uses nothing
     pnpm live:research                                         # both agents read a fresh sample value in chat and drafts, and Claude Code uses the web, `--only web` does that part, supports --rehearse
     pnpm live:brief <scenario>                                 # one draft of a brief, `settled --save` records it

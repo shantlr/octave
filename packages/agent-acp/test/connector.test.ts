@@ -782,21 +782,203 @@ test("Claude Code runs a command in its sandbox without a question in Brainstorm
   }
 });
 
-test.each(["claude-code", "codex"] as const)("%s on a runner is refused in Brainstorm without a question, because nobody can answer there", async (backendId) => {
+const onRunner = (kind: UnattendedPlace["kind"], project = folder): UnattendedPlace => ({ kind, folder, project });
+const permissionsIn = (messages: AgentMessage[]) => messages.flatMap((message) => (message.type === "permission" ? [message] : []));
+const blockedIn = (messages: AgentMessage[]) => messages.flatMap((message) => (message.type === "blocked" ? [message.title] : []));
+const askEdit = (client: FakeTurn["client"], path: string) => client.request(methods.client.session.requestPermission, {
+  sessionId: "session-1", title: "Make edits?",
+  subject: { type: "tool_call", toolCall: { toolCallId: path, title: "Edit files", kind: "edit", locations: [{ path }] } },
+  options: [{ optionId: "once", name: "Yes", kind: "allow_once" }, { optionId: "no", name: "No", kind: "reject_once" }],
+});
+const askTool = (client: FakeTurn["client"], name: string, rawInput: Record<string, unknown>) => client.request(methods.client.session.requestPermission, {
+  sessionId: "session-1", title: name,
+  subject: { type: "tool_call", toolCall: { toolCallId: name, name, title: name, kind: "other", rawInput } },
+  options: [{ optionId: "once", name: "Yes", kind: "allow_once" }, { optionId: "no", name: "No", kind: "reject_once" }],
+});
+let connections = 0;
+const askHost = (client: FakeTurn["client"], host: string) => client.request(methods.client.session.requestPermission, {
+  sessionId: "session-1", title: host,
+  subject: { type: "tool_call", toolCall: { toolCallId: `network-${++connections}`, name: "SandboxNetworkAccess", title: host, kind: "other", rawInput: { host } } },
+  options: [{ optionId: "once", name: "Yes", kind: "allow_once" }, { optionId: "no", name: "No", kind: "reject_once" }],
+});
+const bash = (toolCallId: string, status: "pending" | "completed" | "failed") => ({ sessionUpdate: "tool_call_update", toolCallId, status, ...(status === "pending" && { name: "Bash", kind: "execute", title: "Terminal" }) }) as SessionUpdate;
+
+test.each((["claude-code", "codex"] as const).flatMap((backendId) => (["implementation", "brainstorm", "discussion"] as const).map((kind) => [backendId, kind] as const)))("%s on a runner asks about each command in an %s, and never remembers one", async (backendId, kind) => {
   const outcomes: unknown[] = [];
+  const { connection, calls, messages, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client, say }) => {
+      for (let index = 0; index < 3; index++) outcomes.push(await askShell(client, backendId, "pnpm test"));
+      outcomes.push(await askEdit(client, join(folder, ".git/config")));
+      await say("Done");
+    },
+  }, { selection: { backendId, modelId: "small", thinkingId: null }, ...(kind === "implementation" && { workspace: { path: folder, gitFolders: [] } }), ...(kind === "brainstorm" && { brainstormFolder: folder }) }, {}, onRunner(kind));
+  for (const [index, decision] of (["allow", "deny", "allow"] as const).entries()) {
+    const request = await vi.waitFor(() => permissionsIn(messages)[index] ?? expect.fail("not asked"));
+    expect(request).toMatchObject({ title: "pnpm test" });
+    expect(request).not.toHaveProperty("canAllowSession");
+    expect(request.outsideSandbox === true).toBe(backendId === "codex");
+    // Claude Code does not say where it runs a command.
+    if (backendId === "codex") expect(request.detail).toContain(folder);
+    connection.answer(request.requestId, decision);
+  }
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(outcomes).toEqual(["once", "no", "once", "no"].map(chose));
+  expect(blockedIn(messages)).toEqual(["Edit .git/config"]);
+  const { prompt } = calls.find(({ method }) => method === "prompt")!.params as { prompt: { text: string }[] };
+  expect(prompt[0]!.text).toContain("never that the person declined it");
+});
+
+test("a request on a runner waits for any time, and is over when the run is stopped", async () => {
+  let outcome: unknown;
+  const { connection, messages, seen, ended } = connect({ ...subscription, onPrompt: async ({ client }) => ((outcome = await askShell(client, "codex", "pnpm test")), "open") },
+    { selection: { backendId: "codex", modelId: "small", thinkingId: null } }, { progress: 50 }, onRunner("implementation"));
+  await seen("permission");
+  await wait(300);
+  expect(typesOf(messages).at(-1)).toBe("permission");
+  connection.cancel();
+  expect(await ended()).toMatchObject({ type: "cancelled" });
+  expect(messages).toContainEqual(expect.objectContaining({ type: "request-expired", requestId: "run-1-permission-1" }));
+  expect(outcome).toEqual({ outcome: { outcome: "cancelled" } });
+});
+
+test("Codex goes on after every denial on a runner, however often the person denies", async () => {
+  const heard: string[] = [];
+  const { connection, messages, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client, text, end }) => {
+      heard.push(text);
+      if (heard.length > 7) return end();
+      await askShell(client, "codex", `touch /shop/${heard.length}`);
+      await end("cancelled");
+      return "open";
+    },
+  }, { selection: { backendId: "codex", modelId: "small", thinkingId: null } }, {}, onRunner("implementation"));
+  for (let index = 0; index < 7; index++) connection.answer((await vi.waitFor(() => permissionsIn(messages)[index] ?? expect.fail("not asked"))).requestId, "deny");
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(heard).toHaveLength(8);
+  expect(heard[7]).toContain('The person denied: ["touch /shop/7"]');
+});
+
+test("an agent on a runner that only runs into refusals of Octave is stopped, and each of them is noted once", async () => {
   let turns = 0;
   const { messages, ended } = connect({
     ...subscription,
-    onPrompt: async ({ client, say }) => {
+    onPrompt: async ({ client, end }) => {
       turns++;
-      outcomes.push(await askShell(client, backendId, "pnpm test"));
-      await say("Done");
+      await askEdit(client, join(folder, ".git/config"));
+      await end("cancelled");
+      return "open";
     },
-  }, { selection: { backendId, modelId: "small", thinkingId: null }, brainstormFolder: folder }, {}, { kind: "brainstorm", folder, project: folder });
+  }, { selection: { backendId: "codex", modelId: "small", thinkingId: null } }, {}, onRunner("implementation"));
+  expect(await ended()).toMatchObject({ type: "cancelled" });
+  expect(turns).toBe(21);
+  expect(blockedIn(messages)).toEqual(["Edit .git/config"]);
+});
+
+test.each(["claude-code", "codex"] as const)("%s on a runner asks about each edit outside the checkout, and goes on after a denial", async (backendId) => {
+  const outcomes: unknown[] = [];
+  const heard: string[] = [];
+  const { connection, messages, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client, text, end }) => {
+      heard.push(text);
+      if (heard.length > 1) return end();
+      for (let index = 0; index < 2; index++) outcomes.push(backendId === "codex" ? await askEdit(client, "/shop/README.md") : await askTool(client, "Write", { file_path: "/shop/README.md", content: "x" }));
+      await end(backendId === "codex" ? "cancelled" : undefined);
+      return "open";
+    },
+  }, { selection: { backendId, modelId: "small", thinkingId: null } }, {}, onRunner("implementation"));
+  for (const [index, decision] of (["allow", "deny"] as const).entries()) {
+    const request = await vi.waitFor(() => permissionsIn(messages)[index] ?? expect.fail("not asked"));
+    expect(request).toMatchObject({ title: "Edit /shop/README.md", detail: expect.stringContaining("outside the checkout") });
+    expect(request).not.toHaveProperty("canAllowSession");
+    connection.answer(request.requestId, decision);
+  }
   expect(await ended()).toMatchObject({ type: "completed" });
-  expect(outcomes).toEqual([chose("no")]);
-  expect(messages.some(({ type }) => type === "permission")).toBe(false);
-  expect(turns).toBe(1);
+  expect(outcomes).toEqual(["once", "no"].map(chose));
+  expect(blockedIn(messages)).toEqual([]);
+  expect(heard).toHaveLength(backendId === "codex" ? 2 : 1);
+  if (backendId === "codex") expect(heard[1]).toContain('The person denied: ["Edit /shop/README.md"]');
+});
+
+test("one answer about an address counts for all connections of a command, and the next command asks again", async () => {
+  const outcomes: unknown[][] = [];
+  const { connection, messages, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client, update }) => {
+      for (const id of ["first", "second"]) {
+        await update(bash(id, "pending"));
+        const together = await Promise.all([askHost(client, "registry.example"), askHost(client, "registry.example")]);
+        outcomes.push([...together, await askHost(client, "registry.example")]);
+        await update(bash(id, "failed"));
+      }
+    },
+  }, {}, {}, onRunner("implementation"));
+  for (const index of [0, 1]) {
+    const request = await vi.waitFor(() => permissionsIn(messages)[index] ?? expect.fail("not asked"));
+    expect(request.title).toBe("Network access to registry.example");
+    connection.answer(request.requestId, "deny");
+  }
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(outcomes).toEqual([1, 2].map(() => [1, 2, 3].map(() => chose("no"))));
+  expect(permissionsIn(messages)).toHaveLength(2);
+});
+
+test("a new command does not ask about an address twice while the question is open", async () => {
+  const { connection, messages, seen, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client, update }) => {
+      await update(bash("first", "pending"));
+      const first = askHost(client, "registry.example");
+      await update(bash("second", "pending"));
+      await Promise.all([first, askHost(client, "registry.example")]);
+      for (const id of ["first", "second"]) await update(bash(id, "completed"));
+    },
+  }, {}, {}, onRunner("implementation"));
+  await seen("permission");
+  await wait(50);
+  connection.answer("run-1-permission-1", "allow");
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(permissionsIn(messages)).toHaveLength(1);
+});
+
+test.each([["gave up", "failed", 2], ["still waits in the background", "completed", 1]] as const)("when a command %s before its address is allowed, the agent hears what it cannot know", async (_, status, turns) => {
+  const heard: string[] = [];
+  const { connection, seen, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client, text, update, say }) => {
+      heard.push(text);
+      if (heard.length > 1) return say("Installed.");
+      await update(bash("install", "pending"));
+      const answer = askHost(client, "registry.example");
+      await update(bash("install", status));
+      if (status === "completed") await update({ sessionUpdate: "state_update", state: "running", background: [{ type: "terminal", terminalId: "install" }] } as SessionUpdate);
+      setTimeout(() => connection.answer("run-1-permission-1", "allow"), 50);
+      await answer;
+      if (status === "completed") await update({ sessionUpdate: "state_update", state: "running", background: [] } as SessionUpdate);
+      return say("Installed.");
+    },
+  }, {}, {}, onRunner("implementation"));
+  await seen("permission");
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(heard).toHaveLength(turns);
+  if (turns === 2) expect(heard[1]).toContain('The person allowed network access to ["registry.example"]');
+});
+
+test("an edit of the project that Claude Code refuses by itself in Brainstorm on a runner is noted, and a rule of the person is not", async () => {
+  const { messages, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ update }) => {
+      const reason = "File is in a directory that is denied by your permission settings.";
+      for (const [toolCallId, file_path, text] of [["a", "/disk/session-1/a.ts", reason], ["b", "/disk/session-1/a.ts", reason], ["c", "/disk/session-10/a.ts", reason], ["d", "/disk/session-1/b.ts", "String to replace not found in file."]] as const) {
+        await update({ sessionUpdate: "tool_call_update", toolCallId, name: "Edit", title: `Edit ${file_path}`, kind: "edit", status: "pending", rawInput: { file_path } });
+        await update({ sessionUpdate: "tool_call_update", toolCallId, status: "failed", content: [{ type: "content", content: { type: "text", text } }] });
+      }
+    },
+  }, { brainstormFolder: folder }, {}, onRunner("brainstorm", "/disk/session-1"));
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(blockedIn(messages)).toEqual(["Edit /disk/session-1/a.ts"]);
 });
 
 test("Allow for session in Brainstorm covers one Codex command in one directory of the workspace", async () => {

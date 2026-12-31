@@ -5,7 +5,7 @@ import type { AgentBackend, AgentCatalog, UnavailableReason } from "@octave/cont
 import { isSteerMessage, type AgentConnection, type AgentConnector, type AgentHandoff, type AgentMessage, type AgentRun, type SteerableConnection, type SteerableMessage, type SteerMessage } from "@octave/core";
 import type { AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
-import { suppliedSkills } from "./instructions.ts";
+import { runnerRules, suppliedSkills } from "./instructions.ts";
 import { discover } from "./capabilities.ts";
 import { backendIds, type BackendId, type SessionEvent } from "./events.ts";
 import { brainstorming, drafting, isolated, providers, researching, writing, writingMode, type Provider } from "./providers.ts";
@@ -54,7 +54,7 @@ export interface AcpConnectorOptions {
   onSent?: (run: AgentRun) => void;
   /** Hears of each account check, also one that passed. For a run, before the message about its end. */
   onAccount?: (report: AccountReport) => void;
-  /** Nobody can answer the agent. It works here, whatever a run says about its folder, and has as much time as it takes. */
+  /** On a runner, where Octave can be away. The agent works here, whatever a run says about its folder, and has as much time as it takes. */
   unattended?: UnattendedPlace;
   onChecked?: (backendId: BackendId, availability: AgentBackend["availability"], durationMs: number) => void;
 }
@@ -306,6 +306,7 @@ export class AcpConnector implements AgentConnector {
     const scope = scopeFor(provider.mode);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
     const kind = run.workspace ? "implementation" : run.brainstormFolder ? "brainstorm" : "discussion";
+    const place = draft || provider.isIsolated ? undefined : this.#options.unattended;
     const role = draft ? "draft" : provider.isIsolated || this.#options.unattended || (this.#options.source === "replay" && !this.#options.hasRules) ? undefined : kind;
     const canRemember = role === "implementation" || (role === "brainstorm" && backendId === "codex") || (!draft && !provider.isIsolated && !this.#options.unattended && this.#options.source === "replay");
     let approvals = this.#approvals.get(run.discussionId);
@@ -330,14 +331,14 @@ export class AcpConnector implements AgentConnector {
       ...(roots && { researchRoots: roots }),
       ...(run.homeRootCount !== undefined && { homeRootCount: run.homeRootCount }),
       ...(role && { role }),
-      ...(this.#options.unattended && { isUnattended: true }),
+      ...(place && { runner: place.kind === "implementation" ? {} : { readOnly: place.project } }),
       // A stand-in shows what its role would have. Drafts and isolated requests are no sessions of a discussion.
       ...(!draft && !provider.isIsolated && !this.#options.unattended && { suppliedSkills: suppliedSkills[kind] }),
       ...(canRemember && approvals && { approvedCommands: approvals.commands }),
       provider,
       adapter,
       cwd,
-      prompt: [...[run.titleInstruction, run.briefEdit, run.studioNote].flatMap((note) => (note ? [`[Octave context] ${note}`] : [])), run.prompt].join("\n\n"),
+      prompt: [...[place && runnerRules(backendId, place.kind), run.titleInstruction, run.briefEdit, run.studioNote].flatMap((note) => (note ? [`[Octave context] ${note}`] : [])), run.prompt].join("\n\n"),
       submissionId: run.submissionId,
       selection: { modelId: run.selection.modelId, thinkingId: run.selection.thinkingId },
       ...(run.session.providerSessionId !== null && { providerSessionId: run.session.providerSessionId }),

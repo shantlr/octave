@@ -242,4 +242,5 @@ await import("./check-runner-storage.ts");
 await import("./check-runner-cleanup.ts");
 await import("./check-runner-attachments.ts");
 await import("./check-remote-access.ts");
+await import("./check-runner-permissions.ts");
 await import("./check-machine-setup.ts");

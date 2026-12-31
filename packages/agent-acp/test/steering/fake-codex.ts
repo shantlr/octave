@@ -205,6 +205,15 @@ export class FakeCodex {
     return new Promise<Frame>((resolve) => this.#answers.set(id, resolve));
   }
 
+  /** It wants to create a file where its sandbox cannot write. */
+  asksToWrite(turnId: string, itemId: string, path: string) {
+    const id = `ask-${++this.#asked}`;
+    const item = { type: "fileChange", id: itemId, status: "inProgress", changes: [{ path, kind: { type: "add" }, diff: "sample\n" }] };
+    this.#notify("item/started", { threadId, turnId, item, startedAtMs: 1 });
+    this.#program.send({ id, method: "item/fileChange/requestApproval", params: { threadId, turnId, itemId, startedAtMs: 1, reason: null, grantRoot: null } });
+    return new Promise<Frame>((resolve) => this.#answers.set(id, resolve));
+  }
+
   /** Codex counts from the start of the thread. */
   uses(turnId: string, tokens: number) {
     this.#total += tokens;

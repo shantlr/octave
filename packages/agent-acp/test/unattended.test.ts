@@ -12,26 +12,29 @@ const claude = (kind: "implementation" | "brainstorm" | "discussion") => {
   return { mode, env, options: (sessionMeta as { claudeCode: { options: Options } }).claudeCode.options };
 };
 
-test("Claude Code gets only the tools that its work needs, and asks for nothing", () => {
+test("Claude Code gets only the tools that its work needs, and works in its sandbox without a question", () => {
   expect(claude("discussion")).toMatchObject({ mode: "default", options: { tools: ["Read", "Glob", "Grep"] } });
   expect(claude("discussion").options.sandbox).toBeUndefined();
   const brainstorm = claude("brainstorm");
   expect(brainstorm).toMatchObject({ mode: "acceptEdits", options: { tools: ["Read", "Glob", "Grep", "Edit", "Write"], sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false } } });
   expect(brainstorm.options.settings!.permissions).toEqual({ allow: ["Read(//home/me/disk \\[a\\]/session-1/**)"], deny: ["Edit(//home/me/disk \\[a\\]/session-1/**)"] });
-  expect(claude("implementation").options.tools).toContain("Bash");
+  const implementation = claude("implementation").options;
+  expect(implementation).toMatchObject({ tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash"], sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false } });
+  // Without it, Claude Code asks about a command with a variable in a file name.
+  expect(implementation.settings!.permissions).toEqual({ allow: ["Bash"] });
 });
 
 test("a tool of Octave may take any time", () => {
   expect(claude("brainstorm").env).toMatchObject({ MCP_TOOL_TIMEOUT: "2147483647", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "0" });
 });
 
-test("Codex keeps its sandbox and never asks", () => {
+test("Codex keeps its sandbox, and only the person lets a command out of it", () => {
   expect(unattended(providers.codex, { ...place, kind: "implementation" }).mode).toBe("workspace-write");
   expect(unattended(providers.codex, { ...place, kind: "discussion" }).mode).toBe("read-only");
-  const request = { id: 1, method: "thread/start", params: { approvalPolicy: "on-request", sandbox: "workspace-write", config: { mcp_servers: { octave: { url: "http://127.0.0.1:1" }, mine: { url: "x" } } } } };
-  expect(JSON.parse(unattendedRequest(JSON.stringify(request)))).toEqual({ ...request, params: { ...request.params, approvalPolicy: "never", config: { mcp_servers: { octave: { url: "http://127.0.0.1:1", tool_timeout_sec: 2_147_483 }, mine: { url: "x" } } } } });
-  const answer = '{"id":1,"result":{}}';
-  expect(unattendedRequest(answer)).toBe(answer);
+  expect(JSON.parse(unattended(providers.codex, { ...place, kind: "implementation" }).env["CODEX_CONFIG"]!)).toMatchObject({ approval_policy: "on-request", approvals_reviewer: "user" });
+  const request = { id: 1, method: "thread/start", params: { approvalPolicy: "on-request", config: { mcp_servers: { octave: { url: "http://127.0.0.1" }, other: {} } } } };
+  expect(JSON.parse(unattendedRequest(JSON.stringify(request)))).toEqual({ ...request, params: { ...request.params, config: { mcp_servers: { octave: { url: "http://127.0.0.1", tool_timeout_sec: 2_147_483 }, other: {} } } } });
+  for (const line of ['{"id":1,"result":{}}', '{"id":2,"method":"turn/start","params":{"approvalPolicy":"on-request"}}']) expect(unattendedRequest(line)).toBe(line);
 });
 
 test("nothing on the runner can turn a subscription into a bill", () => {

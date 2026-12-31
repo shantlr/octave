@@ -1,4 +1,5 @@
 import { splittingRule } from "@octave/contracts";
+import type { BackendId } from "./backends.ts";
 import { diagnostics } from "./diagnostics.ts";
 import { quickRepliesSkill, quickRepliesSkillDescription } from "./quick-replies-skill.ts";
 import { leadReminder, leadSkill, leadSkillDescription } from "./lead-skill.ts";
@@ -21,13 +22,46 @@ export interface Refusal {
   what: string;
 }
 
+/**
+ * For an agent on a runner, with each message. Its session may have begun with an older Octave.
+ * Both adapters report every refusal as one by the person, so only the kind of action tells who it was.
+ */
+export function runnerRules(backendId: BackendId, kind: "implementation" | "brainstorm" | "discussion") {
+  const isCodex = backendId === "codex";
+  const isWriting = kind === "implementation";
+  const hasShell = isCodex || isWriting;
+  const asked = isCodex
+    ? "Commands in your sandbox need no permission, so stay inside it where you can. When the work requires a command outside of it, request that with require_escalated. An edit outside the workspace with apply_patch is a request as well. The person then decides about this one command or edit."
+    : isWriting
+    ? "Your commands run in a sandbox and need no permission as long as they stay inside it. The person decides when a command needs a network address or a permission, and about each read and edit of the file tools outside the workspace. You wait for the answer. If a command gives up while it waits for one, do not look for another way. Say what you wait for."
+    : "The person decides about each read and edit of the file tools outside of your folders, and you wait for the answer.";
+  const refused = ["edits of protected files in the workspace, such as those in .git", !isWriting && "every edit of the project, which only an implementation changes", "requests that do not say clearly what they need", "other tools"].filter(Boolean).join(", ");
+  return [
+    // The instructions of a role describe the permissions on the Mac of the person.
+    "You work on a runner. Where your instructions say something else about permissions, these rules count.",
+    `${asked} The person can be away for a long time. A refusal of such a request is a decision of the person: respect it, and do not try to get the same result in another way without asking.`,
+    `Octave refuses everything else outside of your limits by itself: ${refused}. The result can still say that the user refused, denied, declined or rejected it. That is wrong in these cases, because nobody was asked. Say that Octave blocked it, and never that the person declined it. Do not repeat it. Go on in another permitted way where there is one, finish the work, and say what is left.`,
+    // The sandbox of Claude Code writes this below the output, and calls it an allowlist elsewhere.
+    hasShell && !isCodex && `When the output of a command says "user denied" about an address, the person was asked about it and denied it, also where the output blames an allowlist. Say that the person denied it.`,
+    hasShell && "Any other failure that comes from the sandbox is nobody's decision.",
+  ].filter(Boolean).join("\n");
+}
+
+const openedFor = (hosts: string[]) => `The person allowed network access to ${JSON.stringify(hosts)}, after the command that needed it had ended. Commands can reach it now.`;
+
+/** The agent does not notice an answer that comes after its command gave up. */
+export function afterOpening(hosts: string[]) {
+  return ["[Octave context] The person did not write this message.", openedFor(hosts), "Run the command again if the work still needs it, and finish the last request of the person. Do not repeat your text. If nothing is left to do, say so in one short sentence."].join("\n");
+}
+
 /** Quoted as JSON, so nothing in a command can pass for an instruction. */
-export function afterRefusal(refusals: Refusal[]) {
+export function afterRefusal(refusals: Refusal[], opened: string[] = []) {
   const by = (who: Refusal["by"]) => refusals.filter((refusal) => refusal.by === who).map(({ what }) => what);
   return [
     "[Octave context] Your last turn ended early because something was refused. The person did not write this message.",
     by("person").length > 0 && `The person denied: ${JSON.stringify(by("person"))}. They were asked and decided this themselves, so do not say that Octave or the sandbox blocked it.`,
     by("octave").length > 0 && `Octave blocked, without asking the person: ${JSON.stringify(by("octave"))}. Do not say that the person declined it.`,
+    opened.length > 0 && openedFor(opened),
     "Do not try these again. Go on with the last request of the person from where you stopped, with the file tools where they can do the job, and finish it. Do not repeat your text.",
     "Where it matters for the result, say what was refused and by whom.",
   ].filter(Boolean).join("\n");

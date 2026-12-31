@@ -42,6 +42,8 @@ test("a tool whose permission is open did not run, and one that was allowed may 
   const push = tool("1", "git push", "running", "unknown");
   expect(judge(session, push, asks, exited)).toMatchObject({ type: "continue", done: [], cutOff: [] });
   expect(judge(session, push, asks, { type: "answered", requestId: "ask-1" }, exited)).toMatchObject({ type: "pause", reason: "action-unknown" });
+  // The agent was gone before the answer came.
+  expect(judge(session, push, asks, said({ type: "request-expired", requestId: "ask-1" }), { type: "answered", requestId: "ask-1" }, exited)).toMatchObject({ type: "continue", cutOff: [] });
 });
 
 test("without a sign of the agent, nobody knows whether it got the message", () => {

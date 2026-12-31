@@ -37,8 +37,11 @@ function actionsOf(messages: SteerableMessage[]) {
 /** Tools that still wait for the person, so they did not run. */
 function askingTools(outputs: Output[]) {
   const open = new Map<string, string | undefined>();
+  const expired = new Set<string>();
   for (const output of outputs) {
-    if (output.type === "answered") open.delete(output.requestId);
+    // An answer that came after the end of its agent reached nobody.
+    if (output.type === "answered") expired.has(output.requestId) || open.delete(output.requestId);
+    else if (output.type === "message" && output.message.type === "request-expired") expired.add(output.message.requestId);
     else if (output.type === "message" && output.message.type === "permission") open.set(output.message.requestId, output.message.activityId);
   }
   return new Set(open.values());

@@ -70,7 +70,7 @@ test("a sensitive prompt identifies the actual command even if the display title
   const probe = request("/bin/ps -p 1 -o args", true);
   const result = await policy.policy(probe, true, "one");
   if (!("command" in result)) throw new Error("Expected an explicit decision");
-  const answer = policy.prompt(probe, new AbortController().signal, result);
+  const answer = policy.decide(probe, new AbortController().signal, result);
   policy.answer("1", "deny");
   expect(await answer).toBe("deny");
   expect(events[0]).toMatchObject({ title: "/bin/ps -p 1 -o args", outsideSandbox: true });

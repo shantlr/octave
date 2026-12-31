@@ -52,7 +52,7 @@ The desktop ships the core, supervisor and runner together. The core owns worksp
 
 - The core numbers nothing by itself. After a lost connection or a restart it reads everything after the last output it saved. A message, an answer and a tool call have an ID, and count once on the runner and once in the core, so each can go out again.
 - A message counts as read when the agent has it in its conversation. After a stop, or after the end of the reply, the journal gives an unread one back. After a restart of the machine nothing starts again: the run is interrupted, and a message that the agent may have got is unknown.
-- Nothing that waits for Octave or for the agent has a time limit there, so a call of an Octave tool waits while the laptop is closed. The agent never asks for a permission. What its sandbox does not allow is refused.
+- Nothing that waits for Octave or for the agent has a time limit there, so a call of an Octave tool waits while the laptop is closed. A request for a permission waits in the same way. See [Standard permissions](standard-permissions.md#on-a-runner) for what the person decides there.
 - A run ends in the core once its programs are gone and, in a brainstorm, its files are on the Mac. The runner deletes the journal after the core has read all of it. When the runner is away at that moment, the core does this later.
 - A run that began with an older worker is followed to its end. It takes no messages, so they wait in the queue.
 

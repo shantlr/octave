@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { installedAdapter, startAdapter } from "./adapter.ts";
 import { toolServer, type Provider } from "./providers.ts";
 
-/** Where an agent works while nobody can answer it, and what it may do there. */
+/** Where an agent works while Octave can be away for any time, and what it may do there. */
 export interface UnattendedPlace {
   kind: "implementation" | "brainstorm" | "discussion";
   /** It works here. */
@@ -22,22 +22,29 @@ const longest = { claudeMs: 2_147_483_647, codexSeconds: 2_147_483 };
 const everythingIn = (folder: string) => `/${folder.replace(/[\\*?[\]]/g, "\\$&")}/**`;
 
 /**
- * The settings of an agent on a runner. Whatever its sandbox does not allow is refused without a question. Settings of the person on
- * that machine count, except for the servers of a repository.
+ * The settings of an agent on a runner. It works in its sandbox without a question, and `SessionPermissions` decides about the rest.
+ * Settings of the person on that machine count, except for the servers of a repository.
  */
 export function unattended(provider: Provider, { kind, folder, project }: UnattendedPlace): Provider {
   const isWriting = kind !== "discussion";
   if (provider.backendId === "codex") {
-    const config = { forced_login_method: "chatgpt", model_provider: "openai", projects: { [folder]: { trust_level: "untrusted" } } };
+    // Only the person may let a command out of the sandbox, whatever the settings on that machine say.
+    const config = { forced_login_method: "chatgpt", model_provider: "openai", approval_policy: "on-request", approvals_reviewer: "user", projects: { [folder]: { trust_level: "untrusted" } } };
     return { ...provider, mode: isWriting ? "workspace-write" : "read-only", env: { CODEX_CONFIG: JSON.stringify(config) } };
   }
+  const permissions = {
+    // Before `autoAllowBashIfSandboxed` counts, Claude Code reads the command and asks when a variable hides a file name, as in
+    // `cat > "$TMPDIR/edit.py"`. This rule answers that. Its sandbox, its own warnings and an `ask` or `deny` rule of the person still count.
+    ...(kind === "implementation" && { allow: ["Bash"] }),
+    // A rule and not another working folder, because acceptEdits would also cover that one.
+    ...(kind === "brainstorm" && { allow: [`Read(${everythingIn(project)})`], deny: [`Edit(${everythingIn(project)})`] }),
+  };
   const options = {
     settingSources: ["user"],
     strictMcpConfig: true,
     tools: ["Read", "Glob", "Grep", ...(isWriting ? ["Edit", "Write"] : []), ...(kind === "implementation" ? ["Bash"] : [])],
     ...(isWriting && { sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true } }),
-    // A rule and not another working folder, because acceptEdits would also cover that one.
-    ...(kind === "brainstorm" && { settings: { permissions: { allow: [`Read(${everythingIn(project)})`], deny: [`Edit(${everythingIn(project)})`] } } }),
+    ...(isWriting && { settings: { permissions } }),
   };
   return { ...provider, mode: isWriting ? "acceptEdits" : "default", env: { ...provider.env, MCP_TOOL_TIMEOUT: String(longest.claudeMs), CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "0" }, sessionMeta: { claudeCode: { options } } };
 }
@@ -69,18 +76,13 @@ export function startUnattended(provider: Provider, from: string, cwd: string, {
 
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
-/**
- * The adapter has no mode that keeps the sandbox and never asks, and a refusal ends the whole turn of Codex. So the policy is
- * changed on its way. Codex then refuses by itself and goes on, as `codex exec` does.
- */
+/** Codex has a limit of its own for a tool, and its adapter cannot change that. A tool of Octave waits for the person. */
 export function unattendedRequest(line: string) {
-  if (!line.includes('"params"')) return line;
-  const message = JSON.parse(line) as { params?: { approvalPolicy?: unknown; config?: { mcp_servers?: Record<string, Record<string, unknown>> } } };
-  const { params } = message;
-  if (!params) return line;
-  if (params.approvalPolicy !== undefined) params.approvalPolicy = "never";
-  const server = params.config?.mcp_servers?.[toolServer];
-  if (server) server["tool_timeout_sec"] = longest.codexSeconds;
+  if (!line.includes(`"mcp_servers"`)) return line;
+  const message = JSON.parse(line) as { params?: { config?: { mcp_servers?: Record<string, Record<string, unknown>> } } };
+  const server = message.params?.config?.mcp_servers?.[toolServer];
+  if (!server) return line;
+  server["tool_timeout_sec"] = longest.codexSeconds;
   return JSON.stringify(message);
 }
 

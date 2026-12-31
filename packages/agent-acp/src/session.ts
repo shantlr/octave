@@ -8,7 +8,7 @@ import type { AgentTool } from "@octave/core";
 import { accountLimit, connectClient, signInCode, type AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
-import { afterRefusal, promptBlocks, squashTool, systemPrompt, type Refusal, type SessionRole, type SuppliedSkill } from "./instructions.ts";
+import { afterOpening, afterRefusal, promptBlocks, squashTool, systemPrompt, type Refusal, type SessionRole, type SuppliedSkill } from "./instructions.ts";
 import { takeInventory } from "./inventory.ts";
 import { isPlanUsedUp, offering, webTools, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
@@ -50,8 +50,8 @@ export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { 
 
 export interface SessionOptions {
   role?: SessionRole;
-  /** Nobody can answer, so each request is refused at once. */
-  isUnattended?: boolean;
+  /** It works on a runner, where `runnerQuestion` says what the person is asked about. `readOnly` is a folder that Octave protects from edits. */
+  runner?: { readOnly?: string };
   keepActivityDetails?: boolean;
   researchRoots?: string[];
   homeRootCount?: number;
@@ -99,8 +99,8 @@ export interface SessionStats {
 const sessionTitle = "Octave discussion";
 const codes = { signIn: signInCode, quota: -32003, invalidParams: -32602 };
 
-/** An agent that only runs into refusals gets no further turns after these. */
-const maxContinuations = 5;
+/** An agent that only runs into refusals of Octave gets no further turns after these. On a runner it can work for days. */
+const maxContinuations = { here: 5, onRunner: 20 };
 
 /** A timer that is this late was held up by a computer that slept. */
 const sleepMargin = 5000;
@@ -132,7 +132,7 @@ export class Session {
   #answers = 0;
   readonly #earlierUsage: ModelUsage[] = [];
   #lastEnd: SessionEnd | undefined;
-  /** What was refused in this turn of a Brainstorm session, and by whom. */
+  /** What was refused in this turn, and by whom. Only where the agent goes on after it. */
   #refusals: Refusal[] = [];
   #continuations = 0;
   #approvalGeneration = 0;
@@ -447,7 +447,7 @@ export class Session {
           if (BackgroundWork.isSubagent(work)) this.#children.add(work.sessionId);
         }
       }
-      if (this.#turn && !this.#stopRequest && SessionUpdate.isToolCallUpdate(update)) this.#permissions.watchEdit(update);
+      if (this.#turn && !this.#stopRequest) this.#permissions.watch(update);
     }
     if (sessionId !== this.#sessionId) {
       if (this.#isHelperWeb(sessionId, update)) this.#updates.apply(update);
@@ -516,10 +516,6 @@ export class Session {
     }
 
     const generation = this.#approvalGeneration;
-    if (this.#options.isUnattended) {
-      this.stats.blockedPermissions++;
-      return { outcome: deny ? { outcome: "selected" as const, optionId: deny.optionId } : { outcome: "cancelled" as const } };
-    }
     const policy = await this.#permissions.policy(request, parent, allow?.optionId);
     if (withdrawn.aborted || this.#stopRequest || this.#isOver || turn !== this.#turn || (!parent && !this.#children.has(request.sessionId))) {
       return { outcome: { outcome: "cancelled" as const } };
@@ -539,13 +535,14 @@ export class Session {
     if (command && approvedCommands?.has(command.key)) decision = "allow";
     else {
       clearTimeout(this.#progressTimer);
-      decision = await this.#permissions.prompt(request, withdrawn, policy);
+      decision = await this.#permissions.decide(request, withdrawn, policy);
     }
     turn.requestClosed();
     this.#sawProgress();
     // The adapter has to get the decision first. It handles one message after the other.
     setTimeout(() => this.#deliver(), 0);
-    if (decision === "deny" && policy.shell) this.#noteRefusal(parent, { by: "person", what: policy.shell.text });
+    const asked = policy.shell?.text ?? policy.card?.title;
+    if (decision === "deny" && asked !== undefined) this.#noteRefusal(parent, { by: "person", what: asked });
     // Never select an adapter's persistent rule, even when remembering a command locally.
     const remember = decision === "allow-session" && !withdrawn.aborted && !this.#stopRequest && !this.#isOver && command;
     if (remember && generation === this.#approvalGeneration) approvedCommands?.add(remember.key);
@@ -690,27 +687,39 @@ export class Session {
   }
 
   #noteRefusal(parent: boolean, refusal: Refusal) {
-    if (parent && this.#options.role === "brainstorm") this.#refusals.push(refusal);
+    if (parent && (this.#options.role === "brainstorm" || this.#options.runner)) this.#refusals.push(refusal);
   }
 
   /**
-   * Codex often offers no other refusal than one that ends its turn, with the rest of the work undone. In Brainstorm it
-   * goes on in another turn of the same run. Only that turn can say who refused. Returns whether there is one.
+   * Codex often offers no other refusal than one that ends its turn, with the rest of the work undone. In Brainstorm and on a
+   * runner it goes on in another turn of the same run. Only that turn can say who refused. The same holds for an address that was
+   * allowed after its command had given up. Returns whether there is such a turn.
    */
   #goOn(end: IdleStateUpdate) {
     const refusals = this.#refusals;
     this.#refusals = [];
-    if (!IdleStateUpdate.isCancelled(end) || this.#stopRequest || !this.#prompt || !refusals.length || this.#continuations >= maxContinuations) return false;
-    this.#continuations += 1;
+    const opened = this.#permissions.takeOpened();
+    if (this.#stopRequest || !this.#prompt || this.#isUsedUp()) return false;
+    const isRefused = IdleStateUpdate.isCancelled(end) && refusals.length > 0;
+    if (!isRefused && !(opened.length > 0 && IdleStateUpdate.isEndTurn(end))) return false;
+    // An answer of the person is no loop of the agent.
+    if (isRefused && !(this.#options.runner && refusals.some(({ by }) => by === "person"))) {
+      if (this.#continuations >= maxContinuations[this.#options.runner ? "onRunner" : "here"]) return false;
+      this.#continuations += 1;
+    }
     const { models } = readUsage(end, null);
-    if (models) this.#earlierUsage.push(...models);
+    if (models) {
+      this.#earlierUsage.push(...models);
+      this.#answers = Math.max(0, this.#answers - 1);
+    }
     // The usage of the run then says that it leaves something out.
     else this.#answers += 2;
     this.#turn?.dispose();
     this.#turn = new Turn();
     this.#follow();
     const { connection, sessionId } = this.#prompt;
-    void connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(afterRefusal(refusals)) }).catch(() => this.#abort("backend-error"));
+    const prompt = promptBlocks(isRefused ? afterRefusal(refusals, opened) : afterOpening(opened));
+    void connection.agent.request(methods.agent.session.prompt, { sessionId, prompt }).catch(() => this.#abort("backend-error"));
     this.#sawProgress();
     return true;
   }
