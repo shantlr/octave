@@ -56,6 +56,9 @@ test("recent sessions, title hits and run details stay tied to matching runs", (
   failed.tell({ type: "permission", requestId: "p", title: "Open", detail: "Read queue" });
   failed.tell({ type: "failed", code: "billing-unclear", accountProblem: "account-no-status", isUnsent: true });
   const next = app.turn("Try again").connection;
+  app.comment(`${next.run.runId}-reply`, "Understood", "Only half of it", "c1");
+  const reviewed = app.submit("Look again", { commentIds: ["c1"] });
+  reviewed.complete();
   const foreign = app.turn("Try again", undefined, { discussionId: "roses" }).connection;
   const live = app.submit("Investigate", { discussionId: "redesign", agent: "codex" });
   const tools = live.run.historyTools!;
@@ -65,7 +68,7 @@ test("recent sessions, title hits and run details stay tied to matching runs", (
     expect(reply.isError, name + JSON.stringify(args)).toBe(false);
     return JSON.parse(reply.text).result;
   };
-  expect(call("search_sessions").matches).toMatchObject([{ session: "sidebar", runId: next.run.runId }]);
+  expect(call("search_sessions").matches).toMatchObject([{ session: "sidebar", runId: reviewed.run.runId }]);
   const runId = failed.run.runId;
   expect(call("search_sessions", { query: "private talk", agent: "codex", runStatus: "failed", from: "2000-01-01", sort: "duration" }).matches)
     .toMatchObject([{ runId, failure: "billing-unclear", durationMs: expect.any(Number), href: "#session-sidebar" }]);
@@ -80,9 +83,9 @@ test("recent sessions, title hits and run details stay tied to matching runs", (
   expect(detail("errors")).toMatchObject({ failure: "billing-unclear", cause: "account-no-status" });
   expect(detail("usage")).toEqual({ unavailable: true });
   expect(detail("context").items).toHaveLength(1);
-  for (const section of ["runs", "brief", "design", "reviews", "outcomes", "handoff"]) {
-    expect(call("read_session", { session: "sidebar", section }).items).toBeInstanceOf(Array);
-  }
+  const section = (section: string) => call("read_session", { session: "sidebar", section }).items;
+  expect(section("runs")).toMatchObject([{ runId: reviewed.run.runId, status: "completed" }, { runId: next.run.runId, status: "completed" }, { runId, status: "failed", failure: "billing-unclear" }]);
+  expect(section("reviews")).toMatchObject([{ kind: "passage", content: "Only half of it", run_id: reviewed.run.runId }]);
   expect(call("read_session", { session: "sidebar", section: "design", revision: "missing" }).unavailable).toBe(true);
   live.complete();
   app.core.close();
@@ -135,7 +138,7 @@ test("implementation history includes revisions, related discussions and disting
   const first = section("brief", { revision: "brief" });
   expect(first.items[0].content + section("brief", { revision: "brief", ...first.next }).items[0].content).toBe(markdown);
   expect(section("outcomes").items[0].status).toBe("started");
-  expect(section("handoff").items[0].content).toContain("Build");
+  expect(section("handoff").items[0]).toMatchObject({ kind: "implementation", content: expect.stringContaining("Build") });
   expect(JSON.parse(inspect!.call({ runIds: [old, recent, saved], section: "tools" }).text).result)
     .toMatchObject([{ tools: { unavailable: true } }, { tools: { items: [] } }, { tools: { items: [{ id: "a", title: "Review", at_ms: null }] } }]);
   db.close();

@@ -17,6 +17,8 @@ test("a description is read with its defaults, and a wrong one is refused as a w
   // A name that is missing comes from the ID.
   expect(parseTweaks([{ id: "book-rows", alternatives: [{ id: "extra-wide" }], sliders: [{ variable: "--row-padding", min: 1, max: 9, value: 4 }] }])).toMatchObject([{ name: "Book rows", alternatives: [{ name: "Extra wide" }], sliders: [{ name: "Row padding" }] }]);
   const slider = rows.sliders[0]!;
+  const withPreset = (set: object) => [{ id: "compact", name: "Compact", set }, rows.alternatives[1]];
+  expect(parseTweaks([{ ...rows, alternatives: withPreset({ "--padding": 30 }) }])).toBeDefined();
   const wrong: unknown[] = [
     null,
     "rows",
@@ -25,9 +27,9 @@ test("a description is read with its defaults, and a wrong one is refused as a w
     [{ ...rows, name: " " }],
     [{ ...rows, selected: "gone" }],
     [{ ...rows, alternatives: [rows.alternatives[1], rows.alternatives[1]] }],
-    [{ ...rows, alternatives: [{ id: "compact", name: "Compact", set: { "--padding": 90 } }] }],
-    [{ ...rows, alternatives: [{ id: "compact", name: "Compact", set: { "--padding": "wide" } }] }],
-    [{ ...rows, alternatives: [{ id: "compact", name: "Compact", set: { color: "red" } }] }],
+    [{ ...rows, alternatives: withPreset({ "--padding": 90 }) }],
+    [{ ...rows, alternatives: withPreset({ "--padding": "wide" }) }],
+    [{ ...rows, alternatives: withPreset({ color: "red" }) }],
     [{ ...rows, sliders: [{ ...slider, value: 40 }] }],
     [{ ...rows, sliders: [{ ...slider, step: 0 }] }],
     [{ ...rows, sliders: [{ ...slider, unit: "px;" }] }],

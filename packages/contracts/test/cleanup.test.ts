@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { overrideCleanup, parseCommand } from "../src/index.ts";
+import { InvalidCommandError, overrideCleanup, parseCommand } from "../src/index.ts";
 
 const save = { type: "cleanup.save", kind: "branches", wait: "30d" };
 const include = { type: "cleanup.include-dropped", isIncluded: false };
@@ -18,7 +18,7 @@ test.each([
   ["a project with an unknown time", { ...update, cleanup: { branches: null } }],
   ["a project with an unknown kind", { ...update, cleanup: { remotes: "7d" } }],
 ])("refuses %s", (_name, command) => {
-  expect(() => parseCommand(command)).toThrow();
+  expect(() => parseCommand(command)).toThrow(InvalidCommandError);
 });
 
 test("a project that goes back to the global choice looks as if it never had one of its own", () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { briefFileName, currentEvidence, emptyBrief, parseCommand, renderBrief, type Brief, type DecisionRecord } from "../src/index.ts";
+import { briefFileName, currentEvidence, emptyBrief, InvalidCommandError, parseCommand, renderBrief, type Brief, type DecisionRecord } from "../src/index.ts";
 
 const projects = [
   { id: "p", name: "OES", color: "#000000", agentOverride: null },
@@ -69,18 +69,24 @@ test("evidence counts only while its line is there, word for word", () => {
   expect(currentEvidence({ ...emptyBrief, goal: "First. Ask for the type.", parked: "* Night trains\nGroups of ten", evidence }).map(({ section, text }) => [section, text])).toEqual([["goal", "Ask for the type."], ["parked", "Night trains"]]);
 });
 
-test.each([
-  ["a field that nobody knows", { ...emptyBrief, secret: "x" }],
-  ["a missing field", { goal: "Goal" }],
-  ["evidence for a section that does not exist", { ...emptyBrief, evidence: [{ section: "decisions", text: "a", references: [] }] }],
-  ["a source of an unknown kind", { ...emptyBrief, evidence: [{ section: "goal", text: "a", references: [{ kind: "file", id: "a" }] }] }],
-  ["an artifact without a name", { ...emptyBrief, artifacts: [{ id: "a", kind: "design", label: " ", revision: null }] }],
-])("a brief with %s is refused", (_, brief) => {
-  expect(() => parseCommand({ type: "brief.save", discussionId: "d", brief })).toThrow();
+test("a brief is refused once a part of it is wrong", () => {
+  const evidence = { section: "goal", text: "Goal", references: [{ kind: "message", id: "m" }] };
+  const artifact = { id: "a", kind: "design", label: "A1", revision: null };
+  const brief = { ...emptyBrief, goal: "Goal", evidence: [evidence], artifacts: [artifact] };
+  const save = (change: object) => parseCommand({ type: "brief.save", discussionId: "d", brief: { ...brief, ...change } });
+  expect(save({})).toMatchObject({ brief });
+  for (const wrong of [
+    { secret: "x" },
+    { openQuestions: undefined },
+    { evidence: [{ ...evidence, section: "decisions" }] },
+    { evidence: [{ ...evidence, references: [{ kind: "file", id: "a" }] }] },
+    { artifacts: [{ ...artifact, label: " " }] },
+  ]) expect(() => save(wrong), JSON.stringify(wrong)).toThrow(InvalidCommandError);
 });
 
-test("a brief command arrives as it was sent", () => {
-  const command = { type: "brief.approve", discussionId: "d", revisionId: "r", brief: { ...emptyBrief, goal: "Goal" }, markdown: "# Title\n" };
-  expect(parseCommand(command)).toEqual(command);
-  expect(() => parseCommand({ type: "brief.choose", draftId: "a", section: "goal", choice: "maybe", brief: emptyBrief })).toThrow();
+test("brief commands arrive as they were sent, and only a known choice counts", () => {
+  const approve = { type: "brief.approve", discussionId: "d", revisionId: "r", brief: { ...emptyBrief, goal: "Goal" }, markdown: "# Title\n" };
+  const choose = { type: "brief.choose", draftId: "a", section: "goal", choice: "added", brief: emptyBrief };
+  for (const command of [approve, choose]) expect(parseCommand(command)).toEqual(command);
+  expect(() => parseCommand({ ...choose, choice: "maybe" })).toThrow(InvalidCommandError);
 });

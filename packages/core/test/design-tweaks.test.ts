@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { TweakCommit } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { Designs } from "../src/designs/designs.ts";
@@ -107,9 +108,20 @@ test("a part opens again when its message comes back unread, and stays settled w
 
 test("a profile from before keeps its pages", () => {
   const file = join(root, "old.db");
-  const old = new Store(file, migrations.slice(0, -1));
+  const old = new Store(file, migrations.slice(0, migrations.findIndex((sql) => sql.includes("CREATE TABLE design_commits"))));
+  old.addProject({ id: "p", name: "Sample", color: "#000", agentOverride: null }, 0);
+  old.addDiscussion({ id: "d", homeProjectId: "p", title: "Test", isTitleProvisional: false, linkedProjectIds: [], closedAt: null, agent: null });
   old.close();
+  // The store of today cannot write designs with the tables of then.
+  const database = new DatabaseSync(file);
+  database.exec("INSERT INTO design_directions (id, discussion_id, position) VALUES ('a', 'd', 0)");
+  database.exec("INSERT INTO design_revisions (id, direction_id, number, title, source_kind, html, created_at) VALUES ('one', 'a', 1, 'List', 'paste', '<p>then</p>', '2026-01-01')");
+  database.close();
   const store = new Store(file);
-  expect(store.designs.snapshot()).toMatchObject({ revisions: [], commits: [] });
+  const { revisions, commits } = store.designs.snapshot();
+  expect(revisions).toMatchObject([{ id: "one", directionId: "a", number: 1, title: "List" }]);
+  expect(revisions[0]!.tweaks).toBeUndefined();
+  expect(commits).toEqual([]);
+  expect(store.designs.html("one")).toBe("<p>then</p>");
   store.close();
 });

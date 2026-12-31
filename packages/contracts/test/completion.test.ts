@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { choicesFor, parseCommand, type Completion } from "../src/index.ts";
+import { choicesFor, InvalidCommandError, parseCommand, type Completion } from "../src/index.ts";
 
 const merge = { type: "completion.merge", discussionId: "discussion-1", operationId: "merge-1", token: "abc", removesCheckout: true };
 const save = { type: "delivery.save", repositoryId: "repository-1", delivery: { mode: "local", targetRef: "refs/heads/develop", removesCheckout: false, method: "squash" } };
@@ -18,7 +18,7 @@ test.each([
   ["a remote branch", { ...save, delivery: { ...save.delivery, targetRef: "refs/remotes/origin/main" } }],
   ["an unknown way", { ...save, delivery: { ...save.delivery, mode: "push" } }],
 ])("refuses %s", (_name, command) => {
-  expect(() => parseCommand(command)).toThrow();
+  expect(() => parseCommand(command)).toThrow(InvalidCommandError);
 });
 
 test("merged work offers nothing for its checkout any more", () => {

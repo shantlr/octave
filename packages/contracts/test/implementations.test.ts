@@ -36,7 +36,9 @@ test.each([
 });
 
 test("only known choices get through, and each state offers its own", () => {
-  expect(() => parseCommand({ type: "implementation.decide", implementationId: "i", choice: "cleanup" })).toThrow(InvalidCommandError);
+  const decide = { type: "implementation.decide", implementationId: "i", choice: "continue" };
+  expect(parseCommand(decide)).toEqual(decide);
+  expect(() => parseCommand({ ...decide, choice: "cleanup" })).toThrow(InvalidCommandError);
   expect(choicesFor({ status: "started", issue: null })).toEqual([]);
   expect(choicesFor({ status: "preparing", issue: null })).toEqual([]);
   expect(choicesFor({ status: "setup-uncertain", issue: null })).toEqual(["retry-setup", "skip-setup"]);

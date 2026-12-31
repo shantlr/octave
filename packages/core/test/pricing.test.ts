@@ -76,13 +76,18 @@ test("what is unknown is named, and never gets a price", () => {
   expect(price({ modelId: "claude-new", totalTokens: 0 })).toMatchObject({ price: { lowUsd: 0, highUsd: 0 }, gaps: [] });
 });
 
-test("the prices in the build are valid, dated and carry the license", () => {
-  expect(readSnapshot(JSON.parse(JSON.stringify(bundledRates)))).toBeDefined();
-  expect(Date.parse(bundledRates.observedAt)).toBeGreaterThan(0);
+test.each([["claude-code", "claude-haiku-5-5"], ["codex", "gpt-6-luna"]])("without a network, %s has a price for every kind of token", (backendId, modelId) => {
+  const { price, gaps } = priceModel(model({ modelId, inputTokens: 1000, cachedTokens: 1000, cacheWriteTokens: 1000, outputTokens: 1000, totalTokens: 4000 }), backendId, null, bundledRates);
+  expect(gaps).toEqual([]);
+  // Wide enough for new prices, and too narrow for another unit: 0.01 to 1000 dollars per million tokens.
+  expect(price!.lowUsd).toBeGreaterThan(0.00004);
+  expect(price!.highUsd).toBeLessThan(4);
+});
+
+test("the prices in the build carry the license, and renewed prices keep it", () => {
   expect(bundledRates.notice).toMatch(/MIT License[\s\S]*Copyright \(c\) 2023 Berri AI[\s\S]*Permission is hereby granted/);
-  expect(findRates(bundledRates, "claude-code", "claude-haiku-5-5")).toBeDefined();
-  expect(findRates(bundledRates, "codex", "gpt-6-luna")).toBeDefined();
-  expect(updateRates(JSON.stringify({ ...Object.fromEntries(Object.entries(bundledRates.models).map(([id, { provider, prices }]) => [id, { litellm_provider: provider, mode: "chat", ...prices }])) }), bundledRates).notice).toBe(bundledRates.notice);
+  const renewed = updateRates(JSON.stringify(file), { ...snapshot, notice: "Keep me", source: "old" }, new Date("2026-12-27T00:00:00.000Z"));
+  expect(renewed).toEqual({ observedAt: "2026-12-27T00:00:00.000Z", source: priceFileUrl, notice: "Keep me", models: snapshot.models });
 });
 
 test("the request is the same for everybody", async () => {

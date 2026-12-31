@@ -65,7 +65,22 @@ Keep unsaved input recoverable when a save fails. Give the user a visible way to
 
 Reproduce the failure at the smallest layer that can observe it. Control the order of events directly. The [interrupted cleanup tests](../packages/core/test/worktrees/interrupted-cleanup.test.ts) pause Git at a known step. The [comment scenarios](../tests/scenarios/comments.spec.ts) reject a save before or after the user returns. Neither race needs a guessed delay.
 
+A test earns its place when it fails once the behavior it names is broken, and still passes when only the code behind it is rearranged.
+
+- Never mirror or copy the implementation into the assertions.
+- Every test must be able to fail. If it passes while the logic is broken or hardcoded, rewrite it.
+- Test inputs, observable outputs, edge cases and side effects, not internal state or private calls.
+- Do not mock what is being tested, and do not stub a value only to assert that same value.
+- Add no test when an existing one already covers the behavior. Extend that one instead.
+
+To test a refusal, start from input that is accepted and break one part of it. Otherwise it may be refused for another reason.
+
 Measure elapsed time and total worker time when optimizing tests. Preserve the behavior that made the test valuable. Follow the [verification workflow](../AGENTS.md#match-verification-to-the-change) and use the [check commands](development.md#check).
+
+## What deserves a comment?
+
+- Never paraphrase the code.
+- Explain only why: business rules that are not obvious, workarounds, performance trade-offs and outside constraints.
 
 ## Review checklist
 
