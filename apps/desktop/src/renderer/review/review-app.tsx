@@ -1,6 +1,6 @@
 import { useShortcuts } from "../ui/keys.ts";
-import { maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { branchNameOf, maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
 import { TreePanel, useIsNarrow } from "../file-tree/tree-panel.tsx";
@@ -8,13 +8,18 @@ import { RightPane } from "../right-pane.tsx";
 import { Select } from "../select.tsx";
 import { useSlow } from "../use-slow.ts";
 import { ChangedFiles } from "./changed-files.tsx";
+import { CommitsTab } from "./commits-tab.tsx";
 import { LocalSnapshot } from "./local-snapshot.tsx";
+import { Message } from "./message.tsx";
 import { useNotes } from "./notes.tsx";
 import { OpenFile } from "./open-file.tsx";
+import { ReviewTabs, tabIds } from "./review-tabs.tsx";
 import { nameBase, repositoryProblems, viewNames } from "./review-text.ts";
+import { useImplementationCommits } from "./use-implementation-commits.ts";
 import { useCommentStates, useReviewState } from "./use-review.ts";
 import { useReviewNavigation } from "./use-review-navigation.ts";
 import { TurnScope } from "./turn-changes.tsx";
+import type { ReviewTab } from "../panes.ts";
 import { reviewKeys } from "../shortcuts.ts";
 import { useWorkspaceStore } from "../workspace.ts";
 
@@ -25,6 +30,8 @@ interface PaneProps {
   discussionId: string;
   turnId: string | undefined;
   onTurn: (runId: string | undefined) => void;
+  tab: ReviewTab;
+  onTab: (tab: ReviewTab) => void;
   wantedId: string | undefined;
   onHandled: () => void;
   onClose: () => void;
@@ -56,7 +63,7 @@ export function ReviewPane(props: PaneProps) {
   );
 }
 
-function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wantedId, onHandled, narrow }: PaneProps & { narrow: boolean; review: ReviewState; reload: () => Promise<void>; isStopped: boolean }) {
+function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: chosenTab, onTab, wantedId, onHandled, narrow }: PaneProps & { narrow: boolean; review: ReviewState; reload: () => Promise<void>; isStopped: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState("");
   // Kept here, because the tree goes away while there is nothing to list.
@@ -71,12 +78,17 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   const turns = useMemo(() => allTurns.filter((turn) => turn.discussionId === discussionId), [allTurns, discussionId]);
   const navigation = useReviewNavigation({ discussionId, review, isStopped, narrow, notes, turns, wantedTurnId: turnId, onTurn, wantedId, onHandled, onReport: setReport });
   const { repository, completion, isStarted, isResult, isTurn, turn, turnId: shownTurnId, source, look, files, path, comments, shown, outdated } = navigation;
-  useShortcuts(root, [false, true].map(shift => ({
+  // Only an implementation has commits of its own.
+  const tab = review.isImplementation ? chosenTab : "changes";
+  const isChanges = tab === "changes";
+  const tabsId = useId();
+  // The views belong to the changes.
+  useShortcuts(root, (isChanges ? [false, true] : []).map(shift => ({
     key: "d", shift, run: () => {
       const current = reviewViews.indexOf(navigation.view);
       const next = reviewViews.at((current + (shift ? -1 : 1)) % reviewViews.length)!;
       navigation.showView(next);
-      if (document.activeElement?.closest(".views")) root.current?.querySelector<HTMLElement>(`.views [data-view="${next}"]`)?.focus();
+      if (document.activeElement?.closest(".toolbar .views")) root.current?.querySelector<HTMLElement>(`.toolbar .views [data-view="${next}"]`)?.focus();
     },
   })));
   const states = useCommentStates(discussionId, look?.changes, review.comments);
@@ -84,6 +96,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
   const runnerId = useWorkspaceStore(state => state.workspace?.discussions.find(d => d.id === discussionId)?.runnerId);
   const runner = useWorkspaceStore(state => state.workspace?.runners?.find(r => r.id === runnerId));
   const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(i => i.discussionId === discussionId));
+  const commits = useImplementationCommits(discussionId, completion, implementation?.completion?.status === "merged");
   const changes = look?.changes;
   const head = isTurn ? undefined : changes && (changes.head?.slice(0, 7) ?? "no commit yet") +
     (changes.base ? ` · ${isStarted ? "compared with" : isResult ? "into" : "since"} ${nameBase(changes.base)}` : "");
@@ -100,6 +113,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
         {review.discussion.isClosed && <small>Closed</small>}
         <strong title={review.discussion.title}>{review.discussion.title}</strong>
       </div>
+      {review.isImplementation && <ReviewTabs id={tabsId} shown={tab} count={commits.status === "loaded" ? commits.commits.length : undefined} onShow={onTab} />}
       {review.repositories.length > 0 && (
         <Select
           label="Repository"
@@ -112,135 +126,134 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, wante
     </header>
   );
 
-  if (!navigation.isReady) return (
-    <div ref={root} className="review" aria-busy={loading}>
-      {header}
-      {loading && <p className="first-loading loading-line" role="status">Loading review…</p>}
+  const panel = (name: ReviewTab) => (review.isImplementation ? { role: "tabpanel", id: tabIds(tabsId, name).panel, "aria-labelledby": tabIds(tabsId, name).tab, hidden: name !== tab } : {});
+  const commitsPanel = review.isImplementation && (
+    <div className="review-page commits-tab" {...panel("commits")}>
+      <CommitsTab state={commits} projectId={review.repositories[0]?.projectId ?? ""} repositoryId={implementation?.repositoryId ?? ""} isRemote={runnerId !== undefined}
+        startName={implementation ? branchNameOf(implementation.baseRef) : ""} targetName={branchNameOf(preview?.target.ref ?? implementation?.targetRef ?? implementation?.baseRef ?? "")} />
     </div>
   );
 
   return (
-    <div ref={root} className="review">
+    <div ref={root} className="review" aria-busy={navigation.isReady ? undefined : loading}>
       {header}
-      {runnerId && implementation?.branch && !isTurn && <LocalSnapshot key={discussionId} discussionId={discussionId}
-        runner={runner?.name ?? "Remote runner"} branch={implementation.branch}
-        count={preview?.uncommitted?.count} merged={implementation.completion?.status === "merged"}
-        disabled={isStopped || !!implementation.completion || review.discussion.isClosed} />}
-      {head && !preview && <span className="head">{changes?.branch ?? "no branch"} · {head}</span>}
-      {preview && <CompletionBar discussionId={discussionId} head={head} preview={preview} source={source} disabled={isStopped} onSource={navigation.chooseSource} onReport={setReport} onChanged={completion.lookNow} />}
-      <span className="report" role="status">
-        {isStopped ? "Octave stopped working. Quit and start it again." : report || (draftCount > 0 ? `${draftCount} ${draftCount === 1 ? "comment" : "comments"} in the draft` : "")}
-      </span>
-      {repository && turns.length > 0 && <TurnScope turns={turns} shownId={shownTurnId} files={changes && changes.files.length + changes.omitted} lines={changes?.lines} onTurn={onTurn} />}
-      {!repository ? (
-        review.repositories.length === 0 ? (
-          <Message title="No repository in this project">Add one in the settings of the project. Discussions work without it.</Message>
-        ) : (
-          <Message title="Choose a repository">Each review looks at one of them.</Message>
-        )
-      ) : look?.problem && !shown?.file ? (
-        <Message title="This repository cannot be read">
-          {repositoryProblems[look.problem]} <code>{repository.path}</code>
-          <button className="outline" onClick={navigation.lookNow}>
-            Try again
-          </button>
-        </Message>
-      ) : look && files.length === 0 && !shown?.file ? (
-        <Message title="No changes">{isTurn ? (turn?.state === "working" ? "This turn has not changed a file yet. This page looks again by itself." : "This turn left all files as they were at its start.") : <>{isResult ? "The files of the destination stay" : "The working tree is"} like {look.changes?.base ? nameBase(look.changes.base) : look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</>}</Message>
-      ) : (
+      {navigation.isReady ? (
         <>
-          <div className="toolbar">
-            <button className="quiet files-button" aria-expanded={navigation.isTreeOpen} onClick={navigation.toggleTree}>
-              <Icon name="panel" /> Files{changes && ` · ${changeCount}`}
-            </button>
-            <div className="views" role="group" aria-label="View">
-              {reviewViews.map((view) => (
-                <button key={view} data-view={view} aria-pressed={view === navigation.view} aria-keyshortcuts="D Shift+D" title="D for the next view, Shift+D for the one before" onClick={() => navigation.showView(view)}>
-                  {viewNames[view]}
+          {runnerId && implementation?.branch && !isTurn && <LocalSnapshot key={discussionId} discussionId={discussionId}
+            runner={runner?.name ?? "Remote runner"} branch={implementation.branch}
+            count={preview?.uncommitted?.count} merged={implementation.completion?.status === "merged"}
+            disabled={isStopped || !!implementation.completion || review.discussion.isClosed} />}
+          {head && !preview && <span className="head">{changes?.branch ?? "no branch"} · {head}</span>}
+          {preview && <CompletionBar discussionId={discussionId} head={head} preview={preview} source={source} disabled={isStopped} onSource={navigation.chooseSource} onReport={setReport} onChanged={completion.lookNow} />}
+          <span className="report" role="status">
+            {isStopped ? "Octave stopped working. Quit and start it again." : report || (draftCount > 0 ? `${draftCount} ${draftCount === 1 ? "comment" : "comments"} in the draft` : "")}
+          </span>
+          <div className="review-page" {...panel("changes")}>
+            {repository && turns.length > 0 && <TurnScope turns={turns} shownId={shownTurnId} files={changes && changes.files.length + changes.omitted} lines={changes?.lines} onTurn={onTurn} />}
+            {!repository ? (
+              review.repositories.length === 0 ? (
+                <Message title="No repository in this project">Add one in the settings of the project. Discussions work without it.</Message>
+              ) : (
+                <Message title="Choose a repository">Each review looks at one of them.</Message>
+              )
+            ) : look?.problem && !shown?.file ? (
+              <Message title="This repository cannot be read">
+                {repositoryProblems[look.problem]} <code>{repository.path}</code>
+                <button className="outline" onClick={navigation.lookNow}>
+                  Try again
                 </button>
-              ))}
-            </div>
-            <kbd aria-hidden title="D for the next view, Shift+D for the one before">
-              D
-            </kbd>
-            <span className="progress" role="status" title={isResult || !changes ? undefined : `${viewedCount}/${changeCount} viewed`}>
-              {changes && !isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
-            </span>
-          </div>
-          <div className={`workspace tree-split ${loading ? "loading-line" : ""}`} aria-busy={loading}>
-            <TreePanel isOpen={navigation.isTreeOpen} width={treeWidth} limits={reviewTreeWidths} isOver={narrow} onWidth={(next) => window.octave.review.saveTreeWidth(next)}>
-              <ChangedFiles
-                root={navigation.rootFolder}
-                path={path}
-                onOpen={navigation.openFile}
-                stalePath={navigation.stalePath}
-                onViewed={isResult ? undefined : (file, isViewed) => navigation.markViewed(file, isViewed, async () => {
-                  const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed, shownTurnId).catch(() => undefined);
-                  if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
-                })}
-              />
-              {look?.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
-            </TreePanel>
-            {loading && (
-              <div className="review-loading">
-                {path && <strong title={path}>{path}</strong>}
-                <p role="status">{look ? "Loading diff…" : "Finding changed files…"}</p>
-              </div>
-            )}
-            {shown && look && (
-              <OpenFile
-                key={`${shown.key} ${shown.path}`}
-                shown={shown}
-                view={navigation.view}
-                comparedWith={comparedWith}
-                problem={look.problem && repositoryProblems[look.problem]}
-                outdated={outdated}
-                comments={comments.filter((comment) => comment.path === shown.path || (comment.side === "original" && comment.path === shown.file?.oldPath))}
-                states={states}
-                notes={notes}
-                onRefresh={navigation.refresh}
-                onSelect={(file, { side, start, end }, excerpt) => {
-                  if (isTurn) return setReport("Comments belong to all changes. Choose them above first.");
-                  if (isResult) return setReport(isStarted ? "This work was merged, so it takes no comments any more." : "Comments belong to the changes since launch. Switch to them first.");
-                  if (excerpt.length > maxExcerptLength) return setReport("Too many lines for one comment. Mark fewer.");
-                  setReport("");
-                  const existing = comments.find((comment) => comment.side === side && comment.start === start && comment.end === end && comment.revision.version === file[side].version && comment.path === pathOn(file, side));
-                  return notes.start(
-                    existing ?? {
-                      id: `code-comment-${crypto.randomUUID()}`,
-                      discussionId,
-                      repositoryId: repository.id,
-                      repositoryName: repository.name,
-                      path: pathOn(file, side),
-                      side,
-                      start,
-                      end,
-                      excerpt,
-                      revision: { head: file.head, version: file[side].version!, ...(file.base !== null && { base: file.base }) },
-                      text: "",
-                      isAdded: false,
-                    },
-                  );
-                }}
-              />
+              </Message>
+            ) : look && files.length === 0 && !shown?.file ? (
+              <Message title="No changes">{isTurn ? (turn?.state === "working" ? "This turn has not changed a file yet. This page looks again by itself." : "This turn left all files as they were at its start.") : <>{isResult ? "The files of the destination stay" : "The working tree is"} like {look.changes?.base ? nameBase(look.changes.base) : look.changes?.head ? "HEAD" : "an empty repository"}. This page looks again by itself.</>}</Message>
+            ) : (
+              <>
+                <div className="toolbar">
+                  <button className="quiet files-button" aria-expanded={navigation.isTreeOpen} onClick={navigation.toggleTree}>
+                    <Icon name="panel" /> Files{changes && ` · ${changeCount}`}
+                  </button>
+                  <div className="views" role="group" aria-label="View">
+                    {reviewViews.map((view) => (
+                      <button key={view} data-view={view} aria-pressed={view === navigation.view} aria-keyshortcuts="D Shift+D" title="D for the next view, Shift+D for the one before" onClick={() => navigation.showView(view)}>
+                        {viewNames[view]}
+                      </button>
+                    ))}
+                  </div>
+                  <kbd aria-hidden title="D for the next view, Shift+D for the one before">
+                    D
+                  </kbd>
+                  <span className="progress" role="status" title={isResult || !changes ? undefined : `${viewedCount}/${changeCount} viewed`}>
+                    {changes && !isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
+                  </span>
+                </div>
+                <div className={`workspace tree-split ${loading ? "loading-line" : ""}`} aria-busy={loading}>
+                  <TreePanel isOpen={navigation.isTreeOpen} width={treeWidth} limits={reviewTreeWidths} isOver={narrow} onWidth={(next) => window.octave.review.saveTreeWidth(next)}>
+                    <ChangedFiles
+                      root={navigation.rootFolder}
+                      path={path}
+                      onOpen={navigation.openFile}
+                      stalePath={navigation.stalePath}
+                      onViewed={isResult ? undefined : (file, isViewed) => navigation.markViewed(file, isViewed, async () => {
+                        const result = await window.octave.review.markViewed(discussionId, repository.id, file.path, file.version, isViewed, shownTurnId).catch(() => undefined);
+                        if (result?.status !== "accepted") return setReport("That was not saved. Try again.");
+                      })}
+                    />
+                    {look?.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
+                  </TreePanel>
+                  {loading && (
+                    <div className="review-loading">
+                      {path && <strong title={path}>{path}</strong>}
+                      <p role="status">{look ? "Loading diff…" : "Finding changed files…"}</p>
+                    </div>
+                  )}
+                  {shown && look && (
+                    <OpenFile
+                      key={`${shown.key} ${shown.path}`}
+                      shown={shown}
+                      view={navigation.view}
+                      comparedWith={comparedWith}
+                      problem={look.problem && repositoryProblems[look.problem]}
+                      outdated={outdated}
+                      comments={comments.filter((comment) => comment.path === shown.path || (comment.side === "original" && comment.path === shown.file?.oldPath))}
+                      states={states}
+                      notes={notes}
+                      onRefresh={navigation.refresh}
+                      onSelect={(file, { side, start, end }, excerpt) => {
+                        if (isTurn) return setReport("Comments belong to all changes. Choose them above first.");
+                        if (isResult) return setReport(isStarted ? "This work was merged, so it takes no comments any more." : "Comments belong to the changes since launch. Switch to them first.");
+                        if (excerpt.length > maxExcerptLength) return setReport("Too many lines for one comment. Mark fewer.");
+                        setReport("");
+                        const existing = comments.find((comment) => comment.side === side && comment.start === start && comment.end === end && comment.revision.version === file[side].version && comment.path === pathOn(file, side));
+                        return notes.start(
+                          existing ?? {
+                            id: `code-comment-${crypto.randomUUID()}`,
+                            discussionId,
+                            repositoryId: repository.id,
+                            repositoryName: repository.name,
+                            path: pathOn(file, side),
+                            side,
+                            start,
+                            end,
+                            excerpt,
+                            revision: { head: file.head, version: file[side].version!, ...(file.base !== null && { base: file.base }) },
+                            text: "",
+                            isAdded: false,
+                          },
+                        );
+                      }}
+                    />
+                  )}
+                </div>
+              </>
             )}
           </div>
         </>
-      )}
+      ) : isChanges && loading && <p className="first-loading loading-line" role="status">Loading review…</p>}
+      {commitsPanel}
     </div>
   );
 }
 
 const pathOn = (file: ReviewFile, side: "original" | "current") => (side === "original" ? (file.oldPath ?? file.path) : file.path);
-
-function Message({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <main className="message">
-      <h1>{title}</h1>
-      <p>{children}</p>
-    </main>
-  );
-}
 
 /** Only as long as it has to be to tell two of them apart. */
 function nameRepository({ id, name, path, projectName }: ReviewState["repositories"][number], all: ReviewState["repositories"]) {

@@ -2,6 +2,8 @@ import type { SkillId } from "@octave/agent-acp/instructions";
 import { useState } from "react";
 
 type TogglePane = "terminal" | "ideas" | "studio" | "review" | "knowledge" | "brief" | "scope";
+/** The commits are looked at rarely, so a review opens on the changes. */
+export type ReviewTab = "changes" | "commits";
 export type ImageTarget = { entryId: string | undefined; attachmentId?: string };
 /** What one chip beneath a reply stands for. */
 export interface ReplySource {
@@ -35,6 +37,8 @@ export function useDiscussionPanes() {
   /** The turn that a review is about. Without one, that is the whole implementation. */
   const [turns, setTurns] = useState<Readonly<Record<string, string | undefined>>>({});
   const setTurn = (discussionId: string, runId: string | undefined) => setTurns((current) => ({ ...current, [discussionId]: runId }));
+  const [reviewTabs, setReviewTabs] = useState<Readonly<Record<string, ReviewTab>>>({});
+  const setReviewTab = (discussionId: string, tab: ReviewTab) => setReviewTabs((current) => ({ ...current, [discussionId]: tab }));
   // Only the latest jump is pending, even when the discussion changes.
   const [jump, setJump] = useState<{ discussionId: string; id: string }>();
   const opened = (before: OpenPane | undefined, pane: Pane): OpenPane => ({ ...pane, ...(before && !before.isLeaving && { isSwitch: true }) });
@@ -48,7 +52,10 @@ export function useDiscussionPanes() {
     toggle(discussionId: string, type: TogglePane, source?: "shortcut" | "button") {
       if (type === "review") {
         setJump(undefined);
-        if (shown(discussionId)?.type !== "review") setTurn(discussionId, undefined);
+        if (shown(discussionId)?.type !== "review") {
+          setTurn(discussionId, undefined);
+          setReviewTab(discussionId, "changes");
+        }
       }
       setOpen((current) => {
         const before = current[discussionId];
@@ -70,13 +77,17 @@ export function useDiscussionPanes() {
       setJump({ discussionId, id });
       // Comments belong to all changes.
       setTurn(discussionId, undefined);
+      setReviewTab(discussionId, "changes");
       show(discussionId, { type: "review" });
     },
     turnOf: (discussionId: string) => turns[discussionId],
     setTurn,
+    reviewTabOf: (discussionId: string): ReviewTab => reviewTabs[discussionId] ?? "changes",
+    setReviewTab,
     showTurn(discussionId: string, runId: string) {
       setJump(undefined);
       setTurn(discussionId, runId);
+      setReviewTab(discussionId, "changes");
       if (shown(discussionId)?.type !== "review") show(discussionId, { type: "review" });
     },
     sourceOf(discussionId: string) {

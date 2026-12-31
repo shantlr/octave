@@ -18,24 +18,34 @@ const y = (row: number) => (row + 0.5) * rowHeight;
 type Part = "traced" | "merged" | "muted";
 type Trace = { color: string; partOf: (hash: string) => Part };
 
-interface Props {
-  commits: Commit[];
-  /** Those whose names are shown. */
-  branches: CommitBranch[];
-  /** The branch that the list is restricted to. */
-  center: string | undefined;
-  now: number;
-  selected: string | undefined;
+/** The names of the branches, and what they do. */
+interface Names {
   /** The highlighted branch. */
   traced: CommitBranch | undefined;
-  onSelect: (hash: string) => void;
   onTrace: (ref: string | null) => void;
   /** What the arrows of a branch open. */
   describeUpstream: (branch: CommitBranch) => ReactNode;
   showsRemotes: boolean;
 }
 
-export function CommitGraph({ commits, branches, center, now, selected, traced, onSelect, onTrace, describeUpstream, showsRemotes }: Props) {
+interface Props {
+  commits: Commit[];
+  /** Below the commits, the one that they started from. It cannot be selected. */
+  start?: { commit: Commit; label: string };
+  /** Those that the lanes and colors are for. */
+  branches: CommitBranch[];
+  /** The branch that the list is restricted to. */
+  center: string | undefined;
+  now: number;
+  selected: string | undefined;
+  onSelect: (hash: string) => void;
+  /** Without them, no commit has a name. */
+  names?: Names;
+}
+
+export function CommitGraph({ commits: listed, start, branches, center, now, selected, onSelect, names }: Props) {
+  const commits = useMemo(() => (start ? [...listed, start.commit] : listed), [listed, start]);
+  const traced = names?.traced;
   const layout = useMemo(() => layoutGraph(commits, branches, center), [commits, branches, center]);
   const tip = traced?.tip;
   const trace = useMemo<Trace | undefined>(() => {
@@ -51,7 +61,8 @@ export function CommitGraph({ commits, branches, center, now, selected, traced, 
     const { direct, reached } = traceBranch(commits, home);
     return new Set([...reached].filter((hash) => !direct.has(hash)));
   }, [commits, home, trace]);
-  const labels = useMemo(() => Map.groupBy(branches, (branch) => branch.tip), [branches]);
+  const hasNames = names !== undefined;
+  const labels = useMemo(() => Map.groupBy(hasNames ? branches : [], (branch) => branch.tip), [branches, hasNames]);
   const { width } = measure(layout.lanes);
 
   return (
@@ -62,34 +73,43 @@ export function CommitGraph({ commits, branches, center, now, selected, traced, 
         if (event.key !== "Escape" || !traced || event.currentTarget.querySelector(":popover-open")) return;
         event.preventDefault();
         event.stopPropagation();
-        onTrace(null);
+        names!.onTrace(null);
       }}
     >
-      <Lines layout={layout} rows={commits.length} trace={trace} settled={settled} commits={commits} />
+      <Lines layout={layout} rows={commits.length} trace={trace} settled={settled} commits={commits} start={start?.commit.hash} />
       <ol aria-label="Commits">
-        {commits.map((commit) => (
+        {listed.map((commit) => (
           <li
             key={commit.hash}
             className={`commit-row ${trace?.partOf(commit.hash) ?? (settled.has(commit.hash) ? "settled" : "")}`}
             data-selected={commit.hash === selected || undefined}
             style={{ "--c": layout.nodes.get(commit.hash)!.color } as CSSProperties}
           >
-            {labels.has(commit.hash) && <Labels branches={labels.get(commit.hash)!} traced={traced?.ref} showsRemotes={showsRemotes} onTrace={onTrace} describeUpstream={describeUpstream} />}
-            {showsRemotes && commit.isRemoteOnly && labels.has(commit.hash) && <span className="state">Remote only</span>}
+            {names && labels.has(commit.hash) && <Labels {...names} branches={labels.get(commit.hash)!} traced={traced?.ref} />}
+            {names?.showsRemotes && commit.isRemoteOnly && labels.has(commit.hash) && <span className="state">Remote only</span>}
             <button type="button" className="subject" aria-pressed={commit.hash === selected} title={commit.subject} onClick={() => onSelect(commit.hash)}>{commit.subject || "No message"}</button>
-            <code>{commit.shortHash}</code>
-            <time dateTime={new Date(commit.at).toISOString()} title={exactTime(commit.at)}>{shortAge(commit.at, now)}</time>
+            <Origin commit={commit} now={now} />
           </li>
         ))}
+        {start && <li className="commit-row start"><span>{start.label}</span><Origin commit={start.commit} now={now} /></li>}
       </ol>
     </div>
+  );
+}
+
+function Origin({ commit: { shortHash, at }, now }: { commit: Commit; now: number }) {
+  return (
+    <>
+      <code>{shortHash}</code>
+      <time dateTime={new Date(at).toISOString()} title={exactTime(at)}>{shortAge(at, now)}</time>
+    </>
   );
 }
 
 /** More names than this at one commit wait behind a button. */
 const maxLabels = 2;
 
-type LabelProps = Pick<Props, "showsRemotes" | "onTrace" | "describeUpstream"> & { traced: string | undefined };
+type LabelProps = Omit<Names, "traced"> & { traced: string | undefined };
 
 function Labels({ branches, traced, ...props }: LabelProps & { branches: CommitBranch[] }) {
   const id = useId();
@@ -136,9 +156,10 @@ const order: Record<Part, number> = { muted: 0, merged: 1, traced: 2 };
 const soft = (color: string) => `color-mix(in srgb, ${color} 54%, white)`;
 const settledColor = (color: string) => `color-mix(in srgb, ${color} 70%, white)`;
 const mutedLine = "#e7e8ef";
+const startColor = "#a6a9bd";
 const none: ReadonlySet<string> = new Set();
 
-const Lines = memo(function Lines({ layout, rows, trace, settled, commits }: { layout: GraphLayout; rows: number; trace: Trace | undefined; settled: ReadonlySet<string>; commits: Commit[] }) {
+const Lines = memo(function Lines({ layout, rows, trace, settled, commits, start }: { layout: GraphLayout; rows: number; trace: Trace | undefined; settled: ReadonlySet<string>; commits: Commit[]; start: string | undefined }) {
   const id = useId();
   const { x, width } = measure(layout.lanes);
   // A line into the highlighted branch is part of what was merged.
@@ -174,7 +195,7 @@ const Lines = memo(function Lines({ layout, rows, trace, settled, commits }: { l
       {commits.map(({ hash }, row) => {
         const { lane, color } = layout.nodes.get(hash)!;
         const part = trace?.partOf(hash);
-        return <circle key={hash} cx={x(lane)} cy={y(row)} r={part === "traced" ? 6 : 5} fill={part === "traced" ? trace!.color : part === "merged" ? soft(color) : part === "muted" ? "#dcdfea" : settled.has(hash) ? settledColor(color) : color} stroke="white" strokeWidth="2" />;
+        return <circle key={hash} cx={x(lane)} cy={y(row)} r={part === "traced" ? 6 : 5} fill={hash === start ? startColor : part === "traced" ? trace!.color : part === "merged" ? soft(color) : part === "muted" ? "#dcdfea" : settled.has(hash) ? settledColor(color) : color} stroke="white" strokeWidth="2" />;
       })}
     </svg>
   );

@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
-import type { Commit, CommitBranch, CommitFiles, CommitHistory, CommitQuery } from "@octave/contracts";
-import { git, gitPaths, gitText } from "../review/git.ts";
+import { maxCommits, type Commit, type CommitBranch, type CommitFiles, type CommitHistory, type CommitQuery, type ImplementationCommits } from "@octave/contracts";
+import { git, gitPaths, gitText, RepositoryError } from "../review/git.ts";
 
 const maxFiles = 200;
 const heads = "refs/heads/";
@@ -16,6 +16,17 @@ export async function readHistory(root: string, { ref, hidesRemotes, limit }: Co
   const [found, remoteOnly] = await Promise.all([readCommits(root, tips, limit + 1, signal), hidesRemotes ? new Set<string>() : readRemoteOnly(root, branches, signal)]);
   const commits = found.slice(0, limit).map((commit) => ({ ...commit, isRemoteOnly: remoteOnly.has(commit.hash) }));
   return { branches, commits, hasMore: found.length > limit, hasRemote };
+}
+
+/** What `source` has that neither `start` nor `target` has. A merge of the destination stays, without the commits that it brought in. */
+export async function readRange(root: string, { start, source, target }: { start: string; source: string; target: string | null }, signal: AbortSignal): Promise<ImplementationCommits> {
+  const [commits, [first]] = await Promise.all([
+    readCommits(root, [source, `^${start}`, ...(target === null ? [] : [`^${target}`])], maxCommits, signal),
+    readCommits(root, [start], 1, signal),
+  ]);
+  if (!first) throw new RepositoryError("failed");
+  const own = (commit: Omit<Commit, "isRemoteOnly">) => ({ ...commit, isRemoteOnly: false });
+  return { commits: commits.map(own), start: own(first) };
 }
 
 async function readBranches(root: string, signal: AbortSignal): Promise<CommitBranch[]> {
@@ -56,6 +67,7 @@ async function readHasRemote(root: string, signal: AbortSignal) {
 
 const fields = ["%H", "%h", "%P", "%p", "%an", "%ct", "%s"];
 
+/** With `^` before it, a tip takes away what it reaches. */
 async function readCommits(root: string, tips: string[], limit: number, signal: AbortSignal) {
   // Without a tip, Git would start from the checkout.
   if (tips.length === 0) return [];

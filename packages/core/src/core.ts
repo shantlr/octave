@@ -265,7 +265,7 @@ export class Core {
       captured: (turn) => this.#squashMessages.captured(turn),
     });
     this.review = new Review(this.#store, (work) => this.#accept(work), (discussionId) => this.resolveImplementationWorkspace(discussionId), options.projectsFolder, this.#turns, options.discussionRunners);
-    this.commits = new Commits((projectId) => this.#store.review.repositories(projectId));
+    this.commits = new Commits((projectId) => this.#store.review.repositories(projectId), (discussionId) => this.#store.implementations.findByDiscussion(discussionId));
     this.#steers = new Steers({ store: this.#store, record: options.record, change: (work) => this.#change(work), startRun: (link, steer, sequence) => this.#startFollowUp(link, steer, sequence) });
     this.#links = new RunLinks({
       store: this.#store,

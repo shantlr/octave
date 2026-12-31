@@ -14,7 +14,7 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 function open(path: string) {
-  const commits = new Commits((projectId) => (projectId === "p" ? [{ id: "r", projectId, path, name: "app" } as ProjectRepository] : []));
+  const commits = new Commits((projectId) => (projectId === "p" ? [{ id: "r", projectId, path, name: "app" } as ProjectRepository] : []), () => undefined);
   const place = { projectId: "p", repositoryId: "r" };
   return {
     commits,

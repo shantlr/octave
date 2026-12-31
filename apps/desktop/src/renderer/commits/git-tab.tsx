@@ -1,23 +1,18 @@
 import { Checkbox } from "../controls.tsx";
-import { commitDetailsWidths, type Commit, type CommitBranch, type ProjectRepository } from "@octave/contracts";
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from "react";
+import type { CommitBranch, ProjectRepository } from "@octave/contracts";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RepositoryChoice } from "../repository-choice.tsx";
-import { ResizeHandle } from "../resize-handle.tsx";
 import { repositoryProblems } from "../review/review-text.ts";
 import { BranchActions } from "./branch-actions.tsx";
 import { BranchFilter } from "./branch-filter.tsx";
-import { CommitDetails } from "./commit-details.tsx";
 import { CommitGraph } from "./commit-graph.tsx";
 import { agoText } from "./commit-text.ts";
+import { DetailsPane, type DetailsSize } from "./details-pane.tsx";
+import { useCommitSelection } from "./use-commit-selection.ts";
 import { useCommits } from "./use-commits.ts";
+import { useNow } from "./use-now.ts";
 import "./commits.css";
-
-interface DetailsSize {
-  /** The one that the person chose, for all projects. */
-  detailsWidth: number | null;
-  onDetailsWidth: (width: number) => Promise<unknown>;
-}
 
 interface GitTabProps extends DetailsSize {
   projectId: string;
@@ -62,24 +57,13 @@ function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes
   const { history, shownRef, loadedAt, problem, ref, isFetching, fetchFailed, isLoadingMore, choose, loadMore, fetch, refresh } = useCommits(projectId, repositoryId, hidesRemotes);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
-  const [selected, setSelected] = useState<string>();
   const [trace, setTrace] = useState<string | null>(null);
   const now = useNow(loadedAt);
   const box = useRef<HTMLDivElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const { list, commit, select, close } = useCommitSelection(history?.commits);
   const end = useRef<HTMLParagraphElement>(null);
   const all = history?.branches ?? noBranches;
   const branches = useMemo(() => all.filter(({ isRemote }) => !isRemote || !hidesRemotes), [all, hidesRemotes]);
-  // The details stay open until they are closed. When their commit leaves the list, they show the first one.
-  const commit = selected === undefined ? undefined : history?.commits.find(({ hash }) => hash === selected) ?? history?.commits[0];
-  useEffect(() => {
-    if (commit && commit.hash !== selected) setSelected(commit.hash);
-  }, [commit, selected]);
-  const isOpen = commit !== undefined;
-  // Below the list, the details can cover the row that opened them.
-  useLayoutEffect(() => {
-    if (isOpen) list.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
-  }, [isOpen]);
   useLayoutEffect(() => {
     list.current?.scrollTo(0, 0);
   }, [shownRef]);
@@ -95,16 +79,10 @@ function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes
     return () => observer.disconnect();
   }, [history]);
 
-  const close = () => {
-    const row = list.current?.querySelector<HTMLElement>("[data-selected] .subject");
-    setSelected(undefined);
-    row?.focus({ preventScroll: true });
-  };
-
   const filter = (branch: CommitBranch | null) => {
     setTrace(null);
     choose(branch?.ref ?? null);
-    if (branch && isOpen) setSelected(branch.tip);
+    if (branch && commit) select(branch.tip);
   };
   const hideRemotes = (hides: boolean) => {
     onHideRemotes(hides);
@@ -131,7 +109,7 @@ function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes
       )}
       {notice && <div className="push-notice" role="status">{notice}</div>}
       {!history ? !problem && <div className="commit-box"><p className="none">Loading…</p></div> : history.commits.length === 0 ? <div className="commit-box"><p className="none">No commits yet.</p></div> : (
-        <div className="commit-box" ref={box} data-open={isOpen || undefined}>
+        <div className="commit-box" ref={box} data-open={commit !== undefined || undefined}>
           <div className="commit-list" ref={list}>
             <CommitGraph
               commits={history.commits}
@@ -139,17 +117,19 @@ function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes
               center={shownRef ?? undefined}
               now={now}
               selected={commit?.hash}
-              traced={branches.find((branch) => branch.ref === trace)}
-              onSelect={setSelected}
-              onTrace={setTrace}
-              showsRemotes={!hidesRemotes}
-              describeUpstream={({ name, upstream }) => (
-                <>
-                  <b>{name} compared with {upstream!.name}</b>
-                  <p>{upstream!.ahead} ahead, {upstream!.behind} behind</p>
-                  <small>{lastFetch ?? `Checking ${upstream!.name}…`}</small>
-                </>
-              )}
+              onSelect={select}
+              names={{
+                traced: branches.find((branch) => branch.ref === trace),
+                onTrace: setTrace,
+                showsRemotes: !hidesRemotes,
+                describeUpstream: ({ name, upstream }) => (
+                  <>
+                    <b>{name} compared with {upstream!.name}</b>
+                    <p>{upstream!.ahead} ahead, {upstream!.behind} behind</p>
+                    <small>{lastFetch ?? `Checking ${upstream!.name}…`}</small>
+                  </>
+                ),
+              }}
             />
             <p className="history-end" role="status" ref={end}>{isLoadingMore ? "Loading older commits…" : history.hasMore ? "" : "Beginning of history"}</p>
           </div>
@@ -162,49 +142,4 @@ function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes
       )}
     </>
   );
-}
-
-/** What the list keeps, with the divider. The styles keep to the same numbers. */
-const besideDetails = 401;
-const aboveDetails = 111;
-const heights = { min: 100, max: 1200 };
-
-/** Beside the list, or below it in a narrow window. Only the styles decide that, so there is a divider for each. */
-function DetailsPane({ actions, box, detailsWidth, onDetailsWidth, commit, ...rest }: DetailsSize & { actions: React.ReactNode; box: RefObject<HTMLDivElement | null>; commit: Commit } & ComponentProps<typeof CommitDetails>) {
-  const pane = useRef<HTMLElement>(null);
-  const id = useId();
-  // The commits are on screen before one of them can be selected.
-  const [standard] = useState(() => {
-    const { clientWidth, clientHeight } = box.current!;
-    return { width: Math.round(Math.max(commitDetailsWidths.min, Math.min(370, clientWidth * 0.28))), height: Math.round(Math.max(heights.min, clientHeight * 0.44)) };
-  });
-  const width = useRef(detailsWidth ?? standard.width);
-  const height = useRef(standard.height);
-  // The divider changes them from here on, without a render.
-  useLayoutEffect(() => {
-    box.current!.style.setProperty("--details-width", `${width.current}px`);
-    box.current!.style.setProperty("--details-height", `${height.current}px`);
-  }, [box]);
-  useLayoutEffect(() => {
-    pane.current!.scrollTo(0, 0);
-  }, [commit.hash]);
-  const shared = { className: "divider", label: "Resize commit details", describe: (size: number) => `${size} pixels`, "aria-controls": id, title: "Drag to resize · Double-click to reset", pane: box };
-  return (
-    <>
-      <ResizeHandle {...shared} width={width} property="--details-width" limits={commitDetailsWidths} side="right" room={() => box.current!.clientWidth - besideDetails} reset={standard.width} save={onDetailsWidth} />
-      <ResizeHandle {...shared} width={height} property="--details-height" limits={heights} side="below" room={() => box.current!.clientHeight - aboveDetails} reset={standard.height} />
-      <aside ref={pane} id={id} aria-label="Commit details">{actions}<CommitDetails commit={commit} {...rest} /></aside>
-    </>
-  );
-}
-
-/** Ages go on while the page is open. */
-function useNow(since: number | undefined) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, [since]);
-  return now;
 }

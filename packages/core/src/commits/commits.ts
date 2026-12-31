@@ -3,7 +3,7 @@ import type { CommitsCommand, CommitsResults, ProjectRepository } from "@octave/
 import { git, gitText, RepositoryError, verifyRepository } from "../review/git.ts";
 import { disabledHooks } from "../worktrees/git.ts";
 import { pushBranch } from "./push.ts";
-import { fetchRecord, readFiles, readHistory } from "./read.ts";
+import { fetchRecord, readFiles, readHistory, readRange } from "./read.ts";
 
 const fetchTimeout = 5 * 60_000;
 
@@ -14,20 +14,26 @@ function networkVariables() {
   return { ...Object.fromEntries(inherited), GIT_ASKPASS: "false", SSH_ASKPASS: "false", SSH_ASKPASS_REQUIRE: "force", GCM_INTERACTIVE: "never" } as Record<string, string>;
 }
 
+/** Where an implementation belongs, and the commit that it started from. */
+type FindImplementation = (discussionId: string) => { repositoryPath: string; base: string } | undefined;
+
 /** The commits of the repositories of a project. Reads history, fetches and sends reviewed branches. */
 export class Commits {
   readonly #repositories: (projectId: string) => ProjectRepository[];
+  readonly #implementation: FindImplementation;
   readonly #stop = new AbortController();
   /** Opening the page twice asks the remote once. */
   readonly #fetching = new Map<string, Promise<CommitsResults["commits.fetch"]>>();
   readonly #sending = new Set<string>();
   readonly #fetchedAt = new Map<string, number>();
 
-  constructor(repositories: (projectId: string) => ProjectRepository[]) {
+  constructor(repositories: (projectId: string) => ProjectRepository[], implementation: FindImplementation) {
     this.#repositories = repositories;
+    this.#implementation = implementation;
   }
 
   async handle(command: CommitsCommand): Promise<CommitsResults[CommitsCommand["type"]]> {
+    if (command.type === "commits.implementation") return this.#readImplementation(command);
     const repository = this.#repositories(command.projectId).find(({ id }) => id === command.repositoryId);
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
     const { path } = repository;
@@ -48,6 +54,20 @@ export class Commits {
       if (!history) return { status: "rejected", reason: "unknown-branch" };
       const recorded = (await fetchRecord(path, this.#stop.signal))?.at ?? 0;
       return { status: "loaded", history: { ...history, fetchedAt: Math.max(recorded, this.#fetchedAt.get(path) ?? 0) || null } };
+    } catch (error) {
+      if (error instanceof RepositoryError) return { status: "rejected", reason: error.reason };
+      throw error;
+    }
+  }
+
+  /** Its worktree and its branch can be on another machine or gone. Only the objects have to be here. */
+  async #readImplementation({ discussionId, source, target }: Extract<CommitsCommand, { type: "commits.implementation" }>): Promise<CommitsResults["commits.implementation"]> {
+    const implementation = this.#implementation(discussionId);
+    if (!implementation) return { status: "rejected", reason: "unknown-implementation" };
+    const { repositoryPath, base } = implementation;
+    try {
+      await verifyRepository(repositoryPath, this.#stop.signal);
+      return { status: "loaded", ...(await readRange(repositoryPath, { start: base, source, target }, this.#stop.signal)) };
     } catch (error) {
       if (error instanceof RepositoryError) return { status: "rejected", reason: error.reason };
       throw error;

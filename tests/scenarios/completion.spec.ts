@@ -2369,3 +2369,191 @@ test("each repository keeps its own merge method, and edits without a commit joi
   await expect.poll(() => existsSync(folder)).toBe(false);
   await octave.quit();
 });
+
+const reviewTab = (page: Page, name: "Changes" | "Commits") => page.getByRole("tablist", { name: "Review" }).getByRole("tab", { name });
+const commitSubjects = (page: Page) => page.locator(".commit-row .subject");
+const commitDetails = (page: Page) => page.getByRole("complementary", { name: "Commit details" });
+/** The review at the width of a mockup. */
+const setReviewWidth = (page: Page, width: number) => page.locator(".review-pane").evaluate((pane, size) => Object.assign(pane.style, { width: `${size}px`, minWidth: "0" }), width);
+
+test("the commits have a tab of their own, which leaves the changes as they were", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const root = createShop(lab);
+  const start = head(root).slice(0, 7);
+  const octave = await open(lab, agents, root);
+  await openQuickFix(octave, "Raise the price");
+  await startImplementation(octave.page);
+  const { folder } = await work(agents, "Raise the price", (checkout) => {
+    commit(checkout, { "src/price.ts": "export const price = 2;\n" }, "Raise the price");
+    commit(checkout, { "src/name.ts": "export const name = \"Store\";\n", "src/tax.ts": "export const tax = 1;\n" }, "Rename the shop");
+  });
+  await expect(octave.reply.last()).toHaveText("Done.");
+  // Main moves on, and the branch takes that in. The commit itself is no work of the branch.
+  commit(root, { "src/other.ts": "export {};\n" }, "Work on main");
+  git(folder, "merge", "--quiet", "--no-edit", "main");
+  const page = await openReview(octave);
+  const code = page.getByTestId("code");
+  const note = page.locator(".code-comment textarea");
+  const asked: string[] = await octave.app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    const types: string[] = [];
+    Object.assign(globalThis, { askedTypes: types });
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", (event, input) => {
+      types.push(input.type);
+      return original(event, input);
+    });
+    return types;
+  });
+  expect(asked).toEqual([]);
+
+  await test.step("it opens on the changes, with the number of commits beside them", async () => {
+    await expect(reviewTab(page, "Changes")).toHaveAttribute("aria-selected", "true");
+    await expect(reviewTab(page, "Commits")).toHaveText("Commits3");
+    await expect(code).toBeVisible();
+    await expect(commitSubjects(page).first()).toBeHidden();
+    await setReviewWidth(page, 800);
+    await octave.screenshot("commits-01-changes");
+  });
+
+  await test.step("the graph has the commits of the branch alone, and the details of a chosen one", async () => {
+    await tree(page).getByRole("button", { name: /^price/ }).click();
+    await code.locator(".line.new .number").last().click();
+    await note.fill("Why two?");
+    await reviewTab(page, "Commits").click();
+    await expect(commitSubjects(page)).toHaveText([/^Merge branch 'main'/, "Rename the shop", "Raise the price"]);
+    await expect(page.locator(".commit-row.start")).toHaveText(new RegExp(`^Started from main${start}`));
+    await expect(commitDetails(page)).toHaveCount(0);
+    await expect(code).toBeHidden();
+    await octave.screenshot("commits-02-list");
+    await commitSubjects(page).filter({ hasText: "Rename the shop" }).click();
+    for (const text of ["Rename the shop", git(folder, "rev-parse", "--short", "HEAD~1").trim(), "Test · just now", "src/name.ts", "src/tax.ts", git(folder, "rev-parse", "--short", "HEAD~2").trim()]) await expect(commitDetails(page)).toContainText(text);
+    for (const name of [/Push|Publish/, /^Fetch/, "Choose branch"]) await expect(page.getByRole("button", { name })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "Hide remotes" })).toHaveCount(0);
+    await octave.screenshot("commits-03-details");
+    // The views of the changes are out of sight, so their key does nothing.
+    await page.keyboard.press("d");
+  });
+
+  await test.step("a new commit arrives by itself, and the chosen one stays", async () => {
+    commit(folder, { "src/tax.ts": "export const tax = 2;\n" }, "Raise the tax");
+    await expect(commitSubjects(page)).toHaveText(["Raise the tax", /^Merge branch 'main'/, "Rename the shop", "Raise the price"]);
+    await expect(reviewTab(page, "Commits")).toHaveText("Commits4");
+    await expect(page.locator(".commit-row[data-selected]")).toContainText("Rename the shop");
+  });
+
+  await test.step("back on the changes, the file and the unfinished comment are still there", async () => {
+    await reviewTab(page, "Commits").press("ArrowLeft");
+    await expect(reviewTab(page, "Changes")).toBeFocused();
+    await expect(page.locator(".file-heading")).toContainText("src/price.ts");
+    await expect(button(page, "Unified")).toHaveAttribute("aria-pressed", "true");
+    await expect(note).toHaveValue("Why two?");
+    await reviewTab(page, "Commits").click();
+    await expect(commitDetails(page)).toContainText("Rename the shop");
+  });
+
+  await test.step("everything stays in reach at the smallest width", async () => {
+    await setReviewWidth(page, 510);
+    await octave.screenshot("commits-04-mockup-width");
+    for (const width of [360, 280]) {
+      await setReviewWidth(page, width);
+      for (const name of ["Changes", "Commits"] as const) {
+        await reviewTab(page, name).click();
+        await expect(reviewTab(page, name)).toBeInViewport({ ratio: 1 });
+        expect(await page.locator(".review header").evaluate((header) => header.scrollWidth <= header.clientWidth && header.getBoundingClientRect().height <= 48)).toBe(true);
+      }
+      await expect(commitDetails(page)).toBeInViewport();
+      expect(await page.locator(".commit-list").evaluate((list) => list.scrollWidth - list.clientWidth)).toBeLessThanOrEqual(0);
+      await octave.screenshot(`commits-05-width-${width}`);
+    }
+  });
+
+  await test.step("a turn chosen in the discussion shows its changes, and the next review starts there too", async () => {
+    await setReviewWidth(page, 510);
+    await page.locator(".turn-changes").first().click();
+    await expect(reviewTab(page, "Changes")).toHaveAttribute("aria-selected", "true");
+    await reviewTab(page, "Commits").click();
+    await page.locator(".turn-changes").first().click();
+    await expect(reviewTab(page, "Changes")).toHaveAttribute("aria-selected", "true");
+    await reviewTab(page, "Commits").click();
+    await button(page, "Close review").click();
+    await expect(page.locator(".review")).toHaveCount(0);
+    await openReview(octave);
+    await expect(reviewTab(page, "Changes")).toHaveAttribute("aria-selected", "true");
+  });
+
+  const types = await octave.app.evaluate(() => (globalThis as any).askedTypes as string[]);
+  expect(types).toContain("commits.implementation");
+  expect(types.filter((type) => type === "commits.fetch" || type === "commits.list" || type === "commits.push")).toEqual([]);
+  await octave.quit();
+});
+
+for (const method of ["merge", "squash"] as const) {
+  test(`the tab with the commits says why it is empty, before the first one and after a ${method}`, async ({ lab, agents }) => {
+    test.setTimeout(180_000);
+    const root = createShop(lab);
+    const octave = await open(lab, agents, root, method);
+    await openQuickFix(octave, "Raise the price");
+    await startImplementation(octave.page);
+    const { folder } = await work(agents, "Raise the price", () => {});
+    await expect(octave.reply.last()).toHaveText("Done.");
+    const page = await openReview(octave);
+    const tab = reviewTab(page, "Commits");
+    const panel = page.getByRole("tabpanel", { name: "Commits" });
+
+    await test.step("no commits, and commits that cannot be read", async () => {
+      await tab.click();
+      await expect(tab).toHaveText("Commits0");
+      await expect(panel.getByRole("heading")).toHaveText("No commits yet");
+      await octave.screenshot(`commits-06-none-${method}`);
+      const gate = await holdAnswers(octave);
+      await gate.set([], ["commits.implementation"]);
+      commit(folder, { "src/price.ts": "export const price = 2;\n" }, "Raise the price");
+      await expect(panel.getByRole("heading")).toHaveText("The commits cannot be read");
+      await expect(tab).toHaveText("Commits");
+      await octave.screenshot(`commits-07-unreadable-${method}`);
+      await gate.set([]);
+      await expect(commitSubjects(page)).toHaveText(["Raise the price"]);
+      await expect(tab).toHaveText("Commits1");
+    });
+
+    await test.step("a conflict leaves them listed", async () => {
+      await button(page, "Direct local merge").click();
+      commit(root, { "src/price.ts": "export const price = 5;\n" }, "Another price");
+      await expect(completion(page)).toContainText("1 file conflicts with main");
+      await expect(commitSubjects(page)).toHaveText(["Raise the price"]);
+      await expect(tab).toHaveText("Commits1");
+      await octave.screenshot(`commits-08-conflict-${method}`);
+      git(root, "reset", "--quiet", "--hard", "HEAD~1");
+    });
+
+    await test.step("after the merge it stays open and explains itself", async () => {
+      if (method === "merge") await button(page, "Merge into main").click();
+      else {
+        await button(page, "Squash and merge into main").click();
+        const writers = () => agents.claudes.filter(({ received }) => received[0]?.text.includes("<approved-scope>"));
+        await expect.poll(() => writers().length).toBe(1);
+        const [claude] = writers();
+        const [request] = claude!.received;
+        claude!.takes(request!);
+        claude!.init();
+        claude!.says('{"message":"feat: raise the price"}');
+        claude!.result([request!], 100);
+        claude!.idle();
+        const confirm = button(squashDialog(page), "Squash into main");
+        await expect(confirm).toBeEnabled();
+        await confirm.click();
+      }
+      await expect(outcome(page)).toContainText("Merged into main");
+      await expect(panel.getByRole("heading")).toHaveText("This work was merged");
+      await expect(panel).toContainText("Its commits are listed here only until the merge. The project’s Git tab shows what was merged.");
+      await expect(tab).toHaveText("Commits");
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(commitSubjects(page)).toHaveCount(0);
+      await octave.screenshot(`commits-09-merged-${method}`);
+      await reviewTab(page, "Changes").click();
+      await expect(page.getByTestId("code")).toContainText("price = 2;");
+    });
+    await octave.quit();
+  });
+}
