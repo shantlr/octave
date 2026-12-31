@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { constants, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { attachmentId, splitAttachments } from "@octave/contracts";
+import { attachmentId, splitAttachments, type Attachment } from "@octave/contracts";
 
 export function attachmentMarker(id: string) {
   return `# Octave attachment ${id}\n*\n`;
@@ -20,6 +21,13 @@ function directory(path: string) {
   if (!entry) mkdirSync(path, { mode: 0o700 });
   else if (!entry.isDirectory()) throw new Error("Unsafe attachment directory");
   return !entry;
+}
+
+/** For a runner. It fails like the copy below when the file is gone. */
+export async function readAttachment(data: string, { id, name }: Attachment) {
+  const source = join(data, "attachments", id, name);
+  if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error("Missing attachment");
+  return readFile(source);
 }
 
 /** Drafts can predate the checkout. Only copy files referenced by the message being sent. */

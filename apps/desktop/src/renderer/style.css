@@ -355,7 +355,7 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .run-activity li span { color: var(--sub); }
 .run-activity [data-state="failed"] span { color: var(--warning); }
 .status.interrupted { color: var(--warning); }
-.status button { font-weight: 550; color: var(--ink); }
+.status button { flex: none; font-weight: 550; color: var(--ink); }
 
 /* Keep the same line breaks when a follow-up becomes a transcript entry. */
 .request:not(:first-child) > .bubble, .follow-up-bubble { max-width: 80%; }

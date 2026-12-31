@@ -151,6 +151,11 @@ def serve_tools(key):
         print(json.dumps(reply), flush=True)
 
 
+def claude_pattern(folder):
+    """Everything in a folder, in the form of the permission rules. They read a path as in .gitignore, and // starts at the root."""
+    return "/" + re.sub(r"([\\*?\[\]])", r"\\\1", str(folder)) + "/**"
+
+
 class AgentTurn:
     def __init__(self, launch):
         self.agent = launch["agent"]
@@ -177,10 +182,13 @@ class AgentTurn:
             args = [cli, "-p", "--tools", tools, "--setting-sources", "user",
                     "--output-format", "json", "--strict-mcp-config"]
             if writing:
-                args.extend(["--permission-mode", "acceptEdits", "--settings", json.dumps({
-                    "sandbox": {"enabled": True, "failIfUnavailable": True,
-                                "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True}
-                })])
+                settings = {"sandbox": {"enabled": True, "failIfUnavailable": True,
+                                        "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True}}
+                if brainstorming:
+                    # A rule and not --add-dir, because acceptEdits would also cover an added folder.
+                    project = claude_pattern(root / ("session-" + identifier(launch["session"])))
+                    settings["permissions"] = {"allow": ["Read(" + project + ")"], "deny": ["Edit(" + project + ")"]}
+                args.extend(["--permission-mode", "acceptEdits", "--settings", json.dumps(settings)])
             if self.thread:
                 args.extend(["--resume", self.thread])
         else:
@@ -1198,6 +1206,105 @@ def brainstorm(data):
         return shared_files(folder)
 
 
+# The records of the run that follows need some room as well.
+spare_space = 1024 * 1024
+
+
+class AttachmentRefused(Exception):
+    pass
+
+
+def attach(data):
+    """
+    Takes one attachment of a message in parts, for the folder in which the agent works. Without a part, it only says how much is
+    here, so whoever lost the connection goes on from there. The agent sees the file once it is complete.
+    """
+    import errno
+    session = identifier(data["session"])
+    try:
+        with session_lock(session):
+            return receive_attachment(session, data)
+    except OSError as error:
+        return {"problem": "full" if error.errno in (errno.ENOSPC, errno.EDQUOT) else "refused"}
+    except (AttachmentRefused, UnicodeError):
+        return {"problem": "refused"}
+
+
+def receive_attachment(session, data):
+    token, name, size, digest = identifier(data["attachment"]), data["name"], data["size"], data["digest"]
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ValueError("Expected a digest")
+    if name.lower() in ("", ".", "..", ".gitignore") or "/" in name or "\0" in name:
+        raise AttachmentRefused
+    if not db.execute("SELECT 1 FROM worktrees WHERE session=?", (session,)).fetchone():
+        raise ValueError("Missing managed checkout")
+    place = discussion_folder(session) if data.get("brainstorm") is True else root / ("session-" + session)
+    folder = attachment_folder(place, token)
+    target = folder / name
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise AttachmentRefused
+    if target.exists() and target.stat().st_size == size and digest_of(target) == digest:
+        return {"received": size, "complete": True}
+    part = folder / (".part-" + digest)
+    if part.is_symlink():
+        raise AttachmentRefused
+    try:
+        with open(part, "ab") as file:
+            received = file.tell()
+            if "bytes" in data:
+                # A part that comes twice, or late, changes nothing.
+                if data["offset"] == received:
+                    file.write(base64.b64decode(data["bytes"], validate=True))
+            elif free_space(folder) < size - received + spare_space:
+                part.unlink()
+                return {"problem": "full"}
+        received = part.stat().st_size
+        if received < size:
+            return {"received": received, "complete": False}
+        if received > size or digest_of(part) != digest:
+            part.unlink()
+            return {"received": 0, "complete": False}
+        os.replace(part, target)
+        return {"received": size, "complete": True}
+    except OSError:
+        # What cannot be finished must not keep the disk full.
+        part.unlink(missing_ok=True)
+        raise
+
+
+def attachment_folder(place, token):
+    """The same folder as on the Mac. Its .gitignore keeps the files out of Review and commits."""
+    marker = "# Octave attachment " + token + "\n*\n"
+    parent = place
+    for name in (".octave", "attachments"):
+        parent = parent / name
+        # A repository can bring its own .octave, also as a link that leads elsewhere.
+        if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+            raise AttachmentRefused
+        parent.mkdir(exist_ok=True)
+    folder = parent / token
+    ignore = folder / ".gitignore"
+    if folder.is_symlink():
+        raise AttachmentRefused
+    if not folder.exists():
+        with tempfile.TemporaryDirectory(dir=root) as scratch:
+            stage = Path(scratch) / token
+            stage.mkdir()
+            (stage / ".gitignore").write_text(marker)
+            stage.rename(folder)
+    elif ignore.is_symlink() or not ignore.is_file() or ignore.read_text(errors="replace") != marker:
+        raise AttachmentRefused
+    return folder
+
+
+def digest_of(path):
+    with open(path, "rb") as file:
+        found = hashlib.sha256()
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            found.update(chunk)
+    return found.hexdigest()
+
+
 default_storage = "~/.octave-runner"
 local_filesystems = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "bcachefs"}
 system_places = {"/boot", "/efi", "/etc", "/run", "/snap", "/tmp", "/usr", "/var", "/var/log",
@@ -1320,6 +1427,8 @@ def request(data):
         return handoff(data)
     if data["action"] == "brainstorm":
         return brainstorm(data)
+    if data["action"] == "attach":
+        return attach(data)
     if data["action"] == "delivery":
         try:
             return delivery(data)
@@ -1484,8 +1593,12 @@ else:
     elif data["action"] in ("checkout", "base", "handoff"):
         try:
             result = request(data) if shutil.which("git") else {"runnerSetupError": "git"}
-        except (ValueError, subprocess.CalledProcessError):
-            result = {"runnerSetupError": "checkout"}
+        except (ValueError, subprocess.CalledProcessError, sqlite3.OperationalError) as error:
+            # Neither Git nor SQLite says in a stable way that the disk was full.
+            is_full = not isinstance(error, ValueError) and free_space(root) < spare_space
+            if isinstance(error, sqlite3.OperationalError) and not is_full:
+                raise
+            result = {"runnerSetupError": "storage" if is_full else "checkout"}
         except (PermissionError, NotADirectoryError):
             result = {"runnerSetupError": "storage"}
         except OSError as error:

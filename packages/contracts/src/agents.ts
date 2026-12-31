@@ -109,6 +109,7 @@ export const runFailures = [
   "backend-error",
   "workspace-unavailable",
   "connection-lost",
+  "attachment-undelivered",
 ] as const;
 /** Fixed codes, so provider messages stay out of the database and the diagnostics. */
 export type RunFailure = (typeof runFailures)[number];
@@ -120,6 +121,15 @@ export type RunFailure = (typeof runFailures)[number];
  * - `account-empty`, `account-unknown-kind`: a status that says nothing, or something that Octave does not know.
  */
 export type AccountProblem = "account-no-status" | "account-not-subscription" | "account-empty" | "account-unknown-kind" | "account-signed-out" | "account-request-failed";
+
+/**
+ * The file that kept a message from going to a runner. `missing`: it is gone from this Mac. `full`: the disk of the runner has no
+ * room. `refused`: the runner could not save it for another reason.
+ */
+export interface UndeliveredAttachment {
+  name: string;
+  reason: "missing" | "full" | "refused";
+}
 
 /** `streaming`, `waiting` and `stopping` are live. The others are final. */
 export type RunStatus = "streaming" | "waiting" | "stopping" | "completed" | "cancelled" | "failed" | "interrupted";
@@ -216,6 +226,8 @@ export interface Run {
   failure: RunFailure | null;
   /** Only for a failure that came from the account check. */
   accountProblem?: AccountProblem;
+  /** Only for `attachment-undelivered`. */
+  undelivered?: UndeliveredAttachment;
   /** The choice this run started with. Later changes to settings never touch it. */
   agent: AgentSelection;
   /** What the backend reported to use instead of its defaults or this choice. */

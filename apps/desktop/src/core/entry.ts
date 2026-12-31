@@ -6,7 +6,7 @@ import type { RunnerStorage, RunnerStorageAnswer } from "@octave/contracts";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { supervise, sweepJournals } from "./local-runs.ts";
 import { createAgents } from "./agents.ts";
-import { cleanAttachments, listAttachments } from "./attachments.ts";
+import { cleanAttachments, listAttachments, readAttachment } from "./attachments.ts";
 import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, SetupScript, ToCore } from "./protocol.ts";
 
 const setup = new RunnerSetup();
@@ -74,7 +74,7 @@ async function start(settings: CoreSettings) {
       const client = await runner(place.runner, false, place.storage);
       if (!client) throw Error("Runner unavailable");
       return client;
-    });
+    }, (file) => readAttachment(data, file));
     const core: Core = Core.open({ onProgress, databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices, discussionRunners }) });
     core.recover();
     onProgress(undefined);

@@ -21,7 +21,7 @@ export async function checkRemoteImplementation(fixture: string, client: SshComm
   git("config", "user.email", "sample@example.invalid");
   git("commit", "--allow-empty", "-qm", "root");
   const before = git("worktree", "list", "--porcelain");
-  const runners = sshDiscussions(async () => client);
+  const runners = sshDiscussions(async () => client, async () => { throw new Error("No attachments here"); });
   const deliver = client.delivery.bind(client);
   let dropTransfer = false;
   let committed = false;

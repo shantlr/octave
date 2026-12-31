@@ -59,7 +59,7 @@ const countedTokens = `iif(json_extract(usage, '$.totalTokens') IS NULL OR json_
 const countSaved = (outcomes: string | null) => (JSON.parse(outcomes ?? "[]") as string[]).filter((outcome) => outcome === "saved" || outcome === "replaced").length;
 
 /** Can only happen before the prompt is sent. Others can come at any time, so the connection says it for those. */
-const unsentFailures: ReadonlySet<RunFailure> = new Set(["not-installed", "start-failed", "start-timeout", "billing-unclear", "option-unavailable", "session-lost", "workspace-unavailable"]);
+const unsentFailures: ReadonlySet<RunFailure> = new Set(["not-installed", "start-failed", "start-timeout", "billing-unclear", "option-unavailable", "session-lost", "workspace-unavailable", "attachment-undelivered"]);
 
 export const wasNeverSent = (failure: RunFailure | null) => failure !== null && unsentFailures.has(failure);
 

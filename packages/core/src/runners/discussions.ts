@@ -1,6 +1,7 @@
-import type { RunnerAgent, RunnerPreference } from "@octave/contracts";
+import type { Attachment, RunnerAgent, RunnerPreference } from "@octave/contracts";
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
+import { deliverAttachments, undeliveredBy } from "./attachments.ts";
 import { syncBrainstorm } from "./brainstorm.ts";
 import type { SharedFiles } from "./command.ts";
 import type { AgentConnection, AgentMessage, AgentRun } from "../agent.ts";
@@ -14,6 +15,8 @@ export interface DiscussionRunners {
   pin?(paths: string[]): DiscussionSource | undefined;
   /** Prepare the pinned checkout only after confirming the launch is missing. */
   prepare(place: RunnerPlace, selection: AgentRun["selection"], prompt: string, source?: DiscussionSource): Promise<string | { agent: RunnerAgent }>;
+  /** Fails when the file is gone. */
+  readAttachment?(file: Attachment): Promise<Buffer>;
   contact?(discussionId: string, connected: boolean): void;
   pollMs?: number;
   /** How long a cleanup waits for a runner that it could not reach. */
@@ -265,6 +268,9 @@ export class DiscussionLaunches {
           result = await host.start({ id, session, command: launch });
         } else {
           if (!host.startAgent) throw new RunnerAccountError("check-failed");
+          const isDelivered = await deliverAttachments({ host, session, brainstorm: !!workspace, files: request.attachments ?? [],
+            read: runners.readAttachment, current: () => !closed && !stopped, onProgress: () => contact(true) });
+          if (!isDelivered) return;
           let prompt = [request.briefEdit, request.prompt].filter(Boolean).join("\n\n");
           if (workspace) {
             await syncBrainstorm(this.#db, host, session, workspace, () => !closed && !stopped, this.#checkout(session) !== null);
@@ -298,7 +304,11 @@ export class DiscussionLaunches {
         status = await sync();
       } catch (error) {
         if (closed) return;
-        if ((error instanceof MissingSource || error instanceof RunnerSetupError) && !known && isUnsent && !stopped) {
+        const undelivered = undeliveredBy(error, request.attachments);
+        if (undelivered && !known && isUnsent && !stopped) {
+          contact(true);
+          return receive({ type: "failed", code: "attachment-undelivered", undelivered, isUnsent: true, sequence: cursor + 1 });
+        } else if ((error instanceof MissingSource || error instanceof RunnerSetupError) && !known && isUnsent && !stopped) {
           contact(true);
           return receive({ type: "failed", code: "start-failed", isUnsent: true, sequence: cursor + 1 });
         } else if (error instanceof RunnerAccountError) {

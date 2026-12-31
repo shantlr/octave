@@ -1,6 +1,7 @@
 import { claudeScenarios } from "../../tools/claude-scenarios.ts";
 import { codexScenarios } from "../../tools/codex-scenarios.ts";
 import type { SetupScript } from "../../apps/desktop/src/core/protocol.ts";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
@@ -432,6 +433,40 @@ test("Handoff offers an independent implementation runner", async ({ lab }) => {
   await expect(discussion.getByText(/Brief and Studio edits sync/)).toBeVisible();
   await expect(discussion.getByRole("button", { name: "Create and send" })).toBeEnabled();
   await discussion.screenshot({ path: "test-reports/screenshots/runners-brainstorm.png", scale: "css", animations: "disabled" });
+});
+
+test("a message whose attachment could not reach the runner names the file and can be sent again", async ({ lab }) => {
+  const path = ".octave/attachments/00000000-0000-4000-8000-000000000001/seat-map.png";
+  const text = `Look at this screen\nAttachment: ${JSON.stringify(path)}`;
+  const options = { scenario: "busy-workspace" } as const;
+  let octave = await lab.open("undelivered", options);
+  await octave.page.evaluate(async ({ projectId, text }) => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    const { catalog } = await bridge.getWorkspace();
+    const backend = catalog.backends.find(({ availability }) => availability.status === "available")!;
+    const created = await bridge.createDiscussion("undelivered", projectId, "Seat map");
+    if (created.status !== "accepted") throw new Error("Not created");
+    const sent = await bridge.submitMessage("undelivered", "undelivered-message", text, { backendId: backend.id, modelId: null, thinkingId: null });
+    if (sent.status !== "accepted") throw new Error(JSON.stringify(sent));
+  }, { projectId: fixtureIds.octave, text });
+  for (const [reason, words] of [
+    ["missing", "“seat-map.png” is no longer on this Mac, so nothing was sent. Attach it again."],
+    ["full", "The runner has no room for “seat-map.png”, so nothing was sent. Free up space there and send again."],
+    ["refused", "The runner could not save “seat-map.png”, so nothing was sent. Check its disk and send again."],
+  ] as const) {
+    await octave.quit();
+    const database = new DatabaseSync(join(octave.launch.profile.root, "data", "octave.db"));
+    database.prepare("UPDATE runs SET status = 'failed', failure = 'attachment-undelivered', undelivered = ? WHERE discussion_id = 'undelivered'").run(JSON.stringify({ name: "seat-map.png", reason }));
+    database.close();
+    octave = await lab.open("undelivered", options);
+    await octave.openRow("Octave", "Seat map");
+    await expect(octave.page.getByText(words)).toBeVisible();
+    await expect(octave.page.getByText("Look at this screen")).toBeVisible();
+    await expect(octave.page.getByRole("button", { name: "Send again" })).toBeVisible();
+    await octave.page.screenshot({ path: `test-reports/screenshots/undelivered-${reason}.png`, scale: "css", animations: "disabled" });
+  }
+  await octave.page.getByRole("button", { name: "Send again" }).click();
+  await expect(octave.page.getByText("Look at this screen")).toHaveCount(2);
 });
 
 test("Handoff starts on the runner shown and changes no default", async ({ lab }) => {

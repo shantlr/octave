@@ -302,7 +302,7 @@ echo unknown > "$HOME/plan"`);
   const desktopConfig = join(directory, "desktop-ssh");
   writeFileSync(desktopConfig, readFileSync(config));
   await checkDiscussion(join(directory, "discussion.sqlite"), client, {
-    path: directory, runners: sshDiscussions(async () => client),
+    path: directory, runners: sshDiscussions(async () => client, async () => { throw new Error("No attachments here"); }),
     revoke: () => run("revoke", 'echo unknown > "$HOME/plan"'),
   });
   console.log("Verified agent discussion, lost launch reply, restart, follow-up and offline cancellation passed.");

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { AccountProblem, BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunUsage, SessionInventory, UsageSource } from "@octave/contracts";
+import type { AccountProblem, Attachment, BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunUsage, SessionInventory, UndeliveredAttachment, UsageSource } from "@octave/contracts";
 import { sampleDraft } from "./brief/sample.ts";
 import { sampleCatalog } from "./sample-catalog.ts";
 import type { SteerableConnection, SteerableMessage, SteerUpdate } from "./steering.ts";
@@ -37,7 +37,7 @@ export type AgentMessage =
   | { type: "paused"; sequence: number; pause: RunPause }
   /** `isUnsent` when the prompt never left Octave. Without it, nobody knows. */
   | { type: "cancelled"; sequence: number; isUnsent?: true }
-  | { type: "failed"; sequence: number; code: RunFailure; accountProblem?: AccountProblem; isUnsent?: true }
+  | { type: "failed"; sequence: number; code: RunFailure; accountProblem?: AccountProblem; undelivered?: UndeliveredAttachment; isUnsent?: true }
   | { type: "disconnected" };
 
 export interface AgentConnection {
@@ -96,6 +96,8 @@ export interface AgentRun {
   runId: string;
   discussionId: string;
   submissionId: string;
+  /** The files of the message itself, for a runner. `prompt` can also name files of earlier messages. */
+  attachments?: Attachment[];
   /** What the agent reads. When a new session joins an existing discussion, the handoff comes before the user's message. */
   prompt: string;
   titleMode?: "first" | "refine";

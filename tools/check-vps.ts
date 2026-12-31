@@ -239,4 +239,6 @@ await withVps(async ({ config, directory, restart }) => {
 await import("./check-runner-setup.ts");
 await import("./check-runner-storage.ts");
 await import("./check-runner-cleanup.ts");
+await import("./check-runner-attachments.ts");
+await import("./check-remote-access.ts");
 await import("./check-machine-setup.ts");

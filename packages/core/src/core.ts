@@ -40,6 +40,7 @@ import {
   type ResolveSteerResult,
   type Run,
   type AccountProblem,
+  type UndeliveredAttachment,
   type RunPause,
   type RunFailure,
   type RunUsage,
@@ -56,6 +57,7 @@ import {
   type WorkspaceChange,
   type WorkspaceEvent,
   titleSource,
+  splitAttachments,
   branchRule,
   splittingRule,
   type FeatureCommand,
@@ -1298,6 +1300,9 @@ export class Core {
     const link = createLink(discussionId, runId, origin, auto);
     const request: AgentRun = { connectionId: link.id, runId, discussionId, submissionId, prompt, origin, selection, session, handoff: null };
     if (!implementation && discussion.isTitleProvisional) request.titleMode = "first";
+    // Only of this message. The context before it can name files of earlier ones.
+    const { files } = splitAttachments(text);
+    if (discussion.runnerId && files.length > 0) request.attachments = files;
     this.#change(() => {
       const taken = this.#steers.takeOver(replaces, draft);
       if (!previous) this.#store.addSession(session.id, discussionId, selection.backendId);
@@ -1711,7 +1716,7 @@ export class Core {
       return;
     }
     if (message.type === "failed") {
-      this.#finish(run, "failed", { failure: message.code, sequence: message.sequence, ...(message.accountProblem && { accountProblem: message.accountProblem }) });
+      this.#finish(run, "failed", { failure: message.code, sequence: message.sequence, ...(message.accountProblem && { accountProblem: message.accountProblem }), ...(message.undelivered && { undelivered: message.undelivered }) });
       return;
     }
 
@@ -1828,7 +1833,7 @@ export class Core {
   }
 
   /** The only way a run ends. Whatever is still open around it ends with it. */
-  #finish(run: Run, status: FinalStatus, { reason, failure, accountProblem, sequence, pause, isUnsent }: { accountProblem?: AccountProblem; pause?: RunPause; isUnsent?: true; reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
+  #finish(run: Run, status: FinalStatus, { reason, failure, accountProblem, undelivered, sequence, pause, isUnsent }: { accountProblem?: AccountProblem; undelivered?: UndeliveredAttachment; pause?: RunPause; isUnsent?: true; reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
     const link = this.#links.get(run.discussionId);
     this.#activity.delete(run.id);
     // Not the agent's own end, so nothing more is expected. Text that was on its way still counts, and so do verdicts.
@@ -1860,6 +1865,7 @@ export class Core {
       this.#store.setOutage(run.id, null);
       if (pause) this.#store.setPause(run.id, pause);
       if (accountProblem) this.#store.setAccountProblem(run.id, accountProblem);
+      if (undelivered) this.#store.setUndelivered(run.id, undelivered);
       const hold = status === "completed" || isUnsent ? null : status === "cancelled" ? "stopped" : "attention";
       return [
         ...changes, ...this.#expireRequests(run.id), this.#setRunStatus(run.id, status, failure),
@@ -1937,8 +1943,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, timing, activityCount, quickReplies, checks, outage, pause, accountProblem } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(timing && { timing }), ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblem && { accountProblem }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, timing, activityCount, quickReplies, checks, outage, pause, accountProblem, undelivered } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(timing && { timing }), ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblem && { accountProblem }), ...(undelivered && { undelivered }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

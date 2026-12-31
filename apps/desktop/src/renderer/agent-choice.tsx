@@ -1,4 +1,4 @@
-import { configurableAgents, offeredAgents, thinkingLevelsFor, type AgentCatalog, type AgentDefault, type ResendSteerResult, type Run, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult } from "@octave/contracts";
+import { configurableAgents, offeredAgents, thinkingLevelsFor, type AgentCatalog, type AgentDefault, type ResendSteerResult, type Run, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult, type UndeliveredAttachment } from "@octave/contracts";
 
 export const problems: Record<SelectionProblem, string> = {
   "agent-off": "This agent is turned off. Turn it on in Settings → Agents, or choose another one.",
@@ -76,10 +76,23 @@ export const failures: Record<RunFailure, string> = {
   "backend-error": "The agent reported an error.",
   "workspace-unavailable": "The checkout could not be used, so nothing was sent.",
   "connection-lost": "The agent lost its connection.",
+  "attachment-undelivered": "An attachment could not be delivered, so nothing was sent.",
 };
 
+function explainUndelivered({ name, reason }: UndeliveredAttachment) {
+  switch (reason) {
+    case "missing":
+      return `“${name}” is no longer on this Mac, so nothing was sent. Attach it again.`;
+    case "full":
+      return `The runner has no room for “${name}”, so nothing was sent. Free up space there and send again.`;
+    case "refused":
+      return `The runner could not save “${name}”, so nothing was sent. Check its disk and send again.`;
+  }
+}
+
 /** `hasWorked` when the agent got the message earlier in the same run, before the connection broke. */
-export function explainFailure({ failure, accountProblem }: Pick<Run, "failure" | "accountProblem">, name: string, hasWorked: boolean) {
+export function explainFailure({ failure, accountProblem, undelivered }: Pick<Run, "failure" | "accountProblem" | "undelivered">, name: string, hasWorked: boolean) {
+  if (undelivered) return explainUndelivered(undelivered);
   if (accountProblem === "account-no-status") return `${name} did not confirm your account in time. ${hasWorked ? "The work stopped there." : "Nothing was sent."}`;
   return failures[failure ?? "backend-error"];
 }

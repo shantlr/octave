@@ -4,6 +4,9 @@ import type { AccountProblem, RunnerAgent, RunnerSetupState } from "@octave/cont
 /** A confirmed setup failure. Transport loss and uncertain launches must remain retryable. */
 export class RunnerSetupError extends Error {}
 
+/** The runner cannot write: its disk is full or read-only, or belongs to somebody else. */
+export class RunnerStorageError extends RunnerSetupError {}
+
 export class RunnerAccountError extends Error {
   readonly problem: AccountProblem;
   constructor(state: Exclude<RunnerSetupState, "verified">) {
@@ -77,7 +80,21 @@ export type DiscardRequest = { kind: "dropped" } | { kind: "brainstorm"; expecte
  */
 export type DiscardAnswer = boolean | "changed" | "removal-running" | "removal-failed" | "process-inspection-denied";
 
+/** Without `bytes`, it only asks how much of the file is there. */
+export interface AttachmentPart {
+  attachment: string;
+  name: string;
+  size: number;
+  digest: string;
+  brainstorm: boolean;
+  offset?: number;
+  bytes?: string;
+}
+
+export type AttachmentAnswer = { received: number; complete: boolean } | { problem: "full" | "refused" };
+
 export interface CommandRunner {
+  attach?(session: string, part: AttachmentPart): Promise<AttachmentAnswer>;
   discard?(session: string, request: DiscardRequest): Promise<DiscardAnswer>;
   handoff?(session: string, pages: string[]): Promise<boolean>;
   reply?(id: string, call: string, response: { text: string; isError: boolean }): Promise<boolean>;

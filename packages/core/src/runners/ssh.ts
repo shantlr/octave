@@ -2,9 +2,9 @@ import { claudePackages, machinePackages } from "@octave/contracts";
 import type { RunnerAgent, RunnerPackage, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import type { DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
+import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
 import { MissingSource, type DiscussionRunners } from "./discussions.ts";
-import { RunnerAccountError, RunnerSetupError, type CommandRunner, type Launch, type RemoteListing, type Status } from "./command.ts";
+import { RunnerAccountError, RunnerSetupError, RunnerStorageError, type CommandRunner, type Launch, type RemoteListing, type Status } from "./command.ts";
 
 const install = `import hashlib, os, sys, tempfile
 from pathlib import Path
@@ -71,7 +71,7 @@ export class SshCommands implements CommandRunner {
   async #install() {
     const digest = await this.uploadWorker(this.#source).catch((error: unknown) => {
       if (error instanceof Error && /PermissionError:|No space left on device|Read-only file system|Disk quota exceeded/.test(error.message)) {
-        throw new RunnerSetupError("Check free space and write permissions on the runner and retry.");
+        throw new RunnerStorageError("Check free space and write permissions on the runner and retry.");
       }
       throw error;
     });
@@ -89,7 +89,7 @@ export class SshCommands implements CommandRunner {
       const value = JSON.parse(result);
       if (value?.runnerSetupError === "folder") throw new RunnerSetupError(`The storage folder ${this.#storage} is not available on the runner. Check that its disk is mounted and retry.`);
       if (value?.runnerSetupError === "git") throw new RunnerSetupError("Install Git on the runner and retry.");
-      if (value?.runnerSetupError === "storage") throw new RunnerSetupError("Check free space and write permissions on the runner and retry.");
+      if (value?.runnerSetupError === "storage") throw new RunnerStorageError("Check free space and write permissions on the runner and retry.");
       if (value?.runnerSetupError === "checkout") throw new RunnerSetupError("Check the selected commit and the runner checkout before retrying.");
       return value;
     } catch (error) {
@@ -241,6 +241,10 @@ export class SshCommands implements CommandRunner {
     return this.#request<SharedFiles | false>({ action: "brainstorm", session, change }, 120000);
   }
 
+  attach(session: string, part: AttachmentPart) {
+    return this.#request<AttachmentAnswer>({ ...part, action: "attach", session }, 120000);
+  }
+
   handoff(session: string, pages: string[]) {
     return this.#request<boolean>({ action: "handoff", session, pages });
   }
@@ -277,9 +281,11 @@ export class SshCommands implements CommandRunner {
 /** The folder of the runner itself, as the worker names it. */
 export const defaultRunnerFolder = "~/.octave-runner";
 
-export function sshDiscussions(resolve: (place: RunnerPlace) => Promise<SshCommands>): DiscussionRunners {
+/** `readAttachment` returns a file of the message as it is on this Mac. */
+export function sshDiscussions(resolve: (place: RunnerPlace) => Promise<SshCommands>, readAttachment: NonNullable<DiscussionRunners["readAttachment"]>): DiscussionRunners {
   return {
     resolve,
+    readAttachment,
     pin(paths) {
       if (paths.length !== 1) return;
       const path = paths[0]!;

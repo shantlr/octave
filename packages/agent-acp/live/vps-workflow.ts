@@ -90,7 +90,7 @@ print(result)
   copyFileSync(config, desktop);
   const client = new SshCommands("fixture", worker, desktop);
   const backendId = provider === "claude" ? "claude-code" : "codex";
-  const runners = sshDiscussions(async () => client);
+  const runners = sshDiscussions(async () => client, async () => { throw new Error("No attachments here"); });
   const start = client.startAgent.bind(client);
   const replyToWorker = client.reply.bind(client);
   let replies = 0;

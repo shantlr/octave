@@ -38,9 +38,9 @@ CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o Passwor
     built = true;
     // Keep CLI state and its own diagnostics off the container's writable layer.
     const privacy = auth ? ["--tmpfs", "/home/runner:exec,nosuid,nodev,uid=11001,gid=11001,mode=0700", "--tmpfs", "/tmp", "--log-driver", "none"] : [];
-    // A second disk, and two that Octave has to refuse.
+    // A second disk, two that Octave has to refuse, and a small one that a test can fill.
     if (storage) docker("volume", "create", tag);
-    const disks = storage ? ["-v", tag + ":/data", "--tmpfs", "/noexec:noexec,uid=11001,mode=0700", "--tmpfs", "/full:size=64k,uid=11001,mode=0700"] : [];
+    const disks = storage ? ["-v", tag + ":/data", "--tmpfs", "/noexec:noexec,uid=11001,mode=0700", "--tmpfs", "/full:size=64k,uid=11001,mode=0700", "--tmpfs", "/small:size=48m,exec,uid=11001,mode=0700"] : [];
     container = docker("run", "-d", ...privacy, ...disks, "-p", "127.0.0.1::22", tag);
     docker("exec", container, "install", "-d", "-o", "runner", "-m", "700", "/home/runner/.ssh");
     execFileSync("docker", ["exec", "-i", "-u", "runner", container, "sh", "-c",

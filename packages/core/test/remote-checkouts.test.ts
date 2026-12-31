@@ -1,11 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
+import { attachment, type Attachment } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { AgentMessage, AgentRun } from "../src/agent.ts";
 import type { DroppedImplementations } from "../src/cleanup/dropped-implementations.ts";
 import { RemoteCheckouts } from "../src/cleanup/remote-checkouts.ts";
 import { migrations } from "../src/migrations.ts";
-import { RunnerSetupError, type CommandRunner, type DiscardAnswer, type DiscardRequest, type RunnerPlace } from "../src/runners/command.ts";
+import { RunnerSetupError, RunnerStorageError, type AttachmentPart, type CommandRunner, type DiscardAnswer, type DiscardRequest, type RunnerPlace } from "../src/runners/command.ts";
 import { DiscussionLaunches, discussionRunnerMigration, runnerStorageMigration, type DiscussionRunners } from "../src/runners/discussions.ts";
 import type { Store } from "../src/store.ts";
 import { eventually } from "./completion/fixture.ts";
@@ -181,4 +182,96 @@ test("a checkout that is made again counts as new until its first turn has start
   db.exec("UPDATE discussion_runners SET checkout=NULL");
   launches.endRemoval(session, true);
   expect(launches.checkouts()).toHaveLength(1);
+});
+
+/** A runner that keeps files in memory, and an agent that is done at once. */
+function attachmentRunner(files: Map<string, Buffer>) {
+  const kept = new Map<string, Buffer>();
+  const log: string[] = [];
+  const answers = { attach: undefined as ((part: AttachmentPart) => void) | undefined, prepare: () => {} };
+  const runners: DiscussionRunners = {
+    pollMs: 5,
+    prepare: async () => {
+      answers.prepare();
+      return { agent: "codex" };
+    },
+    readAttachment: async ({ id }) => {
+      const bytes = files.get(id);
+      if (!bytes) throw new Error("Gone");
+      return bytes;
+    },
+    resolve: () => ({
+      status: async () => null,
+      attach: async (_session: string, part: AttachmentPart) => {
+        answers.attach?.(part);
+        const before = kept.get(part.attachment) ?? Buffer.alloc(0);
+        if (part.bytes !== undefined && part.offset === before.length) kept.set(part.attachment, Buffer.concat([before, Buffer.from(part.bytes, "base64")]));
+        const received = kept.get(part.attachment)?.length ?? 0;
+        log.push(`${part.name} ${received}`);
+        return { received, complete: received === part.size };
+      },
+      startAgent: async () => {
+        log.push("started");
+        return { state: "completed", version: "1", events: [] };
+      },
+    }) as unknown as CommandRunner,
+  };
+  const send = (attachments: Attachment[], how: { isResumed?: boolean } = {}) => {
+    const received: AgentMessage[] = [];
+    const contact: boolean[] = [];
+    const turn = { connectionId: `turn-${log.length}-${Math.random()}`, discussionId: "talk", prompt: "Look", attachments, selection: { backendId: "codex", modelId: null, thinkingId: null }, session: { id: "s", providerSessionId: null } } as unknown as AgentRun;
+    launches.stage(turn, () => ({ path: "/sample", revision: "base" }));
+    const connection = launches.connect({ ...turn, ...(how.isResumed && { resume: { sequence: 0, restore() {} } }) } as AgentRun, runners, (message) => received.push(message), (isOnline) => contact.push(isOnline))!;
+    return { received, contact, connection };
+  };
+  return { answers, kept, log, send };
+}
+
+const firstId = "00000000-0000-4000-8000-000000000001";
+const secondId = "00000000-0000-4000-8000-000000000002";
+const small = attachment(firstId, "small.txt");
+const large = attachment(secondId, "large.bin");
+
+test("the files of a message are complete on the runner before its agent starts", async () => {
+  launches.bind("talk", "paris");
+  const files = new Map([[firstId, Buffer.alloc(0)], [secondId, Buffer.alloc(9 * 1024 * 1024, "ab")]]);
+  const { kept, log, send } = attachmentRunner(files);
+  const { received } = send([small, large]);
+  await eventually(() => received.length > 0, "the reply");
+  expect(received).toEqual([{ type: "completed", sequence: 1 }]);
+  expect(log.at(-1)).toBe("started");
+  expect(kept.get(secondId)!.equals(files.get(secondId)!)).toBe(true);
+});
+
+test("a connection that is lost in the middle of a file is no failure, and the rest follows", async () => {
+  launches.bind("talk", "paris");
+  const files = new Map([[secondId, Buffer.alloc(9 * 1024 * 1024, "ab")]]);
+  const { answers, kept, log, send } = attachmentRunner(files);
+  let failures = 2;
+  answers.attach = ({ offset }) => {
+    if (offset && failures-- > 0) throw new Error("SSH disconnected");
+  };
+  const { received, contact } = send([large], { isResumed: true });
+  await eventually(() => received.length > 0, "the reply");
+  expect(received).toEqual([{ type: "completed", sequence: 1 }]);
+  expect(contact).toContain(false);
+  expect(contact.at(-1)).toBe(true);
+  expect(log.filter((line) => line === "started")).toHaveLength(1);
+  expect(kept.get(secondId)!.equals(files.get(secondId)!)).toBe(true);
+});
+
+test("a file that is gone, or has no room, ends the turn unsent and by its name", async () => {
+  launches.bind("talk", "paris");
+  const { answers, log, send } = attachmentRunner(new Map([[firstId, Buffer.from("here")]]));
+  const failure = async (attachments: Attachment[]) => {
+    const { received } = send(attachments);
+    await eventually(() => received.length > 0, "the failure");
+    return received;
+  };
+  expect(await failure([small, large])).toEqual([{ type: "failed", code: "attachment-undelivered", undelivered: { name: "large.bin", reason: "missing" }, isUnsent: true, sequence: 1 }]);
+  answers.prepare = () => { throw new RunnerStorageError("Full"); };
+  expect(await failure([small])).toMatchObject([{ code: "attachment-undelivered", undelivered: { name: "small.txt", reason: "refused" } }]);
+  // Without a file, it is a problem of the runner alone.
+  expect(await failure([])).toMatchObject([{ code: "start-failed" }]);
+  expect(log).not.toContain("started");
 });

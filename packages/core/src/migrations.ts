@@ -451,6 +451,7 @@ export const migrations: readonly string[] = [
      part TEXT PRIMARY KEY CHECK (part IN ('pane', 'tree')),
      width INTEGER NOT NULL
    ) STRICT;`,
+  `ALTER TABLE runs ADD COLUMN undelivered TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

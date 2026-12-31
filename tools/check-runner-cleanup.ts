@@ -75,7 +75,7 @@ await withVps(async ({ config, directory, admin }) => {
   const runners = sshDiscussions(async (place: RunnerPlace) => {
     seen.push(place.session + " " + place.storage);
     return at(place.storage);
-  });
+  }, async () => { throw new Error("No attachments here"); });
   const events: string[] = [];
   const open = () => Core.start({
     databasePath: join(directory, "core.sqlite"), implementationFolder: join(directory, "implementations"), projectsFolder: join(directory, "projects"),
