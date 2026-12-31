@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { channels, maxAttachmentBytes, splitAttachments, type OctaveBridge } from "@octave/contracts";
+import { channels, maxAttachmentBytes, sidebarWidths, splitAttachments, type OctaveBridge } from "@octave/contracts";
+import { terminalChannels } from "@octave/contracts/terminal";
 import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { openHandoff } from "../support/handoff.ts";
@@ -1377,12 +1378,12 @@ test("bulk close uses the adjusted range and keeps closed sessions in History", 
 });
 
 /** Real discussions, joined by implementations and runs that only the window sees. */
-async function openFamilies(lab: Lab, families: { title: string; children: { title: string; running?: boolean; merged?: boolean }[] }[]) {
+async function openFamilies(lab: Lab, families: { title: string; runner?: string; running?: boolean; asks?: boolean; children: { title: string; running?: boolean; merged?: boolean; runner?: string; asks?: boolean }[] }[]) {
   const octave = await lab.open("families");
   const { page } = octave;
-  const discussions = families.flatMap(({ title, children }, parent) => [
-    { id: `parent-${parent}`, title, parent: null, running: false, merged: false },
-    ...children.map((child, index) => ({ id: `child-${parent}-${index}`, title: child.title, parent: `parent-${parent}`, running: !!child.running, merged: !!child.merged })),
+  const discussions = families.flatMap(({ title, children, runner, running, asks }, parent) => [
+    { id: `parent-${parent}`, title, parent: null, running: !!running, merged: false, runner, asks },
+    ...children.map((child, index) => ({ id: `child-${parent}-${index}`, title: child.title, parent: `parent-${parent}`, running: !!child.running, merged: !!child.merged, runner: child.runner, asks: child.asks })),
   ]);
   await page.evaluate(async ({ discussions, projectId }) => {
     const { octave } = globalThis as unknown as { octave: OctaveBridge };
@@ -1390,6 +1391,7 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
       await octave.createDiscussion(id, projectId);
       await octave.renameDiscussion(id, title);
     }
+    for (const name of new Set(discussions.flatMap(({ runner }) => runner ?? []))) await octave.addRunner(name, name);
   }, { discussions, projectId: fixtureIds.octave });
   await octave.app.evaluate(({ ipcMain }, discussions) => {
     const original = (ipcMain as any)._invokeHandlers.get("octave:command");
@@ -1397,10 +1399,18 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
     ipcMain.handle("octave:command", async (event, input) => {
       const result = await original(event, input);
       if (input.type !== "workspace.get") return result;
-      const agent = { backendId: "sample", modelId: null, thinkingId: null };
+      // A logo beside the spinner leaves the least room, so the rows with runners have one.
+      const hasRunners = discussions.some(({ runner }) => runner);
+      const agent = { backendId: hasRunners ? "codex" : "sample", modelId: null, thinkingId: null };
       const children = discussions.filter(({ parent }) => parent);
       return {
         ...result,
+        catalog: hasRunners ? { ...result.catalog, backends: [...result.catalog.backends, { ...result.catalog.backends[0], id: "codex", name: "Codex" }] } : result.catalog,
+        // The name of a runner. Only live agents can start a session on one.
+        discussions: result.discussions.map((discussion: { id: string }) => {
+          const name = discussions.find(({ id }) => id === discussion.id)?.runner;
+          return name ? { ...discussion, runnerId: result.runners.find((runner: { name: string }) => runner.name === name).id } : discussion;
+        }),
         implementations: children.map(({ id, title, parent, merged }) => ({
           id: `work-${id}`, discussionId: id, planningDiscussionId: parent, repositoryId: "sample", repositoryName: "Sample",
           scope: { type: "goal", title, markdown: title }, baseRef: "refs/heads/main", base: "base", targetRef: null, branch: null, agent,
@@ -1409,7 +1419,10 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
             mergedAt: "2026-01-01T00:00:00.000Z", issue: null, cleanup: { state: "removed", issue: null },
           } : null,
         })),
-        runs: [...result.runs, ...children.filter(({ running }) => running).map(({ id }) => ({
+        requests: [...result.requests, ...discussions.filter(({ asks }) => asks).map(({ id }) => ({
+          id: `ask-${id}`, runId: `run-${id}`, discussionId: id, title: "Run the tests", detail: "pnpm test", status: "pending",
+        }))],
+        runs: [...result.runs, ...discussions.filter(({ running }) => running).map(({ id }) => ({
           id: `run-${id}`, submissionId: `run-${id}`, discussionId: id, status: "streaming", agent, effectiveAgent: null, failure: null, usage: null,
         }))],
       };
@@ -1425,6 +1438,150 @@ async function openFamilies(lab: Lab, families: { title: string; children: { tit
   });
   return { octave, page, row, confirmation, openTitles };
 }
+
+test("a session on a runner shows it in the sidebar", async ({ lab }) => {
+  const { octave, page, row } = await openFamilies(lab, [
+    { title: "Storage folder on the server", runner: "build-vps", children: [
+      { title: "Choose a disk for new sessions", runner: "build-vps", merged: true },
+      { title: "Move the package caches", runner: "data-box", running: true },
+    ] },
+    { title: "Faster startup", children: [
+      { title: "Load the history later", runner: "data-box", running: true },
+      { title: "Measure the first paint" },
+    ] },
+    { title: "Nightly check report", runner: "build-vps", children: [] },
+    { title: "Import old sessions", runner: "build-vps", running: true, asks: true, children: [] },
+    { title: "Image pipeline", runner: "hetzner-falkenstein-02", children: [] },
+    { title: "Review pane flicker", children: [{ title: "Hold the first frame", runner: "data-box", running: true, asks: true }] },
+    { title: "Keyboard shortcuts", children: [] },
+  ]);
+  const sign = (title: string) => row(title).locator(".runner-sign");
+  const name = (title: string) => sign(title).locator(".runner-name");
+  const toggle = (title: string) => row(title).locator("..").locator(".session-toggle");
+  const shot = (state: string) => page.screenshot({ path: `test-reports/screenshots/runner-sign-${state}.png`, clip: { x: 0, y: 0, width: 520, height: 640 }, animations: "disabled" });
+  const own = {
+    "Storage folder on the server": "build-vps", "Choose a disk for new sessions": "build-vps", "Move the package caches": "data-box",
+    "Load the history later": "data-box", "Nightly check report": "build-vps", "Import old sessions": "build-vps", "Image pipeline": "hetzner-falkenstein-02",
+    "Hold the first frame": "data-box",
+  };
+  const away = () => page.mouse.move(700, 300);
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  /** The status slides in and out of a folded row, which moves the sign. */
+  async function fold(title: string) {
+    await toggle(title).click();
+    await row(title).evaluate((node: any) => Promise.all(node.getAnimations({ subtree: true }).filter((animation: any) => animation.transitionProperty).map((animation: any) => animation.finished.catch(() => undefined))));
+  }
+  /** Below its sign and ending with it, unless the window ends first. */
+  async function expectBelow(title: string) {
+    await expect(name(title)).toBeVisible();
+    const [icon, text] = [await box(sign(title)), await box(name(title))];
+    expect(text.y - icon.y - icon.height).toBeCloseTo(7, 0);
+    expect(text.x).toBeCloseTo(Math.max(8, icon.x + icon.width - text.width), 0);
+  }
+
+  await test.step("working, idle and merged sessions on a runner have it, and nothing on this Mac does", async () => {
+    for (const [title, runner] of Object.entries(own)) await expect(sign(title)).toHaveAccessibleName(`Runs on ${runner}`);
+    for (const title of ["Faster startup", "Review pane flicker", "Measure the first paint", "Keyboard shortcuts"]) await expect(sign(title)).toHaveCount(0);
+    await expect(page.locator(".runner-sign")).toHaveCount(Object.keys(own).length);
+    await expect(row("Choose a disk for new sessions").locator('[data-status="Merged"]')).toBeVisible();
+    await expect(page.locator(".runner-name:visible")).toHaveCount(0);
+    await row("Keyboard shortcuts").click();
+    await away();
+    await shot("open");
+    await row("Nightly check report").click();
+    await away();
+    await expect(sign("Nightly check report")).toHaveCSS("color", "rgb(89, 69, 182)");
+    await shot("selected");
+  });
+
+  await test.step("the name shows on hover", async () => {
+    await sign("Image pipeline").hover();
+    await expectBelow("Image pipeline");
+    await expect(name("Image pipeline")).toHaveText("Runs on hetzner-falkenstein-02");
+    await expect(page.locator(".runner-name:visible")).toHaveCount(1);
+    await shot("hover");
+  });
+
+  await test.step("a folded discussion on this Mac speaks for its implementations", async () => {
+    await fold("Faster startup");
+    await expect(sign("Faster startup")).toHaveAccessibleName("1 of 2 implementations on data-box");
+    await sign("Faster startup").hover();
+    await expectBelow("Faster startup");
+    await shot("folded");
+    await fold("Storage folder on the server");
+    await expect(sign("Storage folder on the server")).toHaveAccessibleName("Runs on build-vps");
+    await fold("Storage folder on the server");
+    await expect(sign("Storage folder on the server")).toHaveAccessibleName("Runs on build-vps");
+  });
+
+  await test.step("the keyboard shows it as well", async () => {
+    await away();
+    await row("Image pipeline").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(row("Import old sessions")).toBeFocused();
+    await expect(name("Import old sessions")).toBeVisible();
+    await row("Faster startup").focus();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowDown");
+    const names = [name("Faster startup"), row("Faster startup").locator(".agent-name")];
+    for (const shown of names) await expect(shown).toBeVisible();
+    const [runner, agent] = [await box(names[0]!), await box(names[1]!)];
+    expect(runner.y + runner.height).toBeLessThan(agent.y);
+    expect(runner.x).toBeGreaterThanOrEqual(8);
+    await shot("keyboard");
+  });
+
+  await test.step("it stays on a disabled runner", async () => {
+    await page.evaluate(async () => {
+      const { octave } = globalThis as unknown as { octave: OctaveBridge };
+      for (const { id } of (await octave.getWorkspace()).runners!) await octave.enableRunner(id, false);
+    });
+    await expect.poll(() => page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).runners!.some(({ enabled }) => enabled))).toBe(false);
+    await expect(sign("Nightly check report")).toHaveAccessibleName("Runs on build-vps");
+    await page.reload();
+    await expect(sign("Nightly check report")).toHaveAccessibleName("Runs on build-vps");
+  });
+
+  await test.step("the narrowest sidebar has room for it beside a terminal and a status", async () => {
+    await page.evaluate((width) => (globalThis as unknown as { octave: OctaveBridge }).octave.saveSidebarWidth(width), sidebarWidths.min);
+    await page.reload();
+    await fold("Faster startup");
+    await octave.app.evaluate(({ BrowserWindow }, { channel, discussionIds }) => {
+      const spaces = discussionIds.map((discussionId) => ({ discussionId, repositoryId: "sample", repositoryName: "Sample", tabs: [
+        { id: `tab-${discussionId}`, commandId: null, name: "Shell", command: null, status: "running", code: null, programs: ["node"], port: null, isEnding: false },
+      ] }));
+      BrowserWindow.getAllWindows()[0]!.webContents.send(channel, { type: "state", spaces });
+    }, { channel: terminalChannels.event, discussionIds: ["child-0-0", "child-0-1", "child-1-0", "parent-3"] });
+    const expectRoom = async (title: string, { hasTerminal = true, isAsking = false } = {}) => {
+      const badge = row(title).locator("..").locator(".quick-badge");
+      const parts = [row(title).locator(".title"), ...(hasTerminal ? [row(title).locator(".terminal-sign")] : []), sign(title), isAsking ? badge : row(title).locator("small")];
+      for (const part of parts) await expect(part).toBeVisible();
+      const boxes = await Promise.all(parts.map(box));
+      for (const [index, next] of boxes.slice(1).entries()) expect(next.x, title).toBeGreaterThanOrEqual(boxes[index]!.x + boxes[index]!.width);
+      expect(boxes[0]!.width, title).toBeGreaterThanOrEqual(28);
+      const more = await box(row(title).locator("..").locator(".session-more"));
+      if (!isAsking) expect(boxes.at(-1)!.x + boxes.at(-1)!.width, title).toBeLessThanOrEqual(more.x);
+    };
+    for (const title of ["Choose a disk for new sessions", "Move the package caches", "Faster startup"]) await expectRoom(title);
+    await expectRoom("Import old sessions", { isAsking: true });
+    await expectRoom("Hold the first frame", { hasTerminal: false, isAsking: true });
+    await row("Hold the first frame").hover();
+    await expectRoom("Hold the first frame", { hasTerminal: false, isAsking: true });
+    await fold("Review pane flicker");
+    await expectRoom("Review pane flicker", { hasTerminal: false });
+    const question = row("Review pane flicker").locator("small");
+    await expect(question).toHaveText("Question");
+    expect(await question.evaluate((node: any) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await expect(row("Choose a disk for new sessions").locator("small")).toHaveText("Merged");
+    await away();
+    await shot("narrow");
+    // Longer than the sidebar has room for, so it moves into the window.
+    await sign("Faster startup").hover();
+    await expectBelow("Faster startup");
+    await shot("narrow-hover");
+  });
+  await octave.quit();
+});
 
 test("the system prompt moves messages with it and reverses without scrolling", async ({ lab }) => {
   const octave = await lab.open("prompt-motion");

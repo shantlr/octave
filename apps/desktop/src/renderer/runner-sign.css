@@ -1,0 +1,28 @@
+.runner-sign { flex: none; display: flex; color: #7b7f96; anchor-name: --runner-sign; }
+.discussion[aria-current="true"] .runner-sign { color: var(--accent); }
+
+/* The rest of its look is shared with the name of a working agent. What a folded discussion says can be wider than the sidebar. */
+.discussion > .runner-sign > .runner-name { position-anchor: --runner-sign; margin-left: 8px; width: max-content; max-width: min(320px, 100vw - 16px); white-space: normal; overflow-wrap: anywhere; }
+/* With the keyboard both names show at once, on two sides of the row. */
+.discussion:focus-visible:has(.agent-name) > .runner-sign > .runner-name { position-area: top span-left; }
+
+/* The beginning of the title stays readable. A long status gives way first. */
+.session-row:not(:has(> .quick-badge)) > .discussion:has(> .runner-sign) > .title { min-width: 28px; }
+.discussion:has(> .runner-sign) > small:not([data-status="Working"], [data-status="Merged"]) { display: block; flex-shrink: 1; }
+
+/* The badge keeps its sign, and its panel has the words. */
+@container (max-width: 240px) {
+  .sessions .session-row:has(> .quick-badge):has(.runner-sign) { --space: 36px; }
+  .sessions .session-row:has(.runner-sign) > .quick-badge { gap: 0; font-size: 0; }
+}
+@container (max-width: 210px) {
+  .session-row:has(> .quick-badge):has(> .discussion > .runner-sign) { --space: 36px; }
+  .session-row:has(> .discussion > .runner-sign) > .quick-badge { gap: 0; font-size: 0; }
+  .discussion:has(> .runner-sign) { gap: 4px; }
+  .discussion:has(> .runner-sign) > small[aria-hidden="true"] { margin-left: -4px; }
+  /* In line with the titles of the other implementations. */
+  .sessions .discussion:has(> .runner-sign) > svg { margin-right: 3px; }
+  .discussion:has(> .runner-sign) > small:is([data-status="New"], [data-status="Question"], [data-status="Failed"]) { padding-inline: 4px; font-size: 10px; }
+  .discussion:has(> .runner-sign) > small[data-status="Merged"] { gap: 0; font-size: 0; }
+  .discussion:has(> .runner-sign):has(> .terminal-sign:not([hidden])) .agent-logo { display: none; }
+}

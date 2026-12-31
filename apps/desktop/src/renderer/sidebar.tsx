@@ -1,4 +1,5 @@
 import { TerminalSign } from "./terminal/terminal-sign.tsx";
+import { RunnerSign } from "./runner-sign.tsx";
 import { QuickAction } from "./quick-action.tsx";
 import { isReplying, sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
@@ -99,9 +100,11 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
     const work = byPlan.get(discussion.id);
     // Closed sessions stay in History, but closing one does not undo its merge.
     const grouped = collapsed !== undefined || !!work?.every(([id]) => !open.has(id));
+    // Folded, the row speaks for the sessions below it as well.
+    const below = collapsed ? (work ?? []).flatMap(([id]) => discussions.find(item => item.id === id) ?? []) : [];
     return <SessionLabel discussion={discussion} home={home?.name} linked={linked} ring={projectId === activityProject}
       selected={discussion.id === selectedId} implementation={parents.has(discussion.id)} grouped={grouped} collapsed={collapsed}
-      terminals={[discussion.id, ...(collapsed ? (work ?? []).map(([id]) => id).filter(id => open.has(id)) : [])]} />;
+      below={below} />;
   }
 
   return (
@@ -237,7 +240,7 @@ function ActivityRing({ status, selected }: { status: string | undefined; select
   return <span key={status} aria-hidden="true" ref={ring} data-activity={status} />;
 }
 
-function SessionLabel({ discussion, home, linked, ring, selected, implementation, grouped, collapsed, terminals }: {
+function SessionLabel({ discussion, home, linked, ring, selected, implementation, grouped, collapsed, below }: {
   discussion: Discussion;
   home: string | undefined;
   linked: boolean;
@@ -246,8 +249,8 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
   implementation: boolean;
   grouped: boolean;
   collapsed: boolean | undefined;
-  /** The sessions whose terminals this row speaks for. */
-  terminals: readonly string[];
+  /** The open implementations that a folded row speaks for. */
+  below: readonly Discussion[];
 }) {
   const status = useWorkspaceStore(state => sessionStatus(state).statuses.get(discussion.id));
   const summary = useWorkspaceStore(state => grouped && sessionStatus(state).summaries.get(discussion.id));
@@ -271,7 +274,8 @@ function SessionLabel({ discussion, home, linked, ring, selected, implementation
       {implementation && <Icon name="implementation" small />}
       {!implementation && collapsed === undefined && <span className="discussion-marker"><Icon name="discussion" small /></span>}
       <span className="title" title={discussion.title}>{discussion.title}</span>
-      <TerminalSign discussionIds={terminals} />
+      <TerminalSign discussionIds={[discussion.id, ...below.map(({ id }) => id)]} />
+      <RunnerSign discussion={discussion} below={below} />
       {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
         <small data-status={label} aria-hidden={foldedStatus} {...(merged && { role: "img", "aria-label": merged, title: merged })}>
           {label === "Working" && <><Icon name="working" small /><span className="working-text">Working</span></>}
