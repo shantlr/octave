@@ -1,3 +1,4 @@
+import { mayInspectProcesses } from "./process-commands.ts";
 import { standardCommand } from "./standard.ts";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
@@ -10,7 +11,7 @@ import type { SessionOptions } from "./session.ts";
 import { shortenPaths } from "./updates.ts";
 
 type Command = ReturnType<typeof repeatableCommand>;
-/** `shell` is a command that a Brainstorm session asks about. Only Codex can ask for one outside of its sandbox. */
+/** `shell` is a command that a Brainstorm session can ask about. Only Codex can ask for one outside of its sandbox. */
 interface Question {
   command: Command;
   sensitive?: string;
@@ -48,6 +49,8 @@ export class SessionPermissions {
       if (operation && "projectPath" in operation && role === "brainstorm" &&
           await attachedPath(operation.projectPath, operation.projectPath, researchRoots)) return { allow: allowOnce };
     }
+    // Every command of Claude Code comes here before it runs. Only an inspection of processes can leave its sandbox.
+    if (shell && allowOnce !== undefined && provider.backendId === "claude-code" && !mayInspectProcesses(shell.text)) return { allow: allowOnce };
     const command = parent && allowOnce !== undefined && approvedCommands ? repeatableCommand(request, provider.backendId, cwd) : undefined;
     // Whatever it asks for, the person decides. A command of a subagent is never remembered.
     if (shell) return { command, shell };

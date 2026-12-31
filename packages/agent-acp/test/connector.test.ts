@@ -731,8 +731,10 @@ function askShell(client: FakeTurn["client"], backendId: "claude-code" | "codex"
 }
 const chose = (optionId: string) => ({ outcome: { outcome: "selected", optionId } });
 
-test.each(["claude-code", "codex"] as const)("%s asks about each command in Brainstorm, also after resume and in children", async (backendId) => {
-  const command = "cp -R studio/a/v1 studio/a/v2 && python3 patch.py";
+test.each(["claude-code", "codex"] as const)("%s asks each time about a command in Brainstorm that can leave the sandbox, also after resume and in children", async (backendId) => {
+  const isCodex = backendId === "codex";
+  const command = isCodex ? "cp -R studio/a/v1 studio/a/v2 && python3 patch.py" : "echo sample && ps -A";
+  const other = isCodex ? "pnpm test" : "lsof -i";
   for (const providerSessionId of [null, "session-1"]) {
     const outcomes: unknown[] = [];
     const { connection, messages, seen, ended, stats } = connect({
@@ -741,7 +743,7 @@ test.each(["claude-code", "codex"] as const)("%s asks about each command in Brai
         outcomes.push(await askShell(client, backendId, command));
         outcomes.push(await askShell(client, backendId, command));
         await update({ sessionUpdate: "subagent_update", sessionId: "child" });
-        outcomes.push(await askShell(client, backendId, "pnpm test", { sessionId: "child" }));
+        outcomes.push(await askShell(client, backendId, other, { sessionId: "child" }));
         await say("Done");
       },
     }, { selection: { backendId, modelId: "small", thinkingId: null }, session: { id: "row", providerSessionId }, brainstormFolder: folder });
@@ -749,15 +751,34 @@ test.each(["claude-code", "codex"] as const)("%s asks about each command in Brai
     for (const [index, decision] of (["allow", "deny", "allow"] as const).entries()) {
       const requestId = `run-1-permission-${index + 1}`;
       const request = await vi.waitFor(() => messages.find((message) => message.type === "permission" && message.requestId === requestId) ?? expect.fail("not asked"));
-      expect(request).toMatchObject({ title: index === 2 ? "pnpm test" : command });
+      expect(request).toMatchObject({ title: index === 2 ? other : command });
       expect(request).not.toHaveProperty("canAllowSession");
-      expect("outsideSandbox" in request).toBe(backendId === "codex");
+      expect("outsideSandbox" in request).toBe(isCodex);
       connection.answer(requestId, decision);
     }
     expect(await ended()).toMatchObject({ type: "completed" });
     expect(outcomes).toEqual(["once", "no", "once"].map(chose));
     expect(messages.some(({ type }) => type === "blocked")).toBe(false);
     await vi.waitFor(() => expect(stats).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ blockedPermissions: 0 })));
+  }
+});
+
+test("Claude Code runs a command in its sandbox without a question in Brainstorm, also after resume and in children", async () => {
+  for (const providerSessionId of [null, "session-1"]) {
+    const outcomes: unknown[] = [];
+    const { messages, ended } = connect({
+      ...subscription,
+      onPrompt: async ({ client, update, say }) => {
+        outcomes.push(await askShell(client, "claude-code", "cp -R studio/a/v1 studio/a/v2 && python3 patch.py"));
+        await update({ sessionUpdate: "subagent_update", sessionId: "child" });
+        outcomes.push(await askShell(client, "claude-code", "git log", { sessionId: "child" }));
+        await say("Done");
+      },
+    }, { selection: { backendId: "claude-code", modelId: "small", thinkingId: null }, session: { id: "row", providerSessionId }, brainstormFolder: folder });
+    expect(await ended()).toMatchObject({ type: "completed" });
+    // Never the answer that the adapter would remember.
+    expect(outcomes).toEqual(["once", "once"].map(chose));
+    expect(messages.some(({ type }) => type === "permission" || type === "blocked")).toBe(false);
   }
 });
 
@@ -879,7 +900,7 @@ test("Stop closes an open request in Brainstorm, and its command does not run", 
   const { connection, messages, seen, ended } = connect({
     ...subscription,
     onPrompt: async ({ client }) => {
-      outcome = await askShell(client, "claude-code", "touch x");
+      outcome = await askShell(client, "claude-code", "ps -A");
     },
   }, { brainstormFolder: folder });
   await seen("permission");

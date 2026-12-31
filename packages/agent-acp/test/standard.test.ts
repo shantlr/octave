@@ -76,24 +76,31 @@ test("a sensitive prompt identifies the actual command even if the display title
   expect(events[0]).toMatchObject({ title: "/bin/ps -p 1 -o args", outsideSandbox: true });
 });
 
-test("Bash asks when an attached repository is replaced with an ordinary directory", async () => {
+test("the sandbox decides about a command in an attached repository that was replaced with an ordinary directory", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "former-project-")));
   const policy = new SessionPermissions({ role: "brainstorm", provider: providers["claude-code"], cwd: "/workspace", researchRoots: [root] }, () => {});
   try {
-    expect(await policy.policy(request(`/bin/ls '${root}'`, false), true, "one")).toEqual({ command: undefined, shell: { text: `/bin/ls '${root}'`, outsideSandbox: false } });
+    expect(await policy.policy(request(`/bin/ls '${root}'`, false), true, "one")).toEqual({ allow: "one" });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("the person decides about every other command, and only one of Codex leaves the sandbox", async () => {
+test("Claude Code runs what stays in its sandbox, and the person decides about process commands and what leaves the one of Codex", async () => {
   const claude = new SessionPermissions({ role: "brainstorm", provider: providers["claude-code"], cwd: "/work" }, () => {});
   const codex = new SessionPermissions({ role: "brainstorm", provider: providers.codex, cwd: "/work" }, () => {});
   const text = "cp -R studio/a/v1 studio/a/v2 && python3 - <<'E'\nprint(1)\nE";
   for (const parent of [true, false]) {
-    expect(await claude.policy(request(text, false), parent, "one")).toEqual({ command: undefined, shell: { text, outsideSandbox: false } });
+    expect(await claude.policy(request(text, false), parent, "one")).toEqual({ allow: "one" });
     // Its settings ignore the wish to leave the sandbox.
-    expect(await claude.policy(request("touch x", false, { dangerouslyDisableSandbox: true }), parent, "one")).toMatchObject({ shell: { outsideSandbox: false } });
+    expect(await claude.policy(request("touch x", false, { dangerouslyDisableSandbox: true }), parent, "one")).toEqual({ allow: "one" });
+    for (const inspection of ["ps eww", "echo a; /bin/ps -A -o pid,args"]) {
+      expect(await claude.policy(request(inspection, false), parent, "one")).toEqual({ command: undefined, shell: { text: inspection, outsideSandbox: false } });
+    }
+    // Without a way to allow it once, nothing is allowed.
+    expect(await claude.policy(request("touch x", false), parent, undefined)).toEqual({ deny: true });
+    const implementation = new SessionPermissions({ role: "implementation", provider: providers["claude-code"], cwd: "/work" }, () => {});
+    expect(await implementation.policy(request(text, false), parent, "one")).toEqual({ command: undefined });
     expect(await codex.policy(request("touch x", true), parent, "one")).toEqual({ command: undefined, shell: { text: "touch x", directory: "/", outsideSandbox: true } });
   }
   for (const [command, shown] of [

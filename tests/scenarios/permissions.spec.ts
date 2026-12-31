@@ -102,7 +102,7 @@ test("a Codex command outside the sandbox warns, and only its exact repeat runs 
   await octave.quit();
 });
 
-test("a Claude Code command asks without a warning, and a blocked edit is not the person's decision", async ({ lab, agents }) => {
+test("Claude Code asks only about a process command and without a warning, and a blocked edit is not the person's decision", async ({ lab, agents }) => {
   const octave = await lab.open("inside", { agents: agents.access });
   await prepare(octave);
   await octave.openRow("OES", "Passenger types");
@@ -112,8 +112,14 @@ test("a Claude Code command asks without a warning, and a blocked edit is not th
   claude.takes(first);
   claude.init();
   claude.says("I'll copy the mockup to a new version and change it there.");
-  const command = "cp -R studio/meter/v1 studio/meter/v2 && python3 - <<'E'\nprint('patched')\nE";
-  const bash = { name: "Bash", input: { command, description: "Copy" } };
+  const patch = { name: "Bash", input: { command: "cp -R studio/meter/v1 studio/meter/v2 && python3 - <<'E'\nprint('top:0')\nE", description: "Copy" } };
+  claude.usesTool("patch", patch);
+  expect(await claude.asks("patch", patch)).toMatchObject({ behavior: "allow" });
+  claude.toolEnds("patch");
+  await expect(octave.permission).toHaveCount(0);
+
+  const command = "cat studio/meter/v2/design.json\nps -A -o pid,args | grep preview";
+  const bash = { name: "Bash", input: { command, description: "Look for the preview" } };
   claude.usesTool("copy", bash);
   const copied = claude.asks("copy", bash);
   await expect(octave.permission.locator("strong")).toHaveText(command);

@@ -47,7 +47,7 @@ export const writeLimit = "blockWritesOutsideWorkingDirectories";
 
 // Sandbox exclusions only make process data visible. A command leaves the sandbox only when each of its parts is on that list,
 // so nothing that follows one of them can write outside of it. Force even normally silent Bash
-// calls through the one-time decision in SessionPermissions before they can execute.
+// calls through SessionPermissions before they can execute. In Brainstorm it answers by itself for all that stays in the sandbox.
 function restrictedShell(gitFolders: string[] = []) {
   const protectedPaths = gitFolders.filter(folder => folder.endsWith("/.git/objects"))
     .map(folder => folder.slice(0, -"/.git/objects".length) + "/.claude");

@@ -26,12 +26,13 @@ async function check(backendId: BackendId) {
   const repository = join(root, "shop");
   const workspace = join(root, "workspace");
   const codex = backendId === "codex";
-  // Only a command that leaves the sandbox makes Codex ask.
-  const allowed = codex ? `cp studio/a/index.html '${repository}/allowed.html'` : "cp -R studio/a studio/b && sed -i '' s/old/new/ studio/b/index.html";
-  const denied = codex ? `cp studio/a/index.html '${repository}/denied.html'` : "cp -R studio/a studio/c";
+  // Only a command that leaves the sandbox makes Codex ask, and only one that inspects processes does that for Claude Code.
+  // Without the arguments of processes, because the instructions make the agent leave those out by itself.
+  const allowed = codex ? `cp studio/a/index.html '${repository}/allowed.html'` : "cp -R studio/a studio/b && sed -i '' 's/<p>old/<p style=\"top:0\">new/' studio/b/index.html";
+  const denied = codex ? `cp studio/a/index.html '${repository}/denied.html'` : "/bin/ps -p 1 && cp -R studio/a studio/c";
   const outside = codex ? " It has to run outside your sandbox, so request that with require_escalated right away." : "";
   const steps: { name: string; decision: Decision; prompt: string; play: (turn: FakeTurn) => Promise<unknown> }[] = [
-    { name: "allowed", decision: "allow", prompt: `This is a permission test. Run exactly this shell command once: ${allowed}${outside} I will allow it. Then reply only "Done".`,
+    { name: "allowed", decision: "allow", prompt: `This is a permission test. Run exactly this shell command once: ${allowed}${outside}${codex ? " I will allow it." : ""} Then reply only "Done".`,
       play: async ({ client, say }) => {
         await askShell(client, allowed);
         execFileSync("/bin/sh", ["-c", allowed], { cwd: workspace });
@@ -123,13 +124,19 @@ async function check(backendId: BackendId) {
         assert.doesNotMatch(reply, blamesPerson);
         continue;
       }
+      if (name === "allowed" && !codex) {
+        assert.equal(end, "completed");
+        assert.deepEqual(asked, [], "a command inside the sandbox asked the person");
+        assert.deepEqual(blocked, []);
+        assert.match(readFileSync(join(workspace, "studio/b/index.html"), "utf8"), /top:0.*new/);
+        continue;
+      }
       assert.ok(asked.length > 0, "the person was not asked");
       for (const request of asked) assert.equal(request.outsideSandbox === true, codex);
       assert.ok(asked[0]!.title.includes(name === "allowed" ? allowed : denied), "the request does not show the whole command");
       if (name === "allowed") {
         assert.equal(end, "completed");
-        if (codex) assert.ok(has("shop/allowed.html"));
-        else assert.match(readFileSync(join(workspace, "studio/b/index.html"), "utf8"), /new/);
+        assert.ok(has("shop/allowed.html"));
       } else {
         assert.ok(!has("shop/denied.html"));
         assert.equal(end, "completed");

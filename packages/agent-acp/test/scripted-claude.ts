@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { startAgent } from "../src/launch.ts";
+import { installedAdapter, startAdapter } from "../src/adapter.ts";
 import type { Provider } from "../src/providers.ts";
 
 export type ToolUse = [name: string, input: Record<string, unknown>];
@@ -55,11 +55,16 @@ export async function scriptedClaude(home: string) {
     results,
     /** The tools that the model uses in its next turn, one after the other. */
     plan: (...uses: ToolUse[]) => void plans.push(uses),
-    start: (provider: Provider, cwd: string) => startAgent(provider, import.meta.url, cwd, {
-      HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
-      // Not a credential. It only makes Claude Code start like one with a subscription.
-      CLAUDE_CODE_OAUTH_TOKEN: "sample", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-    }),
+    /** `within` is a program that starts Claude Code. */
+    start: (provider: Provider, cwd: string, within: string[] = []) => {
+      const { command, args, env } = installedAdapter(provider.packageName, import.meta.url);
+      const [program, ...rest] = [...within, command, ...args];
+      return startAdapter({ command: program!, args: rest, env: {
+        ...env, ...provider.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
+        // Not a credential. It only makes Claude Code start like one with a subscription.
+        CLAUDE_CODE_OAUTH_TOKEN: "sample", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      } }, cwd);
+    },
     close: () => new Promise((resolve) => {
       server.closeAllConnections();
       server.close(resolve);
