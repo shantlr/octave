@@ -6,7 +6,8 @@ import { text } from "node:stream/consumers";
 import { setTimeout as wait } from "node:timers/promises";
 import type { AgentRun, FromRun, ToRun } from "@octave/core";
 import { isLeft, Keeper } from "./keeper.ts";
-import { Journal, leaseHeld, removeJournal } from "./journal.ts";
+import { Journal, leaseHeld, pageSize, removeJournal } from "./journal.ts";
+import { JournalWatch } from "./journal-watch.ts";
 import type { AgentAccess, RunnerSettings } from "./settings.ts";
 
 /** What the worker of a runner hands to `create`. */
@@ -47,7 +48,6 @@ export async function create(file: string, entry: string) {
   journal.db.close();
 }
 
-const lookEvery = 40;
 /** Lets a connection that nobody reads any more end this program. */
 const aliveEvery = 5000;
 
@@ -62,6 +62,7 @@ export async function serve(file: string, entry: string) {
   // Nobody may go on with work whose traces are unclear, and a restart leaves no process that could tell.
   if (journal.job().settings.runner?.boot !== bootOf()) journal.interrupt();
   const keeper = new Keeper(journal, file, entry);
+  const watch = new JournalWatch(file);
 
   let cursor: number | undefined;
   let isOpen = true;
@@ -71,6 +72,7 @@ export async function serve(file: string, entry: string) {
     switch (message.type) {
       case "from":
         cursor = message.after;
+        watch.wake();
         // Octave then knows at once that the runner is there.
         void send({ type: "alive" });
         break;
@@ -92,11 +94,15 @@ export async function serve(file: string, entry: string) {
       case "close":
         journal.close();
     }
-  }).on("close", () => (isOpen = false));
+  }).on("close", () => {
+    isOpen = false;
+    watch.wake();
+  });
 
   let told = Date.now();
   while (isOpen && existsSync(file)) {
     const state = journal.state();
+    let isBehind = false;
     if (!keeper.check(state)) journal.interrupt();
     if (state.closed) {
       if (state.done && isLeft(file)) {
@@ -106,6 +112,7 @@ export async function serve(file: string, entry: string) {
       }
     } else if (cursor !== undefined) {
       const rows = journal.read("output", cursor);
+      isBehind = rows.length === pageSize;
       for (const { id, body, result } of rows) {
         cursor = id;
         told = Date.now();
@@ -121,6 +128,7 @@ export async function serve(file: string, entry: string) {
       told = Date.now();
       await send({ type: "alive" });
     }
-    await wait(lookEvery);
+    // The locks of the last programs go without a word in the journal.
+    await watch.changed(isBehind ? 0 : state.done || state.closed ? 40 : undefined);
   }
 }

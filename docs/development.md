@@ -79,6 +79,8 @@ Individual commands are also available.
     pnpm measure:agents                           # storage and duplicates, from recordings
     node --disable-warning=ExperimentalWarning tools/check-vps.ts   # runners over SSH, in Docker with a second disk
     node --disable-warning=ExperimentalWarning tools/check-runner-agents.ts   # only the agents on a runner, or one part: install, steering, outages, updates, storage, refusals, older, patches
+    node --disable-warning=ExperimentalWarning tools/check-runner-connection.ts   # only the shared connection, or one part: text, watch, many, transfer
+    node --disable-warning=ExperimentalWarning tools/measure-runner.ts   # start, output and tool calls of a runner that is 100 ms away
     node --disable-warning=ExperimentalWarning tools/check-runner-programs.ts   # what is installed on a runner and removed again, with real packages, or one part: incomplete, storage, arm64, x64
     node --disable-warning=ExperimentalWarning tools/check-runner-permissions.ts   # which commands of the real Claude Code run or ask on a Linux runner, `--show` prints its results
     pnpm baseline                                 # start time and memory of one and three instances

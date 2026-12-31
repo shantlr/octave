@@ -78,6 +78,9 @@ export function removeJournal(path: string) {
   }
 }
 
+/** So many outputs or commands are read at once. */
+export const pageSize = 256;
+
 /** Private to one connection. Only the core ever opens the workspace database. */
 export class Journal {
   readonly db: DatabaseSync;
@@ -227,7 +230,7 @@ export class Journal {
   }
 
   read<T extends "commands" | "output">(table: T, after: number) {
-    return this.db.prepare(`SELECT * FROM ${table} WHERE id > ? ORDER BY id LIMIT 256`).all(after).map(row => ({
+    return this.db.prepare(`SELECT * FROM ${table} WHERE id > ? ORDER BY id LIMIT ${pageSize}`).all(after).map(row => ({
       id: Number(row["id"]), body: JSON.parse(String(row["body"])) as T extends "commands" ? Command : Output, result: row["result"],
     }));
   }

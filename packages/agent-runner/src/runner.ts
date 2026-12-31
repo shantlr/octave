@@ -7,6 +7,7 @@ import type { BackendId } from "@octave/agent-acp";
 import { createAgents, reachOf, recordAccountFailure } from "./agents.ts";
 import { Decisions } from "./decisions.ts";
 import { acquireLease, alive, Journal, leaseHeld, returned, type Output } from "./journal.ts";
+import { JournalWatch } from "./journal-watch.ts";
 import { accountPauses, accountRetries, assess, continuation, maxExits, pauseBefore, steadyTime, type Verdict } from "./recovery.ts";
 
 const [, script, role, file] = process.argv;
@@ -216,10 +217,15 @@ function bind(tool: AgentTool) {
     const id = journal.send("output", { type: "call", name: tool.name, input });
     const result = db.prepare("SELECT result FROM output WHERE id=?");
     const started = Date.now();
-    while (Date.now() - started < answerWithin && !journal.state().cancelled) {
-      const answer = result.get(id)?.["result"];
-      if (answer) return JSON.parse(String(answer));
-      await wait(Date.now() - started < 3000 ? 25 : 250);
+    const watch = settings.runner && new JournalWatch(file!);
+    try {
+      while (Date.now() - started < answerWithin && !journal.state().cancelled) {
+        const answer = result.get(id)?.["result"];
+        if (answer) return JSON.parse(String(answer));
+        await (watch ? watch.changed() : wait(25));
+      }
+    } finally {
+      watch?.close();
     }
     db.prepare("UPDATE output SET result='expired' WHERE id=? AND result IS NULL").run(id);
     return { text: "Octave is unavailable. The outcome is unknown.", isError: true };
@@ -232,6 +238,8 @@ async function execute() {
   const attempt = Number(process.argv[4]);
   /** After a failed account check: whether the provider could be reached at that moment. */
   let look: Promise<boolean> | undefined;
+  /** Only on a runner. macOS says nothing about a change in a file that stays open. */
+  const watch = settings.runner && new JournalWatch(file!);
   let isConfirmed = false;
   /** What the person wrote before the agent confirmed its account, with its number in the journal. Another agent can still get it. */
   let held: { id: number; submissionId: string; text: string }[] = [];
@@ -271,6 +279,7 @@ async function execute() {
   let waiting: SteerableMessage[] | undefined;
   const confirmed = () => {
     isConfirmed = true;
+    watch?.wake();
     const connected = journal.outputs().findLast(output => output.type === "message" && output.message.type === "connection");
     if (connected?.type === "message" && connected.message.type === "connection" && connected.message.state === "slow") forward({ type: "connection", sequence: 0, state: "connected" });
   };
@@ -390,8 +399,10 @@ async function execute() {
       }
     }
     if (isLost || (terminal && !connection.pendingSteers.length)) break;
-    await wait(40);
+    // The number of the agent's process is not in the journal before this loop writes it there.
+    await (watch ? watch.changed(provider ? undefined : 40) : wait(40));
   }
+  watch?.close();
   connection.close();
   await connection.ended;
   if (waiting) flush();

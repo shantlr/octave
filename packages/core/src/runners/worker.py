@@ -562,8 +562,9 @@ def user_manager_pam(process):
 
 
 def serving_transport(process):
-    # Octave has several connections at once, and the one over which it follows an agent lasts as long as its run. Their privileged
-    # end keeps its descriptors private, and does nothing but carry them. Its children can be inspected like all others. Never exempt unrelated sessions.
+    # Octave keeps one connection open for everything it does here, also while it does nothing, and another Octave can have its own.
+    # Their privileged end keeps its descriptors private, and does nothing but carry them. Its children can be inspected like all
+    # others. Without a child it uses no files at all. Never exempt a connection with an unrelated session.
     try:
         if (process / "comm").read_text().strip() not in ("sshd", "sshd-session"):
             return False
@@ -574,7 +575,7 @@ def serving_transport(process):
                     children.append((other / "cmdline").read_bytes().decode().split("\0")[:-1])
             except (FileNotFoundError, ProcessLookupError):
                 continue
-        return bool(children) and all(serves(command) for command in children)
+        return all(serves(command) for command in children)
     except (OSError, UnicodeError):
         return False
 
@@ -615,7 +616,7 @@ inspection_seconds = 3
 
 
 def unused(folder):
-    # A connection that opens or closes has no program yet or any more, so nothing says whose it is. That passes soon.
+    # The program of a session that starts or ends cannot be named for a moment, so nothing says whose it is. That passes soon.
     # Everything is checked again then, because its program can have started since.
     end = time.monotonic() + inspection_seconds
     while True:

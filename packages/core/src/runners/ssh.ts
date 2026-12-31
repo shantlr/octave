@@ -1,9 +1,10 @@
 import { claudePackages, machinePackages } from "@octave/contracts";
 import type { RunnerAgent, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
 import { MissingSource, type DiscussionRunners } from "./discussions.ts";
+import { SharedConnection, type SshRequest } from "./connection.ts";
 import { createInterface } from "node:readline";
 import type { FromRun } from "../run-output.ts";
 import { RunnerAccountError, RunnerRuntimeError, RunnerSetupError, RunnerStorageError, type AgentRunner, type CommandRunner, type Launch, type NewRemoteRun, type RemoteListing, type RemoteRunState, type RunnerRuntime, type RunStream, type Status } from "./command.ts";
@@ -30,10 +31,10 @@ print(digest)`;
 /** One word for the shell of the runner. */
 const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
-/** Until a dead connection is noticed. The keys of a person can have their own values, and these come first. */
-const aliveOptions = ["-oServerAliveInterval=5", "-oServerAliveCountMax=3"];
 /** Node and the adapters are about 250 MB to download. */
 const installTimeout = 20 * 60_000;
+/** In characters. Longer than the worker, which everything waits for. */
+const largeInput = 256_000;
 
 export interface SshOptions {
   config?: string | undefined;
@@ -51,6 +52,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
   readonly #host: string;
   readonly #source: string;
   readonly #config: string | undefined;
+  readonly #connection: SharedConnection;
   readonly #version: string;
   readonly #storage: string | null;
   readonly #programs: string | null;
@@ -63,6 +65,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
     this.#host = host;
     this.#source = source;
     this.#config = config;
+    this.#connection = SharedConnection.to(host, config);
     this.#storage = storage;
     this.#programs = programs;
     this.#runtime = runtime;
@@ -70,24 +73,22 @@ export class SshCommands implements CommandRunner, AgentRunner {
     this.#version = createHash("sha256").update(source).digest("hex");
   }
 
-  #ssh(command: string, input: string, timeout = 30000): Promise<string> {
+  async #ssh(command: string, input: string, { timeout = 30_000, isLarge = input.length > largeInput }: Pick<SshRequest, "timeout" | "isLarge"> = {}): Promise<string> {
+    const child = await this.#connection.start(command, { timeout, isLarge });
     return new Promise((resolve, reject) => {
-      const args = this.#config ? ["-F", this.#config] : [];
-      const child = spawn("/usr/bin/ssh", [...args, "-oBatchMode=yes", "-oConnectTimeout=5",
-        "-oForwardAgent=no", "-oClearAllForwardings=yes", ...aliveOptions, "-T", this.#host, command], { timeout });
       let output = "";
       let error = "";
-      child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
-      child.stderr.setEncoding("utf8").on("data", (chunk: string) => { error += chunk; });
+      child.stdout!.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
+      child.stderr!.setEncoding("utf8").on("data", (chunk: string) => { error += chunk; });
       child.on("error", reject);
-      child.stdin.on("error", reject);
+      child.stdin!.on("error", reject);
       child.on("close", code => {
         if (code === 0) return resolve(output);
         if (code === 127) return reject(new RunnerSetupError("Install Python 3 on the runner and retry."));
         if (code === 126) return reject(new RunnerSetupError("Check Python execution permissions on the runner and retry."));
         reject(new Error(error || "SSH disconnected"));
       });
-      child.stdin.end(input);
+      child.stdin!.end(input);
     });
   }
 
@@ -113,10 +114,10 @@ export class SshCommands implements CommandRunner, AgentRunner {
     return new RunnerRuntimeError({ problem: "not-mounted", detail: folder ?? defaultRunnerFolder }, `The storage folder ${folder} is not available on the runner. Check that its disk is mounted and retry.`);
   }
 
-  async #request<T>(data: object, timeout?: number): Promise<T> {
+  async #request<T>(data: object, options?: Pick<SshRequest, "timeout" | "isLarge">): Promise<T> {
     try {
       await (this.#ready ??= this.#install());
-      const result = await this.#ssh(`python3 ~/.octave-runner/${this.#version}.py`, this.#pack(data), timeout);
+      const result = await this.#ssh(`python3 ~/.octave-runner/${this.#version}.py`, this.#pack(data), options);
       const value = JSON.parse(result);
       if (value?.runnerSetupError === "folder") throw this.#notMounted(this.#storage);
       if (value?.runnerSetupError === "git") throw new RunnerSetupError("Install Git on the runner and retry.");
@@ -142,7 +143,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
   }
 
   setup(agent: RunnerAgent, install = false) {
-    return this.#request<RunnerSetupState>({ action: "setup", agent, install }, install ? 230000 : 50000);
+    return this.#request<RunnerSetupState>({ action: "setup", agent, install }, { timeout: install ? 230000 : 50000 });
   }
 
   login(agent: RunnerAgent) {
@@ -230,7 +231,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
   async prepareAgent(session: string) {
     const { manifest, files } = this.#needRuntime();
     const ask = (missing: Partial<RunnerRuntime["files"]>) =>
-      this.#request<{ wanted: (keyof RunnerRuntime["files"])[] } | RunnerSetupIssue | { project: string; workspace: string }>({ action: "prepare-agent", session, runtime: manifest, files: missing }, installTimeout);
+      this.#request<{ wanted: (keyof RunnerRuntime["files"])[] } | RunnerSetupIssue | { project: string; workspace: string }>({ action: "prepare-agent", session, runtime: manifest, files: missing }, { timeout: installTimeout });
     let answer = await ask({});
     if ("wanted" in answer) answer = await ask(Object.fromEntries(answer.wanted.map((name) => [name, files[name]])));
     if ("problem" in answer) throw new RunnerRuntimeError(answer);
@@ -239,11 +240,11 @@ export class SshCommands implements CommandRunner, AgentRunner {
   }
 
   tidy() {
-    return this.#request<boolean>({ action: "tidy", runtime: this.#needRuntime().manifest }, installTimeout);
+    return this.#request<boolean>({ action: "tidy", runtime: this.#needRuntime().manifest }, { timeout: installTimeout });
   }
 
   startRun(request: NewRemoteRun) {
-    return this.#request<RemoteRunState>({ ...request, action: "start-agent", runtime: this.#needRuntime().manifest, ...(this.#agents && { agents: this.#agents }) }, 60_000);
+    return this.#request<RemoteRunState>({ ...request, action: "start-agent", runtime: this.#needRuntime().manifest, ...(this.#agents && { agents: this.#agents }) }, { timeout: 60_000 });
   }
 
   runState(id: string) {
@@ -260,7 +261,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
   }
 
   follow(id: string, onMessage: (message: FromRun) => void, onClosed: () => void): RunStream {
-    let child: ReturnType<typeof spawn> | undefined;
+    let child: ChildProcess | undefined;
     let isClosed = false;
     const waiting: string[] = [];
     const write = (line: string) => (child ? child.stdin!.write(line) : waiting.push(line));
@@ -273,8 +274,9 @@ export class SshCommands implements CommandRunner, AgentRunner {
     const start = async () => {
       await (this.#ready ??= this.#install());
       if (isClosed) return;
-      child = spawn("/usr/bin/ssh", [...(this.#config ? ["-F", this.#config] : []), "-oBatchMode=yes", "-oConnectTimeout=5", "-oForwardAgent=no",
-        "-oClearAllForwardings=yes", ...aliveOptions, "-T", this.#host, `python3 ~/.octave-runner/${this.#version}.py --serve`], { stdio: ["pipe", "pipe", "ignore"] });
+      const started = await this.#connection.start(`python3 ~/.octave-runner/${this.#version}.py --serve`, { stdio: ["pipe", "pipe", "ignore"] });
+      if (isClosed) return void started.kill();
+      child = started;
       child.on("error", end);
       child.stdin!.on("error", () => {});
       // Everything that arrived is read before the end counts.
@@ -341,11 +343,11 @@ export class SshCommands implements CommandRunner, AgentRunner {
   }
 
   brainstorm(session: string, change?: { expected: SharedFiles; next: SharedFiles }) {
-    return this.#request<SharedFiles | false>({ action: "brainstorm", session, change }, 120000);
+    return this.#request<SharedFiles | false>({ action: "brainstorm", session, change }, { timeout: 120000 });
   }
 
   attach(session: string, part: AttachmentPart) {
-    return this.#request<AttachmentAnswer>({ ...part, action: "attach", session }, 120000);
+    return this.#request<AttachmentAnswer>({ ...part, action: "attach", session }, { timeout: 120000 });
   }
 
   handoff(session: string, pages: string[]) {
@@ -353,15 +355,15 @@ export class SshCommands implements CommandRunner, AgentRunner {
   }
 
   snapshot(session: string) {
-    return this.#request<SnapshotFiles | "too-large" | "unsupported">({ action: "snapshot", session }, 120000);
+    return this.#request<SnapshotFiles | "too-large" | "unsupported">({ action: "snapshot", session }, { timeout: 120000, isLarge: true });
   }
 
   delivery(session: string, request: DeliveryRequest) {
-    return this.#request<DeliveryResponse>({ ...request, action: "delivery", session }, 120000);
+    return this.#request<DeliveryResponse>({ ...request, action: "delivery", session }, { timeout: 120000, ...(request.operation === "export" && { isLarge: true }) });
   }
 
   discard(session: string, request: DiscardRequest) {
-    return this.#request<DiscardAnswer>({ ...request, action: "discard", session }, 120000);
+    return this.#request<DiscardAnswer>({ ...request, action: "discard", session }, { timeout: 120000 });
   }
 
   review(session: string) {

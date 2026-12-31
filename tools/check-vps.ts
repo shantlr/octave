@@ -238,6 +238,7 @@ await import("./check-runner-setup.ts");
 await import("./check-discussion.ts");
 await import("./check-remote-implementation.ts");
 await import("./check-runner-agents.ts");
+await import("./check-runner-connection.ts");
 await import("./check-runner-storage.ts");
 await import("./check-runner-cleanup.ts");
 await import("./check-runner-attachments.ts");

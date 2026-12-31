@@ -59,7 +59,7 @@ export async function octave(fixture: Fixture, agents: Pick<Agents, "client" | "
   };
   const lastRun = (discussionId: string) => view().runs.filter((run) => run.discussionId === discussionId).at(-1)!;
   return {
-    view, until, lastRun, git, repository, repositoryId, runner,
+    view, until, lastRun, git, repository, repositoryId, runner, config: isOnlineFile,
     core: () => core,
     discuss(discussionId: string) {
       assert.equal(core.handle({ type: "discussion.create", projectId, discussionId, title: discussionId, runner }).status, "accepted");
