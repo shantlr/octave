@@ -293,17 +293,17 @@ test("a long name leaves the footer as high as a short one, also in a narrow dia
   });
   const sizes = [[1280, "Enter"], [1280, "End"], [760, "End"], [507, "End"]] as const;
 
-  for (const [index, [width, key]] of sizes.entries()) {
+  for (const [width, key] of sizes) {
     await expectOneHeight("pinned-branch", width, goal, key);
-    // Two names and the longest action need a second line once the dialog is narrow.
-    expect(await lines()).toBe(index === 0 ? 1 : 2);
+    // The last button gets a line of its own once the dialog is narrow, in both modes.
+    expect(await lines()).toBe(width === 1280 ? 1 : 2);
     // The long name leaves the branch readable.
     expect(await field(page, "Starting branch").locator("span").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   }
   await page.keyboard.press("ControlOrMeta+i");
   for (const [width, key] of sizes) {
     await expectOneHeight("pinned-narrow", width, page.getByLabel("First message"), key);
-    expect(await lines()).toBe(1);
+    expect(await lines()).toBe(width === 1280 ? 1 : 2);
   }
   await octave.quit();
 });

@@ -118,31 +118,35 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
       <form inert={saving} {...attachments.events} onSubmit={(event) => { event.preventDefault(); void start(); }}>
         <DiscussionProjects projects={projects} selected={projectId} onPick={pick} />
         <div className="writing">
-          <section>
-            <div className="mode-row">
-              <div role="group" aria-label="Mode">
-                <button type="button" aria-pressed={!implementation} onClick={() => edit(false)}>
-                  <Icon name="discussion" />
-                  Discussion
-                </button>
-                <button type="button" aria-pressed={implementation} onClick={() => edit(true)}>
-                  <Icon name="implementation" />
-                  Implementation
-                </button>
-              </div>
-              <button type="button" aria-label="Switch mode" aria-keyshortcuts={ariaKeys(switchMode)} onClick={() => edit(!implementation)}><kbd>{modifier}I</kbd></button>
+          <div className="mode-row">
+            <div role="group" aria-label="Mode">
+              <button type="button" aria-pressed={!implementation} onClick={() => edit(false)}>
+                <Icon name="discussion" />
+                Discussion
+              </button>
+              <button type="button" aria-pressed={implementation} onClick={() => edit(true)}>
+                <Icon name="implementation" />
+                Implementation
+              </button>
             </div>
-            <textarea key={draft.id} id="discussion-prompt" ref={input} autoFocus maxLength={attachments.maxLength}
-              aria-label={implementation ? "Implementation goal" : "First message"}
-              placeholder={implementation ? "What should change?" : "What would you like to discuss?"}
-              value={attachments.body} onChange={(event) => attachments.edit(event.target.value)} />
-            {implementation && project && <InlineSetup key={projectId} project={project} choice={repo} onChosen={() => input.current?.focus()} />}
-            <div role="alert">{runner.problem || (tooLong ? attachments.hasFiles ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : (implementation ? launchError || draft.problem || explainRepository(repo) || (needsModel && (noAgents ?? "Choose a model to start.")) : problem || draft.problem || noAgents))}</div>
-            {runner.note && <div className="runner-note">{runner.note}</div>}
-          </section>
-          <div className="attachments">
-            {attachments.list}
-            {attachments.error}
+            <button type="button" aria-label="Switch mode" aria-keyshortcuts={ariaKeys(switchMode)} onClick={() => edit(!implementation)}><kbd>{modifier}I</kbd></button>
+          </div>
+          <div className="above-footer">
+            <section>
+              <textarea key={draft.id} id="discussion-prompt" ref={input} autoFocus maxLength={attachments.maxLength}
+                aria-label={implementation ? "Implementation goal" : "First message"}
+                placeholder={implementation ? "What should change?" : "What would you like to discuss?"}
+                value={attachments.body} onChange={(event) => attachments.edit(event.target.value)} />
+              {implementation && project && <InlineSetup key={projectId} project={project} choice={repo} onChosen={() => input.current?.focus()} />}
+              <div className="notes">
+                <div role="alert">{runner.problem || (tooLong ? attachments.hasFiles ? "Shorten the goal or remove an attachment." : `Shorten the goal to ${maxGoalLength} characters.` : (implementation ? launchError || draft.problem || explainRepository(repo) || (needsModel && (noAgents ?? "Choose a model to start.")) : problem || draft.problem || noAgents))}</div>
+                {runner.note && <div className="runner-note">{runner.note}</div>}
+              </div>
+            </section>
+            <div className="attachments">
+              {attachments.list}
+              {attachments.error}
+            </div>
           </div>
           <footer>
             {attachments.controls}

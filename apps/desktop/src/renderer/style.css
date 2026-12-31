@@ -566,6 +566,8 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .select.compact:disabled { opacity: 0.45; }
 .select.compact span { flex: 0 1 auto; font: inherit; color: inherit; }
 .select.compact:is(:hover:enabled, [aria-expanded="true"]) { background: var(--bubble); }
+/* Read aloud after a shortcut changed a choice, while the focus is somewhere else. */
+.switched-to { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* Never higher than the larger side of its button, so it always fits above or below. */
 .options { min-width: anchor-size(width); max-width: min(420px, 100vw - 24px); max-height: min(320px, 50vh - 28px); padding: 5px; overflow-y: auto; overscroll-behavior: contain; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; font-size: 13px; font-weight: 400; }
 .options [role="option"] { min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; line-height: 1.35; cursor: pointer; }

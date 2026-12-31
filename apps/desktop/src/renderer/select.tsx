@@ -1,7 +1,7 @@
 import { Popover } from "./ui/popover.tsx";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./controls.tsx";
-import { pickerKeys, shortcutHint, shortcutKeys } from "./shortcuts.ts";
+import { pickerKeys, pickerPressed, shortcutHint, shortcutKeys } from "./shortcuts.ts";
 import { Typeahead } from "./typeahead.ts";
 
 export interface SelectOption {
@@ -26,10 +26,12 @@ interface CompactTrigger {
   icon?: ReactNode;
   /** Takes the place of the name of the chosen option. */
   text?: string;
-  /** Repeats the text in the tooltip, for where the button has no room for all of it. */
+  /** Repeats the text in the tooltip and in the accessible name, for where the button has no room for all of it. */
   namesChoice?: boolean;
   /** Shown as Command or Control with Shift and this letter. The dialog around the field handles the keys and clicks the button. */
   shortcut?: string;
+  /** The shortcut chooses the next option and leaves the list as it is. It opens the list only when there is no other option. */
+  switches?: boolean;
 }
 
 interface SelectProps {
@@ -64,7 +66,26 @@ export function Select({ hint: description, label, options: entries, compact, sh
   // While it is closed, the last visit must not decide where the next one starts.
   const current = isOpen ? active : value;
   const activeIndex = options.findIndex((option) => option.value === current);
+  const valueIndex = options.findIndex((option) => option.value === value);
   const enabled = options.filter((option) => !option.disabled);
+
+  /** The next enabled option in the order on screen. After the last one, it starts again. */
+  const next = compact?.switches ? [...options.slice(valueIndex + 1), ...options.slice(0, Math.max(valueIndex, 0))].find((option) => !option.disabled) : undefined;
+  /** What the shortcut chose last. It is announced, because the focus is somewhere else. */
+  const [switchedTo, setSwitchedTo] = useState<string>();
+  const onShortcut = useEffectEvent((event: Event) => {
+    if (disabled || !next) return;
+    event.preventDefault();
+    setSwitchedTo(next.value);
+    // An open list stays open, with the keys on the new choice.
+    setActive(next.value);
+    onChange(next.value);
+  });
+  useEffect(() => {
+    const element = button.current!;
+    element.addEventListener(pickerPressed, onShortcut);
+    return () => element.removeEventListener(pickerPressed, onShortcut);
+  }, []);
 
   const scrollToActive = () => document.getElementById(`${id}-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
   useEffect(() => {
@@ -144,6 +165,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
   };
 
   const naming = compact ? { "aria-label": label } : { "aria-labelledby": `${id}-label` };
+  const fullName = compact?.namesChoice ? `${label}: ${compact.text}` : label;
   const shortcut = compact?.shortcut;
   const hint = shortcut && shortcutHint(shortcut);
 
@@ -178,7 +200,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
         role="combobox"
         className={compact ? "select compact" : "select"}
         {...naming}
-        title={compact && `${label}${compact.namesChoice ? `: ${compact.text}` : ""}${hint ? ` (${hint})` : ""}`}
+        {...(compact && { "aria-label": fullName, title: `${fullName}${hint ? ` (${hint}${next ? " switches" : ""})` : ""}` })}
         data-shortcut={shortcut}
         aria-keyshortcuts={shortcut && shortcutKeys(shortcut)}
         aria-haspopup="listbox"
@@ -229,6 +251,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
           ) : renderOption(entry),
         )}
       </Popover>
+      {compact?.switches && <div className="switched-to" role="status">{switchedTo === value && fullName}</div>}
     </>
   );
 

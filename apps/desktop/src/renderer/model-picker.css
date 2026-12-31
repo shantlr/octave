@@ -78,7 +78,6 @@
 .select:has(+ .pinned-strip) { anchor-name: --model-picker; }
 footer:has(.pinned-strip) { anchor-name: --model-footer; }
 .dialog footer .select.switched { color: var(--accent); background: var(--bubble); }
-.switched-to { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (prefers-reduced-motion: no-preference) {
   /* Both take equally long. The end of the first tells the picker that the second is done. */
   .model-picker summary::after { transition: transform 200ms var(--ease-out); }

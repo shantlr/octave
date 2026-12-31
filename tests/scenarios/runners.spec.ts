@@ -9,7 +9,7 @@ import { emptyBrief, type OctaveBridge, type RunnerStorage } from "@octave/contr
 import type { Locator, Page } from "@playwright/test";
 import { openHandoff } from "../support/handoff.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
-import { choose, field } from "../support/select.ts";
+import { choose, field, field as fieldOf } from "../support/select.ts";
 
 /** The list of the machines, as the person reads it. */
 const machines = (page: Page) => page.getByRole("listbox", { name: "Runner" }).getByRole("option");
@@ -74,6 +74,7 @@ async function holdLaunches(instance: Instance) {
 }
 const preferences = (page: Page) => page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).runnerPreferences);
 const approvals = (page: Page) => page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).briefWork.revisions.length);
+const switchRunner = "ControlOrMeta+Shift+E";
 const shoot = (target: Locator | Page, name: string) => target.screenshot({ path: `test-reports/screenshots/${name}.png`, scale: "css", animations: "disabled" });
 
 test("Claude sandbox setup keeps Codex available and rechecks after installation", async ({ lab }) => {
@@ -339,7 +340,7 @@ test("runner defaults, project inheritance and launch choices stay independent",
     await bridge.addRunner("Paris VPS", "paris-dev");
     await bridge.addRunner("Build VPS", "build-box");
   });
-  const field = (name: string) => page.getByRole("combobox", { name, exact: true });
+  const field = (name: string) => fieldOf(page, name);
   const choose = async (label: string, value: string) => {
     await field(label).click();
     await page.getByRole("option", { name: value, exact: true }).click();
@@ -361,14 +362,8 @@ test("runner defaults, project inheritance and launch choices stay independent",
   await page.locator(".new-discussion").click();
   const draft = page.getByLabel("First message");
   await draft.fill("Keep these words");
-  const shortcut = "ControlOrMeta+Shift+E";
-  await page.keyboard.press(shortcut);
-  await expect(field("Runner")).toHaveAttribute("aria-expanded", "true");
+  await field("Runner").click();
   await page.screenshot({ path: "test-reports/screenshots/runners-picker.png", scale: "css", animations: "disabled" });
-  await page.keyboard.press(shortcut);
-  await expect(field("Runner")).toHaveAttribute("aria-expanded", "false");
-  await expect(draft).toHaveValue("Keep these words");
-  await page.keyboard.press(shortcut);
   await expect(machines(page)).toHaveText(["This Mac Default", "Paris VPS", "Build VPS"]);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
@@ -380,7 +375,7 @@ test("runner defaults, project inheritance and launch choices stay independent",
   await expect(field("Runner")).toContainText("Paris VPS");
   await expect(page.getByText(/Setup, edits and tests run there/)).toBeVisible();
   await page.locator(".discussion-start").screenshot({ path: "test-reports/screenshots/runners-implementation.png", scale: "css", animations: "disabled" });
-  await page.keyboard.press(shortcut);
+  await field("Runner").click();
   await expect(machines(page)).toHaveText(["This Mac", "Paris VPS Default", "Build VPS"]);
   await page.keyboard.press("Home");
   await page.keyboard.press("Enter");
@@ -488,8 +483,7 @@ test("Handoff starts on the runner shown and changes no default", async ({ lab }
   await expect(note).toHaveCount(0);
   await shoot(handoff, "handoff-runner-local");
 
-  await page.keyboard.press("ControlOrMeta+Shift+E");
-  await expect(picker).toHaveAttribute("aria-expanded", "true");
+  await picker.click();
   await expect(machines(page)).toHaveText(["This Mac Default", "data-box", "build-vps"]);
   await expect(page.getByRole("option", { name: "build-vps" })).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByRole("listbox", { name: "Runner" })).toBeInViewport({ ratio: 1 });
@@ -507,8 +501,9 @@ test("Handoff starts on the runner shown and changes no default", async ({ lab }
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect.poll(launches.sent).toEqual([dataBox]);
   await expect(picker).toBeDisabled();
-  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await page.keyboard.press(switchRunner);
   await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await expect(picker.locator("span")).toHaveText("data-box");
   await shoot(handoff, "handoff-runner-starting");
   await launches.answer({ status: "rejected", reason: "runner-unavailable" });
   await expect(handoff.getByText("This runner is unavailable. Check Settings or choose another runner.")).toBeVisible();
@@ -620,11 +615,319 @@ test("New Discussion names This Mac and shortens a long model name", async ({ la
     expect(await footer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await shoot(dialog, `new-${mode.toLowerCase()}-long-names`);
     await choose(page, "Runner", { value: "local" });
-    await resize(instance, 480, 700);
+    await resize(instance, 380, 700);
     await expect(name).toBeHidden();
     await expect(picker).toHaveAttribute("title", /^Runner: This Mac \(/);
     await shoot(page, `new-${mode.toLowerCase()}-narrow`);
   }
-  // The modes share one height, with or without the hint on the button.
+  // The modes share one height.
   expect(heights.size).toBe(1);
+});
+
+test("the shortcut switches between two machines without the list, in New Discussion and in Handoff", async ({ lab }) => {
+  const { instance, page } = await openProject(lab, "switch-runner", ["nuc-worker"]);
+  const before = await preferences(page);
+  await page.locator(".new-discussion").click();
+  const dialog = page.locator(".discussion-start");
+  await dialog.getByRole("button", { name: /^O?\s*Octave/ }).click();
+  const picker = field(dialog, "Runner");
+  const announced = dialog.getByRole("status").filter({ hasText: "Runner: " });
+  const note = dialog.getByText(/Brief and Studio edits sync/);
+  const prompt = dialog.getByLabel("First message");
+  await prompt.fill("Keep words");
+  await prompt.evaluate((element: any) => element.setSelectionRange(5, 5));
+  const heights = new Set([(await dialog.boundingBox())!.height]);
+
+  await page.keyboard.press(switchRunner);
+  await expect(picker.locator("span")).toHaveText("nuc-worker");
+  await expect(picker).toHaveAccessibleName("Runner: nuc-worker");
+  await expect(picker).toHaveAttribute("title", /^Runner: nuc-worker \(.+ switches\)$/);
+  await expect(announced).toHaveText("Runner: nuc-worker");
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await expect(note).toBeVisible();
+  await expect(prompt).toBeFocused();
+  // Typing goes on at the cursor.
+  await page.keyboard.type("these ");
+  await expect(prompt).toHaveValue("Keep these words");
+  heights.add((await dialog.boundingBox())!.height);
+  await shoot(page, "switch-new-discussion");
+  await page.keyboard.press(switchRunner);
+  await expect(picker.locator("span")).toHaveText("This Mac");
+  await expect(announced).toHaveText("Runner: This Mac");
+  await expect(note).toHaveCount(0);
+  // The note has its place from the start, so nothing jumps.
+  expect(heights.size).toBe(1);
+
+  await test.step("held down, the keys switch once", async () => {
+    await page.keyboard.down("ControlOrMeta");
+    await page.keyboard.down("Shift");
+    for (let press = 0; press < 4; press++) await page.keyboard.down("E");
+    await page.keyboard.up("E");
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("ControlOrMeta");
+    await expect(picker.locator("span")).toHaveText("nuc-worker");
+  });
+
+  await test.step("an open list stays open and shows the new choice", async () => {
+    await picker.click();
+    await page.keyboard.press(switchRunner);
+    await expect(picker).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("option", { name: "This Mac" })).toHaveAttribute("aria-selected", "true");
+    await shoot(page, "switch-open-list");
+    // The keys go on from there.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(picker.locator("span")).toHaveText("nuc-worker");
+    await picker.click();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+    await expect(dialog).toBeVisible();
+  });
+  await page.keyboard.press("ControlOrMeta+Shift+L");
+  await expect(field(dialog, "Thinking level")).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+Shift+M");
+  await expect(field(dialog, "Model")).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  const handoff = await openReadyHandoff(instance);
+  const runner = field(handoff, "Runner");
+  const focused = handoff.getByRole("button", { name: "Edit brief" });
+  await focused.focus();
+  for (const name of ["nuc-worker", "This Mac"]) {
+    await page.keyboard.press(switchRunner);
+    await expect(runner.locator("span")).toHaveText(name);
+    await expect(runner).toHaveAttribute("aria-expanded", "false");
+    await expect(focused).toBeFocused();
+    await expect(handoff.getByText(/Setup, edits and tests run there/)).toHaveCount(name === "This Mac" ? 0 : 1);
+    await shoot(handoff, `switch-handoff-${name === "This Mac" ? "local" : "remote"}`);
+  }
+  expect(await preferences(page)).toEqual(before);
+});
+
+test("the shortcut goes through all enabled machines, and opens the list when there is no other", async ({ lab }) => {
+  const { page, ids } = await openProject(lab, "switch-many", ["data-box", "build-vps", "nuc-worker"]);
+  const enable = (id: string, enabled: boolean) => page.evaluate(([id, enabled]) => (globalThis as unknown as { octave: OctaveBridge }).octave.enableRunner(id, enabled), [id, enabled] as const);
+  const open = async () => {
+    // A window does not hear of changes that go past it.
+    await page.reload();
+    await page.locator(".new-discussion").click();
+  };
+  const picker = field(page.locator(".discussion-start"), "Runner");
+  const expectNext = async (...names: string[]) => {
+    for (const name of names) {
+      await page.keyboard.press(switchRunner);
+      await expect(picker.locator("span")).toHaveText(name);
+      await expect(picker).toHaveAttribute("aria-expanded", "false");
+    }
+  };
+  await open();
+  await expectNext("data-box", "build-vps", "nuc-worker", "This Mac", "data-box");
+
+  await enable(ids[1]!, false);
+  await open();
+  await expectNext("data-box", "nuc-worker", "This Mac");
+
+  // From a default that is disabled itself, to the next one after it.
+  await page.evaluate(async ([runner]) => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.enableRunner(runner!, true);
+    await bridge.preferRunner({ mode: "discussion", runner: runner!, projectId: null });
+    await bridge.enableRunner(runner!, false);
+  }, [ids[1]!]);
+  await open();
+  await expect(picker.locator("span")).toHaveText("build-vps");
+  await expectNext("nuc-worker", "This Mac");
+
+  await page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.preferRunner({ mode: "discussion", runner: "local", projectId: null }));
+  for (const id of ids) await enable(id, false);
+  await open();
+  await expect(picker).not.toHaveAttribute("title", /switches/);
+  await page.keyboard.press(switchRunner);
+  await expect(picker).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press(switchRunner);
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await expect(picker.locator("span")).toHaveText("This Mac");
+});
+
+/** How the dialog stands in its window. Everything is measured at once, between two frames. */
+const layoutOf = (dialog: Locator) => dialog.evaluate((element: any) => {
+  const { innerWidth, innerHeight } = globalThis as any;
+  const box = (part: any) => part.getBoundingClientRect();
+  const all: any[] = [...element.querySelectorAll("button, textarea")].filter(part => !part.closest("[popover]") && part.checkVisibility());
+  const footer = element.querySelector("footer")!;
+  const inFooter = all.filter(part => footer.contains(part));
+  const { left, top, right, bottom } = box(element);
+  const above = element.querySelector(".above-footer")!;
+  const visible = (part: any) => part !== null && part.checkVisibility();
+  const isInside = (part: any) => box(part).left >= left && box(part).right <= right + 0.5 && box(part).bottom <= bottom + 0.5;
+  const overlaps = (a: any, b: any) => box(a).left < box(b).right - 0.5 && box(b).left < box(a).right - 0.5 && box(a).top < box(b).bottom - 0.5 && box(b).top < box(a).bottom - 0.5;
+  return {
+    margin: Math.min(left, top, innerWidth - right, innerHeight - bottom),
+    width: right - left,
+    writing: element.querySelector(".writing")!.clientWidth,
+    text: box(element.querySelector("textarea")!).height,
+    // Controls of one line share their middle, whatever their height.
+    lines: inFooter.map(part => (box(part).top + box(part).bottom) / 2).sort((a, b) => a - b).filter((middle, index, all) => index === 0 || middle - all[index - 1]! > 4).length,
+    sideways: [element, footer, above].some(part => part.scrollWidth > part.clientWidth),
+    scrolls: above.scrollHeight > above.clientHeight || element.scrollHeight > element.clientHeight,
+    // The row of projects may scroll, so only its own frame counts.
+    outside: all.filter(part => !part.closest("nav") && !isInside(part)).map(part => part.textContent || part.ariaLabel),
+    overlapping: all.flatMap((part, index) => all.slice(index + 1).filter(other => overlaps(part, other)).map(other => `${part.textContent} / ${other.textContent}`)),
+    runnerName: visible(footer.querySelector('[data-shortcut="E"] span')),
+    badge: visible(footer.querySelector(".select .default-badge")),
+    hint: visible(footer.querySelector(".primary kbd")),
+  };
+});
+
+/** A window with the dialog open, and a model whose name carries the "Default" badge. */
+async function openRoomy(lab: Lab, profile: string, runner: string) {
+  const opened = await openProject(lab, profile, [runner]);
+  const { page, instance } = opened;
+  await page.locator(".new-discussion").click();
+  const dialog = page.locator(".discussion-start");
+  await dialog.getByRole("button", { name: /^O?\s*Octave/ }).click();
+  const model = field(dialog, "Model").locator("span").first();
+  /** Stands in for the model of an agent. The samples have only short names without a badge. */
+  const rename = (name: string, badge = false) => model.evaluate((element, [name, badge]) => {
+    const { document } = globalThis as any;
+    element.textContent = name;
+    if (badge) element.append(Object.assign(document.createElement("em"), { className: "default-badge", textContent: "Default" }));
+  }, [name, badge] as const);
+  const mode = async (name: "Discussion" | "Implementation") => {
+    await dialog.getByRole("button", { name, exact: true }).click();
+    if (name === "Implementation") await expect(field(dialog, "Starting branch")).toBeEnabled();
+  };
+  const size = async (width: number, height: number) => {
+    await resize(instance, width, height);
+    await expect.poll(() => page.evaluate(() => { const { outerWidth, outerHeight } = globalThis as any; return outerWidth + "x" + outerHeight; })).toBe(`${width}x${height}`);
+    // Container queries follow with the next frame.
+    await page.evaluate(() => new Promise(done => { const { requestAnimationFrame } = globalThis as any; requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  };
+  return { ...opened, dialog, model, rename, mode, size };
+}
+
+test("New Discussion has room, and its footer gives way in order as the window narrows", async ({ lab }) => {
+  const { page, dialog, model, rename, mode, size } = await openRoomy(lab, "roomy", "nuc-worker");
+  const picker = field(dialog, "Runner");
+  const name = picker.locator("span");
+  await size(1340, 840);
+  for (const each of ["Discussion", "Implementation"] as const) {
+    await mode(each);
+    await rename("Claude", true);
+    expect(await layoutOf(dialog)).toMatchObject({ width: 920, text: 240, lines: 1, sideways: false, scrolls: false, badge: true, hint: true, runnerName: true, outside: [], overlapping: [] });
+    await shoot(page, `roomy-${each.toLowerCase()}`);
+  }
+  for (const machine of ["nuc-worker", "This Mac"]) {
+    await page.keyboard.press(switchRunner);
+    await expect(name).toHaveText(machine);
+    for (const text of [name, model, field(dialog, "Starting branch").locator("span")]) expect(await isCutOff(text)).toBe(false);
+  }
+
+  await dialog.locator("textarea").fill("Keep these words");
+  await page.keyboard.press(switchRunner);
+  for (const each of ["Implementation", "Discussion"] as const) {
+    await mode(each);
+    await dialog.locator("textarea").fill("Keep these words");
+    if (each === "Discussion") await page.keyboard.press(switchRunner);
+    await expect(name).toHaveText("nuc-worker");
+    await rename("Claude", true);
+    /** The steps that were seen on the way, from the widest window to the narrowest. */
+    const steps: string[] = [];
+    for (let width = 1340; width >= 340; width -= width > 960 ? 95 : 20) {
+      // Below its smallest size, the window stands in for one that is zoomed in.
+      await size(width, width < 760 ? 640 : Math.round(480 + (width - 760) * 0.62));
+      const layout = await layoutOf(dialog);
+      expect(layout, `${each} at ${width}`).toMatchObject({ sideways: false, outside: [], overlapping: [] });
+      expect(layout.margin, `${each} at ${width}`).toBeGreaterThanOrEqual(13.5);
+      expect(layout.lines, `${each} at ${width}`).toBeLessThanOrEqual(width >= 760 ? 1 : 2);
+      const step = [layout.badge && layout.hint ? "all" : "no extras", layout.runnerName ? "name" : "icon", layout.lines].join(" ");
+      if (step !== steps.at(-1)) steps.push(step);
+    }
+    // At 710 px, the projects move above the message, and their width goes to the footer. The steps then come once more.
+    const narrowing = each === "Discussion" ? ["no extras name 1", "no extras name 2"] : ["no extras name 1", "no extras icon 1", "no extras name 2"];
+    expect(steps).toEqual(["all name 1", ...narrowing, ...narrowing, "no extras icon 2"]);
+    await expect(picker).toHaveAccessibleName("Runner: nuc-worker");
+    await expect(dialog.locator("textarea")).toHaveValue("Keep these words");
+    await expect(dialog.locator("textarea")).toBeFocused();
+    await size(1340, 840);
+  }
+});
+
+test("New Discussion stays usable in the smallest window and when zoomed in", async ({ lab }) => {
+  const { page, dialog, rename, mode, size } = await openRoomy(lab, "roomy-small", "Machine for long integration runs");
+  const lists = async (at: string) => {
+    for (const label of ["Runner", "Model", "Thinking level"]) {
+      await field(dialog, label).click();
+      const list = page.locator(":popover-open");
+      await expect(list, `${label} at ${at}`).toBeInViewport({ ratio: 1 });
+      if (label === "Runner") await shoot(page, `roomy-list-${at}`);
+      await page.keyboard.press("Escape");
+      await expect(list).toHaveCount(0);
+    }
+  };
+  await size(760, 480);
+  for (const each of ["Discussion", "Implementation"] as const) {
+    await mode(each);
+    await page.keyboard.press(switchRunner);
+    await expect(dialog.locator(".runner-note")).toBeVisible();
+    await rename("Claude", true);
+    expect(await layoutOf(dialog)).toMatchObject({ lines: 1, scrolls: false, sideways: false, outside: [], overlapping: [], runnerName: each === "Discussion" });
+    await shoot(page, `roomy-smallest-${each.toLowerCase()}`);
+  }
+
+  await test.step("the footer follows the project sidebar", async () => {
+    const divider = dialog.getByRole("separator");
+    await divider.focus();
+    const writing = (await layoutOf(dialog)).writing;
+    await page.keyboard.press("End");
+    await expect.poll(async () => (await layoutOf(dialog)).writing).toBe(writing - 104);
+    expect(await layoutOf(dialog)).toMatchObject({ lines: 2, scrolls: false, sideways: false, outside: [], overlapping: [], runnerName: true });
+    await shoot(page, "roomy-wide-sidebar");
+    await page.keyboard.press("Enter");
+  });
+  await lists("smallest");
+
+  await test.step("long names are shortened at every width", async () => {
+    await field(dialog, "Starting branch").locator("span").evaluate(element => { element.textContent = "feature/a-very-long-branch-name"; });
+    for (const width of [1340, 940, 924, 880, 820, 760, 708, 650, 560, 545, 470, 455, 420, 400, 340]) {
+      await size(width, 640);
+      await rename("Claude with a very long name of a model", true);
+      expect(await layoutOf(dialog), `at ${width}`).toMatchObject({ sideways: false, outside: [], overlapping: [], lines: width > 550 ? 1 : 2 });
+      expect((await field(dialog, "Model").boundingBox())!.width, `model at ${width}`).toBeGreaterThan(60);
+      if ([1340, 880, 340].includes(width)) await shoot(page, `roomy-long-${width}`);
+    }
+  });
+
+  await test.step("attachments scroll above the footer", async () => {
+    await size(760, 480);
+    await dialog.locator("textarea").fill("Line\n".repeat(30));
+    await dialog.locator('input[type="file"]').setInputFiles(Array.from({ length: 12 }, (_, index) => ({ name: `notes-${index}.txt`, mimeType: "text/plain", buffer: Buffer.from("notes") })));
+    await expect(dialog.getByRole("button", { name: /Remove notes-/ })).toHaveCount(12);
+    expect(await layoutOf(dialog)).toMatchObject({ scrolls: true, sideways: false });
+    await expect(dialog.locator(".primary")).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    await shoot(page, "roomy-attachments");
+    await dialog.getByRole("button", { name: "Remove notes-11.txt" }).scrollIntoViewIfNeeded();
+    await expect(dialog.getByRole("button", { name: "Remove notes-11.txt" })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.locator(".primary")).toBeInViewport({ ratio: 1 });
+  });
+
+  await test.step("zoomed in, the projects are above the message", async () => {
+    await size(520, 640);
+    const projects = (await dialog.getByRole("navigation", { name: "Project" }).boundingBox())!;
+    expect(projects.y + projects.height).toBeLessThanOrEqual((await dialog.getByRole("group", { name: "Mode" }).boundingBox())!.y);
+    await shoot(page, "roomy-zoomed");
+    await lists("zoomed");
+    // Twice the size in the smallest window. All of the dialog scrolls there.
+    await size(380, 260);
+    await lists("double");
+    for (const button of [dialog.locator(".primary"), dialog.getByRole("button", { name: "Close" })]) {
+      await button.scrollIntoViewIfNeeded();
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    await shoot(page, "roomy-double");
+  });
 });

@@ -1,8 +1,8 @@
 import type { AgentSelection } from "@octave/contracts";
 import type { Locator, Page } from "@playwright/test";
 
-/** A field that opens a list of options, found by its label. */
-export const field = (page: Page | Locator, label: string) => page.getByRole("combobox", { name: label, exact: true });
+/** A field that opens a list of options, found by its label. The name of a field without room for its text goes on with the choice. */
+export const field = (page: Page | Locator, label: string) => page.getByRole("combobox", { name: new RegExp(`^${label.replace(/[^\w ]/g, "\\$&")}(: .*)?$`) });
 
 /** The list of a model picker, which opens from a field of the same name. */
 export const modelPicker = (page: Page | Locator, label: string) => page.locator(".model-picker").and(page.getByRole("dialog", { name: label, exact: true }));

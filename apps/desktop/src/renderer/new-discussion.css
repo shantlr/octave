@@ -1,12 +1,14 @@
 .dialog.discussion-start {
-  width: 736px;
+  width: 920px;
   max-width: calc(100vw - 28px);
-  max-height: 92vh;
+  max-height: calc(100vh - 28px);
   box-shadow: 0 24px 80px #17183030, 0 3px 12px #1718300c;
 
   &::backdrop { backdrop-filter: blur(3px); }
-  form { display: flex; }
-  .close { top: 24px; right: 16px; width: 36px; }
+  &[open] { display: flex; }
+  form { display: flex; min-height: 0; }
+  /* Beside the modes, wherever they are. */
+  .close { top: anchor(--modes center); right: 16px; width: 36px; translate: 0 -50%; }
   kbd { font: 11px -apple-system, sans-serif; color: var(--sub); padding: 2px 3px; border-radius: 5px; background: transparent; }
   nav { flex: none; background: var(--side); padding: 22px 10px; overflow: auto; contain: size; }
   nav > div { display: flex; align-items: center; margin: 3px 10px 14px; font-size: 12px; color: var(--sub); font-weight: 600; }
@@ -21,15 +23,20 @@
   [role=separator]::before { content: ""; position: absolute; inset: 0 auto 0 50%; width: 1px; background: var(--line); transform: translateX(-50%); }
   [role=separator]:is(:hover,:focus-visible,:active)::before { width: 3px; background: var(--accent); }
 
-  .writing { display: flex; flex: 1; flex-direction: column; container-type: inline-size; }
-  section { padding: 20px 24px 12px; }
+  .writing { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
+  .mode-row, .above-footer { --side-space: 28px; }
+  /* Only this part scrolls, so the modes and the footer stay in view. */
+  .above-footer { flex: 0 1 auto; min-height: 0; overflow: auto; }
+  section { padding: 14px var(--side-space) 12px; }
+  /* Room for one line, so that choosing another runner does not move the dialog. */
+  .notes { min-height: 20px; }
   .runner-note { color: var(--sub); font-size: 13px; line-height: 1.45; }
-  .mode-row { display: flex; align-items: center; gap: 8px; }
+  .mode-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 20px 60px 8px var(--side-space); }
   .mode-row > button { padding: 0; }
-  .mode-row [role=group] { display: flex; padding: 3px; background: #f1f1f8; border-radius: 11px; }
+  .mode-row [role=group] { anchor-name: --modes; display: flex; padding: 3px; background: #f1f1f8; border-radius: 11px; }
   .mode-row [role=group] button { padding: 6px 10px; gap: 6px; color: var(--sub); }
   .mode-row button[aria-pressed=true] { background: white; color: var(--accent); box-shadow: 0 1px 4px #20213922; }
-  textarea { field-sizing: content; min-height: min(156px,38vh); max-height: 38vh; margin: 22px 0 10px; padding: 0; font-size: 17px; line-height: 1.55; border: 0; outline: none; caret-color: var(--accent); }
+  textarea { field-sizing: content; min-height: min(240px, 36vh); max-height: 38vh; margin: 0 0 10px; padding: 0; font-size: 17px; line-height: 1.55; border: 0; outline: none; caret-color: var(--accent); }
   textarea::placeholder { color: #85889e; }
   .inline-setup { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; font-size: 12px; color: var(--sub); }
   .inline-setup > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
@@ -39,54 +46,70 @@
   .inline-setup > p { width: 100%; max-height: 54px; overflow: auto; margin-top: 2px; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
   .starting-branch { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--sub); }
   .starting-branch > svg { flex: none; }
-  footer .starting-branch { flex: 0 1 auto; padding-left: 5px; margin-right: 6px; }
-  /* Only the name of the model gives way. The two together would leave nothing of a short branch. */
-  @container (min-width: 540px) { footer .starting-branch { flex: none; } }
-  @container (max-width: 500px) {
-    /* No room for both names beside the last button, which gets a line of its own. The model takes what is left of the first
-       line, so that no name can break it. */
-    footer:has(.starting-branch) { flex-wrap: wrap; }
-    footer:has(.starting-branch)::before { content: ""; order: 1; flex: 0 0 100%; }
-    footer:has(.starting-branch) > .primary { order: 2; }
-    footer:has(.starting-branch) > [data-shortcut="M"] { flex: 1 1 0; max-width: max-content; }
-  }
-  footer .starting-branch .select { max-width: 126px; padding-inline: 2px; color: var(--ink); }
+  footer .starting-branch { padding-left: 5px; margin-right: 6px; }
+  footer .starting-branch .select { max-width: min(126px, 17cqi); padding-inline: 2px; color: var(--ink); }
 
-  .attachments { padding: 0 24px; }
+  .attachments { padding: 0 var(--side-space); }
   .attachments:not(:empty) { padding-bottom: 8px; }
   footer .attach { width: 32px; height: 32px; padding: 0; color: var(--sub); }
 
-  footer { margin-top: auto; padding: 12px; justify-content: flex-start; gap: 1px; }
-  /* One line for every name. Otherwise a long one would push the last button to a second line and change the height. */
-  footer > :is(.attach, .primary, .select ~ .select) { flex: none; }
-  footer .select { max-width: 46%; padding-inline: 5px; font-size: 12px; font-weight: 550; }
+  footer { flex: none; margin-top: auto; padding: 16px; justify-content: flex-start; gap: 6px; }
+  footer > :is(.attach, .primary, .starting-branch, .select ~ .select) { flex: none; }
+  footer .select { max-width: 46%; padding-inline: 7px; font-size: 12px; font-weight: 550; }
   footer .select ~ .select { color: var(--sub); }
   footer .select:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--accent); background: var(--bubble); }
   footer .select svg { color: inherit; }
   .primary { margin-left: auto; height: auto; min-height: 40px; padding: 9px 10px; border-radius: 10px; white-space: nowrap; }
   .primary kbd { background: #ffffff20; padding: 2px 5px; color: white; font-size: 13px; letter-spacing: 1px; }
 
-  footer [data-shortcut="E"] { max-width: 150px; }
-  footer:has(.starting-branch) [data-shortcut="E"] { max-width: 120px; }
+  /* Long names of the runner and the branch leave some of the row to the model. */
+  footer [data-shortcut="E"] { max-width: min(150px, 20cqi); }
   /* The names need the room. The tooltips have the keys. */
   footer .select kbd { display: none; }
-  /* The usual width has room for the name of the runner, and anything narrower gives it to the model. */
-  @container (max-width: 539px) { footer [data-shortcut="E"] span { display: none; } }
-  /* Until the last button has a line of its own, its hint would take what is left for the name of the model. */
-  @container (min-width: 501px) { footer:has(.starting-branch) .primary kbd { display: none; } }
-  @container (max-width: 400px) { footer .primary kbd { display: none; } }
-  @container (max-width: 450px) {
-    .mode-row [role=group] button { padding: 6px; }
+
+  /* The footer gives way in steps, set by what its controls need. First the extras go. */
+  @container (max-width: 720px) {
+    .mode-row, .above-footer { --side-space: 24px; }
+    footer { gap: 2px; padding: 12px; }
+    footer > .select { padding-inline: 5px; }
+    footer .select .default-badge, footer .primary kbd { display: none; }
+  }
+  /* Beside a starting branch, the runner is then only its icon. Its tooltip and its accessible name still say which one. */
+  @container (520px < width <= 620px) { footer:has(.starting-branch) [data-shortcut="E"] span { display: none; } }
+  /* At last, the button gets a line of its own, which makes room for the name of the runner again. The model takes what is
+     left of the first line, so that no name can break it. */
+  @container (max-width: 520px) {
+    .mode-row, .above-footer { --side-space: 18px; }
+    footer { flex-wrap: wrap; row-gap: 8px; }
+    footer::before { content: ""; order: 1; flex: 0 0 100%; margin-top: -8px; }
+    footer > .primary { order: 2; width: 100%; }
+    footer [data-shortcut="E"] { max-width: 118px; }
+    footer > [data-shortcut="M"] { flex: 1 1 0; max-width: max-content; }
+    .mode-row > button { display: none; }
+  }
+  @container (max-width: 429px) { footer:has(.starting-branch) [data-shortcut="E"] span { display: none; } }
+  @container (max-width: 380px) {
+    footer [data-shortcut="E"] span { display: none; }
     .mode-row svg { display: none; }
   }
-  @container (max-width: 346px) { .mode-row > button { display: none; } }
+
+  /* The projects move into a row above the message. */
   @media (max-width: 710px) {
-    form { display: block; }
-    nav { contain: none; width: 100% !important; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; max-height: 28vh; }
-    nav > div { width: 100%; margin: 2px 8px; }
-    nav button { flex: 1; justify-content: center; width: auto; margin: 0; }
+    form { flex-direction: column; }
+    nav { contain: none; display: flex; gap: 4px; width: 100% !important; padding: 8px; overflow: auto hidden; border-bottom: 1px solid var(--line); }
+    nav > div, nav kbd { display: none; }
+    nav button { flex: none; width: auto; max-width: 220px; margin: 0; padding: 7px 10px; }
     [role=separator] { display: none; }
-    .mode-row { anchor-name: --mode-row; }
-    .close { top: anchor(--mode-row top); margin-top: 4px; }
+    .writing { flex: 0 1 auto; }
+  }
+  @media (max-height: 560px) {
+    .mode-row { padding-top: 14px; }
+    section { padding-top: 6px; }
+    nav { padding-top: 14px; }
+  }
+  @media (max-width: 710px) and (max-height: 560px) { nav { padding-top: 8px; } }
+  /* Zoomed in this far, little would be left between the modes and the footer. The whole dialog scrolls instead. */
+  @media (max-height: 380px) {
+    form, .writing, .above-footer { flex-shrink: 0; min-height: auto; overflow: visible; }
   }
 }

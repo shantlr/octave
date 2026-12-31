@@ -72,7 +72,7 @@ export function useLaunchRunner(workspace: WorkspaceData, projectId: string, mod
     options={machines.map(item => ({
       ...item, ...(item.value === inherited && { badge: "Default" }), ...(item.disabled && { description: "Disabled in Settings" }),
     }))}
-    {...(compact ? { compact: { icon: <Icon name="runner" />, text: machine?.label ?? "Unavailable", namesChoice: true, shortcut: "E", showHeading: true } } : {})}
+    {...(compact ? { compact: { icon: <Icon name="runner" />, text: machine?.label ?? "Unavailable", namesChoice: true, shortcut: "E", switches: true, showHeading: true } } : {})}
     onChange={value => set(previous => ({ ...previous, [key]: value }))} />;
   return { picker, problem, note, runner, chosen };
 }

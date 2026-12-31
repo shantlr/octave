@@ -22,7 +22,7 @@ export const pickerKeys = ["M", "L", "E"].map(modShift);
 export const paneKeys = { brief: modShift("B"), studio: modShift("S"), goal: modShift("G"), memory: modShift("K"), review: modShift("D"), terminal: modShift("T") };
 /** The buttons at the top of a review, while the focus is in it. There, they come before the picker with the same key. */
 export const reviewKeys = { ask: modShift("C"), merge: modShift("M") };
-/** Reaches the button of a picker when its shortcut is pressed. A picker that prevents the default does something else than open or close its list. */
+/** Reaches the button of a picker when its shortcut is pressed. A picker that prevents the default does something else than open or close its list, and keeps the focus where it is. */
 export const pickerPressed = "octave:picker-pressed";
 
 export function label({ key, mod, shift }: Shortcut) {
