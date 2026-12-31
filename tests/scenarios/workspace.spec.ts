@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { channels, maxAttachmentBytes, sidebarWidths, splitAttachments, type OctaveBridge } from "@octave/contracts";
+import { channels, emptyBrief, maxAttachmentBytes, sidebarWidths, splitAttachments, type OctaveBridge } from "@octave/contracts";
 import { terminalChannels } from "@octave/contracts/terminal";
 import { fixtureIds } from "@octave/core/scenarios";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
@@ -1743,6 +1743,125 @@ test("selecting sessions and clearing moves nothing in their rows", async ({ lab
     expectNear(await layout(), before);
     await shot("adjacent");
     await clear();
+  });
+  await octave.quit();
+});
+
+test("one rail connects an open discussion with everything below it", async ({ lab }) => {
+  const [planning, build, rank, brief, single, only, last] = ["Plan the search", "Build the index", "Rank the results", "Filter by date", "Compare the exports", "Export as a table", "Spelling"] as const;
+  const { octave, page, row } = await openFamilies(lab, [
+    // The newest is first in the sidebar.
+    { title: last, children: [] },
+    { title: single, children: [{ title: only, running: true }] },
+    { title: planning, children: [{ title: build, running: true }, { title: rank, merged: true }] },
+  ]);
+  const saved = await page.evaluate(async ([parent, child, title, empty]) => {
+    const { octave } = globalThis as unknown as { octave: OctaveBridge };
+    await octave.saveSidebarWidth(340);
+    await octave.saveSessionNote(parent, "Check the old archive first");
+    await octave.saveSessionNote(child, "Compare the size of the index");
+    const outcome = { id: "filter", title, document: title, requires: [], mockups: [] };
+    return octave.saveBrief(parent, { ...empty, plan: { branch: "main", outcomes: [outcome] } });
+  }, ["parent-2", "child-2-0", brief, emptyBrief] as const);
+  expect(saved.status).toBe("accepted");
+  await page.reload();
+  const draft = page.locator(".draft-brief", { hasText: brief });
+  const toggle = (title: string) => row(title).locator("..").locator(".session-toggle");
+  for (const title of [planning, single]) {
+    if (await toggle(title).getAttribute("aria-expanded") === "false") await toggle(title).click();
+    await expect(toggle(title)).toHaveAttribute("aria-expanded", "true");
+  }
+  await expect(draft).toBeVisible();
+  await expect(page.locator(".sessions .note-preview")).toBeVisible();
+
+  const box = async (item: Locator) => (await item.boundingBox())!;
+  /** What is painted, because a tint can hide a line that is in place. True where the pixel has the gray of the rail. */
+  const painted = async (points: { x: number; y: number }[]) => {
+    const image = (await page.screenshot({ animations: "disabled" })).toString("base64");
+    return page.evaluate(async ({ image, points }) => {
+      const { createImageBitmap, OffscreenCanvas, innerWidth, Blob, atob } = globalThis as any;
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(image), (letter: string) => letter.charCodeAt(0))]));
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+      context.drawImage(bitmap, 0, 0);
+      const scale = bitmap.width / innerWidth;
+      return points.map(({ x, y }) => {
+        const pixel = context.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data;
+        return [0xc5, 0xc8, 0xdc].every((value, index) => Math.abs(pixel[index] - value) < 5);
+      });
+    }, { image, points });
+  };
+  /** The rail of a group from its first to its last row. `outlined` rows have an outline, which lies over the rail at their edges. */
+  const expectRail = async (parent: string, rows: Locator[], outlined: Locator[] = []) => {
+    const head = await box(row(parent).locator(".."));
+    const boxes = (await Promise.all(rows.map(item => box(item.locator(".."))))).sort((one, other) => one.y - other.y);
+    const edges = (await Promise.all(outlined.map(item => box(item.locator(".."))))).flatMap(({ y, height }) => [y, y + height]);
+    const x = head.x + 19.25, start = head.y + head.height, end = boxes.at(-1)!.y + 10;
+    expect(boxes[0]!.y).toBe(start);
+    const along = (from: number, to: number) => Array.from({ length: Math.floor(to - from) }, (_, index) => ({ x, y: from + index + 0.25 }))
+      .filter(({ y }) => !edges.some(edge => Math.abs(edge - y) <= 3));
+    const line = along(start, end);
+    expect((await painted(line)).map((isGray, index) => isGray ? "" : `gap at ${line[index]!.y - start}`).filter(Boolean)).toEqual([]);
+    // Not in the row of the discussion, not around the last corner, and not below it.
+    expect(await painted([...along(start - 8, start), ...along(end + 7, end + 31)])).not.toContain(true);
+    expect(await painted(boxes.map(({ x, y }) => ({ x: x + 28, y: y + 18.25 })))).not.toContain(false);
+  };
+  const shot = (name: string) => page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/rail-${name}.png`, animations: "disabled" });
+  const away = () => page.mouse.move(700, 500);
+  const rows = [row(build), row(rank), draft];
+
+  await test.step("without a gap, past notes, and also to an only row", async () => {
+    await row(last).click();
+    await away();
+    await shot("rest");
+    await expectRail(planning, rows);
+    await expectRail(single, [row(only)]);
+    for (const item of rows) expect((await box(item)).height).toBe(35);
+    expect((await box(row(single))).y - (await box(draft)).y).toBe(35 + 6);
+  });
+
+  await test.step("the same over rows that are hovered, open or focused", async () => {
+    for (const item of rows) {
+      await item.hover();
+      await expectRail(planning, rows);
+    }
+    for (const [name, item] of [["session", row(build)], ["merged", row(rank)], ["brief", draft]] as const) {
+      await item.click();
+      await expect(item).toHaveAttribute(item === draft ? "aria-pressed" : "aria-current", "true");
+      await away();
+      await expectRail(planning, rows);
+      await shot(`open-${name}`);
+    }
+    await row(build).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(draft).toBeFocused();
+    await expectRail(planning, rows, [draft]);
+    await shot("focus");
+  });
+
+  await test.step("below the outline of selected sessions", async () => {
+    await row(build).click({ modifiers: ["ControlOrMeta"] });
+    await row(rank).click({ modifiers: ["ControlOrMeta"] });
+    await away();
+    await expectRail(planning, rows, [row(build), row(rank)]);
+    // The outline is whole where the rail meets it.
+    const { x, y } = await box(row(rank).locator(".."));
+    expect(await painted([{ x: x + 19.25, y: y + 0.75 }])).toEqual([false]);
+    await shot("selected");
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("folding leaves nothing behind", async () => {
+    await toggle(planning).click();
+    await away();
+    const group = page.locator(".sessions").first();
+    await expect.poll(async () => (await box(group)).height).toBe(0);
+    await expect(group).toHaveCSS("opacity", "0");
+    const { x, y } = await box(group);
+    expect(await painted(Array.from({ length: 16 }, (_, index) => ({ x: x + 19.25, y: y - 8 + index })))).not.toContain(true);
+    await shot("folded");
+    await toggle(planning).click();
+    await expect.poll(async () => (await box(row(single))).y - (await box(draft)).y).toBe(35 + 6);
+    await expectRail(planning, rows);
   });
   await octave.quit();
 });

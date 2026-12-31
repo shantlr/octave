@@ -20,6 +20,7 @@ export function DraftRows({ discussionId, shown, onOpen }: Props) {
         <span className="title">{title}</span>
         <small>Not started</small>
       </button>
+      <span className="session-rail" aria-hidden="true" />
     </li>
   ));
 }

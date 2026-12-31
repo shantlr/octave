@@ -50,6 +50,7 @@ export function SessionGroup({ parent, rowEvents, actions, drafts, sessionButton
               <button className="discussion" aria-current={open && selectedId === session.id} {...sessionButton(session.id, () => onSelect(session.id))}>
                 {render(session)}
               </button>
+              <span className="session-rail" aria-hidden="true" />
               {actions(session)}
             </li>
           ))}
