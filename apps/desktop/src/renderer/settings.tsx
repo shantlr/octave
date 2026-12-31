@@ -143,26 +143,3 @@ function ProjectList({ workspace, onProject, onNewProject }: SettingsProps) {
     </>
   );
 }
-
-export function ProjectHistory({ project, workspace, onReopen }: { workspace: WorkspaceData; project: Project; onReopen: (id: string) => void }) {
-  const closed = workspace.discussions.filter(isIn(project)).filter(({ closedAt }) => closedAt !== null).sort((a, b) => b.closedAt!.localeCompare(a.closedAt!));
-  return (
-    <>
-      <h3>History</h3>
-      {closed.length === 0 && <p className="none">Closed discussions appear here.</p>}
-      <ul className="rows" aria-label="History">
-        {closed.map(({ id, title, closedAt }) => (
-          <li key={id} className="row">
-            <span className="name">
-              {title}
-              <small>Closed {new Date(closedAt!).toLocaleDateString("en", { dateStyle: "medium" })}</small>
-            </span>
-            <button className="outline" aria-label={`Reopen ${title}`} onClick={() => onReopen(id)}>
-              Reopen
-            </button>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}

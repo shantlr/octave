@@ -186,7 +186,13 @@ export function App() {
       if (result?.status === "loaded") dispatch({ type: "history", discussionId, before: null, page: result.page });
       else if (result?.reason === "unreadable") dispatch({ type: "history-unreadable", discussionId });
     }
-    select(discussionId);
+    // A thread shows in a tab of its discussion, and has no place of its own.
+    const { discussions } = useWorkspaceStore.getState().workspace!;
+    const mainId = discussions.find(({ id }) => id === discussionId)?.focus?.mainId;
+    if (mainId !== undefined && discussions.some(({ id, closedAt }) => id === mainId && closedAt === null)) {
+      select(mainId);
+      dispatch({ type: "thread", mainId, id: discussionId });
+    } else select(discussionId);
     close();
     return true;
   };
@@ -318,7 +324,8 @@ export function App() {
             dispatch({ type: "commit-details-resized", width });
             return window.octave.saveCommitDetailsWidth(width);
           }}
-          onReopen={id => void ideas.show(id)}
+          onReopen={id => ideas.show(id)}
+          onOpen={openDiscussion}
         />
       ) : detail && ideasAt && ideasProject ? (
         <IdeasView

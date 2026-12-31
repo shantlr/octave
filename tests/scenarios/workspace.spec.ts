@@ -142,7 +142,7 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
     await page.getByRole("button", { name: "Octave", exact: true }).click();
     await expect(page.getByLabel("Project name")).toHaveValue("Octave");
     await page.getByRole("button", { name: "History" }).click();
-    await expect(page.getByRole("button", { name: "Reopen Quiet sidebar" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "History", exact: true }).getByRole("button", { name: "Quiet sidebar" })).toBeVisible();
     await octave.screenshot("07-nothing-open");
   });
   await octave.quit();
@@ -154,6 +154,7 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
   await expect(again.page.getByLabel("Project name")).toHaveValue("Octave");
   await again.page.getByRole("button", { name: "History" }).click();
   await again.screenshot("08-history");
+  await again.page.getByRole("region", { name: "History", exact: true }).getByRole("button", { name: "Quiet sidebar" }).click();
   await again.page.getByRole("button", { name: "Reopen Quiet sidebar" }).click();
   await expect(again.reply).toContainText("nothing left this computer");
   await expect(again.message).toHaveValue("Kept while closed");
@@ -1333,7 +1334,7 @@ test("bulk close uses the adjusted range and keeps closed sessions in History", 
   await expect(rows(octave, "Octave")).toHaveText(["Passenger types"]);
   await menu(octave, "Octave menu", "History")();
   for (const title of ["New discussion", "Agent diagnostics"]) {
-    await expect(page.getByRole("button", { name: "Reopen " + title })).toBeVisible();
+    await expect(page.getByRole("region", { name: "History", exact: true }).getByRole("button", { name: title })).toBeVisible();
   }
   await octave.screenshot("bulk-history");
   await octave.quit();

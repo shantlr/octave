@@ -1052,6 +1052,7 @@ test("a jump that did not happen does not move the discussion later", async ({ l
   await failNotes(octave, false);
   await openProject(octave);
   await button(octave, "History").click();
+  await page.getByRole("region", { name: "History", exact: true }).getByRole("button", { name: "Passenger types" }).click();
   await button(octave, "Reopen Passenger types").click();
   await expect(page.getByTestId("reply-text").last()).toBeInViewport();
   await page.waitForTimeout(500);

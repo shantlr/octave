@@ -152,6 +152,22 @@ export interface HistoryPage {
   older: number | null;
 }
 
+export const maxHistoryQuery = 256;
+
+/** The first message of a session, as it was sent. */
+export interface HistoryOpening {
+  discussionId: string;
+  text: string;
+}
+
+/** The first message with all words of a search, for each session that has one. */
+export interface HistoryMatch {
+  discussionId: string;
+  entryId: string;
+  /** The text around the place where most of the words are close to each other, in order. */
+  passage: { text: string; isMatch: boolean }[];
+}
+
 /** Everything a window needs. Events with a higher sequence continue from here. */
 export interface RunnerPreference {
   projectId: string | null;
@@ -373,6 +389,9 @@ export type CoreCommand =
   | { type: "commit-details.resize"; width: number }
   | { type: "file-pane.resize"; part: FilePanePart; width: number }
   | { type: "history.get"; discussionId: string; before: number | null }
+  /** Both cover every session that the History tab of the project can list, and can have others as well. */
+  | { type: "history.openings"; projectId: string }
+  | { type: "history.search"; projectId: string; query: string }
   | { type: "activity.list"; runId: string }
   | { type: "activity.detail"; runId: string; actionId: string }
   | { type: "usage.get"; runId: string }
@@ -445,6 +464,8 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "commit-details.resize": null;
   "file-pane.resize": null;
   "history.get": HistoryResult;
+  "history.openings": HistoryOpening[];
+  "history.search": HistoryMatch[];
   "activity.list": NonNullable<Run["activity"]>;
   "activity.detail": string | null;
   "usage.get": UsageResult;
@@ -520,6 +541,8 @@ export interface OctaveBridge {
   saveCommitDetailsWidth(width: number): Promise<null>;
   saveFilePaneWidth(part: FilePanePart, width: number): Promise<null>;
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
+  getHistoryOpenings(projectId: string): Promise<HistoryOpening[]>;
+  searchHistory(projectId: string, query: string): Promise<HistoryMatch[]>;
   listActivity(runId: string): Promise<NonNullable<Run["activity"]>>;
   activityDetail(runId: string, actionId: string): Promise<string | null>;
   getUsage(runId: string): Promise<UsageResult>;
@@ -844,6 +867,15 @@ export function parseCommand(value: unknown): Command {
       const before = input["before"];
       if (before !== null && !Number.isSafeInteger(before)) throw new InvalidCommandError("Invalid position");
       return { type: "history.get", discussionId: id("discussionId"), before: before as number | null };
+    }
+    case "history.openings":
+      fields("projectId");
+      return { type: "history.openings", projectId: id("projectId") };
+    case "history.search": {
+      fields("projectId", "query");
+      const query = parseText(input["query"], "query");
+      if (query.length > maxHistoryQuery) throw new InvalidCommandError("Invalid query");
+      return { type: "history.search", projectId: id("projectId"), query };
     }
     case "project.create":
       fields("projectId", "discussionId", "name", "color", "agentOverride");

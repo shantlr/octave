@@ -25,6 +25,12 @@ function readMessage(whole: string) {
   return { ...parts, text, [last]: words, files };
 }
 
+/** What a message says in one piece, such as for a list. Without words of its own, a comment or the name of a file says what it was about. */
+export function wordsOf(whole: string) {
+  const { text, before, between, designs, code, files } = readMessage(whole);
+  return text || before || between || designs[0]?.text || code[0]?.text || files[0]?.name || "";
+}
+
 /** A message of the person. The agent got the selected mockup and the comments on code and mockups as text, which people read more easily as cards. */
 export function MessageText({ text }: { text: string }) {
   const tweak = useMemo(() => {

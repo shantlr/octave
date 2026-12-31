@@ -81,8 +81,8 @@ interface ItemProps {
 }
 
 function AttachedFile({ file: { id, name }, disabled, onRemove }: ItemProps) {
-  const files = useContext(Files);
-  if (!onRemove && files) return <button type="button" className="attachment-file" title={name} onClick={() => files.open(name, { entryId: undefined, attachmentId: id })}><Icon name="file" small /><span>{name}</span></button>;
+  const open = useContext(Files)?.open;
+  if (!onRemove && open) return <button type="button" className="attachment-file" title={name} onClick={() => open(name, { entryId: undefined, attachmentId: id })}><Icon name="file" small /><span>{name}</span></button>;
   if (!onRemove) return <span className="attachment-file" title={name}><Icon name="file" small /><span>{name}</span></span>;
   const remove = `Remove ${name}`;
   return <button type="button" className="outline" aria-label={remove} title={remove} disabled={disabled} onClick={onRemove}><span>{name}</span><Icon name="close" small /></button>;

@@ -13,7 +13,8 @@ import { explainContent } from "./review/review-text.ts";
 export const ImageEntry = createContext<string | undefined>(undefined);
 /** Whether the reply can still create the images that it mentions. */
 export const IsGrowing = createContext(false);
-export const Files = createContext<{ discussionId: string; open: (target: string, image?: ImageTarget) => void } | null>(null);
+/** Without `open`, there is no pane for files. Images still show, and the names of other files are only text. */
+export const Files = createContext<{ discussionId: string; open?: (target: string, image?: ImageTarget) => void } | null>(null);
 export function MessageColumn({ discussionId, open, children }: { discussionId: string; open: (target: string, image?: ImageTarget) => void; children: ReactNode }) {
   return <Files value={{ discussionId, open }}><PathTips discussionId={discussionId}><div className="column">{children}</div></PathTips></Files>;
 }
@@ -72,8 +73,10 @@ export function FileLink({ target, children, image = false }: { target: string; 
   const files = useContext(Files);
   if (!files) return children;
   const { path, line } = withoutLine(target);
+  const { open } = files;
   if (image || isImage.test(path)) return <Thumbnail key={path} discussionId={files.discussionId} path={path}>{children}</Thumbnail>;
-  return <PathButton path={path} line={line} onOpen={() => files.open(target)}>{children}</PathButton>;
+  if (!open) return children;
+  return <PathButton path={path} line={line} onOpen={() => open(target)}>{children}</PathButton>;
 }
 
 function PathButton({ path, line, onOpen, children }: { path: string; line?: number | undefined; onOpen: () => void; children: ReactNode }) {
@@ -115,11 +118,9 @@ function Thumbnail({ discussionId, path, children }: { discussionId: string; pat
     if (content.type !== "image") setAttempt(1);
   }, [isGrowing, mayAppear, content]);
   if (!content) return <span title="Loading image…">{children}</span>;
-  const fallback = (
-    <PathButton path={path} onOpen={() => files.open(path, { entryId })}>
-      {children} <small>(image unavailable)</small>
-    </PathButton>
-  );
+  const { open } = files;
+  const label = <>{children} <small>(image unavailable)</small></>;
+  const fallback = open ? <PathButton path={path} onOpen={() => open(path, { entryId })}>{label}</PathButton> : <span>{label}</span>;
   return content.type === "image" ? <Picture discussionId={discussionId} entryId={entryId} path={path} image={content} fallback={fallback} /> : fallback;
 }
 

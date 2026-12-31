@@ -594,6 +594,10 @@ export class Core {
           return { status: "rejected", reason: "unreadable" };
         }
       }
+      case "history.openings":
+        return this.#store.historyOpenings(command.projectId);
+      case "history.search":
+        return this.#store.searchHistory(command.projectId, command.query);
       case "activity.list":
         return this.#store.listActivity(command.runId);
       case "activity.detail":

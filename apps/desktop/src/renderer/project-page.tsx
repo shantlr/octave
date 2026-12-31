@@ -9,7 +9,7 @@ import { SetupCommand } from "./setup-command.tsx";
 import { ProjectOptions } from "./project-editor.tsx";
 import type { RepositoryChoice } from "./review/repositories-field.tsx";
 import { repositoryProblems } from "./review/review-text.ts";
-import { ProjectHistory } from "./settings.tsx";
+import { HistoryTab } from "./history/history-tab.tsx";
 import type { ProjectPlace } from "./workspace-state.ts";
 import type { useProjectChanges } from "./project-changes.ts";
 import "./project-page.css";
@@ -22,12 +22,13 @@ interface Props {
   place: ProjectPlace;
   onNavigate: (place: ProjectPlace) => void;
   onCommitDetailsWidth: (width: number) => Promise<unknown>;
-  onReopen: (id: string) => void;
+  onReopen: (id: string) => Promise<boolean>;
+  onOpen: (id: string) => void;
   disabled: boolean;
 }
 
 export function ProjectPage(props: Props) {
-  const { project, workspace, memoryVersion, place, onNavigate, onReopen, onCommitDetailsWidth } = props;
+  const { project, workspace, memoryVersion, place, onNavigate, onReopen, onOpen, onCommitDetailsWidth } = props;
   const edits = props.changes(project, workspace.repositories.filter(repo => repo.projectId === project.id));
   const content = useRef<HTMLElement>(null);
   // The Git tab has its controls beside the tabs, and keeps what they do to itself.
@@ -49,10 +50,11 @@ export function ProjectPage(props: Props) {
       </div>
       {place.tab === "Git" ? (
         <GitTab projectId={project.id} repositories={workspace.repositories.filter(repo => repo.projectId === project.id)} toolbar={toolbar} detailsWidth={workspace.commitDetailsWidth} onDetailsWidth={onCommitDetailsWidth} />
+      ) : place.tab === "History" ? (
+        <HistoryTab project={project} workspace={workspace} coreStopped={props.disabled} onReopen={onReopen} onOpen={onOpen} />
       ) : <section className="project-content" ref={content}><article>
         {place.tab === "Settings" && <ProjectForm edits={edits} workspace={workspace} disabled={props.disabled} />}
         {place.tab === "Knowledge" && <ProjectKnowledge id={project.id} version={memoryVersion} />}
-        {place.tab === "History" && <ProjectHistory project={project} workspace={workspace} onReopen={onReopen} />}
       </article></section>}
     </main>
   );

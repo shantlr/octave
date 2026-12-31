@@ -1,6 +1,7 @@
 import { DiscussionLaunches } from "./runners/discussions.ts";
 import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
+import { openings, searchMessages } from "./project-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { filePaneWidths, isLive, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type RunnerSetupIssue, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
@@ -854,6 +855,14 @@ export class Store {
 
   historyTools(discussionId: string, active: () => boolean) {
     return historyTools(this.#database, discussionId, active);
+  }
+
+  historyOpenings(projectId: string) {
+    return openings(this.#database, projectId);
+  }
+
+  searchHistory(projectId: string, query: string) {
+    return searchMessages(this.#database, projectId, query);
   }
 
   /** Rows are only ever added at the end, so a position keeps pointing at the same place. */

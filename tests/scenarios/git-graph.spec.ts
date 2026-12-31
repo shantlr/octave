@@ -581,7 +581,7 @@ test("the details keep their width in every project and after a restart, and the
       }
       for (const name of ["Settings", "Knowledge", "History"]) {
         await tab(page, name).click();
-        await page.locator(".project-content").evaluate((element) => element.scrollTo(0, element.scrollHeight));
+        await page.locator(".project-content, .history-list").evaluate((element) => element.scrollTo(0, element.scrollHeight));
         expectNear(await places(), expected);
         await octave.screenshot(`git-12-${name.toLowerCase()}-${size}`);
       }
