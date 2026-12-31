@@ -10,6 +10,7 @@ import type { AgentAccess, Launch } from "../../../apps/desktop/src/main/launch.
 import { fingerprint } from "../../../packages/core/test/support/repository.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { createApp } from "../../../tests/support/review-demo.ts";
+import { openDiscussionReview } from "../../../tests/support/discussion-review.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
 import { playAlone } from "../../../tests/support/self-playing.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
@@ -17,7 +18,7 @@ import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
-import { forget, settle } from "./agents.ts";
+import { askToRead, forget, settle } from "./agents.ts";
 
 /** Comments on code reach both agents in a hidden, disposable Octave: two with a message, and one while the agent works. Two messages for each agent. */
 const { values } = parseArgs({
@@ -37,12 +38,12 @@ interface Case {
   busy: string;
   asksFirst: boolean;
 }
+const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-review-")));
 const cases: Case[] = [
-  { selection: { backendId: "claude-code", modelId: "haiku", thinkingId: null }, busy: "Ask to fetch https://example.com with WebFetch, then tell me the heading of the page in one short sentence.", asksFirst: true },
+  { selection: { backendId: "claude-code", modelId: "haiku", thinkingId: null }, busy: askToRead(root), asksFirst: true },
   { selection: { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" }, busy: "Run the command: sleep 15. When it is done, reply with one short sentence.", asksFirst: false },
 ];
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-review-")));
 const build = join(desktopRoot, "out", "live", newId());
 const repository = createApp(join(root, "shop"));
 const before = fingerprint(repository);
@@ -83,6 +84,8 @@ async function openDiscussion({ backendId, modelId, thinkingId }: AgentSelection
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
   await until("the new discussion", async () => (await workspace()).discussions.length > known.length, 5000);
   const discussion = (await workspace()).discussions.find(({ id }) => !known.includes(id))!;
+  // It has a thinking level of its own.
+  await page.getByRole("dialog", { name: "New discussion" }).waitFor({ state: "hidden" });
   await chooseAgent(page, "Model for this discussion", { backendId, modelId, thinkingId });
   return discussion;
 }
@@ -134,7 +137,7 @@ async function review({ selection, busy, asksFirst }: Case) {
     await octave.review.chooseRepository();
     await octave.review.saveRepositories(project!, [path!]);
   }, [homeProjectId, repository]);
-  await page.getByRole("button", { name: "Review code" }).click();
+  await openDiscussionReview(page, id);
   await page.getByRole("navigation", { name: "Changed files" }).getByRole("button", { name: /^ApprovalCard\.tsx/ }).click();
   await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Unified" }).click();
 
@@ -160,7 +163,7 @@ async function review({ selection, busy, asksFirst }: Case) {
   const pane = page.getByRole("complementary", { name: "File preview" });
   await pane.getByText(/const expired = isExpired/).first().waitFor({ timeout: 5000 });
   check(`${backendId} linked the file and picture`, true);
-  await page.getByRole("button", { name: "Review code" }).click();
+  await openDiscussionReview(page, id);
   const steer = "Also do what the comment on code says.";
   const second = await converse(id, backendId, "a comment while it works", busy, async () => {
     const allow = page.getByRole("button", { name: "Allow once" }).last();
@@ -199,7 +202,7 @@ try {
   await page.getByTestId("profile").waitFor();
   for (const one of cases) await review(one);
   await app.close();
-  await wait(500);
+  for (const end = Date.now() + 7000; [...seen].some(isAlive) && Date.now() < end;) await wait(100);
   console.log("");
   check("the repository is exactly as it was", isDeepStrictEqual(fingerprint(repository), before));
   check(`none of ${seen.size} processes is left`, ![...seen].some(isAlive));

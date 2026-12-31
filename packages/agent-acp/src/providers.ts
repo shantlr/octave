@@ -29,7 +29,8 @@ export interface Provider {
   hidesFailedQuota: boolean;
 }
 
-export const readingTools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"];
+export const webTools = ["WebSearch", "WebFetch"];
+export const readingTools = ["Read", "Glob", "Grep", ...webTools];
 
 export const researchTools = [...readingTools, "Agent"];
 const researchOptions = {
@@ -128,10 +129,10 @@ export function writing(provider: Provider, { path, gitFolders, autoPermissions 
   return { ...provider, mode: writingMode(provider, autoPermissions), env: { ...provider.env, CODEX_CONFIG: JSON.stringify({ ...config, ...inCheckout }) } };
 }
 
-/** Never grant write access to additional research directories. Claude edits are checked by Session. */
+/** Never grant write access to additional research directories. Claude edits are checked by Session. Claude and its helper use the web without asking. */
 export function brainstorming(provider: Provider, path: string): Provider {
   if (provider.backendId === "claude-code") {
-    return { ...provider, sessionMeta: { claudeCode: { options: { ...researchOptions, ...restrictedShell(), tools: [...researchTools, "Write", "Edit", "Bash"] } } } };
+    return { ...provider, sessionMeta: { claudeCode: { options: { ...researchOptions, ...restrictedShell(), tools: [...researchTools, "Write", "Edit", "Bash"], allowedTools: webTools } } } };
   }
   const sandbox = writing(provider, { path, gitFolders: [] });
   const config = JSON.parse(sandbox.env["CODEX_CONFIG"]!);
@@ -146,11 +147,11 @@ export function brainstorming(provider: Provider, path: string): Provider {
 /** The name under which agents see the server that Octave offers itself. */
 export const toolServer = "octave";
 
-/** The same agent, which may call the tool of Octave without asking. Everything else asks as before. Codex reads that from the tool itself. */
+/** The same agent, which may also call the tool of Octave without asking. Everything else stays as it was. Codex reads that from the tool itself. */
 export function offering(provider: Provider, ...names: string[]): Provider {
   if (provider.backendId !== "claude-code") return provider;
-  const { claudeCode } = provider.sessionMeta as { claudeCode: { options: Record<string, unknown> } };
-  return { ...provider, sessionMeta: { claudeCode: { options: { ...claudeCode.options, allowedTools: names.map(name => `mcp__${toolServer}__${name}`) } } } };
+  const { claudeCode } = provider.sessionMeta as { claudeCode: { options: { allowedTools?: string[] } } };
+  return { ...provider, sessionMeta: { claudeCode: { options: { ...claudeCode.options, allowedTools: [...(claudeCode.options.allowedTools ?? []), ...names.map(name => `mcp__${toolServer}__${name}`)] } } } };
 }
 
 /** Additional roots are for reading. Never trust their local settings or start their servers. */

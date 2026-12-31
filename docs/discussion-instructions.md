@@ -71,6 +71,10 @@ HTML in a reply is shown as code and never becomes a design. In an implementatio
 
 Approval follows the editable revision. It does not freeze files.
 
+## Web research
+
+Claude Code searches the web and opens pages in a Brainstorm without asking, and so does its researcher helper. [brainstorming](../packages/agent-acp/src/providers.ts) allows the two tools for the whole session, so no request reaches Octave. Both still show in the activity, and one that fails does not end the turn. Claude Code can leave a page to a helper of its own, so searches and pages of helpers show there too. Nothing else of a helper does. Implementations ask as before. Codex uses its cached web search. `pnpm live:research --only web` checks this.
+
 ## Handoff research
 
 Brainstorm identifies the main project’s attached repositories separately from linked repositories. Agents can search and read the main project by default without a permission prompt. Linked projects only share repositories when the user enables research. Octave checks that each path still names a Git checkout at the attached location before sharing it. Drafts receive the same set of paths. A handoff from an implementation sees its worktree path instead. The paths guide research and do not form a filesystem sandbox. Codex drafts use the read-only sandbox and cached web search. Claude Code receives reading tools and a research subagent. Personal servers stay disabled. A draft can read files in the shared directories. It rejects escalation requests, including those from child sessions. A failed or blocked research step is flagged alongside the suggestions.

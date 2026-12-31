@@ -15,7 +15,7 @@ import { buildDesktop } from "../../../tools/build.ts";
 import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
-import { forget, settle } from "./agents.ts";
+import { askToRead, forget, settle } from "./agents.ts";
 
 /** Three replies in a hidden, disposable Octave, with a message to the agent in the middle of each. Or two at the same time. */
 const { values } = parseArgs({
@@ -107,7 +107,7 @@ async function converse(name: string, selection: AgentSelection, prompt: string,
 /** Three replies, one after the other. */
 async function converseInTurn() {
   const maple = "Also add the word maple at the end of your answer.";
-  const asked = await converse("Claude Code, during a permission request", claude, "Ask to fetch https://example.com with WebFetch, then tell me the heading of the page in one short sentence.", async () => {
+  const asked = await converse("Claude Code, during a permission request", claude, askToRead(root), async () => {
     const allow = page.getByRole("button", { name: "Allow once" }).last();
     await allow.waitFor({ timeout: 60_000 });
     await write(maple);
@@ -168,7 +168,7 @@ async function converseTogether() {
     await stop().waitFor();
   };
   try {
-    await begin(claude, "Ask to fetch https://example.com with WebFetch, then tell me the heading of the page in one short sentence.");
+    await begin(claude, askToRead(root));
     const allow = page.getByRole("button", { name: "Allow once" }).last();
     await allow.waitFor({ timeout: 60_000 });
     const draft = "A newer thought";
@@ -180,7 +180,8 @@ async function converseTogether() {
     check("both agents are at work", isLiveRun(await newest("claude-code")) && isLiveRun(await newest("codex")));
     await shoot("live-5-both");
 
-    await page.getByRole("button", { name: /^Ask to fetch/ }).first().click();
+    // Its menu button and its badge lie over the right end of the row.
+    await page.getByRole("button", { name: /^Ask to read/ }).first().click({ position: { x: 20, y: 10 } });
     const field = page.getByLabel("Message", { exact: true });
     check("the draft waited in its discussion", (await field.inputValue()) === draft);
     await write("Also add the word maple at the end of your answer.");
@@ -188,7 +189,10 @@ async function converseTogether() {
     check("the request is still open, and Codex still works", (await newest("claude-code"))?.status === "waiting" && isLiveRun(await newest("codex")));
     await allow.click();
     for (const deadline = Date.now() + 90_000; isLiveRun(await newest("claude-code")) || isLiveRun(await newest("codex")) || (await workspace()).steers.some(({ status }) => status === "pending"); await wait(200)) {
-      if (Date.now() > deadline) throw new Error("The replies took too long");
+      if (Date.now() > deadline) {
+        const statuses = (await Promise.all(both.map(newest))).map((run) => `${run?.agent.backendId} ${run?.status}`);
+        throw new Error(`The replies took too long: ${statuses.join(", ")}. On screen: ${(await page.locator(".conversation").innerText()).slice(-800)}`);
+      }
     }
   } finally {
     for (const [index, id] of attempts.entries()) {

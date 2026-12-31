@@ -7,8 +7,8 @@ interface ModelRequest {
   messages: { role: string; content: string | { type: string; content?: unknown }[] }[];
 }
 
-/** Stands in for the model of Claude Code on this computer. It calls `tool` once for each message of the person, then answers. `input` gets everything that the model was sent. */
-export async function startLocalClaudeModel(tool: string, input: (request: string) => unknown) {
+/** Stands in for the model of Claude Code on this computer. It calls a tool once for each message of the person, then answers: the first of `tools` that it is offered, so a helper can get another one. `input` gets everything that the model was sent. */
+export async function startLocalClaudeModel(tools: string | string[], input: (request: string, tool: string) => unknown) {
   const requests: ModelRequest[] = [];
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -21,9 +21,9 @@ export async function startLocalClaudeModel(tool: string, input: (request: strin
       // Claude Code can put notes of its own after the result.
       const last = body.messages.findLast(({ role }) => role === "user")!;
       const hasCalled = typeof last.content !== "string" && last.content.some(({ type }) => type === "tool_result");
-      const isOffered = body.tools?.some(({ name }) => name === tool);
-      const block = isOffered && !hasCalled ? { type: "tool_use", id: `call-${requests.length}`, name: tool, input: {} } : { type: "text", text: "" };
-      const delta = block.type === "tool_use" ? { type: "input_json_delta", partial_json: JSON.stringify(input(JSON.stringify(body.messages))) } : { type: "text_delta", text: "Done" };
+      const tool = [tools].flat().find((name) => body.tools?.some((offered) => offered.name === name));
+      const block = tool && !hasCalled ? { type: "tool_use", id: `call-${requests.length}`, name: tool, input: {} } : { type: "text", text: "" };
+      const delta = block.type === "tool_use" ? { type: "input_json_delta", partial_json: JSON.stringify(input(JSON.stringify(body.messages), tool!)) } : { type: "text_delta", text: "Done" };
       const stop = block.type === "tool_use" ? "tool_use" : "end_turn";
       const message = { id: `message-${requests.length}`, type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
       if (!body.stream) return void response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ...message, content: [{ type: "text", text: "Done" }], stop_reason: "end_turn" }));

@@ -841,6 +841,33 @@ test("Brainstorm searches and reads the main repository without asking and refus
   expect(messages.some(message => message.type === "permission")).toBe(false);
 });
 
+test.each([
+  ["a Claude discussion", "claude-code", true, ["page completed", "search failed"]],
+  ["a Codex discussion", "codex", true, []],
+  ["an implementation", "claude-code", false, []],
+] as const)("searches and pages of a helper in the activity of %s", async (_what, backendId, isDiscussion, expected) => {
+  const { ended, messages } = connect({
+    ...subscription,
+    onPrompt: async ({ update, say }) => {
+      const call = (toolCallId: string, change: object, sessionId = "child") => update({ sessionUpdate: "tool_call_update", toolCallId, ...change }, sessionId);
+      await call("early", { name: "WebFetch", title: "Fetch early", status: "completed" });
+      await update({ sessionUpdate: "subagent_update", sessionId: "child" });
+      await call("page", { name: "WebFetch", title: "Fetch https://example.com", kind: "fetch", status: "pending" });
+      await call("page", { status: "completed" });
+      await call("search", { name: "WebSearch", title: "Search basil", status: "pending" });
+      await call("search", { status: "failed" });
+      await call("read", { name: "Read", title: "Read note.txt", status: "completed" });
+      await call("other", { name: "WebFetch", title: "Fetch other", status: "completed" }, "unknown");
+      await update({ sessionUpdate: "agent_message_chunk", messageId: "child-1", content: { type: "text", text: "Report" } }, "child");
+      await say("Done");
+    },
+  }, { selection: { backendId, modelId: "small", thinkingId: null }, ...(isDiscussion ? { brainstormFolder: folder } : { workspace: { path: folder, gitFolders: [] } }) });
+  expect(await ended()).toMatchObject({ type: "completed" });
+  const last = new Map(messages.flatMap((message) => (message.type === "activity" ? [[message.activityId, `${message.activityId} ${message.status}`]] : [])));
+  expect([...last.values()]).toEqual(expected);
+  expect(textOf(messages)).toBe("Done");
+});
+
 test("Brainstorm omits missing, redirected and non-checkout roots without dropping valid linked research", async () => {
   const valid = join(folder, "valid");
   execFileSync("git", ["init", "-q", valid]);

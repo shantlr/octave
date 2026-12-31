@@ -20,7 +20,7 @@ import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { startStandIn } from "../src/stand-in.ts";
 import { FakeClaude } from "../test/steering/fake-claude.ts";
 import type { FakeCodex } from "../test/steering/fake-codex.ts";
-import { forget, settle } from "./agents.ts";
+import { askToRead, forget, settle } from "./agents.ts";
 import { openCutProxy } from "./cut-proxy.ts";
 
 /**
@@ -141,9 +141,9 @@ function endAgent(backendId: string, pids: number[]) {
   return own.length;
 }
 
-/** Claude Code has no shell in a Brainstorm. Codex takes a first word as the whole answer, so it gets none to say. */
+/** Claude Code waits for a permission instead of a command. Codex takes a first word as the whole answer, so it gets none to say. */
 const steps = {
-  "claude-code": { prompt: "First reply with the single word birch. Then use WebFetch to read https://example.com. After it, reply only with the heading of that page.", expected: /example domain|maple/i, first: isLive },
+  "claude-code": { prompt: `First reply with the single word birch. Then: ${askToRead(root)}`, expected: /quiet harbour|maple/i, first: isLive },
   codex: { prompt: `Run exactly this command: ${command(20)}. After it, reply only with the single word maple.`, expected: /maple/i, first: false },
 };
 

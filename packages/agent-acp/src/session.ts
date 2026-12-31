@@ -10,7 +10,7 @@ import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
 import { promptBlocks, squashTool, systemPrompt, type SessionRole, type SuppliedSkill } from "./instructions.ts";
 import { takeInventory } from "./inventory.ts";
-import { isPlanUsedUp, offering, type Provider } from "./providers.ts";
+import { isPlanUsedUp, offering, webTools, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
 import { isAgentGone, isConnectionProblem, retriedConnection, saysAgentIsGone } from "./outage.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -131,6 +131,8 @@ export class Session {
   #startupMode: { value: string; resolve: (applied: boolean) => void } | undefined;
   #sessionId: string | undefined;
   readonly #children = new Set<string>();
+  /** Searches and pages of helpers. Only the first update of a call has the name of its tool. */
+  readonly #helperWeb = new Set<string>();
   #selection: Selection | undefined;
   #hasLoadedTools = false;
   #commands: readonly AvailableCommand[] | undefined;
@@ -397,6 +399,14 @@ export class Session {
     this.#emit({ type: "inventory", inventory });
   }
 
+  /** In a discussion nobody is asked about the web, and Claude Code can leave a page to a helper. Without this, nothing would show it. */
+  #isHelperWeb(sessionId: string, update: SessionUpdate): update is Extract<SessionUpdate, { sessionUpdate: "tool_call_update" }> {
+    const { role, provider } = this.#options;
+    if (role !== "brainstorm" || provider.backendId !== "claude-code" || !this.#turn || !this.#children.has(sessionId) || !SessionUpdate.isToolCallUpdate(update)) return false;
+    if (webTools.includes(update.name ?? "")) this.#helperWeb.add(update.toolCallId);
+    return this.#helperWeb.has(update.toolCallId);
+  }
+
   #reportSelection(options: SessionConfigOption[]) {
     const { options: names } = this.#options.provider;
     const read = (id: string) => currentValue(options.find(({ configId }) => configId === id));
@@ -431,7 +441,8 @@ export class Session {
       }
     }
     if (sessionId !== this.#sessionId) {
-      this.#updates.counts.ignored += 1;
+      if (this.#isHelperWeb(sessionId, update)) this.#updates.apply(update);
+      else this.#updates.counts.ignored += 1;
       return;
     }
     if (saysAgentIsGone(this.#options.provider.backendId, update)) return;

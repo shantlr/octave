@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { methods } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { BackendId } from "../src/events.ts";
 import type { Ledger, Outcome } from "../src/ledger.ts";
@@ -7,6 +9,13 @@ import { connectClient } from "../src/account.ts";
 
 export function startLive(backendId: BackendId, cwd: string) {
   return startAgent(providers[backendId], import.meta.url, cwd);
+}
+
+/** Claude Code may use the web in a discussion by itself. Reading a file outside of its workspace and the attached repositories still asks. */
+export function askToRead(root: string) {
+  const file = join(root, "outside.md");
+  writeFileSync(file, "# Quiet harbour\n\nA made-up page for a test.\n");
+  return `Ask to read the file ${file} with the Read tool, then tell me its heading in one short sentence.`;
 }
 
 /** Ends a counted test. One that completed has to say what it used, or the script fails. */
