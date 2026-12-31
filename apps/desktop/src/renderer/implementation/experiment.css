@@ -1,6 +1,6 @@
 .experiment-pane, .experiment-card {
-  background: #f6f7fc;
-  color: #202139;
+  background: var(--side);
+  color: var(--ink);
   font: 14px/1.55 -apple-system, BlinkMacSystemFont, sans-serif;
   overflow-wrap: anywhere;
 }
@@ -9,32 +9,54 @@
   flex: 0 1 auto;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid #e6e7f1;
+  border-left: 1px solid var(--line);
   outline: none;
 }
-.experiment-pane header, .experiment-pane footer {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 14px 18px;
+.experiment-card { padding: 18px; margin: 18px 0 18px auto; width: min(100%, 540px); border: 1px solid var(--line); border-radius: 12px }
+
+/* What belongs to the pane and the card themselves. Rendered text, notes on it and popovers bring their own styles. */
+@scope (.experiment-pane, .experiment-card) to (.markdown, .clamped-label, .note, .popover) {
+  :scope > :is(header, footer) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px }
+  :scope > header { min-height: 60px; font-weight: 600; justify-content: space-between; border-bottom: 1px solid var(--line) }
+  :scope > footer { justify-content: flex-end; border-top: 1px solid var(--line) }
+  :scope > article { position: relative; flex: 1; min-height: 0; margin: 0; padding: 18px; overflow: auto; font: inherit }
+  :scope > article:focus-visible { outline-offset: -2px }
+  :scope h2 { font-size: 19px; line-height: 1.32; letter-spacing: -.4px; margin: 12px 0 }
+  :scope textarea { width: 100%; min-height: 96px; padding: 12px; margin: 10px 0; resize: vertical; font: inherit; border: 1px solid var(--line); border-radius: 12px }
+  :scope p { white-space: pre-wrap; margin: 10px 0 18px }
+  :scope summary { color: var(--accent); cursor: pointer; margin-block: 12px }
+  :scope button { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 550; color: var(--accent) }
+  :scope > header button, :scope > button:first-child { border: none; background: transparent; padding: 5px }
+  :scope button.primary { background: var(--accent); color: white }
+  /* The two buttons need the whole width of the pane beside each other. */
+  :scope button.pending { flex: 1 0 100%; padding: 0 4px; text-align: left; border: 0; background: none; font-size: 12px }
+  :scope small { font-size: 12px; color: var(--sub) }
+  :scope > small { float: right }
+  :scope > button + button { margin-left: 8px }
+  :scope small.experiment-progress { display: inline-flex; border-radius: 20px; padding: 4px 10px; background: var(--bubble); color: var(--accent); font-weight: 600 }
+  :scope small.experiment-shared { display: block; margin-top: 18px }
 }
-.experiment-pane header { min-height: 60px; font-weight: 600; justify-content: space-between; border-bottom: 1px solid #e6e7f1 }
-.experiment-pane footer { justify-content: flex-end; border-top: 1px solid #e6e7f1 }
-.experiment-pane article { flex: 1; padding: 18px; overflow: auto }
-.experiment-pane h2 { font-size: 19px; line-height: 1.32; letter-spacing: -.4px; margin: 12px 0 }
-.experiment-pane textarea { width: 100%; min-height: 96px; padding: 12px; margin: 10px 0; resize: vertical; font: inherit }
-.experiment-pane p, .experiment-comparison { white-space: pre-wrap }
-.experiment-card, .experiment-comparison, .experiment-pane textarea { border: 1px solid #e6e7f1; border-radius: 12px }
-.experiment-card { padding: 18px; margin: 18px 0 18px auto; width: min(100%, 540px) }
-.experiment-progress { display: inline-flex; border-radius: 20px; padding: 4px 10px; background: #eeeffc; color: #5945b6; font-weight: 600 }
-.experiment-pane article p { margin: 10px 0 18px }
-.experiment-pane header button, .experiment-card > button:first-child { border: none; background: transparent; padding: 5px }
-.experiment-card > small { float: right }
-.experiment-comparison { background: white; margin: 14px 0; overflow: hidden }
-.experiment-comparison div { padding: 12px 14px }
-.experiment-comparison div + div { border-top: 1px solid #e6e7f1 }
-:is(.experiment-card,.experiment-pane) summary { color: #5945b6; cursor: pointer; margin-block: 12px }
-:is(.experiment-card,.experiment-pane) button { background: white; border: 1px solid #e6e7f1; border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 550; color: #5945b6 }
-.experiment-pane button.primary { background: #5945b6; color: white }
-:is(.experiment-card,.experiment-pane) small { font-size: 12px; color: #63677f }
+
+:is(.experiment-pane, .experiment-card) .markdown { font-size: 14px; line-height: 1.55 }
+:is(.experiment-pane, .experiment-card) .markdown h2 { font-size: 17px }
+:is(.experiment-pane, .experiment-card) .markdown h3 { font-size: 15px; letter-spacing: normal }
+:is(.experiment-pane, .experiment-card) .markdown > :is(h2, h3, h4, h5, h6) + p { margin-top: 0 }
+:is(.experiment-pane, .experiment-card) .markdown :is(ul, ol) { padding-left: 22px }
+:is(.experiment-pane, .experiment-card) .markdown li + li { margin-top: 6px }
+:is(.experiment-pane, .experiment-card) .markdown table { width: 100% }
+:is(.experiment-pane, .experiment-card) .markdown :is(th, td) { padding: 7px 12px 7px 0 }
+:is(.experiment-pane, .experiment-card) .markdown :is(th, td):last-child { padding-right: 0 }
+:is(.experiment-pane, .experiment-card) .markdown pre { background: var(--paper) }
+
+.experiment-pane .experiment-question { margin-bottom: 20px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px }
+/* The note on a passage stands inside of it. */
+.experiment-findings { position: relative }
+.experiment-findings > small { display: block; margin: 0 0 6px }
+.experiment-findings + .experiment-findings { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line) }
+.experiment-findings .markdown > p:first-child { font-size: 16px; line-height: 1.5 }
+.experiment-findings [data-clamped] { font-size: 16px; line-height: 1.5 }
+.experiment-findings [data-clamped] .markdown { font-size: inherit; line-height: inherit }
+.experiment-card .experiment-findings { clear: both; margin: 0; padding: 14px 0 }
+.experiment-pane :not(.clamped-text, .experiment-findings) > .experiment-text { margin-bottom: 18px }
+.experiment-pane h3 + .experiment-text { margin-top: 8px }
+.experiment-card .experiment-note { margin: 14px 0 }

@@ -49,7 +49,7 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       content = <LinkedNotes discussion={discussion} control={ideas} coreStopped={coreStopped} onOpenIdea={onOpenIdea} />;
       break;
     case "file":
-      content = <FilePane discussionId={id} target={pane.target} image={pane.image} selected={pane.selected} onSelect={(path) => panes.selectFile(id, path)} onClose={close} />;
+      content = <FilePane discussionId={pane.from ?? id} target={pane.target} image={pane.image} selected={pane.selected} onSelect={(path) => panes.selectFile(id, path)} onClose={close} />;
       break;
     case "source":
       content = <SourcePane discussionId={id} source={pane.source} isLeaving={pane.isLeaving === true} knowledge={replyKnowledge.get(pane.source.runId)} panes={panes} />;

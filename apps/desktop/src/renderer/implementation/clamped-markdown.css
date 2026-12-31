@@ -1,0 +1,10 @@
+.clamped-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--sub); }
+.clamped-label button { flex: none; display: inline-flex; align-items: center; gap: 4px; margin: -4px -6px -4px 0; padding: 4px 6px; border-radius: 8px; font-size: 12px; font-weight: 550; color: var(--accent); }
+.clamped-label button:hover { background: var(--bubble); }
+.clamped-label [aria-expanded="true"] svg { transform: rotate(180deg); }
+/* Tables and code have no lines that the clamp could count, so the height ends them. */
+.clamped-text[data-clamped] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-height: 3lh; overflow: hidden; }
+.clamped-text[data-clamped] .markdown :is(p, h2, h3, h4, h5, h6, ul, ol, li, blockquote, pre) { margin-block: 0; font-size: inherit; line-height: inherit; letter-spacing: normal; }
+@media (prefers-reduced-motion: no-preference) {
+  .clamped-label svg { transition: transform 180ms; }
+}

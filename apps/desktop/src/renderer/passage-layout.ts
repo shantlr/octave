@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 
 /** The conversation around the notes. */
 export interface ThreadAccess {
-  ref: RefObject<HTMLDivElement | null>;
+  ref: RefObject<HTMLElement | null>;
   /** Where older messages continue. `null` when all of them are here. */
   older: number | null;
   loadOlder: () => Promise<boolean>;

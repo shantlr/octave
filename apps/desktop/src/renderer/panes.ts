@@ -14,7 +14,7 @@ export interface ReadyBrief {
   revisionId: string;
   number: number;
 }
-type Pane = { type: Exclude<TogglePane, "terminal"> } | { type: "terminal"; /** The repository in which a command was started, so it needs no shell. */ commandIn?: string } | { type: "file"; target: string; image?: ImageTarget | undefined; /** Picked in the tree, when the target is a folder. */ selected?: string | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief };
+type Pane = { type: Exclude<TogglePane, "terminal"> } | { type: "terminal"; /** The repository in which a command was started, so it needs no shell. */ commandIn?: string } | { type: "file"; target: string; /** The discussion whose checkout has the file, when that is another one. */ from?: string | undefined; image?: ImageTarget | undefined; /** Picked in the tree, when the target is a folder. */ selected?: string | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief };
 type OpenPane = Pane & {
   /** It slides out, and counts as closed. */
   isLeaving?: true;

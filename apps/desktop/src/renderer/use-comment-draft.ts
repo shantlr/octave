@@ -6,6 +6,8 @@ export type Note =
   /** Several comments on the place that was clicked. */
   | { type: "choose"; comments: PassageComment[] };
 
+export type CommentSurface = "replies" | "brief" | "findings";
+
 export type PassageDraft =
   | { comments: PassageComment[]; reason?: never }
   | { reason: string; comments?: never };
@@ -18,7 +20,7 @@ interface CommentSave {
 
 // A switch replaces the editor. Keep the original passage and edited words in this window
 // until the core accepts them or the person dismisses the failed edit.
-// Replies and the brief each have an editor of their own, so the key names both.
+// Each surface has an editor of its own, so the key names both.
 const saves = new Map<string, CommentSave>();
 
 function save(key: string, note: CommentSave["note"], words: string) {
@@ -34,7 +36,7 @@ function save(key: string, note: CommentSave["note"], words: string) {
   return entry;
 }
 
-export function useCommentDraft(discussionId: string, comments: PassageComment[], surface: "replies" | "brief") {
+export function useCommentDraft(discussionId: string, comments: PassageComment[], surface: CommentSurface) {
   const key = `${surface}:${discussionId}`;
   const [note, setNote] = useState<Note>();
   const [problem, setProblem] = useState("");

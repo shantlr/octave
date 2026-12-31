@@ -1,6 +1,6 @@
 import { maxMessageLength, type PassageComment } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { useCommentDraft, type Note } from "./use-comment-draft.ts";
+import { useCommentDraft, type CommentSurface, type Note } from "./use-comment-draft.ts";
 import { Icon } from "./controls.tsx";
 import { bringIntoView, placeCard, type ThreadAccess } from "./passage-layout.ts";
 import { topicOf } from "./conversation/question-topic.ts";
@@ -43,7 +43,7 @@ const commentsAt = (x: number, y: number) => [...new Set(paintedAt(x, y).flatMap
 
 interface CommentingOptions {
   /** What the passages are from. Each has an open note of its own. */
-  surface?: "replies" | "brief";
+  surface?: CommentSurface;
   discussionId: string;
   comments: PassageComment[];
   thread: ThreadAccess;

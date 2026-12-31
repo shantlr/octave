@@ -180,6 +180,7 @@ button.flow:is(:hover, [aria-pressed="true"]) { text-decoration: underline; text
 .stage:has(> .right-pane > .studio[data-wide]) > .right-pane { position: static; order: 0; flex: 1; min-height: 0; max-width: none; border: 0; border-radius: 0; box-shadow: none; animation: none; }
 .stage:has(> .right-pane > .studio[data-wide]) > .right-pane > aside { flex: 1; width: auto; border-radius: 0; }
 .stage:has(> .right-pane > .studio[data-wide]) > .right-pane > .divider { display: none; }
+.stage:has(> .right-pane > .studio[data-wide]) > .experiment-pane { display: none; }
 .stage:has(> .right-pane > .studio[data-wide]) > .conversation { display: contents; }
 .stage:has(> .right-pane > .studio[data-wide]) > .conversation > :not(.message-area, .thread, .talk-head) { display: none; }
 .stage:has(> .right-pane > .studio[data-wide]) > .conversation > .message-area { order: 1; padding-top: 10px; border-top: 1px solid var(--line); }

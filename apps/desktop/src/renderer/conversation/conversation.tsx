@@ -90,8 +90,9 @@ export function Conversation({ discussion, main = discussion, onThread, project,
     onSaveIdea: ({ id: commentId, entryId, quote, start }, words) => ideas.saveFrom(project.id, `idea-${commentId}`, words || quote, { discussionId: id, entryId, quote, start }),
   });
   const questions = useRef<QuestionList>(null);
-  const openComment = (comment: PassageComment) => (comment.isQuestion ? questions.current?.open(comment) : comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment));
-  const unsaved = brief.noteProblem;
+  const openInConversation = (comment: PassageComment) => (comment.isQuestion ? questions.current?.open(comment) : comment.entryId === null ? brief.reveal(comment) : commenting.reveal(comment));
+  const [findingsProblem, setFindingsProblem] = useState("");
+  const unsaved = brief.noteProblem || findingsProblem;
   const passageDraft = commenting.submission.comments && unsaved ? { reason: unsaved } : commenting.submission;
   useSourceJump(thread, ideas.jump?.source.discussionId === id ? ideas.jump : undefined, ideas.clearJump);
   const removeComment = (comment: PassageComment) => {
@@ -101,7 +102,9 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   };
 
   const experiment = experimentOf(implementation);
-  return <ExperimentWorkspace work={implementation} discussionId={id} open={onPlanning} launch={actions.onExperiment} agent={agent}>{(show, close, visible) => {
+  return <ExperimentWorkspace work={implementation} discussionId={id} open={onPlanning} launch={actions.onExperiment} agent={agent} comments={comments} message={message} coreStopped={coreStopped} onNoteProblem={setFindingsProblem} onFile={(from, target, image) => panes.show(id, { type: "file", target, image, ...(from !== id && { from }) })}>{({ show, close, visible, reveal }) => {
+  // The expanded Studio covers the pane.
+  const openComment = (comment: PassageComment) => { if (studio.view(main.id).isWide || !reveal(comment)) openInConversation(comment); };
   const actionRow = (end?: ReactNode) => (
     <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} onNewIdea={onNewIdea} onOpenIdea={onOpenIdea} end={end}>
       {!implementation && !discussion.focus && <button type="button" className="quiet" aria-label="Experiment Handoff…" title="Experiment Handoff…" onClick={() => show({ mode: "brief" })}><Icon name="experiment" /> <span>Experiment Handoff…</span></button>}
@@ -189,7 +192,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
       <div className="message-area">
         {studio.view(main.id).isWide && <LatestReply discussionId={id} onOpen={() => studio.update(main.id, () => ({ isTalking: true }))} />}
         {studio.view(main.id).isWide && <p className="review-end" role="status">{studio.view(main.id).after}</p>}
-        <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!brief.noteProblem} onOpen={openComment} onRemove={removeComment}>
+        <CommentChips comments={comments} disabled={coreStopped || !commenting.submission.comments || !!unsaved} onOpen={openComment} onRemove={removeComment}>
           {codeComments.length + designComments.length + studioLines.length > 0 && (
             <>
               <DesignCommentChips comments={designComments} revisions={workspace.designs.revisions} control={studio} disabled={coreStopped} />

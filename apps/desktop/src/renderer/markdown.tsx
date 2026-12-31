@@ -193,11 +193,14 @@ interface MarkdownProps {
 }
 
 export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
+  // Kept together, because a later reply can take the place of this one while its text is still on the page.
+  const reading = useMemo(() => ({ text, entryId }), [text, entryId]);
   // Typing goes first. A long reply that still grows may skip a few steps.
-  const deferred = useDeferredValue(text);
+  const deferred = useDeferredValue(reading);
   // Replacing a text node during a drag collapses the browser selection.
-  const [selecting, setSelecting] = useState<string>();
-  const shown = selecting ?? deferred;
+  const [selecting, setSelecting] = useState<typeof reading>();
+  const source = selecting ?? deferred;
+  const shown = source.text;
   useLayoutEffect(() => {
     if (selecting === undefined) return;
     const resume = () => setSelecting(undefined);
@@ -222,16 +225,16 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
         ref={reply}
         className="markdown"
         data-testid="reply-text"
-        {...(entryId === null ? { "data-brief": "" } : { "data-entry": entryId })}
+        {...(source.entryId === null ? { "data-brief": "" } : { "data-entry": source.entryId })}
         onMouseDown={(event) => {
-          if (event.button === 0) setSelecting(shown);
+          if (event.button === 0) setSelecting(source);
         }}
         onClick={link.show}
       >
-        {(entryId === null ? [shown] : splitParts(shown)).map((part, index) => (
+        {(source.entryId === null ? [shown] : splitParts(shown)).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && "\n"}
-            <ImageEntry value={entryId ?? undefined}><Redrawn value={redrawn}><Rendered text={part} brief={entryId === null} before={before} /></Redrawn></ImageEntry>
+            <ImageEntry value={source.entryId ?? undefined}><Redrawn value={redrawn}><Rendered text={part} brief={source.entryId === null} before={before} /></Redrawn></ImageEntry>
           </Fragment>
         ))}
       </div>

@@ -72,7 +72,6 @@ test("experiment findings and reviewed delivery continue in the same checkout", 
     alert: await pane.locator("[role=alert]").allTextContents(),
     shown: await card.count(),
   }), { timeout: 4000 }).toEqual({ shown: 1, alert: [], shared: expect.objectContaining({ experiment: expect.objectContaining({ shares: [expect.anything()] }) }) });
-  await card.locator("summary").click();
   await expect(card).toContainText("rigid frame");
   await capture("D1");
   await card.getByText("Review delivery brief").click();
