@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { discover } from "../../src/capabilities.ts";
 import { FakeCodex } from "./fake-codex.ts";
-import { start } from "./stand-in.ts";
+import { start, stuckCodex } from "./stand-in.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -38,15 +38,7 @@ test("the adapter ends together with Codex", async () => {
 
 test("a Codex that does not stop by itself is ended, and the adapter with it", async () => {
   const [program, log] = [join(folder, "codex.mjs"), join(folder, "log")];
-  writeFileSync(program, `#!/usr/bin/env node
-import { appendFileSync } from "node:fs";
-const exit = process.exit;
-process.exit = () => {};
-setInterval(() => {}, 1000);
-appendFileSync(${JSON.stringify(log)}, process.pid + "\\n");
-process.on("SIGTERM", () => { appendFileSync(${JSON.stringify(log)}, "terminated\\n"); exit(0); });
-await import(${JSON.stringify(join(import.meta.dirname, "bridge.ts"))});
-`, { mode: 0o755 });
+  writeFileSync(program, `#!/usr/bin/env node\n${stuckCodex(join(import.meta.dirname, "bridge.ts"), log)}`, { mode: 0o755 });
   const { status, took } = await check(program);
   expect(status).toBe("available");
   expect(existsSync(log)).toBe(true);

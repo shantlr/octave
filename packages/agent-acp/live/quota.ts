@@ -9,6 +9,7 @@ import { startAgent } from "../src/launch.ts";
 import { Ledger, sharedLedger } from "../src/ledger.ts";
 import { readObservation } from "../src/quota-meters.ts";
 import { fakeAdapter } from "../test/support.ts";
+import "./sleep.ts";
 
 const { values } = parseArgs({ options: { rehearse: { type: "boolean" } } });
 const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);

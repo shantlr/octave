@@ -50,6 +50,16 @@ export async function start(backendId: BackendId, agent: Agent, program = join(i
   return { adapter, provider, folder, close };
 }
 
+/** A Codex that goes on after its input has ended, until the adapter ends it. The log then has its process and `terminated`. */
+export const stuckCodex = (bridge: string, log: string) => `import { appendFileSync } from "node:fs";
+const exit = process.exit;
+process.exit = () => {};
+setInterval(() => {}, 1000);
+appendFileSync(${JSON.stringify(log)}, process.pid + "\\n");
+process.on("SIGTERM", () => { appendFileSync(${JSON.stringify(log)}, "terminated\\n"); exit(0); });
+await import(${JSON.stringify(bridge)});
+`;
+
 /** Speaks to the adapter without the session of Octave, to see what it does by itself. */
 export async function open<Played extends Agent>(backendId: BackendId, agent: Played) {
   const { adapter, provider, folder, close: closeAdapter } = await start(backendId, agent);

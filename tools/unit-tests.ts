@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { parseCLI } from "vitest/node";
 import { useDeveloperGit } from "./developer-git.ts";
 import { acquireTestLock } from "./test-lock.ts";
+import { reportSleep } from "./test-sleep.ts";
 
 export function runKind(args: string[]) {
   const { filter, options } = parseCLI(["vitest", ...args]);
@@ -11,7 +12,10 @@ export function runKind(args: string[]) {
 
 export default async function setup() {
   const kind = runKind(process.argv.slice(2));
-  if (kind === "fast") return;
+  if (kind === "fast") {
+    const start = Date.now();
+    return () => reportSleep(start);
+  }
   const full = kind === "full";
 
   // Fail before starting workers when the sandbox blocks process inspection.
@@ -26,11 +30,13 @@ export default async function setup() {
   }
 
   const release = full ? await acquireTestLock("unit") : undefined;
+  const start = Date.now();
   try {
     const restore = useDeveloperGit();
     return () => {
       release?.();
       restore?.();
+      reportSleep(start);
     };
   } catch (error) {
     release?.();

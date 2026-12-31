@@ -1282,7 +1282,7 @@ def ensure_runtime(data):
     arch = machine()
     try:
         with runtime_lock():
-            wanted = [name for name, part in (("lock", "adapters"), ("runner", "runner")) if not paths[part].exists() and name not in files]
+            wanted = [name for name, part in (("lock", "adapters"), ("patches", "adapters"), ("runner", "runner")) if not paths[part].exists() and name not in files]
             if wanted:
                 return wanted
             if not paths["runner"].exists():
@@ -1293,9 +1293,9 @@ def ensure_runtime(data):
             if not paths["node"].exists():
                 install_node(manifest["node"], arch, paths["node"])
             if not paths["adapters"].exists():
-                if hashlib.sha256(files["lock"].encode()).hexdigest() != manifest["adapters"]:
-                    raise ValueError("Incomplete lock file")
-                install_adapters(files["lock"], paths["node"], paths["adapters"])
+                if hashlib.sha256((files["lock"] + "\0" + files["patches"]).encode()).hexdigest() != manifest["adapters"]:
+                    raise ValueError("Incomplete lock file or patches")
+                install_adapters(files["lock"], files["patches"], paths["node"], paths["adapters"])
             for path in paths.values():
                 os.utime(path)
             remove_runtimes(paths.values())
@@ -1366,7 +1366,33 @@ def install_node(wanted, arch, target):
         (stage / "new").rename(target)
 
 
-def install_adapters(lock, node, target):
+def patch_adapters(folder, patches):
+    """Changes the adapters as pnpm does on the Mac. Only the exact result counts. Anything else ends the run with
+    a setup problem, because an unknown error looks like a lost connection, and Octave would install everything again and again."""
+    for name, patch in json.loads(patches).items():
+        package, _, wanted = name.rpartition("@")
+        place = folder / "node_modules" / package
+        if json.loads((place / "package.json").read_text())["version"] != wanted:
+            raise RuntimeProblem("unsupported", "The patch is for another version of " + package)
+        # Git writes down the content of each file before and after.
+        changes = re.findall(r"^diff --git a/.* b/(.*)\nindex [0-9a-f]{40}\.\.([0-9a-f]{40})", patch, re.M)
+        if not changes or len(changes) != len(re.findall("^diff --git ", patch, re.M)):
+            raise RuntimeProblem("unsupported", "The patch does not name the result for " + package)
+        # A repository around this folder, or settings of the person, would change what Git does.
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": str(place.parent)}
+        try:
+            git(place, "apply", "-", content=patch.encode(), env=env)
+        except subprocess.CalledProcessError:
+            if free_space(home) < spare_space:
+                raise RuntimeProblem("full") from None
+            raise RuntimeProblem("unsupported", "The patch does not fit " + package) from None
+        for file, digest in changes:
+            content = (place / file).read_bytes()
+            if hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest() != digest:
+                raise RuntimeProblem("unsupported", "The patch does not fit " + package)
+
+
+def install_adapters(lock, patches, node, target):
     with staging("adapters") as stage:
         new = stage / "new"
         new.mkdir()
@@ -1387,6 +1413,8 @@ def install_adapters(lock, node, target):
             if "ENOSPC" in text or "EDQUOT" in text:
                 raise RuntimeProblem("full")
             raise RuntimeProblem("no-download", "npm: " + (code[1] if code else "failed"))
+        # Only complete adapters get their name, so none ever runs without its patch.
+        patch_adapters(new, patches)
         new.rename(target)
         delete_tree(cache)
 

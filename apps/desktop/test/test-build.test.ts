@@ -12,6 +12,7 @@ const files = {
   "apps/desktop/src/main/main.ts": "main 1",
   "packages/core/src/runners/worker.py": "worker 1",
   "packages/agent-runner/runtime/package-lock.json": "runner 1",
+  "patches/sample@1.0.0.patch": "patch 1",
   "docs/brand/octave-app-icon.png": "icon 1",
   "tools/build.ts": "build 1",
   "pnpm-lock.yaml": "lock 1",
@@ -44,7 +45,7 @@ beforeEach(async () => {
       made.push(outDir);
       mkdirSync(outDir, { recursive: true });
       cpSync(join(root, main), join(outDir, "main.js"));
-      return [main, "packages/core/src/runners/worker.py", "packages/agent-runner/runtime/package-lock.json", "docs/brand/octave-app-icon.png", sample].map((name) => join(root, name));
+      return [main, "packages/core/src/runners/worker.py", "packages/agent-runner/runtime/package-lock.json", "patches/sample@1.0.0.patch", "docs/brand/octave-app-icon.png", sample].map((name) => join(root, name));
     },
   };
   // A build does not trust a file that changed while it ran, and the clock of files is a little coarse.
@@ -76,6 +77,7 @@ test.each<[string, Name]>([
   ["the source", main],
   ["a copied file", "packages/core/src/runners/worker.py"],
   ["the lock file for runners", "packages/agent-runner/runtime/package-lock.json"],
+  ["a patch for runners", "patches/sample@1.0.0.patch"],
   ["the icon", "docs/brand/octave-app-icon.png"],
   ["the build script", "tools/build.ts"],
   ["the list of packages", "pnpm-lock.yaml"],

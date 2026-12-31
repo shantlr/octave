@@ -9,6 +9,7 @@ import { octave, type Agents } from "../../../tools/runner-octave.ts";
 import type { Turn } from "../../../tools/runner-agents.ts";
 import type { Fixture } from "../../../tools/vps-fixture.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
+import "./sleep.ts";
 
 /** `smoke`: one short reply. `decision`: a question, a correction while it waits, and an answer without a connection. `workflow`: a brief and its implementation. */
 export type VpsTest = "smoke" | "decision" | "workflow";

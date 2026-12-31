@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { maxTests } from "../packages/agent-acp/src/ledger.ts";
 import { fail, repositoryRoot } from "./launch.ts";
+import { collectSleep, tellSleep } from "./test-sleep.ts";
 
 /**
  * Several live tests side by side. The shared ledger decides how many talk to an agent at once, also with other worktrees.
@@ -22,20 +23,24 @@ if (jobs.length === 0 || wrong !== undefined) fail(`${wrong === undefined ? "Nam
 const folder = mkdtempSync(join(tmpdir(), "octave-live-logs-"));
 const waiting = jobs.entries();
 let failures = 0;
+const sleep: string[] = [];
 async function work() {
   for (const [index, job] of waiting) {
     const [name, ...options] = job.split(" ");
     const log = join(folder, `${index + 1}-${job.replaceAll(/[^a-z]+/g, "-")}.log`);
     const output = createWriteStream(log);
     const startedAt = Date.now();
-    const child = spawn("pnpm", [`live:${name}`, ...options, ...(isRehearsal ? ["--rehearse"] : [])], { cwd: repositoryRoot, stdio: ["ignore", "pipe", "pipe"] });
+    const collected = collectSleep();
+    const child = spawn("pnpm", [`live:${name}`, ...options, ...(isRehearsal ? ["--rehearse"] : [])], { cwd: repositoryRoot, env: collected.env, stdio: ["ignore", "pipe", "pipe"] });
     for (const stream of [child.stdout, child.stderr]) stream.pipe(output, { end: false });
     const code = await new Promise((resolve) => child.once("close", resolve));
     output.end();
     await finished(output);
     if (code !== 0) failures += 1;
+    sleep.push(...collected.take().map((notice) => `${job}: ${notice}`));
     console.log(`${code === 0 ? "ok    " : "FAILED"} ${job}, ${Math.round((Date.now() - startedAt) / 1000)} s, ${log}`);
   }
 }
 await Promise.all(Array.from({ length: maxTests }, work));
+for (const notice of sleep) tellSleep(notice);
 process.exitCode = failures === 0 ? 0 : 1;

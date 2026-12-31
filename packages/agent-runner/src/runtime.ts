@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { RunnerRuntime } from "@octave/core";
 
 /**
@@ -16,8 +17,22 @@ export const runnerNode = {
 
 const digestOf = (content: string) => createHash("sha256").update(content).digest("hex");
 
-/** What a runner needs besides Python. `program` is the built runner.js, and `lock` the package-lock.json of the adapters. */
-export async function readRuntime(program: string, lock: string): Promise<RunnerRuntime> {
-  const files = { runner: await readFile(program, "utf8"), lock: await readFile(lock, "utf8") };
-  return { manifest: { node: runnerNode, adapters: digestOf(files.lock), runner: digestOf(files.runner) }, files };
+/** Those that pnpm applies on the Mac, as far as a runner has the package. pnpm names each file after it: `@scope__name@1.0.0.patch`. */
+async function readPatches(folder: string, lock: string) {
+  const { packages } = JSON.parse(lock) as { packages: Record<string, unknown> };
+  const patches: Record<string, string> = {};
+  for (const file of (await readdir(folder)).filter((name) => name.endsWith(".patch")).toSorted()) {
+    const name = file.slice(0, -".patch".length).replace("__", "/");
+    // The version is not compared here. A runner refuses a patch for another one, instead of going on without it.
+    if (Object.hasOwn(packages, `node_modules/${name.slice(0, name.lastIndexOf("@"))}`)) patches[name] = await readFile(join(folder, file), "utf8");
+  }
+  return JSON.stringify(patches);
+}
+
+/** What a runner needs besides Python. `program` is the built runner.js, `lock` the package-lock.json of the adapters, and `patches` the folder with those of pnpm. */
+export async function readRuntime(program: string, lock: string, patches: string): Promise<RunnerRuntime> {
+  const files = { runner: await readFile(program, "utf8"), lock: await readFile(lock, "utf8"), patches: "" };
+  files.patches = await readPatches(patches, files.lock);
+  // A runner never changes installed adapters, so everything that goes into them has to be part of their name.
+  return { manifest: { node: runnerNode, adapters: digestOf(`${files.lock}\0${files.patches}`), runner: digestOf(files.runner) }, files };
 }

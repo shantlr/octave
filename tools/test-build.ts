@@ -25,7 +25,7 @@ const desktopPlan: BuildPlan = { root: repositoryRoot, folder: join(desktopRoot,
 const inputs = [
   "apps/*/src", "packages/*/src",
   "docs/brand/octave-app-icon.{png,svg}",
-  "packages/agent-runner/runtime/package-lock.json",
+  "packages/agent-runner/runtime/package-lock.json", "patches/*.patch",
   "package.json", "apps/*/package.json", "packages/*/package.json", "pnpm-lock.yaml", "node_modules/.pnpm/lock.yaml",
   "tsconfig*.json",
   "tools/build.ts", "tools/launch.ts", "tools/test-build.ts",

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import react from "@vitejs/plugin-react";
 import { build, type InlineConfig, type Plugin, type Rolldown } from "vite";
@@ -103,16 +103,21 @@ function processConfigs(outDir: string, watch: boolean, files = new Set<string>(
 }
 
 /** Where each file comes from that a build takes as it is. */
-const copies = {
+const copies: Record<string, string> = {
   "worker.py": join(repositoryRoot, "packages/core/src/runners/worker.py"),
   "runner-lock.json": join(repositoryRoot, "packages/agent-runner/runtime/package-lock.json"),
+  // Runners get the same patches as this Mac.
+  ...Object.fromEntries(readdirSync(join(repositoryRoot, "patches")).filter((name) => name.endsWith(".patch")).map((name) => [`patches/${name}`, join(repositoryRoot, "patches", name)])),
   "icon.png": join(repositoryRoot, "docs/brand/octave-app-icon.png"),
 };
 
 function prepare(outDir: string) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
-  for (const [name, file] of Object.entries(copies)) copyFileSync(file, join(outDir, name));
+  for (const [name, file] of Object.entries(copies)) {
+    mkdirSync(dirname(join(outDir, name)), { recursive: true });
+    copyFileSync(file, join(outDir, name));
+  }
 }
 
 /** A complete build that needs no server. Returns the files that went into it. */

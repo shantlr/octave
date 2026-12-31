@@ -6,6 +6,7 @@ import type { Ledger, Outcome } from "../src/ledger.ts";
 import { startAgent } from "../src/launch.ts";
 import { providers } from "../src/providers.ts";
 import { connectClient } from "../src/account.ts";
+import "./sleep.ts";
 
 export function startLive(backendId: BackendId, cwd: string) {
   return startAgent(providers[backendId], import.meta.url, cwd);

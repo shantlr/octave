@@ -40,7 +40,7 @@ export async function builtRuntime(directory: string) {
     configFile: false, logLevel: "warn", root: repositoryRoot, ssr: { noExternal: true },
     build: { ssr: true, outDir: directory, emptyOutDir: false, target: "node24", rolldownOptions: { input: { runner: join(repositoryRoot, "packages/agent-runner/src/program.ts") }, output: { format: "es", entryFileNames: "[name].js", codeSplitting: false } } },
   });
-  return readRuntime(join(directory, "runner.js"), join(repositoryRoot, "packages/agent-runner/runtime/package-lock.json"));
+  return readRuntime(join(directory, "runner.js"), join(repositoryRoot, "packages/agent-runner/runtime/package-lock.json"), join(repositoryRoot, "patches"));
 }
 
 /** One message to an agent, played by a check. */

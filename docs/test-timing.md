@@ -4,6 +4,12 @@ Full Vitest suites and Electron jobs take numbered tickets in the shared develop
 
 The runner logs milliseconds waiting for admission and milliseconds holding the run lock. For Electron the latter includes the build. Vitest acquires the lock in global setup. The check command also reports elapsed time including startup, queueing and teardown. Fast and focused Vitest runs skip the queue. Live checks still use their own ledger.
 
+## Sleep during a run
+
+A Mac on battery sleeps when its lid is closed, also while tests run. Deadlines then pass at once, so tests fail that are fine. An Electron, unit or live test run that this happened to ends with a line that starts with `[sleep]` and says when and for how long. `pnpm check` and `pnpm live:all` repeat it as their last line. Failures of that run don't count, and it has to be repeated. Tests that passed still count, but no time of the run is valid. The notice changes no result, and nothing is repeated by itself.
+
+[test-sleep.ts](../tools/test-sleep.ts) asks macOS for its last sleep, which takes a few milliseconds. Only when that was during the run does it read the power log, for some seconds. A gap in time is never taken for sleep, because load can cause one as well. Sleep before the run or while it waited for its turn does not count. Where macOS does not answer, as in a sandbox or on Linux, there is no notice. A new live test takes part through `live/agents.ts` or `live/sleep.ts`, and a test checks that. `OCTAVE_PLAYED_SLEEP` names a folder with a `sysctl` and a `pmset` that play macOS.
+
 ## Electron capacity across checkouts
 
 Each running scenario takes one slot in the shared development folder, including scenarios that open several windows. The pool allows one slot per three available CPU cores and one per 4 GiB of installed memory, using the smaller count rounded down with a minimum of one. These are sizing heuristics. For example, an 18-core Mac with 32 GiB gets six slots and an eight-core Mac with 8 GiB gets two. Each Playwright run still starts at most six workers.

@@ -18,7 +18,7 @@ async function runner(id: string, enabledOnly = true, storage: string | null = n
   if (existing) return existing;
   const [source, runtime] = await Promise.all([
     readFile(join(import.meta.dirname, "worker.py"), "utf8"),
-    readRuntime(join(import.meta.dirname, "runner.js"), join(import.meta.dirname, "runner-lock.json")),
+    readRuntime(join(import.meta.dirname, "runner.js"), join(import.meta.dirname, "runner-lock.json"), join(import.meta.dirname, "patches")),
   ]);
   const client = new SshCommands(host, source, { storage, runtime });
   clients.set(key, client);

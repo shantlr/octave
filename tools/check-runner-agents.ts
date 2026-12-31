@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { withAttachments } from "@octave/contracts";
 import { repositoryRoot } from "./launch.ts";
+import { installedAdapter, startAdapter } from "../packages/agent-acp/src/adapter.ts";
+import { discover } from "../packages/agent-acp/src/capabilities.ts";
+import { providers } from "../packages/agent-acp/src/providers.ts";
 import { threadId } from "../packages/agent-acp/test/steering/fake-codex.ts";
+import { stuckCodex } from "../packages/agent-acp/test/steering/stand-in.ts";
 import { runnerAgents, systemFolder, workerSource } from "./runner-agents.ts";
 import { octave, type Agents } from "./runner-octave.ts";
 import { withVps, type Fixture } from "./vps-fixture.ts";
@@ -327,6 +332,102 @@ parts["older"] = () => withVps(async (fixture) => {
     await app.until(() => app.lastRun("talk").status === "completed" && app.view().runs.length === 2, "the queued message");
     assert.deepEqual(app.transcript("talk"), ["user: Start", "agent: Still working. Done.", "user: Use tabs", "agent: With tabs."]);
     console.log("A run from before the update finishes, a message waits for it, and its session goes on.");
+  } finally {
+    app.close();
+    await agents.close();
+  }
+});
+
+/** The runner has the adapters of an Octave from before the patch. One agent works with them during the update. */
+parts["patches"] = () => withVps(async (fixture) => {
+  const { admin, config, directory } = fixture;
+  const agents = await runnerAgents(fixture, { isEmpty: true });
+  const { manifest, files } = agents.runtime;
+  const before = {
+    source: execFileSync("git", ["show", "9e3eb63086:packages/core/src/runners/worker.py"], { cwd: repositoryRoot, encoding: "utf8" }),
+    runtime: { files, manifest: { ...manifest, adapters: createHash("sha256").update(files.lock).digest("hex") } },
+  };
+  const [old, patched] = [before.runtime, agents.runtime].map((runtime) => `${systemFolder}/adapters-${runtime.manifest.adapters}`) as [string, string];
+  const script = installedAdapter(providers.codex.packageName, join(repositoryRoot, "packages/agent-acp/package.json")).args[0]!;
+  const file = script.slice(script.lastIndexOf("/node_modules/") + 1);
+  const node = `${systemFolder}/node-${manifest.node.version}/bin/node`;
+  const digest = (path: string) => agents.ssh(`sha256sum '${path}'`).split(" ")[0];
+  const onMac = createHash("sha256").update(readFileSync(script)).digest("hex");
+  /** Asks what Codex offers, and says how long the adapter then needed to end. */
+  const stopTime = async (adapters: string, program = agents.access.bridge) => {
+    const env = { ...providers.codex.env, HOME: agents.access.home, OCTAVE_STEERING_SOCKET: agents.access.sockets.codex, CODEX_PATH: program };
+    const adapter = startAdapter({
+      command: "/usr/bin/ssh",
+      args: ["-F", config, "-oBatchMode=yes", "-oClearAllForwardings=yes", "-T", "fixture", `cd ${dirname(agents.access.home)} && exec env ${Object.entries(env).map(([name, value]) => `${name}='${value}'`).join(" ")} ${node} '${adapters}/${file}'`],
+    }, directory);
+    const { stop } = adapter;
+    let took = Number.NaN;
+    adapter.stop = async () => {
+      const at = performance.now();
+      await stop();
+      took = Math.round(performance.now() - at);
+    };
+    assert.equal((await discover(providers.codex, adapter, dirname(agents.access.home))).status, "available");
+    return took;
+  };
+  // Older checks left these behind. Otherwise the older worker installs them.
+  admin(`mkdir -p ${systemFolder}; for part in node-${manifest.node.version} ${old.split("/").at(-1)}; do test ! -d /runtime/$part || cp -a /runtime/$part ${systemFolder}/; done; chown -R runner ${systemFolder}`);
+  const app = await octave(fixture, agents);
+  const begins = async (discussionId: string, text: string) => {
+    const { length } = agents.agents.codexes;
+    app.submit(discussionId, text, "codex");
+    await app.until(() => agents.agents.codexes.length > length, "the installation", 180);
+    const codex = await agents.agents.codex(text);
+    const start = await codex.started(1);
+    codex.records(start);
+    return { codex, start };
+  };
+  try {
+    app.update(before);
+    app.reopen();
+    app.discuss("talk");
+    const { codex, start } = await begins("talk", "Start");
+    codex.says(start.turnId, "Working.");
+    await app.until(() => app.transcript("talk").length === 2, "the text before");
+    const unpatched = digest(`${old}/${file}`);
+    assert.notEqual(unpatched, onMac);
+    assert.equal(admin(`test -e ${patched} && echo yes || true`), "");
+
+    app.update({ source: workerSource, runtime: agents.runtime });
+    // The patch is damaged on its way into the installation, so the adapters must not get their name.
+    app.discuss("other");
+    app.update({ source: workerSource.replace('content = (place / file).read_bytes()', 'content = b"half"') });
+    app.reopen();
+    app.submit("other", "Too early", "codex");
+    await app.until(() => app.lastRun("other").status === "failed", "the refused patch", 120);
+    assert.deepEqual(app.lastRun("other").runnerSetup, { problem: "unsupported", detail: `The patch does not fit ${providers.codex.packageName}` });
+    assert.equal(admin(`ls -d ${patched} ${systemFolder}/installing-* 2>/dev/null || true`), "", "Nothing half patched stays");
+    app.update({ source: workerSource });
+    app.reopen();
+    const next = await begins("other", "Another one");
+    next.codex.completes(next.start.turnId);
+    await app.until(() => app.lastRun("other").status === "completed", "the run after the update");
+    assert.equal(digest(`${patched}/${file}`), onMac, "The runner has the same adapter as this Mac");
+
+    app.steer("talk", "Use tabs");
+    const steer = await codex.steered(1);
+    codex.records(steer);
+    codex.says(start.turnId, "With tabs.");
+    codex.completes(start.turnId);
+    await app.until(() => app.lastRun("talk").status === "completed", "the run from before the update");
+    assert.deepEqual(app.transcript("talk"), ["user: Start", "agent: Working.", "user: Use tabs", "agent: With tabs."]);
+    assert.equal(digest(`${old}/${file}`), unpatched, "Its adapters stay as they were");
+
+    const log = `${dirname(agents.access.home)}/log`;
+    agents.ssh(`cat > ${dirname(log)}/stuck.mjs`, stuckCodex(`${dirname(log)}/bridge.ts`, log));
+    agents.ssh(`cat > ${dirname(log)}/stuck && chmod 700 ${dirname(log)}/stuck`, `#!/bin/sh\nexec ${node} ${dirname(log)}/stuck.mjs "$@"\n`);
+    const [slow, fast, stuck] = [await stopTime(old), await stopTime(patched), await stopTime(patched, `${dirname(log)}/stuck`)];
+    const times = `The adapter of Codex needed ${slow} ms to end before the update and ${fast} ms after it, and ${stuck} ms with a Codex that hangs.`;
+    assert.ok(slow > 1900 && fast < 1500 && stuck > 1900 && stuck < 4500, times);
+    const [pid, how] = agents.ssh(`cat ${log}`).trim().split("\n");
+    assert.equal(how, "terminated");
+    assert.equal(admin(`test -e /proc/${pid} && echo yes || true`), "");
+    console.log(`A runner with unpatched adapters got the patched ones with its next message, and the agent that worked finished on the old ones. ${times}`);
   } finally {
     app.close();
     await agents.close();

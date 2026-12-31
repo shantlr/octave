@@ -8,6 +8,7 @@ import { Store } from "../packages/core/src/store.ts";
 import { testRunVariable, type TestRun } from "../tests/support/test-run.ts";
 import { acquireBuild, type UsedBuild } from "./test-build.ts";
 import { acquireTestLock, electronWorkers } from "./test-lock.ts";
+import { reportSleep } from "./test-sleep.ts";
 import { useDeveloperGit } from "./developer-git.ts";
 import { electronPath, fail, newId, repositoryRoot } from "./launch.ts";
 
@@ -24,6 +25,7 @@ for (const name of scenarios) {
 }
 
 const release = await acquireTestLock("e2e");
+const admittedAt = Date.now();
 const restoreGit = useDeveloperGit();
 const id = newId();
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-test-")));
@@ -56,5 +58,6 @@ try {
   restoreGit?.();
   rmSync(run.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   build?.release();
+  reportSleep(admittedAt);
 }
 process.exit(code);

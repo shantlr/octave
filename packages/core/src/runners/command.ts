@@ -108,7 +108,7 @@ export type AttachmentAnswer = { received: number; complete: boolean } | { probl
 /** The version of everything that runs agents on a runner, and the files that only Octave has. */
 export interface RunnerRuntime {
   manifest: { node: { version: string; sha256: Record<"x64" | "arm64", string>; /** Only for tests: another place than nodejs.org. */ from?: string }; adapters: string; runner: string };
-  files: { runner: string; lock: string };
+  files: { runner: string; lock: string; /** By package and version, as JSON. */ patches: string };
 }
 
 /** `cancelled`: it can never begin any more. `session-lost`: the agent does not have the session that the run goes on with. */

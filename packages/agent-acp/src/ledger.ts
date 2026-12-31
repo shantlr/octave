@@ -34,6 +34,10 @@ export const maxTests = 3;
 const longest = 60 * 60_000;
 const patience = 20 * 60_000;
 
+/** When this process only waited for its turn, before its first agent. What happens to the Mac then does not matter to the test. */
+export const waits: { from: number; to: number }[] = [];
+let hasStarted = false;
+
 /** Counts live test runs before they start, so a crash cannot give one back. */
 export class Ledger {
   readonly #database: DatabaseSync;
@@ -56,13 +60,19 @@ export class Ledger {
 
   /** For agents that work at the same time on purpose. Each one counts, and either all may start or none. */
   async reserveTogether(backends: string[], purpose: string, tokenLimit: number) {
-    const end = Date.now() + patience;
-    for (let isFirst = true; ; isFirst = false) {
-      const ids = this.tryReserve(backends, purpose, tokenLimit);
-      if (ids) return ids;
-      if (Date.now() > end) throw new Error("Other live tests are still running after 20 minutes");
-      if (isFirst) console.error("Waiting for other live tests…");
-      await wait(500 + Math.random() * 500);
+    const from = Date.now();
+    try {
+      for (let isFirst = true; ; isFirst = false) {
+        const ids = this.tryReserve(backends, purpose, tokenLimit);
+        if (ids) return ids;
+        if (Date.now() > from + patience) throw new Error("Other live tests are still running after 20 minutes");
+        if (isFirst) console.error("Waiting for other live tests…");
+        await wait(500 + Math.random() * 500);
+      }
+    } finally {
+      // Later, an agent of this test can be at work meanwhile.
+      if (!hasStarted) waits.push({ from, to: Date.now() });
+      hasStarted = true;
     }
   }
 

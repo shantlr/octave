@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { collectSleep } from "./test-sleep.ts";
 
 const usage = "pnpm check [file.test.ts|file.test.tsx ...] [--scenario name ...] [--grep pattern] [--headed] [--finish [--live name ...]]";
 
@@ -45,10 +46,13 @@ if (import.meta.main) {
     process.exit(0);
   }
   const start = performance.now();
+  const sleep: string[] = [];
   try {
     for (const args of checkPlan(process.argv.slice(2))) {
       const began = performance.now();
-      const result = spawnSync("pnpm", ["run", ...args], { stdio: "inherit" });
+      const collected = collectSleep();
+      const result = spawnSync("pnpm", ["run", ...args], { stdio: "inherit", env: collected.env });
+      sleep.push(...collected.take().map((notice) => `[check] ${args.join(" ")}: ${notice}`));
       if (result.error) throw result.error;
       const elapsed = ((performance.now() - began) / 1000).toFixed(1);
       console.log(`[check] ${args.join(" ")} took ${elapsed}s`);
@@ -62,4 +66,6 @@ if (import.meta.main) {
     process.exitCode = 1;
   }
   console.log(`[check] Total ${((performance.now() - start) / 1000).toFixed(1)}s`);
+  // Again, because the end of that step can be far above.
+  for (const notice of sleep) console.error(notice);
 }
